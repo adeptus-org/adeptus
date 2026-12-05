@@ -199,6 +199,14 @@ export type Source = typeof Source.Type
 
 /** An action of a page: running, or what became of it the last time it ran. */
 export interface ActionRun<E> {
+  /** This run: each submission has its own, the later the greater. */
+  readonly id: number
+  /** The route whose action it is. */
+  readonly routeId: string
+  /** What sent it, as the navigation layer has it (on the web, the button that
+   * submitted the form, or the form itself when nothing did): opaque here. Null when
+   * code sent it without saying (`submit`, `act`). */
+  readonly source: unknown
   readonly intent: string
   /** The page it was sent from. */
   readonly href: string
@@ -208,9 +216,26 @@ export interface ActionRun<E> {
   readonly error: ActionError<E> | null
 }
 
+/** A run of one action of one route, typed by it: narrowing on `routeId` and
+ * `intent` gives the error that action fails with. */
+export type ActionRunOf<Rt> = Rt extends AnyRoute ? {
+    readonly [K in IntentOf<Rt>]: Omit<ActionRun<never>, "routeId" | "intent" | "error"> & {
+      readonly routeId: Rt["id"]
+      readonly intent: K
+      readonly error: ActionError<ActionFailureOf<Rt, K>> | null
+    }
+  }[IntentOf<Rt>]
+  : never
+
 export interface RouterState<Rt extends AnyRoute> {
-  /** The actions sent from the pages, by `${href}#${intent}`. Several run at once. */
+  /** The actions sent from each page, by `${pathname}#${intent}`: the latest run of
+   * that intent there, whatever sent it. Several run at once. */
   readonly actions: Readonly<Record<string, ActionRun<ActionErrorOf<Rt>>>>
+  /** The latest run sent from each source (each button, or form): two buttons of
+   * one intent have a state each. A source's second submission takes the place of
+   * its first, whose end then says nothing. A settled run goes when another screen is
+   * drawn; one sent with no source is not here. */
+  readonly runs: ReadonlyArray<ActionRunOf<Rt>>
   readonly screen: Screen<Rt>
   /** A navigation that is loading. `key` is null for Back, Forward and reload,
    * which no link started. */
@@ -267,7 +292,15 @@ export interface Router<Rt extends AnyRoute> {
   readonly submit: (
     href: string,
     formData: FormData,
+    /** What sent it, for its state among `runs`: a button, say. */
+    source?: unknown,
   ) => Effect.Effect<unknown, ActionError<ActionErrorOf<Rt>> | RouteNotFound>
+  /** The latest run sent from a source, in a state: what that button shows. */
+  readonly actionOf: (state: RouterState<Rt>, source: unknown) => ActionRunOf<Rt> | null
+  /** The same, now. */
+  readonly actionState: (source: unknown) => Effect.Effect<ActionRunOf<Rt> | null>
+  /** Calls `listener` now and whenever the latest run of a source changes. */
+  readonly onAction: (source: unknown, listener: (run: ActionRunOf<Rt> | null) => void) => () => void
   /** Runs one action of a route, by its name, at an address of that route: typed by
    * the action, what it gives and what it fails with. `fields` are the form's,
    * which its `input` schema decodes. Fails with `RouteNotFound` when the address is
@@ -355,6 +388,7 @@ export const make = <Rt extends AnyRoute>(
       linkFailure: null,
       origin: null,
       actions: {},
+      runs: [],
       source: "network",
       mode: backend.mode,
     })
@@ -770,6 +804,8 @@ export const make = <Rt extends AnyRoute>(
             yield* draw(() => ({
               linkFailure: null,
               source: "network",
+              // What the buttons of the screen left said goes with it; what still runs stays.
+              runs: now().runs.filter((run) => run.status === "pending"),
               ...patch,
               pending: ((pending) => pending && pending.id !== id ? pending : null)(now().pending),
               // Drawn: it settled. A newer one under way stays.
@@ -1055,7 +1091,31 @@ export const make = <Rt extends AnyRoute>(
     // speaks for a newer one still running.
     const latestRun = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
 
-    const runAction = Effect.fn("Router.runAction")(function*(url: URL, intent: string, formData: FormData, of?: AnyRoute) {
+    /** Writes a source's run, unless a later one of that source is there already. */
+    const setSourceRun = (run: ActionRun<ActionErrorOf<Rt>>) =>
+      Effect.suspend(() => {
+        if (run.source === null || run.source === undefined) return Effect.void
+        const runs = now().runs as ReadonlyArray<ActionRun<unknown>>
+        const at = runs.findIndex((other) => other.source === run.source)
+        if (at >= 0 && runs[at]!.id > run.id) return Effect.void
+        const next = at >= 0 ? runs.map((other, i) => i === at ? run : other) : [...runs, run]
+        return publish({ runs: next as unknown as RouterState<Rt>["runs"] })
+      })
+    const dropSourceRun = (id: number) =>
+      Effect.suspend(() => {
+        const runs = now().runs as ReadonlyArray<ActionRun<unknown>>
+        return runs.some((run) => run.id === id)
+          ? publish({ runs: runs.filter((run) => run.id !== id) as unknown as RouterState<Rt>["runs"] })
+          : Effect.void
+      })
+
+    const runAction = Effect.fn("Router.runAction")(function*(
+      url: URL,
+      intent: string,
+      formData: FormData,
+      of?: AnyRoute,
+      source: unknown = null,
+    ) {
         const found = yield* actionAt(url, intent)
         // Asked of one route: the address has to be that route's, or one under it.
         if (!found || (of !== undefined && found.at.route !== of)) return yield* new RouteNotFound({ href: address(url) })
@@ -1070,8 +1130,13 @@ export const make = <Rt extends AnyRoute>(
         const fields: FormFieldsType = Schema.decodeUnknownSync(FormFields)(
           Object.fromEntries([...formData].filter(([name, value]) => name !== "intent" && typeof value === "string")),
         )
-        const say = (status: ActionRun<ActionErrorOf<Rt>>["status"], error: ActionError<ActionErrorOf<Rt>> | null) =>
-          Effect.flatMap(latest, (mine) => mine ? setRun(runId, { intent, href, status, input: fields, error }) : Effect.void)
+        const say = (status: ActionRun<ActionErrorOf<Rt>>["status"], error: ActionError<ActionErrorOf<Rt>> | null) => {
+          const run = { id, routeId: at.route.id, source, intent, href, status, input: fields, error }
+          return Effect.andThen(
+            Effect.flatMap(latest, (mine) => mine ? setRun(runId, run) : Effect.void),
+            setSourceRun(run),
+          )
+        }
         const fail = (error: ActionError<ActionErrorOf<Rt>>) => Effect.andThen(say("error", error), Effect.fail(error))
         yield* say("pending", null)
 
@@ -1093,6 +1158,7 @@ export const make = <Rt extends AnyRoute>(
         // and the action is no longer pending, as if it had never been sent.
         const forget = Effect.gen(function*() {
           if (patched) yield* store.unpatch(key, id)
+          yield* dropSourceRun(id)
           if (yield* latest) {
             yield* Ref.update(latestRun, (runs) => {
               const rest = new Map(runs)
@@ -1140,11 +1206,11 @@ export const make = <Rt extends AnyRoute>(
       })
 
     yield* backend.listen({
-      acts: (url, formData) => {
+      acts: (url, formData, _key, source) => {
         const intent = formData.get("intent")
         if (typeof intent !== "string" || !hasAction(url, intent)) return false
         // Several at once, and none stops a navigation or another action.
-        runAction_(Effect.ignore(runAction(url, intent, formData)))
+        runAction_(Effect.ignore(runAction(url, intent, formData, undefined, source ?? null)))
         return true
       },
       claims: (url) => url.origin === initialUrl.origin && selectRoute(routes, url.pathname) !== null,
@@ -1184,6 +1250,11 @@ export const make = <Rt extends AnyRoute>(
     )
     if (kept) yield* first
     else yield* Effect.forkIn(first, scope)
+
+    const sourceRun = (state: RouterState<Rt>, source: unknown) =>
+      source === null || source === undefined
+        ? null
+        : (state.runs.find((run) => run.source === source) ?? null) as ActionRunOf<Rt> | null
 
     const router: Router<Rt> = {
       mode: backend.mode,
@@ -1245,13 +1316,27 @@ export const make = <Rt extends AnyRoute>(
           writeOwn(screen.href, (own) => ({ ...own, visit: value.value }))
           yield* updateScreen(screen.screenId, () => ({ visit } as Partial<Screen<Rt>>))
         }),
-      submit: (raw, formData) =>
+      submit: (raw, formData, source = null) =>
         Effect.suspend(() => {
           const intent = formData.get("intent")
           const url = new URL(raw, backend.currentUrl())
           if (typeof intent !== "string") return Effect.fail(new RouteNotFound({ href: address(url) }))
-          return runAction(url, intent, formData)
+          return runAction(url, intent, formData, undefined, source)
         }),
+      actionOf: (state, source) => sourceRun(state, source),
+      actionState: (source) => Effect.sync(() => sourceRun(now(), source)),
+      onAction: (source, listener) => {
+        let last = sourceRun(now(), source)
+        listener(last)
+        const drawer = (state: RouterState<Rt>) => {
+          const run = sourceRun(state, source)
+          if (run === last) return
+          last = run
+          listener(run)
+        }
+        drawers.add(drawer)
+        return () => drawers.delete(drawer)
+      },
       act: (route, intent, raw, fields = {}) =>
         Effect.suspend(() => {
           const formData = new FormData()

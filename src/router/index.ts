@@ -30,6 +30,8 @@ export type {
 } from "./core/Route"
 export { Router } from "./core/Router"
 export type {
+  ActionRun,
+  ActionRunOf,
   Committed,
   DocumentLoad,
   LayoutScreenOf,
