@@ -42,7 +42,7 @@ export interface ViewTools {
 /** Invariant in each of its types: only invariance keeps a view from asking for
  * more than its route gives it, whether it is written in the table or passed by
  * name. */
-export interface ViewProps<in out Params, in out Data, Res, in out Visit, in out Search = {}> extends ViewTools {
+export interface ViewProps<in out Params, in out Data, in out Res, in out Visit, in out Search = {}> extends ViewTools {
   /** The store key for `data` (the route's `key`), typed by it. */
   readonly dataKey: CacheKey<Data>
   readonly params: Params

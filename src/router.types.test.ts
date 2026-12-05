@@ -326,3 +326,18 @@ export const typedErrorView = WebRouter.layer({
     return document.createTextNode(props.error.message)
   },
 })
+
+// A view that asks for a resource its route does not declare is refused.
+import type { ResourceState } from "./router"
+import type { ViewProps as Props } from "./router/web"
+const wantsOwner = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, { readonly owner: ResourceState<string, never> }, { readonly tab: "a" | "b" }>) =>
+  document.createTextNode(props.resources.owner._tag)
+// @ts-expect-error `extras` declares `length` and `owner` (which can fail), not an `owner` that cannot.
+Page.of(withExtras, { views: { ready: wantsOwner } })
+const wantsExtra = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras> & { readonly extra: ResourceState<number, never> }, { readonly tab: "a" | "b" }>) =>
+  document.createTextNode(props.resources.extra._tag)
+// @ts-expect-error No resource is named `extra`.
+Page.of(withExtras, { views: { ready: wantsExtra } })
+const exact = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras>, { readonly tab: "a" | "b" }>) =>
+  document.createTextNode(props.data.title)
+Page.of(withExtras, { views: { ready: exact } })

@@ -190,7 +190,7 @@ El detalle:
   marco, que se dibuja solo con los params alrededor del estado que toque y se queda mientras el estado
   cambia; su elemento `data-router-slot` recibe el estado. `transitions.enter` y `exit` son un `Motion`
   (`web/Motion.ts`), un tipo de View Transition y su CSS. Una vista que pide un campo que el loader no
-  devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros y su visita), escrita en
+  devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros, su consulta, sus resources y su visita: tampoco compila una vista que pide un resource que la ruta no declara), escrita en
   línea o aparte con `Page.View<typeof ruta, "ready">`. La cobertura (una página por ruta del árbol, ninguna
   de otra) se comprueba en tipos y, al construir el router, recorriendo el árbol: `InvalidPages`.
 - `web/WebRouter.ts`: `WebRouter.layer` y `start`, descritos arriba.
