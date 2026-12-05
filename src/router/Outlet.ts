@@ -44,7 +44,7 @@ interface Level extends Listeners {
   readonly routeId: string
   readonly key: string
   readonly outlet: HTMLElement
-  data: unknown
+  shown: LayoutScreen
 }
 
 const listeners = (): Listeners => ({ updates: [], links: [], pages: [], actions: [] })
@@ -140,15 +140,15 @@ export const mount = <Rt extends AnyRoute>(
           dataKey: layout.key,
           params: layout.params,
           data: layout.data,
-          resources: {},
-          visit: null,
-          setVisit: () => undefined,
+          resources: layout.resources,
+          visit: layout.visit,
+          setVisit: (visit: never) => route && run(router.setVisit(route as Rt, visit)),
           onUpdate: (listener: Update) => own.updates.push(listener),
         })
         : document.createDocumentFragment()
       const inner = outletIn(node, layout.routeId)
       into.replaceChildren(node)
-      return { ...own, routeId: layout.routeId, key: layout.key, outlet: inner, data: layout.data }
+      return { ...own, routeId: layout.routeId, key: layout.key, outlet: inner, shown: layout }
     }
 
     const draw = (state: RouterState<Rt>) => {
@@ -164,10 +164,12 @@ export const mount = <Rt extends AnyRoute>(
       if (kept < levels.length || kept < layouts.length) shown = -1
       levels = levels.slice(0, kept)
       for (const [i, level] of levels.entries()) {
-        const data = layouts[i]!.data
-        if (data !== level.data) {
-          level.data = data
-          for (const listener of level.updates) listener({ data, resources: {}, visit: null })
+        const layout = layouts[i]!
+        if (layout !== level.shown) {
+          level.shown = layout
+          for (const listener of level.updates) {
+            listener({ data: layout.data, resources: layout.resources, visit: layout.visit })
+          }
         }
       }
       for (const layout of layouts.slice(kept)) {

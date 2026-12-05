@@ -8,8 +8,9 @@ Un router sobre la Navigation API y Effect, rehecho a partir de la primera itera
 ```sh
 npm install
 npm run dev        # la demo en http://localhost:5173
-npm run check      # tipos (tsc) y tests unitarios (vitest)
+npm run check      # tipos (tsc) y tests unitarios (vitest), incluidos los de la revisión (test/review)
 npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
+npm run review     # las pruebas de navegador de la revisión adversarial (scripts/review)
 ```
 
 `npm run e2e` usa los navegadores de Playwright: `npx playwright install chromium webkit` la primera vez.
@@ -48,15 +49,15 @@ npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
     antes de dibujarse). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad.
   - `tags`: nombres a los que responde el dato además de su clave (la lista del catálogo: `projects`).
   - `enter` y `exit`: un `Motion` (`src/router/Motion.ts`), que es un tipo de View Transition y su CSS.
-- `src/router/DataCache.ts`: el cache de datos, un servicio aparte del router, hecho con piezas de
-  Effect: `Cache` (una carga por clave, compartida; valores en memoria), `PersistedCache` sobre
-  `Persistence` y `KeyValueStore` (guarda lo que la ruta declara en `persist`, codificado con su Schema)
-  y `PubSub` (avisa qué clave cambió). La Layer elige dónde se guarda: `DataCache.layerMemory`,
-  `DataCache.layerSessionStorage` o `DataCache.layerLocalStorage`. Lo propio es lo que Effect no tiene:
-  mostrar lo viejo mientras se recarga (stale-while-revalidate), la versión de cada clave para descartar
-  fotos viejas del historial y una lectura síncrona para el primer frame. Las claves son por entidad
-  (la opción `key` de la ruta, por ejemplo `project:42`), así que dos rutas que muestran lo mismo
-  comparten el valor.
+- `src/router/DataCache.ts`: el cache de datos, un servicio aparte del router. Una carga por clave a
+  la vez, compartida y que sigue aunque quien la pidió deje de esperar. Cada escritura, expiración o
+  invalidación avanza un reloj: una carga solo escribe si nada tocó su clave o sus tags desde que empezó,
+  así que una respuesta tardía nunca pisa una más nueva. Detrás de la memoria, `Persistence` de Effect
+  sobre el `KeyValueStore` que elige la Layer (`layerMemory`, `layerSessionStorage`,
+  `layerLocalStorage`) guarda lo que la ruta declara en `persist`, con los plazos de su respuesta. Cada
+  clave lleva una versión (un token por escritura, distinto entre pestañas) para descartar fotos viejas
+  del historial. Las claves son por entidad (la opción `key` de la ruta), así que dos rutas que muestran
+  lo mismo comparten el valor.
 - `src/router/NavigationBackend.ts`: la navegación (Navigation API nativa, emulada o en memoria).
 - `src/router/Router.ts`: orquesta las dos cosas: decide cada navegación y lee a través del cache.
 - `src/router/Outlet.ts`: monta la vista de cada ruta. Una pantalla nueva reemplaza la anterior; la

@@ -75,9 +75,11 @@ describe("regresiones del contrato de navegación", () => {
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).not.toBe("Loading"))
       return router.snapshot().screen._tag
     }).pipe(Effect.scoped, Effect.provide(NavigationBackend.layerMemory("https://app.test/p/c")), Effect.provide(DataCache.layerMemory))
-    // Un proyecto bien tipado exige Layer.succeed(Store, ...) en la línea siguiente.
+    // Adapted to the fix: the type now requires Store, so leaving it out does not compile.
+    // @ts-expect-error The child's Store is part of what Router.make needs.
     const unchecked: Effect.Effect<string, never, never> = program
-    expect(await Effect.runPromise(unchecked)).toBe("Ready")
+    void unchecked
+    expect(await Effect.runPromise(program.pipe(Effect.provideService(Store, { read: () => "stored" })))).toBe("Ready")
   })
 
   it("un escape de porcentaje mal formado en un parámetro de hoja se rechaza", () => {

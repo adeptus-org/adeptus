@@ -26,7 +26,7 @@ const CacheLayer = { memory: DataCache.layerMemory, session: DataCache.layerSess
 ]
 
 const Services = ProjectApi.fake().pipe(Layer.provideMerge(NextScenario.layer))
-const AppLayer = Layer.effect(AppRouter, Router.make<AppRoute>({ routes })).pipe(
+const AppLayer = Layer.effect(AppRouter, Router.make({ routes })).pipe(
   Layer.provide(NavigationBackend.layerBrowser(preference === "auto" ? undefined : preference)),
   Layer.provide(CacheLayer),
   Layer.provideMerge(Services),

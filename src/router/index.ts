@@ -17,6 +17,7 @@ export type {
   ParamsOf,
   ResourcesOf,
   ResourceState,
+  RoutesOf,
   ServicesOf,
   View,
   ViewProps,

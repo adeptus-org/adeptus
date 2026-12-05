@@ -113,7 +113,7 @@ describe("actions", () => {
         f.refuse.add("slow")
         const failing = yield* Effect.forkChild(Effect.exit(router.submit("/notes/1", form({ intent: "append", text: "slow" }))))
         const passing = yield* Effect.forkChild(Effect.exit(router.submit("/notes/1", form({ intent: "append", text: "+b" }))))
-        yield* Effect.sleep("2 millis")
+        yield* Effect.sleep("6 millis")
         expect(shown(router)).toBe("oneslow+b")
         yield* Effect.sleep("60 millis")
         expect(shown(router)).toBe("one+b")

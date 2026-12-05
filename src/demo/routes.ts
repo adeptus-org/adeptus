@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Motion, Route } from "../router"
+import type { RoutesOf } from "../router"
 import { Project, ProjectApi, ProjectId } from "./api"
 import {
   activityLoadingView,
@@ -140,4 +141,4 @@ export const activity = Route.define("/activity", {
 
 export const routes = [catalog, projectLayout, activity] as const
 /** Every route, the layout's children included: what the router's screens are typed by. */
-export type AppRoute = (typeof routes)[number] | typeof project | typeof projectEdit
+export type AppRoute = RoutesOf<(typeof routes)[number]>

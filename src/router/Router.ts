@@ -27,6 +27,7 @@ import type {
   ResourceState,
   ResourcesOf,
   ServicesOf,
+  RoutesOf,
   VisitTypeOf,
 } from "./Route"
 
@@ -39,6 +40,10 @@ export interface LayoutScreen {
   readonly key: string
   readonly params: unknown
   readonly data: unknown
+  /** Its resources, each with its own state, as a page's. */
+  readonly resources: Readonly<Record<string, ResourceState<unknown, unknown>>>
+  /** Its visit, decoded with its own schema, kept in the entry beside the page's. */
+  readonly visit: unknown
 }
 
 type ScreenOf<Rt> = Rt extends AnyRoute ?
@@ -203,6 +208,8 @@ const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
 /** What the router keeps in a history entry, under its own key. */
 interface OwnState {
   readonly visit?: unknown
+  /** The visits of the layouts around the page, by route id. */
+  readonly layoutVisits?: Readonly<Record<string, unknown>>
   /** The loader's data, encoded: a snapshot of its cache key at `version`. */
   readonly data?: { readonly href: string; readonly key: string; readonly version: string; readonly value: unknown }
   readonly resources?: Readonly<Record<string, { readonly version: string; readonly value: unknown }>>
@@ -220,12 +227,14 @@ type Found = Match & { invalid: null }
 
 export const make = <Rt extends AnyRoute>(
   options: RouterOptions<Rt>,
-): Effect.Effect<Router<Rt>, never, NavigationBackend | DataCache | Scope.Scope | ServicesOf<Rt>> =>
+  // The routes given and every one under them: their screens, and the services every
+  // loader, resource and action of the whole tree needs.
+): Effect.Effect<Router<RoutesOf<Rt>>, never, NavigationBackend | DataCache | Scope.Scope | ServicesOf<RoutesOf<Rt>>> =>
   Effect.gen(function*() {
     const backend = yield* NavigationBackend
     const cache = yield* DataCache
     const scope = yield* Scope.Scope
-    const services = yield* Effect.context<ServicesOf<Rt>>()
+    const services = yield* Effect.context<ServicesOf<RoutesOf<Rt>>>()
     const routes = rank(options.routes)
     // Every route, layouts and children included, to find one by its id.
     const allRoutes = flatten(options.routes)
@@ -460,6 +469,40 @@ export const make = <Rt extends AnyRoute>(
         }
       })
 
+    /** Loads one resource of a layout. Its value reaches the layout through the cache's
+     * change; a failure is told to it here. */
+    const loadLayoutResource = (
+      layout: Found,
+      url: URL,
+      name: string,
+      effect: Effect.Effect<unknown, unknown, unknown>,
+      force: boolean,
+    ): Effect.Effect<void> =>
+      Effect.gen(function*() {
+        const key = resourceKeyOf(dataKeyOf(layout, url), name)
+        const result = yield* Effect.result(readKey(key, layout.route.staleMillis, layout.route.id, () => effect, force, undefined))
+        if (Result.isSuccess(result)) {
+          yield* updateLayout(dataKeyOf(layout, url), (shown) => ({
+            resources: { ...shown.resources, [name]: { _tag: "Ready", value: result.success.data } },
+          }))
+          if (result.success.source !== "network" && !force) yield* loadLayoutResource(layout, url, name, effect, true)
+          return
+        }
+        yield* updateLayout(dataKeyOf(layout, url), (shown) => ({
+          resources: { ...shown.resources, [name]: { _tag: "Failed", error: result.failure } },
+        }))
+      })
+
+    /** Changes the layout on display under a key, in place. */
+    const updateLayout = (key: string, change: (layout: LayoutScreen) => Partial<LayoutScreen>) =>
+      Effect.suspend(() => {
+        const screen = current.screen
+        const layouts = layoutsOf(screen)
+        if (!layouts.some((layout) => layout.key === key)) return Effect.void
+        const next = layouts.map((layout) => layout.key === key ? { ...layout, ...change(layout) } : layout)
+        return publish({ screen: { ...screen, layouts: next } as Screen<Rt> })
+      })
+
     /** Loads again every resource of the screen on display, behind what it shows. */
     const refreshResources = Effect.suspend(() => {
       const screen = current.screen
@@ -675,18 +718,85 @@ export const make = <Rt extends AnyRoute>(
             Rt
           >
 
+        // The page and its layouts load together, never one after another. Layouts
+        // that share the page's key share its one load, through the cache. A form posts
+        // to the page; its layouts only read, and hear the page's write. A failure is
+        // drawn at its own level: inside the layouts that loaded.
+        const layouts = chain?.layouts ?? []
+        const loadChain = (pageForce: boolean) =>
+          Effect.gen(function*() {
+            const [layoutResults, loaded] = yield* Effect.all([
+              Effect.forEach(
+                layouts,
+                // A layout under the page's own key reads it as the page does: from the store too.
+                (layout) =>
+                  Effect.result(read(
+                    layout,
+                    url,
+                    null,
+                    request.kind === "reload" && !swr,
+                    dataKeyOf(layout, url) === dataKeyOf(found, url) ? found.route.persistSpec?.data : undefined,
+                  )),
+                { concurrency: "unbounded" },
+              ),
+              Effect.result(read(found, url, request.formData, pageForce)),
+            ], { concurrency: "unbounded" })
+            const brokenAt = layoutResults.findIndex(Result.isFailure)
+            const held: Array<LayoutScreen> = []
+            for (const [i, result] of layoutResults.entries()) {
+              if (Result.isFailure(result) || (brokenAt >= 0 && i >= brokenAt)) break
+              const layout = layouts[i]!
+              const layoutKey = dataKeyOf(layout, url)
+              const effects = layout.route.resourcesOf({ data: result.success.data, params: layout.params })
+              const resources: Record<string, ResourceState<unknown, unknown>> = {}
+              for (const [name, effect] of Object.entries(effects)) {
+                const kept = cache.peek(resourceKeyOf(layoutKey, name), layout.route.staleMillis)
+                resources[name] = kept ? { _tag: "Ready", value: kept.data } : { _tag: "Loading" }
+                // Loaded in the cache's own time: it outlives the page, and its value
+                // reaches the layout through the cache's change.
+                if (!kept || kept.stale) yield* Effect.forkIn(loadLayoutResource(layout, url, name, effect, kept !== null), scope)
+              }
+              const raw = ownState(request.entryState).layoutVisits?.[layout.route.id]
+              held.push({
+                routeId: layout.route.id,
+                key: layoutKey,
+                params: layout.params,
+                data: result.success.data,
+                resources,
+                visit: (request.kind === "traverse" || request.kind === "reload") && raw !== undefined && layout.route.visitSchema
+                  ? Option.getOrNull(Schema.decodeUnknownOption(layout.route.visitSchema)(raw))
+                  : null,
+              })
+              // Loaded again behind it when stale; the cache's change reaches the layout.
+              const source = result.success.source
+              if (source === "stale-cache" || source === "stored") {
+                yield* Effect.forkIn(Effect.ignore(read(layouts[i]!, url, null, true)), scope)
+              }
+            }
+            const failure = brokenAt >= 0
+              ? { at: layouts[brokenAt]! as Match, result: layoutResults[brokenAt]! }
+              : Result.isFailure(loaded)
+              ? { at: found as Match, result: loaded }
+              : null
+            return { layoutResults, loaded, held, failure }
+          })
+
         // An immediate commit moves the URL now and loads in place, unless the
-        // cache already has the data. Back, Forward and reload always wait.
+        // cache already has the data. Back, Forward and reload always wait. It loads
+        // what a deferred one would: its layouts and its page, side by side.
         if (
           route.commitWhen === "immediate" && request.deferred && !force &&
           !cache.peek(dataKeyOf(found, url), route.staleMillis)
         ) {
           const shown = loading(url, found)
           const loadInPlace = Effect.gen(function*() {
-            const loaded = yield* Effect.result(read(found, url, request.formData, false))
+            const { failure, held, loaded } = yield* loadChain(false)
             if (current.screen.screenId !== shown.screenId) return
-            if (Result.isFailure(loaded)) return yield* publish({ screen: failed(loaded.failure) })
-            const ready = yield* readyScreen(found, url, loaded.success.data, visit)
+            if (failure && Result.isFailure(failure.result)) {
+              return yield* publish({ screen: failed(failure.result.failure as LoadError<ErrorOf<Rt>>, failure.at, held) })
+            }
+            if (Result.isFailure(loaded)) return
+            const ready = yield* readyScreen(found, url, loaded.success.data, visit, held, loaded.success.keep)
             // The loading view goes, and the focus it held with it: it moves to the page.
             yield* publish({ screen: ready.screen, source: loaded.success.source })
             if (typeof document !== "undefined" && (document.activeElement === null || document.activeElement === document.body)) {
@@ -698,40 +808,7 @@ export const make = <Rt extends AnyRoute>(
         }
 
         yield* publish({ pending: { href, key: request.key, id }, linkFailure: null })
-        // The page and its layouts load together, never one after another. Layouts
-        // that share the page's key share its one load, through the cache.
-        const layouts = chain?.layouts ?? []
-        const [layoutResults, loaded] = yield* Effect.all([
-          // A form posts to the page; its layouts only read, and hear the page's write.
-          Effect.forEach(
-            layouts,
-            // A layout under the page's own key reads it as the page does: from the store too.
-            (layout) =>
-              Effect.result(read(
-                layout,
-                url,
-                null,
-                request.kind === "reload" && !swr,
-                dataKeyOf(layout, url) === dataKeyOf(found, url) ? found.route.persistSpec?.data : undefined,
-              )),
-            { concurrency: "unbounded" },
-          ),
-          Effect.result(read(found, url, request.formData, force)),
-        ], { concurrency: "unbounded" })
-
-        // A failure is drawn at its own level: inside the layouts that loaded.
-        const brokenAt = layoutResults.findIndex(Result.isFailure)
-        const held: Array<LayoutScreen> = []
-        for (const [i, result] of layoutResults.entries()) {
-          if (Result.isFailure(result) || (brokenAt >= 0 && i >= brokenAt)) break
-          held.push({ routeId: layouts[i]!.route.id, key: dataKeyOf(layouts[i]!, url), params: layouts[i]!.params, data: result.success.data })
-          // Loaded again behind it when stale; the cache's change reaches the layout.
-          const source = result.success.source
-          if (source === "stale-cache" || source === "stored") yield* Effect.forkIn(Effect.ignore(read(layouts[i]!, url, null, true)), scope)
-        }
-        const failure = brokenAt >= 0
-          ? { at: layouts[brokenAt]! as Match, result: layoutResults[brokenAt]! }
-          : Result.isFailure(loaded) ? { at: found as Match, result: loaded } : null
+        const { failure, held, layoutResults, loaded } = yield* loadChain(force)
         if (failure && Result.isFailure(failure.result)) {
           const error = failure.result.failure as LoadError<ErrorOf<Rt>>
           const placement = error._tag === "LoadFailed" ? failure.at.route.placementOf(error.error) : "destination"
@@ -777,6 +854,15 @@ export const make = <Rt extends AnyRoute>(
         if (!held) return Effect.void
         // A layout showing the key changes in place, whatever the page under it is.
         const layouts = layoutsOf(screen)
+        const ofLayout = layouts.find((layout) => key.startsWith(`${layout.key}#`))
+        if (ofLayout) {
+          const name = key.slice(ofLayout.key.length + 1)
+          const updated = updateLayout(ofLayout.key, (shown) => ({
+            resources: { ...shown.resources, [name]: { _tag: "Ready", value: held.data } },
+          }))
+          if (screen._tag !== "Ready" || !key.startsWith(`${screen.key}#`)) return updated
+          return Effect.andThen(updated, Effect.suspend(() => onPage(key, held.data)))
+        }
         if (layouts.some((layout) => layout.key === key)) {
           const next = layouts.map((layout) => layout.key === key ? { ...layout, data: held.data } : layout)
           const updated = publish({ screen: { ...screen, layouts: next } as Screen<Rt> })
@@ -938,7 +1024,9 @@ export const make = <Rt extends AnyRoute>(
     // With nothing kept (an address typed or followed from elsewhere) the router
     // starts on the Loading screen, which an outlet draws as the route's
     // loadingView, and the data replaces it when it comes.
-    const first = decide({
+    // Numbered now, before anything else can start: whatever comes after it is newer.
+    const firstId = ++started
+    const first = decideAs({
       url: initialUrl,
       kind: backend.activation(),
       deferred: false,
@@ -948,7 +1036,7 @@ export const make = <Rt extends AnyRoute>(
       entryState: backend.currentState(),
       drawnByBrowser: false,
       initial: true,
-    }).pipe(Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void))
+    }, firstId).pipe(Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void))
     const firstFound = match(routes, initialUrl)
     // Kept: in the entry, or in the data cache's store (a reload over sessionStorage
     // or localStorage). Either is drawn without the network, so it is waited for.
@@ -1003,9 +1091,16 @@ export const make = <Rt extends AnyRoute>(
         Effect.suspend(() => {
           const screen = current.screen
           const schema = route.visitSchema
-          if (screen._tag !== "Ready" || screen.routeId !== route.id || !schema) return Effect.void
+          if (!schema) return Effect.void
           const encoded = Schema.encodeUnknownOption(schema)(visit)
           if (Option.isNone(encoded)) return Effect.void
+          // A layout around the page keeps its visit beside the page's.
+          const layout = layoutsOf(screen).find((candidate) => candidate.routeId === route.id)
+          if (layout) {
+            writeOwn(screen.href, (own) => ({ ...own, layoutVisits: { ...own.layoutVisits, [route.id]: encoded.value } }))
+            return updateLayout(layout.key, () => ({ visit }))
+          }
+          if (screen._tag !== "Ready" || screen.routeId !== route.id) return Effect.void
           writeOwn(screen.href, (own) => ({ ...own, visit: encoded.value }))
           return updateScreen(screen.screenId, () => ({ visit } as Partial<Screen<Rt>>))
         }),
@@ -1019,7 +1114,7 @@ export const make = <Rt extends AnyRoute>(
       cache,
       forScreen: (effect) => FiberSet.run(screenFibers, effect) as never,
     }
-    return router
+    return router as unknown as Router<RoutesOf<Rt>>
   })
 
 export const Router = { make }

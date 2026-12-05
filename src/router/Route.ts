@@ -177,7 +177,17 @@ export type ActionErrorOf<Rt> = Rt extends { readonly "~types": { readonly actio
 
 // Options -----------------------------------------------------------------------
 
-interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res extends Resources, VS, Acts extends Actions = {}> {
+interface RouteOptions<
+  Id extends string,
+  Params extends Values,
+  Data,
+  E,
+  R,
+  Res extends Resources,
+  VS,
+  Acts extends Actions = {},
+  Ch extends ReadonlyArray<AnyRoute> = [],
+> {
   readonly id: Id
   readonly load: (context: LoadContext<Params>) => Effect.Effect<Data, E, R>
   /** What the data is, as a key of the data cache: the thing it is, not the
@@ -218,7 +228,7 @@ interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res
    * give their whole path, the layout's included, and declare its params too, so
    * the layout's params reach them typed. Moving between two children of one
    * layout leaves the layout in place, with what it holds. */
-  readonly children?: ReadonlyArray<AnyRoute>
+  readonly children?: Ch
   readonly enter?: MotionInput
   readonly exit?: MotionInput
 }
@@ -239,12 +249,33 @@ type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}`
 type CheckKeys<Path extends string, S extends ParamsSchema> = [
   Exclude<PathKeys<Path>, keyof S["fields"]> | Exclude<keyof S["fields"], PathKeys<Path>>,
 ] extends [never] ? unknown : never
-type WithParams<Path extends string, S extends ParamsSchema, Id extends string, Data, E, R, Res extends Resources, VS, Acts extends Actions> =
-  RouteOptions<Id, S["Type"], Data, E, R, Res, VS, Acts> & {
+type WithParams<
+  Path extends string,
+  S extends ParamsSchema,
+  Id extends string,
+  Data,
+  E,
+  R,
+  Res extends Resources,
+  VS,
+  Acts extends Actions,
+  Ch extends ReadonlyArray<AnyRoute>,
+> =
+  RouteOptions<Id, S["Type"], Data, E, R, Res, VS, Acts, Ch> & {
     readonly params: S & CheckKeys<NoInfer<Path>, NoInfer<S>>
   }
-type WithoutParams<Path extends string, Id extends string, Data, E, R, Res extends Resources, VS, Acts extends Actions> =
-  & RouteOptions<Id, {}, Data, E, R, Res, VS, Acts>
+type WithoutParams<
+  Path extends string,
+  Id extends string,
+  Data,
+  E,
+  R,
+  Res extends Resources,
+  VS,
+  Acts extends Actions,
+  Ch extends ReadonlyArray<AnyRoute>,
+> =
+  & RouteOptions<Id, {}, Data, E, R, Res, VS, Acts, Ch>
   & { readonly params?: never }
   & ([PathKeys<NoInfer<Path>>] extends [never] ? unknown : never)
 
@@ -291,6 +322,7 @@ export interface DefinedRoute<
   Res extends Resources = {},
   VS = undefined,
   Acts extends Actions = {},
+  Ch extends ReadonlyArray<AnyRoute> = [],
 > extends AnyRoute {
   readonly id: Id
   readonly path: Path
@@ -304,6 +336,7 @@ export interface DefinedRoute<
     readonly error: E
     readonly services: R | ResourceServices<Res> | ActionServices<Acts>
     readonly actions: Acts
+    readonly children: Ch[number]
     readonly resources: ResourceStates<Res>
     readonly visit: VisitOf<VS>
   }
@@ -314,11 +347,19 @@ export type DataOf<Rt> = Rt extends { readonly "~types": { readonly data: infer 
 export type ErrorOf<Rt> = Rt extends { readonly "~types": { readonly error: infer E } } ? E : never
 export type ServicesOf<Rt> = Rt extends { readonly "~types": { readonly services: infer R } } ? R : never
 export type ResourcesOf<Rt> = Rt extends { readonly "~types": { readonly resources: infer X } } ? X : never
+/** A route and every route under it, its layouts' children included. */
+export type TreeOf<Rt> = Rt | (Rt extends { readonly "~types": { readonly children: infer C } } ? [C] extends [never] ? never
+  : TreeOf<C>
+  : never)
+
+/** Every route of the tree under the ones given, as routes. */
+export type RoutesOf<Rt> = Extract<TreeOf<Rt>, AnyRoute>
+
 export type VisitTypeOf<Rt> = Rt extends { readonly "~types": { readonly visit: infer V } } ? V : never
 
 const DEFAULT_STALE = Duration.seconds(30)
 
-type AnyOptions = RouteOptions<string, never, unknown, unknown, unknown, Resources, unknown, Actions> & {
+type AnyOptions = RouteOptions<string, never, unknown, unknown, unknown, Resources, unknown, Actions, ReadonlyArray<AnyRoute>> & {
   params?: ParamsSchema
 }
 
@@ -332,7 +373,8 @@ function define<
   Res extends Resources = {},
   VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
->(path: Path, options: WithParams<Path, S, Id, Data, E, R, Res, VS, Acts>): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts>
+  const Ch extends ReadonlyArray<AnyRoute> = [],
+>(path: Path, options: WithParams<Path, S, Id, Data, E, R, Res, VS, Acts, Ch>): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts, Ch>
 function define<
   const Path extends string,
   const Id extends string,
@@ -342,7 +384,8 @@ function define<
   Res extends Resources = {},
   VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
->(path: Path, options: WithoutParams<Path, Id, Data, E, R, Res, VS, Acts>): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts>
+  const Ch extends ReadonlyArray<AnyRoute> = [],
+>(path: Path, options: WithoutParams<Path, Id, Data, E, R, Res, VS, Acts, Ch>): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts, Ch>
 function define<
   const Path extends string,
   const S extends ParamsSchema,
@@ -353,9 +396,10 @@ function define<
   Res extends Resources = {},
   VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
+  const Ch extends ReadonlyArray<AnyRoute> = [],
 >(
-  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, VS, Acts>,
-): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts>
+  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, VS, Acts, Ch>,
+): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts, Ch>
 function define<
   const Path extends string,
   const Id extends string,
@@ -365,9 +409,10 @@ function define<
   Res extends Resources = {},
   VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
+  const Ch extends ReadonlyArray<AnyRoute> = [],
 >(
-  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, VS, Acts>,
-): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts>
+  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, VS, Acts, Ch>,
+): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts, Ch>
 function define(input: string | object, options?: object): unknown {
   const spec = (typeof input === "string" ? { ...options, path: input } : input) as AnyOptions & { path: string }
   const placement = spec.onLoadError ?? "origin"
@@ -386,8 +431,14 @@ function define(input: string | object, options?: object): unknown {
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
     tagsOf: (params: unknown, data: unknown) => spec.tags ? spec.tags({ params: params as never, data }) : [],
     actionsOf: spec.actions ? spec.actions({ action: (action) => action }) : {},
-    keyOf: (params: unknown, url: URL) =>
-      spec.key ? spec.key({ params: params as never, url }) : `${spec.id}:${url.pathname}${url.search}`,
+    // Without a key: the address the route itself matched. A layout matches only its
+    // prefix, so its pages, and their queries, never change what it is.
+    keyOf: (params: unknown, url: URL) => {
+      if (spec.key) return spec.key({ params: params as never, url })
+      if (!spec.children?.length) return `${spec.id}:${url.pathname}${url.search}`
+      const own = spec.path === "/" ? 1 : spec.path.split("/").length
+      return `${spec.id}:${url.pathname.split("/").slice(0, own).join("/") || "/"}`
+    },
     resourcesOf: (context: { data: unknown; params: unknown }) =>
       spec.resources ? spec.resources(context as { data: unknown; params: never }) : {},
     views: { view: spec.view, errorView: spec.errorView, loadingView: spec.loadingView },
@@ -446,9 +497,11 @@ function chainOf(routes: ReadonlyArray<AnyRoute>, actual: ReadonlyArray<string>)
   for (const route of rank(routes)) {
     const parts = segments(route.path)
     if (route.children.length) {
-      if (!fits(parts, actual, true)) continue
+      // A layout at the root is the empty prefix: "/" holds "/c".
+      const prefix = route.path === "/" ? [""] : parts
+      if (!fits(prefix, actual, true)) continue
       const inner = chainOf(route.children, actual)
-      if (inner) return { layouts: [{ route, parts }, ...inner.layouts], page: inner.page }
+      if (inner) return { layouts: [{ route, parts: prefix }, ...inner.layouts], page: inner.page }
       continue
     }
     if (fits(parts, actual, false)) return { layouts: [], page: { route, parts } }
@@ -508,7 +561,13 @@ export function matchChain(routes: ReadonlyArray<AnyRoute>, url: URL):
   const actual = segments(url.pathname)
   const chain = chainOf(routes, actual)
   if (!chain) return null
-  const layouts = chain.layouts.map((layout) => decodeAt(layout, actual))
-    .filter((layout): layout is Match & { invalid: null } => layout.invalid === null)
+  // A layout whose params do not decode stops the chain there: it is the page that
+  // says why, under the layouts above it, and nothing below it loads.
+  const layouts: Array<Match & { invalid: null }> = []
+  for (const layout of chain.layouts) {
+    const decoded = decodeAt(layout, actual)
+    if (decoded.invalid) return { layouts, page: decoded }
+    layouts.push(decoded)
+  }
   return { layouts, page: decodeAt(chain.page, actual) }
 }
