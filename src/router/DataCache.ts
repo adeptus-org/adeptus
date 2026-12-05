@@ -1,4 +1,20 @@
-import { Clock, Context, Effect, Exit, Fiber, Layer, Option, PrimaryKey, PubSub, Schema, Scope } from "effect"
+import {
+  Cause,
+  Clock,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  FiberMap,
+  Layer,
+  Option,
+  PrimaryKey,
+  PubSub,
+  Random,
+  Schema,
+  Scope,
+  SynchronizedRef,
+} from "effect"
 import { KeyValueStore, Persistable, Persistence } from "effect/persistence"
 import type { Freshness } from "./Freshness"
 
@@ -7,19 +23,19 @@ import type { Freshness } from "./Freshness"
  * value of a thing is, for every route that shows it. The router reads through it
  * and knows nothing of how it keeps what it holds.
  *
- * Every key has one writer at a time, and every write a generation. A load records
- * the generation it started at and writes only if nothing was written, expired or
- * invalidated for that key, or for a tag it answers to, in between: a late answer
- * never overwrites a later one. A load is shared by every reader of its key, and
- * goes on when they stop waiting; a forced read joins a load that started after the
- * last write, and starts one otherwise.
- *
- * Behind memory, Effect's `Persistence` over the `KeyValueStore` the Layer chooses
- * (memory, `sessionStorage` or `localStorage`) keeps what a read names a schema for,
- * with the times its response allowed. A value past them is not drawn from there.
- * Each key also has a version there: a token written with every value, which tells
- * a snapshot a history entry kept from whatever was written after it, in this tab or
- * another. A `PubSub` tells of every key whose value changed.
+ * - Loads run in a `FiberMap`, one per key: shared by every reader, and going on
+ *   when its readers stop waiting. A forced read joins a load that started after the
+ *   key was last written, and replaces it otherwise.
+ * - What is held lives in one `SynchronizedRef`, changed atomically. Every write,
+ *   expiry and invalidation moves its clock; a load writes only if neither its key
+ *   nor a tag of its data moved since it started, so a late answer never overwrites
+ *   a later one.
+ * - Behind memory, `Persistence` over the `KeyValueStore` the Layer chooses (memory,
+ *   `sessionStorage`, `localStorage`) keeps what a read names a schema for, with the
+ *   times its response allowed. Each key also has a version there: a token written
+ *   with every value, which tells a snapshot in a history entry from whatever was
+ *   written after it, in this tab or another.
+ * - A `PubSub` tells of every key whose value changed.
  */
 export interface CacheRead {
   readonly data: unknown
@@ -84,11 +100,79 @@ export interface DataCacheShape {
 
 export class DataCache extends Context.Service<DataCache, DataCacheShape>()("effect-router/DataCache") {}
 
+// The state -------------------------------------------------------------------
+
+interface Held {
+  /** The value as written. */
+  readonly base: unknown
+  /** The value with the pending changes over it: what is shown. */
+  readonly data: unknown
+  readonly freshUntil: number
+  readonly usableUntil: number
+}
+
+interface Patch {
+  readonly id: number
+  readonly change: (data: unknown) => unknown
+}
+
+interface Entry {
+  readonly held: Held | undefined
+  readonly patches: ReadonlyArray<Patch>
+  readonly tags: ReadonlySet<string>
+  readonly schema: Codec | undefined
+  /** The clock when the load in flight started. */
+  readonly loadedFrom: number
+}
+
+interface State {
+  readonly clock: number
+  readonly entries: ReadonlyMap<string, Entry>
+  /** When each key or tag was last written, expired or invalidated. */
+  readonly touched: ReadonlyMap<string, number>
+}
+
+const emptyEntry: Entry = { held: undefined, patches: [], tags: new Set(), schema: undefined, loadedFrom: 0 }
+
+const entryOf = (state: State, name: string): Entry => state.entries.get(name) ?? emptyEntry
+
+const withEntry = (state: State, name: string, change: (entry: Entry) => Entry): State => ({
+  ...state,
+  entries: new Map(state.entries).set(name, change(entryOf(state, name))),
+})
+
+const touching = (state: State, names: Iterable<string>): State => {
+  const touched = new Map(state.touched)
+  let clock = state.clock
+  for (const name of names) touched.set(name, ++clock)
+  return { ...state, clock, touched }
+}
+
+const touchedSince = (state: State, names: Iterable<string>, since: number) => {
+  for (const name of names) if ((state.touched.get(name) ?? 0) > since) return true
+  return false
+}
+
+const compose = (patches: ReadonlyArray<Patch>, base: unknown) => patches.reduce((data, { change }) => change(data), base)
+
+const holding = (entry: Entry, base: unknown, freshUntil: number, usableUntil: number): Entry => ({
+  ...entry,
+  held: { base, data: compose(entry.patches, base), freshUntil, usableUntil },
+})
+
+/** The patches changed: what is shown is worked out again from what was written. */
+const repatched = (entry: Entry, patches: ReadonlyArray<Patch>): Entry => ({
+  ...entry,
+  patches,
+  held: entry.held && { ...entry.held, data: compose(patches, entry.held.base) },
+})
+
+// The store -------------------------------------------------------------------
+
 /** How long the store keeps a value at most, whatever its response said. */
 const STORED_FOR_MILLIS = 7 * 24 * 60 * 60 * 1000
 
-const Timed = (schema: Codec) =>
-  Schema.Struct({ value: schema, freshUntil: Schema.Number, usableUntil: Schema.Number })
+const Timed = (schema: Codec) => Schema.Struct({ value: schema, freshUntil: Schema.Number, usableUntil: Schema.Number })
 
 /** A key as `Persistence` wants it: `Persistable`, its value encoded with the read's schema. */
 class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {
@@ -101,253 +185,243 @@ class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {
   }
 }
 
-interface Held {
-  base: unknown
-  data: unknown
-  freshUntil: number
-  usableUntil: number
-}
-
-interface Inflight {
-  readonly fiber: Fiber.Fiber<{ data: unknown; keep: boolean }, unknown>
-  readonly generation: number
-}
-
 const finite = (n: number) => Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER
+
+interface Loaded {
+  readonly data: unknown
+  readonly keep: boolean
+}
+
+// The cache -------------------------------------------------------------------
 
 export const make: Effect.Effect<
   DataCacheShape,
   never,
   Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence
 > = Effect.gen(function*() {
-  const scope = yield* Scope.Scope
+  const clock = yield* Clock.Clock
+  const random = yield* Random.Random
   const versions = KeyValueStore.prefix(yield* KeyValueStore.KeyValueStore, "effect-router:version:")
   const store = yield* (yield* Persistence.Persistence).make({
     storeId: "effect-router",
     timeToLive: () => STORED_FOR_MILLIS,
   })
   const changed = yield* PubSub.unbounded<string>()
+  const loads = yield* FiberMap.make<string, Loaded, unknown>()
+  const state = yield* SynchronizedRef.make<State>({ clock: 0, entries: new Map(), touched: new Map() })
 
-  const held = new Map<string, Held>()
-  const inflight = new Map<string, Inflight>()
-  const patches = new Map<string, Array<{ readonly id: number; readonly change: (data: unknown) => unknown }>>()
-  const tagsOf = new Map<string, ReadonlySet<string>>()
-  const schemas = new Map<string, Codec>()
-  // Every write, expiry and invalidation of a name (a key or a tag) moves the clock.
-  let clock = 0
-  const touched = new Map<string, number>()
-  const touch = (name: string) => touched.set(name, ++clock)
-  const touchedSince = (names: Iterable<string>, since: number) => {
-    for (const name of names) if ((touched.get(name) ?? 0) > since) return true
-    return false
-  }
-
-  const compose = (name: string, base: unknown) =>
-    (patches.get(name) ?? []).reduce((data, { change }) => change(data), base)
+  const now = () => clock.currentTimeMillisUnsafe()
+  const peekEntry = (name: string) => entryOf(SynchronizedRef.getUnsafe(state), name)
   const tell = (name: string) => PubSub.publish(changed, name)
 
   // Versions: a token per write. Another tab's write gives another token, so a
-  // snapshot is current only if no write, here or there, came after it.
+  // snapshot is current only if no write, here or there, came after it. The store
+  // never fails a read: what it cannot give is what it does not hold.
   const version = (name: string) => versions.get(name).pipe(Effect.map((raw) => raw ?? ""), Effect.orElseSucceed(() => ""))
-  const bump = (name: string) =>
-    Effect.flatMap(version(name), (now) => {
-      const count = Number.parseInt(now, 10) || 0
-      const token = `${count + 1}.${Math.random().toString(36).slice(2, 10)}`
-      return Effect.ignore(versions.set(name, token))
-    })
+  const bump = Effect.fnUntraced(function*(name: string) {
+    const count = Number.parseInt(yield* version(name), 10) || 0
+    yield* Effect.ignore(versions.set(name, `${count + 1}.${random.nextIntUnsafe().toString(36)}`))
+  })
 
   const fromStore = (name: string, schema: Codec) =>
     store.get(new StoreKey(name, schema)).pipe(
-      Effect.map((exit) => exit && Exit.isSuccess(exit) ? Option.some(exit.value as Held & { value: unknown }) : Option.none()),
-      Effect.orElseSucceed(() => Option.none<Held & { value: unknown }>()),
+      Effect.map((exit) =>
+        exit && Exit.isSuccess(exit)
+          ? Option.some(exit.value as { readonly value: unknown; readonly freshUntil: number; readonly usableUntil: number })
+          : Option.none()
+      ),
+      Effect.orElseSucceed(() => Option.none()),
     )
-  const toStore = (name: string, value: Held) => {
-    const schema = schemas.get(name)
-    if (!schema) return Effect.void
-    return Effect.ignore(store.set(
+
+  const toStore = Effect.fnUntraced(function*(name: string) {
+    const { held, schema } = peekEntry(name)
+    if (!schema || !held) return
+    yield* Effect.ignore(store.set(
       new StoreKey(name, schema),
-      Exit.succeed({ value: value.base, freshUntil: finite(value.freshUntil), usableUntil: finite(value.usableUntil) }),
+      Exit.succeed({ value: held.base, freshUntil: finite(held.freshUntil), usableUntil: finite(held.usableUntil) }),
     ))
-  }
-  const forget = (name: string) =>
-    Effect.suspend(() => {
-      held.delete(name)
-      const schema = schemas.get(name)
-      return schema ? Effect.ignore(store.remove(new StoreKey(name, schema))) : Effect.void
-    })
+  })
 
-  /** A value written: its times, its version, the store, and every screen showing it. */
-  const write = (name: string, base: unknown, freshUntil: number, usableUntil: number) =>
-    Effect.gen(function*() {
-      const value = { base, data: compose(name, base), freshUntil, usableUntil }
-      held.set(name, value)
-      touch(name)
+  const unstore = Effect.fnUntraced(function*(name: string) {
+    const { schema } = peekEntry(name)
+    if (schema) yield* Effect.ignore(store.remove(new StoreKey(name, schema)))
+  })
+
+  /** A value written: held, its key's clock moved, a new version, the store, and
+   * every screen showing it told. */
+  const write = Effect.fnUntraced(function*(name: string, base: unknown, freshUntil: number, usableUntil: number) {
+    yield* SynchronizedRef.update(state, (s) =>
+      touching(withEntry(s, name, (entry) => holding(entry, base, freshUntil, usableUntil)), [name]))
+    yield* bump(name)
+    yield* toStore(name)
+    yield* tell(name)
+  })
+
+  /** One load of a key, in the cache's own `FiberMap`: it outlives its readers. What
+   * it brings is written only if its key and its tags were left alone meanwhile. */
+  const load = Effect.fnUntraced(function*(name: string, options: ReadOptions, from: number) {
+    const data = yield* options.load
+    const at = now()
+    const said = options.freshness?.()
+    const tags = options.tags?.(data) ?? []
+    const current = yield* SynchronizedRef.updateAndGet(
+      state,
+      (s) => withEntry(s, name, (entry) => ({ ...entry, tags: new Set(tags) })),
+    )
+    if (touchedSince(current, [name, ...tags], from)) {
+      const held = entryOf(current, name).held
+      // Written since: that write is the latest word, and this answer is dropped.
+      if (held && (current.touched.get(name) ?? 0) > from && held.usableUntil > at) return { data: held.data, keep: true }
+      // Made old while in flight: drawn for who waited, never kept as fresh.
+      yield* write(name, data, 0, 0)
+      return { data: peekEntry(name).held!.data, keep: true }
+    }
+    if (said && !said.keep) {
+      // no-store: for the read that asked, and nobody after it.
+      yield* unstore(name)
+      yield* SynchronizedRef.update(state, (s) => touching(withEntry(s, name, (entry) => ({ ...entry, held: undefined })), [name]))
       yield* bump(name)
-      yield* toStore(name, value)
       yield* tell(name)
+      return { data: compose(entryOf(current, name).patches, data), keep: false }
+    }
+    const freshUntil = at + (said ? said.freshFor : options.staleMillis)
+    yield* write(name, data, freshUntil, said ? freshUntil + said.staleFor : Number.POSITIVE_INFINITY)
+    return { data: peekEntry(name).held!.data, keep: true }
+  })
+
+  /** Waits for the load of a key. One replaced by a forced read is followed to the
+   * load that replaced it. */
+  const awaitLoad = (name: string, fiber: Fiber.Fiber<Loaded, unknown>): Effect.Effect<Loaded, unknown> =>
+    Effect.flatMap(Fiber.await(fiber), (exit) => {
+      if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+        const next = FiberMap.getUnsafe(loads, name)
+        if (Option.isSome(next) && next.value !== fiber) return awaitLoad(name, next.value)
+      }
+      return exit
     })
 
-  /** Runs one load for a key, in the cache's own scope: it outlives its readers. */
-  const startLoad = (name: string, options: ReadOptions) =>
-    Effect.gen(function*() {
-      const generation = clock
-      const run = Effect.gen(function*() {
-        const data = yield* options.load
-        const at = yield* Clock.currentTimeMillis
-        const said = options.freshness?.()
-        const tags = options.tags?.(data) ?? []
-        if (tags.length) tagsOf.set(name, new Set(tags))
-        // Written or made old since this load started: its answer is not the latest.
-        if (touchedSince([name, ...tags], generation)) {
-          const current = held.get(name)
-          if (current && (touched.get(name) ?? 0) > generation && current.usableUntil > at) {
-            return { data: current.data, keep: true }
-          }
-          // Made old (an expiry) while in flight: drawn for who waited, never kept as fresh.
-          yield* write(name, data, 0, 0)
-          return { data: held.get(name)!.data, keep: true }
-        }
-        if (said && !said.keep) {
-          // no-store: for the read that asked, and nobody after it.
-          yield* forget(name)
-          touch(name)
-          yield* bump(name)
-          yield* tell(name)
-          return { data: compose(name, data), keep: false }
-        }
-        const freshUntil = at + (said ? said.freshFor : options.staleMillis)
-        const usableUntil = said ? freshUntil + said.staleFor : Number.POSITIVE_INFINITY
-        yield* write(name, data, freshUntil, usableUntil)
-        return { data: held.get(name)!.data, keep: true }
-      }).pipe(Effect.ensuring(Effect.sync(() => {
-        if (inflight.get(name)?.fiber === fiber) inflight.delete(name)
-      })))
-      const fiber: Fiber.Fiber<{ data: unknown; keep: boolean }, unknown> = yield* Effect.forkIn(run, scope)
-      inflight.set(name, { fiber, generation })
-      return fiber
-    })
+  const read = Effect.fn("DataCache.read")(function*(name: string, options: ReadOptions) {
+    yield* Effect.annotateCurrentSpan({ key: name, force: options.force })
+    if (options.schema) yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, schema: options.schema })))
+    const at = now()
+    const { held, loadedFrom } = peekEntry(name)
+    if (!options.force && held && at <= held.usableUntil) {
+      return { data: held.data, source: at > held.freshUntil ? "stale-cache" as const : "cache" as const, keep: true }
+    }
+    if (!options.force && !held && !(yield* FiberMap.has(loads, name)) && options.schema) {
+      const stored = yield* fromStore(name, options.schema)
+      if (Option.isSome(stored) && at <= stored.value.usableUntil) {
+        // Drawn at once, and stale: the caller loads it again behind it.
+        const after = yield* SynchronizedRef.updateAndGet(
+          state,
+          (s) => withEntry(s, name, (entry) => holding(entry, stored.value.value, 0, stored.value.usableUntil)),
+        )
+        return { data: entryOf(after, name).held!.data, source: "stored" as const, keep: true }
+      }
+    }
+    // A forced read joins a load that started after the key was last written; any
+    // other read joins whatever load is in flight.
+    const running = FiberMap.getUnsafe(loads, name)
+    const writtenAt = SynchronizedRef.getUnsafe(state).touched.get(name) ?? 0
+    const fiber = Option.isSome(running) && (!options.force || loadedFrom >= writtenAt)
+      ? running.value
+      : yield* Effect.gen(function*() {
+        const from = SynchronizedRef.getUnsafe(state).clock
+        yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, loadedFrom: from })))
+        return yield* FiberMap.run(loads, name, load(name, options, from))
+      })
+    const result = yield* awaitLoad(name, fiber)
+    return { data: result.data, source: "network" as const, keep: result.keep }
+  })
+
+  const setValue = Effect.fn("DataCache.set")(function*(name: string, data: unknown) {
+    const at = now()
+    const held = peekEntry(name).held
+    const freshFor = held ? Math.max(0, held.freshUntil - at) : 0
+    yield* write(name, data, at + freshFor, held?.usableUntil ?? Number.POSITIVE_INFINITY)
+  })
 
   return {
-    read: (name, options) =>
-      Effect.gen(function*() {
-        if (options.schema) schemas.set(name, options.schema)
-        const now = yield* Clock.currentTimeMillis
-        const current = held.get(name)
-        if (!options.force && current && now <= current.usableUntil) {
-          return {
-            data: current.data,
-            source: now > current.freshUntil ? "stale-cache" as const : "cache" as const,
-            keep: true,
-          }
-        }
-        if (!options.force && !current && !inflight.has(name) && options.schema) {
-          const stored = yield* fromStore(name, options.schema)
-          if (Option.isSome(stored) && now <= stored.value.usableUntil) {
-            // Drawn at once, and stale: the caller loads it again behind it.
-            const value = { base: stored.value.value, data: compose(name, stored.value.value), freshUntil: 0, usableUntil: stored.value.usableUntil }
-            held.set(name, value)
-            return { data: value.data, source: "stored" as const, keep: true }
-          }
-        }
-        // A forced read joins a load that started after the last write; any other read
-        // joins whatever load is in flight.
-        const running = inflight.get(name)
-        const fiber = running && (!options.force || running.generation >= (touched.get(name) ?? 0))
-          ? running.fiber
-          : yield* startLoad(name, options)
-        const result = yield* Fiber.join(fiber)
-        return { data: result.data, source: "network" as const, keep: result.keep }
-      }),
+    read,
     peek: (name) => {
-      const current = held.get(name)
-      const now = Date.now()
-      return current && now <= current.usableUntil ? { data: current.data, stale: now > current.freshUntil } : null
+      const held = peekEntry(name).held
+      const at = now()
+      return held && at <= held.usableUntil ? { data: held.data, stale: at > held.freshUntil } : null
     },
-    knows: (name) => held.has(name),
-    holds: (name, schema) =>
-      Effect.suspend(() => {
-        const current = held.get(name)
-        if (current) return Effect.succeed(Date.now() <= current.usableUntil)
-        if (!schema) return Effect.succeed(false)
-        return Effect.map(fromStore(name, schema), (stored) => Option.isSome(stored) && Date.now() <= stored.value.usableUntil)
-      }),
-    seed: (name, data, snapshot) =>
-      Effect.gen(function*() {
-        if (held.has(name)) return false
-        const now = yield* version(name)
-        if (now !== "" && now !== snapshot) return false
-        held.set(name, { base: data, data: compose(name, data), freshUntil: 0, usableUntil: Number.POSITIVE_INFINITY })
-        return true
-      }),
-    isCurrent: (name, snapshot) => Effect.map(version(name), (now) => now === "" || now === snapshot),
-    set: (name, data) =>
-      Effect.flatMap(Clock.currentTimeMillis, (at) => {
-        const current = held.get(name)
-        const stale = current ? Math.max(0, current.freshUntil - at) : 0
-        return write(name, data, at + stale, current?.usableUntil ?? Number.POSITIVE_INFINITY)
-      }),
-    update: (name, change) =>
-      Effect.suspend(() => {
-        const current = held.get(name)
-        return current ? write(name, change(current.base), current.freshUntil, current.usableUntil) : Effect.void
-      }),
+    knows: (name) => peekEntry(name).held !== undefined,
+    holds: Effect.fn("DataCache.holds")(function*(name: string, schema?: Codec) {
+      const held = peekEntry(name).held
+      if (held) return now() <= held.usableUntil
+      if (!schema) return false
+      const stored = yield* fromStore(name, schema)
+      return Option.isSome(stored) && now() <= stored.value.usableUntil
+    }),
+    seed: Effect.fn("DataCache.seed")(function*(name: string, data: unknown, snapshot: string) {
+      if (peekEntry(name).held) return false
+      const current = yield* version(name)
+      if (current !== "" && current !== snapshot) return false
+      yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => holding(entry, data, 0, Number.POSITIVE_INFINITY)))
+      return true
+    }),
+    isCurrent: (name, snapshot) => Effect.map(version(name), (current) => current === "" || current === snapshot),
+    set: setValue,
+    update: Effect.fn("DataCache.update")(function*(name: string, change: (data: unknown) => unknown) {
+      const held = peekEntry(name).held
+      if (held) yield* write(name, change(held.base), held.freshUntil, held.usableUntil)
+    }),
     invalidate: (name) =>
-      Effect.sync(() => {
-        const current = held.get(name)
-        if (current) current.freshUntil = 0
-        touch(name)
-      }),
+      SynchronizedRef.update(state, (s) =>
+        touching(
+          withEntry(s, name, (entry) => ({ ...entry, held: entry.held && { ...entry.held, freshUntil: 0 } })),
+          [name],
+        )),
     version,
-    patch: (name, id, change) =>
-      Effect.suspend(() => {
-        const current = held.get(name)
-        if (!current) return Effect.succeed(false)
-        patches.set(name, [...(patches.get(name) ?? []), { id, change }])
-        current.data = compose(name, current.base)
-        return Effect.as(tell(name), true)
-      }),
-    unpatch: (name, id) =>
-      Effect.suspend(() => {
-        const left = (patches.get(name) ?? []).filter((pending) => pending.id !== id)
-        if (left.length) patches.set(name, left)
-        else patches.delete(name)
-        const current = held.get(name)
-        if (!current) return Effect.void
-        current.data = compose(name, current.base)
-        return tell(name)
-      }),
-    keep: (name, id) =>
-      Effect.suspend(() => {
-        const pending = (patches.get(name) ?? []).find((patch) => patch.id === id)
-        const left = (patches.get(name) ?? []).filter((patch) => patch.id !== id)
-        if (left.length) patches.set(name, left)
-        else patches.delete(name)
-        const current = held.get(name)
-        if (!current || !pending) return Effect.void
-        // A write: a load that started before the change was made may not undo it.
-        return write(name, pending.change(current.base), current.freshUntil, current.usableUntil)
-      }),
-    expire: (names) =>
-      Effect.gen(function*() {
-        const wanted = new Set(names)
-        for (const name of wanted) touch(name)
-        const hit = [...new Set([...held.keys(), ...inflight.keys()])].filter((name) =>
-          wanted.has(name) || [...(tagsOf.get(name) ?? [])].some((tag) => wanted.has(tag)) ||
+    patch: Effect.fn("DataCache.patch")(function*(name: string, id: number, change: (data: unknown) => unknown) {
+      if (!peekEntry(name).held) return false
+      yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => repatched(entry, [...entry.patches, { id, change }])))
+      yield* tell(name)
+      return true
+    }),
+    unpatch: Effect.fn("DataCache.unpatch")(function*(name: string, id: number) {
+      yield* SynchronizedRef.update(
+        state,
+        (s) => withEntry(s, name, (entry) => repatched(entry, entry.patches.filter((patch) => patch.id !== id))),
+      )
+      yield* tell(name)
+    }),
+    keep: Effect.fn("DataCache.keep")(function*(name: string, id: number) {
+      const { held, patches } = peekEntry(name)
+      const made = patches.find((patch) => patch.id === id)
+      yield* SynchronizedRef.update(
+        state,
+        (s) => withEntry(s, name, (entry) => repatched(entry, entry.patches.filter((patch) => patch.id !== id))),
+      )
+      // A write: a load that started before the change was made may not undo it.
+      if (held && made) yield* write(name, made.change(held.base), held.freshUntil, held.usableUntil)
+    }),
+    expire: Effect.fn("DataCache.expire")(function*(names: ReadonlyArray<string>) {
+      const wanted = new Set(names)
+      const hit = yield* SynchronizedRef.modify(state, (s) => {
+        // Every key read so far has an entry, a load in flight among them.
+        const hits = [...s.entries.keys()].filter((name) =>
+          wanted.has(name) || [...entryOf(s, name).tags].some((tag) => wanted.has(tag)) ||
           [...wanted].some((given) => name.startsWith(`${given}#`))
         )
-        for (const name of hit) {
-          touch(name)
-          const current = held.get(name)
-          if (current) {
-            current.freshUntil = 0
-            current.usableUntil = 0
-          }
-          yield* bump(name)
-          const schema = schemas.get(name)
-          if (schema) yield* Effect.ignore(store.remove(new StoreKey(name, schema)))
+        let next = touching(s, [...wanted, ...hits])
+        for (const name of hits) {
+          next = withEntry(next, name, (entry) => ({
+            ...entry,
+            held: entry.held && { ...entry.held, freshUntil: 0, usableUntil: 0 },
+          }))
         }
-        return hit
-      }),
+        return [hits, next] as const
+      })
+      for (const name of hit) {
+        yield* bump(name)
+        yield* unstore(name)
+      }
+      return hit
+    }),
     changes: PubSub.subscribe(changed),
   } satisfies DataCacheShape
 })
