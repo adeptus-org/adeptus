@@ -1,0 +1,151 @@
+// Drives the demo in real browsers, in both commit modes: `npm run e2e`.
+// Starts its own Vite server; needs Playwright's browsers (npx playwright install chromium webkit).
+import { chromium, webkit } from "playwright"
+import { createServer } from "vite"
+
+const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: "error" })
+await server.listen()
+const BASE = "http://localhost:5199"
+const ORBITA = "/projects/732215c3-80d5-42c1-b515-10842e90b860"
+const PRISMA = "/projects/62f6c459-e617-40b8-8506-e77225feae2b"
+const ATLAS = "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d"
+
+let failures = 0
+const check = (name, ok, detail) => {
+  if (!ok) failures++
+  console.log(`  ${ok ? "✓" : "✗"} ${name}${ok ? "" : `  ${JSON.stringify(detail)}`}`)
+}
+
+const read = (page) =>
+  page.evaluate(() => ({
+    path: location.pathname + location.search + location.hash,
+    h1: document.querySelector("h1")?.textContent,
+    pending: document.querySelector("#pending").textContent,
+    source: document.querySelector("#source").textContent,
+    mode: document.querySelector("#mode").textContent,
+    marker: window.__sameDocument === true,
+    entries: navigation.entries().length,
+  }))
+
+// Waits and presses go through evaluate: Playwright's WebKit driver keeps waiting for a
+// navigation that the page cancelled in its precommit handler.
+async function until(page, fn, arg) {
+  for (let i = 0; i < 200; i++) {
+    if (await page.evaluate(fn, arg)) return
+    await page.waitForTimeout(50)
+  }
+  throw new Error(`Timed out: ${fn}`)
+}
+const press = (page, selector) => page.$eval(selector, (element) => element.click())
+const choose = (page, value) => page.$eval(`input[value=${value}]`, (element) => element.click())
+const goBack = (page) => page.evaluate(() => void navigation.back())
+const goForward = (page) => page.evaluate(() => void navigation.forward())
+const settled = (page, h1) => until(page, (h1) => document.querySelector("h1")?.textContent === h1, h1)
+
+async function scenario(type, mode) {
+  const browser = await type.launch()
+  const page = await browser.newPage({ viewport: { width: 900, height: 700 } })
+  await page.addInitScript((mode) => localStorage.setItem("effect-router:commit", mode), mode)
+  await page.goto(BASE + "/")
+  await settled(page, "Proyectos")
+  await page.evaluate(() => (window.__sameDocument = true))
+  const start = await read(page)
+  console.log(`${type.name()} ${browser.version()}, pedido "${mode}" → modo ${start.mode}`)
+
+  // 1. A link: the URL waits for the data.
+  await page.evaluate(() => window.scrollTo(0, 400))
+  await press(page, "[data-project=orbita] a")
+  const during = await read(page)
+  const left = await page.evaluate(() => scrollY) // where the list was left: the click scrolls the link into view
+  check("el enlace no mueve la URL mientras carga", during.path === "/" && during.pending.startsWith("cargando"), during)
+  await settled(page, "Órbita")
+  const after = await read(page)
+  const top = await page.evaluate(() => scrollY)
+  const focused = await page.evaluate(() => document.activeElement?.tagName)
+  check("commit tras la carga, scroll arriba y foco en el título", after.path === ORBITA && top === 0 && focused === "H1", { after, top, focused })
+
+  // 2. Notes open state is kept in the entry; Back restores scroll after the data.
+  await press(page, "summary")
+  await page.waitForTimeout(100)
+  await goBack(page)
+  await settled(page, "Proyectos")
+  await page.waitForTimeout(100)
+  const back = await page.evaluate(() => scrollY)
+  check("Atrás restaura el scroll de la lista", left > 0 && Math.abs(back - left) < 2, { back, left })
+  await goForward(page)
+  await settled(page, "Órbita")
+  check("Adelante encuentra las notas abiertas", await page.evaluate(() => document.querySelector("details").open), null)
+  await goBack(page)
+  await settled(page, "Proyectos")
+
+  // 3. A failure at the source: the user stays where they were.
+  const entriesBefore = (await read(page)).entries
+  await choose(page, "source")
+  await press(page, "[data-project=prisma] a")
+  await until(page, () => document.querySelector("[data-project=prisma][data-status=error]") !== null)
+  const source = await read(page)
+  check("error en el origen: misma URL, mismo historial, mensaje en el enlace", source.path === "/" && source.entries === entriesBefore && source.h1 === "Proyectos", source)
+
+  // 4. A failure at the destination.
+  await choose(page, "destination")
+  await press(page, "[data-project=prisma] a")
+  await settled(page, "Proyecto no disponible")
+  check("error en el destino: la página de error toma la pantalla", (await read(page)).path === PRISMA, await read(page))
+  await goBack(page)
+  await settled(page, "Proyectos")
+
+  // 5. A jump to an anchor while a project loads does not cancel the load.
+  await press(page, "[data-project=atlas] a")
+  await page.waitForTimeout(200)
+  await press(page, "a[href='#final']")
+  await settled(page, "Atlas")
+  check("un ancla durante la carga no la cancela", (await read(page)).path === ATLAS, await read(page))
+
+  // 6. Every way to navigate goes through the navigate event, with no document load.
+  await press(page, "#via-navigation")
+  await settled(page, "Órbita")
+  await press(page, "#via-location")
+  await settled(page, "Prisma")
+  await press(page, "#via-router")
+  await until(page, () => document.querySelector("#navigate-result").textContent.includes("Committed"))
+  const routed = await read(page)
+  check("navigation.navigate, location.href y router.navigate, sin recargar el documento", routed.path === ATLAS && routed.marker, routed)
+
+  // 7. A POST form reaches the loader with its body.
+  await press(page, "form.search button")
+  await until(page, () => document.querySelector(".detail-meta").textContent.includes("Sí"))
+  check("formulario POST: el loader recibe formData", (await read(page)).marker, await read(page))
+
+  // 8. A GET form.
+  await page.goto(BASE + "/")
+  await settled(page, "Proyectos")
+  await page.evaluate(() => (window.__sameDocument = true))
+  await page.$eval("input[name=q]", (input) => {
+    input.value = "orb"
+    input.form.requestSubmit()
+  })
+  await until(page, () => location.search === "?q=orb" && document.querySelectorAll(".project-card").length === 1)
+  check("formulario GET: una navegación más", (await read(page)).marker, await read(page))
+
+  // 9. F5 loads the data again instead of restoring it from the entry.
+  await page.goto(BASE + ATLAS)
+  await settled(page, "Atlas")
+  await press(page, "form.search button")
+  await until(page, () => document.querySelector(".detail-meta").textContent.includes("Sí"))
+  await page.reload() // the browser's own reload: a new document, like F5
+  await settled(page, "Atlas")
+  const reloaded = await page.evaluate(() => document.querySelector(".detail-meta").textContent)
+  check("F5 vuelve a cargar los datos (el favorito vivía en memoria)", reloaded.includes("No"), reloaded)
+
+  await browser.close()
+}
+
+try {
+  for (const type of [chromium, webkit]) {
+    for (const mode of ["native", "emulated"]) await scenario(type, mode)
+  }
+} finally {
+  await server.close()
+}
+console.log(failures ? `\n${failures} fallaron` : "\nTodo bien")
+process.exit(failures ? 1 : 0)

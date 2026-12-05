@@ -11,10 +11,27 @@
       <a class="brand" href="/">Effect Router</a>
       <dl class="status">
         <div><dt>URL</dt><dd id="current-path"></dd></div>
-        <div><dt>Transporte</dt><dd id="transport"></dd></div>
-        <div><dt>Pantalla</dt><dd id="restoration"></dd></div>
+        <div><dt>Commit</dt><dd id="mode"></dd></div>
+        <div><dt>Datos</dt><dd id="source"></dd></div>
+        <div><dt>Estado</dt><dd id="pending"></dd></div>
       </dl>
     </header>
+    <fieldset class="panel" id="commit-panel">
+      <legend>Modo de commit</legend>
+      <p id="mode-explained"></p>
+      <label><input type="radio" name="commit" value="auto" /> Automático</label>
+      <label><input type="radio" name="commit" value="native" /> Nativo (<code>precommitHandler</code>)</label>
+      <label><input type="radio" name="commit" value="emulated" /> Emulado (como Safari)</label>
+    </fieldset>
+    <fieldset class="panel">
+      <legend>Otras formas de navegar (todas pasan por el evento navigate)</legend>
+      <button type="button" id="via-navigation">navigation.navigate(Órbita)</button>
+      <button type="button" id="via-location">location.href = Prisma</button>
+      <button type="button" id="via-router">router.navigate(Atlas)</button>
+      <button type="button" id="via-back">Atrás</button>
+      <button type="button" id="via-reload">Recargar datos</button>
+      <p id="navigate-result"></p>
+    </fieldset>
     <fieldset class="scenarios">
       <legend>Próxima carga de un proyecto</legend>
       <label><input type="radio" name="scenario" value="success" checked /> Funciona</label>
