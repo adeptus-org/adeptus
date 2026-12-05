@@ -1,3 +1,4 @@
+import { Option, Schema } from "effect"
 import type { Connect } from "vite"
 
 /**
@@ -39,6 +40,11 @@ const initial = (): Array<Stored> => [
   },
 ]
 
+/** What each change's body must be, decoded from its JSON text: anything else
+ * (not JSON, `null`, a title that is not a string) is refused with a 400. */
+const FavoriteBody = Schema.fromJsonString(Schema.Struct({}))
+const TitleBody = Schema.fromJsonString(Schema.Struct({ title: Schema.String }))
+
 const plain = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
 
 export function projectsApi(): Connect.NextHandleFunction {
@@ -53,15 +59,13 @@ export function projectsApi(): Connect.NextHandleFunction {
       response.setHeader("cache-control", "no-store")
       response.end(JSON.stringify(body))
     }
-    const readBody = (then: (body: Record<string, unknown>) => void) => {
+    const readBody = <A>(schema: Schema.Codec<A, string>, then: (body: A) => void) => {
       let raw = ""
       request.on("data", (chunk: Buffer) => (raw += chunk.toString()))
       request.on("end", () => {
-        try {
-          then(raw ? JSON.parse(raw) : {})
-        } catch {
-          send(400, { message: "El cuerpo no es JSON." })
-        }
+        const body = Schema.decodeUnknownOption(schema)(raw || "{}")
+        if (Option.isNone(body)) return send(400, { message: "El cuerpo no es lo que este cambio espera." })
+        then(body.value)
       })
     }
 
@@ -99,20 +103,29 @@ export function projectsApi(): Connect.NextHandleFunction {
         send(200, project)
       })
     }
-    if (match[2] && request.method === "POST") {
-      return readBody((body) =>
-        later(700, () => {
-          if (!project) return send(404, { message: "Ese proyecto no existe." })
-          if (fail === "action") return send(500, { message: "El servidor rechazó el cambio. Se deshizo." })
-          if (match[2] === "favorite") project.favorite = !project.favorite
-          else {
-            const title = typeof body.title === "string" ? body.title.trim() : ""
-            if (!title) return send(422, { message: "El título no puede estar vacío." })
-            project.title = title
-          }
-          send(200, project)
-        })
-      )
+    const change = (act: (project: Stored) => string | null) =>
+      later(700, () => {
+        if (!project) return send(404, { message: "Ese proyecto no existe." })
+        if (fail === "action") return send(500, { message: "El servidor rechazó el cambio. Se deshizo." })
+        const refused = act(project)
+        if (refused) return send(422, { message: refused })
+        send(200, project)
+      })
+    if (match[2] === "favorite" && request.method === "POST") {
+      return readBody(FavoriteBody, () =>
+        change((project) => {
+          project.favorite = !project.favorite
+          return null
+        }))
+    }
+    if (match[2] === "title" && request.method === "POST") {
+      return readBody(TitleBody, (body) =>
+        change((project) => {
+          const title = body.title.trim()
+          if (!title) return "El título no puede estar vacío."
+          project.title = title
+          return null
+        }))
     }
     next()
   }

@@ -8,7 +8,7 @@ Un router sobre la Navigation API y Effect, rehecho a partir de la primera itera
 ```sh
 npm install
 npm run dev        # la demo en http://localhost:5173
-npm run check      # tipos (tsc) y tests unitarios (vitest), incluidos los de la revisión (test/review)
+npm run check      # tipos (tsc) y tests unitarios (vitest), incluidos los de las revisiones (test/review, test/review-a9f6224); lo que una revisión mostró que compilaba sin deber es ahí un test negativo de tipos (`@ts-expect-error`)
 npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
 npm run review     # las pruebas de navegador de la revisión adversarial (scripts/review)
 ```
@@ -81,6 +81,6 @@ npm run review     # las pruebas de navegador de la revisión adversarial (scrip
 - `src/router/Router.ts`: el router. Un fiber por navegación, un cache en memoria por ruta y dirección,
   errores tipados y el estado en un `SubscriptionRef`.
 - `src/demo/routes.ts`: las rutas de la demo, con las cuatro piezas. `src/demo/views.ts`: sus vistas.
-- `server/projects.ts`: la API de proyectos de la demo, servida por Vite (lectura, favorito, título).
+- `server/projects.ts`: la API de proyectos de la demo, servida por Vite (lectura, favorito, título). Decodifica el cuerpo de cada cambio con su schema y responde 400 a lo que no lo cumple (JSON inválido, `null`, un título que no es texto). Del otro lado, `src/demo/api.ts` decodifica cada respuesta con el suyo (`Project`, la lista de `ProjectCard`, `Activity`) y mira el status: lo que no se puede tener es un error tipado en `E` (`ProjectFailure`, `CatalogUnavailable`, `ChangeRefused`, `ActivityUnavailable`), nunca un defecto.
 - `src/main.ts`: la demo, con un panel que dice qué modo de commit está activo y deja forzar
   uno (se guarda en `localStorage` y recarga).
