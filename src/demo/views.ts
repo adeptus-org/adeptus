@@ -101,7 +101,11 @@ export function catalogView(props: ViewProps<{}, ReadonlyArray<ProjectCard>, {},
     const title = element("strong", "project-title", card.title)
     titles.set(card.id, title)
     copy.append(title, element("span", "project-subtitle", card.discipline))
-    anchor.append(projectArt(card.artwork), copy, arrow())
+    // The artwork travels into the project's page as it opens (data-router-flight),
+    // and the link says its phase on itself (data-navigation), for the CSS to animate.
+    const art = projectArt(card.artwork)
+    art.dataset.routerFlight = "project-art"
+    anchor.append(art, copy, arrow())
     item.append(anchor)
     withFeedback(props, item, anchor)
     list.append(item)
@@ -149,7 +153,10 @@ export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, P
   const intro = element("header", "view-heading")
   const title = element("h1", "view-title", props.data.title)
   intro.append(title, element("p", "view-description", props.data.discipline))
-  hero.append(projectArt(props.data.artwork), intro)
+  // Where the catalog's artwork lands.
+  const art = projectArt(props.data.artwork)
+  art.style.viewTransitionName = "project-art"
+  hero.append(art, intro)
 
   const base = `/projects/${props.params.id}`
   const tabs = element("nav", "tabs")

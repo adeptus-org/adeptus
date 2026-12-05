@@ -29,6 +29,9 @@ export interface Change {
   readonly to: Screen<AnyRoute>
   /** The browser drew a transition for it already (a swipe back). */
   readonly drawnByBrowser: boolean
+  /** What started the navigation, as the navigation layer has it (the element, on
+   * the web): what a renderer can carry into the new screen. Null when nothing did. */
+  readonly source: unknown
 }
 
 export interface RendererShape {

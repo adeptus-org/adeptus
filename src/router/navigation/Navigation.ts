@@ -53,6 +53,9 @@ export interface NavigationRequest {
   readonly info: RouterInfo
   /** `data-router-link` of the element that started it, if any. */
   readonly key: string | null
+  /** What started it, as the platform has it: on the web, the link or the form's
+   * submitter (`event.sourceElement`). Opaque to the core, which only hands it on. */
+  readonly source?: unknown
   /** The state of the entry being navigated to: for Back and Forward, what was saved there. */
   readonly entryState: unknown
   /** The browser already drew a transition for it (a swipe back). */
@@ -317,6 +320,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
             formData: event.formData,
             info: { token: info.token, key: info.key },
             key: info.key ?? sourceKey(event),
+            source: event.sourceElement ?? null,
             entryState: event.destination.getState(),
             drawnByBrowser: event.hasUAVisualTransition,
           }

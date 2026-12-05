@@ -133,6 +133,29 @@ export interface LinkFailure<E> extends Pending {
   readonly error: LoadError<E>
 }
 
+/**
+ * The navigation under way, as seen from where it started: what a renderer animates
+ * on the element that was pressed.
+ *
+ * - `pending`: its data is loading and the URL has not moved (the precommit).
+ * - `committing`: the data is here and the screen is being drawn (the handler).
+ * - `failed`: the load failed and the error stays at the origin: the screen never
+ *   changed, so the failure is the element's to show.
+ *
+ * Gone (`null`) once the screen is drawn: it settled. A newer navigation takes its
+ * place: it was superseded. `source` is what the navigation layer says started it,
+ * opaque here (the element, on the web); null when nothing did (Back, a reload,
+ * `router.navigate`).
+ */
+export interface Origin<E> {
+  readonly id: number
+  readonly phase: "pending" | "committing" | "failed"
+  readonly href: string
+  readonly key: string | null
+  readonly source: unknown
+  readonly error: LoadError<E> | null
+}
+
 /** Where the data on screen came from: a cache read's source, or the entry's snapshot. */
 export const Source = Schema.Literals([...CacheSource.literals, "persisted"])
 export type Source = typeof Source.Type
@@ -157,6 +180,8 @@ export interface RouterState<Rt extends AnyRoute> {
   readonly pending: Pending | null
   /** The last navigation that failed at its origin, kept until the next one. */
   readonly linkFailure: LinkFailure<ErrorOf<Rt>> | null
+  /** The navigation under way from where it started, by its phase. */
+  readonly origin: Origin<ErrorOf<Rt>> | null
   readonly source: Source
   readonly mode: CommitMode
 }
@@ -278,6 +303,7 @@ export const make = <Rt extends AnyRoute>(
       screen: initialScreen(initialUrl, initialMatch),
       pending: null,
       linkFailure: null,
+      origin: null,
       actions: {},
       source: "network",
       mode: backend.mode,
@@ -635,17 +661,18 @@ export const make = <Rt extends AnyRoute>(
       cause: ShowCause,
       makePatch: () => Partial<RouterState<Rt>>,
       drawnByBrowser = false,
+      source: unknown = null,
     ) {
       const to = makePatch().screen ?? now().screen
       yield* renderer.show(
-        { cause, from: now().screen, to, drawnByBrowser },
+        { cause, from: now().screen, to, drawnByBrowser, source },
         Effect.suspend(() => publish(makePatch())),
       )
     })
 
     const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<RouterState<Rt>>, request: NavigationRequest) {
       yield* FiberSet.clear(screenFibers)
-      yield* show(request.initial ? "first" : "navigation", makePatch, request.drawnByBrowser)
+      yield* show(request.initial ? "first" : "navigation", makePatch, request.drawnByBrowser, request.source ?? null)
     })
 
     // A navigation ----------------------------------------------------------
@@ -660,7 +687,14 @@ export const make = <Rt extends AnyRoute>(
         const id = MutableRef.incrementAndGet(started)
         return decideAs(request, id).pipe(
           Effect.onInterrupt(() =>
-            Effect.suspend(() => now().pending?.id === id ? publish({ pending: null }) : Effect.void)
+            Effect.suspend(() =>
+              now().pending?.id === id || now().origin?.id === id
+                ? publish({
+                  pending: now().pending?.id === id ? null : now().pending,
+                  origin: now().origin?.id === id ? null : now().origin,
+                })
+                : Effect.void
+            )
           ),
         )
       })
@@ -680,11 +714,14 @@ export const make = <Rt extends AnyRoute>(
               yield* settle(token, Result.fail(new NavigationAborted({ href })))
               return
             }
+            if (now().origin?.id === id) yield* publish({ origin: { ...now().origin!, phase: "committing" } })
             yield* draw(() => ({
               linkFailure: null,
               source: "network",
               ...patch,
               pending: ((pending) => pending && pending.id !== id ? pending : null)(now().pending),
+              // Drawn: it settled. A newer one under way stays.
+              origin: ((origin) => origin && origin.id !== id ? origin : null)(now().origin),
             }), request)
             yield* settle(token, Result.succeed({ _tag: "Committed", href }))
             if (after) yield* after
@@ -805,7 +842,12 @@ export const make = <Rt extends AnyRoute>(
           return commit({ screen: shown }, FiberSet.run(screenFibers, loadInPlace))
         }
 
-        yield* publish({ pending: { href, key: request.key, id }, linkFailure: null })
+        yield* publish({
+          pending: { href, key: request.key, id },
+          linkFailure: null,
+          // A newer navigation supersedes the one under way, and whatever failed before.
+          origin: { id, phase: "pending", href, key: request.key, source: request.source ?? null, error: null },
+        })
         const { failure, held, layoutResults, loaded } = yield* loadChain(force)
         if (failure && Result.isFailure(failure.result)) {
           const error = failure.result.failure as LoadError<ErrorOf<Rt>>
@@ -814,6 +856,7 @@ export const make = <Rt extends AnyRoute>(
             yield* publish({
               pending: now().pending?.id === id ? null : now().pending,
               linkFailure: { href, key: request.key, error },
+              origin: now().origin?.id === id ? { ...now().origin!, phase: "failed", error } : now().origin,
             })
             yield* settle(token, Result.fail(error))
             return { _tag: "Cancel" } as const

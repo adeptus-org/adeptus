@@ -11,6 +11,16 @@ export interface TransitionOptions {
   readonly focus?: () => HTMLElement | null
 }
 
+/** The piece of what was pressed that travels into the new screen: the element
+ * marked `data-router-flight` with the name it travels as, on the link or in it. */
+const flightOf = (source: unknown): { readonly element: HTMLElement; readonly name: string } | null => {
+  if (!(source instanceof Element)) return null
+  const element = source.closest<HTMLElement>("[data-router-flight]") ??
+    source.querySelector<HTMLElement>("[data-router-flight]")
+  const name = element?.dataset.routerFlight
+  return element && name ? { element, name } : null
+}
+
 const layoutsOf = (screen: Screen<AnyRoute>): ReadonlyArray<LayoutScreen> =>
   screen._tag === "Ready" || screen._tag === "Failed" ? screen.layouts : []
 
@@ -23,7 +33,9 @@ const sharesLayout = (from: Screen<AnyRoute>, to: Screen<AnyRoute>) => {
 /**
  * The web's renderer: each screen the router shows is drawn in a View Transition,
  * with the exit motion of the route it leaves and the enter motion of the one it
- * reaches, and the focus then goes to the page. The drawing itself is the outlet's,
+ * reaches, and the focus then goes to the page. A piece of the link that was pressed,
+ * marked `data-router-flight="name"`, travels to the element of the new screen whose
+ * `view-transition-name` is that name. The drawing itself is the outlet's,
  * which follows the router's state as it is published.
  */
 export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
@@ -48,7 +60,8 @@ export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: Transition
           }
           const motions = [views.of(from.routeId)?.exit, views.of(to.routeId)?.enter]
             .filter((motion) => motion !== undefined)
-          const canTransition = cause === "navigation" && !change.drawnByBrowser && motions.length > 0 &&
+          const flight = flightOf(change.source)
+          const canTransition = cause === "navigation" && !change.drawnByBrowser && (motions.length > 0 || flight !== null) &&
             typeof document.startViewTransition === "function" &&
             !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches &&
             to.href !== from.href
@@ -58,9 +71,17 @@ export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: Transition
             // name router-outlet, which the motions animate); the layout stands still.
             const root = document.documentElement
             root.dataset.routerScope = sharesLayout(from, to) ? "outlet" : "root"
+            // What was pressed travels into the new screen: it carries its name in the
+            // old picture, and the new screen gives the same name to where it lands.
+            if (flight) flight.element.style.viewTransitionName = flight.name
             const transition = document.startViewTransition({
               types: motions.map((motion) => motion.name),
-              update: () => promise(apply),
+              update: () => {
+                // Left in the new screen (inside a layout that stays), it would carry
+                // the name twice, and the browser would skip the transition.
+                if (flight) flight.element.style.viewTransitionName = ""
+                return promise(apply)
+              },
             })
             transition.ready.catch(() => undefined)
             transition.finished.catch(() => undefined).finally(() => {

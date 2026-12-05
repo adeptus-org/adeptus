@@ -14,6 +14,9 @@ export interface OutletOptions {
   readonly loadingView: View<ViewTools>
   /** After a new page is drawn: to set the title, for instance. */
   readonly onScreen?: (outlet: HTMLElement) => void
+  /** How long a navigation waits before the element that started it says it is
+   * pending, so a fast one never flashes. Defaults to 100 ms. */
+  readonly pendingAfter?: number
 }
 
 type Update = (next: { data: unknown; resources: unknown; visit: unknown }) => void
@@ -275,9 +278,58 @@ export const mount = <Rt extends AnyRoute>(
       }
     }
 
-    draw(router.snapshot())
-    const stop = router.subscribe(draw)
-    yield* Effect.addFinalizer(() => Effect.sync(() => stop()))
+    // The element that started the navigation under way says its phase, as
+    // `data-navigation` ("pending", "committing", "failed"), for its own animation:
+    // CSS reads it, and a view that needs more listens with `linkState`.
+    let marked: { readonly element: Element; readonly id: number } | null = null
+    let waiting: ReturnType<typeof setTimeout> | undefined
+    const pendingAfter = options.pendingAfter ?? 100
+    const unmark = () => {
+      clearTimeout(waiting)
+      marked?.element.removeAttribute("data-navigation")
+      marked = null
+    }
+    const mark = (state: RouterState<Rt>) => {
+      const origin = state.origin
+      const element = origin?.source instanceof Element ? origin.source : null
+      if (!origin || !element) return unmark()
+      if (marked && (marked.element !== element || marked.id !== origin.id)) unmark()
+      if (!marked) marked = { element, id: origin.id }
+      switch (origin.phase) {
+        case "pending":
+          if (element.getAttribute("data-navigation") === "pending" || waiting !== undefined) return
+          waiting = setTimeout(() => {
+            waiting = undefined
+            if (marked?.id === origin.id && router.snapshot().origin?.phase === "pending") {
+              element.setAttribute("data-navigation", "pending")
+            }
+          }, pendingAfter)
+          return
+        case "committing":
+          // Only where it was seen pending: a navigation that was quick never says so.
+          clearTimeout(waiting)
+          waiting = undefined
+          if (element.getAttribute("data-navigation") === "pending") element.setAttribute("data-navigation", "committing")
+          return
+        case "failed":
+          clearTimeout(waiting)
+          waiting = undefined
+          element.setAttribute("data-navigation", "failed")
+      }
+    }
+
+    const follow = (state: RouterState<Rt>) => {
+      draw(state)
+      mark(state)
+    }
+    follow(router.snapshot())
+    const stop = router.subscribe(follow)
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        stop()
+        unmark()
+      })
+    )
   })
 
 export const Outlet = { mount }
