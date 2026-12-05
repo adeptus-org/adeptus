@@ -107,6 +107,17 @@ crea una sola entrada. Atrás, una recarga y un commit `immediate` no pueden esp
 `loadingView` o la `errorView` de la app (con reintento) mientras el módulo no está. Un módulo cargado se
 guarda; uno que falló se pide otra vez en el siguiente intento.
 
+## Schemas primero
+
+Todo dato del router es un `Schema` y su tipo sale de él (`typeof X.Type`), con el mismo nombre para
+los dos: las pantallas (`Screen`, `ReadyScreen`, `LayoutScreen`…), `RouterState`, `Origin`, `ActionRun`,
+`LinkState`, el `Target` y la `Cause` del Renderer, `NavigationRequest`, los `Motion`, `Storage`,
+`NavigationMode`, `SubmitState`… Los errores son `Schema.TaggedError`. Donde el tipo lleva tipos de
+la app (los datos de una ruta, el error de una acción), el schema dice `unknown`, que es lo que da
+decodificarlo desde fuera, y el tipo es el del schema con esos campos tipados por las rutas. Cada estado
+que publica el router pasa su schema (`test/schemas.test.ts`). Lo que no es un schema es lo que no es
+dato: funciones, Effects, servicios, Layers, nodos del DOM y los tipos que se calculan de las rutas.
+
 ## Qué hay
 
 Tres capas, cada una en su carpeta de `src/router`:
