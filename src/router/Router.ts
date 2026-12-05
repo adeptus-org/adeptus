@@ -1,6 +1,7 @@
 import { Cause, Deferred, Effect, Fiber, FiberSet, Option, PubSub, Result, Schema, Scope, Stream, SubscriptionRef } from "effect"
 import { DataCache } from "./DataCache"
 import type { Codec, DataCacheShape } from "./DataCache"
+import { Freshness } from "./Freshness"
 import { InvalidRouteParams, LoadDefect, LoadFailed, NavigationAborted, RouteNotFound } from "./errors"
 import type { LoadError } from "./errors"
 import { install } from "./Motion"
@@ -274,11 +275,13 @@ export const make = <Rt extends AnyRoute>(
       load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>,
       force: boolean,
       schema: Codec | undefined,
+      freshness?: () => Freshness | undefined,
     ) =>
       cache.read(key, {
         staleMillis,
         force,
         schema,
+        freshness,
         load: Effect.suspend(() => {
           const controller = new AbortController()
           return (load(controller.signal) as Effect.Effect<unknown, unknown, ServicesOf<Rt>>).pipe(
@@ -287,15 +290,30 @@ export const make = <Rt extends AnyRoute>(
         }).pipe(Effect.provide(services)),
       }).pipe(Effect.catchCause(asLoadError(routeId)))
 
-    const read = (found: Found, url: URL, formData: FormData | null, force: boolean) =>
-      readKey(
+    const read = (found: Found, url: URL, formData: FormData | null, force: boolean) => {
+      // What the response said of its timing, for a route that goes by HTTP.
+      let said: Freshness | undefined
+      const http = found.route.freshness === "http"
+      return readKey(
         dataKeyOf(found, url),
         found.route.staleMillis,
         found.route.id,
-        (signal) => found.route[runLoader]({ params: found.params, url, signal, formData }),
+        (signal) =>
+          found.route[runLoader]({
+            params: found.params,
+            url,
+            signal,
+            formData,
+            cache: force ? "no-cache" : "default",
+            respond: (response) => {
+              if (http) said = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
+            },
+          }),
         force,
         found.route.persistSpec?.data,
+        http ? () => said : undefined,
       )
+    }
 
     // Resources -------------------------------------------------------------
 

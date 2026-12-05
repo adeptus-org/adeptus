@@ -227,10 +227,53 @@ async function anotherTab(type) {
   await browser.close()
 }
 
+// Activity goes by its response's Cache-Control (max-age=3, stale-while-revalidate=20):
+// fresh, then stale and revalidated with a conditional request that gets a 304.
+async function httpFreshness(type) {
+  const browser = await type.launch()
+  const page = await browser.newPage()
+  const stats = async () => (await page.request.get(BASE + "/api/stats")).json()
+  const source = () => page.evaluate(() => document.querySelector("#source").textContent)
+  // Start right after the endpoint's content changes (every 5 seconds).
+  await new Promise((resolve) => setTimeout(resolve, 5000 - (Date.now() % 5000) + 50))
+  await page.goto(BASE + "/activity")
+  await until(page, () => document.querySelectorAll(".activity-list li").length === 3)
+  const first = await stats()
+  console.log(`${type.name()}, frescura por headers HTTP`)
+  await press(page, ".brand")
+  await settled(page, "Proyectos")
+  await press(page, "a[href='/activity']")
+  await page.waitForTimeout(100)
+  check("dentro de max-age: del cache, sin pedir nada", (await source()) === "cache" && (await stats()).full === first.full, await source())
+  await press(page, ".brand")
+  await settled(page, "Proyectos")
+  await page.waitForTimeout(2700)
+  await press(page, "a[href='/activity']")
+  await page.waitForTimeout(100)
+  check("vencido pero dentro de stale-while-revalidate: se pinta al instante", (await source()).includes("revalidando"), await source())
+  await until(page, () => document.querySelector("#source").textContent === "red")
+  const after = await stats()
+  // The 304 needs the browser's own HTTP cache, which Playwright's WebKit runs without
+  // (a second identical fetch reaches the server): there the request is a full one.
+  const withCache = await page.evaluate(async () => {
+    const before = await (await fetch("/api/stats", { cache: "no-store" })).json()
+    await fetch("/api/activity")
+    const middle = await (await fetch("/api/stats", { cache: "no-store" })).json()
+    return middle.full === before.full
+  })
+  if (withCache) {
+    check("la revalidación es condicional (no-cache + ETag) y recibe un 304", after.notModified === first.notModified + 1, { first, after })
+  } else {
+    console.log("  · 304 no comprobado: este navegador de prueba no tiene cache HTTP")
+  }
+  await browser.close()
+}
+
 try {
   for (const type of [chromium, webkit]) {
     for (const mode of ["native", "emulated"]) await scenario(type, mode)
     await anotherTab(type)
+    await httpFreshness(type)
   }
 } finally {
   await server.close()

@@ -1,5 +1,6 @@
 import { Cache, Clock, Context, Duration, Effect, Equal, Exit, Hash, Layer, PrimaryKey, PubSub, Schema, Scope } from "effect"
 import { KeyValueStore, Persistable, PersistedCache, Persistence } from "effect/persistence"
+import type { Freshness } from "./Freshness"
 
 /**
  * The data the app has loaded, by key: the one place that says what the current
@@ -46,6 +47,9 @@ export interface DataCacheShape {
       readonly load: Effect.Effect<unknown, unknown>
       /** Keeps the value in the store too, encoded with this schema. */
       readonly schema?: Codec | undefined
+      /** Asked once a load ends: what the response said of its timing. Overrides
+       * `staleMillis` for that value, and adds a time after which it is not drawn. */
+      readonly freshness?: (() => Freshness | undefined) | undefined
     },
   ) => Effect.Effect<CacheRead, unknown>
   /** What memory holds, without loading or asking the store. */
@@ -117,8 +121,10 @@ export const make: Effect.Effect<
   // What Effect keeps no account of: when each value in memory was written, the
   // latest value for a synchronous look, the keys each name was read with, and
   // which lookups reached the network rather than the store.
-  const written = new Map<string, { readonly data: unknown; at: number }>()
+  // `freshUntil`: stale after it. `usableUntil`: not drawn after it, but loaded again.
+  const written = new Map<string, { readonly data: unknown; freshUntil: number; usableUntil: number }>()
   const keys = new Map<string, CacheKey>()
+  const staleness = new Map<string, number>()
   const loaded = new Set<string>()
 
   // The store: a key read with a schema is looked up there first. A failure is
@@ -155,10 +161,10 @@ export const make: Effect.Effect<
     versions.get(name).pipe(Effect.map((raw) => Number(raw ?? 0) || 0), Effect.orElseSucceed(() => 0))
   const bump = (name: string) => Effect.flatMap(version(name), (now) => Effect.ignore(versions.set(name, String(now + 1))))
 
-  /** Notes a value written: its time, its version, and every screen showing it. */
-  const wrote = (name: string, data: unknown, at: number) =>
+  /** Notes a value written: how long it is fresh, its version, and every screen showing it. */
+  const wrote = (name: string, data: unknown, freshUntil: number, usableUntil = Number.POSITIVE_INFINITY) =>
     Effect.gen(function*() {
-      written.set(name, { data, at })
+      written.set(name, { data, freshUntil, usableUntil })
       yield* bump(name)
       yield* PubSub.publish(changed, name)
     })
@@ -168,17 +174,26 @@ export const make: Effect.Effect<
       const key = keyOf(name)
       yield* Cache.set(memory, key, data)
       if (key.schema) yield* Effect.ignore(store.set(key, Exit.succeed(data)))
-      yield* wrote(name, data, yield* Clock.currentTimeMillis)
+      // Written by the app: as fresh as its key's own time says, which the next read
+      // knows; until then, fresh now.
+      yield* wrote(name, data, (yield* Clock.currentTimeMillis) + (staleness.get(name) ?? 0))
     })
 
   return {
-    read: (name, { force, load, schema, staleMillis }) =>
+    read: (name, { force, freshness, load, schema, staleMillis }) =>
       Effect.gen(function*() {
         const key = keyOf(name, load, schema)
+        staleness.set(name, staleMillis)
         const held = written.get(name)
         const now = yield* Clock.currentTimeMillis
+        if (!force && held && now <= held.usableUntil) {
+          return { data: held.data, source: now > held.freshUntil ? "stale-cache" as const : "cache" as const }
+        }
+        // Past the time its response allowed it to be used: loaded, and waited for.
         if (!force && held) {
-          return { data: held.data, source: now - held.at > staleMillis ? "stale-cache" as const : "cache" as const }
+          written.delete(name)
+          yield* Cache.invalidate(memory, key)
+          if (key.schema) yield* Effect.ignore(persisted.invalidate(key))
         }
         if (force) {
           // Loaded again from the network: neither memory nor the store may answer.
@@ -188,15 +203,29 @@ export const make: Effect.Effect<
         loaded.delete(name)
         const data = yield* Cache.get(memory, key)
         const fromNetwork = loaded.has(name)
-        if (fromNetwork || !written.has(name)) {
+        if (fromNetwork) {
+          const at = yield* Clock.currentTimeMillis
+          const said = freshness?.()
+          if (said && !said.keep) {
+            // no-store: for the screen that asked, and nobody after it.
+            yield* Cache.invalidate(memory, key)
+            if (key.schema) yield* Effect.ignore(persisted.invalidate(key))
+            yield* PubSub.publish(changed, name)
+            return { data, source: "network" as const }
+          }
+          yield* said
+            ? wrote(name, data, at + said.freshFor, at + said.freshFor + said.staleFor)
+            : wrote(name, data, at + staleMillis)
+        } else if (!written.has(name)) {
           // From the store: stale, so it is drawn and loaded again behind it.
-          yield* wrote(name, data, fromNetwork ? yield* Clock.currentTimeMillis : 0)
+          yield* wrote(name, data, 0)
         }
         return { data, source: fromNetwork ? "network" as const : "stored" as const }
       }),
-    peek: (name, staleMillis) => {
+    peek: (name) => {
       const held = written.get(name)
-      return held ? { data: held.data, stale: Date.now() - held.at > staleMillis } : null
+      const now = Date.now()
+      return held && now <= held.usableUntil ? { data: held.data, stale: now > held.freshUntil } : null
     },
     holds: (name, schema) =>
       Effect.suspend(() => {
@@ -211,7 +240,7 @@ export const make: Effect.Effect<
       Effect.gen(function*() {
         if (written.has(name) || at < (yield* version(name))) return false
         yield* Cache.set(memory, keyOf(name), data)
-        written.set(name, { data, at: 0 })
+        written.set(name, { data, freshUntil: 0, usableUntil: Number.POSITIVE_INFINITY })
         return true
       }),
     isCurrent: (name, snapshot) => Effect.map(version(name), (now) => snapshot >= now),
@@ -224,7 +253,7 @@ export const make: Effect.Effect<
     invalidate: (name) =>
       Effect.sync(() => {
         const held = written.get(name)
-        if (held) held.at = 0
+        if (held) held.freshUntil = 0
       }),
     version,
     changes: PubSub.subscribe(changed),

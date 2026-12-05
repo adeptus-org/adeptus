@@ -1,6 +1,6 @@
 import { Cause } from "effect"
 import type { ErrorViewProps, ResourceState, ViewProps, ViewTools } from "../router"
-import type { ActivityItem, Project, ProjectCard, ProjectFailure, ProjectId } from "./api"
+import type { Activity, Project, ProjectCard, ProjectFailure, ProjectId } from "./api"
 
 // Building blocks -------------------------------------------------------------
 
@@ -260,19 +260,29 @@ export function projectErrorView(props: ErrorViewProps<ProjectFailure>) {
 
 // Activity, committed immediately ------------------------------------------------
 
-export function activityView(props: ViewProps<{}, ReadonlyArray<ActivityItem>, {}, never>) {
+export function activityView(props: ViewProps<{}, Activity, {}, never>) {
   const intro = element("header", "view-heading")
   intro.append(
     heading("Actividad"),
-    element("p", "view-description", "Esta ruta usa commit: \"immediate\": la URL cambia al instante y se ve su esqueleto mientras carga."),
+    element(
+      "p",
+      "view-description",
+      "commit: \"immediate\" y freshness: \"http\". La respuesta dice Cache-Control: max-age=3, stale-while-revalidate=20, con ETag.",
+    ),
   )
+  const generated = element("p", "activity-generated", "")
   const list = element("ul", "activity-list")
-  for (const item of props.data) {
-    const row = element("li", "")
-    row.append(element("time", "", item.when), element("span", "", item.what))
-    list.append(row)
+  const show = (data: Activity) => {
+    generated.textContent = `Generada por el servidor a las ${data.generatedAt}`
+    list.replaceChildren(...data.items.map((item) => {
+      const row = element("li", "")
+      row.append(element("time", "", item.when), element("span", "", item.what))
+      return row
+    }))
   }
-  return fragment(backLink(), intro, list)
+  show(props.data)
+  props.onUpdate((next) => show(next.data))
+  return fragment(backLink(), intro, generated, list)
 }
 
 export function activityLoadingView() {

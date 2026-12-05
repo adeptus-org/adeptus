@@ -25,6 +25,12 @@ npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
     schema, se descarta.
   - `commit`: `when-ready` (la URL espera al loader) o `immediate` (la URL cambia al instante y se ve
     el `loadingView`).
+  - `freshness`: `staleTime` (por defecto) o `http`. Con `http`, el loader pasa la respuesta a
+    `respond(response)` y la frescura sale de sus headers (`Cache-Control: max-age`,
+    `stale-while-revalidate`, `no-cache`, `no-store`, `must-revalidate`, y `Age`). Cuando el router
+    revalida, el loader recibe `cache: "no-cache"` para su `fetch`: el navegador pregunta al servidor
+    con el ETag (304 si nada cambió) en vez de contestar con su copia vieja. Sin headers, vale
+    `staleTime`. No hace falta nada especial en el servidor: son headers estándar.
   - `onLoadError`: `origin` (el error se muestra en el enlace y no se navega) o `destination`.
   - `view`, `errorView`, `loadingView`: lo que dibuja el `Outlet`.
   - `enter` y `exit`: un `Motion` (`src/router/Motion.ts`), que es un tipo de View Transition y su CSS.

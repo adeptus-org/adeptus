@@ -111,3 +111,4 @@ form.search button { font: inherit; }
 .skeleton-art { background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
 .detail-hero .view-heading { flex: 1; }
 .edit-link { display: inline-block; margin-top: 0.4rem; font-size: 0.9rem; color: var(--accent); text-decoration: none; }
+.activity-generated { font-family: ui-monospace, monospace; font-size: 0.8rem; color: var(--muted); }

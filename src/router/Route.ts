@@ -15,6 +15,14 @@ export interface LoadContext<Params extends Values = Values> {
   readonly signal: AbortSignal
   /** The body of a submitted form (POST). A GET form puts its fields in `url`. */
   readonly formData?: FormData | null
+  /** For `fetch(url, { cache })`: `no-cache` when the router loads it again behind
+   * what it shows, so the browser's HTTP cache asks the server (a conditional
+   * request with the ETag, a 304 when nothing changed) instead of answering with
+   * the copy that is stale. `default` otherwise. */
+  readonly cache?: RequestCache
+  /** Hands the router the response, for a route with `freshness: "http"`: its
+   * `Cache-Control` and `Age` decide how long the data is fresh. */
+  readonly respond?: (response: Response | Headers) => void
 }
 
 /** Where a failed load is shown: on the link that started it (`origin`), which
@@ -135,6 +143,10 @@ interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res
   /** How long a loaded result (and each resource) is fresh. A stale one is shown at
    * once and loaded again behind it. Defaults to 30 seconds. */
   readonly staleTime?: Duration.Input
+  /** `staleTime` (the default) or `http`: how long the data is fresh, and how long it
+   * may then be drawn while it loads again, are what the response's `Cache-Control`
+   * says (handed to `respond`). A response that says nothing falls back to `staleTime`. */
+  readonly freshness?: "staleTime" | "http"
   // Methods, not function properties: a view written elsewhere and passed by name
   // then takes part in inference without deciding the loader's types.
   view?(props: ViewProps<Params, Data, ResourceStates<Res>, VisitOf<VS>>): Node
@@ -183,6 +195,7 @@ export interface AnyRoute {
   readonly path: string
   readonly params: ParamsSchema | undefined
   readonly staleMillis: number
+  readonly freshness: "staleTime" | "http"
   readonly commitWhen: CommitWhen
   readonly enterMotion: Motion | undefined
   readonly exitMotion: Motion | undefined
@@ -287,6 +300,7 @@ function define(input: string | object, options?: object): unknown {
     ...spec,
     params: spec.params,
     staleMillis: Duration.toMillis(spec.staleTime ?? DEFAULT_STALE),
+    freshness: spec.freshness ?? "staleTime",
     commitWhen: spec.commit ?? "when-ready",
     enterMotion,
     exitMotion,

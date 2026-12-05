@@ -73,8 +73,21 @@ export interface ProjectApiShape {
   readonly toggleFavorite: (id: ProjectId) => Effect.Effect<void>
   readonly notes: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
   readonly members: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
-  readonly activity: () => Effect.Effect<ReadonlyArray<ActivityItem>>
+  /** From a real HTTP endpoint, which says in its headers how long it is fresh. */
+  readonly activity: (request: {
+    readonly cache?: RequestCache | undefined
+    readonly respond?: ((response: Response) => void) | undefined
+  }) => Effect.Effect<Activity, ActivityUnavailable>
 }
+
+export interface Activity {
+  readonly generatedAt: string
+  readonly items: ReadonlyArray<ActivityItem>
+}
+
+export class ActivityUnavailable extends Schema.TaggedError<ActivityUnavailable>()("ActivityUnavailable", {
+  message: Schema.String,
+}) {}
 
 export interface ActivityItem {
   readonly when: string
@@ -126,12 +139,16 @@ export class ProjectApi extends Context.Service<ProjectApi, ProjectApiShape>()("
             }),
           notes: (artwork) => Effect.as(Effect.sleep("1.4 seconds"), projectNotes[artwork]),
           members: (artwork) => Effect.as(Effect.sleep("2.4 seconds"), projectMembers[artwork]),
-          activity: () =>
-            Effect.as(Effect.sleep("1.2 seconds"), [
-              { when: "Hoy, 10:42", what: "Órbita: nueva versión del cartel principal" },
-              { when: "Ayer, 18:05", what: "Atlas: pruebas de color del tercer recorrido" },
-              { when: "Martes", what: "Prisma: sesión de fotos con fondos translúcidos" },
-            ]),
+          activity: ({ cache, respond }) =>
+            Effect.tryPromise({
+              try: async (signal) => {
+                const response = await fetch("/api/activity", { cache: cache ?? "default", signal })
+                if (!response.ok) throw new Error(`HTTP ${response.status}`)
+                respond?.(response)
+                return (await response.json()) as Activity
+              },
+              catch: () => new ActivityUnavailable({ message: "No se pudo cargar la actividad." }),
+            }),
         })
       }),
     )
