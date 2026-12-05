@@ -50,3 +50,44 @@ export function checkPageLinks() {
   // @ts-expect-error Link builders accept the decoded type.
   page.href({ page: "2" })
 }
+
+// Errors and services are typed from the loader to the screen.
+import { Context, Data } from "effect"
+import type { DataOf, ErrorOf, Screen, ServicesOf } from "./router"
+
+class NotThere extends Data.TaggedError("NotThere")<{ readonly where: "source" | "destination" }> {}
+class Catalog extends Context.Service<Catalog, { readonly find: (id: ProjectId) => Effect.Effect<string, NotThere> }>()("Catalog") {}
+
+const typed = Route.define("/typed/:id", {
+  id: "typed",
+  params,
+  load: ({ params }) => Effect.flatMap(Catalog, (catalog) => catalog.find(params.id)),
+  // The error is NotThere, not unknown.
+  onLoadError: (error) => error.where,
+})
+export const typedError: ErrorOf<typeof typed> = new NotThere({ where: "source" })
+export const typedData: DataOf<typeof typed> = "a string"
+// The loader's requirement is the route's, and so the router's.
+export const typedServices: [ServicesOf<typeof typed>] extends [Catalog] ? true : false = true
+
+Route.define("/typed/:id", {
+  id: "typed-wrong",
+  params,
+  load: ({ params }) => Effect.flatMap(Catalog, (catalog) => catalog.find(params.id)),
+  // @ts-expect-error NotThere has no field named `placement`.
+  onLoadError: (error) => error.placement,
+})
+
+export function readScreen(screen: Screen<typeof typed | typeof page>) {
+  if (screen._tag === "Ready" && screen.routeId === "page") {
+    const text: string = screen.data
+    // @ts-expect-error The page route's params are a number.
+    const wrong: string = screen.params.page
+    return [text, wrong]
+  }
+  if (screen._tag === "Failed" && screen.routeId === "typed" && screen.error._tag === "LoadFailed") {
+    const where: "source" | "destination" = screen.error.error.where
+    return [where]
+  }
+  return []
+}
