@@ -27,13 +27,15 @@ export interface LoadContext<Params extends Values = Values> {
 
 /** Where a failed load is shown: on the link that started it (`origin`), which
  * keeps the user where they are, or on the page it leads to (`destination`). */
-export type ErrorPlacement = "origin" | "destination"
+export const ErrorPlacement = Schema.Literals(["origin", "destination"])
+export type ErrorPlacement = typeof ErrorPlacement.Type
 
 /** When the URL moves. `when-ready` waits for the loader (the deferred commit);
  * `immediate` moves it at once and shows the route's loading screen meanwhile.
  * Back, Forward and reload cannot be held, and always wait for the data before
  * they draw, so the scroll position is put back on the page as it will be. */
-export type CommitWhen = "when-ready" | "immediate"
+export const CommitWhen = Schema.Literals(["when-ready", "immediate"])
+export type CommitWhen = typeof CommitWhen.Type
 
 // Resources -------------------------------------------------------------------
 
@@ -80,17 +82,23 @@ export interface Persist<Data, Res> {
 
 // Views -----------------------------------------------------------------------
 
-export interface ActionStatus {
-  readonly status: "idle" | "pending" | "error"
-  /** The fields sent, while it is pending. */
-  readonly input: Readonly<Record<string, string>> | null
-  readonly message: string | null
-}
+/** A form's fields, by name, as an action receives them before its own schema. */
+export const FormFields = Schema.Record(Schema.String, Schema.String)
+export type FormFields = typeof FormFields.Type
 
-export interface LinkStatus {
-  readonly status: "idle" | "loading" | "error"
-  readonly message: string | null
-}
+export const ActionStatus = Schema.Struct({
+  status: Schema.Literals(["idle", "pending", "error"]),
+  /** The fields sent, while it is pending. */
+  input: Schema.NullOr(FormFields),
+  message: Schema.NullOr(Schema.String),
+})
+export type ActionStatus = typeof ActionStatus.Type
+
+export const LinkStatus = Schema.Struct({
+  status: Schema.Literals(["idle", "loading", "error"]),
+  message: Schema.NullOr(Schema.String),
+})
+export type LinkStatus = typeof LinkStatus.Type
 
 /** What every view is given besides its own data. */
 export interface ViewTools {

@@ -1,3 +1,5 @@
+import { Option, Schema } from "effect"
+
 /**
  * How long a response may be used, as its server said in standard HTTP headers.
  *
@@ -12,43 +14,64 @@
  * Nothing on the server has to know about the router: these are the headers any
  * API or CDN sends. Without them, the route's `staleTime` applies as before.
  */
-export interface Freshness {
+export const Freshness = Schema.Struct({
   /** Milliseconds it is fresh from now. */
-  readonly freshFor: number
+  freshFor: Schema.Number,
   /** Milliseconds after that during which it may be drawn while it loads again. */
-  readonly staleFor: number
+  staleFor: Schema.Number,
   /** False for `no-store`. */
-  readonly keep: boolean
-}
+  keep: Schema.Boolean,
+})
+export type Freshness = typeof Freshness.Type
 
-const seconds = (directives: Map<string, string | true>, name: string): number | undefined => {
-  const value = directives.get(name)
-  if (typeof value !== "string") return undefined
-  const parsed = Number.parseInt(value, 10)
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
-}
+const Seconds = Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0))
+const Flag = Schema.Literal(true)
 
-/** Reads `Cache-Control` and `Age`. Undefined when the response says nothing of its timing. */
-export function fromHeaders(headers: Headers): Freshness | undefined {
-  const control = headers.get("cache-control")
-  if (!control) return undefined
-  const directives = new Map<string, string | true>()
-  for (const part of control.split(",")) {
+/** The directives of `Cache-Control` the router reads, decoded from the header. */
+export const CacheControl = Schema.Struct({
+  "max-age": Schema.optionalKey(Seconds),
+  "stale-while-revalidate": Schema.optionalKey(Seconds),
+  "no-cache": Schema.optionalKey(Flag),
+  "no-store": Schema.optionalKey(Flag),
+  "must-revalidate": Schema.optionalKey(Flag),
+})
+export type CacheControl = typeof CacheControl.Type
+
+/** The header as name and value pairs; a directive with no value is `true`. A value
+ * that does not decode (a negative age, a word) is left out, as a cache would. */
+const directivesOf = (header: string): CacheControl => {
+  const raw: Record<string, string | true> = {}
+  for (const part of header.split(",")) {
     const [name, value] = part.trim().split("=", 2)
-    if (name) directives.set(name.toLowerCase(), value?.replace(/^"|"$/g, "") ?? true)
+    if (name) raw[name.toLowerCase()] = value?.replace(/^"|"$/g, "") ?? true
   }
-  if (directives.has("no-store")) return { freshFor: 0, staleFor: 0, keep: false }
-  const age = Number.parseInt(headers.get("age") ?? "0", 10) || 0
-  const maxAge = directives.has("no-cache") ? 0 : seconds(directives, "max-age")
-  const swr = seconds(directives, "stale-while-revalidate") ?? 0
-  if (maxAge === undefined && !directives.has("stale-while-revalidate")) return undefined
+  const decoded: Record<string, unknown> = {}
+  for (const [name, field] of Object.entries(CacheControl.fields)) {
+    if (!(name in raw)) continue
+    const value = Schema.decodeUnknownOption(field as unknown as Schema.Codec<unknown, unknown>)(raw[name])
+    if (Option.isSome(value)) decoded[name] = value.value
+  }
+  return decoded as CacheControl
+}
+
+const Age = Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0))
+
+/** Reads `Cache-Control` and `Age`. None when the response says nothing of its timing. */
+export function fromHeaders(headers: Headers): Freshness | undefined {
+  const header = headers.get("cache-control")
+  if (!header) return undefined
+  const control = directivesOf(header)
+  if (control["no-store"]) return { freshFor: 0, staleFor: 0, keep: false }
+  const maxAge = control["no-cache"] ? 0 : control["max-age"]
+  const swr = control["stale-while-revalidate"]
+  if (maxAge === undefined && swr === undefined) return undefined
+  const age = Option.getOrElse(Schema.decodeUnknownOption(Age)(headers.get("age") ?? "0"), () => 0)
   const fresh = Math.max(0, (maxAge ?? 0) - age)
   // no-cache and must-revalidate: once stale (no-cache: at once) it may not be used
   // without asking the server first, whatever stale-while-revalidate says.
-  const staleFor = directives.has("must-revalidate") || directives.has("no-cache")
+  const staleFor = control["must-revalidate"] || control["no-cache"]
     ? 0
-    : Math.max(0, swr - Math.max(0, age - (maxAge ?? 0)))
+    : Math.max(0, (swr ?? 0) - Math.max(0, age - (maxAge ?? 0)))
   return { freshFor: fresh * 1000, staleFor: staleFor * 1000, keep: true }
 }
 
-export const Freshness = { fromHeaders }

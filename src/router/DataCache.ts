@@ -37,16 +37,25 @@ import type { Freshness } from "./Freshness"
  *   written after it, in this tab or another.
  * - A `PubSub` tells of every key whose value changed.
  */
-export interface CacheRead {
-  readonly data: unknown
-  /** `network`: loaded for this read. `cache`: fresh in memory. `stale-cache`: in
-   * memory past its time. `stored`: from the store, after a reload or in another
-   * tab. The last two are loaded again behind what they show. */
-  readonly source: "network" | "cache" | "stale-cache" | "stored"
+/** Where a read found its value. `network`: loaded for this read. `cache`: fresh in
+ * memory. `stale-cache`: in memory past its time. `stored`: from the store, after a
+ * reload or in another tab. The last two are loaded again behind what they show. */
+export const CacheSource = Schema.Literals(["network", "cache", "stale-cache", "stored"])
+export type CacheSource = typeof CacheSource.Type
+
+export const CacheRead = Schema.Struct({
+  data: Schema.Unknown,
+  source: CacheSource,
   /** False when the response said `no-store`: nobody may keep a copy, the history
    * entry included. */
-  readonly keep: boolean
-}
+  keep: Schema.Boolean,
+})
+export type CacheRead = typeof CacheRead.Type
+
+/** A key's version: a count and a random part, one per write, so two tabs that read
+ * the same count still write different versions. "" when none was written. */
+export const VersionToken = Schema.String.check(Schema.isPattern(/^(?:\d+\.[0-9a-z-]+)?$/))
+export type VersionToken = typeof VersionToken.Type
 
 export type Codec = Schema.Codec<any, any>
 
@@ -102,14 +111,15 @@ export class DataCache extends Context.Service<DataCache, DataCacheShape>()("eff
 
 // The state -------------------------------------------------------------------
 
-interface Held {
+const Held = Schema.Struct({
   /** The value as written. */
-  readonly base: unknown
+  base: Schema.Unknown,
   /** The value with the pending changes over it: what is shown. */
-  readonly data: unknown
-  readonly freshUntil: number
-  readonly usableUntil: number
-}
+  data: Schema.Unknown,
+  freshUntil: Schema.Number,
+  usableUntil: Schema.Number,
+})
+type Held = typeof Held.Type
 
 interface Patch {
   readonly id: number
@@ -172,7 +182,10 @@ const repatched = (entry: Entry, patches: ReadonlyArray<Patch>): Entry => ({
 /** How long the store keeps a value at most, whatever its response said. */
 const STORED_FOR_MILLIS = 7 * 24 * 60 * 60 * 1000
 
+/** What the store keeps of a key: its value, encoded with the read's schema, and the
+ * times its response allowed. */
 const Timed = (schema: Codec) => Schema.Struct({ value: schema, freshUntil: Schema.Number, usableUntil: Schema.Number })
+type Timed = { readonly value: unknown; readonly freshUntil: number; readonly usableUntil: number }
 
 /** A key as `Persistence` wants it: `Persistable`, its value encoded with the read's schema. */
 class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {
@@ -187,10 +200,8 @@ class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {
 
 const finite = (n: number) => Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER
 
-interface Loaded {
-  readonly data: unknown
-  readonly keep: boolean
-}
+const Loaded = CacheRead.mapFields(({ data, keep }) => ({ data, keep }))
+type Loaded = typeof Loaded.Type
 
 // The cache -------------------------------------------------------------------
 
@@ -217,7 +228,12 @@ export const make: Effect.Effect<
   // Versions: a token per write. Another tab's write gives another token, so a
   // snapshot is current only if no write, here or there, came after it. The store
   // never fails a read: what it cannot give is what it does not hold.
-  const version = (name: string) => versions.get(name).pipe(Effect.map((raw) => raw ?? ""), Effect.orElseSucceed(() => ""))
+  const version = (name: string) =>
+    versions.get(name).pipe(
+      // Written by this tab or another, or by anything else with the same key: decoded.
+      Effect.flatMap((raw) => Schema.decodeUnknownEffect(VersionToken)(raw ?? "")),
+      Effect.orElseSucceed((): VersionToken => ""),
+    )
   const bump = Effect.fnUntraced(function*(name: string) {
     const count = Number.parseInt(yield* version(name), 10) || 0
     yield* Effect.ignore(versions.set(name, `${count + 1}.${random.nextIntUnsafe().toString(36)}`))
@@ -227,7 +243,7 @@ export const make: Effect.Effect<
     store.get(new StoreKey(name, schema)).pipe(
       Effect.map((exit) =>
         exit && Exit.isSuccess(exit)
-          ? Option.some(exit.value as { readonly value: unknown; readonly freshUntil: number; readonly usableUntil: number })
+          ? Option.some(exit.value as Timed)
           : Option.none()
       ),
       Effect.orElseSucceed(() => Option.none()),

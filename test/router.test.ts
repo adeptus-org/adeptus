@@ -255,8 +255,8 @@ describe("Router over the memory backend", () => {
       activation: "reload",
       state: {
         "effect-router": {
-          data: { href: "/items/20", key: "item:20", version: 0, value: "kept 20" },
-          resources: { details: { version: 0, value: "kept details" } },
+          data: { href: "/items/20", key: "item:20", version: "", value: "kept 20" },
+          resources: { details: { version: "", value: "kept details" } },
         },
       },
     }))
@@ -267,7 +267,7 @@ describe("Router over the memory backend", () => {
         expect(router.snapshot().screen._tag).toBe("Loading")
         yield* settle(router)
         expect(router.snapshot().source).toBe("network")
-      }), { wait: false, activation: "reload", state: { "effect-router": { data: { href: "/items/22", key: "item:22", version: 0, value: 42 } } } }))
+      }), { wait: false, activation: "reload", state: { "effect-router": { data: { href: "/items/22", key: "item:22", version: "", value: 42 } } } }))
 
   it("two routes under one key share its value: a change on the child is what Back finds", () =>
     withRouter("/", (router, _memory, f) =>
@@ -297,8 +297,8 @@ describe("Router over the memory backend", () => {
       wait: false,
       activation: "reload",
       // Version 1 of the key was written after the entry kept version 0.
-      before: Effect.flatMap(KeyValueStore.KeyValueStore, (store) => Effect.orDie(store.set("effect-router:version:item:31", "1"))),
-      state: { "effect-router": { data: { href: "/items/31", key: "item:31", version: 0, value: "kept 31" } } },
+      before: Effect.flatMap(KeyValueStore.KeyValueStore, (store) => Effect.orDie(store.set("effect-router:version:item:31", "1.abc"))),
+      state: { "effect-router": { data: { href: "/items/31", key: "item:31", version: "", value: "kept 31" } } },
     }))
 
   it("what the cache's store kept is drawn at once and loaded again behind it", () =>

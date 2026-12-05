@@ -16,8 +16,9 @@ import {
   SubscriptionRef,
 } from "effect"
 import { DataCache } from "./DataCache"
+import { CacheSource, VersionToken } from "./DataCache"
 import type { Codec, DataCacheShape } from "./DataCache"
-import { Freshness } from "./Freshness"
+import * as Freshness from "./Freshness"
 import {
   ActionDefect,
   ActionFailed,
@@ -32,10 +33,11 @@ import type { ActionError, LoadError } from "./errors"
 import { install } from "./Motion"
 import { NavigationBackend } from "./NavigationBackend"
 import type { CommitMode, Decision, NavigationRequest } from "./NavigationBackend"
-import { flatten, match, matchChain, rank, runLoader, selectRoute } from "./Route"
+import { flatten, FormFields, match, matchChain, rank, runLoader, selectRoute } from "./Route"
 import type {
   ActionErrorOf,
   AnyRoute,
+  FormFields as FormFieldsType,
   DataOf,
   ErrorOf,
   Match,
@@ -118,19 +120,21 @@ export type Screen<Rt extends AnyRoute> =
     readonly error: RouteNotFound
   }
 
-export interface Pending {
-  readonly href: string
-  readonly key: string | null
+export const Pending = Schema.Struct({
+  href: Schema.String,
+  key: Schema.NullOr(Schema.String),
   /** The navigation it belongs to: only that one clears it. */
-  readonly id?: number
-}
+  id: Schema.optional(Schema.Number),
+})
+export type Pending = typeof Pending.Type
 
 export interface LinkFailure<E> extends Pending {
   readonly error: LoadError<E>
 }
 
-/** Where the data on screen came from. */
-export type Source = "network" | "cache" | "stale-cache" | "stored" | "persisted"
+/** Where the data on screen came from: a cache read's source, or the entry's snapshot. */
+export const Source = Schema.Literals([...CacheSource.literals, "persisted"])
+export type Source = typeof Source.Type
 
 /** An action of a page: running, or what became of it the last time it ran. */
 export interface ActionRun<E> {
@@ -162,16 +166,12 @@ export interface LinkState<E> {
   readonly error: LoadError<E> | null
 }
 
-export interface Committed {
-  readonly _tag: "Committed"
-  readonly href: string
-}
+export const Committed = Schema.TaggedStruct("Committed", { href: Schema.String })
+export type Committed = typeof Committed.Type
 
 /** The address is not the router's: the browser loads it as a document. */
-export interface DocumentLoad {
-  readonly _tag: "DocumentLoad"
-  readonly href: string
-}
+export const DocumentLoad = Schema.TaggedStruct("DocumentLoad", { href: Schema.String })
+export type DocumentLoad = typeof DocumentLoad.Type
 
 export interface RouterOptions<Rt extends AnyRoute> {
   readonly routes: ReadonlyArray<Rt>
@@ -221,21 +221,26 @@ const address = (url: URL) => url.pathname + url.search + url.hash
 const dataKeyOf = (found: Match, url: URL) => found.route.keyOf(found.params, url)
 const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
 
-/** What the router keeps in a history entry, under its own key. */
-interface OwnState {
-  readonly visit?: unknown
+/** What the router keeps in a history entry, under its own key. The entry's state
+ * outlives the page and any code may write it: it is decoded as it is read. Each
+ * value in it is encoded with its own route's schema, and decoded with it in turn. */
+const Snapshot = Schema.Struct({ version: VersionToken, value: Schema.Unknown })
+const OwnState = Schema.Struct({
+  visit: Schema.optional(Schema.Unknown),
   /** The visits of the layouts around the page, by route id. */
-  readonly layoutVisits?: Readonly<Record<string, unknown>>
-  /** The loader's data, encoded: a snapshot of its cache key at `version`. */
-  readonly data?: { readonly href: string; readonly key: string; readonly version: string; readonly value: unknown }
-  readonly resources?: Readonly<Record<string, { readonly version: string; readonly value: unknown }>>
-}
+  layoutVisits: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  /** The loader's data: a snapshot of its cache key at `version`. */
+  data: Schema.optional(Schema.Struct({ href: Schema.String, key: Schema.String, ...Snapshot.fields })),
+  resources: Schema.optional(Schema.Record(Schema.String, Snapshot)),
+})
+type OwnState = typeof OwnState.Type
+const EntryState = Schema.Struct({ [STATE_KEY]: OwnState })
 
-const ownState = (entryState: unknown): OwnState => {
-  if (typeof entryState !== "object" || entryState === null || !(STATE_KEY in entryState)) return {}
-  const own = entryState[STATE_KEY]
-  return typeof own === "object" && own !== null ? own : {}
-}
+const ownState = (entryState: unknown): OwnState =>
+  Option.match(Schema.decodeUnknownOption(EntryState)(entryState), {
+    onNone: () => ({}),
+    onSome: (state) => state[STATE_KEY],
+  })
 
 const storedVisit = (entryState: unknown): unknown => ownState(entryState).visit
 
@@ -354,7 +359,7 @@ export const make = <Rt extends AnyRoute>(
       load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>,
       force: boolean,
       schema: Codec | undefined,
-      freshness?: () => Freshness | undefined,
+      freshness?: () => Freshness.Freshness | undefined,
       tags?: (data: unknown) => ReadonlyArray<string>,
     ) =>
       cache.read(key, {
@@ -373,7 +378,7 @@ export const make = <Rt extends AnyRoute>(
 
     const read = (found: Found, url: URL, formData: FormData | null, force: boolean, schema?: Codec) => {
       // What the response said of its timing, for a route that goes by HTTP.
-      let said: Freshness | undefined
+      let said: Freshness.Freshness | undefined
       const http = found.route.freshness === "http"
       const key = dataKeyOf(found, url)
       // A load of data memory has held is a revalidation: the browser's HTTP cache is
@@ -955,8 +960,10 @@ export const make = <Rt extends AnyRoute>(
         const id = yield* Ref.updateAndGet(mutations, (n) => n + 1)
         yield* Ref.update(latestRun, (runs) => new Map(runs).set(runId, id))
         const latest = Effect.map(Ref.get(latestRun), (runs) => runs.get(runId) === id)
-        const fields: Record<string, string> = {}
-        for (const [name, value] of formData) if (name !== "intent" && typeof value === "string") fields[name] = value
+        // The form's text fields, but the intent: what the action's own schema decodes.
+        const fields: FormFieldsType = Schema.decodeUnknownSync(FormFields)(
+          Object.fromEntries([...formData].filter(([name, value]) => name !== "intent" && typeof value === "string")),
+        )
         const say = (status: ActionRun<ActionErrorOf<Rt>>["status"], error: ActionError<ActionErrorOf<Rt>> | null) =>
           Effect.flatMap(latest, (mine) => mine ? setRun(runId, { intent, href, status, input: fields, error }) : Effect.void)
         const fail = (error: ActionError<ActionErrorOf<Rt>>) => Effect.andThen(say("error", error), Effect.fail(error))

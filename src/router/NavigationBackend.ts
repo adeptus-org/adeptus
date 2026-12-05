@@ -1,4 +1,4 @@
-import { Context, Effect, Fiber, FiberHandle, FiberSet, Layer, Ref, Scope } from "effect"
+import { Context, Effect, Fiber, FiberHandle, FiberSet, Layer, Option, Ref, Schema, Scope } from "effect"
 import { NavigationUnsupported } from "./errors"
 
 /**
@@ -13,19 +13,29 @@ import { NavigationUnsupported } from "./errors"
  *   again, marked in `info`, and intercepted to commit at once.
  * - `memory`: no browser at all, for tests. Entries are kept in an array.
  */
-export type CommitMode = "native" | "emulated" | "memory"
+export const CommitMode = Schema.Literals(["native", "emulated", "memory"])
+export type CommitMode = typeof CommitMode.Type
 
-export type NavigationKind = "push" | "replace" | "reload" | "traverse"
+export const NavigationKind = Schema.Literals(["push", "replace", "reload", "traverse"])
+export type NavigationKind = typeof NavigationKind.Type
 
-/** What the router puts in `navigation.navigate(url, { info })`. */
-export interface RouterInfo {
+/** What the router puts in `navigation.navigate(url, { info })`. Read back from a
+ * `navigate` event, where any code may have put anything, it is decoded. */
+export const RouterInfo = Schema.Struct({
   /** The navigation started by `router.navigate`, so that its result can be told. */
-  readonly token?: string | undefined
+  token: Schema.optional(Schema.String),
   /** Tells apart two links to the same address, for the feedback each shows. */
-  readonly key?: string | null | undefined
+  key: Schema.optional(Schema.NullOr(Schema.String)),
   /** Emulated mode: the second half of a navigation whose data is already loaded. */
-  readonly commit?: string | undefined
-}
+  commit: Schema.optional(Schema.String),
+})
+export type RouterInfo = typeof RouterInfo.Type
+
+const InfoEnvelope = Schema.Struct({ effectRouter: RouterInfo })
+
+/** The scroll position of an entry. */
+const Position = Schema.Struct({ left: Schema.Number, top: Schema.Number })
+type Position = typeof Position.Type
 
 export interface NavigationRequest {
   readonly url: URL
@@ -152,7 +162,7 @@ const listening = <T extends EventTarget>(target: T, type: string, listener: (ev
 // The browser ---------------------------------------------------------------
 
 const routerInfo = (info: unknown): RouterInfo =>
-  typeof info === "object" && info !== null && "effectRouter" in info ? (info.effectRouter as RouterInfo) : {}
+  Option.match(Schema.decodeUnknownOption(InfoEnvelope)(info), { onNone: () => ({}), onSome: (envelope) => envelope.effectRouter })
 
 /** The router tells how a navigation went by its own means; the browser's promises
  * reject whenever one is cancelled or replaced, which is expected here. */
@@ -209,7 +219,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
         // `event.scroll()` once the screen is drawn, put a list back where the page
         // left behind it had been scrolled, not where the list was left; this is the
         // same position, kept by the router and put back after the data is drawn.
-        const positions = new Map<string, { readonly left: number; readonly top: number }>()
+        const positions = new Map<string, Position>()
         const keepPosition = () => {
           const entry = navigation.currentEntry
           if (entry) positions.set(entry.key, { left: window.scrollX, top: window.scrollY })
