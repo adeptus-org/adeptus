@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { DataCache, Freshness, NavigationBackend, Route, Router } from "../src/router"
+import { Store, Freshness, Navigation, Route, Router } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 
 const headers = (cacheControl: string, age?: string) => {
@@ -75,14 +75,14 @@ describe("a route with freshness: http", () => {
     })
     const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
     const program = Effect.gen(function*() {
-      const memory = yield* NavigationBackend.makeMemory("https://app.test/")
+      const memory = yield* Navigation.makeMemory("https://app.test/")
       const router = yield* Router.make({ routes: [home, feed] }).pipe(
-        Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, memory.backend)),
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* Effect.sleep("20 millis")
       return yield* body(router, modes)
     })
-    const services = DataCache.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+    const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
     return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, never, never>)
   }
 

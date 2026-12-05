@@ -1,7 +1,7 @@
 import { Data, Effect, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { DataCache, NavigationBackend, Route, Router } from "../src/router"
+import { Store, Navigation, Route, Router } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 
 class Broken extends Data.TaggedError("Broken")<{}> {}
@@ -47,14 +47,14 @@ type R = T["all"][number]
 const run = <A>(body: (router: RouterService<R>, t: T) => Effect.Effect<A, unknown>) => {
   const t = teams()
   const program = Effect.gen(function*() {
-    const memory = yield* NavigationBackend.makeMemory("https://app.test/")
+    const memory = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make<R>({ routes: t.routes }).pipe(
-      Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, memory.backend)),
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* Effect.sleep("10 millis")
     return yield* body(router, t)
   })
-  const services = DataCache.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 
@@ -94,7 +94,7 @@ describe("nested routes", () => {
       Effect.gen(function*() {
         yield* router.navigate("/teams/1/settings")
         const page = router.snapshot().screen.screenId
-        yield* router.cache.set(DataCache.key<string>("team:1"), "renamed")
+        yield* router.store.set(Store.key<string>("team:1"), "renamed")
         yield* Effect.sleep("10 millis")
         expect(layoutsOf(router)[0]?.data).toBe("renamed")
         expect(router.snapshot().screen.screenId).toBe(page)

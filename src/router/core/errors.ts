@@ -75,12 +75,6 @@ export class NavigationAborted extends Schema.TaggedError<NavigationAborted>()("
   href: Schema.String,
 }) {}
 
-/** The browser has no Navigation API. Every engine has shipped it (Safari in 26.2). */
-export class NavigationUnsupported extends Schema.TaggedError<NavigationUnsupported>()("NavigationUnsupported", {}) {
-  override get message() {
-    return "Este navegador no tiene la Navigation API."
-  }
-}
 
 /** The schema of `ActionFailed`, whose payload is `unknown`: what decoding gives. */
 export class ActionFailedSchema extends Schema.TaggedError<ActionFailedSchema>()("ActionFailed", {

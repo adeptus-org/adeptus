@@ -1,9 +1,9 @@
 import { Duration, Effect, Schema, SchemaIssue } from "effect"
-import type { CacheKey } from "./DataCache"
+import type { CacheKey } from "./Store"
 import { InvalidRouteParams } from "./errors"
 import type { LoadError } from "./errors"
-import { motionOf } from "./Motion"
-import type { Motion, MotionInput } from "./Motion"
+import { motionOf } from "../web/Motion"
+import type { Motion, MotionInput } from "../web/Motion"
 
 type Values = Readonly<Record<string, unknown>>
 
@@ -114,9 +114,9 @@ export interface ViewTools {
   /** Calls `listener` now and whenever another page is drawn under this view: how a
    * layout knows which of its children is on screen, to mark its tab, say. */
   readonly onPage: (listener: (page: { readonly routeId: string | null; readonly href: string }) => void) => void
-  /** The data cache, for a change the app makes: every screen showing the key is
+  /** The store, for a change the app makes: every screen showing the key is
    * drawn with it, and Back finds it. */
-  readonly cache: {
+  readonly store: {
     /** Typed by the key: a view's own is `dataKey`, another route's `route.cacheKey`. */
     readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => void
     readonly invalidate: (key: string) => void
@@ -127,7 +127,7 @@ export interface ViewTools {
  * compared both ways, and only invariance keeps a view from asking for more than
  * its route gives it. */
 export interface ViewProps<in out Params, in out Data, Res, in out Visit> extends ViewTools {
-  /** The data cache's key for `data` (the route's `key`), typed by it. */
+  /** The store key for `data` (the route's `key`), typed by it. */
   readonly dataKey: CacheKey<Data>
   readonly params: Params
   readonly data: Data
@@ -208,7 +208,7 @@ interface RouteOptions<
 > {
   readonly id: Id
   readonly load: (context: LoadContext<Params>) => Effect.Effect<Data, E, R>
-  /** What the data is, as a key of the data cache: the thing it is, not the
+  /** What the data is, as a key of the store: the thing it is, not the
    * address it was loaded at (`project:42`). Routes that give one key share one
    * value, so a change seen on one is what Back finds on the other. Defaults to
    * the route's id with the path and the query. Each resource is kept under this
@@ -351,8 +351,8 @@ export interface DefinedRoute<
   readonly params: S
   readonly load: (context: LoadContext<Decoded<S>>) => Effect.Effect<Data, E, R>
   readonly href: Href<Decoded<S>>
-  /** The data cache's key for this route's data at an address, typed by the data:
-   * what `cache.set` and `cache.update` take. */
+  /** The store key for this route's data at an address, typed by the data:
+   * what `store.set` and `store.update` take. */
   readonly cacheKey: (context: { readonly params: Decoded<S>; readonly url: URL }) => CacheKey<Data>
   /** Types only. */
   readonly "~types": {

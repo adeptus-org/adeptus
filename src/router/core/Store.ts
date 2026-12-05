@@ -64,7 +64,7 @@ declare const CacheKeyType: unique symbol
 /**
  * A key that says what its value is: what `set` and `update` take, so a write of the
  * wrong type does not compile. A route gives its own (`route.cacheKey`, and a view's
- * `dataKey`); `DataCache.key` makes one for anything else. At run time it is the
+ * `dataKey`); `Store.key` makes one for anything else. At run time it is the
  * key's name, so it is read and expired as any key is.
  */
 export type CacheKey<A> = string & { readonly [CacheKeyType]: (a: A) => A }
@@ -91,7 +91,7 @@ export interface ReadOptions {
   readonly tags?: ((data: unknown) => ReadonlyArray<string>) | undefined
 }
 
-export interface DataCacheShape {
+export interface StoreShape {
   /** What is held, or loads it, once for all who ask at the same time. Fails with
    * the load's own error; a defect stays a defect. */
   readonly read: (key: string, options: ReadOptions) => Effect.Effect<CacheRead, unknown>
@@ -128,7 +128,7 @@ export interface DataCacheShape {
   readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
 }
 
-export class DataCache extends Context.Service<DataCache, DataCacheShape>()("effect-router/DataCache") {}
+export class Store extends Context.Service<Store, StoreShape>()("effect-router/Store") {}
 
 // The state -------------------------------------------------------------------
 
@@ -227,7 +227,7 @@ type Loaded = typeof Loaded.Type
 // The cache -------------------------------------------------------------------
 
 export const make: Effect.Effect<
-  DataCacheShape,
+  StoreShape,
   never,
   Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence
 > = Effect.gen(function*() {
@@ -345,7 +345,7 @@ export const make: Effect.Effect<
       return exit
     })
 
-  const read: DataCacheShape["read"] = Effect.fn("DataCache.read")(function*(name: string, options: ReadOptions): Effect.fn.Return<CacheRead, unknown> {
+  const read: StoreShape["read"] = Effect.fn("Store.read")(function*(name: string, options: ReadOptions): Effect.fn.Return<CacheRead, unknown> {
     yield* Effect.annotateCurrentSpan({ key: name, force: options.force })
     if (options.schema) yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, schema: options.schema })))
     const at = now()
@@ -395,7 +395,7 @@ export const make: Effect.Effect<
     )
   }
 
-  const setValue = Effect.fn("DataCache.set")(function*(name: string, data: unknown) {
+  const setValue = Effect.fn("Store.set")(function*(name: string, data: unknown) {
     yield* checked(name, data)
     const at = now()
     const held = peekEntry(name).held
@@ -411,14 +411,14 @@ export const make: Effect.Effect<
       return held && at <= held.usableUntil ? { data: held.data, stale: at > held.freshUntil } : null
     },
     knows: (name) => peekEntry(name).held !== undefined,
-    holds: Effect.fn("DataCache.holds")(function*(name: string, schema?: Codec) {
+    holds: Effect.fn("Store.holds")(function*(name: string, schema?: Codec) {
       const held = peekEntry(name).held
       if (held) return now() <= held.usableUntil
       if (!schema) return false
       const stored = yield* fromStore(name, schema)
       return Option.isSome(stored) && now() <= stored.value.usableUntil
     }),
-    seed: Effect.fn("DataCache.seed")(function*(name: string, data: unknown, snapshot: string) {
+    seed: Effect.fn("Store.seed")(function*(name: string, data: unknown, snapshot: string) {
       if (peekEntry(name).held) return false
       const current = yield* version(name)
       if (current !== "" && current !== snapshot) return false
@@ -427,7 +427,7 @@ export const make: Effect.Effect<
     }),
     isCurrent: (name, snapshot) => Effect.map(version(name), (current) => current === "" || current === snapshot),
     set: setValue,
-    update: Effect.fn("DataCache.update")(function*(name: string, change: (data: never) => unknown) {
+    update: Effect.fn("Store.update")(function*(name: string, change: (data: never) => unknown) {
       const held = peekEntry(name).held
       if (!held) return
       const next = change(held.base as never)
@@ -441,20 +441,20 @@ export const make: Effect.Effect<
           [name],
         )),
     version,
-    patch: Effect.fn("DataCache.patch")(function*(name: string, id: number, change: (data: unknown) => unknown) {
+    patch: Effect.fn("Store.patch")(function*(name: string, id: number, change: (data: unknown) => unknown) {
       if (!peekEntry(name).held) return false
       yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => repatched(entry, [...entry.patches, { id, change }])))
       yield* tell(name)
       return true
     }),
-    unpatch: Effect.fn("DataCache.unpatch")(function*(name: string, id: number) {
+    unpatch: Effect.fn("Store.unpatch")(function*(name: string, id: number) {
       yield* SynchronizedRef.update(
         state,
         (s) => withEntry(s, name, (entry) => repatched(entry, entry.patches.filter((patch) => patch.id !== id))),
       )
       yield* tell(name)
     }),
-    keep: Effect.fn("DataCache.keep")(function*(name: string, id: number) {
+    keep: Effect.fn("Store.keep")(function*(name: string, id: number) {
       const { held, patches } = peekEntry(name)
       const made = patches.find((patch) => patch.id === id)
       yield* SynchronizedRef.update(
@@ -464,7 +464,7 @@ export const make: Effect.Effect<
       // A write: a load that started before the change was made may not undo it.
       if (held && made) yield* write(name, made.change(held.base), held.freshUntil, held.usableUntil)
     }),
-    expire: Effect.fn("DataCache.expire")(function*(names: ReadonlyArray<string>) {
+    expire: Effect.fn("Store.expire")(function*(names: ReadonlyArray<string>) {
       const wanted = new Set(names)
       const hit = yield* SynchronizedRef.modify(state, (s) => {
         // Every key read so far has an entry, a load in flight among them.
@@ -488,24 +488,24 @@ export const make: Effect.Effect<
       return hit
     }),
     changes: PubSub.subscribe(changed),
-  } satisfies DataCacheShape
+  } satisfies StoreShape
 })
 
 /** The cache over whatever `KeyValueStore` is provided. */
-export const layer: Layer.Layer<DataCache, never, KeyValueStore.KeyValueStore> = Layer.effect(DataCache, make).pipe(
+export const layer: Layer.Layer<Store, never, KeyValueStore.KeyValueStore> = Layer.effect(Store, make).pipe(
   // Persistence over the same KeyValueStore, which the versions use directly too.
   Layer.provide(Persistence.layerKvs),
 )
 
 /** Nothing outlives the document: the default for tests. */
-export const layerMemory: Layer.Layer<DataCache> = layer.pipe(Layer.provide(KeyValueStore.layerMemory))
+export const layerMemory: Layer.Layer<Store> = layer.pipe(Layer.provide(KeyValueStore.layerMemory))
 
 /** The tab's: outlives a reload, not the tab. */
-export const layerSessionStorage: Layer.Layer<DataCache> = layer.pipe(
+export const layerSessionStorage: Layer.Layer<Store> = layer.pipe(
   Layer.provide(KeyValueStore.layerStorage(() => sessionStorage)),
 )
 
 /** Every tab's, and outlives the browser. */
-export const layerLocalStorage: Layer.Layer<DataCache> = layer.pipe(
+export const layerLocalStorage: Layer.Layer<Store> = layer.pipe(
   Layer.provide(KeyValueStore.layerStorage(() => localStorage)),
 )

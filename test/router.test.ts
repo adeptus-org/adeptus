@@ -1,7 +1,7 @@
 import { Data, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { DataCache, NavigationBackend, Route, Router } from "../src/router"
+import { Store, Navigation, Route, Router } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 
 class Missing extends Data.TaggedError("Missing")<{ readonly where: "origin" | "destination" }> {}
@@ -48,7 +48,7 @@ function fixture() {
 
 type Fixture = ReturnType<typeof fixture>
 type R = Fixture["routes"][number]
-type Memory = Effect.Success<ReturnType<typeof NavigationBackend.makeMemory>>
+type Memory = Effect.Success<ReturnType<typeof Navigation.makeMemory>>
 
 async function withRouter<A>(
   start: string,
@@ -58,21 +58,21 @@ async function withRouter<A>(
     readonly activation?: "reload" | "push"
     readonly wait?: boolean
     /** Runs against the data cache before the router starts, as an earlier document would have. */
-    readonly before?: Effect.Effect<void, never, DataCache.DataCache | KeyValueStore.KeyValueStore>
+    readonly before?: Effect.Effect<void, never, Store.Store | KeyValueStore.KeyValueStore>
   } = {},
 ) {
   const f = fixture()
   const program = Effect.gen(function*() {
     if (entry.before) yield* entry.before
-    const memory = yield* NavigationBackend.makeMemory(`https://app.test${start}`, entry)
+    const memory = yield* Navigation.makeMemory(`https://app.test${start}`, entry)
     const router = yield* Router.make({ routes: f.routes }).pipe(
-      Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, memory.backend)),
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     if (entry.wait !== false) yield* settle(router)
     return yield* body(router, memory, f)
   })
   // The cache over a store the test can see: KeyValueStore in memory.
-  const services = DataCache.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 
@@ -276,7 +276,7 @@ describe("Router over the memory backend", () => {
         yield* router.navigate("/items/30/edit")
         // The child found the item in the cache: no second load.
         expect(f.loads.filter((label) => label === "item 30")).toHaveLength(1)
-        yield* router.cache.update(DataCache.key<string>("item:30"), (data) => `${data} (renamed)`)
+        yield* router.store.update(Store.key<string>("item:30"), (data) => `${data} (renamed)`)
         yield* Effect.sleep("10 millis") // changes reach the screens through a PubSub
         const child = router.snapshot().screen
         expect(child._tag === "Ready" && child.data).toBe("item 30 (renamed)")
@@ -316,7 +316,7 @@ describe("Router over the memory backend", () => {
       // An earlier document loaded it, over the same store.
       before: Effect.scoped(
         Effect.gen(function*() {
-          const earlier = yield* DataCache.make
+          const earlier = yield* Store.make
           yield* Effect.orDie(earlier.read("item:32", {
             staleMillis: 60_000,
             force: false,

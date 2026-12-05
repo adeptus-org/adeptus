@@ -208,7 +208,7 @@ async function scenario(type, mode) {
   check("invalidates: el catálogo muestra el título nuevo", true, null)
 
   // 9. Entered by its address with nothing kept: the route's skeleton, then the data.
-  // (The tab's sessionStorage, where the data cache keeps what it holds, is emptied first.)
+  // (The tab's sessionStorage, where the store keeps what it holds, is emptied first.)
   await page.evaluate(() => {
     for (const key of Object.keys(sessionStorage)) if (key.startsWith("effect-router:")) sessionStorage.removeItem(key)
   })
@@ -246,7 +246,7 @@ async function scenario(type, mode) {
   await browser.close()
 }
 
-// With the data cache over localStorage, another tab draws what the first one loaded
+// With the store over localStorage, another tab draws what the first one loaded
 // at once, and loads it again behind it.
 async function anotherTab(type) {
   const browser = await type.launch()

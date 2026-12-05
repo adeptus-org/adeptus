@@ -1,7 +1,7 @@
 import { Effect, FiberSet, Scope } from "effect"
-import type { RouteNotFound } from "./errors"
-import type { ActionStatus, AnyRoute, ErrorViewProps, LinkStatus, View, ViewTools } from "./Route"
-import type { LayoutScreen, Router, RouterState } from "./Router"
+import type { RouteNotFound } from "../core/errors"
+import type { ActionStatus, AnyRoute, ErrorViewProps, LinkStatus, View, ViewTools } from "../core/Route"
+import type { LayoutScreen, Router, RouterState } from "../core/Router"
 
 export interface OutletOptions {
   /** For an address no route matches (only seen on a first load). */
@@ -114,9 +114,9 @@ export const mount = <Rt extends AnyRoute>(
         const screen = router.snapshot().screen
         listener({ routeId: screen.routeId, href: screen.href })
       },
-      cache: {
-        update: (key, change) => run(router.cache.update(key, change)),
-        invalidate: (key) => run(router.cache.invalidate(key)),
+      store: {
+        update: (key, change) => run(router.store.update(key, change)),
+        invalidate: (key) => run(router.store.invalidate(key)),
       },
     })
 

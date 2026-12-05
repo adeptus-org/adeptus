@@ -1,7 +1,7 @@
 import { Data, Effect, Fiber, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { DataCache, NavigationBackend, Route, Router } from "../src/router"
+import { Store, Navigation, Route, Router } from "../src/router"
 import type { RouterService } from "../src/router"
 
 class Refused extends Data.TaggedError("Refused")<{ readonly message: string }> {}
@@ -55,14 +55,14 @@ type R = F["routes"][number]
 const run = <A>(body: (router: RouterService<R>, f: F, entries: () => Array<string>) => Effect.Effect<A, unknown>) => {
   const f = fixture()
   const program = Effect.gen(function*() {
-    const memory = yield* NavigationBackend.makeMemory("https://app.test/")
+    const memory = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make<R>({ routes: f.routes }).pipe(
-      Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, memory.backend)),
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* Effect.sleep("10 millis")
     return yield* body(router, f, memory.entries)
   })
-  const services = DataCache.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 

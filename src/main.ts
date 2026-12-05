@@ -1,5 +1,5 @@
 import { Context, Effect, FiberSet, Layer, Ref, Schema } from "effect"
-import { DataCache, NavigationBackend, Outlet, Router } from "./router"
+import { Store, Navigation, Outlet, Router } from "./router"
 import type { RouterService } from "./router"
 import { atlasId, NextScenario, ProjectApi, ProjectId } from "./demo/api"
 import type { Scenario } from "./demo/api"
@@ -16,18 +16,18 @@ const PREFERENCE_KEY = "effect-router:commit"
 const stored = localStorage.getItem(PREFERENCE_KEY)
 const preference: Preference = stored === "native" || stored === "emulated" ? stored : "auto"
 
-// Where the data cache keeps what it holds: one Layer or another, nothing else changes.
+// Where the store keeps what it holds: one Layer or another, nothing else changes.
 type Storage = "memory" | "session" | "local"
 const STORAGE_KEY = "effect-router:storage"
 const storedChoice = localStorage.getItem(STORAGE_KEY)
 const storage: Storage = storedChoice === "memory" || storedChoice === "local" ? storedChoice : "session"
-const CacheLayer = { memory: DataCache.layerMemory, session: DataCache.layerSessionStorage, local: DataCache.layerLocalStorage }[
+const CacheLayer = { memory: Store.layerMemory, session: Store.layerSessionStorage, local: Store.layerLocalStorage }[
   storage
 ]
 
 const Services = ProjectApi.fake().pipe(Layer.provideMerge(NextScenario.layer))
 const AppLayer = Layer.effect(AppRouter, Router.make({ routes })).pipe(
-  Layer.provide(NavigationBackend.layerBrowser(preference === "auto" ? undefined : preference)),
+  Layer.provide(Navigation.layerBrowser(preference === "auto" ? undefined : preference)),
   Layer.provide(CacheLayer),
   Layer.provideMerge(Services),
 )
@@ -66,7 +66,7 @@ const program = Effect.gen(function*() {
   }
 
   // The commit mode -------------------------------------------------------
-  const native = NavigationBackend.hasNativePrecommit()
+  const native = Navigation.hasNativePrecommit()
   $("#mode").textContent = router.mode === "native" ? "nativo" : "emulado"
   $("#mode").className = router.mode === "native" ? "mode-native" : ""
   $("#mode-explained").textContent = router.mode === "native"

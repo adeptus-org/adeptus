@@ -1,5 +1,4 @@
 import { Context, Effect, Fiber, FiberHandle, FiberSet, Layer, Option, Ref, Schema, Scope } from "effect"
-import { NavigationUnsupported } from "./errors"
 
 /**
  * How a navigation is held until its data is ready, before the URL moves.
@@ -13,6 +12,13 @@ import { NavigationUnsupported } from "./errors"
  *   again, marked in `info`, and intercepted to commit at once.
  * - `memory`: no browser at all, for tests. Entries are kept in an array.
  */
+/** The browser has no Navigation API. Every engine has shipped it (Safari in 26.2). */
+export class NavigationUnsupported extends Schema.TaggedError<NavigationUnsupported>()("NavigationUnsupported", {}) {
+  override get message() {
+    return "Este navegador no tiene la Navigation API."
+  }
+}
+
 export const CommitMode = Schema.Literals(["native", "emulated", "memory"])
 export type CommitMode = typeof CommitMode.Type
 
@@ -72,7 +78,7 @@ export interface NavigationHandler {
   readonly acts?: (url: URL, formData: FormData, key: string | null) => boolean
 }
 
-export interface NavigationBackendShape {
+export interface NavigationShape {
   readonly mode: CommitMode
   readonly currentUrl: () => URL
   readonly currentState: () => unknown
@@ -88,8 +94,8 @@ export interface NavigationBackendShape {
   readonly reload: (info: RouterInfo) => void
 }
 
-export class NavigationBackend extends Context.Service<NavigationBackend, NavigationBackendShape>()(
-  "effect-router/NavigationBackend",
+export class Navigation extends Context.Service<Navigation, NavigationShape>()(
+  "effect-router/Navigation",
 ) {}
 
 // One navigation at a time --------------------------------------------------
@@ -391,7 +397,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
         })
       })
 
-    return NavigationBackend.of({
+    return Navigation.of({
       mode,
       currentUrl: () => new URL(navigation.currentEntry!.url!),
       currentState: () => navigation.currentEntry!.getState(),
@@ -426,7 +432,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
 
 /** The browser's Navigation API, with the native deferred commit where the
  * browser has it and the emulation elsewhere. `prefer` forces one of the two. */
-export const layerBrowser = (prefer?: "native" | "emulated") => Layer.effect(NavigationBackend, makeBrowser(prefer))
+export const layerBrowser = (prefer?: "native" | "emulated") => Layer.effect(Navigation, makeBrowser(prefer))
 
 // Memory --------------------------------------------------------------------
 
@@ -458,7 +464,7 @@ export const makeMemory = (
       }).pipe(Effect.ignore))
     }
 
-    const backend = NavigationBackend.of({
+    const backend = Navigation.of({
       mode: "memory",
       currentUrl: () => entries[index]!.url,
       currentState: () => entries[index]!.state,
@@ -536,4 +542,4 @@ export const makeMemory = (
   })
 
 export const layerMemory = (initial: string) =>
-  Layer.effect(NavigationBackend, Effect.map(makeMemory(initial), ({ backend }) => backend))
+  Layer.effect(Navigation, Effect.map(makeMemory(initial), ({ backend }) => backend))

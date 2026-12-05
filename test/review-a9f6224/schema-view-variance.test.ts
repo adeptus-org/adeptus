@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Layer } from "effect"
 import { expect, it } from "vitest"
-import { DataCache, NavigationBackend, Outlet, Route, Router, type ViewProps } from "../../src/router"
+import { Store, Navigation, Outlet, Route, Router, type ViewProps } from "../../src/router"
 
 // From the review of a9f6224. The view was a method, whose parameter is compared
 // both ways, so a view asking for a field the loader does not return compiled and
@@ -37,9 +37,9 @@ it("a route view is drawn with what its loader returns", async () => {
     view: named,
   })
   await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const backend = yield* NavigationBackend.makeMemory("https://app.test/")
+    const backend = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: [page] }).pipe(
-      Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, backend.backend)),
+      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
     yield* Effect.sleep("10 millis")
     const host = document.createElement("div")
@@ -49,5 +49,5 @@ it("a route view is drawn with what its loader returns", async () => {
       loadingView: () => document.createTextNode("loading"),
     })
     expect(host.textContent).toBe("ATLAS")
-  })).pipe(Effect.provide(DataCache.layerMemory)))
+  })).pipe(Effect.provide(Store.layerMemory)))
 })

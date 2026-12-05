@@ -1,7 +1,7 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
-import { ActionFailed, DataCache, LoadDefect, LoadFailed, NavigationBackend, Route, Router } from "../../src/router"
-import { match } from "../../src/router/Route"
+import { ActionFailed, Store, LoadDefect, LoadFailed, Navigation, Route, Router } from "../../src/router"
+import { match } from "../../src/router/core/Route"
 
 // From the review of a9f6224 (contract audit). Where the finding was a type that
 // promised more than it held, the case is now a type error, kept as one.
@@ -13,12 +13,12 @@ const asyncText = Schema.String.pipe(Schema.decodeTo(Schema.String, {
 
 const runRouter = <A>(page: Parameters<typeof Router.make>[0]["routes"][number], body: (router: any) => Effect.Effect<A, unknown>) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const backend = yield* NavigationBackend.makeMemory("https://app.test/abc")
+    const backend = yield* Navigation.makeMemory("https://app.test/abc")
     const router = yield* Router.make({ routes: [page] }).pipe(
-      Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, backend.backend)),
+      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
     return yield* body(router)
-  })).pipe(Effect.provide(DataCache.layerMemory)))
+  })).pipe(Effect.provide(Store.layerMemory)))
 
 it("accepts a legitimate asynchronous param decoder just as effectful decode does", async () => {
   const params = Schema.Struct({ value: asyncText })
@@ -41,9 +41,9 @@ it("settles a POST that uses a valid asynchronous field decoder", async () => {
     }),
   })
   const program = Effect.gen(function*() {
-    const backend = yield* NavigationBackend.makeMemory("https://app.test/")
+    const backend = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: [page] }).pipe(
-      Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, backend.backend)),
+      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
     const form = new FormData()
     form.set("intent", "save")
@@ -51,7 +51,7 @@ it("settles a POST that uses a valid asynchronous field decoder", async () => {
     const exit = yield* Effect.exit(router.submit("/", form))
     return { value: Exit.isSuccess(exit) ? exit.value : Cause.pretty(exit.cause), status: router.snapshot().actions["/#save"]?.status }
   })
-  const observation = await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(DataCache.layerMemory)))
+  const observation = await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Store.layerMemory)))
   expect(observation).toEqual({ value: "abc", status: "done" })
 })
 
@@ -107,16 +107,16 @@ it("a no-schema action receives the form's fields, as strings", async () => {
     }),
   })
   const program = Effect.gen(function*() {
-    const backend = yield* NavigationBackend.makeMemory("https://app.test/")
+    const backend = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: [page] }).pipe(
-      Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, backend.backend)),
+      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
     const form = new FormData()
     form.set("intent", "save")
     form.set("amount", "42")
     return yield* router.submit("/", form)
   })
-  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(DataCache.layerMemory)))).toBe("42")
+  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Store.layerMemory)))).toBe("42")
 })
 
 class Extra extends Context.Service<Extra, { s: string }>()("Extra") {}
@@ -136,16 +136,16 @@ it("setVisit encodes an asynchronous service-free schema without dying", async (
   }))
   const page = Route.define("/", { id: "p", visit, load: () => Effect.succeed("loaded") })
   const program = Effect.gen(function*() {
-    const backend = yield* NavigationBackend.makeMemory("https://app.test/")
+    const backend = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: [page] }).pipe(
-      Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, backend.backend)),
+      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
     yield* Effect.sleep("10 millis")
     yield* router.setVisit(page, "scroll")
     const screen = router.snapshot().screen
     return screen._tag === "Ready" && screen.visit
   })
-  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(DataCache.layerMemory)))).toBe("scroll")
+  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Store.layerMemory)))).toBe("scroll")
 })
 
 it("decoding the exported error schema gives an unknown payload, not any", () => {

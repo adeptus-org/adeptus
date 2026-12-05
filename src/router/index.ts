@@ -1,9 +1,10 @@
-export * from "./errors"
-export { Motion } from "./Motion"
-export type { MotionInput } from "./Motion"
-export { Outlet } from "./Outlet"
-export type { OutletOptions } from "./Outlet"
-export { Route } from "./Route"
+export * from "./core/errors"
+export { NavigationUnsupported } from "./navigation/Navigation"
+export { Motion } from "./web/Motion"
+export type { MotionInput } from "./web/Motion"
+export { Outlet } from "./web/Outlet"
+export type { OutletOptions } from "./web/Outlet"
+export { Route } from "./core/Route"
 export type {
   AnyRoute,
   CommitWhen,
@@ -23,9 +24,9 @@ export type {
   ViewProps,
   ViewTools,
   VisitTypeOf,
-} from "./Route"
-export { Router } from "./Router"
-export type { Committed, DocumentLoad, LinkState, Router as RouterService, RouterOptions, RouterState, Screen, Source } from "./Router"
-export * as NavigationBackend from "./NavigationBackend"
-export * as DataCache from "./DataCache"
-export * as Freshness from "./Freshness"
+} from "./core/Route"
+export { Router } from "./core/Router"
+export type { Committed, DocumentLoad, LinkState, Router as RouterService, RouterOptions, RouterState, Screen, Source } from "./core/Router"
+export * as Navigation from "./navigation/Navigation"
+export * as Store from "./core/Store"
+export * as Freshness from "./core/Freshness"

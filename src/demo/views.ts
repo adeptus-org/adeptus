@@ -267,7 +267,7 @@ function showList(into: HTMLElement, state: ResourceState<ReadonlyArray<string>,
   into.replaceChildren(list)
 }
 
-/** The child page: it changes the project's title in the data cache, under the key
+/** The child page: it changes the project's title in the store, under the key
  * the project page shares. Back then shows the new title there at once. Sending the
  * change to the API is the part that comes later. */
 export function projectEditView(props: ViewProps<{ readonly id: ProjectId }, Project, {}, never>) {

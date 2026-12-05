@@ -1,13 +1,13 @@
 import assert from "node:assert/strict"
 import { setImmediate as nextTurn } from "node:timers/promises"
 import { Effect, ManagedRuntime } from "effect"
-import * as DataCache from "../../src/router/DataCache.ts"
+import * as Store from "../../src/router/core/Store.ts"
 
-const runtime = ManagedRuntime.make(DataCache.layerMemory)
+const runtime = ManagedRuntime.make(Store.layerMemory)
 const subject = [], control = []
 const count = 100
 await runtime.runPromise(Effect.gen(function* () {
-  const cache = yield* DataCache.DataCache
+  const cache = yield* Store.Store
   for (let id = 0; id < count; id++) {
     const params = { id }
     const unrelated = { id }
