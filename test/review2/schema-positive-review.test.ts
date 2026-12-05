@@ -6,7 +6,8 @@ import { match } from "../../src/router/Route"
 it("href encodes the domain type and match decodes to the same number", () => {
  const route=Route.define("/p/:id",{id:"p",params:Schema.Struct({id:Schema.FiniteFromString}),load:({params})=>Effect.succeed(params.id)})
  const url=route.href({id:2.5})
- const params=match([route],new URL(url,"https://app.test"))?.params
+ // Adapted: matching is an Effect now, since a params schema may be asynchronous.
+ const params=Effect.runSync(match([route],new URL(url,"https://app.test")))?.params
  expect([url,params]).toEqual(["/p/2.5",{id:2.5}])
 })
 

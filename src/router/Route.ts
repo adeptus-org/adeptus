@@ -1,4 +1,4 @@
-import { Duration, Effect, Result, Schema, SchemaIssue } from "effect"
+import { Duration, Effect, Schema, SchemaIssue } from "effect"
 import type { CacheKey } from "./DataCache"
 import { InvalidRouteParams } from "./errors"
 import type { LoadError } from "./errors"
@@ -468,6 +468,8 @@ function define(input: string | object, options?: object): unknown {
     // match() validated the input with this route's decoder. Only the router
     // crosses the boundary between routes with heterogeneous params.
     [runLoader]: (context: LoadContext) => spec.load(context as LoadContext<never>),
+    // Synchronous, since a view calls it as it draws: a params schema's encoding has to
+    // be (its decoding may wait, and the router waits for it).
     href(params: Values = {}): string {
       if (!spec.params) return spec.path
       const encoded = Schema.encodeSync(spec.params)(params)
@@ -543,7 +545,9 @@ export function flatten(routes: ReadonlyArray<AnyRoute>): ReadonlyArray<AnyRoute
 
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
-function decodeAt({ parts, route }: Selected, actual: ReadonlyArray<string>): Match {
+/** The address's raw segments for a route's params: undecodable or empty ones are
+ * named, since no schema can say anything of them. */
+function rawParams({ parts }: Selected, actual: ReadonlyArray<string>) {
   const raw: Record<string, string> = Object.create(null)
   const malformed: Array<string> = []
   for (const [i, part] of parts.entries()) {
@@ -556,30 +560,42 @@ function decodeAt({ parts, route }: Selected, actual: ReadonlyArray<string>): Ma
       malformed.push(key)
     }
   }
-  if (malformed.length) return { route, params: {}, invalid: new InvalidRouteParams({ path: route.path, fields: malformed }) }
-  if (!route.params) return { route, params: raw, invalid: null }
-  const decoded = Schema.decodeUnknownResult(route.params, { errors: "all" })(raw)
-  if (Result.isSuccess(decoded)) return { route, params: decoded.success, invalid: null }
-  const fields = formatIssues(decoded.failure.issue).issues.map((issue) => issue.path?.[0])
-  const keys = [...new Set(fields.filter((field): field is string => typeof field === "string"))]
-  return {
-    route,
-    params: {},
-    invalid: new InvalidRouteParams({ path: route.path, fields: keys.length ? keys : Object.keys(route.params.fields) }),
-  }
+  return { raw, malformed }
 }
 
+/** Decodes a route's params with its schema, which may be asynchronous: the router
+ * waits for it before the loader runs. A params schema needs no services. */
+const decodeAt = Effect.fnUntraced(function*(selected: Selected, actual: ReadonlyArray<string>) {
+  const { route } = selected
+  const { raw, malformed } = rawParams(selected, actual)
+  if (malformed.length) {
+    return { route, params: {}, invalid: new InvalidRouteParams({ path: route.path, fields: malformed }) } satisfies Match
+  }
+  const schema = route.params
+  if (!schema) return { route, params: raw, invalid: null } satisfies Match
+  return yield* Schema.decodeUnknownEffect(schema, { errors: "all" })(raw).pipe(
+    Effect.map((params): Match => ({ route, params, invalid: null })),
+    Effect.catch((error) => {
+      const fields = formatIssues(error.issue).issues.map((issue) => issue.path?.[0])
+      const keys = [...new Set(fields.filter((field): field is string => typeof field === "string"))]
+      return Effect.succeed<Match>({
+        route,
+        params: {},
+        invalid: new InvalidRouteParams({ path: route.path, fields: keys.length ? keys : Object.keys(schema.fields) }),
+      })
+    }),
+  )
+})
+
+export type Chain = { readonly layouts: ReadonlyArray<Match & { invalid: null }>; readonly page: Match }
+
 /** The page an address leads to, with its params decoded. */
-export function match(routes: ReadonlyArray<AnyRoute>, url: URL): Match | null {
-  return matchChain(routes, url)?.page ?? null
-}
+export const match = (routes: ReadonlyArray<AnyRoute>, url: URL): Effect.Effect<Match | null> =>
+  Effect.map(matchChain(routes, url), (chain) => chain?.page ?? null)
 
 /** The page and the layouts around it, each with its own params decoded. A layout
  * whose params do not decode is left out: its page says why. */
-export function matchChain(routes: ReadonlyArray<AnyRoute>, url: URL):
-  | { readonly layouts: ReadonlyArray<Match & { invalid: null }>; readonly page: Match }
-  | null
-{
+export const matchChain = Effect.fnUntraced(function*(routes: ReadonlyArray<AnyRoute>, url: URL) {
   const actual = segments(url.pathname)
   const chain = chainOf(routes, actual)
   if (!chain) return null
@@ -587,9 +603,9 @@ export function matchChain(routes: ReadonlyArray<AnyRoute>, url: URL):
   // says why, under the layouts above it, and nothing below it loads.
   const layouts: Array<Match & { invalid: null }> = []
   for (const layout of chain.layouts) {
-    const decoded = decodeAt(layout, actual)
-    if (decoded.invalid) return { layouts, page: decoded }
-    layouts.push(decoded)
+    const decoded = yield* decodeAt(layout, actual)
+    if (decoded.invalid) return { layouts, page: decoded } satisfies Chain
+    layouts.push(decoded as Match & { invalid: null })
   }
-  return { layouts, page: decodeAt(chain.page, actual) }
-}
+  return { layouts, page: yield* decodeAt(chain.page, actual) } satisfies Chain
+}) as (routes: ReadonlyArray<AnyRoute>, url: URL) => Effect.Effect<Chain | null>

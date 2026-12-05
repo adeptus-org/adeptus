@@ -18,7 +18,11 @@ npm run review     # las pruebas de navegador de la revisión adversarial (scrip
 ## Qué hay
 
 - `src/router/Route.ts`: `Route.define`, con todo lo que una ruta declara:
-  - `params` (Schema) y `load`, del que se infieren los datos, el error y los servicios.
+  - `params` (Schema) y `load`, del que se infieren los datos, el error y los servicios. Todo schema
+    que la app le da al router (params, `input` de una acción, `visit`, `persist`) se corre como
+    Effect, así que puede ser asíncrono; ninguno puede pedir servicios (no compila). La excepción es
+    codificar params para `route.href`, que es síncrono porque lo llama una vista: un `encode` de params
+    tiene que serlo.
   - `resources`: datos no críticos que arrancan después del commit y llegan solos, cada uno con su
     estado (`Loading`, `Ready`, `Failed`) y en el cache, así que Atrás los encuentra cargados.
   - `visit`: el estado de la visita, con Schema, en el state de la entrada de la Navigation API.

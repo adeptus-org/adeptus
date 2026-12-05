@@ -276,9 +276,10 @@ export const make = <Rt extends AnyRoute>(
     const nextScreen = () => MutableRef.incrementAndGet(screens)
 
     const initialUrl = backend.currentUrl()
+    const initialMatch = yield* match(routes, initialUrl)
     // The router's state: one SubscriptionRef, the only place it is kept.
     const ref = yield* SubscriptionRef.make<RouterState<Rt>>({
-      screen: initialScreen(initialUrl),
+      screen: initialScreen(initialUrl, initialMatch),
       pending: null,
       linkFailure: null,
       actions: {},
@@ -287,8 +288,7 @@ export const make = <Rt extends AnyRoute>(
     })
     const now = () => SubscriptionRef.getUnsafe(ref)
 
-    function initialScreen(url: URL): Screen<Rt> {
-      const found = match(routes, url)
+    function initialScreen(url: URL, found: Match | null): Screen<Rt> {
       if (!found) return notFound(url)
       if (found.invalid) return invalid(url, found)
       return loading(url, found)
@@ -530,14 +530,14 @@ export const make = <Rt extends AnyRoute>(
       })
 
     /** Loads again every resource of the screen on display, behind what it shows. */
-    const refreshResources = Effect.suspend(() => {
+    const refreshResources = Effect.gen(function*() {
       const screen = now().screen
-      if (screen._tag !== "Ready") return Effect.void
+      if (screen._tag !== "Ready") return
       const url = new URL(screen.href, backend.currentUrl())
-      const found = match(routes, url)
-      if (!found || found.invalid) return Effect.void
+      const found = yield* match(routes, url)
+      if (!found || found.invalid) return
       const effects = found.route.resourcesOf({ data: screen.data, params: found.params })
-      return Effect.forEach(
+      yield* Effect.forEach(
         Object.entries(effects),
         ([name, effect]) => FiberSet.run(screenFibers, loadResource(found, url, screen.screenId, name, effect, true)),
         { discard: true },
@@ -559,11 +559,13 @@ export const make = <Rt extends AnyRoute>(
 
     // Visit -----------------------------------------------------------------
 
-    const decodeVisit = (route: AnyRoute, entryState: unknown): unknown => {
-      const raw = storedVisit(entryState)
-      if (!route.visitSchema || raw === undefined) return null
-      return Option.getOrNull(Schema.decodeUnknownOption(route.visitSchema)(raw))
-    }
+    // The app's schemas (a visit's, what a route persists) may be asynchronous: they
+    // are run as Effects. One that fails is a value that is not there.
+    const decoded = (schema: Codec, raw: unknown) => Effect.option(Schema.decodeUnknownEffect(schema)(raw))
+    const encoded = (schema: Codec, value: unknown) => Effect.option(Schema.encodeUnknownEffect(schema)(value))
+
+    const decodeVisit = (schema: Codec | undefined, raw: unknown) =>
+      !schema || raw === undefined ? Effect.succeed(null) : Effect.map(decoded(schema, raw), Option.getOrNull)
 
     // Persist ---------------------------------------------------------------
 
@@ -581,19 +583,19 @@ export const make = <Rt extends AnyRoute>(
     const persistData = Effect.fn("Router.persistData")(function*(route: AnyRoute, href: string, key: string, data: unknown) {
         const schema = route.persistSpec?.data
         if (!schema) return
-        const encoded = Schema.encodeUnknownOption(schema)(data)
-        if (Option.isNone(encoded)) return
+        const value = yield* encoded(schema, data)
+        if (Option.isNone(value)) return
         const version = yield* cache.version(key)
-        writeOwn(href, (own) => ({ ...own, data: { href, key, version, value: encoded.value } }))
+        writeOwn(href, (own) => ({ ...own, data: { href, key, version, value: value.value } }))
       })
 
     const persistResource = Effect.fn("Router.persistResource")(function*(route: AnyRoute, href: string, key: string, name: string, value: unknown) {
         const schema = route.persistSpec?.resources?.[name]
         if (!schema) return
-        const encoded = Schema.encodeUnknownOption(schema)(value)
-        if (Option.isNone(encoded)) return
+        const written = yield* encoded(schema, value)
+        if (Option.isNone(written)) return
         const version = yield* cache.version(resourceKeyOf(key, name))
-        writeOwn(href, (own) => ({ ...own, resources: { ...own.resources, [name]: { version, value: encoded.value } } }))
+        writeOwn(href, (own) => ({ ...own, resources: { ...own.resources, [name]: { version, value: written.value } } }))
       })
 
     /** The data an entry kept for this address, if it decodes and nothing has been
@@ -604,7 +606,7 @@ export const make = <Rt extends AnyRoute>(
         const key = dataKeyOf(found, url)
         if (!spec || !kept || kept.href !== address(url) || kept.key !== key) return null
         if (!(yield* cache.isCurrent(key, kept.version))) return null
-        const data = Schema.decodeUnknownOption(spec.data)(kept.value)
+        const data = yield* decoded(spec.data, kept.value)
         return Option.isSome(data) ? { key, version: kept.version, data: data.value } : null
       })
 
@@ -618,7 +620,7 @@ export const make = <Rt extends AnyRoute>(
         for (const [name, schema] of Object.entries(found.route.persistSpec?.resources ?? {})) {
           const raw = own.resources?.[name]
           if (!schema || raw === undefined) continue
-          const value = Schema.decodeUnknownOption(schema)(raw.value)
+          const value = yield* decoded(schema, raw.value)
           if (Option.isSome(value)) yield* cache.seed(resourceKeyOf(kept.key, name), value.value, raw.version)
         }
         return true
@@ -688,7 +690,7 @@ export const make = <Rt extends AnyRoute>(
         const { url } = request
         const href = address(url)
         const token = request.info.token
-        const chain = matchChain(routes, url)
+        const chain = yield* matchChain(routes, url)
         const found = chain?.page ?? null
 
         const commit = (patch: Partial<RouterState<Rt>>, after?: Effect.Effect<unknown>): Decision => ({
@@ -719,7 +721,7 @@ export const make = <Rt extends AnyRoute>(
         const keptOwn = ownState(request.entryState).data
         const visitCurrent = !keptOwn || (yield* cache.isCurrent(keptOwn.key, keptOwn.version))
         const visit = (request.kind === "traverse" || request.kind === "reload") && visitCurrent
-          ? decodeVisit(route, request.entryState)
+          ? yield* decodeVisit(route.visitSchema, storedVisit(request.entryState))
           : null
         // Back, Forward, a reload and the first screen of a document can draw what the
         // entry kept, and load it again behind it.
@@ -783,8 +785,8 @@ export const make = <Rt extends AnyRoute>(
                 params: layout.params,
                 data: result.success.data,
                 resources,
-                visit: (request.kind === "traverse" || request.kind === "reload") && raw !== undefined && layout.route.visitSchema
-                  ? Option.getOrNull(Schema.decodeUnknownOption(layout.route.visitSchema)(raw))
+                visit: request.kind === "traverse" || request.kind === "reload"
+                  ? yield* decodeVisit(layout.route.visitSchema, raw)
                   : null,
               })
               // Loaded again behind it when stale; the cache's change reaches the layout.
@@ -912,29 +914,37 @@ export const make = <Rt extends AnyRoute>(
     const actionFibers = yield* FiberSet.make<unknown, unknown>()
     const runAction_ = yield* FiberSet.runtime(actionFibers)<never>()
 
-    /** The route of the chain that has an action of this name: the page first. */
-    const actionAt = (url: URL, intent: string) => {
-      const chain = matchChain(routes, url)
+    /** Whether a route of the address's chain has an action of this name: what the
+     * browser's form is claimed by, before any params are decoded. */
+    const hasAction = (url: URL, intent: string) => {
+      const chain = selectRoute(routes, url.pathname)
+      return chain !== null && [chain.page, ...chain.layouts].some(({ route }) => intent in route.actionsOf)
+    }
+
+    /** The route of the chain that has an action of this name, the page first, with
+     * its params decoded. */
+    const actionAt = Effect.fnUntraced(function*(url: URL, intent: string) {
+      const chain = yield* matchChain(routes, url)
       if (!chain || chain.page.invalid) return null
       for (const at of [chain.page as Found, ...[...chain.layouts].reverse()]) {
         const action = at.route.actionsOf[intent]
         if (action) return { at, action }
       }
       return null
-    }
+    })
 
     const setRun = (id: string, run: ActionRun<ActionErrorOf<Rt>>) => publish({ actions: { ...now().actions, [id]: run } })
 
     /** Loads again what is on screen, behind what it shows: after a change, so the
      * page and its layouts show what the server now has, even where nothing named it. */
-    const refreshScreen = Effect.suspend(() => {
+    const refreshScreen = Effect.gen(function*() {
       const url = backend.currentUrl()
-      const chain = matchChain(routes, url)
-      if (!chain || chain.page.invalid) return Effect.void
+      const chain = yield* matchChain(routes, url)
+      if (!chain || chain.page.invalid) return
       // One read per key: a layout and its page under one key share it.
       const byKey = new Map<string, Found>()
       for (const at of [...chain.layouts, chain.page as Found]) byKey.set(dataKeyOf(at, url), at)
-      return Effect.andThen(Effect.forEach(
+      yield* Effect.forEach(
         byKey.values(),
         (at) =>
           read(at, url, null, true).pipe(
@@ -943,7 +953,8 @@ export const make = <Rt extends AnyRoute>(
             Effect.ignore,
           ),
         { concurrency: "unbounded", discard: true },
-      ), refreshResources)
+      )
+      yield* refreshResources
     })
 
     // The latest submission of each intent on each page: an older one settling never
@@ -951,7 +962,7 @@ export const make = <Rt extends AnyRoute>(
     const latestRun = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
 
     const runAction = Effect.fn("Router.runAction")(function*(url: URL, intent: string, formData: FormData) {
-        const found = actionAt(url, intent)
+        const found = yield* actionAt(url, intent)
         if (!found) return yield* new RouteNotFound({ href: address(url) })
         const { action, at } = found
         const href = address(url)
@@ -969,13 +980,12 @@ export const make = <Rt extends AnyRoute>(
         const fail = (error: ActionError<ActionErrorOf<Rt>>) => Effect.andThen(say("error", error), Effect.fail(error))
         yield* say("pending", null)
 
-        const decoded = action.input
-          ? Schema.decodeUnknownResult(action.input)(fields)
-          : Result.succeed(fields)
-        if (Result.isFailure(decoded)) {
-          return yield* fail(new InvalidActionInput({ intent, issue: String(decoded.failure) }))
-        }
-        const input = decoded.success
+        // The action's schema may be asynchronous, and needs no services.
+        const input = action.input
+          ? yield* Schema.decodeUnknownEffect(action.input)(fields).pipe(
+            Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message }))),
+          )
+          : fields
 
         // Shown at once, on every screen with this key, and taken back alone if it fails
         // or is interrupted. Only over a value memory holds: a relative change applied
@@ -1033,7 +1043,7 @@ export const make = <Rt extends AnyRoute>(
     yield* backend.listen({
       acts: (url, formData) => {
         const intent = formData.get("intent")
-        if (typeof intent !== "string" || !actionAt(url, intent)) return false
+        if (typeof intent !== "string" || !hasAction(url, intent)) return false
         // Several at once, and none stops a navigation or another action.
         runAction_(Effect.ignore(runAction(url, intent, formData)))
         return true
@@ -1065,7 +1075,7 @@ export const make = <Rt extends AnyRoute>(
       drawnByBrowser: false,
       initial: true,
     }, firstId).pipe(Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void))
-    const firstFound = match(routes, initialUrl)
+    const firstFound = yield* match(routes, initialUrl)
     // Kept: in the entry, or in the data cache's store (a reload over sessionStorage
     // or localStorage). Either is drawn without the network, so it is waited for.
     const kept = firstFound !== null && firstFound.invalid === null && (
@@ -1118,21 +1128,23 @@ export const make = <Rt extends AnyRoute>(
         return { href, status: same(state.pending) ? "loading" : error ? "error" : "idle", error }
       },
       setVisit: (route, visit) =>
-        Effect.suspend(() => {
-          const screen = now().screen
+        Effect.gen(function*() {
           const schema = route.visitSchema
-          if (!schema) return Effect.void
-          const encoded = Schema.encodeUnknownOption(schema)(visit)
-          if (Option.isNone(encoded)) return Effect.void
+          if (!schema) return
+          const value = yield* encoded(schema, visit)
+          if (Option.isNone(value)) return
+          // Read after the encoding, which may have waited: the visit is the screen's
+          // that is on display now, and is written to its entry only.
+          const screen = now().screen
           // A layout around the page keeps its visit beside the page's.
           const layout = layoutsOf(screen).find((candidate) => candidate.routeId === route.id)
           if (layout) {
-            writeOwn(screen.href, (own) => ({ ...own, layoutVisits: { ...own.layoutVisits, [route.id]: encoded.value } }))
-            return updateLayout(layout.key, () => ({ visit }))
+            writeOwn(screen.href, (own) => ({ ...own, layoutVisits: { ...own.layoutVisits, [route.id]: value.value } }))
+            return yield* updateLayout(layout.key, () => ({ visit }))
           }
-          if (screen._tag !== "Ready" || screen.routeId !== route.id) return Effect.void
-          writeOwn(screen.href, (own) => ({ ...own, visit: encoded.value }))
-          return updateScreen(screen.screenId, () => ({ visit } as Partial<Screen<Rt>>))
+          if (screen._tag !== "Ready" || screen.routeId !== route.id) return
+          writeOwn(screen.href, (own) => ({ ...own, visit: value.value }))
+          yield* updateScreen(screen.screenId, () => ({ visit } as Partial<Screen<Rt>>))
         }),
       submit: (raw, formData) =>
         Effect.suspend(() => {
