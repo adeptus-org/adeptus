@@ -284,12 +284,15 @@ export const make: Effect.Effect<
     if (schema) yield* Effect.ignore(store.remove(new StoreKey(name, schema)))
   })
 
-  /** A value written: held, its key's clock moved, a new version, the store, and
-   * every screen showing it told. */
+  /** A value written: a new version, then held with its key's clock moved, the store,
+   * and every screen showing it told. The version goes first: a write stopped between
+   * the two leaves a new version over the old value, which only makes a snapshot of
+   * that value look older than it is. The other way round, memory would hold the new
+   * value while a snapshot of the old one still passed for current. */
   const write = Effect.fnUntraced(function*(name: string, base: unknown, freshUntil: number, usableUntil: number) {
+    yield* bump(name)
     yield* SynchronizedRef.update(state, (s) =>
       touching(withEntry(s, name, (entry) => holding(entry, base, freshUntil, usableUntil)), [name]))
-    yield* bump(name)
     yield* toStore(name)
     yield* tell(name)
   })
@@ -305,21 +308,26 @@ export const make: Effect.Effect<
       state,
       (s) => withEntry(s, name, (entry) => ({ ...entry, tags: new Set(tags) })),
     )
+    const writtenSince = (current.touched.get(name) ?? 0) > from
+    if (said && !said.keep) {
+      // no-store, whatever happened meanwhile: this answer is for the read that asked
+      // and nobody after it, so it is neither held nor stored, and never kept. A value
+      // written since is the app's, and stays.
+      const held = entryOf(current, name).held
+      if (writtenSince && held && held.usableUntil > at) return { data: held.data, keep: true }
+      yield* unstore(name)
+      yield* bump(name)
+      yield* SynchronizedRef.update(state, (s) => touching(withEntry(s, name, (entry) => ({ ...entry, held: undefined })), [name]))
+      yield* tell(name)
+      return { data: compose(entryOf(current, name).patches, data), keep: false }
+    }
     if (touchedSince(current, [name, ...tags], from)) {
       const held = entryOf(current, name).held
       // Written since: that write is the latest word, and this answer is dropped.
-      if (held && (current.touched.get(name) ?? 0) > from && held.usableUntil > at) return { data: held.data, keep: true }
+      if (held && writtenSince && held.usableUntil > at) return { data: held.data, keep: true }
       // Made old while in flight: drawn for who waited, never kept as fresh.
       yield* write(name, data, 0, 0)
       return { data: peekEntry(name).held!.data, keep: true }
-    }
-    if (said && !said.keep) {
-      // no-store: for the read that asked, and nobody after it.
-      yield* unstore(name)
-      yield* SynchronizedRef.update(state, (s) => touching(withEntry(s, name, (entry) => ({ ...entry, held: undefined })), [name]))
-      yield* bump(name)
-      yield* tell(name)
-      return { data: compose(entryOf(current, name).patches, data), keep: false }
     }
     const freshUntil = at + (said ? said.freshFor : options.staleMillis)
     yield* write(name, data, freshUntil, said ? freshUntil + said.staleFor : Number.POSITIVE_INFINITY)
@@ -337,7 +345,7 @@ export const make: Effect.Effect<
       return exit
     })
 
-  const read = Effect.fn("DataCache.read")(function*(name: string, options: ReadOptions) {
+  const read: DataCacheShape["read"] = Effect.fn("DataCache.read")(function*(name: string, options: ReadOptions): Effect.fn.Return<CacheRead, unknown> {
     yield* Effect.annotateCurrentSpan({ key: name, force: options.force })
     if (options.schema) yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, schema: options.schema })))
     const at = now()
@@ -346,14 +354,19 @@ export const make: Effect.Effect<
       return { data: held.data, source: at > held.freshUntil ? "stale-cache" as const : "cache" as const, keep: true }
     }
     if (!options.force && !held && !(yield* FiberMap.has(loads, name)) && options.schema) {
+      const asked = SynchronizedRef.getUnsafe(state).clock
       const stored = yield* fromStore(name, options.schema)
       if (Option.isSome(stored) && at <= stored.value.usableUntil) {
-        // Drawn at once, and stale: the caller loads it again behind it.
-        const after = yield* SynchronizedRef.updateAndGet(
-          state,
-          (s) => withEntry(s, name, (entry) => holding(entry, stored.value.value, 0, stored.value.usableUntil)),
-        )
-        return { data: entryOf(after, name).held!.data, source: "stored" as const, keep: true }
+        // Drawn at once, and stale: the caller loads it again behind it. Only if memory
+        // still holds nothing and nothing touched the key while the store answered: a
+        // value written meanwhile (a `set`) is newer than anything on disk.
+        const installed = yield* SynchronizedRef.modify(state, (s) => {
+          if (entryOf(s, name).held || touchedSince(s, [name], asked)) return [null, s] as const
+          const next = withEntry(s, name, (entry) => holding(entry, stored.value.value, 0, stored.value.usableUntil))
+          return [entryOf(next, name).held!.data, next] as const
+        })
+        if (installed === null) return yield* read(name, options)
+        return { data: installed, source: "stored" as const, keep: true }
       }
     }
     // A forced read joins a load that started after the key was last written; any
