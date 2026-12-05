@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect"
 import { Motion, Route } from "../router"
-import { ProjectApi, ProjectId } from "./api"
-import { activityLoadingView, activityView, catalogView, projectErrorView, projectView } from "./views"
+import { Project, ProjectApi, ProjectId } from "./api"
+import { activityLoadingView, activityView, catalogView, projectErrorView, projectLoadingView, projectView } from "./views"
 
 export const project = Route.define("/projects/:id", {
   id: "project",
@@ -26,6 +26,13 @@ export const project = Route.define("/projects/:id", {
   // This visit's state, in the history entry: which sections are open.
   visit: Schema.Struct({ open: Schema.Array(Schema.Literals(["notes", "members"])) }),
 
+  // The data and both resources are kept in the history entry too: after F5 they
+  // are drawn at once from there, and loaded again behind them.
+  persist: {
+    data: Project,
+    resources: { notes: Schema.Array(Schema.String), members: Schema.Array(Schema.String) },
+  },
+
   commit: "when-ready",
   // Typed: `error` is a ProjectFailure.
   onLoadError: (error) => error.presentation,
@@ -33,6 +40,9 @@ export const project = Route.define("/projects/:id", {
 
   view: projectView,
   errorView: projectErrorView,
+  // Entered by its address with nothing kept in the entry: the skeleton. With
+  // something kept (F5, Back into a fresh document), that is drawn instead.
+  loadingView: projectLoadingView,
 
   enter: Motion.slideIn({ from: "end" }),
   exit: Motion.slideOut({ to: "end" }),

@@ -89,3 +89,5 @@ form.search button { font: inherit; }
 .activity-list { list-style: none; padding: 0; display: grid; gap: 0.6rem; }
 .activity-list li { background: var(--card); border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.6rem 0.9rem; display: grid; }
 .activity-list time { color: var(--muted); font-size: 0.8rem; }
+.skeleton-art { background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
+.detail-hero .view-heading { flex: 1; }

@@ -28,6 +28,7 @@ function fixture() {
       broken: params.n === 13 ? Effect.fail(new Missing({ where: "destination" })) : Effect.succeed("ok"),
     }),
     visit: Schema.Struct({ open: Schema.Boolean }),
+    persist: { data: Schema.String, resources: { details: Schema.String } },
     onLoadError: (error) => error.where,
     staleTime: "50 millis",
   })
@@ -43,14 +44,15 @@ type Memory = Effect.Success<ReturnType<typeof NavigationBackend.makeMemory>>
 async function withRouter<A>(
   start: string,
   body: (router: RouterService<R>, memory: Memory, f: Fixture) => Effect.Effect<A, unknown>,
+  entry: { readonly state?: unknown; readonly activation?: "reload" | "push"; readonly wait?: boolean } = {},
 ) {
   const f = fixture()
   const program = Effect.gen(function*() {
-    const memory = yield* NavigationBackend.makeMemory(`https://app.test${start}`)
+    const memory = yield* NavigationBackend.makeMemory(`https://app.test${start}`, entry)
     const router = yield* Router.make({ routes: f.routes }).pipe(
       Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, memory.backend)),
     )
-    yield* settle(router)
+    if (entry.wait !== false) yield* settle(router)
     return yield* body(router, memory, f)
   })
   return Effect.runPromise(Effect.scoped(program) as Effect.Effect<A, unknown, never>)
@@ -198,6 +200,50 @@ describe("Router over the memory backend", () => {
           expect(broken._tag === "Failed" && broken.error._tag === "LoadFailed" && broken.error.error.where).toBe("destination")
         }
       })))
+
+  it("entered by its address with nothing kept, a page starts on its Loading screen", () =>
+    withRouter("/items/21", (router) =>
+      Effect.gen(function*() {
+        expect(router.snapshot().screen._tag).toBe("Loading")
+        yield* settle(router)
+        const screen = router.snapshot().screen
+        expect(screen._tag === "Ready" && screen.data).toBe("item 21")
+      }), { wait: false }))
+
+  it("after a reload, what the entry kept is drawn at once and loaded again behind it", () =>
+    withRouter("/items/20", (router, memory) =>
+      Effect.gen(function*() {
+        const kept = router.snapshot()
+        expect(kept.source).toBe("persisted")
+        expect(kept.screen._tag === "Ready" && kept.screen.data).toBe("kept 20")
+        expect(kept.screen._tag === "Ready" && kept.screen.routeId === "item" && kept.screen.resources.details)
+          .toEqual({ _tag: "Ready", value: "kept details" })
+        yield* Effect.sleep("80 millis")
+        const fresh = router.snapshot()
+        expect(fresh.screen.screenId).toBe(kept.screen.screenId)
+        expect(fresh.source).toBe("network")
+        expect(fresh.screen._tag === "Ready" && fresh.screen.data).toBe("item 20")
+        expect(fresh.screen._tag === "Ready" && fresh.screen.routeId === "item" && fresh.screen.resources.details)
+          .toEqual({ _tag: "Ready", value: "details 20" })
+        // And the entry now keeps what came from the network.
+        expect(memory.state()).toMatchObject({
+          "effect-router": { data: { href: "/items/20", value: "item 20" }, resources: { details: "details 20" } },
+        })
+      }), {
+      wait: false,
+      activation: "reload",
+      state: {
+        "effect-router": { data: { href: "/items/20", value: "kept 20" }, resources: { details: "kept details" } },
+      },
+    }))
+
+  it("kept data that no longer decodes is dropped, and the page loads as if nothing were kept", () =>
+    withRouter("/items/22", (router) =>
+      Effect.gen(function*() {
+        expect(router.snapshot().screen._tag).toBe("Loading")
+        yield* settle(router)
+        expect(router.snapshot().source).toBe("network")
+      }), { wait: false, activation: "reload", state: { "effect-router": { data: { href: "/items/22", value: 42 } } } }))
 
   it("an immediate commit moves the URL at once and loads in place", () =>
     withRouter("/", (router, memory) =>

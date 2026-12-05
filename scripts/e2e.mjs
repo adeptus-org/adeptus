@@ -141,17 +141,34 @@ async function scenario(type, mode) {
   await until(page, () => document.querySelectorAll(".activity-list li").length === 3)
   check("commit inmediato: los datos llegan en el lugar", true, null)
 
-  // 9. F5 loads the data again instead of restoring it from the entry.
-  await page.goto(BASE + ATLAS)
+  // 9. Entered by its address with nothing kept: the route's skeleton, then the data.
+  await page.goto(BASE + ATLAS, { waitUntil: "commit" })
+  await until(page, () => document.querySelector("#view .skeleton") !== null || document.querySelector("#view h1") !== null)
+  check("entrada directa sin nada guardado: el loadingView (skeleton)", await page.evaluate(() => document.querySelector("#view .skeleton") !== null), await read(page))
   await settled(page, "Atlas")
+
+  // 10. F5 draws what the entry kept at once, and loads it again behind it.
   await press(page, "form.search button")
-  await until(page, () => document.querySelector(".detail-meta").textContent.includes("Sí"))
+  await until(page, () => document.querySelector(".detail-meta")?.textContent.includes("Sí"))
+  await until(page, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
   await page.$eval("[data-section=members]", (details) => (details.open = true))
   await page.waitForTimeout(100)
-  await page.reload() // the browser's own reload: a new document, like F5
-  await settled(page, "Atlas")
-  const reloaded = await page.evaluate(() => document.querySelector(".detail-meta").textContent)
-  check("F5 vuelve a cargar los datos (el favorito vivía en memoria)", reloaded.includes("No"), reloaded)
+  await page.reload({ waitUntil: "commit" }) // the browser's own reload: a new document, like F5
+  await until(page, () => document.querySelector("#view h1") !== null || document.querySelector("#view .skeleton") !== null)
+  const first = await page.evaluate(() => ({
+    skeleton: document.querySelector("#view .skeleton") !== null,
+    favorite: document.querySelector(".detail-meta")?.textContent,
+    members: document.querySelector("[data-section=members] .notes-content")?.dataset.state,
+    source: document.querySelector("#source").textContent,
+  }))
+  check(
+    "F5: lo guardado en la entrada se pinta al instante, sin skeleton, con sus resources",
+    !first.skeleton && first.favorite?.includes("Sí") && first.members === "Ready" && first.source.includes("entrada"),
+    first,
+  )
+  await until(page, () => document.querySelector(".detail-meta").textContent.includes("No"))
+  const revalidated = await page.evaluate(() => document.querySelector("#source").textContent)
+  check("F5: la revalidación reemplaza los datos (el favorito vivía en memoria)", revalidated === "red", revalidated)
   const kept = await page.evaluate(() => document.querySelector("[data-section=members]").open)
   check("F5 conserva la visita (state de la entrada)", kept, null)
 

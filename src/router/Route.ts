@@ -54,6 +54,22 @@ type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.E
 export type VisitSchema = Schema.Codec<any, any>
 export type VisitOf<VS> = VS extends VisitSchema ? VS["Type"] : never
 
+// Persist ---------------------------------------------------------------------
+
+type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : never
+
+/** Keeps the loader's data, and any resources named, in the history entry too,
+ * encoded with these schemas. A reload of the page, or a traversal into a fresh
+ * document, then draws what the entry holds at once and loads it again behind it
+ * (stale-while-revalidate); the new data replaces it as it arrives. A value that
+ * cannot be encoded, does not fit the browser's limit, or no longer decodes is
+ * dropped, and the page loads as it would without it. The entry is this visit's:
+ * another tab, or a link to the same address, starts from the network. */
+export interface Persist<Data, Res> {
+  readonly data: Schema.Codec<Data, any>
+  readonly resources?: { readonly [K in keyof Res]?: Schema.Codec<SuccessOf<Res[K]>, any> }
+}
+
 // Views -----------------------------------------------------------------------
 
 export interface LinkStatus {
@@ -96,6 +112,7 @@ interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res
   readonly load: (context: LoadContext<Params>) => Effect.Effect<Data, E, R>
   readonly resources?: (context: { readonly data: Data; readonly params: Params }) => Res
   readonly visit?: VS
+  readonly persist?: NoInfer<Persist<Data, Res>>
   /** Defaults to `when-ready`. */
   readonly commit?: CommitWhen
   /** Only a `when-ready` navigation whose URL has not moved can show the error
@@ -156,6 +173,7 @@ export interface AnyRoute {
   readonly enterMotion: Motion | undefined
   readonly exitMotion: Motion | undefined
   readonly visitSchema: VisitSchema | undefined
+  readonly persistSpec: Persist<unknown, Resources> | undefined
   readonly placementOf: (error: unknown) => ErrorPlacement
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: unknown }) => Resources
   readonly views: {
@@ -258,6 +276,7 @@ function define(input: string | object, options?: object): unknown {
     enterMotion,
     exitMotion,
     visitSchema: spec.visit as VisitSchema | undefined,
+    persistSpec: spec.persist as Persist<unknown, Resources> | undefined,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
     resourcesOf: (context: { data: unknown; params: unknown }) =>
       spec.resources ? spec.resources(context as { data: unknown; params: never }) : {},

@@ -126,3 +126,20 @@ export function writeVisit(router: RouterService<typeof withExtras | typeof page
   // @ts-expect-error The page route has no visit schema.
   router.setVisit(page, { tab: "b" })
 }
+
+// persist: the schemas must describe the loader's data and the resources' values.
+Route.define("/persisted/:id", {
+  id: "persisted",
+  params,
+  load: ({ params }) => Effect.succeed({ title: String(params.id) }),
+  resources: () => ({ count: Effect.succeed(1) }),
+  persist: { data: Schema.Struct({ title: Schema.String }), resources: { count: Schema.Number } },
+})
+Route.define("/persisted/:id", {
+  id: "persisted-wrong",
+  params,
+  load: ({ params }) => Effect.succeed({ title: String(params.id) }),
+  resources: () => ({ count: Effect.succeed(1) }),
+  // @ts-expect-error The schema says a number where the loader gives { title }.
+  persist: { data: Schema.Number },
+})

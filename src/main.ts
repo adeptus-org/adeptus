@@ -104,7 +104,12 @@ const program = Effect.gen(function*() {
     const state = router.snapshot()
     const screen = state.screen
     $("#current-path").textContent = location.pathname + location.search + location.hash
-    $("#source").textContent = { network: "red", cache: "cache", "stale-cache": "cache vieja, revalidando" }[state.source]
+    $("#source").textContent = {
+      network: "red",
+      cache: "cache",
+      "stale-cache": "cache vieja, revalidando",
+      persisted: "guardados en la entrada, revalidando",
+    }[state.source]
     $("#pending").textContent = state.pending
       ? `cargando ${state.pending.href}`
       : screen._tag === "Loading"

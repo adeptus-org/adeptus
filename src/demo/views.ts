@@ -138,7 +138,8 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   const year = element("div", "")
   year.append(element("dt", "meta-label", "Año"), element("dd", "meta-value", String(data.year)))
   const favorite = element("div", "")
-  favorite.append(element("dt", "meta-label", "Favorito"), element("dd", "meta-value", data.favorite ? "Sí" : "No"))
+  const favoriteValue = element("dd", "meta-value", data.favorite ? "Sí" : "No")
+  favorite.append(element("dt", "meta-label", "Favorito"), favoriteValue)
   meta.append(year, favorite)
 
   // A POST form: the loader receives its body as formData.
@@ -149,7 +150,8 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   intent.type = "hidden"
   intent.name = "intent"
   intent.value = "favorite"
-  form.append(intent, element("button", "", data.favorite ? "Quitar de favoritos" : "Marcar como favorito"))
+  const toggle = element("button", "", data.favorite ? "Quitar de favoritos" : "Marcar como favorito")
+  form.append(intent, toggle)
   body.append(element("h2", "detail-heading", "Resumen"), element("p", "detail-summary", data.summary), meta, form)
 
   // Resources: drawn as they arrive. Visit: which sections are open, kept in the
@@ -173,7 +175,12 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
     showList(sections.members.content, resources.members, "Cargando equipo…")
   }
   showResources(props.resources)
-  props.onUpdate((next) => showResources(next.resources))
+  props.onUpdate((next) => {
+    // The data can change in place too: loaded again behind what the entry kept.
+    favoriteValue.textContent = next.data.favorite ? "Sí" : "No"
+    toggle.textContent = next.data.favorite ? "Quitar de favoritos" : "Marcar como favorito"
+    showResources(next.resources)
+  })
 
   return fragment(backLink(), hero, body, sections.notes.details, sections.members.details)
 }
@@ -239,6 +246,23 @@ export function activityLoadingView() {
   skeleton.setAttribute("aria-hidden", "true")
   for (const width of ["wide", "mid", "wide"]) skeleton.append(element("div", `skeleton ${width}`))
   return fragment(backLink(), intro, skeleton)
+}
+
+/** The first screen of a project reached by its address with nothing kept: its
+ * shape, before its data. */
+export function projectLoadingView() {
+  const hero = element("div", "detail-hero")
+  hero.setAttribute("aria-hidden", "true")
+  const art = element("span", "project-art skeleton-art")
+  const lines = element("div", "view-heading")
+  lines.append(element("div", "skeleton wide"), element("div", "skeleton mid"))
+  hero.append(art, lines)
+  const body = element("div", "detail-body")
+  body.setAttribute("aria-hidden", "true")
+  for (const width of ["wide", "wide", "mid"]) body.append(element("div", `skeleton ${width}`))
+  const status = element("p", "view-loading", "Cargando proyecto…")
+  status.setAttribute("role", "status")
+  return fragment(backLink(), hero, body, status)
 }
 
 // Shared screens ----------------------------------------------------------------

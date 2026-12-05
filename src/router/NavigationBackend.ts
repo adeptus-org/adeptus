@@ -352,9 +352,12 @@ export interface MemoryEntry {
 
 /** Entries in an array, for tests. A navigation to an address the router does not
  * claim is pushed as it is, as a document load would be. */
-export const makeMemory = (initial: string) =>
+export const makeMemory = (
+  initial: string,
+  options: { readonly state?: unknown; readonly activation?: NavigationKind } = {},
+) =>
   Effect.gen(function*() {
-    const entries: Array<MemoryEntry> = [{ url: new URL(initial), state: undefined }]
+    const entries: Array<MemoryEntry> = [{ url: new URL(initial), state: options.state }]
     let index = 0
     let handler: NavigationHandler | null = null
     let runner: ReturnType<typeof makeRunner> | null = null
@@ -373,7 +376,7 @@ export const makeMemory = (initial: string) =>
       mode: "memory",
       currentUrl: () => entries[index]!.url,
       currentState: () => entries[index]!.state,
-      activation: () => "push",
+      activation: () => options.activation ?? "push",
       setState: (state) => {
         entries[index]!.state = structuredClone(state)
       },

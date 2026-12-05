@@ -2,21 +2,26 @@ import { Context, Effect, Layer, Ref, Schema } from "effect"
 
 export const ProjectId = Schema.String.check(Schema.isUUID()).pipe(Schema.brand("ProjectId"))
 export type ProjectId = typeof ProjectId.Type
-export type Artwork = "atlas" | "orbita" | "prisma"
+export const Artwork = Schema.Literals(["atlas", "orbita", "prisma"])
+export type Artwork = typeof Artwork.Type
 const projectId = Schema.decodeUnknownSync(ProjectId)
 
-export interface ProjectCard {
-  readonly id: ProjectId
-  readonly artwork: Artwork
-  readonly title: string
-  readonly discipline: string
-}
+export const ProjectCard = Schema.Struct({
+  id: ProjectId,
+  artwork: Artwork,
+  title: Schema.String,
+  discipline: Schema.String,
+})
+export type ProjectCard = typeof ProjectCard.Type
 
-export interface Project extends ProjectCard {
-  readonly summary: string
-  readonly year: number
-  readonly favorite: boolean
-}
+/** The project as the loader returns it, and as the history entry keeps it. */
+export const Project = Schema.Struct({
+  ...ProjectCard.fields,
+  summary: Schema.String,
+  year: Schema.Number,
+  favorite: Schema.Boolean,
+})
+export type Project = typeof Project.Type
 
 export const atlasId = projectId("e5696d41-50d9-4ee1-8dfe-44c16eca044d")
 
