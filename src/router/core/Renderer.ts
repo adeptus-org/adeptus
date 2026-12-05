@@ -1,4 +1,5 @@
 import { Context, Effect, Layer } from "effect"
+import type { ViewUnavailable } from "./errors"
 import type { AnyRoute } from "./Route"
 import type { Screen } from "./Router"
 
@@ -34,8 +35,24 @@ export interface Change {
   readonly source: unknown
 }
 
+/** What a screen about to be drawn needs: its routes, the layouts outermost first and
+ * the page last, and the state the page is drawn in. */
+export interface Target {
+  readonly routeIds: ReadonlyArray<string>
+  readonly state: "ready" | "loading" | "error"
+}
+
 export interface RendererShape {
   readonly show: (change: Change, apply: Effect.Effect<void>) => Effect.Effect<void>
+  /**
+   * Gets ready to draw a screen (loads the code of its views, say) before it is
+   * committed. The router runs it beside the data of a navigation, and the commit
+   * waits for both: a `when-ready` navigation that cannot have it fails at its origin
+   * with `ViewUnavailable`, and the URL does not move. What cannot wait (Back, a
+   * reload, an `immediate` commit) is drawn anyway, and the renderer draws what it
+   * has. Left out, there is nothing to get ready.
+   */
+  readonly prepare?: (target: Target) => Effect.Effect<void, ViewUnavailable>
 }
 
 /** Publishes at once and does nothing else: what a router with nothing drawing it

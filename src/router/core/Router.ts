@@ -28,15 +28,20 @@ import {
   LoadFailed,
   NavigationAborted,
   RouteNotFound,
+  ViewUnavailable,
 } from "./errors"
+import type { InvalidSearch } from "./errors"
 import type { ActionError, LoadError } from "./errors"
 import { Navigation } from "../navigation/Navigation"
 import type { CommitMode, Decision, NavigationRequest } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
-import type { Cause as ShowCause } from "./Renderer"
+import type { Cause as ShowCause, Target } from "./Renderer"
 import { flatten, FormFields, match, matchChain, rank, runLoader, selectRoute } from "./Route"
 import type {
   ActionErrorOf,
+  ActionFailureOf,
+  ActionResultOf,
+  IntentOf,
   AnyRoute,
   FormFields as FormFieldsType,
   DataOf,
@@ -45,6 +50,7 @@ import type {
   ParamsOf,
   ResourceState,
   ResourcesOf,
+  SearchOf,
   ServicesOf,
   RoutesOf,
   VisitTypeOf,
@@ -58,6 +64,8 @@ export interface LayoutScreen {
   /** The store key for its data: a change to it reaches the layout. */
   readonly key: string
   readonly params: unknown
+  /** Its query, decoded with its own `search` schema. */
+  readonly search: unknown
   readonly data: unknown
   /** Its resources, each with its own state, as a page's. */
   readonly resources: Readonly<Record<string, ResourceState<unknown, unknown>>>
@@ -65,13 +73,35 @@ export interface LayoutScreen {
   readonly visit: unknown
 }
 
-type ScreenOf<Rt> = Rt extends AnyRoute ?
+/** A layout around the page, typed by its route: narrowing on `routeId` gives its
+ * own params, query, data, resources and visit. */
+export type LayoutScreenOf<R> = R extends AnyRoute ? {
+    readonly routeId: R["id"]
+    readonly key: string
+    readonly params: ParamsOf<R>
+    readonly search: SearchOf<R>
+    readonly data: DataOf<R>
+    readonly resources: ResourcesOf<R>
+    readonly visit: VisitTypeOf<R> | null
+  }
+  : never
+
+/** The routes of the tree that are layouts: those with children. */
+export type LayoutsOf<Rt> = Rt extends { readonly "~types": { readonly children: infer C } } ? [C] extends [never] ? never : Rt
+  : never
+
+/** A layout of the tree on screen: typed by its route, or erased for a router of
+ * any routes (`AnyRoute`, which says nothing of its types). */
+type LayoutEntry<All> = All extends { readonly "~types": unknown } ? LayoutScreenOf<LayoutsOf<All>> : LayoutScreen
+
+type ScreenOf<Rt, All> = Rt extends AnyRoute ?
     | {
       readonly _tag: "Loading"
       readonly screenId: number
       readonly href: string
       readonly routeId: Rt["id"]
       readonly params: ParamsOf<Rt>
+      readonly search: SearchOf<Rt>
     }
     | {
       readonly _tag: "Ready"
@@ -81,9 +111,11 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
       readonly href: string
       readonly routeId: Rt["id"]
       readonly params: ParamsOf<Rt>
+      /** The query, decoded with the route's `search` schema. */
+      readonly search: SearchOf<Rt>
       readonly data: DataOf<Rt>
       /** The layouts around the page, outermost first. */
-      readonly layouts: ReadonlyArray<LayoutScreen>
+      readonly layouts: ReadonlyArray<LayoutEntry<All>>
       /** Each resource's own state: they arrive after the screen is drawn. */
       readonly resources: ResourcesOf<Rt>
       /** This visit's state, decoded from the history entry with the route's schema. */
@@ -95,16 +127,17 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
       readonly href: string
       readonly routeId: Rt["id"]
       readonly params: ParamsOf<Rt>
+      readonly search: SearchOf<Rt>
       readonly error: LoadError<ErrorOf<Rt>>
       /** The layouts that loaded: the error is drawn inside the innermost of them. */
-      readonly layouts: ReadonlyArray<LayoutScreen>
+      readonly layouts: ReadonlyArray<LayoutEntry<All>>
     }
     | {
       readonly _tag: "Invalid"
       readonly screenId: number
       readonly href: string
       readonly routeId: Rt["id"]
-      readonly error: InvalidRouteParams
+      readonly error: InvalidRouteParams | InvalidSearch
     }
   : never
 
@@ -112,7 +145,7 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
  * params, data, resources, visit and errors, with no cast. `screenId` changes when
  * another screen is drawn, and stays when the same one is updated in place. */
 export type Screen<Rt extends AnyRoute> =
-  | ScreenOf<Rt>
+  | ScreenOf<Rt, Rt>
   | {
     readonly _tag: "NotFound"
     readonly screenId: number
@@ -129,8 +162,12 @@ export const Pending = Schema.Struct({
 })
 export type Pending = typeof Pending.Type
 
+/** Why a navigation that waited for its data did not happen: its load failed, or
+ * the renderer could not get ready to draw it. */
+export type OriginError<E> = LoadError<E> | ViewUnavailable
+
 export interface LinkFailure<E> extends Pending {
-  readonly error: LoadError<E>
+  readonly error: OriginError<E>
 }
 
 /**
@@ -153,7 +190,7 @@ export interface Origin<E> {
   readonly href: string
   readonly key: string | null
   readonly source: unknown
-  readonly error: LoadError<E> | null
+  readonly error: OriginError<E> | null
 }
 
 /** Where the data on screen came from: a cache read's source, or the entry's snapshot. */
@@ -189,7 +226,7 @@ export interface RouterState<Rt extends AnyRoute> {
 export interface LinkState<E> {
   readonly href: string
   readonly status: "idle" | "loading" | "error"
-  readonly error: LoadError<E> | null
+  readonly error: OriginError<E> | null
 }
 
 export const Committed = Schema.TaggedStruct("Committed", { href: Schema.String })
@@ -216,7 +253,7 @@ export interface Router<Rt extends AnyRoute> {
   readonly navigate: (
     href: string,
     options?: { readonly key?: string; readonly history?: "push" | "replace" },
-  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | LoadError<ErrorOf<Rt>>>
+  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | OriginError<ErrorOf<Rt>>>
   readonly back: Effect.Effect<void>
   readonly forward: Effect.Effect<void>
   /** Loads the screen again from the network. */
@@ -231,6 +268,16 @@ export interface Router<Rt extends AnyRoute> {
     href: string,
     formData: FormData,
   ) => Effect.Effect<unknown, ActionError<ActionErrorOf<Rt>> | RouteNotFound>
+  /** Runs one action of a route, by its name, at an address of that route: typed by
+   * the action, what it gives and what it fails with. `fields` are the form's,
+   * which its `input` schema decodes. Fails with `RouteNotFound` when the address is
+   * not the route's. */
+  readonly act: <R extends Rt, K extends IntentOf<R>>(
+    route: R,
+    intent: K,
+    href: string,
+    fields?: Readonly<Record<string, string>>,
+  ) => Effect.Effect<ActionResultOf<R, K>, ActionError<ActionFailureOf<R, K>> | RouteNotFound>
   /** The store the router reads through: the current value of each thing,
    * shared by every route. A value written here reaches every screen showing it. */
   readonly store: StoreShape
@@ -241,7 +288,7 @@ export interface Router<Rt extends AnyRoute> {
 const STATE_KEY = "effect-router"
 
 const address = (url: URL) => url.pathname + url.search + url.hash
-const dataKeyOf = (found: Match, url: URL) => found.route.keyOf(found.params, url)
+const dataKeyOf = (found: Match, url: URL) => found.route.keyOf(found.params, url, found.search)
 const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
 
 /** What the router keeps in a history entry, under its own key. The entry's state
@@ -283,13 +330,16 @@ export const make = <Rt extends AnyRoute>(
     // Every route, layouts and children included, to find one by its id.
     const allRoutes = flatten(options.routes)
     // What `router.navigate` waits for, by the token it sends with its navigation.
-    const tokens = MutableHashMap.empty<string, Deferred.Deferred<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>>()
+    const tokens = MutableHashMap.empty<string, Deferred.Deferred<Committed, NavigationAborted | OriginError<ErrorOf<Rt>>>>()
     const tokenCount = MutableRef.make(0)
     const screenFibers = yield* FiberSet.make<unknown, unknown>()
     // Runs what the browser or the DOM starts (a dropped request, a view transition's
     // update) in this scope, and ends with it.
     const fork = yield* FiberSet.makeRuntime<never>()
     const renderer = yield* Renderer
+    /** What the renderer needs to draw a screen, got ready before it is committed. */
+    const prepare = (target: Target): Effect.Effect<void, ViewUnavailable> =>
+      renderer.prepare ? Effect.suspend(() => renderer.prepare!(target)) : Effect.void
     // Called synchronously on each change: a view transition's update must find the
     // document drawn when it returns, which a Stream's subscriber, a fiber, cannot do.
     const drawers = new Set<(state: RouterState<Rt>) => void>()
@@ -318,7 +368,7 @@ export const make = <Rt extends AnyRoute>(
 
     function loading(url: URL, found: Found): Screen<Rt> {
       const id = nextScreen()
-      return { _tag: "Loading", screenId: id, href: address(url), routeId: found.route.id, params: found.params } as Screen<
+      return { _tag: "Loading", screenId: id, href: address(url), routeId: found.route.id, params: found.params, search: found.search } as Screen<
         Rt
       >
     }
@@ -328,7 +378,7 @@ export const make = <Rt extends AnyRoute>(
       return { _tag: "NotFound", screenId: nextScreen(), href, routeId: null, error: new RouteNotFound({ href }) }
     }
 
-    function invalid(url: URL, found: Match & { invalid: InvalidRouteParams }): Screen<Rt> {
+    function invalid(url: URL, found: Match & { invalid: InvalidRouteParams | InvalidSearch }): Screen<Rt> {
       return {
         _tag: "Invalid",
         screenId: nextScreen(),
@@ -351,7 +401,7 @@ export const make = <Rt extends AnyRoute>(
         return publish({ screen: { ...screen, ...change(screen as Screen<Rt> & { _tag: "Ready" }) } as Screen<Rt> })
       })
 
-    const settle = (token: string | undefined, outcome: Result.Result<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>) =>
+    const settle = (token: string | undefined, outcome: Result.Result<Committed, NavigationAborted | OriginError<ErrorOf<Rt>>>) =>
       Effect.suspend(() => {
         const deferred = token ? Option.getOrUndefined(MutableHashMap.get(tokens, token)) : undefined
         if (!deferred) return Effect.void
@@ -413,6 +463,7 @@ export const make = <Rt extends AnyRoute>(
         (signal) =>
           found.route[runLoader]({
             params: found.params,
+            search: found.search,
             url,
             signal,
             formData,
@@ -425,7 +476,7 @@ export const make = <Rt extends AnyRoute>(
         schema ?? found.route.persistSpec?.data,
         http ? () => said : undefined,
         // What the data answers to besides its key, for an action's `invalidates`.
-        (data) => found.route.tagsOf(found.params, data),
+        (data) => found.route.tagsOf(found.params, data, found.search),
       ).pipe(Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }))
     }
 
@@ -444,7 +495,7 @@ export const make = <Rt extends AnyRoute>(
     ) =>
       Effect.gen(function*() {
         const key = dataKeyOf(found, url)
-        const effects = found.route.resourcesOf({ data, params: found.params })
+        const effects = found.route.resourcesOf({ data, params: found.params, search: found.search })
         const resources: Record<string, ResourceState<unknown, unknown>> = {}
         const toLoad: Array<{ name: string; force: boolean }> = []
         for (const name of Object.keys(effects)) {
@@ -459,6 +510,7 @@ export const make = <Rt extends AnyRoute>(
           href: address(url),
           routeId: found.route.id,
           params: found.params,
+          search: found.search,
           data,
           layouts,
           resources,
@@ -558,7 +610,7 @@ export const make = <Rt extends AnyRoute>(
       const url = new URL(screen.href, backend.currentUrl())
       const found = yield* match(routes, url)
       if (!found || found.invalid) return
-      const effects = found.route.resourcesOf({ data: screen.data, params: found.params })
+      const effects = found.route.resourcesOf({ data: screen.data, params: found.params, search: found.search })
       yield* Effect.forEach(
         Object.entries(effects),
         ([name, effect]) => FiberSet.run(screenFibers, loadResource(found, url, screen.screenId, name, effect, true)),
@@ -752,7 +804,7 @@ export const make = <Rt extends AnyRoute>(
           at: Match = found,
           layouts: ReadonlyArray<LayoutScreen> = [],
         ): Screen<Rt> =>
-          ({ _tag: "Failed", screenId: nextScreen(), href, routeId: at.route.id, params: at.params, error, layouts }) as Screen<
+          ({ _tag: "Failed", screenId: nextScreen(), href, routeId: at.route.id, params: at.params, search: at.search, error, layouts }) as Screen<
             Rt
           >
 
@@ -761,6 +813,11 @@ export const make = <Rt extends AnyRoute>(
         // to the page; its layouts only read, and hear the page's write. A failure is
         // drawn at its own level: inside the layouts that loaded.
         const layouts = chain?.layouts ?? []
+        // The views of the screen it leads to get ready beside its data; the commit
+        // waits for both. A failure drawn at the destination needs the error's view.
+        const readyIds = [...layouts.map((layout) => layout.route.id), route.id]
+        const prepareError = (at: Match, held: ReadonlyArray<LayoutScreen>) =>
+          Effect.ignore(prepare({ routeIds: [...held.map((layout) => layout.routeId), at.route.id], state: "error" }))
         const loadChain = (pageForce: boolean) =>
           Effect.gen(function*() {
             const [layoutResults, loaded] = yield* Effect.all([
@@ -785,7 +842,7 @@ export const make = <Rt extends AnyRoute>(
               if (Result.isFailure(result) || (brokenAt >= 0 && i >= brokenAt)) break
               const layout = layouts[i]!
               const layoutKey = dataKeyOf(layout, url)
-              const effects = layout.route.resourcesOf({ data: result.success.data, params: layout.params })
+              const effects = layout.route.resourcesOf({ data: result.success.data, params: layout.params, search: layout.search })
               const resources: Record<string, ResourceState<unknown, unknown>> = {}
               for (const [name, effect] of Object.entries(effects)) {
                 const kept = store.peek(resourceKeyOf(layoutKey, name), layout.route.staleMillis)
@@ -799,6 +856,7 @@ export const make = <Rt extends AnyRoute>(
                 routeId: layout.route.id,
                 key: layoutKey,
                 params: layout.params,
+                search: layout.search,
                 data: result.success.data,
                 resources,
                 visit: request.kind === "traverse" || request.kind === "reload"
@@ -827,10 +885,17 @@ export const make = <Rt extends AnyRoute>(
           !store.peek(dataKeyOf(found, url), route.staleMillis)
         ) {
           const shown = loading(url, found)
+          // Nothing is waited for: what the renderer does not have yet, it draws as it can.
+          yield* Effect.forkIn(Effect.ignore(prepare({ routeIds: [route.id], state: "loading" })), scope)
           const loadInPlace = Effect.gen(function*() {
-            const { failure, held, loaded } = yield* loadChain(false)
+            const [{ failure, held, loaded }] = yield* Effect.all([
+              loadChain(false),
+              Effect.ignore(prepare({ routeIds: readyIds, state: "ready" })),
+            ], { concurrency: "unbounded" })
             if (now().screen.screenId !== shown.screenId) return
             if (failure && Result.isFailure(failure.result)) {
+              yield* prepareError(failure.at, held)
+              if (now().screen.screenId !== shown.screenId) return
               return yield* publish({ screen: failed(failure.result.failure as LoadError<ErrorOf<Rt>>, failure.at, held) })
             }
             if (Result.isFailure(loaded)) return
@@ -848,11 +913,9 @@ export const make = <Rt extends AnyRoute>(
           // A newer navigation supersedes the one under way, and whatever failed before.
           origin: { id, phase: "pending", href, key: request.key, source: request.source ?? null, error: null },
         })
-        const { failure, held, layoutResults, loaded } = yield* loadChain(force)
-        if (failure && Result.isFailure(failure.result)) {
-          const error = failure.result.failure as LoadError<ErrorOf<Rt>>
-          const placement = error._tag === "LoadFailed" ? failure.at.route.placementOf(error.error) : "destination"
-          if (request.deferred && placement === "origin") {
+        // Kept at the origin: the URL does not move, and the link says why.
+        const failAtOrigin = (error: OriginError<ErrorOf<Rt>>) =>
+          Effect.gen(function*() {
             yield* publish({
               pending: now().pending?.id === id ? null : now().pending,
               linkFailure: { href, key: request.key, error },
@@ -860,10 +923,22 @@ export const make = <Rt extends AnyRoute>(
             })
             yield* settle(token, Result.fail(error))
             return { _tag: "Cancel" } as const
-          }
+          })
+        const preparing = yield* Effect.forkChild(prepare({ routeIds: readyIds, state: "ready" }))
+        const { failure, held, layoutResults, loaded } = yield* loadChain(force)
+        if (failure && Result.isFailure(failure.result)) {
+          const error = failure.result.failure as LoadError<ErrorOf<Rt>>
+          const placement = error._tag === "LoadFailed" ? failure.at.route.placementOf(error.error) : "destination"
+          if (request.deferred && placement === "origin") return yield* failAtOrigin(error)
+          yield* prepareError(failure.at, held)
           return commit({ screen: failed(error, failure.at, held) })
         }
         if (Result.isFailure(loaded)) return { _tag: "Cancel" } as const
+        // The data is here, and in the store: a retry finds it while it is fresh. A
+        // navigation that can still be held does not move without its views; one that
+        // cannot (Back, a reload) is drawn with what the renderer has.
+        const prepared = yield* Effect.result(Fiber.join(preparing))
+        if (Result.isFailure(prepared) && request.deferred) return yield* failAtOrigin(prepared.failure)
 
         const { data } = loaded.success
         // A layout under the same key may have been the read that found it in the
@@ -980,9 +1055,10 @@ export const make = <Rt extends AnyRoute>(
     // speaks for a newer one still running.
     const latestRun = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
 
-    const runAction = Effect.fn("Router.runAction")(function*(url: URL, intent: string, formData: FormData) {
+    const runAction = Effect.fn("Router.runAction")(function*(url: URL, intent: string, formData: FormData, of?: AnyRoute) {
         const found = yield* actionAt(url, intent)
-        if (!found) return yield* new RouteNotFound({ href: address(url) })
+        // Asked of one route: the address has to be that route's, or one under it.
+        if (!found || (of !== undefined && found.at.route !== of)) return yield* new RouteNotFound({ href: address(url) })
         const { action, at } = found
         const href = address(url)
         // By path: a form posts to its page's path, whatever query the page was opened with.
@@ -1028,7 +1104,7 @@ export const make = <Rt extends AnyRoute>(
           }
         })
         const exit = yield* Effect.exit(
-          Effect.suspend(() => action.run({ input, params: at.params, formData })).pipe(Effect.provide(services)) as Effect.Effect<
+          Effect.suspend(() => action.run({ input, params: at.params, search: at.search, formData })).pipe(Effect.provide(services)) as Effect.Effect<
             unknown,
             unknown
           >,
@@ -1053,7 +1129,7 @@ export const make = <Rt extends AnyRoute>(
         // made old (named keys and tags) loads again before it is drawn next; what is
         // on screen loads again now, behind it, as the safety net for what nobody named.
         if (patched) yield* store.keep(key, id)
-        const named = action.invalidates?.({ input, params: at.params, result: exit.value }) ?? []
+        const named = action.invalidates?.({ input, params: at.params, search: at.search, result: exit.value }) ?? []
         const shownNow = now().screen
         const onScreen = new Set(layoutsOf(shownNow).map((layout) => layout.key))
         if (shownNow._tag === "Ready") onScreen.add(shownNow.key)
@@ -1136,7 +1212,7 @@ export const make = <Rt extends AnyRoute>(
             return { _tag: "DocumentLoad", href } as const
           }
           const token = `navigation:${MutableRef.incrementAndGet(tokenCount)}`
-          const deferred = yield* Deferred.make<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>()
+          const deferred = yield* Deferred.make<Committed, NavigationAborted | OriginError<ErrorOf<Rt>>>()
           MutableHashMap.set(tokens, token, deferred)
           backend.navigate(url.href, { history, info: { token, key: key ?? null } })
           return yield* Deferred.await(deferred).pipe(Effect.ensuring(Effect.sync(() => MutableHashMap.remove(tokens, token))))
@@ -1176,6 +1252,13 @@ export const make = <Rt extends AnyRoute>(
           if (typeof intent !== "string") return Effect.fail(new RouteNotFound({ href: address(url) }))
           return runAction(url, intent, formData)
         }),
+      act: (route, intent, raw, fields = {}) =>
+        Effect.suspend(() => {
+          const formData = new FormData()
+          for (const [name, value] of Object.entries(fields)) formData.set(name, value)
+          formData.set("intent", intent)
+          return runAction(new URL(raw, backend.currentUrl()), intent, formData, route)
+        }) as never,
       store,
       forScreen: (effect) => FiberSet.run(screenFibers, effect) as never,
     }

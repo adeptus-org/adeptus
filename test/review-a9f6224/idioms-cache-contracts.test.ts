@@ -1,7 +1,7 @@
 import { Deferred, Effect, Fiber, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Store } from "../../src/router"
+import { Store } from "../../src/router/advanced"
 
 const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))

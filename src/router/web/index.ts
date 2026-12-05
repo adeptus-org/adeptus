@@ -1,12 +1,12 @@
 /**
- * The web renderer: draws the router's screens into the document, each route by the
- * views given for it, and moves between them in View Transitions. It reads the
- * router's state and never touches the history.
+ * The web: draws the router's screens into the document, each route by its page,
+ * and moves between them in View Transitions. `WebRouter.layer` (Effect) and
+ * `start` (Promises) put it all together; what they are made of is in `./advanced`.
  */
 export { Motion } from "./Motion"
 export type { MotionInput } from "./Motion"
-export { Outlet } from "./Outlet"
-export type { OutletOptions } from "./Outlet"
-export * as Transitions from "./Transitions"
-export * as Views from "./View"
-export type { ErrorViewProps, RouteViews, View, ViewProps, ViewTools } from "./View"
+export * as Page from "./Page"
+export { InvalidPages } from "./Page"
+export { RootNotFound, start, WebRouter } from "./WebRouter"
+export type { App, NavigateError, NavigationMode, Options, StartError, StartOptions, Storage, TreeOf } from "./WebRouter"
+export type { ErrorViewProps, FrameProps, ReadyProps, View, ViewProps, ViewTools } from "./View"

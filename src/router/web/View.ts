@@ -1,5 +1,8 @@
+import { Effect } from "effect"
 import type { CacheKey } from "../core/Store"
-import type { InvalidRouteParams, LoadError } from "../core/errors"
+import { ViewUnavailable } from "../core/errors"
+import type { InvalidRouteParams, InvalidSearch, LoadError } from "../core/errors"
+import type { Target } from "../core/Renderer"
 import type {
   ActionStatus,
   AnyRoute,
@@ -8,6 +11,7 @@ import type {
   LinkStatus,
   ParamsOf,
   ResourcesOf,
+  SearchOf,
   VisitTypeOf,
 } from "../core/Route"
 import { motionOf } from "./Motion"
@@ -38,10 +42,12 @@ export interface ViewTools {
 /** Invariant in each of its types: only invariance keeps a view from asking for
  * more than its route gives it, whether it is written in the table or passed by
  * name. */
-export interface ViewProps<in out Params, in out Data, Res, in out Visit> extends ViewTools {
+export interface ViewProps<in out Params, in out Data, in out Res, in out Visit, in out Search = {}> extends ViewTools {
   /** The store key for `data` (the route's `key`), typed by it. */
   readonly dataKey: CacheKey<Data>
   readonly params: Params
+  /** The query, decoded with the route's `search` schema. */
+  readonly search: Search
   readonly data: Data
   readonly resources: Res
   readonly visit: Visit | null
@@ -52,19 +58,79 @@ export interface ViewProps<in out Params, in out Data, Res, in out Visit> extend
 }
 
 export interface ErrorViewProps<in out E> extends ViewTools {
-  readonly error: LoadError<E> | InvalidRouteParams
+  /** `ViewUnavailable` only reaches the app's own `errorView`: a route's view that
+   * could not be loaded is drawn by it. */
+  readonly error: LoadError<E> | InvalidRouteParams | InvalidSearch | ViewUnavailable
   /** Loads the page again; null when trying again cannot help (a bad URL). */
   readonly retry: (() => void) | null
 }
 
 export type View<Props> = (props: Props) => Node
 
+// Views whose code loads when it is needed -------------------------------------
+
+/** A view whose module is loaded when a screen needs it: made with `Page.lazy`. */
+export interface Lazy<V> {
+  readonly _tag: "LazyView"
+  readonly load: () => Promise<V>
+}
+
+/** A view given at once, or one to load first. */
+export type ViewInput<Props> = View<Props> | Lazy<View<Props>>
+
+/** Marks a view to load when its route is about to be drawn, in a module of its own:
+ * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`. */
+export const lazy = <V>(load: () => Promise<V>): Lazy<V> => ({ _tag: "LazyView", load })
+
+const isLazy = (input: unknown): input is Lazy<View<any>> =>
+  typeof input === "object" && input !== null && (input as { _tag?: unknown })._tag === "LazyView"
+
+/** One view of a route, as the outlet reads it: there now, or not yet. */
+export interface Slot {
+  /** The view, if it is here: a lazy one once its module has loaded. */
+  readonly now: () => View<any> | undefined
+  /** Loads it, once: what loaded is kept, what failed is asked again next time. */
+  readonly load: Effect.Effect<View<any>, ViewUnavailable>
+}
+
+const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+const slotOf = (routeId: string, input: ViewInput<any> | undefined): Slot | undefined => {
+  if (input === undefined) return undefined
+  if (!isLazy(input)) return { now: () => input, load: Effect.succeed(input) }
+  let loaded: View<any> | undefined
+  let loading: Promise<View<any>> | undefined
+  const start = () =>
+    loading ??= input.load().then(
+      (view) => {
+        if (typeof view !== "function") throw new Error(`the module gave ${typeof view}, not a view`)
+        return (loaded = view)
+      },
+      (error) => {
+        // Asked again on the next try: a module that failed once may load the next.
+        loading = undefined
+        throw error
+      },
+    )
+  return {
+    now: () => loaded,
+    // The promise outlives an interrupted wait: what it loads is kept all the same.
+    load: Effect.suspend(() =>
+      loaded ? Effect.succeed(loaded) : Effect.tryPromise({
+        try: start,
+        catch: (error) => new ViewUnavailable({ routeId, reason: reasonOf(error) }),
+      })
+    ),
+  }
+}
+
 // The views of each route -----------------------------------------------------
 
 /**
- * One route's screen, by its state. Function properties, compared one way only: with
- * `ViewProps` invariant, a view that asks for more than its route gives (a field its
- * loader does not return) is refused.
+ * One route's screen, by its state. Each is a view, or a lazy one (`Page.lazy`),
+ * whose module is loaded before the route is drawn. Function properties, compared
+ * one way only: with `ViewProps` invariant, a view that asks for more than its route
+ * gives (a field its loader does not return) is refused.
  *
  * - `ready`: the data has come, typed by the loader.
  * - `loading`: an `immediate` commit waiting for its data, or the first screen of a
@@ -72,20 +138,25 @@ export type View<Props> = (props: Props) => Node
  * - `error`: the load failed at the destination (or the address does not decode),
  *   with the route's typed error. A failure kept at the origin never reaches the
  *   screen: it is the link's to show.
- * - `layout`: the route's own frame, drawn with nothing but its params, around
+ * - `frame`: the route's own frame, drawn with nothing but its params, around
  *   whichever of the three is on screen, and kept while they change (loading to
  *   ready, error to ready on a retry). Its element marked `data-router-slot` holds
  *   the state. A route with children is a layout of another kind: its `ready` holds
  *   the `data-router-outlet` its children are drawn in.
  *
- * `loading` and `error` left out are the outlet's own, the app's defaults.
+ * `loading` and `error` left out are the app's defaults.
  */
 export interface RouteView<R extends AnyRoute> {
-  readonly ready: (props: ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, VisitTypeOf<R>>) => Node
-  readonly loading?: (props: ViewTools & { readonly params: ParamsOf<R> }) => Node
-  readonly error?: (props: ErrorViewProps<ErrorOf<R>>) => Node
-  readonly layout?: (props: ViewTools & { readonly params: ParamsOf<R> }) => Node
+  readonly ready: ViewInput<ReadyProps<R>>
+  readonly loading?: ViewInput<FrameProps<R>>
+  readonly error?: ViewInput<ErrorViewProps<ErrorOf<R>>>
+  readonly frame?: ViewInput<FrameProps<R>>
 }
+
+/** What a route's `ready` view is given. */
+export type ReadyProps<R extends AnyRoute> = ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, VisitTypeOf<R>, SearchOf<R>>
+/** What its `loading` and `frame` views are given: its params and query, before any data. */
+export type FrameProps<R extends AnyRoute> = ViewTools & { readonly params: ParamsOf<R>; readonly search: SearchOf<R> }
 
 /** How one route is drawn on the web, and how its screen comes in and goes out. */
 export interface RouteViews<R extends AnyRoute> {
@@ -103,42 +174,59 @@ export type ViewsTable<Rt extends AnyRoute> = { readonly [R in Rt as R["id"]]: R
 export interface Views<Rt extends AnyRoute> {
   readonly "~routes"?: Rt
   readonly of: (routeId: string | null) => DrawnRoute | undefined
+  /** Loads the views a screen needs (`Renderer.prepare`). */
+  readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
 }
 
 export interface DrawnRoute {
-  readonly ready: View<any>
-  readonly loading: View<any> | undefined
-  readonly error: View<any> | undefined
-  readonly layout: View<any> | undefined
+  readonly ready: Slot
+  readonly loading: Slot | undefined
+  readonly error: Slot | undefined
+  readonly frame: Slot | undefined
   readonly enter: Motion | undefined
   readonly exit: Motion | undefined
 }
 
+/** Builds the table from entries by route id: what `make` and the pages share. */
+export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [string, RouteViews<AnyRoute>]>): Views<Rt> => {
+  const byId = new Map<string, DrawnRoute>()
+  for (const [id, entry] of entries) {
+    byId.set(id, {
+      ready: slotOf(id, entry.view.ready as ViewInput<any>)!,
+      loading: slotOf(id, entry.view.loading as ViewInput<any> | undefined),
+      error: slotOf(id, entry.view.error as ViewInput<any> | undefined),
+      frame: slotOf(id, entry.view.frame as ViewInput<any> | undefined),
+      enter: motionOf(entry.enter),
+      exit: motionOf(entry.exit),
+    })
+  }
+  const prepare = ({ routeIds, state }: Target) =>
+    Effect.asVoid(Effect.all(
+      routeIds.flatMap((id, i) => {
+        const drawn = byId.get(id)
+        if (!drawn) return []
+        // The layouts around the page are drawn ready; the page in its state.
+        const own = i === routeIds.length - 1 ? drawn[state] : drawn.ready
+        return [own, drawn.frame].flatMap((slot) => slot ? [slot.load] : [])
+      }),
+      { concurrency: "unbounded" },
+    ))
+  return { of: (routeId) => routeId === null ? undefined : byId.get(routeId), prepare }
+}
+
 /**
- * How the routes are drawn on the web: a view for each, by its id, typed by the
- * route. The routes themselves only say what an address is and what it loads.
+ * How the routes are drawn on the web, a view for each by its id, typed by the
+ * route: the table under `Page.of`, for a renderer put together by hand.
  *
  * ```ts
  * const views = Views.make<AppRoute>({
  *   project: {
- *     view: { layout: projectFrame, loading: projectSkeleton, ready: projectPage, error: projectError },
+ *     view: { frame: projectFrame, loading: projectSkeleton, ready: projectPage, error: projectError },
  *     enter: Motion.slideIn({ from: "end" }),
  *   },
  *   ...
  * })
  * ```
  */
-export const make = <Rt extends AnyRoute>(table: ViewsTable<Rt>): Views<Rt> => {
-  const byId = new Map<string, DrawnRoute>()
-  for (const [id, entry] of Object.entries(table as Record<string, RouteViews<AnyRoute>>)) {
-    byId.set(id, {
-      ready: entry.view.ready as View<any>,
-      loading: entry.view.loading as View<any> | undefined,
-      error: entry.view.error as View<any> | undefined,
-      layout: entry.view.layout as View<any> | undefined,
-      enter: motionOf(entry.enter),
-      exit: motionOf(entry.exit),
-    })
-  }
-  return { of: (routeId) => routeId === null ? undefined : byId.get(routeId) }
-}
+export const make = <Rt extends AnyRoute>(table: ViewsTable<Rt>): Views<Rt> =>
+  fromEntries(Object.entries(table as Record<string, RouteViews<AnyRoute>>))

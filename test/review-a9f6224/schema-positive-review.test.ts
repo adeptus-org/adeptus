@@ -1,6 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Store, Navigation, Route, Router } from "../../src/router"
+import { Route, Router } from "../../src/router"
+import { Store, Navigation } from "../../src/router/advanced"
 import { match } from "../../src/router/core/Route"
 
 it("href encodes the domain type and match decodes to the same number", () => {

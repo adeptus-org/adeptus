@@ -1,7 +1,8 @@
 import { Data, Effect, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Store, Navigation, Route, Router } from "../src/router"
+import { Route, Router } from "../src/router"
+import { Store, Navigation } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
 class Broken extends Data.TaggedError("Broken")<{}> {}

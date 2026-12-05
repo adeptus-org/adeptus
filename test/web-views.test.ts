@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { Effect } from "effect"
+import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Navigation, Route, Router, Store } from "../src/router"
-import { Outlet, Views } from "../src/router/web"
+import { Route } from "../src/router"
+import { Navigation } from "../src/router/advanced"
+import { Page, WebRouter } from "../src/router/web"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -13,10 +14,10 @@ const page = Route.define("/p", {
   id: "page",
   load: () => Effect.as(Effect.promise(() => gate), "atlas"),
 })
-const views = Views.make<typeof page>({
-  page: {
-    view: {
-      layout: () => {
+const pages = [
+  Page.of(page, {
+    views: {
+      frame: () => {
         const frame = document.createElement("article")
         frame.className = "frame"
         const slot = document.createElement("div")
@@ -28,19 +29,25 @@ const views = Views.make<typeof page>({
       loading: () => text("cargando"),
       ready: (props) => text(props.data.toUpperCase()),
     },
-  },
-})
+  }),
+]
 
-it("draws the route's layout once around its loading and ready states", () =>
+it("draws the route's frame once around its loading and ready states, and takes it out when its scope closes", () =>
   Effect.runPromise(
     Effect.gen(function*() {
-      const router = yield* Router.make({ routes: [page] })
       const host = document.createElement("main")
-      yield* Outlet.mount(router, host, views, {
-        notFound: () => text("404"),
-        errorView: () => text("error"),
-        loadingView: () => text("…"),
-      })
+      const scope = yield* Scope.make()
+      const built = yield* Layer.buildWithScope(
+        WebRouter.layer({
+          routes: [page],
+          pages,
+          root: host,
+          storage: "memory",
+          navigation: Navigation.layerMemory("https://app.test/p"),
+        }),
+        scope,
+      )
+      const router = yield* WebRouter.typed([page]).pipe(Effect.provide(built))
       expect(router.snapshot().screen._tag).toBe("Loading")
       expect(host.querySelector(".frame [data-router-slot]")?.textContent).toBe("cargando")
       open()
@@ -49,5 +56,10 @@ it("draws the route's layout once around its loading and ready states", () =>
       // One frame for both states: the loading screen's frame is the ready one's.
       expect(frames.length).toBe(1)
       expect(host.firstChild).toBe(frames[0])
-    }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerMemory("https://app.test/p"))),
+
+      // Closed: the outlet is unmounted, and nothing the router publishes reaches it.
+      yield* Scope.close(scope, Exit.void)
+      expect(host.childNodes.length).toBe(0)
+      expect(host.dataset.route).toBeUndefined()
+    }),
   ))

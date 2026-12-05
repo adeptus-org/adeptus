@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Route } from "./router"
-import { Views } from "./router/web"
+import { Views } from "./router/web/advanced"
 
 const ProjectId = Schema.String.check(Schema.isUUID()).pipe(Schema.brand("ProjectId"))
 type ProjectId = typeof ProjectId.Type
@@ -21,9 +21,9 @@ export function checkProjectLinks(validatedId: ProjectId, unvalidatedId: string)
   project.href({ id: unvalidatedId })
   const url = new URL("https://localhost/")
   const signal = new AbortController().signal
-  const loaded: Effect.Effect<ProjectId, unknown> = project.load({ params: { id: validatedId }, url, signal })
+  const loaded: Effect.Effect<ProjectId, unknown> = project.load({ params: { id: validatedId }, search: {}, url, signal })
   // @ts-expect-error Manually invoking the loader has the same input contract as building a link.
-  project.load({ params: { id: unvalidatedId }, url, signal })
+  project.load({ params: { id: unvalidatedId }, search: {}, url, signal })
   // @ts-expect-error The path requires a parameter named id.
   project.href({ projectId: validatedId })
   // @ts-expect-error The path and schema declare different parameter names.
@@ -174,3 +174,217 @@ Route.define("/typed-actions/:id", {
     }),
   }),
 })
+
+// Pages: one per route of the tree, typed by it --------------------------------
+import { Layer } from "effect"
+import { InvalidPages, Page, RootNotFound, start, WebRouter } from "./router/web"
+import type { NavigationUnsupported } from "./router"
+
+const inner = Route.define("/extras/:id/inner", { id: "inner", params, load: () => Effect.succeed(1) })
+const shell = Route.define("/extras/:id", { id: "shell", params, load: () => Effect.succeed({ name: "s" }), children: [inner] })
+const tree = [shell, typed] as const
+
+// Inline: the props come from the route, the data, the params and the typed error.
+const shellPage = Page.of(shell, {
+  views: {
+    ready: (props) => {
+      const name: string = props.data.name
+      const id: ProjectId = props.params.id
+      // @ts-expect-error The loader gives no `title`.
+      props.data.title
+      return document.createTextNode(`${name} ${id}`)
+    },
+    frame: (props) => document.createTextNode(props.params.id),
+  },
+})
+const innerPage = Page.of(inner, { views: { ready: (props) => document.createTextNode(props.data.toFixed(0)) } })
+const typedPage = Page.of(typed, {
+  views: {
+    ready: (props) => document.createTextNode(props.data),
+    error: (props) => {
+      if (props.error._tag === "LoadFailed") {
+        const where: "origin" | "destination" = props.error.error.where
+        return document.createTextNode(where)
+      }
+      return document.createTextNode(props.error.message)
+    },
+  },
+})
+
+// Declared apart, by the route and the state.
+const shellReady: Page.View<typeof shell, "ready"> = (props) => document.createTextNode(props.data.name)
+Page.of(shell, { views: { ready: shellReady } })
+Page.of(shell, { views: { ready: Page.lazy(() => Promise.resolve(shellReady)) } })
+
+// A view that asks for what the loader does not give is refused, given at once or lazily.
+const wantsTitle = (props: { readonly data: { readonly title: string } }) => document.createTextNode(props.data.title)
+// @ts-expect-error `shell` gives { name }, not { title }.
+Page.of(shell, { views: { ready: wantsTitle } })
+// @ts-expect-error The same, through a module loaded later.
+Page.of(shell, { views: { ready: Page.lazy(() => Promise.resolve(wantsTitle)) } })
+
+export function startTyped(catalog: Layer.Layer<Catalog>) {
+  // Every route of the tree, the layout's child included, has its page.
+  const ok = WebRouter.layer({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view" })
+  // The layer needs what the loaders need, and fails with what starting can fail with.
+  const services: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | RootNotFound, Catalog> = ok
+  // @ts-expect-error Without Catalog it is not a whole app.
+  const whole: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | RootNotFound> = ok
+  // @ts-expect-error The child `inner` has no page.
+  WebRouter.layer({ routes: tree, pages: [shellPage, typedPage], root: "#view" })
+  // @ts-expect-error `page` is not a route of the tree.
+  WebRouter.layer({ routes: tree, pages: [shellPage, innerPage, typedPage, Page.of(page, { views: { ready: () => document.createTextNode("") } })], root: "#view" })
+
+  // start: the loaders' services are required, and typed.
+  void start({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view", provide: catalog })
+  // @ts-expect-error `typed` needs Catalog.
+  void start({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view" })
+  // A tree that needs nothing needs no `provide`.
+  void start({ routes: [page], pages: [Page.of(page, { views: { ready: (props) => document.createTextNode(props.data) } })], root: "#view" })
+
+  // The service, typed by the routes.
+  const program = Effect.gen(function*() {
+    const router = yield* WebRouter.typed(tree)
+    const screen = router.snapshot().screen
+    if (screen._tag === "Ready" && screen.routeId === "inner") {
+      const value: number = screen.data
+      return value
+    }
+    return 0
+  })
+  return [services, whole, program]
+}
+
+// Search: the query, typed by its schema ----------------------------------------
+const listed = Route.define("/listed", {
+  id: "listed",
+  search: Schema.Struct({ page: Schema.FiniteFromString, q: Schema.optional(Schema.String) }),
+  load: ({ search }) => {
+    const page: number = search.page
+    const q: string | undefined = search.q
+    // @ts-expect-error The query has no field named `sort`.
+    search.sort
+    return Effect.succeed({ page, q })
+  },
+  key: ({ search }) => `listed:${search.page}`,
+})
+const browsed = Route.define("/browsed/:id", {
+  id: "browsed",
+  params,
+  search: Schema.Struct({ tab: Schema.optional(Schema.Literals(["a", "b"])) }),
+  load: ({ params, search }) => Effect.succeed(`${params.id} ${search.tab}`),
+})
+export function checkSearchLinks(id: ProjectId) {
+  listed.href({ search: { page: 2 } })
+  // @ts-expect-error `page` is required: the link needs its query.
+  listed.href()
+  // @ts-expect-error The query's `page` is a number, decoded and encoded by the schema.
+  listed.href({ search: { page: "2" } })
+  // @ts-expect-error No field named `sort`.
+  listed.href({ search: { page: 1, sort: "asc" } })
+  // Every field optional: the query may be left out.
+  browsed.href({ id })
+  browsed.href({ id }, { search: { tab: "b" } })
+  // @ts-expect-error "c" is not a tab.
+  browsed.href({ id }, { search: { tab: "c" } })
+  // @ts-expect-error A route without a search schema takes no query.
+  page.href({ page: 1 }, { search: { x: "1" } })
+}
+Page.of(listed, {
+  views: {
+    ready: (props) => {
+      const page: number = props.search.page
+      // @ts-expect-error The query is decoded: `page` is a number.
+      const text: string = props.search.page
+      return document.createTextNode(`${page} ${text} ${props.data.q}`)
+    },
+    loading: (props) => document.createTextNode(String(props.search.page)),
+  },
+})
+
+// An action's schema decodes text: a field that is not text on its encoded side is refused.
+Route.define("/numbers", {
+  id: "numbers",
+  load: () => Effect.succeed(1),
+  actions: ({ action }) => ({
+    fine: action({ input: Schema.Struct({ count: Schema.FiniteFromString }), run: ({ input }) => Effect.succeed(input.count) }),
+    // @ts-expect-error A form field is never a number before it is decoded.
+    wrong: action({ input: Schema.Struct({ count: Schema.Number }), run: () => Effect.void }),
+  }),
+})
+
+// The app's own error view is typed by the errors of every route of the tree.
+export const typedErrorView = WebRouter.layer({
+  routes: tree,
+  pages: [shellPage, innerPage, typedPage],
+  root: "#view",
+  errorView: (props) => {
+    if (props.error._tag === "LoadFailed") {
+      const where: "origin" | "destination" = props.error.error.where
+      return document.createTextNode(where)
+    }
+    return document.createTextNode(props.error.message)
+  },
+})
+
+// A view that asks for a resource its route does not declare is refused.
+import type { ResourceState } from "./router"
+import type { ViewProps as Props } from "./router/web"
+const wantsOwner = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, { readonly owner: ResourceState<string, never> }, { readonly tab: "a" | "b" }>) =>
+  document.createTextNode(props.resources.owner._tag)
+// @ts-expect-error `extras` declares `length` and `owner` (which can fail), not an `owner` that cannot.
+Page.of(withExtras, { views: { ready: wantsOwner } })
+const wantsExtra = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras> & { readonly extra: ResourceState<number, never> }, { readonly tab: "a" | "b" }>) =>
+  document.createTextNode(props.resources.extra._tag)
+// @ts-expect-error No resource is named `extra`.
+Page.of(withExtras, { views: { ready: wantsExtra } })
+const exact = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras>, { readonly tab: "a" | "b" }>) =>
+  document.createTextNode(props.data.title)
+Page.of(withExtras, { views: { ready: exact } })
+
+// The layouts around a page are typed by their routes.
+import type { RoutesOf as TreeRoutes } from "./router"
+export function readLayouts(screen: Screen<TreeRoutes<(typeof tree)[number]>>) {
+  if (screen._tag !== "Ready") return null
+  for (const layout of screen.layouts) {
+    // Only the tree's layouts can be around a page: `inner` and `typed` have no children.
+    const only: "shell" = layout.routeId
+    if (layout.routeId === only) {
+      const name: string = layout.data.name
+      const id: ProjectId = layout.params.id
+      // @ts-expect-error The layout's data has no `title`.
+      layout.data.title
+      return [name, id]
+    }
+  }
+  return null
+}
+
+// router.act: by the route and the name of one of its actions, typed by it.
+const acting = Route.define("/acting/:id", {
+  id: "acting",
+  params,
+  load: () => Effect.succeed({ title: "t" }),
+  actions: ({ action }) => ({
+    rename: action({
+      input: Schema.Struct({ title: Schema.String }),
+      run: ({ input }) => input.title ? Effect.succeed(input.title.length) : Effect.fail(new NotThere({ where: "origin" })),
+    }),
+  }),
+})
+export const acted = (router: RouterService<typeof acting | typeof page>, id: ProjectId) =>
+  Effect.gen(function*() {
+    const length: number = yield* router.act(acting, "rename", acting.href({ id }), { title: "x" })
+    return length
+  }).pipe(
+    Effect.catchTag("ActionFailed", (failure) => {
+      const where: "origin" | "destination" = failure.error.where
+      return Effect.succeed(where.length)
+    }),
+  )
+export function actWrongly(router: RouterService<typeof acting | typeof page>, id: ProjectId) {
+  // @ts-expect-error `acting` has no action named `remove`.
+  router.act(acting, "remove", acting.href({ id }))
+  // @ts-expect-error The page route declares no actions.
+  router.act(page, "rename", page.href({ page: 1 }))
+}

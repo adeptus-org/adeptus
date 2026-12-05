@@ -1,12 +1,14 @@
-import { Duration, Effect, Schema, SchemaIssue } from "effect"
+import { Duration, Effect, Result, Schema, SchemaIssue } from "effect"
 import type { CacheKey } from "./Store"
-import { InvalidRouteParams } from "./errors"
+import { InvalidRouteParams, InvalidSearch } from "./errors"
 import type { LoadError } from "./errors"
 
 type Values = Readonly<Record<string, unknown>>
 
-export interface LoadContext<Params extends Values = Values> {
+export interface LoadContext<Params extends Values = Values, Search extends Values = Values> {
   readonly params: Params
+  /** The query, decoded with the route's `search` schema: `{}` without one. */
+  readonly search: Search
   readonly url: URL
   /** Aborted when the router stops. A load is shared by every navigation that
    * asks for the same route and params, so a navigation that is replaced does
@@ -60,7 +62,7 @@ type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.E
  * `updateCurrentEntry({ state })`), so Back and Forward find it as it was left.
  * It is encoded with the schema as it is written and decoded as it is read: a
  * value that no longer fits the schema is dropped, never handed to the view. */
-export type VisitSchema = Schema.Codec<any, any>
+export type VisitSchema = Schema.Codec<any, unknown>
 export type VisitOf<VS> = VS extends VisitSchema ? VS["Type"] : never
 
 // Persist ---------------------------------------------------------------------
@@ -75,8 +77,8 @@ type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : never
  * dropped, and the page loads as it would without it. The entry is this visit's:
  * another tab, or a link to the same address, starts from the network. */
 export interface Persist<Data, Res> {
-  readonly data: Schema.Codec<Data, any>
-  readonly resources?: { readonly [K in keyof Res]?: Schema.Codec<SuccessOf<Res[K]>, any> }
+  readonly data: Schema.Codec<Data, unknown>
+  readonly resources?: { readonly [K in keyof Res]?: Schema.Codec<SuccessOf<Res[K]>, unknown> }
 }
 
 // Forms and links -------------------------------------------------------------
@@ -117,16 +119,19 @@ export type LinkStatus = typeof LinkStatus.Type
  *   that routes give their data (`projects`). What is on screen is loaded again at
  *   once; the rest is loaded again before it is drawn next.
  */
-export interface ActionSpec<Params, Data, I, A, E, R> {
-  readonly input?: Schema.Codec<I, any> | undefined
+export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
+  /** Decodes the form's fields, which are text: its encoded side is strings by name. */
+  readonly input?: Schema.Codec<I, ActionFields> | undefined
   readonly optimistic?: ((context: { readonly input: I; readonly data: Data }) => Data) | undefined
-  readonly run: (context: { readonly input: I; readonly params: Params; readonly formData: FormData }) => Effect.Effect<A, E, R>
+  readonly run: (
+    context: { readonly input: I; readonly params: Params; readonly search: Search; readonly formData: FormData },
+  ) => Effect.Effect<A, E, R>
   readonly invalidates?:
-    | ((context: { readonly input: I; readonly params: Params; readonly result: A }) => ReadonlyArray<string>)
+    | ((context: { readonly input: I; readonly params: Params; readonly search: Search; readonly result: A }) => ReadonlyArray<string>)
     | undefined
 }
 
-export type AnyAction = ActionSpec<any, any, any, any, any, any>
+export type AnyAction = ActionSpec<any, any, any, any, any, any, any>
 export type Actions = Readonly<Record<string, AnyAction>>
 
 /** What an action's `run` receives: what its schema decodes the form's fields to,
@@ -134,23 +139,38 @@ export type Actions = Readonly<Record<string, AnyAction>>
  * schema alone, so `run` cannot claim the fields are anything else. */
 export type ActionInput<S> = S extends Schema.Codec<infer I, any> ? I : FormFields
 
-export interface ActionBuilder<Params, Data> {
-  readonly action: <S extends Schema.Codec<any, any> | undefined = undefined, A = unknown, E = never, R = never>(
-    spec: ActionSpec<Params, Data, ActionInput<S>, A, E, R> & { readonly input?: S },
-  ) => ActionSpec<Params, Data, ActionInput<S>, A, E, R>
+/** What an action's schema decodes from: a form's text fields, by name. */
+export type ActionFields = Readonly<Record<string, string | undefined>>
+
+export interface ActionBuilder<Params, Data, Search = {}> {
+  readonly action: <S extends Schema.Codec<any, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(
+    spec: ActionSpec<Params, Data, ActionInput<S>, A, E, R, Search> & { readonly input?: S },
+  ) => ActionSpec<Params, Data, ActionInput<S>, A, E, R, Search>
 }
 
-type ActionServices<Acts> = Acts[keyof Acts] extends infer T ? T extends ActionSpec<any, any, any, any, any, infer R> ? R : never
+type ActionServices<Acts> = Acts[keyof Acts] extends infer T ? T extends ActionSpec<any, any, any, any, any, infer R, any> ? R : never
   : never
 export type ActionErrorOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } }
-  ? Acts[keyof Acts] extends infer T ? T extends ActionSpec<any, any, any, any, infer E, any> ? E : never : never
+  ? Acts[keyof Acts] extends infer T ? T extends ActionSpec<any, any, any, any, infer E, any, any> ? E : never : never
   : never
+
+/** The actions a route declares, by name. */
+export type ActionsOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } } ? Acts : never
+/** The names of a route's actions: what a form sends as `intent`. */
+export type IntentOf<Rt> = keyof ActionsOf<Rt> & string
+/** What one action of a route gives when it is made. */
+export type ActionResultOf<Rt, K extends IntentOf<Rt>> = ActionsOf<Rt>[K] extends ActionSpec<any, any, any, infer A, any, any, any> ? A
+  : never
+/** What one action of a route fails with, as its `run` says. */
+export type ActionFailureOf<Rt, K extends IntentOf<Rt>> = ActionsOf<Rt>[K] extends
+  ActionSpec<any, any, any, any, infer E, any, any> ? E : never
 
 // Options -----------------------------------------------------------------------
 
 interface RouteOptions<
   Id extends string,
   Params extends Values,
+  Search extends Values,
   Data,
   E,
   R,
@@ -160,19 +180,19 @@ interface RouteOptions<
   Ch extends ReadonlyArray<AnyRoute> = [],
 > {
   readonly id: Id
-  readonly load: (context: LoadContext<Params>) => Effect.Effect<Data, E, R>
+  readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
   /** What the data is, as a key of the store: the thing it is, not the
    * address it was loaded at (`project:42`). Routes that give one key share one
    * value, so a change seen on one is what Back finds on the other. Defaults to
    * the route's id with the path and the query. Each resource is kept under this
    * key and its own name. */
-  readonly key?: (context: { readonly params: Params; readonly url: URL }) => string
+  readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
   /** What changes this route's page can send, by name. */
-  readonly actions?: (builder: ActionBuilder<Params, Data>) => Acts
+  readonly actions?: (builder: ActionBuilder<Params, Data, Search>) => Acts
   /** Names this data answers to, besides its key, for an action's `invalidates`
    * (a list of projects: `projects`). */
-  readonly tags?: (context: { readonly params: Params; readonly data: Data }) => ReadonlyArray<string>
-  readonly resources?: (context: { readonly data: Data; readonly params: Params }) => Res
+  readonly tags?: (context: { readonly params: Params; readonly search: Search; readonly data: Data }) => ReadonlyArray<string>
+  readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
   readonly visit?: VS
   readonly persist?: NoInfer<Persist<Data, Res>>
   /** Defaults to `when-ready`. */
@@ -205,6 +225,13 @@ export interface ParamsSchema extends Schema.ConstraintCodec<Values, Readonly<Re
   readonly fields: Readonly<Record<string, SegmentField>>
 }
 
+/** A query's fields, each a codec from its text in the URL (`Schema.NumberFromString`,
+ * `Schema.optional(Schema.String)`). The first value of each name is decoded; names
+ * the schema does not have are ignored. Like the params', it needs no services. */
+export interface SearchSchema extends Schema.ConstraintCodec<Values, Readonly<Record<string, string | undefined>>> {
+  readonly fields: Readonly<Record<string, Schema.Top>>
+}
+
 type ParamName<Part extends string> = Part extends `:${infer Key}` ? Key : never
 type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}`
   ? ParamName<First> | PathKeys<Rest>
@@ -223,10 +250,14 @@ type WithParams<
   VS,
   Acts extends Actions,
   Ch extends ReadonlyArray<AnyRoute>,
+  SS extends SearchSchema | undefined,
 > =
-  & RouteOptions<Id, S["Type"], Data, E, R, Res, VS, Acts, Ch>
+  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, VS, Acts, Ch>
   & {
     readonly params: S & CheckKeys<NoInfer<Path>, NoInfer<S>>
+    /** The query's fields, typed: what the loader, the key, the actions and the views
+     * receive, and what `href` asks for. */
+    readonly search?: SS
   }
 type WithoutParams<
   Path extends string,
@@ -238,33 +269,43 @@ type WithoutParams<
   VS,
   Acts extends Actions,
   Ch extends ReadonlyArray<AnyRoute>,
+  SS extends SearchSchema | undefined,
 > =
-  & RouteOptions<Id, {}, Data, E, R, Res, VS, Acts, Ch>
-  & { readonly params?: never }
+  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, VS, Acts, Ch>
+  & { readonly params?: never; readonly search?: SS }
   & ([PathKeys<NoInfer<Path>>] extends [never] ? unknown : never)
 
 export const runLoader = Symbol("runRouteLoader")
 
-type Href<Params extends Values> = [keyof Params] extends [never] ? () => string
-  : <Input extends Params>(params: Input & Record<Exclude<keyof Input, keyof Params>, never>) => string
+/** What `href` takes for the query: nothing without a `search` schema, an optional
+ * `{ search }` when every field of it is optional, a required one otherwise. */
+type SearchOption<Search extends Values> = [keyof Search] extends [never] ? []
+  : {} extends Search ? [options?: { readonly search?: Search }]
+  : [options: { readonly search: Search }]
+
+type Href<Params extends Values, Search extends Values> = [keyof Params] extends [never]
+  ? (...options: SearchOption<Search>) => string
+  : <Input extends Params>(params: Input & Record<Exclude<keyof Input, keyof Params>, never>, ...options: SearchOption<Search>) => string
 
 type Decoded<S extends ParamsSchema | undefined> = S extends ParamsSchema ? S["Type"] : {}
+type DecodedSearch<SS extends SearchSchema | undefined> = SS extends SearchSchema ? SS["Type"] : {}
 
 /** What every route has, whatever its params, data and errors. */
 export interface AnyRoute {
   readonly id: string
   readonly path: string
   readonly params: ParamsSchema | undefined
+  readonly search: SearchSchema | undefined
   readonly staleMillis: number
   readonly freshness: "staleTime" | "http"
   readonly commitWhen: CommitWhen
   readonly visitSchema: VisitSchema | undefined
   readonly persistSpec: Persist<unknown, Resources> | undefined
   readonly placementOf: (error: unknown) => ErrorPlacement
-  readonly keyOf: (params: unknown, url: URL) => string
-  readonly tagsOf: (params: unknown, data: unknown) => ReadonlyArray<string>
+  readonly keyOf: (params: unknown, url: URL, search: unknown) => string
+  readonly tagsOf: (params: unknown, data: unknown, search: unknown) => ReadonlyArray<string>
   readonly actionsOf: Actions
-  readonly resourcesOf: (context: { readonly data: unknown; readonly params: unknown }) => Resources
+  readonly resourcesOf: (context: { readonly data: unknown; readonly params: unknown; readonly search: unknown }) => Resources
   readonly children: ReadonlyArray<AnyRoute>
   readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, any>
 }
@@ -280,18 +321,26 @@ export interface DefinedRoute<
   VS = undefined,
   Acts extends Actions = {},
   Ch extends ReadonlyArray<AnyRoute> = [],
+  SS extends SearchSchema | undefined = undefined,
 > extends AnyRoute {
   readonly id: Id
   readonly path: Path
   readonly params: S
-  readonly load: (context: LoadContext<Decoded<S>>) => Effect.Effect<Data, E, R>
-  readonly href: Href<Decoded<S>>
+  readonly search: SS
+  readonly load: (context: LoadContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<Data, E, R>
+  /** The route's address: its params encoded into the path, its query into `?…`.
+   * Synchronous, since a view calls it as it draws: both schemas' encodings have to be. */
+  readonly href: Href<Decoded<S>, DecodedSearch<SS>>
   /** The store key for this route's data at an address, typed by the data:
    * what `store.set` and `store.update` take. */
-  readonly cacheKey: (context: { readonly params: Decoded<S>; readonly url: URL }) => CacheKey<Data>
+  readonly cacheKey: (
+    context: { readonly params: Decoded<S>; readonly url: URL } & ([keyof DecodedSearch<SS>] extends [never] ? { readonly search?: {} }
+      : { readonly search: DecodedSearch<SS> }),
+  ) => CacheKey<Data>
   /** Types only. */
   readonly "~types": {
     readonly params: Decoded<S>
+    readonly search: DecodedSearch<SS>
     readonly data: Data
     readonly error: E
     readonly services: R | ResourceServices<Res> | ActionServices<Acts>
@@ -303,6 +352,7 @@ export interface DefinedRoute<
 }
 
 export type ParamsOf<Rt> = Rt extends { readonly "~types": { readonly params: infer P } } ? P : never
+export type SearchOf<Rt> = Rt extends { readonly "~types": { readonly search: infer S } } ? S : never
 export type DataOf<Rt> = Rt extends { readonly "~types": { readonly data: infer D } } ? D : never
 export type ErrorOf<Rt> = Rt extends { readonly "~types": { readonly error: infer E } } ? E : never
 export type ServicesOf<Rt> = Rt extends { readonly "~types": { readonly services: infer R } } ? R : never
@@ -319,8 +369,9 @@ export type VisitTypeOf<Rt> = Rt extends { readonly "~types": { readonly visit: 
 
 const DEFAULT_STALE = Duration.seconds(30)
 
-type AnyOptions = RouteOptions<string, never, unknown, unknown, unknown, Resources, unknown, Actions, ReadonlyArray<AnyRoute>> & {
+type AnyOptions = RouteOptions<string, never, never, unknown, unknown, unknown, Resources, unknown, Actions, ReadonlyArray<AnyRoute>> & {
   params?: ParamsSchema
+  search?: SearchSchema
 }
 
 function define<
@@ -334,7 +385,11 @@ function define<
   VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
->(path: Path, options: WithParams<Path, S, Id, Data, E, R, Res, VS, Acts, Ch>): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts, Ch>
+  const SS extends SearchSchema | undefined = undefined,
+>(
+  path: Path,
+  options: WithParams<Path, S, Id, Data, E, R, Res, VS, Acts, Ch, SS>,
+): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts, Ch, SS>
 function define<
   const Path extends string,
   const Id extends string,
@@ -345,7 +400,11 @@ function define<
   VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
->(path: Path, options: WithoutParams<Path, Id, Data, E, R, Res, VS, Acts, Ch>): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts, Ch>
+  const SS extends SearchSchema | undefined = undefined,
+>(
+  path: Path,
+  options: WithoutParams<Path, Id, Data, E, R, Res, VS, Acts, Ch, SS>,
+): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts, Ch, SS>
 function define<
   const Path extends string,
   const S extends ParamsSchema,
@@ -357,9 +416,10 @@ function define<
   VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
+  const SS extends SearchSchema | undefined = undefined,
 >(
-  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, VS, Acts, Ch>,
-): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts, Ch>
+  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, VS, Acts, Ch, SS>,
+): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts, Ch, SS>
 function define<
   const Path extends string,
   const Id extends string,
@@ -370,43 +430,56 @@ function define<
   VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
+  const SS extends SearchSchema | undefined = undefined,
 >(
-  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, VS, Acts, Ch>,
-): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts, Ch>
+  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, VS, Acts, Ch, SS>,
+): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts, Ch, SS>
 function define(input: string | object, options?: object): unknown {
   const spec = (typeof input === "string" ? { ...options, path: input } : input) as AnyOptions & { path: string }
   const placement = spec.onLoadError ?? "origin"
   // Without a key: the address the route itself matched. A layout matches only its
   // prefix, so its pages, and their queries, never change what it is.
-  const keyOf = (params: unknown, url: URL) => {
-    if (spec.key) return spec.key({ params: params as never, url })
+  const keyOf = (params: unknown, url: URL, search: unknown = {}) => {
+    if (spec.key) return spec.key({ params: params as never, search: search as never, url })
     if (!spec.children?.length) return `${spec.id}:${url.pathname}${url.search}`
     const own = spec.path === "/" ? 1 : spec.path.split("/").length
     return `${spec.id}:${url.pathname.split("/").slice(0, own).join("/") || "/"}`
   }
+  const searchOf = (options: unknown): string => {
+    const given = (options as { readonly search?: Values } | undefined)?.search
+    if (!spec.search || given === undefined) return ""
+    const encoded = Schema.encodeSync(spec.search)(given)
+    const query = new URLSearchParams()
+    for (const [name, value] of Object.entries(encoded)) if (value !== undefined) query.set(name, value)
+    const text = query.toString()
+    return text ? `?${text}` : ""
+  }
   return {
     ...spec,
     params: spec.params,
+    search: spec.search,
     staleMillis: Duration.toMillis(spec.staleTime ?? DEFAULT_STALE),
     freshness: spec.freshness ?? "staleTime",
     commitWhen: spec.commit ?? "when-ready",
     visitSchema: spec.visit as VisitSchema | undefined,
     persistSpec: spec.persist as Persist<unknown, Resources> | undefined,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
-    tagsOf: (params: unknown, data: unknown) => spec.tags ? spec.tags({ params: params as never, data }) : [],
+    tagsOf: (params: unknown, data: unknown, search: unknown = {}) =>
+      spec.tags ? spec.tags({ params: params as never, search: search as never, data }) : [],
     actionsOf: spec.actions ? spec.actions({ action: (action) => action }) : {},
     keyOf,
-    cacheKey: ({ params, url }: { params: unknown; url: URL }) => keyOf(params, url),
-    resourcesOf: (context: { data: unknown; params: unknown }) =>
-      spec.resources ? spec.resources(context as { data: unknown; params: never }) : {},
+    cacheKey: ({ params, search, url }: { params: unknown; search?: unknown; url: URL }) => keyOf(params, url, search),
+    resourcesOf: (context: { data: unknown; params: unknown; search: unknown }) =>
+      spec.resources ? spec.resources(context as { data: unknown; params: never; search: never }) : {},
     children: spec.children ?? [],
     // match() validated the input with this route's decoder. Only the router
     // crosses the boundary between routes with heterogeneous params.
-    [runLoader]: (context: LoadContext) => spec.load(context as LoadContext<never>),
+    [runLoader]: (context: LoadContext) => spec.load(context as LoadContext<never, never>),
     // Synchronous, since a view calls it as it draws: a params schema's encoding has to
-    // be (its decoding may wait, and the router waits for it).
-    href(params: Values = {}): string {
-      if (!spec.params) return spec.path
+    // be (its decoding may wait, and the router waits for it), and a search schema's too.
+    href(...args: Array<unknown>): string {
+      if (!spec.params) return spec.path + searchOf(args[0])
+      const params = (args[0] ?? {}) as Values
       const encoded = Schema.encodeSync(spec.params)(params)
       return spec.path.split("/").map((part) => {
         if (!part.startsWith(":")) return part
@@ -414,7 +487,7 @@ function define(input: string | object, options?: object): unknown {
         const value = encoded[key]
         if (!value || value === "." || value === "..") throw new InvalidRouteParams({ path: spec.path, fields: [key] })
         return encodeURIComponent(value)
-      }).join("/")
+      }).join("/") + searchOf(args[1])
     },
   }
 }
@@ -424,8 +497,13 @@ export const Route = { define }
 // Matching ------------------------------------------------------------------
 
 export type Match =
-  | { readonly route: AnyRoute; readonly params: Values; readonly invalid: null }
-  | { readonly route: AnyRoute; readonly params: {}; readonly invalid: InvalidRouteParams }
+  | { readonly route: AnyRoute; readonly params: Values; readonly search: Values; readonly invalid: null }
+  | {
+    readonly route: AnyRoute
+    readonly params: {}
+    readonly search: {}
+    readonly invalid: InvalidRouteParams | InvalidSearch
+  }
 
 /** A static segment outranks a param, so `/projects/new` wins over
  * `/projects/:id` whatever order the routes were given in. */
@@ -498,28 +576,43 @@ function rawParams({ parts }: Selected, actual: ReadonlyArray<string>) {
   return { raw, malformed }
 }
 
-/** Decodes a route's params with its schema, which may be asynchronous: the router
- * waits for it before the loader runs. A params schema needs no services. */
-const decodeAt = Effect.fnUntraced(function*(selected: Selected, actual: ReadonlyArray<string>) {
+/** The fields a schema's failure names, or all of them when it names none. */
+const failedFields = (issue: SchemaIssue.Issue, fields: Readonly<Record<string, unknown>>) => {
+  const named = formatIssues(issue).issues.map((one) => one.path?.[0])
+  const keys = [...new Set(named.filter((field): field is string => typeof field === "string"))]
+  return keys.length ? keys : Object.keys(fields)
+}
+
+/** The query as a search schema reads it: the first value of each name. */
+const rawSearch = (url: URL) => {
+  const raw: Record<string, string> = Object.create(null)
+  for (const [name, value] of url.searchParams) if (!(name in raw)) raw[name] = value
+  return raw
+}
+
+/** Decodes a route's params and its query with its schemas, which may be
+ * asynchronous: the router waits for them before the loader runs. Neither needs
+ * services. */
+const decodeAt = Effect.fnUntraced(function*(selected: Selected, actual: ReadonlyArray<string>, url: URL) {
   const { route } = selected
   const { raw, malformed } = rawParams(selected, actual)
-  if (malformed.length) {
-    return { route, params: {}, invalid: new InvalidRouteParams({ path: route.path, fields: malformed }) } satisfies Match
-  }
+  const refused = (invalid: InvalidRouteParams | InvalidSearch): Match => ({ route, params: {}, search: {}, invalid })
+  if (malformed.length) return refused(new InvalidRouteParams({ path: route.path, fields: malformed }))
   const schema = route.params
-  if (!schema) return { route, params: raw, invalid: null } satisfies Match
-  return yield* Schema.decodeUnknownEffect(schema, { errors: "all" })(raw).pipe(
-    Effect.map((params): Match => ({ route, params, invalid: null })),
-    Effect.catch((error) => {
-      const fields = formatIssues(error.issue).issues.map((issue) => issue.path?.[0])
-      const keys = [...new Set(fields.filter((field): field is string => typeof field === "string"))]
-      return Effect.succeed<Match>({
-        route,
-        params: {},
-        invalid: new InvalidRouteParams({ path: route.path, fields: keys.length ? keys : Object.keys(schema.fields) }),
-      })
-    }),
-  )
+  const params = schema
+    ? yield* Effect.result(Schema.decodeUnknownEffect(schema, { errors: "all" })(raw))
+    : Result.succeed<Values>(raw)
+  if (Result.isFailure(params)) {
+    return refused(new InvalidRouteParams({ path: route.path, fields: failedFields(params.failure.issue, schema!.fields) }))
+  }
+  const searchSchema = route.search
+  const search = searchSchema
+    ? yield* Effect.result(Schema.decodeUnknownEffect(searchSchema, { errors: "all" })(rawSearch(url)))
+    : Result.succeed<Values>({})
+  if (Result.isFailure(search)) {
+    return refused(new InvalidSearch({ path: route.path, fields: failedFields(search.failure.issue, searchSchema!.fields) }))
+  }
+  return { route, params: params.success, search: search.success, invalid: null } satisfies Match
 })
 
 export type Chain = { readonly layouts: ReadonlyArray<Match & { invalid: null }>; readonly page: Match }
@@ -538,9 +631,9 @@ export const matchChain = Effect.fnUntraced(function*(routes: ReadonlyArray<AnyR
   // says why, under the layouts above it, and nothing below it loads.
   const layouts: Array<Match & { invalid: null }> = []
   for (const layout of chain.layouts) {
-    const decoded = yield* decodeAt(layout, actual)
+    const decoded = yield* decodeAt(layout, actual, url)
     if (decoded.invalid) return { layouts, page: decoded } satisfies Chain
     layouts.push(decoded as Match & { invalid: null })
   }
-  return { layouts, page: yield* decodeAt(chain.page, actual) } satisfies Chain
+  return { layouts, page: yield* decodeAt(chain.page, actual, url) } satisfies Chain
 }) as (routes: ReadonlyArray<AnyRoute>, url: URL) => Effect.Effect<Chain | null>

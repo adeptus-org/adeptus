@@ -1,7 +1,7 @@
 import { Cause } from "effect"
 import type { ResourceState } from "../router"
 import type { ErrorViewProps, ViewProps, ViewTools } from "../router/web"
-import type { Activity, Project, ProjectCard, ProjectFailure, ProjectId } from "./api"
+import type { Project, ProjectCard, ProjectFailure, ProjectId } from "./api"
 
 // Building blocks -------------------------------------------------------------
 
@@ -19,7 +19,7 @@ export function heading(text: string) {
   return h1
 }
 
-function fragment(...nodes: Array<Node>) {
+export function fragment(...nodes: Array<Node>) {
   const result = document.createDocumentFragment()
   result.append(...nodes)
   return result
@@ -77,7 +77,10 @@ function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnch
 
 // The catalog -----------------------------------------------------------------
 
-export function catalogView(props: ViewProps<{}, ReadonlyArray<ProjectCard>, {}, never>, hrefOf: (id: ProjectId) => string) {
+export function catalogView(
+  props: ViewProps<{}, ReadonlyArray<ProjectCard>, {}, never, { readonly q?: string | undefined }>,
+  hrefOf: (id: ProjectId) => string,
+) {
   const intro = element("header", "view-heading")
   intro.append(heading("Proyectos"), element("p", "view-description", "Selecciona un proyecto para abrir su ficha."))
 
@@ -88,7 +91,7 @@ export function catalogView(props: ViewProps<{}, ReadonlyArray<ProjectCard>, {},
   const input = element("input", "")
   input.name = "q"
   input.placeholder = "Buscar por título"
-  input.value = props.url.searchParams.get("q") ?? ""
+  input.value = props.search.q ?? ""
   form.append(input, element("button", "", "Buscar"))
 
   const list = element("ul", "project-list")
@@ -275,46 +278,6 @@ function showList(into: HTMLElement, state: ResourceState<ReadonlyArray<string>,
   into.replaceChildren(list)
 }
 
-/** The child page: it changes the project's title in the store, under the key
- * the project page shares. Back then shows the new title there at once. Sending the
- * change to the API is the part that comes later. */
-export function projectEditView(props: ViewProps<{ readonly id: ProjectId }, Project, {}, never>) {
-  const intro = element("header", "")
-  const title = element("h2", "detail-heading", "Editar título")
-  title.tabIndex = -1
-  title.dataset.routerFocus = ""
-  intro.append(
-    title,
-    element(
-      "p",
-      "view-description",
-      `Clave en el cache: ${props.dataKey}. El encabezado es del layout y comparte esta clave: el cambio se ve ahí al instante, y en el catálogo al volver.`,
-    ),
-  )
-  // An action, as a plain form: it works the same posted by the browser to a server.
-  const form = element("form", "search")
-  form.method = "post"
-  form.action = props.url.pathname
-  const input = element("input", "")
-  input.name = "title"
-  input.value = props.data.title
-  input.setAttribute("aria-label", "Título")
-  const save = element("button", "", "Guardar")
-  save.name = "intent"
-  save.value = "rename"
-  form.append(input, save)
-  const note = element("p", "action-status", "")
-  note.setAttribute("role", "status")
-  props.actionState("rename", (state) => {
-    save.disabled = state.status === "pending"
-    note.toggleAttribute("data-error", state.status === "error")
-    note.textContent = state.status === "pending"
-      ? `Guardando «${state.input?.title ?? ""}»… El encabezado ya lo muestra.`
-      : state.message ?? ""
-  })
-  return fragment(intro, form, note)
-}
-
 export function projectErrorView(props: ErrorViewProps<ProjectFailure>) {
   const error = props.error
   let title = "Proyecto no disponible"
@@ -330,31 +293,6 @@ export function projectErrorView(props: ErrorViewProps<ProjectFailure>) {
 }
 
 // Activity, committed immediately ------------------------------------------------
-
-export function activityView(props: ViewProps<{}, Activity, {}, never>) {
-  const intro = element("header", "view-heading")
-  intro.append(
-    heading("Actividad"),
-    element(
-      "p",
-      "view-description",
-      "commit: \"immediate\" y freshness: \"http\". La respuesta dice Cache-Control: max-age=3, stale-while-revalidate=20, con ETag.",
-    ),
-  )
-  const generated = element("p", "activity-generated", "")
-  const list = element("ul", "activity-list")
-  const show = (data: Activity) => {
-    generated.textContent = `Generada por el servidor a las ${data.generatedAt}`
-    list.replaceChildren(...data.items.map((item) => {
-      const row = element("li", "")
-      row.append(element("time", "", item.when), element("span", "", item.what))
-      return row
-    }))
-  }
-  show(props.data)
-  props.onUpdate((next) => show(next.data))
-  return fragment(backLink(), intro, generated, list)
-}
 
 export function activityLoadingView() {
   const intro = element("header", "view-heading")

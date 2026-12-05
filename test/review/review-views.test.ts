@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { Effect } from "effect"
 import { expect, it } from "vitest"
-import { Navigation, Route, Router, Store } from "../../src/router"
-import { Outlet, Views } from "../../src/router/web"
+import { Route, Router } from "../../src/router"
+import { Navigation, Store } from "../../src/router/advanced"
+import { Outlet, Views } from "../../src/router/web/advanced"
 
 // Comprobación positiva del tipado. La vista por nombre requiere más de lo que retorna el loader.
 interface Project { title?: string }

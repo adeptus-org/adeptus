@@ -32,6 +32,18 @@ export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()
   }
 }
 
+/** A route matched, but its `search` schema refused the query. Drawn like
+ * `InvalidRouteParams`, in the route's error view: the address is not one the route has. */
+export class InvalidSearch extends Schema.TaggedError<InvalidSearch>()("InvalidSearch", {
+  path: Schema.String,
+  fields: Schema.Array(Schema.String),
+}) {
+  override get message() {
+    const noun = this.fields.length === 1 ? "el campo" : "los campos"
+    return `La consulta de la URL no es válida. Revisa ${noun} ${this.fields.join(", ")}.`
+  }
+}
+
 const messageOf = (error: unknown) =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error)
 
@@ -68,6 +80,19 @@ export class LoadDefect extends Schema.TaggedError<LoadDefect>()("LoadDefect", {
 }
 
 export type LoadError<E> = LoadFailed<E> | LoadDefect
+
+/** What a renderer needed to draw a route could not be had (a view's module that
+ * did not load). Kept at the origin like a load error: the URL does not move, and a
+ * retry finds whatever data is still fresh. */
+export class ViewUnavailable extends Schema.TaggedError<ViewUnavailable>()("ViewUnavailable", {
+  routeId: Schema.String,
+  /** Why, as the renderer said it. */
+  reason: Schema.String,
+}) {
+  override get message() {
+    return "No se pudo preparar esta página."
+  }
+}
 
 /** A navigation started with `router.navigate` that never took the screen:
  * another navigation replaced it, or the browser stopped it. */

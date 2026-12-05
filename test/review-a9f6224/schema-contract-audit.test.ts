@@ -1,6 +1,7 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
-import { ActionFailed, Store, LoadDefect, LoadFailed, Navigation, Route, Router } from "../../src/router"
+import { ActionFailed, LoadDefect, LoadFailed, Route, Router } from "../../src/router"
+import { Store, Navigation } from "../../src/router/advanced"
 import { match } from "../../src/router/core/Route"
 
 // From the review of a9f6224 (contract audit). Where the finding was a type that

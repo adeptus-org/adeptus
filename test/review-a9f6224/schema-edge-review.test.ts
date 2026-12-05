@@ -2,8 +2,10 @@ import { Cause, Effect, Exit, Option, Schema } from "effect"
 import { EventEmitter } from "node:events"
 import { afterEach, expect, it, vi } from "vitest"
 import { projectsApi } from "../../server/projects"
-import { atlasId, NextScenario, Project, ProjectApi } from "../../src/demo/api"
-import { Store, Navigation, Route, Router } from "../../src/router"
+import { atlasId, Project, ProjectApi } from "../../src/demo/api"
+import { NextScenario, ProjectApiFake } from "../../src/demo/api.fake"
+import { Route, Router } from "../../src/router"
+import { Store, Navigation } from "../../src/router/advanced"
 import { LoadDefect, LoadFailed } from "../../src/router/core/errors"
 
 // From the review of a9f6224 (edge cases). Where the finding was a type that
@@ -15,7 +17,7 @@ afterEach(() => {
 })
 const apiRun = <A, E>(read: (s: ProjectApi["Service"]) => Effect.Effect<A, E>) =>
   Effect.runPromise(
-    Effect.flatMap(ProjectApi, read).pipe(Effect.provide(ProjectApi.fake()), Effect.provide(NextScenario.layer)),
+    Effect.flatMap(ProjectApi, read).pipe(Effect.provide(ProjectApiFake), Effect.provide(NextScenario.layer)),
   )
 
 it("find no debe producir Project con una respuesta sin el UUID ni el resto del proyecto", async () => {

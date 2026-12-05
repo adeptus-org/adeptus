@@ -15,6 +15,98 @@ npm run review     # las pruebas de navegador de la revisión adversarial (scrip
 
 `npm run e2e` usa los navegadores de Playwright: `npx playwright install chromium webkit` la primera vez.
 
+## Cómo se usa
+
+Tres archivos. Las rutas no tocan el DOM (un servidor puede importarlas), las páginas dicen cómo se
+ve cada una, y `main.ts` lo arranca.
+
+```ts
+// routes.ts: qué es cada dirección y qué carga
+import { Route } from "effect-router"            // aquí: src/router
+export const project = Route.define("/projects/:id", {
+  id: "project",                                  // estable: el historial guarda la visita por id
+  params: Schema.Struct({ id: ProjectId }),
+  key: ({ params }) => `project:${params.id}`,
+  load: ({ params }) => Effect.flatMap(ProjectApi, (api) => api.find(params.id)),
+  staleTime: "20 seconds",
+})
+export const routes = [catalog, projectLayout, activity]
+```
+
+```ts
+// pages.ts: cómo se ve cada ruta, por estado; las props salen de la ruta
+import { Motion, Page } from "effect-router/web"  // aquí: src/router/web
+export const pages = [
+  Page.of(project, {
+    views: { frame: projectFrame, ready: projectView, loading: projectSkeleton, error: projectError },
+    transitions: { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) },
+  }),
+  Page.of(activity, {
+    views: {
+      ready: Page.lazy(() => import("./activity.page").then((m) => m.activityView)),
+      loading: activitySkeleton,
+    },
+  }),
+  // …una por cada ruta del árbol, hijas y nietas incluidas: si falta una, no compila
+]
+```
+
+Con Effect, el router es una `Layer` con scope: al construirse monta el outlet y escucha las
+navegaciones; al cerrarse el scope lo desmonta y para sus listeners y fibras. Necesita los servicios
+de los loaders, y falla tipado en `E`: `NavigationUnsupported` (el navegador no tiene la Navigation API),
+`InvalidPages` (las páginas no son una por ruta) o `RootNotFound`.
+
+```ts
+// main.ts, con Effect
+import { WebRouter } from "effect-router/web"
+
+const AppLive = WebRouter.layer({ routes, pages, root: "#view", storage: "session", navigationMode: "auto" }).pipe(
+  Layer.provide(ProjectApiLive),
+)
+
+const program = Effect.gen(function*() {
+  const router = yield* WebRouter.typed(routes)       // tipado por las rutas (o el tipo WebRouter.Of<typeof routes>)
+  yield* router.navigate(project.href({ id }))        // Effect<Committed | DocumentLoad, NavigationAborted | OriginError<…>>
+})
+
+Effect.runFork(program.pipe(
+  Effect.provide(AppLive),
+  Effect.scoped,
+  Effect.catchTag("NavigationUnsupported", (error) => /* dibuja otra cosa */ Effect.void),
+))
+```
+
+Sin Effect, `start` es esa misma Layer construida en un scope propio, con Promises:
+
+```ts
+// main.ts, con Promises
+import { start } from "effect-router/web"
+
+const app = await start({ routes, pages, root: "#view", provide: ProjectApiLive })  // rechaza con el error de arranque
+await app.navigate(project.href({ id }))   // resuelve con Committed | DocumentLoad, rechaza con el error tipado
+await app.back(); await app.forward(); await app.reload()
+app.subscribe((state) => …); app.snapshot(); app.mode; app.router   // el servicio de Effect
+await app.dispose()                        // cierra el scope
+```
+
+Las opciones de los dos: `storage` (`session` por defecto, `local`, `memory`), `navigationMode` (`auto`
+por defecto, `native`, `emulated`), y las vistas de la app, con defaults incluidos: `notFound`,
+`errorView`, `loadingView`, más `onScreen`, `pendingAfter` y `focus`. `navigation` reemplaza el
+historial del navegador (por ejemplo `Navigation.layerMemory(url)` en un test). Lo que la Layer cose
+(`Navigation`, `Store`, `Renderer`, `Outlet`, `Transitions`, `Views`) sigue disponible en
+`src/router/advanced` y `src/router/web/advanced`, y `Router.make` sigue sirviendo para tests en memoria.
+
+### Vistas lazy
+
+Cualquier vista de `views` puede ser `Page.lazy(() => import(…))`. En una navegación `when-ready`, al
+reconocer la ruta, el router carga en paralelo los datos y los módulos de la página y de sus layouts
+(`Renderer.prepare`); el commit espera ambos. Si el loader va bien pero el módulo falla, pasa lo mismo
+que con un error en origen: la URL y la pantalla siguen donde estaban, el historial no crece y el enlace
+muestra `ViewUnavailable` con su reintento; al reintentar, los datos aún frescos salen del store y se
+crea una sola entrada. Atrás, una recarga y un commit `immediate` no pueden esperar: se dibujan con la
+`loadingView` o la `errorView` de la app (con reintento) mientras el módulo no está. Un módulo cargado se
+guarda; uno que falló se pide otra vez en el siguiente intento.
+
 ## Qué hay
 
 Tres capas, cada una en su carpeta de `src/router`:
@@ -33,6 +125,15 @@ El detalle:
     Effect, así que puede ser asíncrono; ninguno puede pedir servicios (no compila). La excepción es
     codificar params para `route.href`, que es síncrono porque lo llama una vista: un `encode` de params
     tiene que serlo.
+  - `search`: la consulta de la URL, tipada con un `Schema.Struct` de codecs desde texto
+    (`page: Schema.FiniteFromString`, `q: Schema.optional(Schema.String)`), como `validateSearch` de
+    TanStack Router. Se decodifica el primer valor de cada nombre (los nombres que el schema no tiene se
+    ignoran), y el loader, `key`, `tags`, `resources`, las acciones y las vistas reciben `search` ya
+    decodificado. `route.href(params, { search })` lo codifica (`catalog.href({ search: { q } })` en una
+    ruta sin params); sin `search` solo compila si todos sus campos son opcionales. Una consulta que el
+    schema rechaza es `InvalidSearch`, tipado, y se dibuja como `InvalidRouteParams`: en la vista `error`
+    de la ruta, sin cargar nada. Un cambio solo de la consulta navega como cualquier otro, y carga si
+    cambia la clave (sin `key`, la clave incluye la consulta).
   - `resources`: datos no críticos que arrancan después del commit y llegan solos, cada uno con su
     estado (`Loading`, `Ready`, `Failed`) y en el cache, así que Atrás los encuentra cargados.
   - `visit`: el estado de la visita, con Schema, en el state de la entrada de la Navigation API.
@@ -59,13 +160,16 @@ El detalle:
     tiene `input` (Schema de los campos; sin él, `run` recibe los campos como vinieron, strings por nombre, y no puede declarar otra cosa), `optimistic` (cómo se ve el dato mientras se guarda, en toda
     pantalla con esa clave; si falla se deshace solo ese cambio), `run` (el Effect, con error tipado que
     llega a la vista por `actionState`) e `invalidates` (claves o `tags` que quedaron viejas: se recargan
-    antes de dibujarse). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
+    antes de dibujarse). Desde código, `router.act(ruta, "nombre", href, campos)` corre una acción tipada por
+    la ruta y su nombre: devuelve lo que da su `run` y falla con su error (en `start`, `app.act`). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
   - `tags`: nombres a los que responde el dato además de su clave (la lista del catálogo: `projects`).
 - `core/Router.ts`: el router. Decide cada navegación, carga a través del `Store`, y publica su estado en
   un `SubscriptionRef`: la pantalla, y `origin`, la navegación en curso vista desde donde empezó, con su
   fase (`pending` mientras carga y la URL no se mueve, `committing` mientras se dibuja, `failed` si el
   error se queda en el origen; vuelve a `null` al asentarse, y otra navegación la reemplaza).
-- `core/Renderer.ts`: lo que el núcleo le pide a quien dibuja. Una sola operación, `show`, que el
+- `core/Renderer.ts`: lo que el núcleo le pide a quien dibuja. `prepare` (opcional) se prepara para
+  dibujar una pantalla antes del commit, en paralelo con sus datos (la web carga ahí los módulos de las
+  vistas lazy). `show`, que el
   router llama en el `handler` de la navegación con la pantalla que deja, la que llega y lo que inició
   la navegación; termina cuando la pantalla nueva está en el documento. Por defecto publica al instante
   (tests, un servidor).
@@ -82,13 +186,17 @@ El detalle:
   `Store.key<A>(nombre)` hace una para lo demás. Un string suelto no compila, y una escritura que no
   cumple el schema con que se lee la clave (el `persist` de la ruta) se rechaza como defecto
   (`InvalidCacheWrite`) sin escribir nada.
-- `web/View.ts`: `Views.make`, la tabla de vistas por id de ruta, tipada por cada ruta y exhaustiva
-  (falta una ruta o sobra una, no compila). Cada ruta tiene un `view` con sus estados: `ready` (con los
-  datos del loader), `loading`, `error` (con el error tipado de la ruta) y `layout`, su marco, que se
-  dibuja solo con los params alrededor del estado que toque y se queda mientras el estado cambia; su
-  elemento `data-router-slot` recibe el estado. `enter` y `exit` son un `Motion`
+- `web/Page.ts`: `Page.of(ruta, { views, transitions })`, la página de una ruta, con sus vistas por estado:
+  `ready` (con los datos del loader), `loading`, `error` (con el error tipado de la ruta) y `frame`, su
+  marco, que se dibuja solo con los params alrededor del estado que toque y se queda mientras el estado
+  cambia; su elemento `data-router-slot` recibe el estado. `transitions.enter` y `exit` son un `Motion`
   (`web/Motion.ts`), un tipo de View Transition y su CSS. Una vista que pide un campo que el loader no
-  devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros y su visita).
+  devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros, su consulta, sus resources y su visita: tampoco compila una vista que pide un resource que la ruta no declara), escrita en
+  línea o aparte con `Page.View<typeof ruta, "ready">`. La cobertura (una página por ruta del árbol, ninguna
+  de otra) se comprueba en tipos y, al construir el router, recorriendo el árbol: `InvalidPages`.
+- `web/WebRouter.ts`: `WebRouter.layer` y `start`, descritos arriba.
+- `web/View.ts`: la tabla de vistas por id que leen el outlet y las transiciones, con las vistas lazy
+  (`Views.make` la arma a mano, en `web/advanced`).
 - `web/Outlet.ts`: monta la vista de cada ruta. Una pantalla nueva reemplaza la anterior; la misma
   pantalla actualizada (un resource que llega, una revalidación, la visita escrita) llama a `onUpdate`
   sin redibujar. Marca el elemento que inició la navegación con `data-navigation` (`pending` pasados
@@ -102,8 +210,10 @@ El detalle:
   - `emulated`: para un navegador sin `precommitHandler`. Cancela el evento `navigate`, carga, y vuelve
     a navegar con una marca en `info`, que se intercepta y se confirma al instante.
   - `memory`: entradas en un array, para los tests.
-- `src/demo/routes.ts`: las rutas de la demo. `src/demo/web.ts`: cómo se dibuja cada una, con las
+- `src/demo/routes.ts`: las rutas de la demo, que solo importan el contrato de `ProjectApi`
+  (`src/demo/api.ts`); su implementación falsa está en `src/demo/api.fake.ts`, así que un bundle que
+  parta de las rutas no la trae, ni a `router/web`. `src/demo/pages.ts`: cómo se dibuja cada una, con las
   vistas de `src/demo/views.ts`.
 - `server/projects.ts`: la API de proyectos de la demo, servida por Vite (lectura, favorito, título). Decodifica el cuerpo de cada cambio con su schema y responde 400 a lo que no lo cumple (JSON inválido, `null`, un título que no es texto). Del otro lado, `src/demo/api.ts` decodifica cada respuesta con el suyo (`Project`, la lista de `ProjectCard`, `Activity`) y mira el status: lo que no se puede tener es un error tipado en `E` (`ProjectFailure`, `CatalogUnavailable`, `ChangeRefused`, `ActivityUnavailable`), nunca un defecto.
-- `src/main.ts`: la demo, con un panel que dice qué modo de commit está activo y deja forzar
+- `src/main.ts`: la demo, sobre `WebRouter.layer` y en Effect, con un panel que dice qué modo de commit está activo y deja forzar
   uno (se guarda en `localStorage` y recarga).

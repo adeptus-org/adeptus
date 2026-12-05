@@ -1,7 +1,8 @@
 import { Data, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { Store, Navigation, Route, Router } from "../src/router"
+import { Route, Router } from "../src/router"
+import { Store, Navigation } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
 class Missing extends Data.TaggedError("Missing")<{ readonly where: "origin" | "destination" }> {}

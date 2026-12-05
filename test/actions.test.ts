@@ -1,7 +1,8 @@
 import { Data, Effect, Fiber, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Store, Navigation, Route, Router } from "../src/router"
+import { Route, Router } from "../src/router"
+import { Store, Navigation } from "../src/router/advanced"
 import type { RouterService } from "../src/router"
 
 class Refused extends Data.TaggedError("Refused")<{ readonly message: string }> {}

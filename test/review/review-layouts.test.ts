@@ -1,6 +1,7 @@
 import { Context, Deferred, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { Store, Navigation, Route, Router } from "../../src/router"
+import { Route, Router } from "../../src/router"
+import { Store, Navigation } from "../../src/router/advanced"
 import { matchChain, selectRoute } from "../../src/router/core/Route"
 
 const scope = <A,E>(program: Effect.Effect<A,E,Store.Store | Navigation.Navigation | import("effect/Scope").Scope>) =>

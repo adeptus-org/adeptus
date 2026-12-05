@@ -1,40 +1,46 @@
-import { Context, Effect, FiberSet, Layer, Ref, Schema } from "effect"
-import { Navigation, Router, Store } from "./router"
-import { Outlet, Transitions } from "./router/web"
-import type { RouterService } from "./router"
-import { atlasId, NextScenario, ProjectApi, ProjectId } from "./demo/api"
-import type { Scenario } from "./demo/api"
+import { Effect, FiberSet, Layer, Ref, Schema } from "effect"
+import { WebRouter } from "./router/web"
+import { Navigation } from "./router/advanced"
+import { atlasId, ProjectId } from "./demo/api"
+import { NextScenario, ProjectApiFake } from "./demo/api.fake"
+import type { Scenario } from "./demo/api.fake"
+import { pages } from "./demo/pages"
 import { project, routes } from "./demo/routes"
-import type { AppRoute } from "./demo/routes"
 import { element, errorScreen, heading, loadingScreen } from "./demo/views"
-import { views } from "./demo/web"
 
-// Wiring --------------------------------------------------------------------
-
-class AppRouter extends Context.Service<AppRouter, RouterService<AppRoute>>()("demo/AppRouter") {}
+// The demo's panel chooses how the router runs; each choice is kept in localStorage
+// and takes effect on a reload.
 
 type Preference = "auto" | "native" | "emulated"
 const PREFERENCE_KEY = "effect-router:commit"
 const stored = localStorage.getItem(PREFERENCE_KEY)
 const preference: Preference = stored === "native" || stored === "emulated" ? stored : "auto"
 
-// Where the store keeps what it holds: one Layer or another, nothing else changes.
+// Where the store keeps what it holds besides memory.
 type Storage = "memory" | "session" | "local"
 const STORAGE_KEY = "effect-router:storage"
 const storedChoice = localStorage.getItem(STORAGE_KEY)
 const storage: Storage = storedChoice === "memory" || storedChoice === "local" ? storedChoice : "session"
-const CacheLayer = { memory: Store.layerMemory, session: Store.layerSessionStorage, local: Store.layerLocalStorage }[
-  storage
-]
 
-const Services = ProjectApi.fake().pipe(Layer.provideMerge(NextScenario.layer))
-const AppLayer = Layer.effect(AppRouter, Router.make({ routes })).pipe(
-  Layer.provide(Navigation.layerBrowser(preference === "auto" ? undefined : preference)),
-  // What draws it: the document, each screen in a View Transition.
-  Layer.provide(Transitions.layer(views)),
-  Layer.provide(CacheLayer),
-  Layer.provideMerge(Services),
-)
+// The router, built and drawn: a scoped Layer. The routes' services come from the
+// fake API, which reads the scenario the panel sets.
+const AppLive = WebRouter.layer({
+  routes,
+  pages,
+  root: "#view",
+  storage,
+  navigationMode: preference,
+  notFound: () => errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
+  errorView: (props) => errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
+  loadingView: loadingScreen,
+  onScreen: (view) => {
+    const title = view.querySelector("h1")
+    if (title) document.title = `${title.textContent} · Effect Router`
+  },
+}).pipe(Layer.provide(ProjectApiFake), Layer.provideMerge(NextScenario.layer))
+
+/** The router service, typed by the demo's routes. */
+const AppRouter = WebRouter.typed(routes)
 
 const orbitaId = Schema.decodeUnknownSync(ProjectId)("732215c3-80d5-42c1-b515-10842e90b860")
 const prismaId = Schema.decodeUnknownSync(ProjectId)("62f6c459-e617-40b8-8506-e77225feae2b")
@@ -48,18 +54,7 @@ const program = Effect.gen(function*() {
   const router = yield* AppRouter
   const scenario = yield* NextScenario
   // What the page's buttons start runs in the program's scope.
-  const run = yield* FiberSet.makeRuntime<AppRouter | NextScenario>()
-
-  // Each route's view, errorView and loadingView, drawn by the outlet.
-  yield* Outlet.mount(router, outlet, views, {
-    notFound: () => errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
-    errorView: (props) => errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
-    loadingView: loadingScreen,
-    onScreen: (view) => {
-      const title = view.querySelector("h1")
-      if (title) document.title = `${title.textContent} · Effect Router`
-    },
-  })
+  const run = yield* FiberSet.makeRuntime<NextScenario>()
 
   // What the next project load does: a Ref the loader reads.
   const resetScenario = () => {
@@ -156,13 +151,19 @@ const program = Effect.gen(function*() {
   return yield* Effect.never
 })
 
+// Every failure of the start is typed in E: the browser has no Navigation API, the
+// pages are not one per route, or #view is not there.
 Effect.runFork(
   program.pipe(
+    Effect.provide(AppLive),
     Effect.scoped,
-    Effect.provide(AppLayer),
-    Effect.catchTag("NavigationUnsupported", (error) =>
-      Effect.sync(() => {
-        outlet.replaceChildren(heading("Navegador no compatible"), element("p", "view-description", error.message))
-      })),
+    Effect.catchTags({
+      NavigationUnsupported: (error) =>
+        Effect.sync(() => {
+          outlet.replaceChildren(heading("Navegador no compatible"), element("p", "view-description", error.message))
+        }),
+      InvalidPages: (error) => Effect.sync(() => outlet.replaceChildren(heading("Páginas incompletas"), element("p", "", error.message))),
+      RootNotFound: (error) => Effect.logError(error.message),
+    }),
   ),
 )
