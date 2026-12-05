@@ -20,6 +20,7 @@ export type {
   ResourcesOf,
   ResourceState,
   RoutesOf,
+  SearchOf,
   ServicesOf,
   VisitTypeOf,
 } from "./core/Route"
@@ -27,6 +28,8 @@ export { Router } from "./core/Router"
 export type {
   Committed,
   DocumentLoad,
+  LayoutScreenOf,
+  LayoutsOf,
   LinkState,
   OriginError,
   Router as RouterService,

@@ -70,7 +70,28 @@ export interface LayoutScreen {
   readonly visit: unknown
 }
 
-type ScreenOf<Rt> = Rt extends AnyRoute ?
+/** A layout around the page, typed by its route: narrowing on `routeId` gives its
+ * own params, query, data, resources and visit. */
+export type LayoutScreenOf<R> = R extends AnyRoute ? {
+    readonly routeId: R["id"]
+    readonly key: string
+    readonly params: ParamsOf<R>
+    readonly search: SearchOf<R>
+    readonly data: DataOf<R>
+    readonly resources: ResourcesOf<R>
+    readonly visit: VisitTypeOf<R> | null
+  }
+  : never
+
+/** The routes of the tree that are layouts: those with children. */
+export type LayoutsOf<Rt> = Rt extends { readonly "~types": { readonly children: infer C } } ? [C] extends [never] ? never : Rt
+  : never
+
+/** A layout of the tree on screen: typed by its route, or erased for a router of
+ * any routes (`AnyRoute`, which says nothing of its types). */
+type LayoutEntry<All> = All extends { readonly "~types": unknown } ? LayoutScreenOf<LayoutsOf<All>> : LayoutScreen
+
+type ScreenOf<Rt, All> = Rt extends AnyRoute ?
     | {
       readonly _tag: "Loading"
       readonly screenId: number
@@ -91,7 +112,7 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
       readonly search: SearchOf<Rt>
       readonly data: DataOf<Rt>
       /** The layouts around the page, outermost first. */
-      readonly layouts: ReadonlyArray<LayoutScreen>
+      readonly layouts: ReadonlyArray<LayoutEntry<All>>
       /** Each resource's own state: they arrive after the screen is drawn. */
       readonly resources: ResourcesOf<Rt>
       /** This visit's state, decoded from the history entry with the route's schema. */
@@ -106,7 +127,7 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
       readonly search: SearchOf<Rt>
       readonly error: LoadError<ErrorOf<Rt>>
       /** The layouts that loaded: the error is drawn inside the innermost of them. */
-      readonly layouts: ReadonlyArray<LayoutScreen>
+      readonly layouts: ReadonlyArray<LayoutEntry<All>>
     }
     | {
       readonly _tag: "Invalid"
@@ -121,7 +142,7 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
  * params, data, resources, visit and errors, with no cast. `screenId` changes when
  * another screen is drawn, and stays when the same one is updated in place. */
 export type Screen<Rt extends AnyRoute> =
-  | ScreenOf<Rt>
+  | ScreenOf<Rt, Rt>
   | {
     readonly _tag: "NotFound"
     readonly screenId: number

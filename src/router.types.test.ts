@@ -341,3 +341,21 @@ Page.of(withExtras, { views: { ready: wantsExtra } })
 const exact = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras>, { readonly tab: "a" | "b" }>) =>
   document.createTextNode(props.data.title)
 Page.of(withExtras, { views: { ready: exact } })
+
+// The layouts around a page are typed by their routes.
+import type { RoutesOf as TreeRoutes } from "./router"
+export function readLayouts(screen: Screen<TreeRoutes<(typeof tree)[number]>>) {
+  if (screen._tag !== "Ready") return null
+  for (const layout of screen.layouts) {
+    // Only the tree's layouts can be around a page: `inner` and `typed` have no children.
+    const only: "shell" = layout.routeId
+    if (layout.routeId === only) {
+      const name: string = layout.data.name
+      const id: ProjectId = layout.params.id
+      // @ts-expect-error The layout's data has no `title`.
+      layout.data.title
+      return [name, id]
+    }
+  }
+  return null
+}
