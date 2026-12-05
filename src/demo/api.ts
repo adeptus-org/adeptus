@@ -43,13 +43,19 @@ const projectNotes: Record<Artwork, ReadonlyArray<string>> = {
   prisma: ["Las fotografías se hicieron con luz natural y fondos translúcidos.", "Los cortes diagonales conectan las piezas de la colección."],
 }
 
+const projectMembers: Record<Artwork, ReadonlyArray<string>> = {
+  atlas: ["Lucía Ferrer, edición", "Tomás Rey, cartografía"],
+  orbita: ["Ana Ibarra, dirección", "Martín Soto, tipografía", "Julia Paz, animación"],
+  prisma: ["Carla Núñez, fotografía", "Diego Vela, dirección de arte"],
+}
+
 /** A failure the loader expects, typed all the way to the view. */
 export class ProjectFailure extends Schema.TaggedError<ProjectFailure>()("ProjectFailure", {
-  presentation: Schema.Literals(["source", "destination"]),
+  presentation: Schema.Literals(["origin", "destination"]),
   message: Schema.String,
 }) {}
 
-export type Scenario = "success" | "source" | "destination"
+export type Scenario = "success" | "origin" | "destination"
 
 /** What the next project load does. The demo's panel sets it; a test sets its own. */
 export class NextScenario extends Context.Service<NextScenario, Ref.Ref<Scenario>>()("demo/NextScenario") {
@@ -61,6 +67,13 @@ export interface ProjectApiShape {
   readonly find: (id: ProjectId) => Effect.Effect<Project, ProjectFailure>
   readonly toggleFavorite: (id: ProjectId) => Effect.Effect<void>
   readonly notes: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
+  readonly members: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
+  readonly activity: () => Effect.Effect<ReadonlyArray<ActivityItem>>
+}
+
+export interface ActivityItem {
+  readonly when: string
+  readonly what: string
 }
 
 /** The loaders' dependency, declared in their type and provided by a Layer. */
@@ -94,9 +107,9 @@ export class ProjectApi extends Context.Service<ProjectApi, ProjectApiShape>()("
                     : "El identificador es válido, pero ningún proyecto del catálogo lo utiliza (404).",
                 })
               }
-              if (next === "source") {
+              if (next === "origin") {
                 return yield* new ProjectFailure({
-                  presentation: "source",
+                  presentation: "origin",
                   message: `No se pudo abrir ${project.title}. Comprueba la conexión e inténtalo otra vez.`,
                 })
               }
@@ -107,6 +120,13 @@ export class ProjectApi extends Context.Service<ProjectApi, ProjectApiShape>()("
               if (!favorites.delete(id)) favorites.add(id)
             }),
           notes: (artwork) => Effect.as(Effect.sleep("1.4 seconds"), projectNotes[artwork]),
+          members: (artwork) => Effect.as(Effect.sleep("2.4 seconds"), projectMembers[artwork]),
+          activity: () =>
+            Effect.as(Effect.sleep("1.2 seconds"), [
+              { when: "Hoy, 10:42", what: "Órbita: nueva versión del cartel principal" },
+              { when: "Ayer, 18:05", what: "Atlas: pruebas de color del tercer recorrido" },
+              { when: "Martes", what: "Prisma: sesión de fotos con fondos translúcidos" },
+            ]),
         })
       }),
     )

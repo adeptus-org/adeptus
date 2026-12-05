@@ -433,7 +433,17 @@ export const makeMemory = (initial: string) =>
           drawnByBrowser: false,
         }, () => undefined),
     })
-    return { backend, entries: () => entries.map((entry) => entry.url.pathname + entry.url.search), index: () => index }
+    return {
+      backend,
+      entries: () => entries.map((entry) => entry.url.pathname + entry.url.search),
+      index: () => index,
+      /** The current entry's state, as the router wrote it. */
+      state: () => entries[index]!.state,
+      /** Writes the current entry's state behind the router's back, as another script could. */
+      setState: (state: unknown) => {
+        entries[index]!.state = state
+      },
+    }
   })
 
 export const layerMemory = (initial: string) =>

@@ -1,5 +1,8 @@
 import { Duration, Effect, Result, Schema, SchemaIssue } from "effect"
 import { InvalidRouteParams } from "./errors"
+import type { LoadError } from "./errors"
+import { motionOf } from "./Motion"
+import type { Motion, MotionInput } from "./Motion"
 
 type Values = Readonly<Record<string, unknown>>
 
@@ -14,24 +17,101 @@ export interface LoadContext<Params extends Values = Values> {
   readonly formData?: FormData | null
 }
 
-export type ErrorPlacement = "source" | "destination"
+/** Where a failed load is shown: on the link that started it (`origin`), which
+ * keeps the user where they are, or on the page it leads to (`destination`). */
+export type ErrorPlacement = "origin" | "destination"
 
-interface RouteMeta<Id extends string, E> {
-  readonly id: Id
-  /** Where a failed load is shown: on the link that started it, which keeps
-   * the user where they are, or on the page it leads to. Only a navigation
-   * whose URL has not moved yet can stay at the source; a reload or Back and
-   * Forward always show the error at the destination. */
-  readonly onLoadError?: ErrorPlacement | ((error: E) => ErrorPlacement)
-  /** How long a loaded result is fresh. A stale one is shown at once and
-   * loaded again behind it. Defaults to 30 seconds. */
-  readonly staleTime?: Duration.Input
-  readonly enter?: string
-  readonly exit?: string
+/** When the URL moves. `when-ready` waits for the loader (the deferred commit);
+ * `immediate` moves it at once and shows the route's loading screen meanwhile.
+ * Back, Forward and reload cannot be held, and always wait for the data before
+ * they draw, so the scroll position is put back on the page as it will be. */
+export type CommitWhen = "when-ready" | "immediate"
+
+// Resources -------------------------------------------------------------------
+
+/** Data a screen can be drawn without: each starts once the screen is committed,
+ * and arrives by itself. The keys are the app's. */
+export type Resources = Readonly<Record<string, Effect.Effect<any, any, any>>>
+
+export type ResourceState<A, E> =
+  | { readonly _tag: "Loading" }
+  | { readonly _tag: "Ready"; readonly value: A }
+  | { readonly _tag: "Failed"; readonly error: LoadError<E> }
+
+export type ResourceStates<Res> = {
+  readonly [K in keyof Res]: Res[K] extends Effect.Effect<infer A, infer E, any> ? ResourceState<A, E> : never
 }
 
-interface RouteOptions<Id extends string, Params extends Values, Data, E, R> extends RouteMeta<Id, E> {
+type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.Effect<any, any, infer R> ? R : never
+  : never
+
+// Visit -----------------------------------------------------------------------
+
+/** The state of one visit, kept in the history entry (the Navigation API's
+ * `updateCurrentEntry({ state })`), so Back and Forward find it as it was left.
+ * It is encoded with the schema as it is written and decoded as it is read: a
+ * value that no longer fits the schema is dropped, never handed to the view. */
+export type VisitSchema = Schema.Codec<any, any>
+export type VisitOf<VS> = VS extends VisitSchema ? VS["Type"] : never
+
+// Views -----------------------------------------------------------------------
+
+export interface LinkStatus {
+  readonly status: "idle" | "loading" | "error"
+  readonly message: string | null
+}
+
+/** What every view is given besides its own data. */
+export interface ViewTools {
+  readonly url: URL
+  /** Calls `listener` now and whenever the state of a link changes, for as long
+   * as the view is on screen. `key` tells apart two links to one address. */
+  readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void) => void
+  readonly navigate: (href: string, options?: { readonly key?: string }) => void
+}
+
+export interface ViewProps<Params, Data, Res, Visit> extends ViewTools {
+  readonly params: Params
+  readonly data: Data
+  readonly resources: Res
+  readonly visit: Visit | null
+  readonly setVisit: (visit: Visit) => void
+  /** Called when the same visit changes: a resource arrived, the data was
+   * loaded again behind a stale copy, or the visit was written. */
+  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly visit: Visit | null }) => void) => void
+}
+
+export interface ErrorViewProps<E> extends ViewTools {
+  readonly error: LoadError<E> | InvalidRouteParams
+  /** Loads the page again; null when trying again cannot help (a bad URL). */
+  readonly retry: (() => void) | null
+}
+
+export type View<Props> = (props: Props) => Node
+
+// Options -----------------------------------------------------------------------
+
+interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res extends Resources, VS> {
+  readonly id: Id
   readonly load: (context: LoadContext<Params>) => Effect.Effect<Data, E, R>
+  readonly resources?: (context: { readonly data: Data; readonly params: Params }) => Res
+  readonly visit?: VS
+  /** Defaults to `when-ready`. */
+  readonly commit?: CommitWhen
+  /** Only a `when-ready` navigation whose URL has not moved can show the error
+   * at its origin; every other one shows it at the destination. Defaults to `origin`. */
+  readonly onLoadError?: ErrorPlacement | ((error: E) => ErrorPlacement)
+  /** How long a loaded result (and each resource) is fresh. A stale one is shown at
+   * once and loaded again behind it. Defaults to 30 seconds. */
+  readonly staleTime?: Duration.Input
+  // Methods, not function properties: a view written elsewhere and passed by name
+  // then takes part in inference without deciding the loader's types.
+  view?(props: ViewProps<Params, Data, ResourceStates<Res>, VisitOf<VS>>): Node
+  errorView?(props: ErrorViewProps<E>): Node
+  /** Drawn while an `immediate` commit waits for its data. */
+  loadingView?(props: ViewTools & { readonly params: Params }): Node
+  readonly enter?: MotionInput
+  readonly exit?: MotionInput
 }
 
 type SegmentField = Schema.ConstraintCodec<unknown, string> & {
@@ -50,13 +130,14 @@ type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}`
 type CheckKeys<Path extends string, S extends ParamsSchema> = [
   Exclude<PathKeys<Path>, keyof S["fields"]> | Exclude<keyof S["fields"], PathKeys<Path>>,
 ] extends [never] ? unknown : never
-type WithParams<Path extends string, S extends ParamsSchema, Id extends string, Data, E, R> =
-  RouteOptions<Id, S["Type"], Data, E, R> & {
+type WithParams<Path extends string, S extends ParamsSchema, Id extends string, Data, E, R, Res extends Resources, VS> =
+  RouteOptions<Id, S["Type"], Data, E, R, Res, VS> & {
     readonly params: S & CheckKeys<NoInfer<Path>, NoInfer<S>>
   }
-type WithoutParams<Path extends string, Id extends string, Data, E, R> = RouteOptions<Id, {}, Data, E, R> & {
-  readonly params?: never
-} & ([PathKeys<NoInfer<Path>>] extends [never] ? unknown : never)
+type WithoutParams<Path extends string, Id extends string, Data, E, R, Res extends Resources, VS> =
+  & RouteOptions<Id, {}, Data, E, R, Res, VS>
+  & { readonly params?: never }
+  & ([PathKeys<NoInfer<Path>>] extends [never] ? unknown : never)
 
 export const runLoader = Symbol("runRouteLoader")
 
@@ -71,57 +152,116 @@ export interface AnyRoute {
   readonly path: string
   readonly params: ParamsSchema | undefined
   readonly staleMillis: number
-  readonly enter?: string | undefined
-  readonly exit?: string | undefined
+  readonly commitWhen: CommitWhen
+  readonly enterMotion: Motion | undefined
+  readonly exitMotion: Motion | undefined
+  readonly visitSchema: VisitSchema | undefined
   readonly placementOf: (error: unknown) => ErrorPlacement
+  readonly resourcesOf: (context: { readonly data: unknown; readonly params: unknown }) => Resources
+  readonly views: {
+    readonly view: View<any> | undefined
+    readonly errorView: View<any> | undefined
+    readonly loadingView: View<any> | undefined
+  }
   readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, any>
 }
 
-export interface DefinedRoute<Path extends string, S extends ParamsSchema | undefined, Id extends string, Data, E, R>
-  extends AnyRoute
-{
+export interface DefinedRoute<
+  Path extends string,
+  S extends ParamsSchema | undefined,
+  Id extends string,
+  Data,
+  E,
+  R,
+  Res extends Resources = {},
+  VS = undefined,
+> extends AnyRoute {
   readonly id: Id
   readonly path: Path
   readonly params: S
   readonly load: (context: LoadContext<Decoded<S>>) => Effect.Effect<Data, E, R>
-  readonly onLoadError?: ErrorPlacement | ((error: E) => ErrorPlacement)
   readonly href: Href<Decoded<S>>
   /** Types only. */
-  readonly "~types": { readonly params: Decoded<S>; readonly data: Data; readonly error: E; readonly services: R }
+  readonly "~types": {
+    readonly params: Decoded<S>
+    readonly data: Data
+    readonly error: E
+    readonly services: R | ResourceServices<Res>
+    readonly resources: ResourceStates<Res>
+    readonly visit: VisitOf<VS>
+  }
 }
 
 export type ParamsOf<Rt> = Rt extends { readonly "~types": { readonly params: infer P } } ? P : never
 export type DataOf<Rt> = Rt extends { readonly "~types": { readonly data: infer D } } ? D : never
 export type ErrorOf<Rt> = Rt extends { readonly "~types": { readonly error: infer E } } ? E : never
 export type ServicesOf<Rt> = Rt extends { readonly "~types": { readonly services: infer R } } ? R : never
+export type ResourcesOf<Rt> = Rt extends { readonly "~types": { readonly resources: infer X } } ? X : never
+export type VisitTypeOf<Rt> = Rt extends { readonly "~types": { readonly visit: infer V } } ? V : never
 
 const DEFAULT_STALE = Duration.seconds(30)
 
-function define<const Path extends string, const S extends ParamsSchema, const Id extends string, Data, E = never, R = never>(
-  path: Path,
-  options: WithParams<Path, S, Id, Data, E, R>,
-): DefinedRoute<Path, S, Id, Data, E, R>
-function define<const Path extends string, const Id extends string, Data, E = never, R = never>(
-  path: Path,
-  options: WithoutParams<Path, Id, Data, E, R>,
-): DefinedRoute<Path, undefined, Id, Data, E, R>
-function define<const Path extends string, const S extends ParamsSchema, const Id extends string, Data, E = never, R = never>(
-  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R>,
-): DefinedRoute<Path, S, Id, Data, E, R>
-function define<const Path extends string, const Id extends string, Data, E = never, R = never>(
-  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R>,
-): DefinedRoute<Path, undefined, Id, Data, E, R>
-function define(
-  input: string | (RouteOptions<string, never, unknown, unknown, unknown> & { path: string; params?: ParamsSchema }),
-  options?: RouteOptions<string, never, unknown, unknown, unknown> & { params?: ParamsSchema },
-): unknown {
-  const spec = typeof input === "string" ? { ...options!, path: input } : input
-  const placement = spec.onLoadError ?? "source"
+type AnyOptions = RouteOptions<string, never, unknown, unknown, unknown, Resources, unknown> & { params?: ParamsSchema }
+
+function define<
+  const Path extends string,
+  const S extends ParamsSchema,
+  const Id extends string,
+  Data,
+  E = never,
+  R = never,
+  Res extends Resources = {},
+  VS extends VisitSchema | undefined = undefined,
+>(path: Path, options: WithParams<Path, S, Id, Data, E, R, Res, VS>): DefinedRoute<Path, S, Id, Data, E, R, Res, VS>
+function define<
+  const Path extends string,
+  const Id extends string,
+  Data,
+  E = never,
+  R = never,
+  Res extends Resources = {},
+  VS extends VisitSchema | undefined = undefined,
+>(path: Path, options: WithoutParams<Path, Id, Data, E, R, Res, VS>): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS>
+function define<
+  const Path extends string,
+  const S extends ParamsSchema,
+  const Id extends string,
+  Data,
+  E = never,
+  R = never,
+  Res extends Resources = {},
+  VS extends VisitSchema | undefined = undefined,
+>(
+  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, VS>,
+): DefinedRoute<Path, S, Id, Data, E, R, Res, VS>
+function define<
+  const Path extends string,
+  const Id extends string,
+  Data,
+  E = never,
+  R = never,
+  Res extends Resources = {},
+  VS extends VisitSchema | undefined = undefined,
+>(
+  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, VS>,
+): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS>
+function define(input: string | object, options?: object): unknown {
+  const spec = (typeof input === "string" ? { ...options, path: input } : input) as AnyOptions & { path: string }
+  const placement = spec.onLoadError ?? "origin"
+  const enterMotion = motionOf(spec.enter)
+  const exitMotion = motionOf(spec.exit)
   return {
     ...spec,
     params: spec.params,
     staleMillis: Duration.toMillis(spec.staleTime ?? DEFAULT_STALE),
+    commitWhen: spec.commit ?? "when-ready",
+    enterMotion,
+    exitMotion,
+    visitSchema: spec.visit as VisitSchema | undefined,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
+    resourcesOf: (context: { data: unknown; params: unknown }) =>
+      spec.resources ? spec.resources(context as { data: unknown; params: never }) : {},
+    views: { view: spec.view, errorView: spec.errorView, loadingView: spec.loadingView },
     // match() validated the input with this route's decoder. Only the router
     // crosses the boundary between routes with heterogeneous params.
     [runLoader]: (context: LoadContext) => spec.load(context as LoadContext<never>),

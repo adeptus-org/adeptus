@@ -8,7 +8,10 @@
   </head>
   <body>
     <header class="topbar">
-      <a class="brand" href="/">Effect Router</a>
+      <nav class="site-nav">
+        <a class="brand" href="/">Effect Router</a>
+        <a href="/activity" data-router-link="nav-activity">Actividad</a>
+      </nav>
       <dl class="status">
         <div><dt>URL</dt><dd id="current-path"></dd></div>
         <div><dt>Commit</dt><dd id="mode"></dd></div>
@@ -35,7 +38,7 @@
     <fieldset class="scenarios">
       <legend>Próxima carga de un proyecto</legend>
       <label><input type="radio" name="scenario" value="success" checked /> Funciona</label>
-      <label><input type="radio" name="scenario" value="source" /> Falla en el enlace</label>
+      <label><input type="radio" name="scenario" value="origin" /> Falla en el enlace</label>
       <label><input type="radio" name="scenario" value="destination" /> Falla en el destino</label>
     </fieldset>
     <main id="view" tabindex="-1"></main>

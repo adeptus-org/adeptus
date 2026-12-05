@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { NavigationBackend, Route, Router } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 
-class Missing extends Data.TaggedError("Missing")<{ readonly where: "source" | "destination" }> {}
+class Missing extends Data.TaggedError("Missing")<{ readonly where: "origin" | "destination" }> {}
 
 /** Routes whose loads are counted and can be told to fail. */
 function fixture() {
@@ -22,19 +22,27 @@ function fixture() {
     id: "item",
     params: Schema.Struct({ n: Schema.FiniteFromString }),
     load: ({ params }) => slow(`item ${params.n}`),
+    resources: ({ params }) => ({
+      // Slower than the item itself: the screen is drawn without it.
+      details: Effect.as(Effect.sleep("40 millis"), `details ${params.n}`).pipe(Effect.tap(Effect.sync(() => loads.push(`details ${params.n}`)))),
+      broken: params.n === 13 ? Effect.fail(new Missing({ where: "destination" })) : Effect.succeed("ok"),
+    }),
+    visit: Schema.Struct({ open: Schema.Boolean }),
     onLoadError: (error) => error.where,
     staleTime: "50 millis",
   })
+  const feed = Route.define("/feed", { id: "feed", load: () => slow("feed"), commit: "immediate" })
   const fresh = Route.define("/items/new", { id: "new-item", load: () => slow("new") })
-  return { loads, failing, routes: [home, item, fresh] as const }
+  return { loads, failing, routes: [home, item, fresh, feed] as const }
 }
 
 type Fixture = ReturnType<typeof fixture>
 type R = Fixture["routes"][number]
+type Memory = Effect.Success<ReturnType<typeof NavigationBackend.makeMemory>>
 
 async function withRouter<A>(
   start: string,
-  body: (router: RouterService<R>, memory: { entries: () => Array<string> }, f: Fixture) => Effect.Effect<A, unknown>,
+  body: (router: RouterService<R>, memory: Memory, f: Fixture) => Effect.Effect<A, unknown>,
 ) {
   const f = fixture()
   const program = Effect.gen(function*() {
@@ -70,10 +78,10 @@ describe("Router over the memory backend", () => {
         expect(screen._tag === "Ready" && screen.routeId === "item" && screen.data).toBe("item 1")
       })))
 
-  it("a failure at the source leaves the URL and the history as they were, with a typed error", () =>
+  it("a failure at the origin leaves the URL and the history as they were, with a typed error", () =>
     withRouter("/", (router, memory, f) =>
       Effect.gen(function*() {
-        f.failing.set("item 2", new Missing({ where: "source" }))
+        f.failing.set("item 2", new Missing({ where: "origin" }))
         const exit = yield* Effect.exit(router.navigate("/items/2", { key: "row-2" }))
         expect(memory.entries()).toEqual(["/"])
         expect(Exit.isFailure(exit)).toBe(true)
@@ -135,15 +143,71 @@ describe("Router over the memory backend", () => {
         expect(f.loads.filter((label) => label === "item 7")).toHaveLength(2)
       })))
 
-  it("a reload loads again, and keeps only the entry's UI state", () =>
-    withRouter("/", (router, _memory, f) =>
+  it("a reload loads again, and keeps only the visit, decoded with the route's schema", () =>
+    withRouter("/", (router, memory, f) =>
       Effect.gen(function*() {
+        const [, item] = f.routes
         yield* router.navigate("/items/8")
-        yield* router.setView({ open: true })
+        yield* router.setVisit(item, { open: true })
+        expect(memory.state()).toEqual({ "effect-router": { visit: { open: true } } })
         yield* router.reload
         yield* settle(router)
         expect(f.loads.filter((label) => label === "item 8")).toHaveLength(2)
-        expect(router.snapshot().view).toEqual({ open: true })
+        const screen = router.snapshot().screen
+        expect(screen._tag === "Ready" && screen.routeId === "item" && screen.visit).toEqual({ open: true })
+      })))
+
+  it("a visit that no longer fits its schema is dropped", () =>
+    withRouter("/", (router, memory) =>
+      Effect.gen(function*() {
+        yield* router.navigate("/items/10")
+        memory.setState({ "effect-router": { visit: { open: "yes" } } })
+        yield* router.reload
+        yield* settle(router)
+        const screen = router.snapshot().screen
+        expect(screen._tag === "Ready" && screen.visit).toBe(null)
+      })))
+
+  it("resources arrive after the commit, each with its own state, and Back finds them in the cache", () =>
+    withRouter("/", (router, _memory, f) =>
+      Effect.gen(function*() {
+        yield* router.navigate("/items/11")
+        const drawn = router.snapshot().screen
+        expect(drawn._tag === "Ready" && drawn.routeId === "item" && drawn.resources.details).toEqual({ _tag: "Loading" })
+        yield* Effect.sleep("60 millis")
+        const later = router.snapshot().screen
+        expect(later.screenId).toBe(drawn.screenId)
+        expect(later._tag === "Ready" && later.routeId === "item" && later.resources.details).toEqual({ _tag: "Ready", value: "details 11" })
+        yield* router.navigate("/")
+        yield* router.back
+        yield* Effect.sleep("2 millis")
+        const back = router.snapshot().screen
+        expect(back._tag === "Ready" && back.routeId === "item" && back.resources.details).toEqual({ _tag: "Ready", value: "details 11" })
+        expect(f.loads.filter((label) => label === "details 11")).toHaveLength(1)
+      })))
+
+  it("a failed resource fails alone, with a typed error", () =>
+    withRouter("/", (router) =>
+      Effect.gen(function*() {
+        yield* router.navigate("/items/13")
+        yield* Effect.sleep("10 millis")
+        const screen = router.snapshot().screen
+        expect(screen._tag).toBe("Ready")
+        if (screen._tag === "Ready" && screen.routeId === "item") {
+          const broken = screen.resources.broken
+          expect(broken._tag === "Failed" && broken.error._tag === "LoadFailed" && broken.error.error.where).toBe("destination")
+        }
+      })))
+
+  it("an immediate commit moves the URL at once and loads in place", () =>
+    withRouter("/", (router, memory) =>
+      Effect.gen(function*() {
+        yield* router.navigate("/feed")
+        expect(memory.entries()).toEqual(["/", "/feed"])
+        expect(router.snapshot().screen._tag).toBe("Loading")
+        yield* Effect.sleep("30 millis")
+        const screen = router.snapshot().screen
+        expect(screen._tag === "Ready" && screen.data).toBe("feed")
       })))
 
   it("matching: static segments outrank params, empty segments do not match, bad params are a screen", () =>

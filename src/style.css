@@ -77,3 +77,15 @@ form.search { display: flex; gap: 0.5rem; }
 form.search input { font: inherit; padding: 0.3rem 0.6rem; border-radius: 0.5rem; border: 1px solid var(--line); background: var(--card); color: inherit; }
 form.search button { font: inherit; }
 ::view-transition-group(*) { animation-duration: 260ms; }
+.site-nav { display: flex; gap: 1.25rem; align-items: baseline; }
+.site-nav a:not(.brand) { color: var(--muted); text-decoration: none; }
+.notes-section { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.notes-section summary { cursor: pointer; }
+.resource-state { color: var(--muted); font-size: 0.9rem; }
+.resource-state[data-error] { color: var(--danger); }
+.skeleton { height: 1rem; border-radius: 0.4rem; background: var(--line); margin: 0.6rem 0; animation: pulse 1.2s ease-in-out infinite; }
+.skeleton.wide { width: 70%; } .skeleton.mid { width: 45%; }
+@keyframes pulse { 50% { opacity: 0.5 } }
+.activity-list { list-style: none; padding: 0; display: grid; gap: 0.6rem; }
+.activity-list li { background: var(--card); border: 1px solid var(--line); border-radius: 0.7rem; padding: 0.6rem 0.9rem; display: grid; }
+.activity-list time { color: var(--muted); font-size: 0.8rem; }

@@ -1,0 +1,262 @@
+import { Cause } from "effect"
+import type { ErrorViewProps, ResourceState, ViewProps, ViewTools } from "../router"
+import type { ActivityItem, Project, ProjectCard, ProjectFailure, ProjectId } from "./api"
+
+// Building blocks -------------------------------------------------------------
+
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) {
+  const result = document.createElement(tag)
+  result.className = className
+  if (text !== undefined) result.textContent = text
+  return result
+}
+
+export function heading(text: string) {
+  const h1 = element("h1", "view-title", text)
+  h1.tabIndex = -1
+  h1.dataset.routerFocus = ""
+  return h1
+}
+
+function fragment(...nodes: Array<Node>) {
+  const result = document.createDocumentFragment()
+  result.append(...nodes)
+  return result
+}
+
+function projectArt(id: ProjectCard["artwork"]) {
+  const art = element("span", `project-art art-${id}`)
+  art.setAttribute("aria-hidden", "true")
+  art.append(element("i", ""), element("i", ""), element("i", ""))
+  return art
+}
+
+function link(href: string, key: string, className: string, text?: string) {
+  const anchor = element("a", className, text)
+  anchor.href = href
+  anchor.dataset.routerLink = key
+  return anchor
+}
+
+function arrow() {
+  const mark = element("span", "project-action", "→")
+  mark.setAttribute("aria-hidden", "true")
+  return mark
+}
+
+export function backLink() {
+  return link("/", "volver", "back-link", "← Todos los proyectos")
+}
+
+/** A link that says how its navigation is going, under it. */
+function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnchorElement) {
+  const href = anchor.getAttribute("href")!
+  const key = anchor.dataset.routerLink!
+  const feedback = element("div", "card-feedback")
+  const message = element("span", "feedback-message")
+  const retry = element("button", "retry-button", "Reintentar")
+  message.setAttribute("role", "status")
+  message.id = `status-${key}`
+  anchor.setAttribute("aria-describedby", message.id)
+  retry.type = "button"
+  retry.addEventListener("click", () => tools.navigate(href, { key }))
+  feedback.append(message, retry)
+  container.append(feedback)
+  tools.linkState(href, key, (state) => {
+    message.textContent = state.status === "loading" ? "Cargando proyecto…" : state.message ?? ""
+    container.dataset.status = state.status
+    message.toggleAttribute("data-error", state.status === "error")
+    feedback.hidden = state.status === "idle"
+    if (state.status !== "error" && document.activeElement === retry) anchor.focus({ preventScroll: true })
+    retry.hidden = state.status !== "error"
+  })
+}
+
+// The catalog -----------------------------------------------------------------
+
+export function catalogView(props: ViewProps<{}, ReadonlyArray<ProjectCard>, {}, never>, hrefOf: (id: ProjectId) => string) {
+  const intro = element("header", "view-heading")
+  intro.append(heading("Proyectos"), element("p", "view-description", "Selecciona un proyecto para abrir su ficha."))
+
+  // A GET form: its submission is a navigate event like any link.
+  const form = element("form", "search")
+  form.method = "get"
+  form.action = "/"
+  const input = element("input", "")
+  input.name = "q"
+  input.placeholder = "Buscar por título"
+  input.value = props.url.searchParams.get("q") ?? ""
+  form.append(input, element("button", "", "Buscar"))
+
+  const list = element("ul", "project-list")
+  for (const card of props.data) {
+    const item = element("li", "project-card")
+    item.dataset.project = card.artwork
+    const anchor = link(hrefOf(card.id), `catalogo-${card.artwork}`, "project-link")
+    const copy = element("span", "project-copy")
+    copy.append(element("strong", "project-title", card.title), element("span", "project-subtitle", card.discipline))
+    anchor.append(projectArt(card.artwork), copy, arrow())
+    item.append(anchor)
+    withFeedback(props, item, anchor)
+    list.append(item)
+  }
+  if (!props.data.length) list.append(element("li", "view-description", "Ningún proyecto coincide."))
+
+  // Anchors: a jump within the page while a project loads must not stop the load.
+  const anchors = element("nav", "anchors")
+  anchors.append(link("#final", "ancla-final", "", "Ir al final de la página ↓"))
+  const filler = element("section", "filler")
+  for (let i = 1; i <= 12; i++) {
+    filler.append(element("p", "", `Párrafo ${i} de relleno, para que la página sea larga y el scroll se note al volver con Atrás.`))
+  }
+  const end = element("h2", "detail-heading", "Final de la página")
+  end.id = "final"
+  filler.append(end, link("#", "ancla-arriba", "", "Volver arriba ↑"))
+  return fragment(intro, form, list, anchors, filler)
+}
+
+// A project -------------------------------------------------------------------
+
+export type ProjectSection = "notes" | "members"
+export interface ProjectVisit {
+  readonly open: ReadonlyArray<ProjectSection>
+}
+export type ProjectResources = {
+  readonly notes: ResourceState<ReadonlyArray<string>, never>
+  readonly members: ResourceState<ReadonlyArray<string>, never>
+}
+
+export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project, ProjectResources, ProjectVisit>) {
+  const data = props.data
+  const hero = element("div", "detail-hero")
+  const intro = element("header", "view-heading")
+  intro.append(heading(data.title), element("p", "view-description", data.discipline))
+  hero.append(projectArt(data.artwork), intro)
+
+  const body = element("div", "detail-body")
+  const meta = element("dl", "detail-meta")
+  const year = element("div", "")
+  year.append(element("dt", "meta-label", "Año"), element("dd", "meta-value", String(data.year)))
+  const favorite = element("div", "")
+  favorite.append(element("dt", "meta-label", "Favorito"), element("dd", "meta-value", data.favorite ? "Sí" : "No"))
+  meta.append(year, favorite)
+
+  // A POST form: the loader receives its body as formData.
+  const form = element("form", "search")
+  form.method = "post"
+  form.action = props.url.pathname
+  const intent = element("input", "")
+  intent.type = "hidden"
+  intent.name = "intent"
+  intent.value = "favorite"
+  form.append(intent, element("button", "", data.favorite ? "Quitar de favoritos" : "Marcar como favorito"))
+  body.append(element("h2", "detail-heading", "Resumen"), element("p", "detail-summary", data.summary), meta, form)
+
+  // Resources: drawn as they arrive. Visit: which sections are open, kept in the
+  // history entry, so Back and Forward find them as the user left them.
+  const sections: Record<ProjectSection, { details: HTMLDetailsElement; content: HTMLElement }> = {
+    notes: section("Notas del proyecto"),
+    members: section("Equipo"),
+  }
+  const open = new Set(props.visit?.open ?? [])
+  for (const [name, { details }] of Object.entries(sections) as Array<[ProjectSection, { details: HTMLDetailsElement }]>) {
+    details.dataset.section = name
+    details.open = open.has(name)
+    details.addEventListener("toggle", () => {
+      const now = (Object.keys(sections) as Array<ProjectSection>).filter((key) => sections[key].details.open)
+      props.setVisit({ open: now })
+    })
+  }
+
+  const showResources = (resources: ProjectResources) => {
+    showList(sections.notes.content, resources.notes, "Cargando notas…")
+    showList(sections.members.content, resources.members, "Cargando equipo…")
+  }
+  showResources(props.resources)
+  props.onUpdate((next) => showResources(next.resources))
+
+  return fragment(backLink(), hero, body, sections.notes.details, sections.members.details)
+}
+
+function section(title: string) {
+  const details = element("details", "notes-section")
+  const content = element("div", "notes-content")
+  content.setAttribute("aria-live", "polite")
+  details.append(element("summary", "notes-title", title), content)
+  return { details, content }
+}
+
+function showList(into: HTMLElement, state: ResourceState<ReadonlyArray<string>, never>, pending: string) {
+  const status = state._tag
+  if (into.dataset.state === status) return
+  into.dataset.state = status
+  if (status === "Loading") return into.replaceChildren(element("span", "resource-state", pending))
+  if (status === "Failed") {
+    const failed = element("span", "resource-state", state.error.message)
+    failed.toggleAttribute("data-error", true)
+    return into.replaceChildren(failed)
+  }
+  const list = element("ul", "note-list")
+  for (const item of state.value) list.append(element("li", "note-item", item))
+  into.replaceChildren(list)
+}
+
+export function projectErrorView(props: ErrorViewProps<ProjectFailure>) {
+  const error = props.error
+  let title = "Proyecto no disponible"
+  let detail = error.message
+  if (error._tag === "InvalidRouteParams") {
+    title = "Identificador de proyecto inválido"
+    detail = "La dirección necesita un UUID válido para identificar el proyecto."
+  } else if (error._tag === "LoadDefect") {
+    detail = `${error.message} ${Cause.pretty(error.cause)}`
+  }
+  // error._tag === "LoadFailed": error.error is a ProjectFailure, typed.
+  return errorScreen(title, detail, props.retry)
+}
+
+// Activity, committed immediately ------------------------------------------------
+
+export function activityView(props: ViewProps<{}, ReadonlyArray<ActivityItem>, {}, never>) {
+  const intro = element("header", "view-heading")
+  intro.append(
+    heading("Actividad"),
+    element("p", "view-description", "Esta ruta usa commit: \"immediate\": la URL cambia al instante y se ve su esqueleto mientras carga."),
+  )
+  const list = element("ul", "activity-list")
+  for (const item of props.data) {
+    const row = element("li", "")
+    row.append(element("time", "", item.when), element("span", "", item.what))
+    list.append(row)
+  }
+  return fragment(backLink(), intro, list)
+}
+
+export function activityLoadingView() {
+  const intro = element("header", "view-heading")
+  intro.append(heading("Actividad"), element("p", "view-description", "Cargando la actividad…"))
+  const skeleton = element("div", "activity-skeleton")
+  skeleton.setAttribute("aria-hidden", "true")
+  for (const width of ["wide", "mid", "wide"]) skeleton.append(element("div", `skeleton ${width}`))
+  return fragment(backLink(), intro, skeleton)
+}
+
+// Shared screens ----------------------------------------------------------------
+
+export function errorScreen(title: string, detail: string, retry: (() => void) | null) {
+  const box = element("div", "route-error")
+  box.append(heading(title), element("p", "view-description", detail))
+  if (retry) {
+    const button = element("button", "retry-button", "Reintentar")
+    button.type = "button"
+    button.addEventListener("click", retry)
+    box.append(button)
+  }
+  return fragment(backLink(), box)
+}
+
+export function loadingScreen() {
+  const status = element("p", "view-loading", "Cargando…")
+  status.setAttribute("role", "status")
+  return status
+}

@@ -55,7 +55,7 @@ export function checkPageLinks() {
 import { Context, Data } from "effect"
 import type { DataOf, ErrorOf, Screen, ServicesOf } from "./router"
 
-class NotThere extends Data.TaggedError("NotThere")<{ readonly where: "source" | "destination" }> {}
+class NotThere extends Data.TaggedError("NotThere")<{ readonly where: "origin" | "destination" }> {}
 class Catalog extends Context.Service<Catalog, { readonly find: (id: ProjectId) => Effect.Effect<string, NotThere> }>()("Catalog") {}
 
 const typed = Route.define("/typed/:id", {
@@ -65,7 +65,7 @@ const typed = Route.define("/typed/:id", {
   // The error is NotThere, not unknown.
   onLoadError: (error) => error.where,
 })
-export const typedError: ErrorOf<typeof typed> = new NotThere({ where: "source" })
+export const typedError: ErrorOf<typeof typed> = new NotThere({ where: "origin" })
 export const typedData: DataOf<typeof typed> = "a string"
 // The loader's requirement is the route's, and so the router's.
 export const typedServices: [ServicesOf<typeof typed>] extends [Catalog] ? true : false = true
@@ -86,8 +86,43 @@ export function readScreen(screen: Screen<typeof typed | typeof page>) {
     return [text, wrong]
   }
   if (screen._tag === "Failed" && screen.routeId === "typed" && screen.error._tag === "LoadFailed") {
-    const where: "source" | "destination" = screen.error.error.where
+    const where: "origin" | "destination" = screen.error.error.where
     return [where]
   }
   return []
+}
+
+// Resources, visit and views take their types from the route.
+import type { ResourcesOf, RouterService, VisitTypeOf } from "./router"
+
+const withExtras = Route.define("/extras/:id", {
+  id: "extras",
+  params,
+  load: ({ params }) => Effect.succeed({ title: String(params.id) }),
+  resources: ({ data }) => ({ length: Effect.succeed(data.title.length), owner: Effect.fail(new NotThere({ where: "destination" })) }),
+  visit: Schema.Struct({ tab: Schema.Literals(["a", "b"]) }),
+  view: (props) => {
+    const title: string = props.data.title
+    const tab: "a" | "b" | undefined = props.visit?.tab
+    // @ts-expect-error The visit is decoded with its schema: "c" is not a tab.
+    props.setVisit({ tab: "c" })
+    if (props.resources.length._tag === "Ready") {
+      const length: number = props.resources.length.value
+      return document.createTextNode(`${title} ${tab} ${length}`)
+    }
+    if (props.resources.owner._tag === "Failed" && props.resources.owner.error._tag === "LoadFailed") {
+      const where: "origin" | "destination" = props.resources.owner.error.error.where
+      return document.createTextNode(where)
+    }
+    // @ts-expect-error No resource is named `missing`.
+    return props.resources.missing
+  },
+})
+export const extrasVisit: VisitTypeOf<typeof withExtras> = { tab: "a" }
+export const extrasResources: ResourcesOf<typeof withExtras>["length"]["_tag"] = "Loading"
+
+export function writeVisit(router: RouterService<typeof withExtras | typeof page>) {
+  router.setVisit(withExtras, { tab: "b" })
+  // @ts-expect-error The page route has no visit schema.
+  router.setVisit(page, { tab: "b" })
 }

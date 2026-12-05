@@ -74,13 +74,19 @@ async function scenario(type, mode) {
   check("Atrás restaura el scroll de la lista", left > 0 && Math.abs(back - left) < 2, { back, left })
   await goForward(page)
   await settled(page, "Órbita")
-  check("Adelante encuentra las notas abiertas", await page.evaluate(() => document.querySelector("details").open), null)
+  check("Adelante encuentra las notas abiertas (visit en la entrada)", await page.evaluate(() => document.querySelector("details").open), null)
+  // Resources: the screen is drawn without them, and they arrive by themselves.
+  await until(page, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
+  const members = await page.evaluate(() => document.querySelector("[data-section=members] .notes-content").textContent)
+  check("los resources llegan después del commit", members.includes("Ana Ibarra"), members)
+  const motion = await page.evaluate(() => document.querySelector("style[data-effect-router-motion]")?.textContent ?? "")
+  check("Motion escribe su CSS por tipo de view transition", motion.includes("active-view-transition-type(slide-in-end"), motion.slice(0, 80))
   await goBack(page)
   await settled(page, "Proyectos")
 
   // 3. A failure at the source: the user stays where they were.
   const entriesBefore = (await read(page)).entries
-  await choose(page, "source")
+  await choose(page, "origin")
   await press(page, "[data-project=prisma] a")
   await until(page, () => document.querySelector("[data-project=prisma][data-status=error]") !== null)
   const source = await read(page)
@@ -126,6 +132,14 @@ async function scenario(type, mode) {
   })
   await until(page, () => location.search === "?q=orb" && document.querySelectorAll(".project-card").length === 1)
   check("formulario GET: una navegación más", (await read(page)).marker, await read(page))
+
+  // 8b. An immediate commit: the URL moves at once, the loading view shows, then the data.
+  await press(page, "a[href='/activity']")
+  await page.waitForTimeout(150)
+  const immediate = await read(page)
+  check("commit inmediato: la URL cambia al instante con su loadingView", immediate.path === "/activity" && immediate.h1 === "Actividad" && (await page.evaluate(() => !!document.querySelector(".skeleton"))), immediate)
+  await until(page, () => document.querySelectorAll(".activity-list li").length === 3)
+  check("commit inmediato: los datos llegan en el lugar", true, null)
 
   // 9. F5 loads the data again instead of restoring it from the entry.
   await page.goto(BASE + ATLAS)
