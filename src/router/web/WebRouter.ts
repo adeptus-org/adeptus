@@ -4,7 +4,7 @@ import type { NavigationUnsupported } from "../navigation/Navigation"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { Router } from "../core/Router"
-import type { Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
+import type { ActionRunOf, Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
 import type { ActionResultOf, AnyRoute, ErrorOf, IntentOf, RoutesOf, ServicesOf } from "../core/Route"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/Router"
@@ -160,6 +160,11 @@ export interface App<Rt extends AnyRoute> {
   readonly forward: () => Promise<void>
   readonly reload: () => Promise<void>
   readonly subscribe: (listener: (state: RouterState<Rt>) => void) => () => void
+  /** The latest action sent by an element (a button, or a form), now: typed by the
+   * actions of the routes. */
+  readonly actionState: (source: Element) => ActionRunOf<Rt> | null
+  /** Calls `listener` now and whenever the latest action sent by an element changes. */
+  readonly onAction: (source: Element, listener: (run: ActionRunOf<Rt> | null) => void) => () => void
   readonly snapshot: () => RouterState<Rt>
   /** Closes its scope: the outlet is unmounted, and its listeners and fibers stop. */
   readonly dispose: () => Promise<void>
@@ -201,6 +206,8 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
     forward: () => promise(router.forward),
     reload: () => promise(router.reload),
     subscribe: router.subscribe,
+    actionState: (source) => router.actionOf(router.snapshot(), source),
+    onAction: router.onAction,
     snapshot: router.snapshot,
     dispose: () => promise(Scope.close(scope, Exit.void)),
   }

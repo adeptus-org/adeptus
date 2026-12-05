@@ -78,7 +78,7 @@ export interface NavigationHandler {
   /** A form posted to an address whose route has an action of the form's `intent`:
    * the router runs it, and says so. The navigation is then cancelled, and the URL
    * and the history stay as they are. */
-  readonly acts?: (url: URL, formData: FormData, key: string | null) => boolean
+  readonly acts?: (url: URL, formData: FormData, key: string | null, source: unknown) => boolean
 }
 
 export interface NavigationShape {
@@ -286,7 +286,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
             runner.cancel()
             return
           }
-          if (event.formData && event.cancelable && handler.acts?.(url, event.formData, sourceKey(event))) {
+          if (event.formData && event.cancelable && handler.acts?.(url, event.formData, sourceKey(event), event.sourceElement ?? null)) {
             // Native mode: the browser has just aborted a navigation waiting for its
             // data; it is made again, as after a jump to an anchor.
             resumeWaiting()

@@ -143,6 +143,69 @@ async function scenario(type, mode) {
   }))
   check("acción rechazada: se deshace el cambio y se muestra el error tipado", refused.favorite && refused.message.includes("rechazó"), refused)
 
+  // 7c. Two buttons of one intent: the router knows which sent it (sourceElement),
+  // and each says how its own submission goes.
+  await page.evaluate(() => {
+    window.__marks = []
+    const name = (node) => node instanceof HTMLFormElement ? "form" : node.className
+    new MutationObserver((records) => {
+      for (const record of records) window.__marks.push([name(record.target), record.target.getAttribute("data-router-action")])
+    }).observe(document.querySelector("#view"), { attributes: true, attributeFilter: ["data-router-action"], subtree: true })
+  })
+  const marked = (page, who, value) => until(page, ([who, value]) => window.__marks.some(([n, v]) => n.includes(who) && v === value), [who, value])
+  const quiet = (page) => until(page, () => document.querySelector("#view [data-router-action=pending]") === null)
+  await choose(page, "action")
+  await press(page, ".favorite-heart")
+  await until(page, () => document.querySelector(".favorite-heart")?.dataset.routerAction === "failed")
+  await press(page, ".favorite-toggle")
+  await marked(page, "favorite-toggle", "pending")
+  await quiet(page)
+  const apart = await page.evaluate(() => {
+    const heart = document.querySelector(".favorite-heart")
+    const toggle = document.querySelector(".favorite-toggle")
+    return {
+      heart: heart.dataset.routerAction ?? null,
+      heartRetry: !heart.nextElementSibling.hidden,
+      toggle: toggle.dataset.routerAction ?? null,
+      toggleRetry: !toggle.nextElementSibling.hidden,
+      toggleBusy: toggle.getAttribute("aria-busy"),
+    }
+  })
+  check("dos botones del mismo intent: cada uno con su estado (uno falló, el otro guardó)",
+    apart.heart === "failed" && apart.heartRetry && apart.toggle === null && !apart.toggleRetry && apart.toggleBusy === null, apart)
+  // Its retry sends the form again with the same button.
+  await page.evaluate(() => (window.__marks = []))
+  await press(page, ".favorite-heart + .source-retry")
+  await marked(page, "favorite-heart", "pending")
+  await quiet(page)
+  const retried = await page.evaluate(() => ({
+    heart: document.querySelector(".favorite-heart").dataset.routerAction ?? null,
+    toggleTouched: window.__marks.some(([n]) => n.includes("favorite-toggle")),
+  }))
+  check("reintento: form.requestSubmit(el mismo botón), y solo ese botón cambia", retried.heart === null && !retried.toggleTouched, retried)
+  // Enter in the note: the form's default button sent it.
+  await page.evaluate(() => (window.__marks = []))
+  // Focused from the page: Playwright's own focus waits for the cancelled navigations.
+  await page.evaluate(() => document.querySelector("input[name=note]").focus())
+  await page.keyboard.press("Enter")
+  await marked(page, "favorite-heart", "pending")
+  await quiet(page)
+  check("Enter en el campo: lo envía el botón predeterminado", await page.evaluate(() => !window.__marks.some(([n]) => n.includes("favorite-toggle"))), null)
+  // requestSubmit(button), and requestSubmit() with no button: the form sent it.
+  await page.evaluate(() => (window.__marks = []))
+  await page.evaluate(() => document.querySelector(".favorite-form").requestSubmit(document.querySelector(".favorite-toggle")))
+  await marked(page, "favorite-toggle", "pending")
+  await quiet(page)
+  await page.evaluate(() => (window.__marks = []))
+  await page.evaluate(() => document.querySelector(".favorite-form").requestSubmit())
+  await marked(page, "form", "pending")
+  await quiet(page)
+  const byForm = await page.evaluate(() => ({
+    buttons: window.__marks.some(([n]) => n.includes("favorite-")),
+    form: document.querySelector(".favorite-form").dataset.routerAction ?? null,
+  }))
+  check("requestSubmit(botón) lo envía ese botón; requestSubmit() sin botón, el formulario", !byForm.buttons && byForm.form === null, byForm)
+
   // 7b. A link to the address on screen does not add an entry either.
   await page.evaluate((href) => {
     const move = navigation.navigate(href)

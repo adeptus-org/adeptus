@@ -2,7 +2,7 @@ import { Effect, FiberSet, Scope } from "effect"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
-import type { ErrorViewProps, View, Views, ViewTools } from "./View"
+import type { ErrorViewProps, SubmitStatus, View, Views, ViewTools } from "./View"
 import type { LayoutScreen, Router, RouterState } from "../core/Router"
 
 export interface OutletOptions {
@@ -30,6 +30,12 @@ interface Link {
   last: string
 }
 
+interface SourceWatch {
+  readonly element: Element
+  readonly listener: (state: SubmitStatus) => void
+  last: string
+}
+
 interface ActionWatch {
   readonly href: string
   readonly intent: string
@@ -43,6 +49,7 @@ interface Listeners {
   links: Array<Link>
   pages: Array<PageListener>
   actions: Array<ActionWatch>
+  sources: Array<SourceWatch>
 }
 
 /** A layout in the document: where its page goes, and what it listens to. */
@@ -53,7 +60,24 @@ interface Level extends Listeners {
   shown: LayoutScreen
 }
 
-const listeners = (): Listeners => ({ updates: [], links: [], pages: [], actions: [] })
+const listeners = (): Listeners => ({ updates: [], links: [], pages: [], actions: [], sources: [] })
+
+/**
+ * Sends a form again as it was sent: with the same button (`form.requestSubmit(button)`),
+ * or the form itself when nothing submitted it. What a failed action's retry does.
+ * False when the element is no longer in a form of the document.
+ */
+export const resubmit = (source: Element): boolean => {
+  if (source instanceof HTMLFormElement) {
+    if (!source.isConnected) return false
+    source.requestSubmit()
+    return true
+  }
+  const form = (source as HTMLButtonElement).form ?? null
+  if (!form || !source.isConnected) return false
+  form.requestSubmit(source as HTMLButtonElement)
+  return true
+}
 
 /**
  * Draws each route's `view`, `errorView` or `loadingView` into `outlet`, inside
@@ -104,7 +128,22 @@ export const mount = <Rt extends AnyRoute>(
       watch.listener(next)
     }
 
+    const tellSource = (watch: SourceWatch, state: RouterState<Rt>) => {
+      const run = router.actionOf(state, watch.element)
+      const status = run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle"
+      const message = run?.error?.message ?? null
+      const said = `${status}\u0000${message}`
+      if (said === watch.last) return
+      watch.last = said
+      watch.listener({ status, message, retry: status === "error" ? () => void resubmit(watch.element) : null })
+    }
+
     const tools = (href: string, own: Listeners): ViewTools => ({
+      submitState: (element, listener) => {
+        const watch = { element, listener, last: "" }
+        own.sources.push(watch)
+        tellSource(watch, router.snapshot())
+      },
       actionState: (intent, listener) => {
         const watch = { href, intent, listener, last: "" }
         own.actions.push(watch)
@@ -296,6 +335,7 @@ export const mount = <Rt extends AnyRoute>(
       for (const own of [...levels, page]) {
         for (const link of own.links) tell(link, state)
         for (const watch of own.actions) tellAction(watch, state)
+        for (const watch of own.sources) tellSource(watch, state)
       }
     }
 
@@ -339,9 +379,35 @@ export const mount = <Rt extends AnyRoute>(
       }
     }
 
+    // What sent an action says how it goes, on itself: `aria-busy` while it runs, and
+    // `data-router-action` ("pending", "failed") for the CSS. Gone once it is done.
+    const busy = new Set<Element>()
+    const markActions = (state: RouterState<Rt>) => {
+      const now = new Set<Element>()
+      for (const run of state.runs as ReadonlyArray<{ readonly source: unknown; readonly status: string }>) {
+        if (!(run.source instanceof Element) || run.status === "done") continue
+        now.add(run.source)
+        if (run.status === "pending") {
+          run.source.setAttribute("aria-busy", "true")
+          run.source.setAttribute("data-router-action", "pending")
+        } else {
+          run.source.removeAttribute("aria-busy")
+          run.source.setAttribute("data-router-action", "failed")
+        }
+      }
+      for (const element of busy) {
+        if (now.has(element)) continue
+        element.removeAttribute("aria-busy")
+        element.removeAttribute("data-router-action")
+      }
+      busy.clear()
+      for (const element of now) busy.add(element)
+    }
+
     const follow = (state: RouterState<Rt>) => {
       draw(state)
       mark(state)
+      markActions(state)
     }
     follow(router.snapshot())
     const stop = router.subscribe(follow)
@@ -349,6 +415,7 @@ export const mount = <Rt extends AnyRoute>(
       Effect.sync(() => {
         stop()
         unmark()
+        markActions({ ...router.snapshot(), runs: [] })
         // Unmounted: what it drew goes with it.
         outlet.replaceChildren()
         delete outlet.dataset.route

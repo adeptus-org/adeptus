@@ -27,6 +27,11 @@ export interface ViewTools {
   /** Calls `listener` now and whenever the state of one of this page's actions
    * changes: pending while it runs (with what was sent), its error if it failed. */
   readonly actionState: (intent: string, listener: (state: ActionStatus) => void) => void
+  /** Calls `listener` now and whenever the action sent by this element (a button,
+   * or a form submitted with no button) changes: pending, or failed with its error,
+   * and `retry`, which sends the form again with the same button. The element says
+   * so by itself too, in `aria-busy` and `data-router-action`. */
+  readonly submitState: (element: Element, listener: (state: SubmitStatus) => void) => void
   /** Calls `listener` now and whenever another page is drawn under this view: how a
    * layout knows which of its children is on screen, to mark its tab, say. */
   readonly onPage: (listener: (page: { readonly routeId: string | null; readonly href: string }) => void) => void
@@ -37,6 +42,14 @@ export interface ViewTools {
     readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => void
     readonly invalidate: (key: string) => void
   }
+}
+
+/** How an action sent by one element goes. */
+export interface SubmitStatus {
+  readonly status: "idle" | "pending" | "error"
+  readonly message: string | null
+  /** Sends the form again with the same button; null unless it failed. */
+  readonly retry: (() => void) | null
 }
 
 /** Invariant in each of its types: only invariance keeps a view from asking for

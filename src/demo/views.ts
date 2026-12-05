@@ -203,21 +203,49 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   meta.append(year, favorite)
 
   // An action: a plain POST form whose button is named `intent`. The router runs the
-  // route's `favorite` action; the URL and the history stay where they are.
-  const form = element("form", "search")
+  // route's `favorite` action; the URL and the history stay where they are. Two
+  // buttons send the same intent, and each says how its own submission goes: the
+  // router knows which one sent it (the navigate event's sourceElement), marks it
+  // (aria-busy, data-router-action) and offers to send it again.
+  const form = element("form", "search favorite-form")
   form.method = "post"
   form.action = props.url.pathname
-  const toggle = element("button", "", data.favorite ? "Quitar de favoritos" : "Marcar como favorito")
+  // The intent of a submission with no button (form.requestSubmit()).
+  const intent = element("input", "")
+  intent.type = "hidden"
+  intent.name = "intent"
+  intent.value = "favorite"
+  // The first button is the form's default: Enter in the note sends it.
+  const heart = element("button", "favorite-heart", data.favorite ? "♥" : "♡")
+  heart.name = "intent"
+  heart.value = "favorite"
+  heart.setAttribute("aria-label", "Favorito")
+  const note = element("input", "")
+  note.name = "note"
+  note.placeholder = "Nota (Enter envía con ♥)"
+  note.setAttribute("aria-label", "Nota")
+  const toggle = element("button", "favorite-toggle", data.favorite ? "Quitar de favoritos" : "Marcar como favorito")
   toggle.name = "intent"
   toggle.value = "favorite"
   const favoriteStatus = element("span", "action-status", "")
   favoriteStatus.setAttribute("role", "status")
-  form.append(toggle, favoriteStatus)
+  form.append(intent, heart, note, toggle, favoriteStatus)
+  // The page's state of the intent, whichever button sent it.
   props.actionState("favorite", (state) => {
-    toggle.toggleAttribute("aria-busy", state.status === "pending")
     favoriteStatus.textContent = state.status === "pending" ? "Guardando…" : state.message ?? ""
     favoriteStatus.toggleAttribute("data-error", state.status === "error")
   })
+  // Each button's own: a retry beside the one that failed, which sends it again.
+  for (const button of [heart, toggle]) {
+    const retry = element("button", "source-retry", "Reintentar")
+    retry.type = "button"
+    retry.hidden = true
+    button.after(retry)
+    props.submitState(button, (state) => {
+      retry.hidden = state.retry === null
+      retry.onclick = state.retry
+    })
+  }
   const summaryHeading = element("h2", "detail-heading", "Resumen")
   summaryHeading.tabIndex = -1
   summaryHeading.dataset.routerFocus = ""
@@ -249,6 +277,7 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
     // changed under its key by another route.
     favoriteValue.textContent = next.data.favorite ? "Sí" : "No"
     toggle.textContent = next.data.favorite ? "Quitar de favoritos" : "Marcar como favorito"
+    heart.textContent = next.data.favorite ? "♥" : "♡"
     showResources(next.resources)
   })
 

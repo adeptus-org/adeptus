@@ -131,7 +131,14 @@ export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
     | undefined
 }
 
-export type AnyAction = ActionSpec<any, any, any, any, any, any, any>
+/** What every action is. Its functions take `any`: an action whose `run` never
+ * succeeds has `never` as its result, which no other type stands for. */
+export interface AnyAction {
+  readonly input?: Schema.Codec<any, ActionFields> | undefined
+  readonly optimistic?: ((context: any) => unknown) | undefined
+  readonly run: (context: any) => Effect.Effect<any, any, any>
+  readonly invalidates?: ((context: any) => ReadonlyArray<string>) | undefined
+}
 export type Actions = Readonly<Record<string, AnyAction>>
 
 /** What an action's `run` receives: what its schema decodes the form's fields to,

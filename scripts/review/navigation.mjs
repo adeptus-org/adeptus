@@ -208,3 +208,26 @@ test('a queued view-transition update cannot clear the next navigation pending s
   assert.equal(actual.pending?.href,B,JSON.stringify({actual,...evidence}))
   await p.waitForFunction(B=>navProbe.state().screen.href===B,B)
 })
+
+test('each button of one intent is its own run, keyed by the element that submitted it',async t=>{
+  const p=await pageFor(t,A);await waitReady(p)
+  await p.waitForFunction(()=>!!document.querySelector('.favorite-heart'))
+  const runs = await p.evaluate(async()=>{
+    const heart=document.querySelector('.favorite-heart'), toggle=document.querySelector('.favorite-toggle'), form=heart.form
+    // One task each: the browser plans one form navigation per task, the last.
+    const tick = () => new Promise(resolve=>setTimeout(resolve,0))
+    heart.click(); await tick(); toggle.click(); await tick(); form.requestSubmit()
+    const sources = () => navProbe.state().runs.map(run=>run.source===heart?'heart':run.source===toggle?'toggle':run.source===form?'form':'other')
+    // The router hears each submission in its navigate event, and runs it in a fiber.
+    const settled = () => navProbe.state().runs.length===3 && navProbe.state().runs.every(run=>run.status!=='pending')
+    let during = []
+    for (let i=0;i<200 && !settled();i++) {
+      if (navProbe.state().runs.length===3 && !during.length) during = sources()
+      await new Promise(resolve=>setTimeout(resolve,20))
+    }
+    return { during: during.length ? during : sources(), after: navProbe.state().runs.map(run=>run.status), ids: new Set(navProbe.state().runs.map(run=>run.id)).size }
+  })
+  assert.deepEqual(runs.during,['heart','toggle','form'],JSON.stringify(runs))
+  assert.equal(runs.ids,3,JSON.stringify(runs))
+  assert.deepEqual(runs.after,['done','done','done'],JSON.stringify(runs))
+})

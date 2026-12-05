@@ -162,6 +162,20 @@ El detalle:
     llega a la vista por `actionState`) e `invalidates` (claves o `tags` que quedaron viejas: se recargan
     antes de dibujarse). Desde código, `router.act(ruta, "nombre", href, campos)` corre una acción tipada por
     la ruta y su nombre: devuelve lo que da su `run` y falla con su error (en `start`, `app.act`). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
+  - El origen de cada acción: el router toma el `sourceElement` del evento `navigate` (el botón que
+    envió el formulario, el botón predeterminado si fue con Enter, o el propio `<form>` si se envió con
+    `form.requestSubmit()` sin botón) y lo guarda sin interpretarlo. `state.runs` tiene la última
+    ejecución de cada origen, con su `id` y su error tipado por la acción: dos botones con el mismo
+    `intent` tienen estados independientes. Si se pulsa dos veces el mismo botón, la segunda ejecución
+    toma su lugar y el final de la primera ya no cambia el estado visible (gana la última). El optimista
+    y su rollback siguen yendo por el cache, así que todo lo que muestra ese dato se actualiza. Sin código
+    de la app, el elemento que envió recibe `aria-busy="true"` y `data-router-action="pending"` mientras
+    corre, `data-router-action="failed"` si falla, y nada al terminar bien. Una vista escucha a un
+    elemento con `submitState(el, listener)`, cuyo `retry` reenvía con `form.requestSubmit(el)`
+    (`resubmit`). Desde código: `router.actionOf(state, el)`, `router.actionState(el)` (Effect),
+    `router.onAction(el, listener)`, y en `start`, `app.actionState(el)` y `app.onAction(el, listener)`.
+    `state.actions` sigue dando, por página e intent, la última ejecución de cualquier origen. Las
+    ejecuciones ya terminadas se descartan cuando se dibuja otra pantalla.
   - `tags`: nombres a los que responde el dato además de su clave (la lista del catálogo: `projects`).
 - `core/Router.ts`: el router. Decide cada navegación, carga a través del `Store`, y publica su estado en
   un `SubscriptionRef`: la pantalla, y `origin`, la navegación en curso vista desde donde empezó, con su
