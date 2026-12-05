@@ -222,7 +222,12 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
             return
           }
 
-          const kind = event.navigationType
+          // A form posted to the page it is on would push a second entry of the same
+          // address, which the browser does for a POST: Back would then stay on the
+          // page. It replaces its entry instead.
+          const resubmits = event.formData !== null && event.navigationType === "push" &&
+            event.cancelable && url.href === navigation.currentEntry?.url
+          const kind = resubmits ? "replace" : event.navigationType
           const deferred = (kind === "push" || kind === "replace") && event.cancelable
           const request: NavigationRequest = {
             url,
@@ -257,7 +262,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
             return
           }
 
-          if (mode === "native") {
+          if (mode === "native" && !resubmits) {
             let decided: Decision | undefined
             event.intercept({
               focusReset: "manual",
@@ -286,7 +291,8 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
             return
           }
 
-          // Emulated: keep the URL where it is, load, then make the navigation again.
+          // Emulated (and a form posted to its own page, in both modes): keep the URL
+          // where it is, load, then make the navigation again, as the kind it should be.
           event.preventDefault()
           const fiber = runner.start(request)
           void runner.decision(fiber).then((decided) => {

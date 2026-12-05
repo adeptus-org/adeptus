@@ -117,10 +117,18 @@ async function scenario(type, mode) {
   const routed = await read(page)
   check("navigation.navigate, location.href y router.navigate, sin recargar el documento", routed.path === ATLAS && routed.marker, routed)
 
-  // 7. A POST form reaches the loader with its body.
+  // 7. A POST form reaches the loader with its body, and replaces its own entry.
+  const beforePost = await read(page)
   await press(page, "form.search button")
   await until(page, () => document.querySelector(".detail-meta").textContent.includes("Sí"))
   check("formulario POST: el loader recibe formData", (await read(page)).marker, await read(page))
+  const afterPost = await read(page)
+  check("formulario POST a su propia página: reemplaza la entrada, no la repite", afterPost.entries === beforePost.entries, { before: beforePost.entries, after: afterPost.entries })
+
+  // 7b. A link to the address on screen does not add an entry either.
+  await page.evaluate((href) => void navigation.navigate(href).finished.catch(() => undefined), ATLAS)
+  await page.waitForTimeout(400)
+  check("navegar a la dirección actual no repite la entrada", (await read(page)).entries === afterPost.entries, await read(page))
 
   // 8. A GET form.
   await page.goto(BASE + "/")
