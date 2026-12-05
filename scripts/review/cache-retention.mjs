@@ -1,7 +1,11 @@
 import assert from "node:assert/strict"
 import { setImmediate as nextTurn } from "node:timers/promises"
 import { Effect, ManagedRuntime } from "effect"
-import * as Store from "../../src/router/core/Store.ts"
+import { createServer } from "vite"
+
+// Loaded through Vite, which resolves the router's own extensionless imports.
+const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "error" })
+const Store = await vite.ssrLoadModule("/src/router/core/Store.ts")
 
 const runtime = ManagedRuntime.make(Store.layerMemory)
 const subject = [], control = []
@@ -26,5 +30,6 @@ const alive = refs => refs.filter(ref => ref.deref() !== undefined).length
 const result = { visits: count, noStoreParamsAlive: alive(subject), controlAlive: alive(control) }
 console.log(result)
 await runtime.dispose()
+await vite.close()
 assert.equal(result.controlAlive, 0, "control must confirm a collection")
 assert.equal(result.noStoreParamsAlive, 0, "completed no-store loads must release their request context")
