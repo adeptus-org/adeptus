@@ -137,3 +137,9 @@ button[aria-busy] { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) {
   .project-link[data-navigation] .project-art { animation: none; }
 }
+
+/* What sent an action says how it goes: the router marks it. */
+[data-router-action="pending"] { opacity: 0.6; cursor: progress; }
+[data-router-action="failed"] { outline: 2px solid #c0392b; outline-offset: 2px; }
+.favorite-heart { font-size: 1.2rem; line-height: 1; }
+.favorite-form input[name="note"] { flex: 1; min-width: 8rem; }
