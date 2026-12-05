@@ -146,10 +146,14 @@ async function scenario(type, mode) {
   await settled(page, "Atlas")
   await press(page, "form.search button")
   await until(page, () => document.querySelector(".detail-meta").textContent.includes("Sí"))
+  await page.$eval("[data-section=members]", (details) => (details.open = true))
+  await page.waitForTimeout(100)
   await page.reload() // the browser's own reload: a new document, like F5
   await settled(page, "Atlas")
   const reloaded = await page.evaluate(() => document.querySelector(".detail-meta").textContent)
   check("F5 vuelve a cargar los datos (el favorito vivía en memoria)", reloaded.includes("No"), reloaded)
+  const kept = await page.evaluate(() => document.querySelector("[data-section=members]").open)
+  check("F5 conserva la visita (state de la entrada)", kept, null)
 
   await browser.close()
 }
