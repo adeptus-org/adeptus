@@ -2,13 +2,23 @@ import { Cause, Deferred, Effect, Fiber, FiberSet, Option, PubSub, Result, Schem
 import { DataCache } from "./DataCache"
 import type { Codec, DataCacheShape } from "./DataCache"
 import { Freshness } from "./Freshness"
-import { InvalidRouteParams, LoadDefect, LoadFailed, NavigationAborted, RouteNotFound } from "./errors"
-import type { LoadError } from "./errors"
+import {
+  ActionDefect,
+  ActionFailed,
+  InvalidActionInput,
+  InvalidRouteParams,
+  LoadDefect,
+  LoadFailed,
+  NavigationAborted,
+  RouteNotFound,
+} from "./errors"
+import type { ActionError, LoadError } from "./errors"
 import { install } from "./Motion"
 import { NavigationBackend } from "./NavigationBackend"
 import type { CommitMode, Decision, NavigationRequest } from "./NavigationBackend"
 import { flatten, match, matchChain, rank, runLoader, selectRoute } from "./Route"
 import type {
+  ActionErrorOf,
   AnyRoute,
   DataOf,
   ErrorOf,
@@ -99,7 +109,20 @@ export interface LinkFailure<E> extends Pending {
 /** Where the data on screen came from. */
 export type Source = "network" | "cache" | "stale-cache" | "stored" | "persisted"
 
+/** An action of a page: running, or what became of it the last time it ran. */
+export interface ActionRun<E> {
+  readonly intent: string
+  /** The page it was sent from. */
+  readonly href: string
+  readonly status: "pending" | "done" | "error"
+  /** The form's fields, as sent. */
+  readonly input: Readonly<Record<string, string>>
+  readonly error: ActionError<E> | null
+}
+
 export interface RouterState<Rt extends AnyRoute> {
+  /** The actions sent from the pages, by `${href}#${intent}`. Several run at once. */
+  readonly actions: Readonly<Record<string, ActionRun<ActionErrorOf<Rt>>>>
   readonly screen: Screen<Rt>
   /** A navigation that is loading. `key` is null for Back, Forward and reload,
    * which no link started. */
@@ -156,6 +179,12 @@ export interface Router<Rt extends AnyRoute> {
   /** Writes this visit's state into the current history entry, encoded with the
    * route's `visit` schema. Does nothing unless that route's screen is on display. */
   readonly setVisit: <R extends Rt>(route: R, visit: VisitTypeOf<R>) => Effect.Effect<void>
+  /** Runs the action a form would: what a posted `<form>` does, for code and tests.
+   * Fails with the action's typed error; the URL and the history stay as they are. */
+  readonly submit: (
+    href: string,
+    formData: FormData,
+  ) => Effect.Effect<unknown, ActionError<ActionErrorOf<Rt>> | RouteNotFound>
   /** The data cache the router reads through: the current value of each thing,
    * shared by every route. A value written here reaches every screen showing it. */
   readonly cache: DataCacheShape
@@ -211,6 +240,7 @@ export const make = <Rt extends AnyRoute>(
       screen: initialScreen(initialUrl),
       pending: null,
       linkFailure: null,
+      actions: {},
       source: "network",
       mode: backend.mode,
     }
@@ -327,6 +357,9 @@ export const make = <Rt extends AnyRoute>(
         force,
         found.route.persistSpec?.data,
         http ? () => said : undefined,
+      ).pipe(
+        // What the data answers to besides its key, for an action's `invalidates`.
+        Effect.tap(({ data }) => Effect.sync(() => cache.tag(dataKeyOf(found, url), found.route.tagsOf(found.params, data)))),
       )
     }
 
@@ -687,7 +720,108 @@ export const make = <Rt extends AnyRoute>(
     const changes = yield* cache.changes
     yield* Effect.forkIn(Effect.forever(Effect.flatMap(PubSub.take(changes), onChange)), scope)
 
+    // Actions -----------------------------------------------------------------
+
+    let mutations = 0
+    const actionFibers = yield* FiberSet.make<unknown, unknown>()
+
+    /** The route of the chain that has an action of this name: the page first. */
+    const actionAt = (url: URL, intent: string) => {
+      const chain = matchChain(routes, url)
+      if (!chain || chain.page.invalid) return null
+      for (const at of [chain.page as Found, ...[...chain.layouts].reverse()]) {
+        const action = at.route.actionsOf[intent]
+        if (action) return { at, action }
+      }
+      return null
+    }
+
+    const setRun = (id: string, run: ActionRun<ActionErrorOf<Rt>>) => publish({ actions: { ...current.actions, [id]: run } })
+
+    /** Loads again what is on screen, behind what it shows: after a change, so the
+     * page and its layouts show what the server now has, even where nothing named it. */
+    const refreshScreen = Effect.suspend(() => {
+      const url = backend.currentUrl()
+      const chain = matchChain(routes, url)
+      if (!chain || chain.page.invalid) return Effect.void
+      // One read per key: a layout and its page under one key share it.
+      const byKey = new Map<string, Found>()
+      for (const at of [...chain.layouts, chain.page as Found]) byKey.set(dataKeyOf(at, url), at)
+      return Effect.forEach(
+        byKey.values(),
+        (at) =>
+          read(at, url, null, true).pipe(
+            // The entry's snapshot follows, so a reload draws what the server said.
+            Effect.tap(({ data }) => persistData(at.route, address(url), dataKeyOf(at, url), data)),
+            Effect.ignore,
+          ),
+        { concurrency: "unbounded", discard: true },
+      )
+    })
+
+    const runAction = (url: URL, intent: string, formData: FormData) =>
+      Effect.gen(function*() {
+        const found = actionAt(url, intent)
+        if (!found) return yield* new RouteNotFound({ href: address(url) })
+        const { action, at } = found
+        const href = address(url)
+        const runId = `${href}#${intent}`
+        const fields: Record<string, string> = {}
+        for (const [name, value] of formData) if (name !== "intent" && typeof value === "string") fields[name] = value
+        yield* setRun(runId, { intent, href, status: "pending", input: fields, error: null })
+        const fail = (error: ActionError<ActionErrorOf<Rt>>) =>
+          Effect.andThen(setRun(runId, { intent, href, status: "error", input: fields, error }), Effect.fail(error))
+
+        const decoded = action.input
+          ? Schema.decodeUnknownResult(action.input)(fields)
+          : Result.succeed(fields)
+        if (Result.isFailure(decoded)) {
+          return yield* fail(new InvalidActionInput({ intent, issue: String(decoded.failure) }))
+        }
+        const input = decoded.success
+
+        // Shown at once, on every screen with this key, and taken back alone if it fails.
+        const key = dataKeyOf(at, url)
+        const id = ++mutations
+        if (action.optimistic) yield* cache.patch(key, id, (data) => action.optimistic!({ input, data }))
+        const exit = yield* Effect.exit(
+          Effect.suspend(() => action.run({ input, params: at.params, formData })).pipe(Effect.provide(services)) as Effect.Effect<
+            unknown,
+            unknown
+          >,
+        )
+
+        if (exit._tag === "Failure") {
+          yield* cache.unpatch(key, id)
+          const failure = Cause.findError(exit.cause)
+          return yield* fail(
+            Result.isSuccess(failure)
+              ? new ActionFailed({ intent, error: failure.success as ActionErrorOf<Rt> })
+              : new ActionDefect({ intent, cause: exit.cause }),
+          )
+        }
+
+        // Made: the change becomes part of the value, so nothing flickers back. What it
+        // made old (named keys and tags) loads again before it is drawn next; what is
+        // on screen loads again now, behind it, as the safety net for what nobody named.
+        if (action.optimistic) yield* cache.keep(key, id)
+        const named = action.invalidates?.({ input, params: at.params, result: exit.value }) ?? []
+        const onScreen = new Set(layoutsOf(current.screen).map((layout) => layout.key))
+        if (current.screen._tag === "Ready") onScreen.add(current.screen.key)
+        yield* cache.expire(named.filter((name) => !onScreen.has(name)))
+        yield* setRun(runId, { intent, href, status: "done", input: fields, error: null })
+        yield* Effect.forkIn(refreshScreen, scope)
+        return exit.value
+      })
+
     yield* backend.listen({
+      acts: (url, formData) => {
+        const intent = formData.get("intent")
+        if (typeof intent !== "string" || !actionAt(url, intent)) return false
+        // Several at once, and none stops a navigation or another action.
+        Effect.runFork(FiberSet.run(actionFibers, Effect.ignore(runAction(url, intent, formData))))
+        return true
+      },
       claims: (url) => url.origin === initialUrl.origin && selectRoute(routes, url.pathname) !== null,
       decide,
       dropped: (request) => {
@@ -765,6 +899,13 @@ export const make = <Rt extends AnyRoute>(
           if (Option.isNone(encoded)) return Effect.void
           writeOwn(screen.href, (own) => ({ ...own, visit: encoded.value }))
           return updateScreen(screen.screenId, () => ({ visit } as Partial<Screen<Rt>>))
+        }),
+      submit: (raw, formData) =>
+        Effect.suspend(() => {
+          const intent = formData.get("intent")
+          const url = new URL(raw, backend.currentUrl())
+          if (typeof intent !== "string") return Effect.fail(new RouteNotFound({ href: address(url) }))
+          return runAction(url, intent, formData)
         }),
       cache,
       forScreen: (effect) => FiberSet.run(screenFibers, effect) as never,

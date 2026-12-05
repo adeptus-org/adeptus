@@ -68,6 +68,17 @@ export interface DataCacheShape {
   /** Marks the key stale: the next read draws it and loads it again behind it. */
   readonly invalidate: (key: string) => Effect.Effect<void>
   readonly version: (key: string) => Effect.Effect<number>
+  /** A change an action has made but the server has not answered yet: shown over the
+   * key's value, as `id`, until it is taken back. Others made meanwhile stay. */
+  readonly patch: (key: string, id: number, change: (data: unknown) => unknown) => Effect.Effect<void>
+  readonly unpatch: (key: string, id: number) => Effect.Effect<void>
+  /** The change was made: it becomes part of the key's value, until a load replaces it. */
+  readonly keep: (key: string, id: number) => Effect.Effect<void>
+  /** Names the key answers to besides itself, for `expire`. */
+  readonly tag: (key: string, tags: ReadonlyArray<string>) => void
+  /** Makes old every key named, or tagged with a name given: it is loaded again
+   * before it is drawn next. Gives back the keys it made old. */
+  readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
   /** The keys whose value changes from now on, for as long as the scope lasts. */
   readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
 }
@@ -122,7 +133,12 @@ export const make: Effect.Effect<
   // latest value for a synchronous look, the keys each name was read with, and
   // which lookups reached the network rather than the store.
   // `freshUntil`: stale after it. `usableUntil`: not drawn after it, but loaded again.
-  const written = new Map<string, { readonly data: unknown; freshUntil: number; usableUntil: number }>()
+  // `base` is the value as written; `data` is it with the pending changes over it.
+  const written = new Map<string, { base: unknown; data: unknown; freshUntil: number; usableUntil: number }>()
+  const patches = new Map<string, Array<{ readonly id: number; readonly change: (data: unknown) => unknown }>>()
+  const tags = new Map<string, ReadonlySet<string>>()
+  const compose = (name: string, base: unknown) =>
+    (patches.get(name) ?? []).reduce((data, { change }) => change(data), base)
   const keys = new Map<string, CacheKey>()
   const staleness = new Map<string, number>()
   const loaded = new Set<string>()
@@ -164,7 +180,7 @@ export const make: Effect.Effect<
   /** Notes a value written: how long it is fresh, its version, and every screen showing it. */
   const wrote = (name: string, data: unknown, freshUntil: number, usableUntil = Number.POSITIVE_INFINITY) =>
     Effect.gen(function*() {
-      written.set(name, { data, freshUntil, usableUntil })
+      written.set(name, { base: data, data: compose(name, data), freshUntil, usableUntil })
       yield* bump(name)
       yield* PubSub.publish(changed, name)
     })
@@ -201,7 +217,7 @@ export const make: Effect.Effect<
           if (key.schema) yield* Effect.ignore(persisted.invalidate(key))
         }
         loaded.delete(name)
-        const data = yield* Cache.get(memory, key)
+        const loadedData = yield* Cache.get(memory, key)
         const fromNetwork = loaded.has(name)
         if (fromNetwork) {
           const at = yield* Clock.currentTimeMillis
@@ -211,15 +227,16 @@ export const make: Effect.Effect<
             yield* Cache.invalidate(memory, key)
             if (key.schema) yield* Effect.ignore(persisted.invalidate(key))
             yield* PubSub.publish(changed, name)
-            return { data, source: "network" as const }
+            return { data: compose(name, loadedData), source: "network" as const }
           }
           yield* said
-            ? wrote(name, data, at + said.freshFor, at + said.freshFor + said.staleFor)
-            : wrote(name, data, at + staleMillis)
+            ? wrote(name, loadedData, at + said.freshFor, at + said.freshFor + said.staleFor)
+            : wrote(name, loadedData, at + staleMillis)
         } else if (!written.has(name)) {
           // From the store: stale, so it is drawn and loaded again behind it.
-          yield* wrote(name, data, 0)
+          yield* wrote(name, loadedData, 0)
         }
+        const data = written.get(name)?.data ?? compose(name, loadedData)
         return { data, source: fromNetwork ? "network" as const : "stored" as const }
       }),
     peek: (name) => {
@@ -240,7 +257,7 @@ export const make: Effect.Effect<
       Effect.gen(function*() {
         if (written.has(name) || at < (yield* version(name))) return false
         yield* Cache.set(memory, keyOf(name), data)
-        written.set(name, { data, freshUntil: 0, usableUntil: Number.POSITIVE_INFINITY })
+        written.set(name, { base: data, data: compose(name, data), freshUntil: 0, usableUntil: Number.POSITIVE_INFINITY })
         return true
       }),
     isCurrent: (name, snapshot) => Effect.map(version(name), (now) => snapshot >= now),
@@ -248,7 +265,7 @@ export const make: Effect.Effect<
     update: (name, change) =>
       Effect.suspend(() => {
         const held = written.get(name)
-        return held ? setValue(name, change(held.data)) : Effect.void
+        return held ? setValue(name, change(held.base)) : Effect.void
       }),
     invalidate: (name) =>
       Effect.sync(() => {
@@ -256,6 +273,58 @@ export const make: Effect.Effect<
         if (held) held.freshUntil = 0
       }),
     version,
+    patch: (name, id, change) =>
+      Effect.suspend(() => {
+        patches.set(name, [...(patches.get(name) ?? []), { id, change }])
+        const held = written.get(name)
+        if (!held) return Effect.void
+        held.data = compose(name, held.base)
+        return PubSub.publish(changed, name)
+      }),
+    unpatch: (name, id) =>
+      Effect.suspend(() => {
+        const left = (patches.get(name) ?? []).filter((pending) => pending.id !== id)
+        if (left.length) patches.set(name, left)
+        else patches.delete(name)
+        const held = written.get(name)
+        if (!held) return Effect.void
+        held.data = compose(name, held.base)
+        return PubSub.publish(changed, name)
+      }),
+    keep: (name, id) =>
+      Effect.suspend(() => {
+        const pending = (patches.get(name) ?? []).find((patch) => patch.id === id)
+        const held = written.get(name)
+        const left = (patches.get(name) ?? []).filter((patch) => patch.id !== id)
+        if (left.length) patches.set(name, left)
+        else patches.delete(name)
+        if (held && pending) held.base = pending.change(held.base)
+        if (held) held.data = compose(name, held.base)
+        return PubSub.publish(changed, name)
+      }),
+    tag: (name, names) => {
+      tags.set(name, new Set(names))
+    },
+    expire: (names) =>
+      Effect.gen(function*() {
+        const wanted = new Set(names)
+        const hit = [...written.keys()].filter((name) =>
+          wanted.has(name) || [...(tags.get(name) ?? [])].some((tagged) => wanted.has(tagged)) ||
+          // A resource goes old with the data it belongs to.
+          [...wanted].some((given) => name.startsWith(`${given}#`))
+        )
+        for (const name of hit) {
+          const held = written.get(name)!
+          held.freshUntil = 0
+          held.usableUntil = 0
+          const key = keys.get(name)
+          if (key) {
+            yield* Cache.invalidate(memory, key)
+            if (key.schema) yield* Effect.ignore(persisted.invalidate(key))
+          }
+        }
+        return hit
+      }),
     changes: PubSub.subscribe(changed),
   } satisfies DataCacheShape
 })

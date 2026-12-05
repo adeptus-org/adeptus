@@ -1,6 +1,6 @@
 import { Effect, Scope } from "effect"
 import type { RouteNotFound } from "./errors"
-import type { AnyRoute, ErrorViewProps, LinkStatus, View, ViewTools } from "./Route"
+import type { ActionStatus, AnyRoute, ErrorViewProps, LinkStatus, View, ViewTools } from "./Route"
 import type { LayoutScreen, Router, RouterState } from "./Router"
 
 export interface OutletOptions {
@@ -24,11 +24,19 @@ interface Link {
   last: string
 }
 
+interface ActionWatch {
+  readonly href: string
+  readonly intent: string
+  readonly listener: (state: ActionStatus) => void
+  last: string
+}
+
 /** What one drawn view listens to, dropped with it. */
 interface Listeners {
   updates: Array<Update>
   links: Array<Link>
   pages: Array<PageListener>
+  actions: Array<ActionWatch>
 }
 
 /** A layout in the document: where its page goes, and what it listens to. */
@@ -39,7 +47,7 @@ interface Level extends Listeners {
   data: unknown
 }
 
-const listeners = (): Listeners => ({ updates: [], links: [], pages: [] })
+const listeners = (): Listeners => ({ updates: [], links: [], pages: [], actions: [] })
 
 /**
  * Draws each route's `view`, `errorView` or `loadingView` into `outlet`, inside
@@ -73,7 +81,25 @@ export const mount = <Rt extends AnyRoute>(
       link.listener(next)
     }
 
+    const tellAction = (watch: ActionWatch, state: RouterState<Rt>) => {
+      const run = state.actions[`${watch.href}#${watch.intent}`]
+      const next: ActionStatus = {
+        status: run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle",
+        input: run?.status === "pending" ? run.input : null,
+        message: run?.error?.message ?? null,
+      }
+      const said = JSON.stringify(next)
+      if (said === watch.last) return
+      watch.last = said
+      watch.listener(next)
+    }
+
     const tools = (href: string, own: Listeners): ViewTools => ({
+      actionState: (intent, listener) => {
+        const watch = { href, intent, listener, last: "" }
+        own.actions.push(watch)
+        tellAction(watch, router.snapshot())
+      },
       url: new URL(href, location.origin),
       linkState: (to, key, listener) => {
         const link = { href: to, key, listener, last: "" }
@@ -201,7 +227,10 @@ export const mount = <Rt extends AnyRoute>(
         }
         options.onScreen?.(outlet)
       }
-      for (const own of [...levels, page]) for (const link of own.links) tell(link, state)
+      for (const own of [...levels, page]) {
+        for (const link of own.links) tell(link, state)
+        for (const watch of own.actions) tellAction(watch, state)
+      }
     }
 
     draw(router.snapshot())

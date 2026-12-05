@@ -57,3 +57,37 @@ export class NavigationUnsupported extends Data.TaggedError("NavigationUnsupport
     return "Este navegador no tiene la Navigation API."
   }
 }
+
+/** An action's own, expected failure: the server refused the change. */
+export class ActionFailed<E> extends Data.TaggedError("ActionFailed")<{
+  readonly intent: string
+  readonly error: E
+}> {
+  override get message() {
+    const error: unknown = this.error
+    if (typeof error === "object" && error !== null && "message" in error) return String(error.message)
+    return String(error)
+  }
+}
+
+/** The form's fields did not fit the action's input schema. */
+export class InvalidActionInput extends Data.TaggedError("InvalidActionInput")<{
+  readonly intent: string
+  readonly issue: string
+}> {
+  override get message() {
+    return `El formulario no es válido: ${this.issue}`
+  }
+}
+
+/** The action died: a bug, not an expected failure. */
+export class ActionDefect extends Data.TaggedError("ActionDefect")<{
+  readonly intent: string
+  readonly cause: Cause.Cause<unknown>
+}> {
+  override get message() {
+    return "Algo salió mal al guardar el cambio."
+  }
+}
+
+export type ActionError<E> = ActionFailed<E> | InvalidActionInput | ActionDefect

@@ -80,6 +80,13 @@ export interface Persist<Data, Res> {
 
 // Views -----------------------------------------------------------------------
 
+export interface ActionStatus {
+  readonly status: "idle" | "pending" | "error"
+  /** The fields sent, while it is pending. */
+  readonly input: Readonly<Record<string, string>> | null
+  readonly message: string | null
+}
+
 export interface LinkStatus {
   readonly status: "idle" | "loading" | "error"
   readonly message: string | null
@@ -92,6 +99,9 @@ export interface ViewTools {
    * as the view is on screen. `key` tells apart two links to one address. */
   readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void) => void
   readonly navigate: (href: string, options?: { readonly key?: string }) => void
+  /** Calls `listener` now and whenever the state of one of this page's actions
+   * changes: pending while it runs (with what was sent), its error if it failed. */
+  readonly actionState: (intent: string, listener: (state: ActionStatus) => void) => void
   /** Calls `listener` now and whenever another page is drawn under this view: how a
    * layout knows which of its children is on screen, to mark its tab, say. */
   readonly onPage: (listener: (page: { readonly routeId: string | null; readonly href: string }) => void) => void
@@ -124,9 +134,50 @@ export interface ErrorViewProps<E> extends ViewTools {
 
 export type View<Props> = (props: Props) => Node
 
+// Actions -----------------------------------------------------------------------
+
+/**
+ * A change the route's page sends, from a native `<form method="post">` whose
+ * submitter (or a field) is named `intent` with the action's name as its value.
+ * The router hears it in the `navigate` event and runs the action instead of
+ * navigating: the URL and the history stay as they are.
+ *
+ * - `input` decodes the form's fields (all but `intent`) with a schema.
+ * - `optimistic` is what the route's data looks like once the change is made: shown
+ *   at once, on every screen showing that key, and taken back alone if the change
+ *   fails, without undoing another change made meanwhile.
+ * - `run` makes the change: its error is typed, and reaches the view.
+ * - `invalidates` names what else the change made old: keys (`project:42`) or tags
+ *   that routes give their data (`projects`). What is on screen is loaded again at
+ *   once; the rest is loaded again before it is drawn next.
+ */
+export interface ActionSpec<Params, Data, I, A, E, R> {
+  readonly input?: Schema.Codec<I, any> | undefined
+  readonly optimistic?: ((context: { readonly input: I; readonly data: Data }) => Data) | undefined
+  readonly run: (context: { readonly input: I; readonly params: Params; readonly formData: FormData }) => Effect.Effect<A, E, R>
+  readonly invalidates?:
+    | ((context: { readonly input: I; readonly params: Params; readonly result: A }) => ReadonlyArray<string>)
+    | undefined
+}
+
+export type AnyAction = ActionSpec<any, any, any, any, any, any>
+export type Actions = Readonly<Record<string, AnyAction>>
+
+export interface ActionBuilder<Params, Data> {
+  readonly action: <I = Readonly<Record<string, string>>, A = unknown, E = never, R = never>(
+    spec: ActionSpec<Params, Data, I, A, E, R>,
+  ) => ActionSpec<Params, Data, I, A, E, R>
+}
+
+type ActionServices<Acts> = Acts[keyof Acts] extends infer T ? T extends ActionSpec<any, any, any, any, any, infer R> ? R : never
+  : never
+export type ActionErrorOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } }
+  ? Acts[keyof Acts] extends infer T ? T extends ActionSpec<any, any, any, any, infer E, any> ? E : never : never
+  : never
+
 // Options -----------------------------------------------------------------------
 
-interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res extends Resources, VS> {
+interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res extends Resources, VS, Acts extends Actions = {}> {
   readonly id: Id
   readonly load: (context: LoadContext<Params>) => Effect.Effect<Data, E, R>
   /** What the data is, as a key of the data cache: the thing it is, not the
@@ -135,6 +186,11 @@ interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res
    * the route's id with the path and the query. Each resource is kept under this
    * key and its own name. */
   readonly key?: (context: { readonly params: Params; readonly url: URL }) => string
+  /** What changes this route's page can send, by name. */
+  readonly actions?: (builder: ActionBuilder<Params, Data>) => Acts
+  /** Names this data answers to, besides its key, for an action's `invalidates`
+   * (a list of projects: `projects`). */
+  readonly tags?: (context: { readonly params: Params; readonly data: Data }) => ReadonlyArray<string>
   readonly resources?: (context: { readonly data: Data; readonly params: Params }) => Res
   readonly visit?: VS
   readonly persist?: NoInfer<Persist<Data, Res>>
@@ -183,12 +239,12 @@ type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}`
 type CheckKeys<Path extends string, S extends ParamsSchema> = [
   Exclude<PathKeys<Path>, keyof S["fields"]> | Exclude<keyof S["fields"], PathKeys<Path>>,
 ] extends [never] ? unknown : never
-type WithParams<Path extends string, S extends ParamsSchema, Id extends string, Data, E, R, Res extends Resources, VS> =
-  RouteOptions<Id, S["Type"], Data, E, R, Res, VS> & {
+type WithParams<Path extends string, S extends ParamsSchema, Id extends string, Data, E, R, Res extends Resources, VS, Acts extends Actions> =
+  RouteOptions<Id, S["Type"], Data, E, R, Res, VS, Acts> & {
     readonly params: S & CheckKeys<NoInfer<Path>, NoInfer<S>>
   }
-type WithoutParams<Path extends string, Id extends string, Data, E, R, Res extends Resources, VS> =
-  & RouteOptions<Id, {}, Data, E, R, Res, VS>
+type WithoutParams<Path extends string, Id extends string, Data, E, R, Res extends Resources, VS, Acts extends Actions> =
+  & RouteOptions<Id, {}, Data, E, R, Res, VS, Acts>
   & { readonly params?: never }
   & ([PathKeys<NoInfer<Path>>] extends [never] ? unknown : never)
 
@@ -213,6 +269,8 @@ export interface AnyRoute {
   readonly persistSpec: Persist<unknown, Resources> | undefined
   readonly placementOf: (error: unknown) => ErrorPlacement
   readonly keyOf: (params: unknown, url: URL) => string
+  readonly tagsOf: (params: unknown, data: unknown) => ReadonlyArray<string>
+  readonly actionsOf: Actions
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: unknown }) => Resources
   readonly children: ReadonlyArray<AnyRoute>
   readonly views: {
@@ -232,6 +290,7 @@ export interface DefinedRoute<
   R,
   Res extends Resources = {},
   VS = undefined,
+  Acts extends Actions = {},
 > extends AnyRoute {
   readonly id: Id
   readonly path: Path
@@ -243,7 +302,8 @@ export interface DefinedRoute<
     readonly params: Decoded<S>
     readonly data: Data
     readonly error: E
-    readonly services: R | ResourceServices<Res>
+    readonly services: R | ResourceServices<Res> | ActionServices<Acts>
+    readonly actions: Acts
     readonly resources: ResourceStates<Res>
     readonly visit: VisitOf<VS>
   }
@@ -258,7 +318,9 @@ export type VisitTypeOf<Rt> = Rt extends { readonly "~types": { readonly visit: 
 
 const DEFAULT_STALE = Duration.seconds(30)
 
-type AnyOptions = RouteOptions<string, never, unknown, unknown, unknown, Resources, unknown> & { params?: ParamsSchema }
+type AnyOptions = RouteOptions<string, never, unknown, unknown, unknown, Resources, unknown, Actions> & {
+  params?: ParamsSchema
+}
 
 function define<
   const Path extends string,
@@ -269,7 +331,8 @@ function define<
   R = never,
   Res extends Resources = {},
   VS extends VisitSchema | undefined = undefined,
->(path: Path, options: WithParams<Path, S, Id, Data, E, R, Res, VS>): DefinedRoute<Path, S, Id, Data, E, R, Res, VS>
+  Acts extends Actions = {},
+>(path: Path, options: WithParams<Path, S, Id, Data, E, R, Res, VS, Acts>): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts>
 function define<
   const Path extends string,
   const Id extends string,
@@ -278,7 +341,8 @@ function define<
   R = never,
   Res extends Resources = {},
   VS extends VisitSchema | undefined = undefined,
->(path: Path, options: WithoutParams<Path, Id, Data, E, R, Res, VS>): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS>
+  Acts extends Actions = {},
+>(path: Path, options: WithoutParams<Path, Id, Data, E, R, Res, VS, Acts>): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts>
 function define<
   const Path extends string,
   const S extends ParamsSchema,
@@ -288,9 +352,10 @@ function define<
   R = never,
   Res extends Resources = {},
   VS extends VisitSchema | undefined = undefined,
+  Acts extends Actions = {},
 >(
-  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, VS>,
-): DefinedRoute<Path, S, Id, Data, E, R, Res, VS>
+  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, VS, Acts>,
+): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts>
 function define<
   const Path extends string,
   const Id extends string,
@@ -299,9 +364,10 @@ function define<
   R = never,
   Res extends Resources = {},
   VS extends VisitSchema | undefined = undefined,
+  Acts extends Actions = {},
 >(
-  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, VS>,
-): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS>
+  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, VS, Acts>,
+): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts>
 function define(input: string | object, options?: object): unknown {
   const spec = (typeof input === "string" ? { ...options, path: input } : input) as AnyOptions & { path: string }
   const placement = spec.onLoadError ?? "origin"
@@ -318,6 +384,8 @@ function define(input: string | object, options?: object): unknown {
     visitSchema: spec.visit as VisitSchema | undefined,
     persistSpec: spec.persist as Persist<unknown, Resources> | undefined,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
+    tagsOf: (params: unknown, data: unknown) => spec.tags ? spec.tags({ params: params as never, data }) : [],
+    actionsOf: spec.actions ? spec.actions({ action: (action) => action }) : {},
     keyOf: (params: unknown, url: URL) =>
       spec.key ? spec.key({ params: params as never, url }) : `${spec.id}:${url.pathname}${url.search}`,
     resourcesOf: (context: { data: unknown; params: unknown }) =>

@@ -46,6 +46,7 @@ async function scenario(type, mode) {
   const browser = await type.launch()
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } })
   await page.addInitScript((mode) => localStorage.setItem("effect-router:commit", mode), mode)
+  await page.request.post(BASE + "/api/reset")
   await page.goto(BASE + "/")
   await settled(page, "Proyectos")
   await page.evaluate(() => (window.__sameDocument = true))
@@ -117,13 +118,30 @@ async function scenario(type, mode) {
   const routed = await read(page)
   check("navigation.navigate, location.href y router.navigate, sin recargar el documento", routed.path === ATLAS && routed.marker, routed)
 
-  // 7. A POST form reaches the loader with its body, and replaces its own entry.
+  // 7. An action: a POST form with an intent. Shown at once, sent to the server, and
+  // the URL and the history stay as they are.
   const beforePost = await read(page)
-  await press(page, "form.search button")
-  await until(page, () => document.querySelector(".detail-meta").textContent.includes("Sí"))
-  check("formulario POST: el loader recibe formData", (await read(page)).marker, await read(page))
+  await press(page, "button[value=favorite]")
+  await page.waitForTimeout(60)
+  const optimistic = await page.evaluate(() => ({
+    favorite: document.querySelector(".detail-meta").textContent.includes("Sí"),
+    status: document.querySelector(".action-status")?.textContent,
+  }))
+  check("acción: el cambio se ve al instante, mientras se guarda", optimistic.favorite && optimistic.status === "Guardando…", optimistic)
+  await until(page, () => document.querySelector(".action-status")?.textContent === "")
   const afterPost = await read(page)
-  check("formulario POST a su propia página: reemplaza la entrada, no la repite", afterPost.entries === beforePost.entries, { before: beforePost.entries, after: afterPost.entries })
+  const saved = await (await page.request.get(BASE + `/api/projects/${ATLAS.split("/").pop()}`)).json()
+  check("acción: llega al servidor y no toca la URL ni el historial", saved.favorite === true && afterPost.path === beforePost.path && afterPost.entries === beforePost.entries && afterPost.marker, { saved: saved.favorite, before: beforePost, after: afterPost })
+
+  // 7a. A change the server refuses is taken back, and the view says why.
+  await choose(page, "action")
+  await press(page, "button[value=favorite]")
+  await until(page, () => document.querySelector(".action-status[data-error]") !== null)
+  const refused = await page.evaluate(() => ({
+    favorite: document.querySelector(".detail-meta").textContent.includes("Sí"),
+    message: document.querySelector(".action-status").textContent,
+  }))
+  check("acción rechazada: se deshace el cambio y se muestra el error tipado", refused.favorite && refused.message.includes("rechazó"), refused)
 
   // 7b. A link to the address on screen does not add an entry either.
   await page.evaluate((href) => {
@@ -171,7 +189,7 @@ async function scenario(type, mode) {
   check("layout: cambiar de hija no lo desmonta y conserva su estado local", stayed.same && stayed.draft === "borrador" && stayed.tab === "Editar título", stayed)
   await page.$eval("input[name=title]", (input) => {
     input.value = "Órbita II"
-    input.form.requestSubmit()
+    input.form.requestSubmit(input.form.querySelector("button[value=rename]"))
   })
   await settled(page, "Órbita II")
   check("layout: el título que cambia la hija llega al encabezado sin redibujarlo", await page.evaluate(() => document.querySelector(".detail-hero")?.dataset.mark === "same"), null)
@@ -180,11 +198,21 @@ async function scenario(type, mode) {
   const backed = await read(page)
   check("misma clave: Atrás a Detalles muestra el título nuevo", backed.path === ORBITA && backed.h1 === "Órbita II", backed)
 
+  // 8d. The catalog's list answers to "projects", which renaming made old: it loads
+  // again before it is drawn, with the new title.
+  // If the list is drawn before the server has answered, the change, once made, loads
+  // it again where it stands.
+  await press(page, ".back-link")
+  await settled(page, "Proyectos")
+  await until(page, () => [...document.querySelectorAll(".project-title")].some((title) => title.textContent === "Órbita II"))
+  check("invalidates: el catálogo muestra el título nuevo", true, null)
+
   // 9. Entered by its address with nothing kept: the route's skeleton, then the data.
   // (The tab's sessionStorage, where the data cache keeps what it holds, is emptied first.)
   await page.evaluate(() => {
     for (const key of Object.keys(sessionStorage)) if (key.startsWith("effect-router:")) sessionStorage.removeItem(key)
   })
+  await page.request.post(BASE + "/api/reset")
   await page.goto(BASE + ATLAS, { waitUntil: "commit" })
   await until(page, () => document.querySelector("#view .skeleton") !== null || document.querySelector("#view h1") !== null)
   check("entrada directa sin nada guardado: el loadingView (skeleton)", await page.evaluate(() => document.querySelector("#view .skeleton") !== null), await read(page))
@@ -209,9 +237,9 @@ async function scenario(type, mode) {
     !first.skeleton && first.favorite?.includes("Sí") && first.members === "Ready" && first.source.includes("entrada"),
     first,
   )
-  await until(page, () => document.querySelector(".detail-meta").textContent.includes("No"))
-  const revalidated = await page.evaluate(() => document.querySelector("#source").textContent)
-  check("F5: la revalidación reemplaza los datos (el favorito vivía en memoria)", revalidated === "red", revalidated)
+  await until(page, () => document.querySelector("#source").textContent === "red")
+  const revalidated = await page.evaluate(() => document.querySelector(".detail-meta").textContent)
+  check("F5: revalida detrás, y el servidor confirma lo guardado", revalidated.includes("Sí"), revalidated)
   const kept = await page.evaluate(() => document.querySelector("[data-section=members]").open)
   check("F5 conserva la visita (state de la entrada)", kept, null)
 

@@ -125,6 +125,7 @@ const program = Effect.gen(function*() {
 
   // The status bar ----------------------------------------------------------
   let shown = -1
+  let actionsSeen = router.snapshot().actions
   const status = () => {
     const state = router.snapshot()
     const screen = state.screen
@@ -141,8 +142,9 @@ const program = Effect.gen(function*() {
       : screen._tag === "Loading"
       ? "cargando (commit inmediato)"
       : "listo"
-    if (state.linkFailure || screen.screenId !== shown) resetScenario()
+    if (state.linkFailure || screen.screenId !== shown || state.actions !== actionsSeen) resetScenario()
     shown = screen.screenId
+    actionsSeen = state.actions
   }
   status()
   router.subscribe(status)

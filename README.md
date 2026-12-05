@@ -39,6 +39,14 @@ npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
     local, recibe `onUpdate` si su dato cambia y `onPage` para saber qué hija está en pantalla. La
     view transition mueve solo el outlet. Un error de la hija se dibuja dentro del layout; uno del
     layout, en su propio nivel.
+  - `actions`: lo que la página envía. Un `<form method="post">` con un botón `name="intent"` y el
+    nombre de la acción como `value`: el router lo ve en el evento `navigate`, cancela la navegación y
+    corre la acción (la URL y el historial no se mueven; varias pueden correr a la vez). Cada acción
+    tiene `input` (Schema de los campos), `optimistic` (cómo se ve el dato mientras se guarda, en toda
+    pantalla con esa clave; si falla se deshace solo ese cambio), `run` (el Effect, con error tipado que
+    llega a la vista por `actionState`) e `invalidates` (claves o `tags` que quedaron viejas: se recargan
+    antes de dibujarse). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad.
+  - `tags`: nombres a los que responde el dato además de su clave (la lista del catálogo: `projects`).
   - `enter` y `exit`: un `Motion` (`src/router/Motion.ts`), que es un tipo de View Transition y su CSS.
 - `src/router/DataCache.ts`: el cache de datos, un servicio aparte del router, hecho con piezas de
   Effect: `Cache` (una carga por clave, compartida; valores en memoria), `PersistedCache` sobre
@@ -62,5 +70,6 @@ npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
 - `src/router/Router.ts`: el router. Un fiber por navegación, un cache en memoria por ruta y dirección,
   errores tipados y el estado en un `SubscriptionRef`.
 - `src/demo/routes.ts`: las rutas de la demo, con las cuatro piezas. `src/demo/views.ts`: sus vistas.
+- `server/projects.ts`: la API de proyectos de la demo, servida por Vite (lectura, favorito, título).
 - `src/main.ts`: la demo, con un panel que dice qué modo de commit está activo y deja forzar
   uno (se guarda en `localStorage` y recarga).

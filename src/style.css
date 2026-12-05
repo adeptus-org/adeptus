@@ -118,3 +118,6 @@ form.search button { font: inherit; }
 .draft { display: grid; gap: 0.25rem; margin-bottom: 1rem; font-size: 0.85rem; color: var(--muted); }
 .draft textarea { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.4rem 0.6rem; resize: vertical; }
 .layout-outlet { display: flow-root; }
+.action-status { font-size: 0.85rem; color: var(--muted); min-height: 1.4em; margin: 0.25rem 0 0; }
+.action-status[data-error] { color: var(--danger); }
+button[aria-busy] { opacity: 0.6; }

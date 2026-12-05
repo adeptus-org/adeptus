@@ -54,6 +54,10 @@ export interface NavigationHandler {
   readonly decide: (request: NavigationRequest) => Effect.Effect<Decision>
   /** A request that was replaced by another, or stopped by the browser, before it committed. */
   readonly dropped: (request: NavigationRequest) => void
+  /** A form posted to an address whose route has an action of the form's `intent`:
+   * the router runs it, and says so. The navigation is then cancelled, and the URL
+   * and the history stay as they are. */
+  readonly acts?: (url: URL, formData: FormData, key: string | null) => boolean
 }
 
 export interface NavigationBackendShape {
@@ -194,6 +198,16 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           else window.scrollTo({ top: kept, behavior: "instant" })
         }
 
+        const resumeWaiting = () => {
+          if (!waiting) return
+          const again = waiting
+          waiting = null
+          runner.resume(again.info.token)
+          setTimeout(() => {
+            quiet(navigation.navigate(again.url.href, { history: again.kind, state: again.state, info: wrapInfo(again.info) }))
+          }, 0)
+        }
+
         const onNavigate = (event: NavigateEvent) => {
           if (!event.canIntercept || event.downloadRequest !== null) return
           const url = new URL(event.destination.url)
@@ -202,17 +216,17 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
             // browser has just aborted the navigation that was waiting, so it is made
             // again once the jump is done. Its load lives in the router's cache and
             // goes on, so the second attempt joins it instead of starting over.
-            if (waiting) {
-              const again = waiting
-              waiting = null
-              runner.resume(again.info.token)
-              setTimeout(() => {
-                quiet(navigation.navigate(again.url.href, { history: again.kind, state: again.state, info: wrapInfo(again.info) }))
-              }, 0)
-            }
+            resumeWaiting()
             return
           }
           if (!handler.claims(url)) return
+          if (event.formData && event.cancelable && handler.acts?.(url, event.formData, sourceKey(event))) {
+            // Native mode: the browser has just aborted a navigation waiting for its
+            // data; it is made again, as after a jump to an anchor.
+            resumeWaiting()
+            event.preventDefault()
+            return
+          }
           const info = routerInfo(event.info)
 
           if (info.commit) {

@@ -143,3 +143,27 @@ Route.define("/persisted/:id", {
   resources: () => ({ count: Effect.succeed(1) }),
   persist: { data: Schema.Number },
 })
+
+// Actions: the input is what the schema decodes, the data is the route's, the error is the run's.
+Route.define("/typed-actions/:id", {
+  id: "typed-actions",
+  params,
+  load: () => Effect.succeed({ title: "t", count: 1 }),
+  actions: ({ action }) => ({
+    rename: action({
+      input: Schema.Struct({ title: Schema.String }),
+      optimistic: ({ data, input }) => ({ ...data, title: input.title }),
+      run: ({ input, params }) => {
+        const id: ProjectId = params.id
+        return input.title ? Effect.succeed(id) : Effect.fail(new NotThere({ where: "origin" }))
+      },
+      invalidates: ({ result }) => [`project:${result}`],
+    }),
+    wrong: action({
+      input: Schema.Struct({ title: Schema.String }),
+      // @ts-expect-error The optimistic value must be the route's data.
+      optimistic: ({ input }) => input.title,
+      run: () => Effect.void,
+    }),
+  }),
+})

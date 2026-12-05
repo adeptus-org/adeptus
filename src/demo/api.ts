@@ -25,23 +25,6 @@ export type Project = typeof Project.Type
 
 export const atlasId = projectId("e5696d41-50d9-4ee1-8dfe-44c16eca044d")
 
-const projects: ReadonlyArray<Omit<Project, "favorite">> = [
-  {
-    id: atlasId, artwork: "atlas", title: "Atlas", discipline: "Diseño editorial", year: 2025,
-    summary: "Un atlas de recorridos a pie. Mapas plegables, tipografía de gran formato y un código de color para orientarse entre barrios.",
-  },
-  {
-    id: projectId("732215c3-80d5-42c1-b515-10842e90b860"), artwork: "orbita", title: "Órbita", discipline: "Identidad visual", year: 2026,
-    summary: "Una identidad flexible para un ciclo de cine. Cada proyección suma un círculo a una composición que cambia a lo largo de la temporada.",
-  },
-  {
-    id: projectId("62f6c459-e617-40b8-8506-e77225feae2b"), artwork: "prisma", title: "Prisma", discipline: "Dirección de arte", year: 2024,
-    summary: "Un sistema gráfico para una colección de objetos de vidrio. Los pliegues y las transparencias traducen la luz a formas impresas.",
-  },
-]
-
-const plain = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
-
 const projectNotes: Record<Artwork, ReadonlyArray<string>> = {
   atlas: ["Seis recorridos trazados a partir de caminatas de campo.", "Edición a dos tintas sobre papel sin estucar."],
   orbita: ["Tres formatos de cartel comparten una sola retícula.", "El sistema se adapta a los títulos y los créditos de cada película."],
@@ -60,7 +43,12 @@ export class ProjectFailure extends Schema.TaggedError<ProjectFailure>()("Projec
   message: Schema.String,
 }) {}
 
-export type Scenario = "success" | "origin" | "destination"
+/** A change the server refused: the action's typed error. */
+export class ChangeRefused extends Schema.TaggedError<ChangeRefused>()("ChangeRefused", {
+  message: Schema.String,
+}) {}
+
+export type Scenario = "success" | "origin" | "destination" | "action"
 
 /** What the next project load does. The demo's panel sets it; a test sets its own. */
 export class NextScenario extends Context.Service<NextScenario, Ref.Ref<Scenario>>()("demo/NextScenario") {
@@ -70,7 +58,8 @@ export class NextScenario extends Context.Service<NextScenario, Ref.Ref<Scenario
 export interface ProjectApiShape {
   readonly list: (query: string) => Effect.Effect<ReadonlyArray<ProjectCard>>
   readonly find: (id: ProjectId) => Effect.Effect<Project, ProjectFailure>
-  readonly toggleFavorite: (id: ProjectId) => Effect.Effect<void>
+  readonly toggleFavorite: (id: ProjectId) => Effect.Effect<Project, ChangeRefused>
+  readonly rename: (id: ProjectId, title: string) => Effect.Effect<Project, ChangeRefused>
   readonly notes: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
   readonly members: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
   /** From a real HTTP endpoint, which says in its headers how long it is fresh. */
@@ -96,47 +85,59 @@ export interface ActivityItem {
 
 /** The loaders' dependency, declared in their type and provided by a Layer. */
 export class ProjectApi extends Context.Service<ProjectApi, ProjectApiShape>()("demo/ProjectApi") {
-  /** A slow, in-memory catalog, so the deferred commit can be seen. */
-  static readonly fake = (delay: string = "950 millis") =>
+  /** The catalog on the demo's server (server/projects.ts): what an action changes
+   * there is what every later read gets. Notes and members stay in memory. */
+  static readonly fake = () =>
     Layer.effect(
       ProjectApi,
       Effect.gen(function*() {
         const scenario = yield* NextScenario
-        const favorites = new Set<string>()
-        const wait = Effect.sleep(delay as `${number} millis`)
+        const json = (url: string, init?: RequestInit) =>
+          Effect.tryPromise({
+            try: async (signal) => {
+              const response = await fetch(url, { ...init, signal })
+              return { ok: response.ok, body: await response.json() as Record<string, unknown> }
+            },
+            catch: () => ({ message: "No se pudo contactar con el servidor." }),
+          })
+        // A scenario other than success is spent by the call it is meant for.
+        const next = (forAction: boolean) =>
+          Ref.modify(scenario, (now) =>
+            (now === "action") === forAction && now !== "success" ? [now, "success" as const] : [null, now]
+          )
+        const change = (id: ProjectId, path: string, body?: unknown) =>
+          Effect.gen(function*() {
+            const fail = yield* next(true)
+            const answer = yield* json(`/api/projects/${id}/${path}${fail ? "?fail=action" : ""}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body ?? {}),
+            }).pipe(Effect.mapError((error) => new ChangeRefused({ message: error.message })))
+            if (!answer.ok) return yield* new ChangeRefused({ message: String(answer.body.message) })
+            return answer.body as unknown as Project
+          })
         return ProjectApi.of({
           list: (query) =>
-            Effect.as(
-              Effect.sleep("300 millis"),
-              projects
-                .filter((project) => plain(project.title).includes(plain(query.trim())))
-                .map(({ artwork, discipline, id, title }) => ({ id, artwork, title, discipline })),
+            json(`/api/projects?q=${encodeURIComponent(query)}`).pipe(
+              Effect.map(({ body }) => body as unknown as ReadonlyArray<ProjectCard>),
+              Effect.orDie,
             ),
           find: (id) =>
             Effect.gen(function*() {
-              const next = yield* Ref.getAndSet(scenario, "success")
-              yield* wait
-              const project = projects.find((candidate) => candidate.id === id.toLowerCase())
-              if (!project || next === "destination") {
+              const fail = yield* next(false)
+              const answer = yield* json(`/api/projects/${id}${fail ? `?fail=${fail}` : ""}`).pipe(
+                Effect.mapError((error) => new ProjectFailure({ presentation: "origin", message: error.message })),
+              )
+              if (!answer.ok) {
                 return yield* new ProjectFailure({
-                  presentation: "destination",
-                  message: project
-                    ? `El servidor devolvió 404 al buscar ${project.title}.`
-                    : "El identificador es válido, pero ningún proyecto del catálogo lo utiliza (404).",
+                  presentation: answer.body.presentation === "origin" ? "origin" : "destination",
+                  message: String(answer.body.message),
                 })
               }
-              if (next === "origin") {
-                return yield* new ProjectFailure({
-                  presentation: "origin",
-                  message: `No se pudo abrir ${project.title}. Comprueba la conexión e inténtalo otra vez.`,
-                })
-              }
-              return { ...project, favorite: favorites.has(project.id) }
+              return answer.body as unknown as Project
             }),
-          toggleFavorite: (id) =>
-            Effect.sync(() => {
-              if (!favorites.delete(id)) favorites.add(id)
-            }),
+          toggleFavorite: (id) => change(id, "favorite"),
+          rename: (id, title) => change(id, "title", { title }),
           notes: (artwork) => Effect.as(Effect.sleep("1.4 seconds"), projectNotes[artwork]),
           members: (artwork) => Effect.as(Effect.sleep("2.4 seconds"), projectMembers[artwork]),
           activity: ({ cache, respond }) =>

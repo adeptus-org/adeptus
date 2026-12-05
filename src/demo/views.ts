@@ -91,18 +91,28 @@ export function catalogView(props: ViewProps<{}, ReadonlyArray<ProjectCard>, {},
   form.append(input, element("button", "", "Buscar"))
 
   const list = element("ul", "project-list")
+  const titles = new Map<string, HTMLElement>()
   for (const card of props.data) {
     const item = element("li", "project-card")
     item.dataset.project = card.artwork
     const anchor = link(hrefOf(card.id), `catalogo-${card.artwork}`, "project-link")
     const copy = element("span", "project-copy")
-    copy.append(element("strong", "project-title", card.title), element("span", "project-subtitle", card.discipline))
+    const title = element("strong", "project-title", card.title)
+    titles.set(card.id, title)
+    copy.append(title, element("span", "project-subtitle", card.discipline))
     anchor.append(projectArt(card.artwork), copy, arrow())
     item.append(anchor)
     withFeedback(props, item, anchor)
     list.append(item)
   }
   if (!props.data.length) list.append(element("li", "view-description", "Ningún proyecto coincide."))
+  // The list loaded again where it stands (a change made it old): the titles follow.
+  props.onUpdate((next) => {
+    for (const card of next.data) {
+      const title = titles.get(card.id)
+      if (title && title.textContent !== card.title) title.textContent = card.title
+    }
+  })
 
   // Anchors: a jump within the page while a project loads must not stop the load.
   const anchors = element("nav", "anchors")
@@ -181,16 +191,22 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   favorite.append(element("dt", "meta-label", "Favorito"), favoriteValue)
   meta.append(year, favorite)
 
-  // A POST form: the loader receives its body as formData.
+  // An action: a plain POST form whose button is named `intent`. The router runs the
+  // route's `favorite` action; the URL and the history stay where they are.
   const form = element("form", "search")
   form.method = "post"
   form.action = props.url.pathname
-  const intent = element("input", "")
-  intent.type = "hidden"
-  intent.name = "intent"
-  intent.value = "favorite"
   const toggle = element("button", "", data.favorite ? "Quitar de favoritos" : "Marcar como favorito")
-  form.append(intent, toggle)
+  toggle.name = "intent"
+  toggle.value = "favorite"
+  const favoriteStatus = element("span", "action-status", "")
+  favoriteStatus.setAttribute("role", "status")
+  form.append(toggle, favoriteStatus)
+  props.actionState("favorite", (state) => {
+    toggle.toggleAttribute("aria-busy", state.status === "pending")
+    favoriteStatus.textContent = state.status === "pending" ? "Guardando…" : state.message ?? ""
+    favoriteStatus.toggleAttribute("data-error", state.status === "error")
+  })
   const summaryHeading = element("h2", "detail-heading", "Resumen")
   summaryHeading.tabIndex = -1
   summaryHeading.dataset.routerFocus = ""
@@ -264,26 +280,29 @@ export function projectEditView(props: ViewProps<{ readonly id: ProjectId }, Pro
     element(
       "p",
       "view-description",
-      `Clave en el cache: ${props.dataKey}. El encabezado de arriba es del layout y comparte esta clave.`,
+      `Clave en el cache: ${props.dataKey}. El encabezado es del layout y comparte esta clave: el cambio se ve ahí al instante, y en el catálogo al volver.`,
     ),
   )
+  // An action, as a plain form: it works the same posted by the browser to a server.
   const form = element("form", "search")
+  form.method = "post"
+  form.action = props.url.pathname
   const input = element("input", "")
   input.name = "title"
   input.value = props.data.title
   input.setAttribute("aria-label", "Título")
-  const save = element("button", "", "Guardar en el cache")
-  save.type = "submit"
+  const save = element("button", "", "Guardar")
+  save.name = "intent"
+  save.value = "rename"
   form.append(input, save)
-  const note = element("p", "view-description", "")
+  const note = element("p", "action-status", "")
   note.setAttribute("role", "status")
-  // Not a navigation: the change goes to the cache, and the router hears nothing.
-  form.addEventListener("submit", (event) => {
-    event.preventDefault()
-    const title = input.value.trim()
-    if (!title) return
-    props.cache.update(props.dataKey, (project: Project) => ({ ...project, title }))
-    note.textContent = `Guardado en el cache: el encabezado ya dice «${title}», sin redibujar el layout.`
+  props.actionState("rename", (state) => {
+    save.disabled = state.status === "pending"
+    note.toggleAttribute("data-error", state.status === "error")
+    note.textContent = state.status === "pending"
+      ? `Guardando «${state.input?.title ?? ""}»… El encabezado ya lo muestra.`
+      : state.message ?? ""
   })
   return fragment(intro, form, note)
 }

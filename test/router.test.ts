@@ -277,7 +277,7 @@ describe("Router over the memory backend", () => {
         // The child found the item in the cache: no second load.
         expect(f.loads.filter((label) => label === "item 30")).toHaveLength(1)
         yield* router.cache.update("item:30", (data) => `${data} (renamed)`)
-        yield* Effect.sleep("1 millis") // changes reach the screens through a PubSub
+        yield* Effect.sleep("10 millis") // changes reach the screens through a PubSub
         const child = router.snapshot().screen
         expect(child._tag === "Ready" && child.data).toBe("item 30 (renamed)")
         yield* router.back

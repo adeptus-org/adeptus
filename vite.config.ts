@@ -1,5 +1,6 @@
 import type { Plugin } from "vite"
 import { defineConfig } from "vite"
+import { projectsApi } from "./server/projects"
 
 /**
  * A small HTTP API for the demo, served by Vite itself: the activity feed, with the
@@ -12,6 +13,7 @@ function activityApi(): Plugin {
   return {
     name: "demo-activity-api",
     configureServer(server) {
+      server.middlewares.use(projectsApi())
       server.middlewares.use("/api/stats", (_request, response) => {
         response.setHeader("content-type", "application/json")
         response.setHeader("cache-control", "no-store")

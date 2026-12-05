@@ -26,13 +26,17 @@ export const project = Route.define("/projects/:id", {
   key: ({ params }) => `project:${params.id}`,
 
   // The router infers Effect<Project, ProjectFailure, ProjectApi>.
-  load: ({ formData, params }) =>
-    Effect.gen(function*() {
-      const api = yield* ProjectApi
-      // A POST form on the page reaches the loader as `formData`.
-      if (formData?.get("intent") === "favorite") yield* api.toggleFavorite(params.id)
-      return yield* api.find(params.id)
+  load: findProject,
+
+  // What the page's forms send. <form method="post"> with <button name="intent"
+  // value="favorite">: the router runs this instead of navigating.
+  actions: ({ action }) => ({
+    favorite: action({
+      // Shown at once; taken back if the server refuses.
+      optimistic: ({ data }) => ({ ...data, favorite: !data.favorite }),
+      run: ({ params }) => Effect.flatMap(ProjectApi, (api) => api.toggleFavorite(params.id)),
     }),
+  }),
 
   // Not needed to draw the screen: each starts once it is committed and arrives
   // by itself. Kept in the cache, so Back finds them loaded.
@@ -75,6 +79,16 @@ export const projectEdit = Route.define("/projects/:id/editar", {
   persist: { data: Project },
   onLoadError: (error) => error.presentation,
   staleTime: "20 seconds",
+  actions: ({ action }) => ({
+    rename: action({
+      // The form's fields, decoded: a title that is empty never reaches the server.
+      input: Schema.Struct({ title: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+      optimistic: ({ data, input }) => ({ ...data, title: input.title }),
+      run: ({ input, params }) => Effect.flatMap(ProjectApi, (api) => api.rename(params.id, input.title)),
+      // The title is in every list of projects too: those load again before they show.
+      invalidates: () => ["projects"],
+    }),
+  }),
   view: projectEditView,
   errorView: projectErrorView,
   loadingView: projectLoadingView,
@@ -103,6 +117,8 @@ export const projectLayout = Route.define("/projects/:id", {
 export const catalog = Route.define("/", {
   id: "catalog",
   load: ({ url }) => Effect.flatMap(ProjectApi, (api) => api.list(url.searchParams.get("q") ?? "")),
+  // Every list, whatever it was searched for, answers to "projects".
+  tags: () => ["projects"],
   staleTime: "10 seconds",
   view: (props) => catalogView(props, (id) => project.href({ id })),
   enter: Motion.fadeIn(),
