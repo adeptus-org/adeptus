@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { unsafeCoerce } from "./coerce"
 
 /**
  * The router's errors, as schemas: each is a `Schema.TaggedError`, so it can be
@@ -66,7 +67,7 @@ type LoadFailedClass = (new<E>(props: { readonly routeId: string; readonly error
 
 /** Built with the error it carries, whose type it then has; the schema besides. The
  * class keeps what it is given, so the generic constructor says what it does. */
-export const LoadFailed = LoadFailedSchema as LoadFailedClass
+export const LoadFailed = unsafeCoerce<LoadFailedClass>(LoadFailedSchema)
 
 /** The loader died: a bug, not an expected failure. The cause is kept whole, and only
  * a real `Cause` decodes as one. */
@@ -126,7 +127,7 @@ type ActionFailedClass =
 
 /** Built with the error it carries, whose type it then has; the schema besides. The
  * class keeps what it is given, so the generic constructor says what it does. */
-export const ActionFailed = ActionFailedSchema as ActionFailedClass
+export const ActionFailed = unsafeCoerce<ActionFailedClass>(ActionFailedSchema)
 
 /** The form's fields did not fit the action's input schema. */
 export class InvalidActionInput extends Schema.TaggedError<InvalidActionInput>()("InvalidActionInput", {

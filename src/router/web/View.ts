@@ -1,4 +1,5 @@
-import { Deferred, Effect, Schema } from "effect"
+import { Deferred, Effect, Predicate, Schema } from "effect"
+import { unsafeCoerce } from "../core/coerce"
 import type { CacheKey } from "../core/Store"
 import { ViewUnavailable } from "../core/errors"
 import type { InvalidRouteParams, InvalidSearch, LoadError } from "../core/errors"
@@ -113,8 +114,7 @@ export type ViewInput<Props> = View<Props> | Lazy<View<Props>>
  * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`. */
 export const lazy = <V>(load: () => Promise<V>): Lazy<V> => ({ _tag: "LazyView", load })
 
-const isLazy = (input: unknown): input is Lazy<View<any>> =>
-  typeof input === "object" && input !== null && (input as { _tag?: unknown })._tag === "LazyView"
+const isLazy = (input: unknown): input is Lazy<unknown> => Predicate.isTagged(input, "LazyView")
 
 /** One view of a route, as the outlet reads it: there now, or not yet. */
 export interface Slot {
@@ -126,16 +126,24 @@ export interface Slot {
 
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-const slotOf = (routeId: string, input: ViewInput<any> | undefined): Slot | undefined => {
+/** A view of a route, as `Page.of` typed it by the route; the outlet draws any route,
+ * so it holds it as a view of any props. */
+const asView = (view: Function): View<any> => unsafeCoerce<View<any>>(view)
+
+const slotOf = (routeId: string, input: unknown): Slot | undefined => {
   if (input === undefined) return undefined
-  if (!isLazy(input)) return { now: () => input, load: Effect.succeed(input) }
+  if (!isLazy(input)) {
+    if (!Predicate.isFunction(input)) return undefined
+    const view = asView(input)
+    return { now: () => view, load: Effect.succeed(view) }
+  }
   const unavailable = (reason: string) => new ViewUnavailable({ routeId, reason })
   // The module, as an Effect: the import's failure and a module that is no view are
   // ViewUnavailable, in E.
   const fetch = Effect.tryPromise({ try: () => input.load(), catch: (error) => unavailable(reasonOf(error)) }).pipe(
     Effect.flatMap((view) =>
-      typeof view === "function"
-        ? Effect.succeed(view as View<any>)
+      Predicate.isFunction(view)
+        ? Effect.succeed(asView(view))
         : Effect.fail(unavailable(`the module gave ${typeof view}, not a view`))
     ),
   )
@@ -228,10 +236,10 @@ export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [str
   const byId = new Map<string, DrawnRoute>()
   for (const [id, entry] of entries) {
     byId.set(id, {
-      ready: slotOf(id, entry.view.ready as ViewInput<any>)!,
-      loading: slotOf(id, entry.view.loading as ViewInput<any> | undefined),
-      error: slotOf(id, entry.view.error as ViewInput<any> | undefined),
-      frame: slotOf(id, entry.view.frame as ViewInput<any> | undefined),
+      ready: slotOf(id, entry.view.ready)!,
+      loading: slotOf(id, entry.view.loading),
+      error: slotOf(id, entry.view.error),
+      frame: slotOf(id, entry.view.frame),
       enter: motionOf(entry.enter),
       exit: motionOf(entry.exit),
     })
@@ -265,4 +273,5 @@ export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [str
  * ```
  */
 export const make = <Rt extends AnyRoute>(table: ViewsTable<Rt>): Views<Rt> =>
-  fromEntries(Object.entries(table as Record<string, RouteViews<AnyRoute>>))
+  // One entry per route id, each typed by its route: read as entries of any route.
+  fromEntries(Object.entries(unsafeCoerce<Record<string, RouteViews<AnyRoute>>>(table)))

@@ -14,6 +14,7 @@ import type { OutletOptions } from "./Outlet"
 import type { ErrorViewProps, View } from "./View"
 import * as Page from "./Page"
 import * as Transitions from "./Transitions"
+import { unsafeCoerce } from "../core/coerce"
 
 /** Where the store keeps what it holds besides memory: `session` (the default) is
  * the tab's, `local` is shared by the tabs of the origin, `memory` goes with the page. */
@@ -108,19 +109,22 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         yield* Outlet.mount(router, root, views, {
           notFound: options.notFound ?? defaults.notFound,
           // The outlet draws it for any route of the tree, whose errors it was typed by.
-          errorView: (options.errorView ?? defaults.errorView) as OutletOptions["errorView"],
+          // Typed by the errors of the tree's routes, the only ones the outlet draws it for.
+          errorView: unsafeCoerce<OutletOptions["errorView"]>(options.errorView ?? defaults.errorView),
           loadingView: options.loadingView ?? defaults.loadingView,
           ...(options.onScreen ? { onScreen: options.onScreen } : {}),
           ...(options.pendingAfter !== undefined ? { pendingAfter: options.pendingAfter } : {}),
         })
-        return router as unknown as RouterService<AnyRoute>
+        // Held erased by the service; `WebRouter.typed(routes)` reads it typed again.
+        return unsafeCoerce<RouterService<AnyRoute>>(router)
       }).pipe(Effect.withSpan("WebRouter.build")),
     ).pipe(Layer.provide(Layer.mergeAll(history, storages[options.storage ?? "session"])))
   }
 
   /** The service, typed by the routes it was built with: `yield* WebRouter.typed(routes)`. */
   static readonly typed = <const Routes extends ReadonlyArray<AnyRoute>>(_routes: Routes) =>
-    WebRouter as unknown as Context.Key<WebRouter, RouterService<TreeOf<Routes>>>
+    // The service, read typed by the routes it was built with.
+    unsafeCoerce<Context.Key<WebRouter, RouterService<TreeOf<Routes>>>>(WebRouter)
 }
 
 export declare namespace WebRouter {
@@ -192,14 +196,16 @@ const promise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
 export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
   options: StartOptions<Routes, Pages>,
 ): Promise<App<TreeOf<Routes>>> => {
-  const services = (options.provide ?? Layer.empty) as Layer.Layer<ServicesOf<TreeOf<Routes>>, unknown, never>
+  // `Provide` made it required when the routes need services; Layer.empty when they need none.
+  const services = unsafeCoerce<Layer.Layer<ServicesOf<TreeOf<Routes>>, unknown, never>>(options.provide ?? Layer.empty)
   const scope = Effect.runSync(Scope.make())
   const context = await promise(
     Layer.buildWithScope(WebRouter.layer<Routes, Pages>(options).pipe(Layer.provide(services)), scope).pipe(
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     ),
   )
-  const router = Context.get(context, WebRouter) as unknown as RouterService<TreeOf<Routes>>
+  // Built from these routes: read typed by them.
+  const router = unsafeCoerce<RouterService<TreeOf<Routes>>>(Context.get(context, WebRouter))
   return {
     router,
     mode: router.mode,

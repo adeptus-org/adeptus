@@ -15,6 +15,7 @@ import {
   Scope,
   SynchronizedRef,
 } from "effect"
+import { unsafeCoerce } from "./coerce"
 import { KeyValueStore, Persistable, Persistence } from "effect/persistence"
 import type { Freshness } from "./Freshness"
 
@@ -70,7 +71,7 @@ declare const CacheKeyType: unique symbol
 export type CacheKey<A> = string & { readonly [CacheKeyType]: (a: A) => A }
 
 /** A key for a value of type `A`. */
-export const key = <A>(name: string): CacheKey<A> => name as CacheKey<A>
+export const key = <A>(name: string): CacheKey<A> => unsafeCoerce<CacheKey<A>>(name)
 
 /** A value written to a key that does not fit the schema the key is read with: a
  * bug, since `CacheKey` keeps it from compiling. The write is refused, as a defect. */
@@ -265,7 +266,7 @@ export const make: Effect.Effect<
     store.get(new StoreKey(name, schema)).pipe(
       Effect.map((exit) =>
         exit && Exit.isSuccess(exit)
-          ? Option.some(exit.value as Timed)
+          ? Option.some<Timed>(exit.value)
           : Option.none()
       ),
       Effect.orElseSucceed(() => Option.none()),
@@ -431,7 +432,8 @@ export const make: Effect.Effect<
     update: Effect.fn("Store.update")(function*(name: string, change: (data: never) => unknown) {
       const held = peekEntry(name).held
       if (!held) return
-      const next = change(held.base as never)
+      // `update<A>` takes the key's own type; the value held under it is of that type.
+      const next = change(unsafeCoerce<never>(held.base))
       yield* checked(name, next)
       yield* write(name, next, held.freshUntil, held.usableUntil)
     }),

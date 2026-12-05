@@ -4,6 +4,11 @@ import type { RouteNotFound } from "../core/errors"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
 import type { ErrorViewProps, PageInfo, SubmitStatus, View, Views, ViewTools } from "./View"
 import type { LayoutScreen, Router, RouterState } from "../core/Router"
+import { unsafeCoerce } from "../core/coerce"
+
+/** The outlet draws any routes: it reads the state as the router's schema has it,
+ * which is the value the router keeps, before the routes type it. */
+const erased = <Rt extends AnyRoute>(state: RouterState<Rt>) => unsafeCoerce<typeof RouterState.Type>(state)
 
 export interface OutletOptions {
   /** For an address no route matches (only seen on a first load). */
@@ -73,9 +78,10 @@ export const resubmit = (source: Element): boolean => {
     source.requestSubmit()
     return true
   }
-  const form = (source as HTMLButtonElement).form ?? null
+  if (!(source instanceof HTMLButtonElement || source instanceof HTMLInputElement)) return false
+  const form = source.form
   if (!form || !source.isConnected) return false
-  form.requestSubmit(source as HTMLButtonElement)
+  form.requestSubmit(source)
   return true
 }
 
@@ -212,7 +218,7 @@ export const mount = <Rt extends AnyRoute>(
           data: layout.data,
           resources: layout.resources,
           visit: layout.visit,
-          setVisit: (visit: never) => route && run(router.setVisit(route as Rt, visit)),
+          setVisit: (visit: never) => route && run(router.setVisit(route, visit)),
           onUpdate: (listener: Update) => own.updates.push(listener),
         })
         : document.createDocumentFragment()
@@ -222,7 +228,7 @@ export const mount = <Rt extends AnyRoute>(
     }
 
     const draw = (state: RouterState<Rt>) => {
-      const screen = state.screen
+      const screen = erased(state).screen
       const layouts = screen._tag === "Ready" || screen._tag === "Failed" ? screen.layouts : []
 
       // The layouts both screens share stay as they are; the rest are drawn anew.
@@ -299,7 +305,7 @@ export const mount = <Rt extends AnyRoute>(
                 data: screen.data,
                 resources: screen.resources,
                 visit: screen.visit,
-                setVisit: (visit: never) => run(router.setVisit(route as Rt, visit)),
+                setVisit: (visit: never) => route && run(router.setVisit(route, visit)),
                 onUpdate: (listener: Update) => page.updates.push(listener),
               })
               : options.errorView({
@@ -311,19 +317,18 @@ export const mount = <Rt extends AnyRoute>(
         // The route's frame, drawn with its params alone, stays while its state
         // changes on the same address; another route or address draws it anew.
         const frameView = drawn?.frame?.now()
-        const framed = frameView && screen._tag !== "NotFound" && screen._tag !== "Invalid" ? frameView : undefined
-        if (!framed) {
+        // Drawn with the params and query of a route's own screen; an address that is no
+        // route's, or that does not decode, has no frame.
+        const framing = screen._tag === "NotFound" || screen._tag === "Invalid" ? null : screen
+        const framed = frameView && framing ? frameView : undefined
+        if (!framed || !framing) {
           frame = null
           target.replaceChildren(node)
         } else {
           const same = frame !== null && frame.routeId === screen.routeId && frame.href === screen.href &&
             frame.node.parentNode === target
           if (!same) {
-            const made = framed({
-              ...tools(screen.href, page),
-              params: (screen as { params: unknown }).params,
-              search: (screen as { search: unknown }).search,
-            })
+            const made = framed({ ...tools(screen.href, page), params: framing.params, search: framing.search })
             const slot = slotIn(made, screen.routeId!)
             const node0 = made instanceof DocumentFragment && made.childNodes.length === 1 ? made.firstChild! : made
             target.replaceChildren(made)
@@ -389,7 +394,7 @@ export const mount = <Rt extends AnyRoute>(
     const busy = new Set<Element>()
     const markActions = (state: RouterState<Rt>) => {
       const now = new Set<Element>()
-      for (const run of state.runs as ReadonlyArray<{ readonly source: unknown; readonly status: string }>) {
+      for (const run of erased(state).runs) {
         if (!(run.source instanceof Element) || run.status === "done") continue
         now.add(run.source)
         if (run.status === "pending") {

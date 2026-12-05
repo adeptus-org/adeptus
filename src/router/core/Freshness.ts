@@ -128,10 +128,11 @@ const controlOf = (header: string): CacheControl => {
       decoded[name] = true
       continue
     }
-    const value = Schema.decodeUnknownOption(field as unknown as Schema.Codec<unknown, unknown>)(raw.get(name))
+    const value = Schema.decodeUnknownOption(field)(raw.get(name))
     if (Option.isSome(value)) decoded[name] = value.value
   }
-  return decoded as CacheControl
+  // Each field decoded by its own schema; the whole is then what CacheControl says.
+  return Schema.is(CacheControl)(decoded) ? decoded : {}
 }
 
 const Age = Seconds

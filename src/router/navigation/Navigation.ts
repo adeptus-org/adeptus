@@ -240,8 +240,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
         }
         // An entry the browser let go of has no position to keep.
         const onDispose = (event: Event) => {
-          const entry = event.target as NavigationHistoryEntry
-          positions.delete(entry.key)
+          if (event.target instanceof NavigationHistoryEntry) positions.delete(event.target.key)
         }
 
         const commitHandler = (decision: () => Decision | undefined, event: NavigateEvent) => async () => {
