@@ -62,7 +62,7 @@ type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.E
  * `updateCurrentEntry({ state })`), so Back and Forward find it as it was left.
  * It is encoded with the schema as it is written and decoded as it is read: a
  * value that no longer fits the schema is dropped, never handed to the view. */
-export type VisitSchema = Schema.Codec<any, any>
+export type VisitSchema = Schema.Codec<any, unknown>
 export type VisitOf<VS> = VS extends VisitSchema ? VS["Type"] : never
 
 // Persist ---------------------------------------------------------------------
@@ -77,8 +77,8 @@ type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : never
  * dropped, and the page loads as it would without it. The entry is this visit's:
  * another tab, or a link to the same address, starts from the network. */
 export interface Persist<Data, Res> {
-  readonly data: Schema.Codec<Data, any>
-  readonly resources?: { readonly [K in keyof Res]?: Schema.Codec<SuccessOf<Res[K]>, any> }
+  readonly data: Schema.Codec<Data, unknown>
+  readonly resources?: { readonly [K in keyof Res]?: Schema.Codec<SuccessOf<Res[K]>, unknown> }
 }
 
 // Forms and links -------------------------------------------------------------
@@ -120,7 +120,8 @@ export type LinkStatus = typeof LinkStatus.Type
  *   once; the rest is loaded again before it is drawn next.
  */
 export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
-  readonly input?: Schema.Codec<I, any> | undefined
+  /** Decodes the form's fields, which are text: its encoded side is strings by name. */
+  readonly input?: Schema.Codec<I, ActionFields> | undefined
   readonly optimistic?: ((context: { readonly input: I; readonly data: Data }) => Data) | undefined
   readonly run: (
     context: { readonly input: I; readonly params: Params; readonly search: Search; readonly formData: FormData },
@@ -138,8 +139,11 @@ export type Actions = Readonly<Record<string, AnyAction>>
  * schema alone, so `run` cannot claim the fields are anything else. */
 export type ActionInput<S> = S extends Schema.Codec<infer I, any> ? I : FormFields
 
+/** What an action's schema decodes from: a form's text fields, by name. */
+export type ActionFields = Readonly<Record<string, string | undefined>>
+
 export interface ActionBuilder<Params, Data, Search = {}> {
-  readonly action: <S extends Schema.Codec<any, any> | undefined = undefined, A = unknown, E = never, R = never>(
+  readonly action: <S extends Schema.Codec<any, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(
     spec: ActionSpec<Params, Data, ActionInput<S>, A, E, R, Search> & { readonly input?: S },
   ) => ActionSpec<Params, Data, ActionInput<S>, A, E, R, Search>
 }

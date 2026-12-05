@@ -301,3 +301,28 @@ Page.of(listed, {
     loading: (props) => document.createTextNode(String(props.search.page)),
   },
 })
+
+// An action's schema decodes text: a field that is not text on its encoded side is refused.
+Route.define("/numbers", {
+  id: "numbers",
+  load: () => Effect.succeed(1),
+  actions: ({ action }) => ({
+    fine: action({ input: Schema.Struct({ count: Schema.FiniteFromString }), run: ({ input }) => Effect.succeed(input.count) }),
+    // @ts-expect-error A form field is never a number before it is decoded.
+    wrong: action({ input: Schema.Struct({ count: Schema.Number }), run: () => Effect.void }),
+  }),
+})
+
+// The app's own error view is typed by the errors of every route of the tree.
+export const typedErrorView = WebRouter.layer({
+  routes: tree,
+  pages: [shellPage, innerPage, typedPage],
+  root: "#view",
+  errorView: (props) => {
+    if (props.error._tag === "LoadFailed") {
+      const where: "origin" | "destination" = props.error.error.where
+      return document.createTextNode(where)
+    }
+    return document.createTextNode(props.error.message)
+  },
+})

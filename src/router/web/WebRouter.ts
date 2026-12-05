@@ -11,6 +11,7 @@ import type { OriginError } from "../core/Router"
 import * as defaults from "./defaults"
 import { Outlet } from "./Outlet"
 import type { OutletOptions } from "./Outlet"
+import type { ErrorViewProps, View } from "./View"
 import * as Page from "./Page"
 import * as Transitions from "./Transitions"
 
@@ -32,8 +33,11 @@ export class RootNotFound extends Schema.TaggedError<RootNotFound>()("RootNotFou
 }
 
 export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>>
-  extends Partial<OutletOptions>, Transitions.TransitionOptions
+  extends Partial<Omit<OutletOptions, "errorView">>, Transitions.TransitionOptions
 {
+  /** For a route with no `error` view of its own, and for a view whose module did
+   * not load: typed by the errors of every route of the tree. */
+  readonly errorView?: View<ErrorViewProps<ErrorOf<TreeOf<Routes>>>>
   /** The routes, as `routes.ts` exports them: the layouts carry their children. */
   readonly routes: Routes
   /** One page for each route of the tree, layouts and their children included. */
@@ -100,7 +104,8 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         )
         yield* Outlet.mount(router, root, views, {
           notFound: options.notFound ?? defaults.notFound,
-          errorView: options.errorView ?? defaults.errorView,
+          // The outlet draws it for any route of the tree, whose errors it was typed by.
+          errorView: (options.errorView ?? defaults.errorView) as OutletOptions["errorView"],
           loadingView: options.loadingView ?? defaults.loadingView,
           ...(options.onScreen ? { onScreen: options.onScreen } : {}),
           ...(options.pendingAfter !== undefined ? { pendingAfter: options.pendingAfter } : {}),
