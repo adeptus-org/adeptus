@@ -74,6 +74,8 @@ export const mount = <Rt extends AnyRoute>(
     let levels: Array<Level> = []
     let page = listeners()
     let shown = -1
+    /** The route's own frame around the page's state, kept while the state changes. */
+    let frame: { readonly routeId: string; readonly href: string; readonly node: Node; readonly slot: HTMLElement } | null = null
 
     const tell = (link: Link, state: RouterState<Rt>) => {
       const found = router.link(state, link.href, link.key)
@@ -121,6 +123,19 @@ export const mount = <Rt extends AnyRoute>(
       },
     })
 
+    /** Where a route's frame puts its state: the element it marked. */
+    const slotIn = (node: Node, routeId: string) => {
+      const marked = node instanceof Element || node instanceof DocumentFragment
+        ? node.querySelector<HTMLElement>("[data-router-slot]")
+        : null
+      if (marked) return marked
+      console.warn(`The layout of ${routeId} has no element marked data-router-slot; its state goes at its end.`)
+      const added = document.createElement("div")
+      added.dataset.routerSlot = ""
+      node.appendChild(added)
+      return added
+    }
+
     /** Where a view is put: given whole, or with the outlet a layout marked. */
     const outletIn = (node: Node, routeId: string) => {
       const marked = node instanceof Element || node instanceof DocumentFragment
@@ -139,7 +154,7 @@ export const mount = <Rt extends AnyRoute>(
       const drawn = views.of(layout.routeId)
       const own = listeners()
       const node = drawn
-        ? drawn.view({
+        ? drawn.ready({
           ...tools(href, own),
           dataKey: layout.key,
           params: layout.params,
@@ -165,7 +180,10 @@ export const mount = <Rt extends AnyRoute>(
         kept < levels.length && kept < layouts.length &&
         levels[kept]!.routeId === layouts[kept]!.routeId && levels[kept]!.key === layouts[kept]!.key
       ) kept++
-      if (kept < levels.length || kept < layouts.length) shown = -1
+      if (kept < levels.length || kept < layouts.length) {
+        shown = -1
+        frame = null
+      }
       levels = levels.slice(0, kept)
       for (const [i, level] of levels.entries()) {
         const layout = layouts[i]!
@@ -201,13 +219,13 @@ export const mount = <Rt extends AnyRoute>(
             node = options.notFound({ ...base, error: screen.error })
             break
           case "Loading":
-            node = drawn?.loadingView
-              ? drawn.loadingView({ ...base, params: screen.params })
+            node = drawn?.loading
+              ? drawn.loading({ ...base, params: screen.params })
               : options.loadingView(base)
             break
           case "Failed":
           case "Invalid":
-            node = (drawn?.errorView ?? options.errorView)({
+            node = (drawn?.error ?? options.errorView)({
               ...base,
               error: screen.error,
               retry: screen._tag === "Failed" ? () => run(router.reload) : null,
@@ -215,7 +233,7 @@ export const mount = <Rt extends AnyRoute>(
             break
           case "Ready":
             node = drawn
-              ? drawn.view({
+              ? drawn.ready({
                 ...base,
                 dataKey: screen.key,
                 params: screen.params,
@@ -227,7 +245,24 @@ export const mount = <Rt extends AnyRoute>(
               })
               : document.createComment(`route ${screen.routeId} has no view`)
         }
-        target.replaceChildren(node)
+        // The route's frame, drawn with its params alone, stays while its state
+        // changes on the same address; another route or address draws it anew.
+        const framed = drawn?.layout && screen._tag !== "NotFound" && screen._tag !== "Invalid" ? drawn.layout : undefined
+        if (!framed) {
+          frame = null
+          target.replaceChildren(node)
+        } else {
+          const same = frame !== null && frame.routeId === screen.routeId && frame.href === screen.href &&
+            frame.node.parentNode === target
+          if (!same) {
+            const made = framed({ ...tools(screen.href, page), params: (screen as { params: unknown }).params })
+            const slot = slotIn(made, screen.routeId!)
+            const node0 = made instanceof DocumentFragment && made.childNodes.length === 1 ? made.firstChild! : made
+            target.replaceChildren(made)
+            frame = { routeId: screen.routeId!, href: screen.href, node: node0, slot }
+          }
+          frame!.slot.replaceChildren(node)
+        }
         outlet.dataset.route = screen.routeId ?? "none"
         for (const level of levels) {
           for (const listener of level.pages) listener({ routeId: screen.routeId, href: screen.href })

@@ -12,37 +12,36 @@ import {
   projectView,
 } from "./views"
 
-/** How each route of the demo is drawn in the document, and how it comes and goes.
- * The routes say what each address loads; this says what it looks like. */
+/** How each route of the demo is drawn in the document, by its state, and how it
+ * comes and goes. The routes say what each address loads; this says what it looks like. */
 export const views = Views.make<AppRoute>({
   catalog: {
-    view: (props) => catalogView(props, (id) => project.href({ id })),
+    view: { ready: (props) => catalogView(props, (id) => project.href({ id })) },
     enter: Motion.fadeIn(),
     exit: Motion.fadeOut({ duration: 160 }),
   },
   "project-layout": {
-    view: projectLayoutView,
-    errorView: projectErrorView,
+    // A route with children: its `ready` holds the outlet they are drawn in.
+    view: { ready: projectLayoutView, error: projectErrorView },
   },
   project: {
-    view: projectView,
-    errorView: projectErrorView,
-    // Entered by its address with nothing kept in the entry: the skeleton. With
-    // something kept (F5, Back into a fresh document), that is drawn instead.
-    loadingView: projectLoadingView,
+    view: {
+      ready: projectView,
+      error: projectErrorView,
+      // Entered by its address with nothing kept in the entry: the skeleton. With
+      // something kept (F5, Back into a fresh document), that is drawn instead.
+      loading: projectLoadingView,
+    },
     enter: Motion.slideIn({ from: "end" }),
     exit: Motion.slideOut({ to: "end" }),
   },
   "project-edit": {
-    view: projectEditView,
-    errorView: projectErrorView,
-    loadingView: projectLoadingView,
+    view: { ready: projectEditView, error: projectErrorView, loading: projectLoadingView },
     enter: Motion.slideIn({ from: "end" }),
     exit: Motion.slideOut({ to: "end" }),
   },
   activity: {
-    view: activityView,
-    loadingView: activityLoadingView,
+    view: { ready: activityView, loading: activityLoadingView },
     enter: Motion.slideIn({ from: "bottom", distance: "1rem" }),
     exit: Motion.fadeOut({ duration: 160 }),
   },

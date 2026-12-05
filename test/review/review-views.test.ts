@@ -12,7 +12,7 @@ const renderTitle = (props: { data: { title: string } }): Node =>
 it("tsc rechaza la vista por nombre incompatible", () => {
   const project = Route.define("/project",{id:"project",load:()=>readProject})
   // @ts-expect-error El loader puede devolver un proyecto sin título.
-  Views.make<typeof project>({project:{view:renderTitle}})
+  Views.make<typeof project>({project:{view:{ready:renderTitle}}})
 })
 
 it("un layout recibe el recurso que su propia vista tiene garantizado por tipos", () => {
@@ -21,14 +21,14 @@ it("un layout recibe el recurso que su propia vista tiene garantizado por tipos"
   const layout = Route.define("/p", {id:"p",load:()=>Effect.succeed("p"),children:[child],
     resources:()=>({label:Effect.succeed("padre")})})
   const views = Views.make<typeof layout | typeof child>({
-    c:{view:()=>document.createTextNode("c")},
-    p:{view:props=>{
+    c:{view:{ready:()=>document.createTextNode("c")}},
+    p:{view:{ready:props=>{
       renders.push(props.resources.label._tag)
       const frame=document.createElement("div")
       frame.append(document.createElement("section"))
       frame.firstElementChild!.setAttribute("data-router-outlet","")
       return frame
-    }},
+    }}},
   })
   return Effect.runPromise(Effect.gen(function*() {
     const router=yield* Router.make({routes:[layout]})

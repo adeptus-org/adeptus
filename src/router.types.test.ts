@@ -107,7 +107,7 @@ const withExtras = Route.define("/extras/:id", {
 // The web views of a route are typed by it too, in the table that holds them.
 export const extrasViews = Views.make<typeof withExtras>({
   extras: {
-    view: (props) => {
+    view: { ready: (props) => {
       const title: string = props.data.title
       const tab: "a" | "b" | undefined = props.visit?.tab
       // @ts-expect-error The visit is decoded with its schema: "c" is not a tab.
@@ -122,7 +122,7 @@ export const extrasViews = Views.make<typeof withExtras>({
       }
       // @ts-expect-error No resource is named `missing`.
       return props.resources.missing
-    },
+    } },
   },
 })
 export const extrasVisit: VisitTypeOf<typeof withExtras> = { tab: "a" }

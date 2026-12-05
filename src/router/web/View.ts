@@ -61,15 +61,37 @@ export type View<Props> = (props: Props) => Node
 
 // The views of each route -----------------------------------------------------
 
-/** How one route is drawn on the web. Function properties, compared one way only:
- * with `ViewProps` invariant, a view that asks for more than its route gives (a
- * field its loader does not return) is refused. */
+/**
+ * One route's screen, by its state. Function properties, compared one way only: with
+ * `ViewProps` invariant, a view that asks for more than its route gives (a field its
+ * loader does not return) is refused.
+ *
+ * - `ready`: the data has come, typed by the loader.
+ * - `loading`: an `immediate` commit waiting for its data, or the first screen of a
+ *   document with nothing kept.
+ * - `error`: the load failed at the destination (or the address does not decode),
+ *   with the route's typed error. A failure kept at the origin never reaches the
+ *   screen: it is the link's to show.
+ * - `layout`: the route's own frame, drawn with nothing but its params, around
+ *   whichever of the three is on screen, and kept while they change (loading to
+ *   ready, error to ready on a retry). Its element marked `data-router-slot` holds
+ *   the state. A route with children is a layout of another kind: its `ready` holds
+ *   the `data-router-outlet` its children are drawn in.
+ *
+ * `loading` and `error` left out are the outlet's own, the app's defaults.
+ */
+export interface RouteView<R extends AnyRoute> {
+  readonly ready: (props: ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, VisitTypeOf<R>>) => Node
+  readonly loading?: (props: ViewTools & { readonly params: ParamsOf<R> }) => Node
+  readonly error?: (props: ErrorViewProps<ErrorOf<R>>) => Node
+  readonly layout?: (props: ViewTools & { readonly params: ParamsOf<R> }) => Node
+}
+
+/** How one route is drawn on the web, and how its screen comes in and goes out. */
 export interface RouteViews<R extends AnyRoute> {
-  readonly view: (props: ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, VisitTypeOf<R>>) => Node
-  readonly errorView?: (props: ErrorViewProps<ErrorOf<R>>) => Node
-  /** Drawn while an `immediate` commit waits for its data. */
-  readonly loadingView?: (props: ViewTools & { readonly params: ParamsOf<R> }) => Node
-  /** How its screen comes in and goes out, as View Transition types. */
+  readonly view: RouteView<R>
+  /** View Transition types: the enter motion of the screen reached, with the exit
+   * motion of the one left. */
   readonly enter?: MotionInput
   readonly exit?: MotionInput
 }
@@ -84,9 +106,10 @@ export interface Views<Rt extends AnyRoute> {
 }
 
 export interface DrawnRoute {
-  readonly view: View<any>
-  readonly errorView: View<any> | undefined
-  readonly loadingView: View<any> | undefined
+  readonly ready: View<any>
+  readonly loading: View<any> | undefined
+  readonly error: View<any> | undefined
+  readonly layout: View<any> | undefined
   readonly enter: Motion | undefined
   readonly exit: Motion | undefined
 }
@@ -97,7 +120,10 @@ export interface DrawnRoute {
  *
  * ```ts
  * const views = Views.make<AppRoute>({
- *   project: { view: projectView, errorView: projectErrorView, enter: Motion.fadeIn() },
+ *   project: {
+ *     view: { layout: projectFrame, loading: projectSkeleton, ready: projectPage, error: projectError },
+ *     enter: Motion.slideIn({ from: "end" }),
+ *   },
  *   ...
  * })
  * ```
@@ -106,9 +132,10 @@ export const make = <Rt extends AnyRoute>(table: ViewsTable<Rt>): Views<Rt> => {
   const byId = new Map<string, DrawnRoute>()
   for (const [id, entry] of Object.entries(table as Record<string, RouteViews<AnyRoute>>)) {
     byId.set(id, {
-      view: entry.view as View<any>,
-      errorView: entry.errorView as View<any> | undefined,
-      loadingView: entry.loadingView as View<any> | undefined,
+      ready: entry.view.ready as View<any>,
+      loading: entry.view.loading as View<any> | undefined,
+      error: entry.view.error as View<any> | undefined,
+      layout: entry.view.layout as View<any> | undefined,
       enter: motionOf(entry.enter),
       exit: motionOf(entry.exit),
     })

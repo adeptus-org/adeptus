@@ -18,9 +18,11 @@ const page = Route.define("/", {
 export function viewAsksForMore() {
   return Views.make<typeof page>({
     p: {
-      // @ts-expect-error The view asks for `name`, which the loader does not return.
-      view: (props: ViewProps<{}, { id: string; name: string }, {}, never>) =>
-        document.createTextNode(props.data.name.toUpperCase()),
+      view: {
+        // @ts-expect-error The view asks for `name`, which the loader does not return.
+        ready: (props: ViewProps<{}, { id: string; name: string }, {}, never>) =>
+          document.createTextNode(props.data.name.toUpperCase()),
+      },
     },
   })
 }
@@ -35,7 +37,7 @@ export function namedViewAsksForMore() {
   })
   return Views.make<typeof inferred>({
     // @ts-expect-error Passed by name, for a loader that returns less.
-    p: { view: named },
+    p: { view: { ready: named } },
   })
 }
 
@@ -44,7 +46,7 @@ it("a route view is drawn with what its loader returns", async () => {
     id: "p",
     load: () => Effect.succeed({ id: "p", name: "atlas" }),
   })
-  const views = Views.make<typeof fits>({ p: { view: named } })
+  const views = Views.make<typeof fits>({ p: { view: { ready: named } } })
   await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const backend = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: [fits] }).pipe(
