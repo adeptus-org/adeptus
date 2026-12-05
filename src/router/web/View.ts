@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Deferred, Effect, Schema } from "effect"
 import type { CacheKey } from "../core/Store"
 import { ViewUnavailable } from "../core/errors"
 import type { InvalidRouteParams, InvalidSearch, LoadError } from "../core/errors"
@@ -129,29 +129,34 @@ const reasonOf = (error: unknown) => error instanceof Error ? error.message : St
 const slotOf = (routeId: string, input: ViewInput<any> | undefined): Slot | undefined => {
   if (input === undefined) return undefined
   if (!isLazy(input)) return { now: () => input, load: Effect.succeed(input) }
+  const unavailable = (reason: string) => new ViewUnavailable({ routeId, reason })
+  // The module, as an Effect: the import's failure and a module that is no view are
+  // ViewUnavailable, in E.
+  const fetch = Effect.tryPromise({ try: () => input.load(), catch: (error) => unavailable(reasonOf(error)) }).pipe(
+    Effect.flatMap((view) =>
+      typeof view === "function"
+        ? Effect.succeed(view as View<any>)
+        : Effect.fail(unavailable(`the module gave ${typeof view}, not a view`))
+    ),
+  )
   let loaded: View<any> | undefined
-  let loading: Promise<View<any>> | undefined
-  const start = () =>
-    loading ??= input.load().then(
-      (view) => {
-        if (typeof view !== "function") throw new Error(`the module gave ${typeof view}, not a view`)
-        return (loaded = view)
-      },
-      (error) => {
-        // Asked again on the next try: a module that failed once may load the next.
-        loading = undefined
-        throw error
-      },
-    )
+  let loading: Deferred.Deferred<View<any>, ViewUnavailable> | undefined
   return {
     now: () => loaded,
-    // The promise outlives an interrupted wait: what it loads is kept all the same.
-    load: Effect.suspend(() =>
-      loaded ? Effect.succeed(loaded) : Effect.tryPromise({
-        try: start,
-        catch: (error) => new ViewUnavailable({ routeId, reason: reasonOf(error) }),
-      })
-    ),
+    load: Effect.suspend(() => {
+      if (loaded) return Effect.succeed(loaded)
+      if (loading) return Deferred.await(loading)
+      const waited = (loading = Deferred.makeUnsafe<View<any>, ViewUnavailable>())
+      // Loaded once, in a fiber of its own: whoever stops waiting does not stop it,
+      // and what it loads is kept. A failure is asked again on the next try.
+      const once = fetch.pipe(
+        Effect.tap((view) => Effect.sync(() => (loaded = view))),
+        Effect.tapError(() => Effect.sync(() => (loading = undefined))),
+        Effect.exit,
+        Effect.flatMap((exit) => Deferred.done(waited, exit)),
+      )
+      return Effect.andThen(Effect.forkDetach(once), Deferred.await(waited))
+    }).pipe(Effect.withSpan("Views.load", { attributes: { routeId } })),
   }
 }
 

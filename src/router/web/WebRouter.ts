@@ -114,7 +114,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
           ...(options.pendingAfter !== undefined ? { pendingAfter: options.pendingAfter } : {}),
         })
         return router as unknown as RouterService<AnyRoute>
-      }),
+      }).pipe(Effect.withSpan("WebRouter.build")),
     ).pipe(Layer.provide(Layer.mergeAll(history, storages[options.storage ?? "session"])))
   }
 

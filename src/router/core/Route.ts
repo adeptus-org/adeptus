@@ -1,4 +1,4 @@
-import { Duration, Effect, Result, Schema, SchemaIssue } from "effect"
+import { Duration, Effect, Option, Result, Schema, SchemaIssue } from "effect"
 import type { CacheKey } from "./Store"
 import { InvalidRouteParams, InvalidSearch, LoadError } from "./errors"
 
@@ -578,6 +578,8 @@ export function flatten(routes: ReadonlyArray<AnyRoute>): ReadonlyArray<AnyRoute
 
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
+const decodeSegment = Option.liftThrowable(decodeURIComponent)
+
 /** The address's raw segments for a route's params: undecodable or empty ones are
  * named, since no schema can say anything of them. */
 function rawParams({ parts }: Selected, actual: ReadonlyArray<string>) {
@@ -586,12 +588,10 @@ function rawParams({ parts }: Selected, actual: ReadonlyArray<string>) {
   for (const [i, part] of parts.entries()) {
     if (!part.startsWith(":")) continue
     const key = part.slice(1)
-    try {
-      raw[key] = decodeURIComponent(actual[i]!)
-      if (!raw[key]) malformed.push(key)
-    } catch {
-      malformed.push(key)
-    }
+    // A segment that is not valid percent-encoding is none: decodeURIComponent throws.
+    const decoded = decodeSegment(actual[i]!)
+    if (Option.isSome(decoded) && decoded.value) raw[key] = decoded.value
+    else malformed.push(key)
   }
   return { raw, malformed }
 }

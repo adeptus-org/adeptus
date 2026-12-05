@@ -426,6 +426,6 @@ export const mount = <Rt extends AnyRoute>(
         delete outlet.dataset.route
       })
     )
-  })
+  }).pipe(Effect.withSpan("Outlet.mount"))
 
 export const Outlet = { mount }

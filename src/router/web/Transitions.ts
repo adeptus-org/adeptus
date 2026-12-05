@@ -47,8 +47,7 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         (() => typeof document === "undefined" ? null : document.querySelector<HTMLElement>("[data-router-focus]"))
       const focus = () => focusTarget()?.focus({ preventScroll: true })
 
-      const show = (change: Renderer.Change, apply: Effect.Effect<void>) =>
-        Effect.gen(function*() {
+      const show = Effect.fn("Transitions.show")(function*(change: Renderer.Change, apply: Effect.Effect<void>) {
           const { cause, from, to } = change
           if (cause === "arrived") {
             // The loading view goes, and the focus it held with it: it moves to the page.

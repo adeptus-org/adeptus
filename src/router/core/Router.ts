@@ -435,7 +435,11 @@ export const make = <Rt extends AnyRoute>(
     const renderer = yield* Renderer
     /** What the renderer needs to draw a screen, got ready before it is committed. */
     const prepare = (target: Target): Effect.Effect<void, ViewUnavailable> =>
-      renderer.prepare ? Effect.suspend(() => renderer.prepare!(target)) : Effect.void
+      renderer.prepare
+        ? Effect.suspend(() => renderer.prepare!(target)).pipe(
+          Effect.withSpan("Router.prepare", { attributes: { routeIds: target.routeIds.join(" "), state: target.state } }),
+        )
+        : Effect.void
     // Called synchronously on each change: a view transition's update must find the
     // document drawn when it returns, which a Stream's subscriber, a fiber, cannot do.
     const drawers = new Set<(state: RouterState<Rt>) => void>()
@@ -491,21 +495,24 @@ export const make = <Rt extends AnyRoute>(
       })
 
     /** Changes the screen on display in place, if it is still the one given. */
-    const updateScreen = (screenId: number, change: (screen: Screen<Rt> & { _tag: "Ready" }) => Partial<Screen<Rt>>) =>
-      Effect.suspend(() => {
-        const screen = now().screen
-        if (screen.screenId !== screenId || screen._tag !== "Ready") return Effect.void
-        return publish({ screen: { ...screen, ...change(screen as Screen<Rt> & { _tag: "Ready" }) } as Screen<Rt> })
-      })
+    const updateScreen = Effect.fn("Router.updateScreen")(function*(
+      screenId: number,
+      change: (screen: Screen<Rt> & { _tag: "Ready" }) => Partial<Screen<Rt>>,
+    ) {
+      const screen = now().screen
+      if (screen.screenId !== screenId || screen._tag !== "Ready") return
+      yield* publish({ screen: { ...screen, ...change(screen as Screen<Rt> & { _tag: "Ready" }) } as Screen<Rt> })
+    })
 
-    const settle = (token: string | undefined, outcome: Result.Result<Committed, NavigationAborted | OriginError<ErrorOf<Rt>>>) =>
-      Effect.suspend(() => {
-        const deferred = token ? Option.getOrUndefined(MutableHashMap.get(tokens, token)) : undefined
-        if (!deferred) return Effect.void
-        return Result.isSuccess(outcome)
-          ? Deferred.succeed(deferred, outcome.success)
-          : Deferred.fail(deferred, outcome.failure)
-      })
+    /** Tells `router.navigate` how its navigation went, by the token it sent. */
+    const settle = Effect.fn("Router.settle")(function*(
+      token: string | undefined,
+      outcome: Result.Result<Committed, NavigationAborted | OriginError<ErrorOf<Rt>>>,
+    ) {
+      const deferred = token ? Option.getOrUndefined(MutableHashMap.get(tokens, token)) : undefined
+      if (!deferred) return
+      yield* Result.isSuccess(outcome) ? Deferred.succeed(deferred, outcome.success) : Deferred.fail(deferred, outcome.failure)
+    })
 
     // The cache -------------------------------------------------------------
 
@@ -581,7 +588,7 @@ export const make = <Rt extends AnyRoute>(
 
     /** The screen of a route whose data is here. Resources the cache holds are
      * Ready at once, so Back finds them as they were; the rest are Loading. */
-    const readyScreen = (
+    const readyScreen = Effect.fn("Router.readyScreen")(function*(
       found: Found,
       url: URL,
       data: unknown,
@@ -589,8 +596,7 @@ export const make = <Rt extends AnyRoute>(
       layouts: ReadonlyArray<LayoutScreen> = [],
       // False for a no-store response: nothing of it goes to the history entry.
       keep = true,
-    ) =>
-      Effect.gen(function*() {
+    ) {
         const key = dataKeyOf(found, url)
         const effects = found.route.resourcesOf({ data, params: found.params, search: found.search })
         const resources: Record<string, ResourceState<unknown, unknown>> = {}
@@ -691,17 +697,19 @@ export const make = <Rt extends AnyRoute>(
       })
 
     /** Changes the layout on display under a key, in place. */
-    const updateLayout = (key: string, change: (layout: LayoutScreen) => Partial<LayoutScreen>) =>
-      Effect.suspend(() => {
-        const screen = now().screen
-        const layouts = layoutsOf(screen)
-        if (!layouts.some((layout) => layout.key === key)) return Effect.void
-        const next = layouts.map((layout) => layout.key === key ? { ...layout, ...change(layout) } : layout)
-        return publish({ screen: { ...screen, layouts: next } as Screen<Rt> })
-      })
+    const updateLayout = Effect.fn("Router.updateLayout")(function*(
+      key: string,
+      change: (layout: LayoutScreen) => Partial<LayoutScreen>,
+    ) {
+      const screen = now().screen
+      const layouts = layoutsOf(screen)
+      if (!layouts.some((layout) => layout.key === key)) return
+      const next = layouts.map((layout) => layout.key === key ? { ...layout, ...change(layout) } : layout)
+      yield* publish({ screen: { ...screen, layouts: next } as Screen<Rt> })
+    })
 
     /** Loads again every resource of the screen on display, behind what it shows. */
-    const refreshResources = Effect.gen(function*() {
+    const refreshResources = Effect.fn("Router.refreshResources")(function*() {
       const screen = now().screen
       if (screen._tag !== "Ready") return
       const url = new URL(screen.href, backend.currentUrl())
@@ -715,6 +723,7 @@ export const make = <Rt extends AnyRoute>(
       )
     })
 
+    /** Loads a screen's data again behind it, in the router's scope. */
     const revalidate = (found: Found, url: URL, screenId: number) =>
       read(found, url, null, true).pipe(
         Effect.tap(({ data, keep }) => keep ? persistData(found.route, address(url), dataKeyOf(found, url), data) : Effect.void),
@@ -917,8 +926,7 @@ export const make = <Rt extends AnyRoute>(
         const readyIds = [...layouts.map((layout) => layout.route.id), route.id]
         const prepareError = (at: Match, held: ReadonlyArray<LayoutScreen>) =>
           Effect.ignore(prepare({ routeIds: [...held.map((layout) => layout.routeId), at.route.id], state: "error" }))
-        const loadChain = (pageForce: boolean) =>
-          Effect.gen(function*() {
+        const loadChain = Effect.fn("Router.loadChain")(function*(pageForce: boolean) {
             const [layoutResults, loaded] = yield* Effect.all([
               Effect.forEach(
                 layouts,
@@ -1013,8 +1021,7 @@ export const make = <Rt extends AnyRoute>(
           origin: { id, phase: "pending", href, key: request.key, source: request.source ?? null, error: null },
         })
         // Kept at the origin: the URL does not move, and the link says why.
-        const failAtOrigin = (error: OriginError<ErrorOf<Rt>>) =>
-          Effect.gen(function*() {
+        const failAtOrigin = Effect.fn("Router.failAtOrigin")(function*(error: OriginError<ErrorOf<Rt>>) {
             yield* publish({
               pending: now().pending?.id === id ? null : now().pending,
               linkFailure: { href, key: request.key, error },
@@ -1062,42 +1069,40 @@ export const make = <Rt extends AnyRoute>(
 
     // A key written anywhere (a load, a revalidation, a change the app made) reaches
     // the screen that shows it, in place.
-    const onChange = (key: string) =>
-      Effect.suspend(() => {
-        const screen = now().screen
-        const held = store.peek(key, Infinity)
-        if (!held) return Effect.void
-        // A layout showing the key changes in place, whatever the page under it is.
-        const layouts = layoutsOf(screen)
-        const ofLayout = layouts.find((layout) => key.startsWith(`${layout.key}#`))
-        if (ofLayout) {
-          const name = key.slice(ofLayout.key.length + 1)
-          const updated = updateLayout(ofLayout.key, (shown) => ({
-            resources: { ...shown.resources, [name]: { _tag: "Ready", value: held.data } },
-          }))
-          if (screen._tag !== "Ready" || !key.startsWith(`${screen.key}#`)) return updated
-          return Effect.andThen(updated, Effect.suspend(() => onPage(key, held.data)))
-        }
-        if (layouts.some((layout) => layout.key === key)) {
-          const next = layouts.map((layout) => layout.key === key ? { ...layout, data: held.data } : layout)
-          const updated = publish({ screen: { ...screen, layouts: next } as Screen<Rt> })
-          if (screen._tag !== "Ready" || (key !== screen.key && !key.startsWith(`${screen.key}#`))) return updated
-          return Effect.andThen(updated, Effect.suspend(() => onPage(key, held.data)))
-        }
-        return onPage(key, held.data)
-      })
-    const onPage = (key: string, data: unknown) =>
-      Effect.suspend(() => {
-        const screen = now().screen
-        const held = { data }
-        if (screen._tag !== "Ready") return Effect.void
-        if (key === screen.key) return updateScreen(screen.screenId, () => ({ data: held.data } as Partial<Screen<Rt>>))
-        if (!key.startsWith(`${screen.key}#`)) return Effect.void
-        const name = key.slice(screen.key.length + 1)
-        return updateScreen(screen.screenId, (shown) => ({
-          resources: { ...(shown.resources as object), [name]: { _tag: "Ready", value: held.data } },
-        } as Partial<Screen<Rt>>))
-      })
+    const onChange = Effect.fn("Router.onChange")(function*(key: string) {
+      const screen = now().screen
+      const held = store.peek(key, Infinity)
+      if (!held) return
+      // A layout showing the key changes in place, whatever the page under it is.
+      const layouts = layoutsOf(screen)
+      const ofLayout = layouts.find((layout) => key.startsWith(`${layout.key}#`))
+      if (ofLayout) {
+        const name = key.slice(ofLayout.key.length + 1)
+        yield* updateLayout(ofLayout.key, (shown) => ({
+          resources: { ...shown.resources, [name]: { _tag: "Ready", value: held.data } },
+        }))
+        if (screen._tag === "Ready" && key.startsWith(`${screen.key}#`)) yield* onPage(key, held.data)
+        return
+      }
+      if (layouts.some((layout) => layout.key === key)) {
+        const next = layouts.map((layout) => layout.key === key ? { ...layout, data: held.data } : layout)
+        yield* publish({ screen: { ...screen, layouts: next } as Screen<Rt> })
+        if (screen._tag === "Ready" && (key === screen.key || key.startsWith(`${screen.key}#`))) yield* onPage(key, held.data)
+        return
+      }
+      yield* onPage(key, held.data)
+    })
+    /** A key written that the page on display shows: its data, or one of its resources. */
+    const onPage = Effect.fn("Router.onPage")(function*(key: string, data: unknown) {
+      const screen = now().screen
+      if (screen._tag !== "Ready") return
+      if (key === screen.key) return yield* updateScreen(screen.screenId, () => ({ data } as Partial<Screen<Rt>>))
+      if (!key.startsWith(`${screen.key}#`)) return
+      const name = key.slice(screen.key.length + 1)
+      yield* updateScreen(screen.screenId, (shown) => ({
+        resources: { ...(shown.resources as object), [name]: { _tag: "Ready", value: data } },
+      } as Partial<Screen<Rt>>))
+    })
     const changes = yield* store.changes
     yield* Effect.forkIn(Effect.forever(Effect.flatMap(PubSub.take(changes), onChange)), scope)
 
@@ -1130,7 +1135,7 @@ export const make = <Rt extends AnyRoute>(
 
     /** Loads again what is on screen, behind what it shows: after a change, so the
      * page and its layouts show what the server now has, even where nothing named it. */
-    const refreshScreen = Effect.gen(function*() {
+    const refreshScreen = Effect.fn("Router.refreshScreen")(function*() {
       const url = backend.currentUrl()
       const chain = yield* matchChain(routes, url)
       if (!chain || chain.page.invalid) return
@@ -1147,7 +1152,7 @@ export const make = <Rt extends AnyRoute>(
           ),
         { concurrency: "unbounded", discard: true },
       )
-      yield* refreshResources
+      yield* refreshResources()
     })
 
     // The latest submission of each intent on each page: an older one settling never
@@ -1155,22 +1160,20 @@ export const make = <Rt extends AnyRoute>(
     const latestRun = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
 
     /** Writes a source's run, unless a later one of that source is there already. */
-    const setSourceRun = (run: ActionRun<ActionErrorOf<Rt>>) =>
-      Effect.suspend(() => {
-        if (run.source === null || run.source === undefined) return Effect.void
-        const runs = now().runs as ReadonlyArray<ActionRun<unknown>>
-        const at = runs.findIndex((other) => other.source === run.source)
-        if (at >= 0 && runs[at]!.id > run.id) return Effect.void
-        const next = at >= 0 ? runs.map((other, i) => i === at ? run : other) : [...runs, run]
-        return publish({ runs: next as unknown as RouterState<Rt>["runs"] })
-      })
-    const dropSourceRun = (id: number) =>
-      Effect.suspend(() => {
-        const runs = now().runs as ReadonlyArray<ActionRun<unknown>>
-        return runs.some((run) => run.id === id)
-          ? publish({ runs: runs.filter((run) => run.id !== id) as unknown as RouterState<Rt>["runs"] })
-          : Effect.void
-      })
+    // A run is stored as the schema has it; the state reads it typed by the routes.
+    const setSourceRun = Effect.fn("Router.setSourceRun")(function*(run: ActionRun<ActionErrorOf<Rt>>) {
+      if (run.source === null || run.source === undefined) return
+      const runs: ReadonlyArray<ActionRun<unknown>> = now().runs
+      const at = runs.findIndex((other) => other.source === run.source)
+      if (at >= 0 && runs[at]!.id > run.id) return
+      const next = at >= 0 ? runs.map((other, i) => i === at ? run : other) : [...runs, run]
+      yield* publish({ runs: next as unknown as RouterState<Rt>["runs"] })
+    })
+    const dropSourceRun = Effect.fn("Router.dropSourceRun")(function*(id: number) {
+      const runs: ReadonlyArray<ActionRun<unknown>> = now().runs
+      if (!runs.some((run) => run.id === id)) return
+      yield* publish({ runs: runs.filter((run) => run.id !== id) as unknown as RouterState<Rt>["runs"] })
+    })
 
     const runAction = Effect.fn("Router.runAction")(function*(
       url: URL,
@@ -1264,7 +1267,7 @@ export const make = <Rt extends AnyRoute>(
         if (shownNow._tag === "Ready") onScreen.add(shownNow.key)
         yield* store.expire(named.filter((name) => !onScreen.has(name)))
         yield* say("done", null)
-        yield* Effect.forkIn(refreshScreen, scope)
+        yield* Effect.forkIn(refreshScreen(), scope)
         return exit.value
       })
 
@@ -1411,6 +1414,6 @@ export const make = <Rt extends AnyRoute>(
       forScreen: (effect) => FiberSet.run(screenFibers, effect) as never,
     }
     return router as unknown as Router<RoutesOf<Rt>>
-  })
+  }).pipe(Effect.withSpan("Router.make"))
 
 export const Router = { make }
