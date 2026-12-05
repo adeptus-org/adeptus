@@ -1,8 +1,9 @@
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import type { CacheKey } from "../core/Store"
 import { ViewUnavailable } from "../core/errors"
 import type { InvalidRouteParams, InvalidSearch, LoadError } from "../core/errors"
 import type { Target } from "../core/Renderer"
+import { FormFields } from "../core/Route"
 import type {
   ActionStatus,
   AnyRoute,
@@ -36,7 +37,7 @@ export interface ViewTools {
   readonly submitState: (element: Element, listener: (state: SubmitStatus) => void) => void
   /** Calls `listener` now and whenever another page is drawn under this view: how a
    * layout knows which of its children is on screen, to mark its tab, say. */
-  readonly onPage: (listener: (page: { readonly routeId: string | null; readonly href: string }) => void) => void
+  readonly onPage: (listener: (page: PageInfo) => void) => void
   /** The store, for a change the app makes: every screen showing the key is
    * drawn with it, and Back finds it. */
   readonly store: {
@@ -46,12 +47,25 @@ export interface ViewTools {
   }
 }
 
-/** How an action sent by one element goes. */
-export interface SubmitStatus {
-  readonly status: "idle" | "pending" | "error"
+/** Which page is drawn under a layout. */
+export const PageInfo = Schema.Struct({
+  routeId: Schema.NullOr(Schema.String),
+  href: Schema.String,
+})
+export type PageInfo = typeof PageInfo.Type
+
+/** How an action sent by one element goes: the data of `SubmitStatus`. */
+export const SubmitState = Schema.Struct({
+  status: Schema.Literals(["idle", "pending", "error"]),
   /** The form's fields, as this element sent them, while it runs. */
-  readonly input: Readonly<Record<string, string>> | null
-  readonly message: string | null
+  input: Schema.NullOr(FormFields),
+  message: Schema.NullOr(Schema.String),
+})
+export type SubmitState = typeof SubmitState.Type
+
+/** The schema's data, and what to do with it: `retry` is a function, which no
+ * schema describes. */
+export interface SubmitStatus extends SubmitState {
   /** Sends the form again with the same button; null unless it failed. */
   readonly retry: (() => void) | null
 }

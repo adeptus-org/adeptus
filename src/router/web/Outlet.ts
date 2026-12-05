@@ -2,7 +2,7 @@ import { Effect, FiberSet, Scope } from "effect"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
-import type { ErrorViewProps, SubmitStatus, View, Views, ViewTools } from "./View"
+import type { ErrorViewProps, PageInfo, SubmitStatus, View, Views, ViewTools } from "./View"
 import type { LayoutScreen, Router, RouterState } from "../core/Router"
 
 export interface OutletOptions {
@@ -22,7 +22,7 @@ export interface OutletOptions {
 }
 
 type Update = (next: { data: unknown; resources: unknown; visit: unknown }) => void
-type PageListener = (page: { readonly routeId: string | null; readonly href: string }) => void
+type PageListener = (page: PageInfo) => void
 interface Link {
   readonly href: string
   readonly key: string | undefined

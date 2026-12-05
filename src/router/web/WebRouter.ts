@@ -1,6 +1,6 @@
 import { Cause, Context, Effect, Exit, Layer, Schema, Scope } from "effect"
 import * as Navigation from "../navigation/Navigation"
-import type { NavigationUnsupported } from "../navigation/Navigation"
+import { NavigationUnsupported } from "../navigation/Navigation"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { Router } from "../core/Router"
@@ -17,11 +17,13 @@ import * as Transitions from "./Transitions"
 
 /** Where the store keeps what it holds besides memory: `session` (the default) is
  * the tab's, `local` is shared by the tabs of the origin, `memory` goes with the page. */
-export type Storage = "session" | "local" | "memory"
+export const Storage = Schema.Literals(["session", "local", "memory"])
+export type Storage = typeof Storage.Type
 
 /** How a navigation is held until its data is ready: the browser's own precommit
  * where it has one (`auto`, the default), or one of the two forced. */
-export type NavigationMode = "auto" | "native" | "emulated"
+export const NavigationMode = Schema.Literals(["auto", "native", "emulated"])
+export type NavigationMode = typeof NavigationMode.Type
 
 /** The element given as `root` is not in the document. */
 export class RootNotFound extends Schema.TaggedError<RootNotFound>()("RootNotFound", {
@@ -55,7 +57,8 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
 export type TreeOf<Routes extends ReadonlyArray<AnyRoute>> = RoutesOf<Routes[number]>
 
 /** What building the router can fail with, before any screen is drawn. */
-export type StartError = NavigationUnsupported | Page.InvalidPages | RootNotFound
+export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages, RootNotFound])
+export type StartError = typeof StartError.Type
 
 const storages: Record<Storage, Layer.Layer<Store.Store>> = {
   session: Store.layerSessionStorage,

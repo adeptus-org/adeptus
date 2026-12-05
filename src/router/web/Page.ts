@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect"
 import type { AnyRoute, ErrorOf, RoutesOf } from "../core/Route"
 import { flatten } from "../core/Route"
-import type { MotionInput } from "./Motion"
+import { MotionInput } from "./Motion"
 import { fromEntries, lazy as lazyView } from "./View"
 import type { ErrorViewProps, FrameProps, Lazy as LazyOf, ReadyProps, RouteView, ViewInput, Views } from "./View"
 
@@ -31,12 +31,13 @@ export interface Page<R extends AnyRoute> {
 /** What every page is, whatever its route. */
 export type Any = Page<AnyRoute>
 
-export interface Transitions {
+export const Transitions = Schema.Struct({
   /** How its screen comes in: a `Motion`, or a View Transition type of the app's own. */
-  readonly enter?: MotionInput
+  enter: Schema.optional(MotionInput),
   /** How it goes out, together with the enter of the screen that takes its place. */
-  readonly exit?: MotionInput
-}
+  exit: Schema.optional(MotionInput),
+})
+export type Transitions = typeof Transitions.Type
 
 export interface Spec<R extends AnyRoute> {
   /** Its screen by state: `ready` with the loader's data; `loading`, `error` and the
@@ -61,7 +62,8 @@ export const lazy: <V>(load: () => Promise<V>) => LazyOf<V> = lazyView
 export type Lazy<V> = LazyOf<V>
 
 /** The states a page draws. */
-export type State = "ready" | "loading" | "error" | "frame"
+export const State = Schema.Literals(["ready", "loading", "error", "frame"])
+export type State = typeof State.Type
 
 /** What a page's view of that state is given, for a view written apart. */
 export type Props<R extends AnyRoute, S extends State> = S extends "ready" ? ReadyProps<R>
