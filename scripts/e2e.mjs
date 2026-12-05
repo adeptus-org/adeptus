@@ -62,7 +62,7 @@ async function scenario(type, mode) {
   const after = await read(page)
   const top = await page.evaluate(() => scrollY)
   const focused = await page.evaluate(() => document.activeElement?.tagName)
-  check("commit tras la carga, scroll arriba y foco en el título", after.path === ORBITA && top === 0 && focused === "H1", { after, top, focused })
+  check("commit tras la carga, scroll arriba y foco en el título", after.path === ORBITA && top === 0 && (focused === "H1" || focused === "H2"), { after, top, focused })
 
   // 2. Notes open state is kept in the entry; Back restores scroll after the data.
   await press(page, "summary")
@@ -153,18 +153,32 @@ async function scenario(type, mode) {
   await until(page, () => document.querySelectorAll(".activity-list li").length === 3)
   check("commit inmediato: los datos llegan en el lugar", true, null)
 
-  // 8c. A child route under the same key: a change there is what Back finds.
+  // 8c. A layout and its children: moving between them leaves the layout in place,
+  // and a change to the key they share reaches the layout's head at once.
   await page.goto(BASE + ORBITA)
   await settled(page, "Órbita")
-  await press(page, ".edit-link")
-  await settled(page, "Editar Órbita")
+  await page.fill("textarea[name=draft]", "borrador")
+  await page.evaluate(() => {
+    document.querySelector(".detail-hero").dataset.mark = "same"
+  })
+  await press(page, "a[data-router-link=tab-editar]")
+  await until(page, () => document.querySelector("input[name=title]") !== null)
+  const stayed = await page.evaluate(() => ({
+    same: document.querySelector(".detail-hero")?.dataset.mark === "same",
+    draft: document.querySelector("textarea[name=draft]")?.value,
+    tab: document.querySelector(".tab[aria-current]")?.textContent,
+  }))
+  check("layout: cambiar de hija no lo desmonta y conserva su estado local", stayed.same && stayed.draft === "borrador" && stayed.tab === "Editar título", stayed)
   await page.$eval("input[name=title]", (input) => {
     input.value = "Órbita II"
     input.form.requestSubmit()
   })
-  await goBack(page)
   await settled(page, "Órbita II")
-  check("misma clave en una ruta hija: Atrás muestra el título nuevo al instante", (await read(page)).path === ORBITA, await read(page))
+  check("layout: el título que cambia la hija llega al encabezado sin redibujarlo", await page.evaluate(() => document.querySelector(".detail-hero")?.dataset.mark === "same"), null)
+  await goBack(page)
+  await until(page, () => document.querySelector("[data-section=notes]") !== null)
+  const backed = await read(page)
+  check("misma clave: Atrás a Detalles muestra el título nuevo", backed.path === ORBITA && backed.h1 === "Órbita II", backed)
 
   // 9. Entered by its address with nothing kept: the route's skeleton, then the data.
   // (The tab's sessionStorage, where the data cache keeps what it holds, is emptied first.)

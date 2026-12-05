@@ -1,7 +1,7 @@
 import { Effect, Scope } from "effect"
 import type { RouteNotFound } from "./errors"
 import type { AnyRoute, ErrorViewProps, LinkStatus, View, ViewTools } from "./Route"
-import type { Router, RouterState } from "./Router"
+import type { LayoutScreen, Router, RouterState } from "./Router"
 
 export interface OutletOptions {
   /** For an address no route matches (only seen on a first load). */
@@ -11,17 +11,46 @@ export interface OutletOptions {
   /** The first screen while its data loads, and an `immediate` commit for a route
    * with no `loadingView` of its own. */
   readonly loadingView: View<ViewTools>
-  /** After a new screen is put in the outlet: to set the title, for instance. */
+  /** After a new page is drawn: to set the title, for instance. */
   readonly onScreen?: (outlet: HTMLElement) => void
 }
 
+type Update = (next: { data: unknown; resources: unknown; visit: unknown }) => void
+type PageListener = (page: { readonly routeId: string | null; readonly href: string }) => void
+interface Link {
+  readonly href: string
+  readonly key: string | undefined
+  readonly listener: (state: LinkStatus) => void
+  last: string
+}
+
+/** What one drawn view listens to, dropped with it. */
+interface Listeners {
+  updates: Array<Update>
+  links: Array<Link>
+  pages: Array<PageListener>
+}
+
+/** A layout in the document: where its page goes, and what it listens to. */
+interface Level extends Listeners {
+  readonly routeId: string
+  readonly key: string
+  readonly outlet: HTMLElement
+  data: unknown
+}
+
+const listeners = (): Listeners => ({ updates: [], links: [], pages: [] })
+
 /**
- * Draws each route's `view`, `errorView` or `loadingView` into `outlet`.
+ * Draws each route's `view`, `errorView` or `loadingView` into `outlet`, inside
+ * the layouts of its chain.
  *
- * A new screen replaces what the outlet holds. The same screen updated in place
- * (a resource arriving, the data loaded again behind a stale copy, the visit
- * written) calls the listeners its view gave to `onUpdate` instead, so what the
- * view holds of its own, a field being typed in or an open section, stays.
+ * A layout stays in the document for as long as the pages under it change: only
+ * its `data-router-outlet` is redrawn, so what the layout holds of its own (a field
+ * being typed in, an open panel) stays. A layout whose data changes hears it through
+ * `onUpdate`, and which page is under it through `onPage`. The same page updated in
+ * place (a resource arriving, the data loaded again, the visit written) is told
+ * through `onUpdate` too, and is not drawn again.
  */
 export const mount = <Rt extends AnyRoute>(
   router: Router<Rt>,
@@ -30,11 +59,12 @@ export const mount = <Rt extends AnyRoute>(
 ): Effect.Effect<void, never, Scope.Scope> =>
   Effect.gen(function*() {
     const run = Effect.runForkWith(yield* Effect.context<never>())
+    let levels: Array<Level> = []
+    let page = listeners()
     let shown = -1
-    let updates: Array<(next: { data: unknown; resources: unknown; visit: unknown }) => void> = []
-    let links: Array<{ href: string; key: string | undefined; listener: (state: LinkStatus) => void; last: string }> = []
+    const routeOf = (id: string | null) => router.routes.find((candidate) => candidate.id === id)
 
-    const tell = (link: (typeof links)[number], state: RouterState<Rt>) => {
+    const tell = (link: Link, state: RouterState<Rt>) => {
       const found = router.link(state, link.href, link.key)
       const next: LinkStatus = { status: found.status, message: found.error?.message ?? null }
       const said = `${next.status}\u0000${next.message}`
@@ -43,71 +73,135 @@ export const mount = <Rt extends AnyRoute>(
       link.listener(next)
     }
 
-    const tools = (href: string): ViewTools => ({
+    const tools = (href: string, own: Listeners): ViewTools => ({
       url: new URL(href, location.origin),
       linkState: (to, key, listener) => {
         const link = { href: to, key, listener, last: "" }
-        links.push(link)
+        own.links.push(link)
         tell(link, router.snapshot())
       },
       navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
+      onPage: (listener) => {
+        own.pages.push(listener)
+        const screen = router.snapshot().screen
+        listener({ routeId: screen.routeId, href: screen.href })
+      },
       cache: {
         update: (key, change) => run(router.cache.update(key, change)),
         invalidate: (key) => run(router.cache.invalidate(key)),
       },
     })
 
+    /** Where a view is put: given whole, or with the outlet a layout marked. */
+    const outletIn = (node: Node, routeId: string) => {
+      const marked = node instanceof Element || node instanceof DocumentFragment
+        ? node.querySelector<HTMLElement>("[data-router-outlet]")
+        : null
+      if (marked) return marked
+      console.warn(`Layout ${routeId} has no element marked data-router-outlet; its pages go at its end.`)
+      const added = document.createElement("div")
+      added.dataset.routerOutlet = ""
+      node.appendChild(added)
+      return added
+    }
+
+    const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Level => {
+      const route = routeOf(layout.routeId)
+      const own = listeners()
+      const node = route?.views.view
+        ? route.views.view({
+          ...tools(href, own),
+          dataKey: layout.key,
+          params: layout.params,
+          data: layout.data,
+          resources: {},
+          visit: null,
+          setVisit: () => undefined,
+          onUpdate: (listener: Update) => own.updates.push(listener),
+        })
+        : document.createDocumentFragment()
+      const inner = outletIn(node, layout.routeId)
+      into.replaceChildren(node)
+      return { ...own, routeId: layout.routeId, key: layout.key, outlet: inner, data: layout.data }
+    }
+
     const draw = (state: RouterState<Rt>) => {
       const screen = state.screen
+      const layouts = screen._tag === "Ready" || screen._tag === "Failed" ? screen.layouts : []
+
+      // The layouts both screens share stay as they are; the rest are drawn anew.
+      let kept = 0
+      while (
+        kept < levels.length && kept < layouts.length &&
+        levels[kept]!.routeId === layouts[kept]!.routeId && levels[kept]!.key === layouts[kept]!.key
+      ) kept++
+      if (kept < levels.length || kept < layouts.length) shown = -1
+      levels = levels.slice(0, kept)
+      for (const [i, level] of levels.entries()) {
+        const data = layouts[i]!.data
+        if (data !== level.data) {
+          level.data = data
+          for (const listener of level.updates) listener({ data, resources: {}, visit: null })
+        }
+      }
+      for (const layout of layouts.slice(kept)) {
+        levels.push(mountLayout(layout, screen.href, levels.at(-1)?.outlet ?? outlet))
+      }
+      // The innermost outlet is what moves when only the page changes.
+      for (const [i, level] of levels.entries()) {
+        level.outlet.style.viewTransitionName = i === levels.length - 1 ? "router-outlet" : ""
+      }
+
+      const target = levels.at(-1)?.outlet ?? outlet
       if (screen.screenId === shown) {
         if (screen._tag === "Ready") {
-          for (const listener of updates) {
-            listener({ data: screen.data, resources: screen.resources, visit: screen.visit })
-          }
+          for (const listener of page.updates) listener({ data: screen.data, resources: screen.resources, visit: screen.visit })
         }
-        for (const link of links) tell(link, state)
-        return
-      }
-      shown = screen.screenId
-      updates = []
-      links = []
-      const route = router.routes.find((candidate) => candidate.id === screen.routeId)
-      const base = tools(screen.href)
-      let node: Node
-      switch (screen._tag) {
-        case "NotFound":
-          node = options.notFound({ ...base, error: screen.error })
-          break
-        case "Loading":
-          node = route?.views.loadingView
-            ? route.views.loadingView({ ...base, params: screen.params })
-            : options.loadingView(base)
-          break
-        case "Failed":
-        case "Invalid":
-          node = (route?.views.errorView ?? options.errorView)({
-            ...base,
-            error: screen.error,
-            retry: screen._tag === "Failed" ? () => run(router.reload) : null,
-          })
-          break
-        case "Ready":
-          node = route?.views.view
-            ? route.views.view({
+      } else {
+        shown = screen.screenId
+        page = listeners()
+        const route = routeOf(screen.routeId)
+        const base = tools(screen.href, page)
+        let node: Node
+        switch (screen._tag) {
+          case "NotFound":
+            node = options.notFound({ ...base, error: screen.error })
+            break
+          case "Loading":
+            node = route?.views.loadingView
+              ? route.views.loadingView({ ...base, params: screen.params })
+              : options.loadingView(base)
+            break
+          case "Failed":
+          case "Invalid":
+            node = (route?.views.errorView ?? options.errorView)({
               ...base,
-              dataKey: screen.key,
-              params: screen.params,
-              data: screen.data,
-              resources: screen.resources,
-              visit: screen.visit,
-              setVisit: (visit: never) => run(router.setVisit(route as Rt, visit)),
-              onUpdate: (listener: (typeof updates)[number]) => updates.push(listener),
+              error: screen.error,
+              retry: screen._tag === "Failed" ? () => run(router.reload) : null,
             })
-            : document.createComment(`route ${screen.routeId} has no view`)
+            break
+          case "Ready":
+            node = route?.views.view
+              ? route.views.view({
+                ...base,
+                dataKey: screen.key,
+                params: screen.params,
+                data: screen.data,
+                resources: screen.resources,
+                visit: screen.visit,
+                setVisit: (visit: never) => run(router.setVisit(route as Rt, visit)),
+                onUpdate: (listener: Update) => page.updates.push(listener),
+              })
+              : document.createComment(`route ${screen.routeId} has no view`)
+        }
+        target.replaceChildren(node)
+        outlet.dataset.route = screen.routeId ?? "none"
+        for (const level of levels) {
+          for (const listener of level.pages) listener({ routeId: screen.routeId, href: screen.href })
+        }
+        options.onScreen?.(outlet)
       }
-      outlet.replaceChildren(node)
-      outlet.dataset.route = screen.routeId ?? "none"
-      options.onScreen?.(outlet)
+      for (const own of [...levels, page]) for (const link of own.links) tell(link, state)
     }
 
     draw(router.snapshot())

@@ -128,15 +128,50 @@ export type ProjectResources = {
   readonly members: ResourceState<ReadonlyArray<string>, never>
 }
 
-export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project, ProjectResources, ProjectVisit>) {
-  const data = props.data
+/**
+ * The project's layout: its head, its tabs and a draft of the reader's own, and the
+ * outlet its pages are drawn in. It is drawn once per project: moving between its
+ * tabs leaves it as it is, the draft included, and only its outlet changes.
+ */
+export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, Project, {}, never>) {
   const hero = element("div", "detail-hero")
   const intro = element("header", "view-heading")
-  const title = heading(data.title)
-  intro.append(title, element("p", "view-description", data.discipline))
-  intro.append(link(`${props.url.pathname}/editar`, "editar", "edit-link", "Editar título →"))
-  hero.append(projectArt(data.artwork), intro)
+  const title = element("h1", "view-title", props.data.title)
+  intro.append(title, element("p", "view-description", props.data.discipline))
+  hero.append(projectArt(props.data.artwork), intro)
 
+  const base = `/projects/${props.params.id}`
+  const tabs = element("nav", "tabs")
+  tabs.setAttribute("aria-label", "Secciones del proyecto")
+  const details = link(base, "tab-detalles", "tab", "Detalles")
+  const edit = link(`${base}/editar`, "tab-editar", "tab", "Editar título")
+  tabs.append(details, edit)
+
+  // The reader's own state, which no route knows of: it stays while the tabs change.
+  const draft = element("label", "draft")
+  const area = element("textarea", "")
+  area.name = "draft"
+  area.rows = 2
+  area.placeholder = "Escribe algo y cambia de pestaña: sigue aquí."
+  draft.append(element("span", "draft-label", "Borrador local del layout (no se guarda)"), area)
+
+  const outlet = element("section", "layout-outlet")
+  outlet.dataset.routerOutlet = ""
+
+  // The title is the layout's data: changed on the edit page, it changes here, in place.
+  props.onUpdate((next) => {
+    title.textContent = next.data.title
+  })
+  props.onPage((page) => {
+    details.toggleAttribute("aria-current", page.routeId === "project")
+    edit.toggleAttribute("aria-current", page.routeId === "project-edit")
+  })
+  return fragment(backLink(), hero, tabs, draft, outlet)
+}
+
+/** "Detalles", under the project's layout. */
+export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project, ProjectResources, ProjectVisit>) {
+  const data = props.data
   const body = element("div", "detail-body")
   const meta = element("dl", "detail-meta")
   const year = element("div", "")
@@ -156,7 +191,10 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   intent.value = "favorite"
   const toggle = element("button", "", data.favorite ? "Quitar de favoritos" : "Marcar como favorito")
   form.append(intent, toggle)
-  body.append(element("h2", "detail-heading", "Resumen"), element("p", "detail-summary", data.summary), meta, form)
+  const summaryHeading = element("h2", "detail-heading", "Resumen")
+  summaryHeading.tabIndex = -1
+  summaryHeading.dataset.routerFocus = ""
+  body.append(summaryHeading, element("p", "detail-summary", data.summary), meta, form)
 
   // Resources: drawn as they arrive. Visit: which sections are open, kept in the
   // history entry, so Back and Forward find them as the user left them.
@@ -182,13 +220,12 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   props.onUpdate((next) => {
     // The data can change in place too: loaded again behind what was kept, or
     // changed under its key by another route.
-    title.textContent = next.data.title
     favoriteValue.textContent = next.data.favorite ? "Sí" : "No"
     toggle.textContent = next.data.favorite ? "Quitar de favoritos" : "Marcar como favorito"
     showResources(next.resources)
   })
 
-  return fragment(backLink(), hero, body, sections.notes.details, sections.members.details)
+  return fragment(body, sections.notes.details, sections.members.details)
 }
 
 function section(title: string) {
@@ -218,8 +255,18 @@ function showList(into: HTMLElement, state: ResourceState<ReadonlyArray<string>,
  * the project page shares. Back then shows the new title there at once. Sending the
  * change to the API is the part that comes later. */
 export function projectEditView(props: ViewProps<{ readonly id: ProjectId }, Project, {}, never>) {
-  const intro = element("header", "view-heading")
-  intro.append(heading(`Editar ${props.data.title}`), element("p", "view-description", `Clave en el cache: ${props.dataKey}`))
+  const intro = element("header", "")
+  const title = element("h2", "detail-heading", "Editar título")
+  title.tabIndex = -1
+  title.dataset.routerFocus = ""
+  intro.append(
+    title,
+    element(
+      "p",
+      "view-description",
+      `Clave en el cache: ${props.dataKey}. El encabezado de arriba es del layout y comparte esta clave.`,
+    ),
+  )
   const form = element("form", "search")
   const input = element("input", "")
   input.name = "title"
@@ -236,12 +283,9 @@ export function projectEditView(props: ViewProps<{ readonly id: ProjectId }, Pro
     const title = input.value.trim()
     if (!title) return
     props.cache.update(props.dataKey, (project: Project) => ({ ...project, title }))
-    note.textContent = `Guardado. Vuelve con Atrás: la ficha ya dice «${title}».`
+    note.textContent = `Guardado en el cache: el encabezado ya dice «${title}», sin redibujar el layout.`
   })
-  props.onUpdate((next) => {
-    intro.querySelector("h1")!.textContent = `Editar ${next.data.title}`
-  })
-  return fragment(backLink(), intro, form, note)
+  return fragment(intro, form, note)
 }
 
 export function projectErrorView(props: ErrorViewProps<ProjectFailure>) {

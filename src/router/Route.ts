@@ -92,6 +92,9 @@ export interface ViewTools {
    * as the view is on screen. `key` tells apart two links to one address. */
   readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void) => void
   readonly navigate: (href: string, options?: { readonly key?: string }) => void
+  /** Calls `listener` now and whenever another page is drawn under this view: how a
+   * layout knows which of its children is on screen, to mark its tab, say. */
+  readonly onPage: (listener: (page: { readonly routeId: string | null; readonly href: string }) => void) => void
   /** The data cache, for a change the app makes: every screen showing the key is
    * drawn with it, and Back finds it. */
   readonly cache: {
@@ -153,6 +156,13 @@ interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res
   errorView?(props: ErrorViewProps<E>): Node
   /** Drawn while an `immediate` commit waits for its data. */
   loadingView?(props: ViewTools & { readonly params: Params }): Node
+  /** Routes drawn inside this one, which is then their layout: its `view` holds an
+   * element marked `data-router-outlet`, where the matching child is drawn. A
+   * layout is not a page by itself; a child at its own path is its index. Children
+   * give their whole path, the layout's included, and declare its params too, so
+   * the layout's params reach them typed. Moving between two children of one
+   * layout leaves the layout in place, with what it holds. */
+  readonly children?: ReadonlyArray<AnyRoute>
   readonly enter?: MotionInput
   readonly exit?: MotionInput
 }
@@ -204,6 +214,7 @@ export interface AnyRoute {
   readonly placementOf: (error: unknown) => ErrorPlacement
   readonly keyOf: (params: unknown, url: URL) => string
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: unknown }) => Resources
+  readonly children: ReadonlyArray<AnyRoute>
   readonly views: {
     readonly view: View<any> | undefined
     readonly errorView: View<any> | undefined
@@ -312,6 +323,7 @@ function define(input: string | object, options?: object): unknown {
     resourcesOf: (context: { data: unknown; params: unknown }) =>
       spec.resources ? spec.resources(context as { data: unknown; params: never }) : {},
     views: { view: spec.view, errorView: spec.errorView, loadingView: spec.loadingView },
+    children: spec.children ?? [],
     // match() validated the input with this route's decoder. Only the router
     // crosses the boundary between routes with heterogeneous params.
     [runLoader]: (context: LoadContext) => spec.load(context as LoadContext<never>),
@@ -349,23 +361,46 @@ function segments(path: string): Array<string> {
   return path.split("/")
 }
 
-export function selectRoute(routes: ReadonlyArray<AnyRoute>, pathname: string) {
-  const actual = segments(pathname)
-  for (const route of routes) {
+const fits = (parts: ReadonlyArray<string>, actual: ReadonlyArray<string>, prefix: boolean) =>
+  (prefix ? parts.length <= actual.length : parts.length === actual.length) &&
+  parts.every((part, i) => part.startsWith(":") || part === actual[i])
+
+interface Selected {
+  readonly route: AnyRoute
+  readonly parts: ReadonlyArray<string>
+}
+
+/** The routes an address goes through: the layouts, outermost first, and the page. */
+function chainOf(routes: ReadonlyArray<AnyRoute>, actual: ReadonlyArray<string>):
+  | { readonly layouts: ReadonlyArray<Selected>; readonly page: Selected }
+  | null
+{
+  for (const route of rank(routes)) {
     const parts = segments(route.path)
-    if (parts.length === actual.length && parts.every((part, i) => part.startsWith(":") || part === actual[i])) {
-      return { route, actual, parts }
+    if (route.children.length) {
+      if (!fits(parts, actual, true)) continue
+      const inner = chainOf(route.children, actual)
+      if (inner) return { layouts: [{ route, parts }, ...inner.layouts], page: inner.page }
+      continue
     }
+    if (fits(parts, actual, false)) return { layouts: [], page: { route, parts } }
   }
   return null
 }
 
+/** Whether a route answers for this path, through its layouts if it has any. */
+export function selectRoute(routes: ReadonlyArray<AnyRoute>, pathname: string) {
+  return chainOf(routes, segments(pathname))
+}
+
+/** Every route of the tree, layouts and children included. */
+export function flatten(routes: ReadonlyArray<AnyRoute>): ReadonlyArray<AnyRoute> {
+  return routes.flatMap((route) => [route, ...flatten(route.children)])
+}
+
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
-export function match(routes: ReadonlyArray<AnyRoute>, url: URL): Match | null {
-  const selected = selectRoute(routes, url.pathname)
-  if (!selected) return null
-  const { actual, parts, route } = selected
+function decodeAt({ parts, route }: Selected, actual: ReadonlyArray<string>): Match {
   const raw: Record<string, string> = Object.create(null)
   const malformed: Array<string> = []
   for (const [i, part] of parts.entries()) {
@@ -389,4 +424,23 @@ export function match(routes: ReadonlyArray<AnyRoute>, url: URL): Match | null {
     params: {},
     invalid: new InvalidRouteParams({ path: route.path, fields: keys.length ? keys : Object.keys(route.params.fields) }),
   }
+}
+
+/** The page an address leads to, with its params decoded. */
+export function match(routes: ReadonlyArray<AnyRoute>, url: URL): Match | null {
+  return matchChain(routes, url)?.page ?? null
+}
+
+/** The page and the layouts around it, each with its own params decoded. A layout
+ * whose params do not decode is left out: its page says why. */
+export function matchChain(routes: ReadonlyArray<AnyRoute>, url: URL):
+  | { readonly layouts: ReadonlyArray<Match & { invalid: null }>; readonly page: Match }
+  | null
+{
+  const actual = segments(url.pathname)
+  const chain = chainOf(routes, actual)
+  if (!chain) return null
+  const layouts = chain.layouts.map((layout) => decodeAt(layout, actual))
+    .filter((layout): layout is Match & { invalid: null } => layout.invalid === null)
+  return { layouts, page: decodeAt(chain.page, actual) }
 }

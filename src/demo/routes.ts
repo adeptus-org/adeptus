@@ -7,6 +7,7 @@ import {
   catalogView,
   projectEditView,
   projectErrorView,
+  projectLayoutView,
   projectLoadingView,
   projectView,
 } from "./views"
@@ -15,12 +16,13 @@ const projectParams = Schema.Struct({ id: ProjectId })
 const findProject = ({ params }: { readonly params: { readonly id: ProjectId } }) =>
   Effect.flatMap(ProjectApi, (api) => api.find(params.id))
 
+/** The project's page under its layout: what "Detalles" shows. */
 export const project = Route.define("/projects/:id", {
   id: "project",
   params: projectParams,
 
-  // The thing, not the address: the edit page below shows the same project under the
-  // same key, so what changes there is what this page shows when Back returns to it.
+  // The thing, not the address: the layout and the edit page show the same project
+  // under the same key, so they share one value and one load.
   key: ({ params }) => `project:${params.id}`,
 
   // The router infers Effect<Project, ProjectFailure, ProjectApi>.
@@ -64,19 +66,38 @@ export const project = Route.define("/projects/:id", {
   exit: Motion.slideOut({ to: "end" }),
 })
 
-/** A child of the project page, sharing its data by key. */
+/** The edit page under the same layout, sharing the project by key. */
 export const projectEdit = Route.define("/projects/:id/editar", {
   id: "project-edit",
   params: projectParams,
   key: ({ params }) => `project:${params.id}`,
   load: findProject,
   persist: { data: Project },
+  onLoadError: (error) => error.presentation,
   staleTime: "20 seconds",
   view: projectEditView,
   errorView: projectErrorView,
   loadingView: projectLoadingView,
   enter: Motion.slideIn({ from: "end" }),
   exit: Motion.slideOut({ to: "end" }),
+})
+
+/**
+ * The project's layout: its head and its tabs, drawn once and kept while the pages
+ * under it change. Its data is the project under the same key, loaded alongside the
+ * page (one load for both), and a change to it (the title, on the edit page) reaches
+ * the head in place.
+ */
+export const projectLayout = Route.define("/projects/:id", {
+  id: "project-layout",
+  params: projectParams,
+  key: ({ params }) => `project:${params.id}`,
+  load: findProject,
+  onLoadError: (error) => error.presentation,
+  staleTime: "20 seconds",
+  view: projectLayoutView,
+  errorView: projectErrorView,
+  children: [project, projectEdit],
 })
 
 export const catalog = Route.define("/", {
@@ -101,5 +122,6 @@ export const activity = Route.define("/activity", {
   exit: Motion.fadeOut({ duration: 160 }),
 })
 
-export const routes = [catalog, project, projectEdit, activity] as const
-export type AppRoute = (typeof routes)[number]
+export const routes = [catalog, projectLayout, activity] as const
+/** Every route, the layout's children included: what the router's screens are typed by. */
+export type AppRoute = (typeof routes)[number] | typeof project | typeof projectEdit

@@ -112,3 +112,9 @@ form.search button { font: inherit; }
 .detail-hero .view-heading { flex: 1; }
 .edit-link { display: inline-block; margin-top: 0.4rem; font-size: 0.9rem; color: var(--accent); text-decoration: none; }
 .activity-generated { font-family: ui-monospace, monospace; font-size: 0.8rem; color: var(--muted); }
+.tabs { display: flex; gap: 0.25rem; margin: 1.25rem 0 0.75rem; border-bottom: 1px solid var(--line); }
+.tab { padding: 0.45rem 0.9rem; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab[aria-current] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+.draft { display: grid; gap: 0.25rem; margin-bottom: 1rem; font-size: 0.85rem; color: var(--muted); }
+.draft textarea { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.4rem 0.6rem; resize: vertical; }
+.layout-outlet { display: flow-root; }

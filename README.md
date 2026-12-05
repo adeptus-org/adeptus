@@ -33,6 +33,12 @@ npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
     `staleTime`. No hace falta nada especial en el servidor: son headers estándar.
   - `onLoadError`: `origin` (el error se muestra en el enlace y no se navega) o `destination`.
   - `view`, `errorView`, `loadingView`: lo que dibuja el `Outlet`.
+  - `children`: rutas que se dibujan dentro de esta, que pasa a ser su layout. Su `view` tiene un
+    elemento con `data-router-outlet` donde va la hija. Los loaders del layout y de la hija corren en
+    paralelo. Entre dos hijas del mismo layout, el layout no se desmonta: conserva su DOM y su estado
+    local, recibe `onUpdate` si su dato cambia y `onPage` para saber qué hija está en pantalla. La
+    view transition mueve solo el outlet. Un error de la hija se dibuja dentro del layout; uno del
+    layout, en su propio nivel.
   - `enter` y `exit`: un `Motion` (`src/router/Motion.ts`), que es un tipo de View Transition y su CSS.
 - `src/router/DataCache.ts`: el cache de datos, un servicio aparte del router, hecho con piezas de
   Effect: `Cache` (una carga por clave, compartida; valores en memoria), `PersistedCache` sobre
