@@ -1,6 +1,7 @@
 import { Data, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { NavigationBackend, Route, Router } from "../src/router"
+import { KeyValueStore } from "effect/persistence"
+import { DataCache, NavigationBackend, Route, Router } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 
 class Missing extends Data.TaggedError("Missing")<{ readonly where: "origin" | "destination" }> {}
@@ -21,6 +22,7 @@ function fixture() {
   const item = Route.define("/items/:n", {
     id: "item",
     params: Schema.Struct({ n: Schema.FiniteFromString }),
+    key: ({ params }) => `item:${params.n}`,
     load: ({ params }) => slow(`item ${params.n}`),
     resources: ({ params }) => ({
       // Slower than the item itself: the screen is drawn without it.
@@ -33,8 +35,15 @@ function fixture() {
     staleTime: "50 millis",
   })
   const feed = Route.define("/feed", { id: "feed", load: () => slow("feed"), commit: "immediate" })
+  // A child of the item, showing the same item under the same key.
+  const itemEdit = Route.define("/items/:n/edit", {
+    id: "item-edit",
+    params: Schema.Struct({ n: Schema.FiniteFromString }),
+    key: ({ params }) => `item:${params.n}`,
+    load: ({ params }) => slow(`item ${params.n}`),
+  })
   const fresh = Route.define("/items/new", { id: "new-item", load: () => slow("new") })
-  return { loads, failing, routes: [home, item, fresh, feed] as const }
+  return { loads, failing, routes: [home, item, fresh, feed, itemEdit] as const }
 }
 
 type Fixture = ReturnType<typeof fixture>
@@ -44,10 +53,17 @@ type Memory = Effect.Success<ReturnType<typeof NavigationBackend.makeMemory>>
 async function withRouter<A>(
   start: string,
   body: (router: RouterService<R>, memory: Memory, f: Fixture) => Effect.Effect<A, unknown>,
-  entry: { readonly state?: unknown; readonly activation?: "reload" | "push"; readonly wait?: boolean } = {},
+  entry: {
+    readonly state?: unknown
+    readonly activation?: "reload" | "push"
+    readonly wait?: boolean
+    /** Runs against the data cache before the router starts, as an earlier document would have. */
+    readonly before?: Effect.Effect<void, never, DataCache.DataCache | KeyValueStore.KeyValueStore>
+  } = {},
 ) {
   const f = fixture()
   const program = Effect.gen(function*() {
+    if (entry.before) yield* entry.before
     const memory = yield* NavigationBackend.makeMemory(`https://app.test${start}`, entry)
     const router = yield* Router.make({ routes: f.routes }).pipe(
       Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, memory.backend)),
@@ -55,7 +71,9 @@ async function withRouter<A>(
     if (entry.wait !== false) yield* settle(router)
     return yield* body(router, memory, f)
   })
-  return Effect.runPromise(Effect.scoped(program) as Effect.Effect<A, unknown, never>)
+  // The cache over a store the test can see: KeyValueStore in memory.
+  const services = DataCache.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 
 /** Waits until no navigation is loading. */
@@ -227,13 +245,19 @@ describe("Router over the memory backend", () => {
           .toEqual({ _tag: "Ready", value: "details 20" })
         // And the entry now keeps what came from the network.
         expect(memory.state()).toMatchObject({
-          "effect-router": { data: { href: "/items/20", value: "item 20" }, resources: { details: "details 20" } },
+          "effect-router": {
+            data: { href: "/items/20", key: "item:20", value: "item 20" },
+            resources: { details: { value: "details 20" } },
+          },
         })
       }), {
       wait: false,
       activation: "reload",
       state: {
-        "effect-router": { data: { href: "/items/20", value: "kept 20" }, resources: { details: "kept details" } },
+        "effect-router": {
+          data: { href: "/items/20", key: "item:20", version: 0, value: "kept 20" },
+          resources: { details: { version: 0, value: "kept details" } },
+        },
       },
     }))
 
@@ -243,7 +267,56 @@ describe("Router over the memory backend", () => {
         expect(router.snapshot().screen._tag).toBe("Loading")
         yield* settle(router)
         expect(router.snapshot().source).toBe("network")
-      }), { wait: false, activation: "reload", state: { "effect-router": { data: { href: "/items/22", value: 42 } } } }))
+      }), { wait: false, activation: "reload", state: { "effect-router": { data: { href: "/items/22", key: "item:22", version: 0, value: 42 } } } }))
+
+  it("two routes under one key share its value: a change on the child is what Back finds", () =>
+    withRouter("/", (router, _memory, f) =>
+      Effect.gen(function*() {
+        yield* router.navigate("/items/30")
+        yield* router.navigate("/items/30/edit")
+        // The child found the item in the cache: no second load.
+        expect(f.loads.filter((label) => label === "item 30")).toHaveLength(1)
+        yield* router.cache.update("item:30", (data) => `${data} (renamed)`)
+        const child = router.snapshot().screen
+        expect(child._tag === "Ready" && child.data).toBe("item 30 (renamed)")
+        yield* router.back
+        yield* Effect.sleep("2 millis")
+        const parent = router.snapshot().screen
+        expect(parent.routeId).toBe("item")
+        expect(parent._tag === "Ready" && parent.data).toBe("item 30 (renamed)")
+      })))
+
+  it("a snapshot older than what was written to its key since is dropped", () =>
+    withRouter("/items/31", (router) =>
+      Effect.gen(function*() {
+        yield* settle(router)
+        const screen = router.snapshot().screen
+        expect(screen._tag === "Ready" && screen.data).not.toBe("kept 31")
+      }), {
+      wait: false,
+      activation: "reload",
+      // Version 1 of the key was written after the entry kept version 0.
+      before: Effect.flatMap(KeyValueStore.KeyValueStore, (store) => Effect.orDie(store.set("effect-router:version:item:31", "1"))),
+      state: { "effect-router": { data: { href: "/items/31", key: "item:31", version: 0, value: "kept 31" } } },
+    }))
+
+  it("what the cache's store kept is drawn at once and loaded again behind it", () =>
+    withRouter("/items/32", (router) =>
+      Effect.gen(function*() {
+        expect(router.snapshot().source).toBe("stored")
+        const kept = router.snapshot().screen
+        expect(kept._tag === "Ready" && kept.data).toBe("stored 32")
+        yield* Effect.sleep("40 millis")
+        const fresh = router.snapshot().screen
+        expect(fresh._tag === "Ready" && fresh.data).toBe("item 32")
+      }), {
+      wait: false,
+      activation: "reload",
+      before: Effect.flatMap(
+        KeyValueStore.KeyValueStore,
+        (store) => Effect.orDie(store.set("effect-router:value:item:32", JSON.stringify({ at: 0, value: "stored 32" }))),
+      ),
+    }))
 
   it("an immediate commit moves the URL at once and loads in place", () =>
     withRouter("/", (router, memory) =>

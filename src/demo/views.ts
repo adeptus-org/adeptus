@@ -132,7 +132,9 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   const data = props.data
   const hero = element("div", "detail-hero")
   const intro = element("header", "view-heading")
-  intro.append(heading(data.title), element("p", "view-description", data.discipline))
+  const title = heading(data.title)
+  intro.append(title, element("p", "view-description", data.discipline))
+  intro.append(link(`${props.url.pathname}/editar`, "editar", "edit-link", "Editar título →"))
   hero.append(projectArt(data.artwork), intro)
 
   const body = element("div", "detail-body")
@@ -178,7 +180,9 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   }
   showResources(props.resources)
   props.onUpdate((next) => {
-    // The data can change in place too: loaded again behind what the entry kept.
+    // The data can change in place too: loaded again behind what was kept, or
+    // changed under its key by another route.
+    title.textContent = next.data.title
     favoriteValue.textContent = next.data.favorite ? "Sí" : "No"
     toggle.textContent = next.data.favorite ? "Quitar de favoritos" : "Marcar como favorito"
     showResources(next.resources)
@@ -208,6 +212,36 @@ function showList(into: HTMLElement, state: ResourceState<ReadonlyArray<string>,
   const list = element("ul", "note-list")
   for (const item of state.value) list.append(element("li", "note-item", item))
   into.replaceChildren(list)
+}
+
+/** The child page: it changes the project's title in the data cache, under the key
+ * the project page shares. Back then shows the new title there at once. Sending the
+ * change to the API is the part that comes later. */
+export function projectEditView(props: ViewProps<{ readonly id: ProjectId }, Project, {}, never>) {
+  const intro = element("header", "view-heading")
+  intro.append(heading(`Editar ${props.data.title}`), element("p", "view-description", `Clave en el cache: ${props.dataKey}`))
+  const form = element("form", "search")
+  const input = element("input", "")
+  input.name = "title"
+  input.value = props.data.title
+  input.setAttribute("aria-label", "Título")
+  const save = element("button", "", "Guardar en el cache")
+  save.type = "submit"
+  form.append(input, save)
+  const note = element("p", "view-description", "")
+  note.setAttribute("role", "status")
+  // Not a navigation: the change goes to the cache, and the router hears nothing.
+  form.addEventListener("submit", (event) => {
+    event.preventDefault()
+    const title = input.value.trim()
+    if (!title) return
+    props.cache.update(props.dataKey, (project: Project) => ({ ...project, title }))
+    note.textContent = `Guardado. Vuelve con Atrás: la ficha ya dice «${title}».`
+  })
+  props.onUpdate((next) => {
+    intro.querySelector("h1")!.textContent = `Editar ${next.data.title}`
+  })
+  return fragment(backLink(), intro, form, note)
 }
 
 export function projectErrorView(props: ErrorViewProps<ProjectFailure>) {

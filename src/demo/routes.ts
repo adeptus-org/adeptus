@@ -1,11 +1,27 @@
 import { Effect, Schema } from "effect"
 import { Motion, Route } from "../router"
 import { Project, ProjectApi, ProjectId } from "./api"
-import { activityLoadingView, activityView, catalogView, projectErrorView, projectLoadingView, projectView } from "./views"
+import {
+  activityLoadingView,
+  activityView,
+  catalogView,
+  projectEditView,
+  projectErrorView,
+  projectLoadingView,
+  projectView,
+} from "./views"
+
+const projectParams = Schema.Struct({ id: ProjectId })
+const findProject = ({ params }: { readonly params: { readonly id: ProjectId } }) =>
+  Effect.flatMap(ProjectApi, (api) => api.find(params.id))
 
 export const project = Route.define("/projects/:id", {
   id: "project",
-  params: Schema.Struct({ id: ProjectId }),
+  params: projectParams,
+
+  // The thing, not the address: the edit page below shows the same project under the
+  // same key, so what changes there is what this page shows when Back returns to it.
+  key: ({ params }) => `project:${params.id}`,
 
   // The router infers Effect<Project, ProjectFailure, ProjectApi>.
   load: ({ formData, params }) =>
@@ -48,6 +64,21 @@ export const project = Route.define("/projects/:id", {
   exit: Motion.slideOut({ to: "end" }),
 })
 
+/** A child of the project page, sharing its data by key. */
+export const projectEdit = Route.define("/projects/:id/editar", {
+  id: "project-edit",
+  params: projectParams,
+  key: ({ params }) => `project:${params.id}`,
+  load: findProject,
+  persist: { data: Project },
+  staleTime: "20 seconds",
+  view: projectEditView,
+  errorView: projectErrorView,
+  loadingView: projectLoadingView,
+  enter: Motion.slideIn({ from: "end" }),
+  exit: Motion.slideOut({ to: "end" }),
+})
+
 export const catalog = Route.define("/", {
   id: "catalog",
   load: ({ url }) => Effect.flatMap(ProjectApi, (api) => api.list(url.searchParams.get("q") ?? "")),
@@ -68,5 +99,5 @@ export const activity = Route.define("/activity", {
   exit: Motion.fadeOut({ duration: 160 }),
 })
 
-export const routes = [catalog, project, activity] as const
+export const routes = [catalog, project, projectEdit, activity] as const
 export type AppRoute = (typeof routes)[number]

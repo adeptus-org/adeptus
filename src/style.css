@@ -110,3 +110,4 @@ form.search button { font: inherit; }
 .activity-list time { color: var(--muted); font-size: 0.8rem; }
 .skeleton-art { background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
 .detail-hero .view-heading { flex: 1; }
+.edit-link { display: inline-block; margin-top: 0.4rem; font-size: 0.9rem; color: var(--accent); text-decoration: none; }

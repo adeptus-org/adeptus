@@ -26,3 +26,4 @@ export type {
 export { Router } from "./Router"
 export type { Committed, DocumentLoad, LinkState, Router as RouterService, RouterOptions, RouterState, Screen, Source } from "./Router"
 export * as NavigationBackend from "./NavigationBackend"
+export * as DataCache from "./DataCache"

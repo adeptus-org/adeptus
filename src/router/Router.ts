@@ -1,4 +1,6 @@
-import { Cause, Clock, Deferred, Effect, Fiber, FiberSet, Option, Result, Schema, Scope, Stream, SubscriptionRef } from "effect"
+import { Cause, Deferred, Effect, Fiber, FiberSet, Option, Result, Schema, Scope, Stream, SubscriptionRef } from "effect"
+import { DataCache } from "./DataCache"
+import type { Codec, DataCacheShape } from "./DataCache"
 import { InvalidRouteParams, LoadDefect, LoadFailed, NavigationAborted, RouteNotFound } from "./errors"
 import type { LoadError } from "./errors"
 import { install } from "./Motion"
@@ -30,6 +32,8 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
     | {
       readonly _tag: "Ready"
       readonly screenId: number
+      /** The data cache's key for this screen's data: a change to it reaches the screen. */
+      readonly key: string
       readonly href: string
       readonly routeId: Rt["id"]
       readonly params: ParamsOf<Rt>
@@ -79,7 +83,7 @@ export interface LinkFailure<E> extends Pending {
 }
 
 /** Where the data on screen came from. */
-export type Source = "network" | "cache" | "stale-cache" | "persisted"
+export type Source = "network" | "cache" | "stale-cache" | "stored" | "persisted"
 
 export interface RouterState<Rt extends AnyRoute> {
   readonly screen: Screen<Rt>
@@ -138,6 +142,9 @@ export interface Router<Rt extends AnyRoute> {
   /** Writes this visit's state into the current history entry, encoded with the
    * route's `visit` schema. Does nothing unless that route's screen is on display. */
   readonly setVisit: <R extends Rt>(route: R, visit: VisitTypeOf<R>) => Effect.Effect<void>
+  /** The data cache the router reads through: the current value of each thing,
+   * shared by every route. A value written here reaches every screen showing it. */
+  readonly cache: DataCacheShape
   /** Runs an effect for the screen on display: it is interrupted when another takes its place. */
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
 }
@@ -145,15 +152,15 @@ export interface Router<Rt extends AnyRoute> {
 const STATE_KEY = "effect-router"
 
 const address = (url: URL) => url.pathname + url.search + url.hash
-const cacheKey = (route: AnyRoute, url: URL) => `${route.id}\u0000${url.pathname}${url.search}`
-const resourceKey = (route: AnyRoute, url: URL, name: string) => `${cacheKey(route, url)}\u0000${name}`
+const dataKeyOf = (found: Match, url: URL) => found.route.keyOf(found.params, url)
+const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
 
 /** What the router keeps in a history entry, under its own key. */
 interface OwnState {
   readonly visit?: unknown
-  /** The loader's data, encoded, with the address it was loaded for. */
-  readonly data?: { readonly href: string; readonly value: unknown }
-  readonly resources?: Readonly<Record<string, unknown>>
+  /** The loader's data, encoded: a snapshot of its cache key at `version`. */
+  readonly data?: { readonly href: string; readonly key: string; readonly version: number; readonly value: unknown }
+  readonly resources?: Readonly<Record<string, { readonly version: number; readonly value: unknown }>>
 }
 
 const ownState = (entryState: unknown): OwnState => {
@@ -164,23 +171,18 @@ const ownState = (entryState: unknown): OwnState => {
 
 const storedVisit = (entryState: unknown): unknown => ownState(entryState).visit
 
-interface CacheEntry {
-  inflight: Fiber.Fiber<unknown, unknown> | null
-  value: { readonly data: unknown; readonly at: number } | null
-}
-
 type Found = Match & { invalid: null }
 
 export const make = <Rt extends AnyRoute>(
   options: RouterOptions<Rt>,
-): Effect.Effect<Router<Rt>, never, NavigationBackend | Scope.Scope | ServicesOf<Rt>> =>
+): Effect.Effect<Router<Rt>, never, NavigationBackend | DataCache | Scope.Scope | ServicesOf<Rt>> =>
   Effect.gen(function*() {
     const backend = yield* NavigationBackend
+    const cache = yield* DataCache
     const scope = yield* Scope.Scope
     const services = yield* Effect.context<ServicesOf<Rt>>()
     const routes = rank(options.routes)
     const tokens = new Map<string, Deferred.Deferred<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>>()
-    const cache = new Map<string, CacheEntry>()
     const screenFibers = yield* FiberSet.make<unknown, unknown>()
     const listeners = new Set<(state: RouterState<Rt>) => void>()
     const focusTarget = options.focus ??
@@ -263,63 +265,36 @@ export const make = <Rt extends AnyRoute>(
       )
     }
 
-    /** What the cache holds under a key, without loading anything. */
-    const peek = (key: string, staleMillis: number, now: number) => {
-      const value = cache.get(key)?.value
-      return value ? { data: value.data, stale: now - value.at > staleMillis } : null
-    }
-
-    /** One load per key at a time, shared by everything that asks for it. A
-     * navigation that is replaced stops waiting; the load goes on and its result is
-     * kept, so the same link pressed again, or the navigation made again after a
-     * jump to an anchor, joins it instead of starting over. Loader data and each
-     * resource have keys of their own. */
+    /** Reads a key through the data cache, with the loader's services and an abort
+     * signal for it, and its failures as the route's typed load errors. */
     const readKey = (
       key: string,
       staleMillis: number,
       routeId: string,
       load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>,
       force: boolean,
+      schema: Codec | undefined,
     ) =>
-      Effect.gen(function*() {
-        const now = yield* Clock.currentTimeMillis
-        const entry = cache.get(key) ?? { inflight: null, value: null }
-        cache.set(key, entry)
-        if (!force && entry.value) {
-          const stale = now - entry.value.at > staleMillis
-          return { data: entry.value.data, source: stale ? "stale-cache" as const : "cache" as const }
-        }
-        if (force || !entry.inflight) {
-          const run = Effect.suspend(() => {
-            const controller = new AbortController()
-            return (load(controller.signal) as Effect.Effect<unknown, unknown, ServicesOf<Rt>>).pipe(
-              Effect.onInterrupt(() => Effect.sync(() => controller.abort())),
-            )
-          }).pipe(
-            Effect.provide(services),
-            Effect.tap((data) =>
-              Effect.map(Clock.currentTimeMillis, (at) => {
-                entry.value = { data, at }
-              })
-            ),
-            Effect.ensuring(Effect.sync(() => {
-              if (entry.inflight === fiber) entry.inflight = null
-            })),
+      cache.read(key, {
+        staleMillis,
+        force,
+        schema,
+        load: Effect.suspend(() => {
+          const controller = new AbortController()
+          return (load(controller.signal) as Effect.Effect<unknown, unknown, ServicesOf<Rt>>).pipe(
+            Effect.onInterrupt(() => Effect.sync(() => controller.abort())),
           )
-          const fiber: Fiber.Fiber<unknown, unknown> = yield* Effect.forkIn(run, scope)
-          entry.inflight = fiber
-        }
-        const data = yield* Fiber.join(entry.inflight!).pipe(Effect.catchCause(asLoadError(routeId)))
-        return { data, source: "network" as const }
-      })
+        }).pipe(Effect.provide(services)),
+      }).pipe(Effect.catchCause(asLoadError(routeId)))
 
     const read = (found: Found, url: URL, formData: FormData | null, force: boolean) =>
       readKey(
-        cacheKey(found.route, url),
+        dataKeyOf(found, url),
         found.route.staleMillis,
         found.route.id,
         (signal) => found.route[runLoader]({ params: found.params, url, signal, formData }),
         force,
+        found.route.persistSpec?.data,
       )
 
     // Resources -------------------------------------------------------------
@@ -328,18 +303,19 @@ export const make = <Rt extends AnyRoute>(
      * Ready at once, so Back finds them as they were; the rest are Loading. */
     const readyScreen = (found: Found, url: URL, data: unknown, visit: unknown) =>
       Effect.gen(function*() {
-        const now = yield* Clock.currentTimeMillis
+        const key = dataKeyOf(found, url)
         const effects = found.route.resourcesOf({ data, params: found.params })
         const resources: Record<string, ResourceState<unknown, unknown>> = {}
         const toLoad: Array<{ name: string; force: boolean }> = []
         for (const name of Object.keys(effects)) {
-          const held = peek(resourceKey(found.route, url, name), found.route.staleMillis, now)
+          const held = cache.peek(resourceKeyOf(key, name), found.route.staleMillis)
           resources[name] = held ? { _tag: "Ready", value: held.data } : { _tag: "Loading" }
           if (!held || held.stale) toLoad.push({ name, force: held !== null })
         }
         const screen = {
           _tag: "Ready",
           screenId: nextScreen(),
+          key,
           href: address(url),
           routeId: found.route.id,
           params: found.params,
@@ -350,22 +326,29 @@ export const make = <Rt extends AnyRoute>(
         // Started once the screen is drawn, for that screen only: another screen
         // interrupts the waiting, never the load, whose result stays in the cache.
         const href = address(url)
-        const persistHeld = Effect.sync(() => {
-          persistData(found.route, href, data)
-          for (const [name, state] of Object.entries(resources)) {
-            if (state._tag === "Ready") persistResource(found.route, href, name, state.value)
-          }
-        })
+        const persistHeld = Effect.andThen(
+          persistData(found.route, href, key, data),
+          Effect.forEach(
+            Object.entries(resources),
+            ([name, state]) => state._tag === "Ready" ? persistResource(found.route, href, key, name, state.value) : Effect.void,
+            { discard: true },
+          ),
+        )
         const load = Effect.forEach(toLoad, ({ force, name }) =>
           FiberSet.run(
             screenFibers,
-            readKey(resourceKey(found.route, url, name), found.route.staleMillis, found.route.id, () => effects[name]!, force)
+            readKey(
+              resourceKeyOf(key, name),
+              found.route.staleMillis,
+              found.route.id,
+              () => effects[name]!,
+              force,
+              found.route.persistSpec?.resources?.[name],
+            )
               .pipe(
                 Effect.result,
                 Effect.tap((result) =>
-                  Effect.sync(() => {
-                    if (Result.isSuccess(result)) persistResource(found.route, href, name, result.success.data)
-                  })
+                  Result.isSuccess(result) ? persistResource(found.route, href, key, name, result.success.data) : Effect.void
                 ),
                 Effect.flatMap((result) =>
                   updateScreen(screen.screenId, (shown) => ({
@@ -384,7 +367,7 @@ export const make = <Rt extends AnyRoute>(
 
     const revalidate = (found: Found, url: URL, screenId: number) =>
       read(found, url, null, true).pipe(
-        Effect.tap(({ data }) => Effect.sync(() => persistData(found.route, address(url), data))),
+        Effect.tap(({ data }) => persistData(found.route, address(url), dataKeyOf(found, url), data)),
         Effect.flatMap(({ data }) =>
           Effect.andThen(
             updateScreen(screenId, () => ({ data } as Partial<Screen<Rt>>)),
@@ -414,45 +397,57 @@ export const make = <Rt extends AnyRoute>(
       backend.setState({ ...base, [STATE_KEY]: patch(ownState(entry)) })
     }
 
-    const persistData = (route: AnyRoute, href: string, data: unknown) => {
-      const schema = route.persistSpec?.data
-      if (!schema) return
-      const encoded = Schema.encodeUnknownOption(schema)(data)
-      if (Option.isSome(encoded)) writeOwn(href, (own) => ({ ...own, data: { href, value: encoded.value } }))
-    }
+    // Each snapshot carries the version its key had when it was taken: one taken
+    // before a later change is told apart, and dropped, when the entry is read.
+    const persistData = (route: AnyRoute, href: string, key: string, data: unknown) =>
+      Effect.gen(function*() {
+        const schema = route.persistSpec?.data
+        if (!schema) return
+        const encoded = Schema.encodeUnknownOption(schema)(data)
+        if (Option.isNone(encoded)) return
+        const version = yield* cache.version(key)
+        writeOwn(href, (own) => ({ ...own, data: { href, key, version, value: encoded.value } }))
+      })
 
-    const persistResource = (route: AnyRoute, href: string, name: string, value: unknown) => {
-      const schema = route.persistSpec?.resources?.[name]
-      if (!schema) return
-      const encoded = Schema.encodeUnknownOption(schema)(value)
-      if (Option.isSome(encoded)) {
-        writeOwn(href, (own) => ({ ...own, resources: { ...own.resources, [name]: encoded.value } }))
-      }
-    }
+    const persistResource = (route: AnyRoute, href: string, key: string, name: string, value: unknown) =>
+      Effect.gen(function*() {
+        const schema = route.persistSpec?.resources?.[name]
+        if (!schema) return
+        const encoded = Schema.encodeUnknownOption(schema)(value)
+        if (Option.isNone(encoded)) return
+        const version = yield* cache.version(resourceKeyOf(key, name))
+        writeOwn(href, (own) => ({ ...own, resources: { ...own.resources, [name]: { version, value: encoded.value } } }))
+      })
+
+    /** The data an entry kept for this address, if it decodes and nothing has been
+     * written to its key since the snapshot was taken. */
+    const keptData = (found: Found, url: URL, entryState: unknown) =>
+      Effect.gen(function*() {
+        const spec = found.route.persistSpec
+        const kept = ownState(entryState).data
+        const key = dataKeyOf(found, url)
+        if (!spec || !kept || kept.href !== address(url) || kept.key !== key) return null
+        if (!(yield* cache.isCurrent(key, kept.version))) return null
+        const data = Schema.decodeUnknownOption(spec.data)(kept.value)
+        return Option.isSome(data) ? { key, version: kept.version, data: data.value } : null
+      })
 
     /** Puts what the entry holds into the cache as already stale, so it is drawn at
-     * once and loaded again behind it. Only where the cache has nothing newer. */
-    const seedFromEntry = (found: Found, url: URL, entryState: unknown): boolean => {
-      const spec = found.route.persistSpec
-      const own = ownState(entryState)
-      const href = address(url)
-      if (!spec || own.data?.href !== href) return false
-      const key = cacheKey(found.route, url)
-      if (cache.get(key)?.value) return false
-      const data = Schema.decodeUnknownOption(spec.data)(own.data.value)
-      if (Option.isNone(data)) return false
-      cache.set(key, { inflight: null, value: { data: data.value, at: 0 } })
-      for (const [name, schema] of Object.entries(spec.resources ?? {})) {
-        const raw = own.resources?.[name]
-        if (!schema || raw === undefined) continue
-        const value = Schema.decodeUnknownOption(schema)(raw)
-        const resource = resourceKey(found.route, url, name)
-        if (Option.isSome(value) && !cache.get(resource)?.value) {
-          cache.set(resource, { inflight: null, value: { data: value.value, at: 0 } })
+     * once and loaded again behind it. Only where memory has nothing, and only what
+     * is not older than what has been written since. */
+    const seedFromEntry = (found: Found, url: URL, entryState: unknown) =>
+      Effect.gen(function*() {
+        const kept = yield* keptData(found, url, entryState)
+        if (!kept || !(yield* cache.seed(kept.key, kept.data, kept.version))) return false
+        const own = ownState(entryState)
+        for (const [name, schema] of Object.entries(found.route.persistSpec?.resources ?? {})) {
+          const raw = own.resources?.[name]
+          if (!schema || raw === undefined) continue
+          const value = Schema.decodeUnknownOption(schema)(raw.value)
+          if (Option.isSome(value)) yield* cache.seed(resourceKeyOf(kept.key, name), value.value, raw.version)
         }
-      }
-      return true
-    }
+        return true
+      })
 
     // Drawing ---------------------------------------------------------------
 
@@ -506,18 +501,20 @@ export const make = <Rt extends AnyRoute>(
         const visit = request.kind === "traverse" || request.kind === "reload" ? decodeVisit(route, request.entryState) : null
         // Back, Forward, a reload and the first screen of a document can draw what the
         // entry kept, and load it again behind it.
-        const fromEntry = !request.deferred && seedFromEntry(found, url, request.entryState)
-        const swr = !request.deferred && route.persistSpec !== undefined && cache.get(cacheKey(route, url))?.value
+        const fromEntry = !request.deferred && (yield* seedFromEntry(found, url, request.entryState))
+        // A route that persists: a reload draws what is held (memory, store or entry)
+        // and loads behind it, instead of waiting for the network.
+        const swr = !request.deferred && route.persistSpec !== undefined &&
+          (yield* cache.holds(dataKeyOf(found, url), route.persistSpec.data))
         const force = (request.kind === "reload" && !swr) || request.formData !== null
         const failed = (error: LoadError<ErrorOf<Rt>>): Screen<Rt> =>
           ({ _tag: "Failed", screenId: nextScreen(), href, routeId: route.id, params: found.params, error }) as Screen<Rt>
 
         // An immediate commit moves the URL now and loads in place, unless the
         // cache already has the data. Back, Forward and reload always wait.
-        const now = yield* Clock.currentTimeMillis
         if (
           route.commitWhen === "immediate" && request.deferred && !force &&
-          !peek(cacheKey(route, url), route.staleMillis, now)
+          !cache.peek(dataKeyOf(found, url), route.staleMillis)
         ) {
           const shown = loading(url, found)
           const loadInPlace = Effect.gen(function*() {
@@ -547,7 +544,7 @@ export const make = <Rt extends AnyRoute>(
 
         const { data } = loaded.success
         const source = fromEntry ? "persisted" as const : loaded.success.source
-        const again = source === "stale-cache" || source === "persisted" ||
+        const again = source === "stale-cache" || source === "persisted" || source === "stored" ||
           (request.kind === "reload" && source === "cache")
         const ready = yield* readyScreen(found, url, data, visit)
         return commit(
@@ -561,6 +558,25 @@ export const make = <Rt extends AnyRoute>(
           )
         ),
       )
+
+    // A key written anywhere (a load, a revalidation, a change the app made) reaches
+    // the screen that shows it, in place.
+    const stopHearing = cache.subscribe((key) => {
+      const screen = current.screen
+      if (screen._tag !== "Ready") return
+      const route = routes.find((candidate) => candidate.id === screen.routeId)
+      const held = cache.peek(key, Infinity)
+      if (!route || !held) return
+      if (key === screen.key) {
+        Effect.runSync(updateScreen(screen.screenId, () => ({ data: held.data } as Partial<Screen<Rt>>)))
+      } else if (key.startsWith(`${screen.key}#`)) {
+        const name = key.slice(screen.key.length + 1)
+        Effect.runSync(updateScreen(screen.screenId, (shown) => ({
+          resources: { ...(shown.resources as object), [name]: { _tag: "Ready", value: held.data } },
+        } as Partial<Screen<Rt>>)))
+      }
+    })
+    yield* Effect.addFinalizer(() => Effect.sync(() => stopHearing()))
 
     yield* backend.listen({
       claims: (url) => url.origin === initialUrl.origin && selectRoute(routes, url.pathname) !== null,
@@ -588,10 +604,13 @@ export const make = <Rt extends AnyRoute>(
       drawnByBrowser: false,
     }).pipe(Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void))
     const firstFound = match(routes, initialUrl)
-    const keptData = ownState(backend.currentState()).data
-    const kept = firstFound !== null && firstFound.invalid === null && firstFound.route.persistSpec !== undefined &&
-      keptData?.href === address(initialUrl) &&
-      Option.isSome(Schema.decodeUnknownOption(firstFound.route.persistSpec.data)(keptData.value))
+    // Kept: in the entry, or in the data cache's store (a reload over sessionStorage
+    // or localStorage). Either is drawn without the network, so it is waited for.
+    const kept = firstFound !== null && firstFound.invalid === null && (
+      (yield* keptData(firstFound, initialUrl, backend.currentState())) !== null ||
+      (firstFound.route.persistSpec !== undefined &&
+        (yield* cache.holds(dataKeyOf(firstFound, initialUrl), firstFound.route.persistSpec.data)))
+    )
     if (kept) yield* first
     else yield* Effect.forkIn(first, scope)
 
@@ -638,6 +657,7 @@ export const make = <Rt extends AnyRoute>(
           writeOwn(screen.href, (own) => ({ ...own, visit: encoded.value }))
           return updateScreen(screen.screenId, () => ({ visit } as Partial<Screen<Rt>>))
         }),
+      cache,
       forScreen: (effect) => FiberSet.run(screenFibers, effect) as never,
     }
     return router

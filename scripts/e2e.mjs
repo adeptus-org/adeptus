@@ -126,7 +126,11 @@ async function scenario(type, mode) {
   check("formulario POST a su propia página: reemplaza la entrada, no la repite", afterPost.entries === beforePost.entries, { before: beforePost.entries, after: afterPost.entries })
 
   // 7b. A link to the address on screen does not add an entry either.
-  await page.evaluate((href) => void navigation.navigate(href).finished.catch(() => undefined), ATLAS)
+  await page.evaluate((href) => {
+    const move = navigation.navigate(href)
+    move.committed.catch(() => undefined)
+    move.finished.catch(() => undefined)
+  }, ATLAS)
   await page.waitForTimeout(400)
   check("navegar a la dirección actual no repite la entrada", (await read(page)).entries === afterPost.entries, await read(page))
 
@@ -149,7 +153,24 @@ async function scenario(type, mode) {
   await until(page, () => document.querySelectorAll(".activity-list li").length === 3)
   check("commit inmediato: los datos llegan en el lugar", true, null)
 
+  // 8c. A child route under the same key: a change there is what Back finds.
+  await page.goto(BASE + ORBITA)
+  await settled(page, "Órbita")
+  await press(page, ".edit-link")
+  await settled(page, "Editar Órbita")
+  await page.$eval("input[name=title]", (input) => {
+    input.value = "Órbita II"
+    input.form.requestSubmit()
+  })
+  await goBack(page)
+  await settled(page, "Órbita II")
+  check("misma clave en una ruta hija: Atrás muestra el título nuevo al instante", (await read(page)).path === ORBITA, await read(page))
+
   // 9. Entered by its address with nothing kept: the route's skeleton, then the data.
+  // (The tab's sessionStorage, where the data cache keeps what it holds, is emptied first.)
+  await page.evaluate(() => {
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith("effect-router:")) sessionStorage.removeItem(key)
+  })
   await page.goto(BASE + ATLAS, { waitUntil: "commit" })
   await until(page, () => document.querySelector("#view .skeleton") !== null || document.querySelector("#view h1") !== null)
   check("entrada directa sin nada guardado: el loadingView (skeleton)", await page.evaluate(() => document.querySelector("#view .skeleton") !== null), await read(page))
@@ -183,9 +204,33 @@ async function scenario(type, mode) {
   await browser.close()
 }
 
+// With the data cache over localStorage, another tab draws what the first one loaded
+// at once, and loads it again behind it.
+async function anotherTab(type) {
+  const browser = await type.launch()
+  const context = await browser.newContext()
+  await context.addInitScript(() => localStorage.setItem("effect-router:storage", "local"))
+  const first = await context.newPage()
+  await first.goto(BASE + PRISMA)
+  await settled(first, "Prisma")
+  const second = await context.newPage()
+  await second.goto(BASE + PRISMA, { waitUntil: "commit" })
+  await until(second, () => document.querySelector("#view h1") !== null || document.querySelector("#view .skeleton") !== null)
+  const seen = await second.evaluate(() => ({
+    skeleton: document.querySelector("#view .skeleton") !== null,
+    h1: document.querySelector("#view h1")?.textContent,
+    source: document.querySelector("#source").textContent,
+  }))
+  console.log(`${type.name()}, otra pestaña con localStorage`)
+  check("otra pestaña dibuja lo que guardó la primera, sin skeleton, y revalida", !seen.skeleton && seen.h1 === "Prisma" && seen.source.includes("localStorage"), seen)
+  await until(second, () => document.querySelector("#source").textContent === "red")
+  await browser.close()
+}
+
 try {
   for (const type of [chromium, webkit]) {
     for (const mode of ["native", "emulated"]) await scenario(type, mode)
+    await anotherTab(type)
   }
 } finally {
   await server.close()

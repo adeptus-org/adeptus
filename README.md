@@ -28,6 +28,15 @@ npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
   - `onLoadError`: `origin` (el error se muestra en el enlace y no se navega) o `destination`.
   - `view`, `errorView`, `loadingView`: lo que dibuja el `Outlet`.
   - `enter` y `exit`: un `Motion` (`src/router/Motion.ts`), que es un tipo de View Transition y su CSS.
+- `src/router/DataCache.ts`: el cache de datos, un servicio aparte del router. Guarda el valor actual
+  de cada cosa por clave de entidad (la opción `key` de la ruta, por ejemplo `project:42`), así que dos
+  rutas que muestran lo mismo comparten el valor: un cambio en una es lo que Atrás encuentra en la otra.
+  Debajo de la memoria usa el `KeyValueStore` de Effect, y la Layer decide dónde:
+  `DataCache.layerMemory`, `DataCache.layerSessionStorage` o `DataCache.layerLocalStorage`. Cada clave
+  lleva una versión; una foto guardada en una entrada del historial que es más vieja que la última
+  versión se descarta.
+- `src/router/NavigationBackend.ts`: la navegación (Navigation API nativa, emulada o en memoria).
+- `src/router/Router.ts`: orquesta las dos cosas: decide cada navegación y lee a través del cache.
 - `src/router/Outlet.ts`: monta la vista de cada ruta. Una pantalla nueva reemplaza la anterior; la
   misma pantalla actualizada (un resource que llega, una revalidación, la visita escrita) llama a
   `onUpdate` sin redibujar.

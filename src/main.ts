@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Ref, Schema } from "effect"
-import { NavigationBackend, Outlet, Router } from "./router"
+import { DataCache, NavigationBackend, Outlet, Router } from "./router"
 import type { RouterService } from "./router"
 import { atlasId, NextScenario, ProjectApi, ProjectId } from "./demo/api"
 import type { Scenario } from "./demo/api"
@@ -16,9 +16,19 @@ const PREFERENCE_KEY = "effect-router:commit"
 const stored = localStorage.getItem(PREFERENCE_KEY)
 const preference: Preference = stored === "native" || stored === "emulated" ? stored : "auto"
 
+// Where the data cache keeps what it holds: one Layer or another, nothing else changes.
+type Storage = "memory" | "session" | "local"
+const STORAGE_KEY = "effect-router:storage"
+const storedChoice = localStorage.getItem(STORAGE_KEY)
+const storage: Storage = storedChoice === "memory" || storedChoice === "local" ? storedChoice : "session"
+const CacheLayer = { memory: DataCache.layerMemory, session: DataCache.layerSessionStorage, local: DataCache.layerLocalStorage }[
+  storage
+]
+
 const Services = ProjectApi.fake().pipe(Layer.provideMerge(NextScenario.layer))
 const AppLayer = Layer.effect(AppRouter, Router.make({ routes })).pipe(
   Layer.provide(NavigationBackend.layerBrowser(preference === "auto" ? undefined : preference)),
+  Layer.provide(CacheLayer),
   Layer.provideMerge(Services),
 )
 
@@ -72,6 +82,21 @@ const program = Effect.gen(function*() {
     })
   }
 
+  // The cache's storage ------------------------------------------------------
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="storage"]')) {
+    input.checked = input.value === storage
+    input.addEventListener("change", () => {
+      localStorage.setItem(STORAGE_KEY, input.value)
+      location.reload()
+    })
+  }
+  $("#clear-storage").addEventListener("click", () => {
+    for (const area of [sessionStorage, localStorage]) {
+      for (const key of Object.keys(area)) if (key.startsWith("effect-router:") && key !== STORAGE_KEY && key !== PREFERENCE_KEY) area.removeItem(key)
+    }
+    location.reload()
+  })
+
   // Other ways to navigate ------------------------------------------------
   const told = $("#navigate-result")
   $("#via-navigation").addEventListener("click", () => {
@@ -108,6 +133,7 @@ const program = Effect.gen(function*() {
       network: "red",
       cache: "cache",
       "stale-cache": "cache vieja, revalidando",
+      stored: `guardados en ${storage === "local" ? "localStorage" : "sessionStorage"}, revalidando`,
       persisted: "guardados en la entrada, revalidando",
     }[state.source]
     $("#pending").textContent = state.pending

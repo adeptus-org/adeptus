@@ -84,9 +84,17 @@ export interface ViewTools {
    * as the view is on screen. `key` tells apart two links to one address. */
   readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void) => void
   readonly navigate: (href: string, options?: { readonly key?: string }) => void
+  /** The data cache, for a change the app makes: every screen showing the key is
+   * drawn with it, and Back finds it. */
+  readonly cache: {
+    readonly update: (key: string, change: (data: any) => unknown) => void
+    readonly invalidate: (key: string) => void
+  }
 }
 
 export interface ViewProps<Params, Data, Res, Visit> extends ViewTools {
+  /** The data cache's key for `data` (the route's `key`). */
+  readonly dataKey: string
   readonly params: Params
   readonly data: Data
   readonly resources: Res
@@ -110,6 +118,12 @@ export type View<Props> = (props: Props) => Node
 interface RouteOptions<Id extends string, Params extends Values, Data, E, R, Res extends Resources, VS> {
   readonly id: Id
   readonly load: (context: LoadContext<Params>) => Effect.Effect<Data, E, R>
+  /** What the data is, as a key of the data cache: the thing it is, not the
+   * address it was loaded at (`project:42`). Routes that give one key share one
+   * value, so a change seen on one is what Back finds on the other. Defaults to
+   * the route's id with the path and the query. Each resource is kept under this
+   * key and its own name. */
+  readonly key?: (context: { readonly params: Params; readonly url: URL }) => string
   readonly resources?: (context: { readonly data: Data; readonly params: Params }) => Res
   readonly visit?: VS
   readonly persist?: NoInfer<Persist<Data, Res>>
@@ -175,6 +189,7 @@ export interface AnyRoute {
   readonly visitSchema: VisitSchema | undefined
   readonly persistSpec: Persist<unknown, Resources> | undefined
   readonly placementOf: (error: unknown) => ErrorPlacement
+  readonly keyOf: (params: unknown, url: URL) => string
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: unknown }) => Resources
   readonly views: {
     readonly view: View<any> | undefined
@@ -278,6 +293,8 @@ function define(input: string | object, options?: object): unknown {
     visitSchema: spec.visit as VisitSchema | undefined,
     persistSpec: spec.persist as Persist<unknown, Resources> | undefined,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
+    keyOf: (params: unknown, url: URL) =>
+      spec.key ? spec.key({ params: params as never, url }) : `${spec.id}:${url.pathname}${url.search}`,
     resourcesOf: (context: { data: unknown; params: unknown }) =>
       spec.resources ? spec.resources(context as { data: unknown; params: never }) : {},
     views: { view: spec.view, errorView: spec.errorView, loadingView: spec.loadingView },

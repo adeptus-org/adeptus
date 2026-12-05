@@ -51,6 +51,10 @@ export const mount = <Rt extends AnyRoute>(
         tell(link, router.snapshot())
       },
       navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
+      cache: {
+        update: (key, change) => run(router.cache.update(key, change)),
+        invalidate: (key) => run(router.cache.invalidate(key)),
+      },
     })
 
     const draw = (state: RouterState<Rt>) => {
@@ -91,6 +95,7 @@ export const mount = <Rt extends AnyRoute>(
           node = route?.views.view
             ? route.views.view({
               ...base,
+              dataKey: screen.key,
               params: screen.params,
               data: screen.data,
               resources: screen.resources,
