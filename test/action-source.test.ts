@@ -93,3 +93,4 @@ it("keeps a state for each source of one intent, and the latest run of one sourc
     expect(router.snapshot().runs.map((run) => run.source)).toEqual([heart, toggle])
     expect(router.snapshot().actions["/item#favorite"]?.status).toBe("done")
   }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
+
