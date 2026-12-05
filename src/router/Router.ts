@@ -1,4 +1,20 @@
-import { Cause, Deferred, Effect, Fiber, FiberSet, Option, PubSub, Result, Schema, Scope, Stream, SubscriptionRef } from "effect"
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Fiber,
+  FiberSet,
+  MutableHashMap,
+  MutableRef,
+  Option,
+  PubSub,
+  Ref,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { DataCache } from "./DataCache"
 import type { Codec, DataCacheShape } from "./DataCache"
 import { Freshness } from "./Freshness"
@@ -238,24 +254,33 @@ export const make = <Rt extends AnyRoute>(
     const routes = rank(options.routes)
     // Every route, layouts and children included, to find one by its id.
     const allRoutes = flatten(options.routes)
-    const tokens = new Map<string, Deferred.Deferred<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>>()
+    // What `router.navigate` waits for, by the token it sends with its navigation.
+    const tokens = MutableHashMap.empty<string, Deferred.Deferred<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>>()
+    const tokenCount = MutableRef.make(0)
     const screenFibers = yield* FiberSet.make<unknown, unknown>()
-    const listeners = new Set<(state: RouterState<Rt>) => void>()
+    // Runs what the browser or the DOM starts (a dropped request, a view transition's
+    // update) in this scope, and ends with it.
+    const fork = yield* FiberSet.makeRuntime<never>()
+    const promise = yield* FiberSet.makeRuntimePromise<never>()
+    // Called synchronously on each change: a view transition's update must find the
+    // document drawn when it returns, which a Stream's subscriber, a fiber, cannot do.
+    const drawers = new Set<(state: RouterState<Rt>) => void>()
     const focusTarget = options.focus ??
       (() => typeof document === "undefined" ? null : document.querySelector<HTMLElement>("[data-router-focus]"))
-    let screens = 0
-    const nextScreen = () => ++screens
+    const screens = MutableRef.make(0)
+    const nextScreen = () => MutableRef.incrementAndGet(screens)
 
     const initialUrl = backend.currentUrl()
-    let current: RouterState<Rt> = {
+    // The router's state: one SubscriptionRef, the only place it is kept.
+    const ref = yield* SubscriptionRef.make<RouterState<Rt>>({
       screen: initialScreen(initialUrl),
       pending: null,
       linkFailure: null,
       actions: {},
       source: "network",
       mode: backend.mode,
-    }
-    const ref = yield* SubscriptionRef.make(current)
+    })
+    const now = () => SubscriptionRef.getUnsafe(ref)
 
     function initialScreen(url: URL): Screen<Rt> {
       const found = match(routes, url)
@@ -286,24 +311,22 @@ export const make = <Rt extends AnyRoute>(
       } as Screen<Rt>
     }
 
-    const publish = (patch: Partial<RouterState<Rt>>) =>
-      Effect.suspend(() => {
-        current = { ...current, ...patch }
-        for (const listener of listeners) listener(current)
-        return SubscriptionRef.set(ref, current)
+    const publish = Effect.fnUntraced(function*(patch: Partial<RouterState<Rt>>) {
+        const next = yield* SubscriptionRef.updateAndGet(ref, (state) => ({ ...state, ...patch }))
+        for (const drawer of drawers) drawer(next)
       })
 
     /** Changes the screen on display in place, if it is still the one given. */
     const updateScreen = (screenId: number, change: (screen: Screen<Rt> & { _tag: "Ready" }) => Partial<Screen<Rt>>) =>
       Effect.suspend(() => {
-        const screen = current.screen
+        const screen = now().screen
         if (screen.screenId !== screenId || screen._tag !== "Ready") return Effect.void
         return publish({ screen: { ...screen, ...change(screen as Screen<Rt> & { _tag: "Ready" }) } as Screen<Rt> })
       })
 
     const settle = (token: string | undefined, outcome: Result.Result<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>) =>
       Effect.suspend(() => {
-        const deferred = token ? tokens.get(token) : undefined
+        const deferred = token ? Option.getOrUndefined(MutableHashMap.get(tokens, token)) : undefined
         if (!deferred) return Effect.void
         return Result.isSuccess(outcome)
           ? Deferred.succeed(deferred, outcome.success)
@@ -376,7 +399,7 @@ export const make = <Rt extends AnyRoute>(
         http ? () => said : undefined,
         // What the data answers to besides its key, for an action's `invalidates`.
         (data) => found.route.tagsOf(found.params, data),
-      )
+      ).pipe(Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }))
     }
 
     // Resources -------------------------------------------------------------
@@ -436,15 +459,14 @@ export const make = <Rt extends AnyRoute>(
 
     /** Loads one resource of a screen, and tells the screen. What came from memory or
      * the store, not the network, is loaded again behind it. */
-    const loadResource = (
+    const loadResource = Effect.fn("Router.loadResource")(function*(
       found: Found,
       url: URL,
       screenId: number,
       name: string,
       effect: Effect.Effect<unknown, unknown, unknown>,
       force: boolean,
-    ): Effect.Effect<void> =>
-      Effect.gen(function*() {
+    ): Effect.fn.Return<void> {
         const href = address(url)
         const key = dataKeyOf(found, url)
         const result = yield* Effect.result(readKey(
@@ -471,14 +493,13 @@ export const make = <Rt extends AnyRoute>(
 
     /** Loads one resource of a layout. Its value reaches the layout through the cache's
      * change; a failure is told to it here. */
-    const loadLayoutResource = (
+    const loadLayoutResource = Effect.fn("Router.loadLayoutResource")(function*(
       layout: Found,
       url: URL,
       name: string,
       effect: Effect.Effect<unknown, unknown, unknown>,
       force: boolean,
-    ): Effect.Effect<void> =>
-      Effect.gen(function*() {
+    ): Effect.fn.Return<void> {
         const key = resourceKeyOf(dataKeyOf(layout, url), name)
         const result = yield* Effect.result(readKey(key, layout.route.staleMillis, layout.route.id, () => effect, force, undefined))
         if (Result.isSuccess(result)) {
@@ -496,7 +517,7 @@ export const make = <Rt extends AnyRoute>(
     /** Changes the layout on display under a key, in place. */
     const updateLayout = (key: string, change: (layout: LayoutScreen) => Partial<LayoutScreen>) =>
       Effect.suspend(() => {
-        const screen = current.screen
+        const screen = now().screen
         const layouts = layoutsOf(screen)
         if (!layouts.some((layout) => layout.key === key)) return Effect.void
         const next = layouts.map((layout) => layout.key === key ? { ...layout, ...change(layout) } : layout)
@@ -505,7 +526,7 @@ export const make = <Rt extends AnyRoute>(
 
     /** Loads again every resource of the screen on display, behind what it shows. */
     const refreshResources = Effect.suspend(() => {
-      const screen = current.screen
+      const screen = now().screen
       if (screen._tag !== "Ready") return Effect.void
       const url = new URL(screen.href, backend.currentUrl())
       const found = match(routes, url)
@@ -524,7 +545,7 @@ export const make = <Rt extends AnyRoute>(
         Effect.flatMap(({ data }) =>
           Effect.andThen(
             updateScreen(screenId, () => ({ data } as Partial<Screen<Rt>>)),
-            Effect.suspend(() => current.screen.screenId === screenId ? publish({ source: "network" }) : Effect.void),
+            Effect.suspend(() => now().screen.screenId === screenId ? publish({ source: "network" }) : Effect.void),
           )
         ),
         Effect.ignore,
@@ -552,8 +573,7 @@ export const make = <Rt extends AnyRoute>(
 
     // Each snapshot carries the version its key had when it was taken: one taken
     // before a later change is told apart, and dropped, when the entry is read.
-    const persistData = (route: AnyRoute, href: string, key: string, data: unknown) =>
-      Effect.gen(function*() {
+    const persistData = Effect.fn("Router.persistData")(function*(route: AnyRoute, href: string, key: string, data: unknown) {
         const schema = route.persistSpec?.data
         if (!schema) return
         const encoded = Schema.encodeUnknownOption(schema)(data)
@@ -562,8 +582,7 @@ export const make = <Rt extends AnyRoute>(
         writeOwn(href, (own) => ({ ...own, data: { href, key, version, value: encoded.value } }))
       })
 
-    const persistResource = (route: AnyRoute, href: string, key: string, name: string, value: unknown) =>
-      Effect.gen(function*() {
+    const persistResource = Effect.fn("Router.persistResource")(function*(route: AnyRoute, href: string, key: string, name: string, value: unknown) {
         const schema = route.persistSpec?.resources?.[name]
         if (!schema) return
         const encoded = Schema.encodeUnknownOption(schema)(value)
@@ -574,8 +593,7 @@ export const make = <Rt extends AnyRoute>(
 
     /** The data an entry kept for this address, if it decodes and nothing has been
      * written to its key since the snapshot was taken. */
-    const keptData = (found: Found, url: URL, entryState: unknown) =>
-      Effect.gen(function*() {
+    const keptData = Effect.fn("Router.keptData")(function*(found: Found, url: URL, entryState: unknown) {
         const spec = found.route.persistSpec
         const kept = ownState(entryState).data
         const key = dataKeyOf(found, url)
@@ -588,8 +606,7 @@ export const make = <Rt extends AnyRoute>(
     /** Puts what the entry holds into the cache as already stale, so it is drawn at
      * once and loaded again behind it. Only where memory has nothing, and only what
      * is not older than what has been written since. */
-    const seedFromEntry = (found: Found, url: URL, entryState: unknown) =>
-      Effect.gen(function*() {
+    const seedFromEntry = Effect.fn("Router.seedFromEntry")(function*(found: Found, url: URL, entryState: unknown) {
         const kept = yield* keptData(found, url, entryState)
         if (!kept || !(yield* cache.seed(kept.key, kept.data, kept.version))) return false
         const own = ownState(entryState)
@@ -612,28 +629,27 @@ export const make = <Rt extends AnyRoute>(
       return a !== undefined && b !== undefined && a.routeId === b.routeId && a.key === b.key
     }
 
-    const draw = (makePatch: () => Partial<RouterState<Rt>>, request: NavigationRequest | null) =>
-      Effect.gen(function*() {
+    const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<RouterState<Rt>>, request: NavigationRequest | null) {
         // Worked out as it is published: a view transition publishes a frame or more
         // later, and what another navigation set meanwhile (its pending) must stand.
         const patch = makePatch()
         yield* FiberSet.clear(screenFibers)
-        const from = allRoutes.find((route) => route.id === current.screen.routeId)
+        const from = allRoutes.find((route) => route.id === now().screen.routeId)
         const to = allRoutes.find((route) => route.id === patch.screen?.routeId)
         const motions = [from?.exitMotion, to?.enterMotion].filter((motion) => motion !== undefined)
         const canTransition = request !== null && !request.drawnByBrowser && motions.length > 0 &&
           typeof document !== "undefined" && typeof document.startViewTransition === "function" &&
           !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches &&
-          patch.screen?.href !== current.screen.href
+          patch.screen?.href !== now().screen.href
         if (canTransition) {
           motions.forEach(install)
           // A layout that stays: only the page inside it moves (its outlet carries the
           // name router-outlet, which the motions animate); the layout stands still.
           const root = document.documentElement
-          root.dataset.routerScope = patch.screen && sharesLayout(current.screen, patch.screen) ? "outlet" : "root"
+          root.dataset.routerScope = patch.screen && sharesLayout(now().screen, patch.screen) ? "outlet" : "root"
           const transition = document.startViewTransition({
             types: motions.map((motion) => motion.name),
-            update: () => Effect.runPromise(Effect.suspend(() => publish(makePatch()))),
+            update: () => promise(Effect.suspend(() => publish(makePatch()))),
           })
           transition.ready.catch(() => undefined)
           transition.finished.catch(() => undefined).finally(() => {
@@ -650,21 +666,20 @@ export const make = <Rt extends AnyRoute>(
 
     // Navigations in the order they started. One that started earlier than the last
     // to take the screen never takes it after: a slow first load among them.
-    let started = 0
-    let shown = 0
+    const started = MutableRef.make(0)
+    const shown = yield* Ref.make(0)
 
     const decide = (request: NavigationRequest): Effect.Effect<Decision> =>
       Effect.suspend(() => {
-        const id = ++started
+        const id = MutableRef.incrementAndGet(started)
         return decideAs(request, id).pipe(
           Effect.onInterrupt(() =>
-            Effect.suspend(() => current.pending?.id === id ? publish({ pending: null }) : Effect.void)
+            Effect.suspend(() => now().pending?.id === id ? publish({ pending: null }) : Effect.void)
           ),
         )
       })
 
-    const decideAs = (request: NavigationRequest, id: number): Effect.Effect<Decision> =>
-      Effect.gen(function*() {
+    const decideAs = Effect.fn("Router.decideAs")(function*(request: NavigationRequest, id: number): Effect.fn.Return<Decision> {
         const { url } = request
         const href = address(url)
         const token = request.info.token
@@ -674,16 +689,16 @@ export const make = <Rt extends AnyRoute>(
         const commit = (patch: Partial<RouterState<Rt>>, after?: Effect.Effect<unknown>): Decision => ({
           _tag: "Commit",
           render: Effect.gen(function*() {
-            if (id < shown) {
+            const newer = yield* Ref.modify(shown, (last) => id < last ? [true, last] as const : [false, id] as const)
+            if (newer) {
               yield* settle(token, Result.fail(new NavigationAborted({ href })))
               return
             }
-            shown = id
             yield* draw(() => ({
               linkFailure: null,
               source: "network",
               ...patch,
-              pending: current.pending && current.pending.id !== id ? current.pending : null,
+              pending: ((pending) => pending && pending.id !== id ? pending : null)(now().pending),
             }), request)
             yield* settle(token, Result.succeed({ _tag: "Committed", href }))
             if (after) yield* after
@@ -791,7 +806,7 @@ export const make = <Rt extends AnyRoute>(
           const shown = loading(url, found)
           const loadInPlace = Effect.gen(function*() {
             const { failure, held, loaded } = yield* loadChain(false)
-            if (current.screen.screenId !== shown.screenId) return
+            if (now().screen.screenId !== shown.screenId) return
             if (failure && Result.isFailure(failure.result)) {
               return yield* publish({ screen: failed(failure.result.failure as LoadError<ErrorOf<Rt>>, failure.at, held) })
             }
@@ -814,7 +829,7 @@ export const make = <Rt extends AnyRoute>(
           const placement = error._tag === "LoadFailed" ? failure.at.route.placementOf(error.error) : "destination"
           if (request.deferred && placement === "origin") {
             yield* publish({
-              pending: current.pending?.id === id ? null : current.pending,
+              pending: now().pending?.id === id ? null : now().pending,
               linkFailure: { href, key: request.key, error },
             })
             yield* settle(token, Result.fail(error))
@@ -849,7 +864,7 @@ export const make = <Rt extends AnyRoute>(
     // the screen that shows it, in place.
     const onChange = (key: string) =>
       Effect.suspend(() => {
-        const screen = current.screen
+        const screen = now().screen
         const held = cache.peek(key, Infinity)
         if (!held) return Effect.void
         // A layout showing the key changes in place, whatever the page under it is.
@@ -873,7 +888,7 @@ export const make = <Rt extends AnyRoute>(
       })
     const onPage = (key: string, data: unknown) =>
       Effect.suspend(() => {
-        const screen = current.screen
+        const screen = now().screen
         const held = { data }
         if (screen._tag !== "Ready") return Effect.void
         if (key === screen.key) return updateScreen(screen.screenId, () => ({ data: held.data } as Partial<Screen<Rt>>))
@@ -888,8 +903,9 @@ export const make = <Rt extends AnyRoute>(
 
     // Actions -----------------------------------------------------------------
 
-    let mutations = 0
+    const mutations = yield* Ref.make(0)
     const actionFibers = yield* FiberSet.make<unknown, unknown>()
+    const runAction_ = yield* FiberSet.runtime(actionFibers)<never>()
 
     /** The route of the chain that has an action of this name: the page first. */
     const actionAt = (url: URL, intent: string) => {
@@ -902,7 +918,7 @@ export const make = <Rt extends AnyRoute>(
       return null
     }
 
-    const setRun = (id: string, run: ActionRun<ActionErrorOf<Rt>>) => publish({ actions: { ...current.actions, [id]: run } })
+    const setRun = (id: string, run: ActionRun<ActionErrorOf<Rt>>) => publish({ actions: { ...now().actions, [id]: run } })
 
     /** Loads again what is on screen, behind what it shows: after a change, so the
      * page and its layouts show what the server now has, even where nothing named it. */
@@ -927,22 +943,22 @@ export const make = <Rt extends AnyRoute>(
 
     // The latest submission of each intent on each page: an older one settling never
     // speaks for a newer one still running.
-    const latestRun = new Map<string, number>()
+    const latestRun = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
 
-    const runAction = (url: URL, intent: string, formData: FormData) =>
-      Effect.gen(function*() {
+    const runAction = Effect.fn("Router.runAction")(function*(url: URL, intent: string, formData: FormData) {
         const found = actionAt(url, intent)
         if (!found) return yield* new RouteNotFound({ href: address(url) })
         const { action, at } = found
         const href = address(url)
         // By path: a form posts to its page's path, whatever query the page was opened with.
         const runId = `${url.pathname}#${intent}`
-        const id = ++mutations
-        latestRun.set(runId, id)
+        const id = yield* Ref.updateAndGet(mutations, (n) => n + 1)
+        yield* Ref.update(latestRun, (runs) => new Map(runs).set(runId, id))
+        const latest = Effect.map(Ref.get(latestRun), (runs) => runs.get(runId) === id)
         const fields: Record<string, string> = {}
         for (const [name, value] of formData) if (name !== "intent" && typeof value === "string") fields[name] = value
         const say = (status: ActionRun<ActionErrorOf<Rt>>["status"], error: ActionError<ActionErrorOf<Rt>> | null) =>
-          latestRun.get(runId) === id ? setRun(runId, { intent, href, status, input: fields, error }) : Effect.void
+          Effect.flatMap(latest, (mine) => mine ? setRun(runId, { intent, href, status, input: fields, error }) : Effect.void)
         const fail = (error: ActionError<ActionErrorOf<Rt>>) => Effect.andThen(say("error", error), Effect.fail(error))
         yield* say("pending", null)
 
@@ -970,9 +986,13 @@ export const make = <Rt extends AnyRoute>(
           Effect.onInterrupt(() =>
             Effect.gen(function*() {
               if (patched) yield* cache.unpatch(key, id)
-              if (latestRun.get(runId) === id) {
-                latestRun.delete(runId)
-                const { [runId]: _, ...rest } = current.actions
+              if (yield* latest) {
+                yield* Ref.update(latestRun, (runs) => {
+                  const rest = new Map(runs)
+                  rest.delete(runId)
+                  return rest
+                })
+                const { [runId]: _, ...rest } = now().actions
                 yield* publish({ actions: rest })
               }
             })
@@ -994,8 +1014,9 @@ export const make = <Rt extends AnyRoute>(
         // on screen loads again now, behind it, as the safety net for what nobody named.
         if (patched) yield* cache.keep(key, id)
         const named = action.invalidates?.({ input, params: at.params, result: exit.value }) ?? []
-        const onScreen = new Set(layoutsOf(current.screen).map((layout) => layout.key))
-        if (current.screen._tag === "Ready") onScreen.add(current.screen.key)
+        const shownNow = now().screen
+        const onScreen = new Set(layoutsOf(shownNow).map((layout) => layout.key))
+        if (shownNow._tag === "Ready") onScreen.add(shownNow.key)
         yield* cache.expire(named.filter((name) => !onScreen.has(name)))
         yield* say("done", null)
         yield* Effect.forkIn(refreshScreen, scope)
@@ -1007,14 +1028,14 @@ export const make = <Rt extends AnyRoute>(
         const intent = formData.get("intent")
         if (typeof intent !== "string" || !actionAt(url, intent)) return false
         // Several at once, and none stops a navigation or another action.
-        Effect.runFork(FiberSet.run(actionFibers, Effect.ignore(runAction(url, intent, formData))))
+        runAction_(Effect.ignore(runAction(url, intent, formData)))
         return true
       },
       claims: (url) => url.origin === initialUrl.origin && selectRoute(routes, url.pathname) !== null,
       decide,
       dropped: (request) => {
         const token = request.info.token
-        if (token) Effect.runFork(settle(token, Result.fail(new NavigationAborted({ href: address(request.url) }))))
+        if (token) fork(settle(token, Result.fail(new NavigationAborted({ href: address(request.url) }))))
       },
     })
 
@@ -1025,7 +1046,7 @@ export const make = <Rt extends AnyRoute>(
     // starts on the Loading screen, which an outlet draws as the route's
     // loadingView, and the data replaces it when it comes.
     // Numbered now, before anything else can start: whatever comes after it is newer.
-    const firstId = ++started
+    const firstId = MutableRef.incrementAndGet(started)
     const first = decideAs({
       url: initialUrl,
       kind: backend.activation(),
@@ -1053,13 +1074,15 @@ export const make = <Rt extends AnyRoute>(
       routes: allRoutes as ReadonlyArray<Rt>,
       state: ref,
       changes: SubscriptionRef.changes(ref),
-      snapshot: () => current,
-      subscribe: (listener) => {
-        listeners.add(listener)
-        return () => listeners.delete(listener)
+      snapshot: now,
+      subscribe: (drawer) => {
+        drawers.add(drawer)
+        return () => drawers.delete(drawer)
       },
-      navigate: (raw, { history = "push", key } = {}) =>
-        Effect.gen(function*() {
+      navigate: Effect.fn("Router.navigate")(function*(raw: string, { history = "push", key }: {
+        readonly key?: string
+        readonly history?: "push" | "replace"
+      } = {}) {
           const url = new URL(raw, backend.currentUrl())
           const href = address(url)
           const here = backend.currentUrl()
@@ -1072,11 +1095,11 @@ export const make = <Rt extends AnyRoute>(
             backend.navigate(url.href, { history, info: {} })
             return { _tag: "DocumentLoad", href } as const
           }
-          const token = crypto.randomUUID()
+          const token = `navigation:${MutableRef.incrementAndGet(tokenCount)}`
           const deferred = yield* Deferred.make<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>()
-          tokens.set(token, deferred)
+          MutableHashMap.set(tokens, token, deferred)
           backend.navigate(url.href, { history, info: { token, key: key ?? null } })
-          return yield* Deferred.await(deferred).pipe(Effect.ensuring(Effect.sync(() => tokens.delete(token))))
+          return yield* Deferred.await(deferred).pipe(Effect.ensuring(Effect.sync(() => MutableHashMap.remove(tokens, token))))
         }),
       back: Effect.sync(() => backend.traverse(-1)),
       forward: Effect.sync(() => backend.traverse(1)),
@@ -1089,7 +1112,7 @@ export const make = <Rt extends AnyRoute>(
       },
       setVisit: (route, visit) =>
         Effect.suspend(() => {
-          const screen = current.screen
+          const screen = now().screen
           const schema = route.visitSchema
           if (!schema) return Effect.void
           const encoded = Schema.encodeUnknownOption(schema)(visit)

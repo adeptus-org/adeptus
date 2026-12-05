@@ -1,4 +1,4 @@
-import { Effect, Scope } from "effect"
+import { Effect, FiberSet, Scope } from "effect"
 import type { RouteNotFound } from "./errors"
 import type { ActionStatus, AnyRoute, ErrorViewProps, LinkStatus, View, ViewTools } from "./Route"
 import type { LayoutScreen, Router, RouterState } from "./Router"
@@ -66,7 +66,9 @@ export const mount = <Rt extends AnyRoute>(
   options: OutletOptions,
 ): Effect.Effect<void, never, Scope.Scope> =>
   Effect.gen(function*() {
-    const run = Effect.runForkWith(yield* Effect.context<never>())
+    // What a view asks for (a navigation, a visit, a change to the cache) runs in this
+    // scope, and ends with it.
+    const run = yield* FiberSet.makeRuntime<never>()
     let levels: Array<Level> = []
     let page = listeners()
     let shown = -1

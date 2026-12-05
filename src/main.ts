@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Ref, Schema } from "effect"
+import { Context, Effect, FiberSet, Layer, Ref, Schema } from "effect"
 import { DataCache, NavigationBackend, Outlet, Router } from "./router"
 import type { RouterService } from "./router"
 import { atlasId, NextScenario, ProjectApi, ProjectId } from "./demo/api"
@@ -43,7 +43,8 @@ const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
 const program = Effect.gen(function*() {
   const router = yield* AppRouter
   const scenario = yield* NextScenario
-  const run = Effect.runForkWith(yield* Effect.context<AppRouter | NextScenario>())
+  // What the page's buttons start runs in the program's scope.
+  const run = yield* FiberSet.makeRuntime<AppRouter | NextScenario>()
 
   // Each route's view, errorView and loadingView, drawn by the router's outlet.
   yield* Outlet.mount(router, outlet, {
