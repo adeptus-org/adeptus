@@ -49,10 +49,10 @@ npm run review     # las pruebas de navegador de la revisión adversarial (scrip
   - `actions`: lo que la página envía. Un `<form method="post">` con un botón `name="intent"` y el
     nombre de la acción como `value`: el router lo ve en el evento `navigate`, cancela la navegación y
     corre la acción (la URL y el historial no se mueven; varias pueden correr a la vez). Cada acción
-    tiene `input` (Schema de los campos), `optimistic` (cómo se ve el dato mientras se guarda, en toda
+    tiene `input` (Schema de los campos; sin él, `run` recibe los campos como vinieron, strings por nombre, y no puede declarar otra cosa), `optimistic` (cómo se ve el dato mientras se guarda, en toda
     pantalla con esa clave; si falla se deshace solo ese cambio), `run` (el Effect, con error tipado que
     llega a la vista por `actionState`) e `invalidates` (claves o `tags` que quedaron viejas: se recargan
-    antes de dibujarse). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad.
+    antes de dibujarse). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
   - `tags`: nombres a los que responde el dato además de su clave (la lista del catálogo: `projects`).
   - `enter` y `exit`: un `Motion` (`src/router/Motion.ts`), que es un tipo de View Transition y su CSS.
 - `src/router/DataCache.ts`: el cache de datos, un servicio aparte del router. Una carga por clave a

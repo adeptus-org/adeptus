@@ -994,29 +994,33 @@ export const make = <Rt extends AnyRoute>(
         const patched = action.optimistic
           ? yield* cache.patch(key, id, (data) => action.optimistic!({ input, data }))
           : false
+        // An interrupted action is no failure of the app's: its change is taken back,
+        // and the action is no longer pending, as if it had never been sent.
+        const forget = Effect.gen(function*() {
+          if (patched) yield* cache.unpatch(key, id)
+          if (yield* latest) {
+            yield* Ref.update(latestRun, (runs) => {
+              const rest = new Map(runs)
+              rest.delete(runId)
+              return rest
+            })
+            const { [runId]: _, ...rest } = now().actions
+            yield* publish({ actions: rest })
+          }
+        })
         const exit = yield* Effect.exit(
           Effect.suspend(() => action.run({ input, params: at.params, formData })).pipe(Effect.provide(services)) as Effect.Effect<
             unknown,
             unknown
           >,
-        ).pipe(
-          Effect.onInterrupt(() =>
-            Effect.gen(function*() {
-              if (patched) yield* cache.unpatch(key, id)
-              if (yield* latest) {
-                yield* Ref.update(latestRun, (runs) => {
-                  const rest = new Map(runs)
-                  rest.delete(runId)
-                  return rest
-                })
-                const { [runId]: _, ...rest } = now().actions
-                yield* publish({ actions: rest })
-              }
-            })
-          ),
-        )
+        ).pipe(Effect.onInterrupt(() => forget))
 
         if (exit._tag === "Failure") {
+          // Interrupted from within (the action's own effect stopped itself): the same.
+          if (Cause.hasInterruptsOnly(exit.cause)) {
+            yield* forget
+            return yield* Effect.failCause(exit.cause as Cause.Cause<never>)
+          }
           if (patched) yield* cache.unpatch(key, id)
           const failure = Cause.findError(exit.cause)
           return yield* fail(

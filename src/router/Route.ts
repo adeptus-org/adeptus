@@ -176,10 +176,15 @@ export interface ActionSpec<Params, Data, I, A, E, R> {
 export type AnyAction = ActionSpec<any, any, any, any, any, any>
 export type Actions = Readonly<Record<string, AnyAction>>
 
+/** What an action's `run` receives: what its schema decodes the form's fields to,
+ * or, with no schema, the fields as they came, strings by name. Worked out from the
+ * schema alone, so `run` cannot claim the fields are anything else. */
+export type ActionInput<S> = S extends Schema.Codec<infer I, any> ? I : FormFields
+
 export interface ActionBuilder<Params, Data> {
-  readonly action: <I = Readonly<Record<string, string>>, A = unknown, E = never, R = never>(
-    spec: ActionSpec<Params, Data, I, A, E, R>,
-  ) => ActionSpec<Params, Data, I, A, E, R>
+  readonly action: <S extends Schema.Codec<any, any> | undefined = undefined, A = unknown, E = never, R = never>(
+    spec: ActionSpec<Params, Data, ActionInput<S>, A, E, R> & { readonly input?: S },
+  ) => ActionSpec<Params, Data, ActionInput<S>, A, E, R>
 }
 
 type ActionServices<Acts> = Acts[keyof Acts] extends infer T ? T extends ActionSpec<any, any, any, any, any, infer R> ? R : never
