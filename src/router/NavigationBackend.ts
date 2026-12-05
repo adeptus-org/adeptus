@@ -41,6 +41,8 @@ export interface NavigationRequest {
   readonly entryState: unknown
   /** The browser already drew a transition for it (a swipe back). */
   readonly drawnByBrowser: boolean
+  /** The first screen of the document: nobody moved the focus there, so it stays put. */
+  readonly initial?: boolean
 }
 
 export type Decision =
@@ -134,6 +136,12 @@ function makeRunner(context: Context.Context<never>, handler: NavigationHandler)
     start,
     decision,
     interruptOn,
+    /** Stops the navigation waiting for its data: another document is being loaded. */
+    cancel: () => {
+      if (latest) run(Fiber.interrupt(latest.fiber))
+    },
+    /** A resumed navigation that will not be made after all: its interruption is a drop. */
+    forget: (token: string | undefined) => token && resumed.delete(token),
     render: (effect: Effect.Effect<void>) => Effect.runPromiseWith(context)(effect),
     /** A token whose navigation will be made again: its interruption is no drop. */
     resume: (token: string | undefined) => token && resumed.add(token),
@@ -175,19 +183,37 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
     const listen = (handler: NavigationHandler) =>
       Effect.gen(function*() {
         const runner = makeRunner(yield* Effect.context<never>(), handler)
-        const commits = new Map<string, Decision & { _tag: "Commit" }>()
+        // Emulated: the decisions waiting for their second navigation, with the address
+        // each is for. A marker that names none of them (used already, or copied by other
+        // code) is no commit, and the navigation is taken as any other.
+        const commits = new Map<string, { readonly decided: Decision & { _tag: "Commit" }; readonly href: string }>()
         // Native mode: the navigation waiting in its precommit handler. The browser
         // aborts it when any other navigation starts, a jump to an anchor among them.
-        let waiting: { url: URL; info: RouterInfo; kind: "push" | "replace"; state: unknown } | null = null
+        interface Waiting {
+          readonly url: URL
+          readonly info: RouterInfo
+          readonly kind: "push" | "replace"
+          readonly state: unknown
+          readonly request: NavigationRequest
+        }
+        let waiting: Waiting | null = null
+        // A waiting navigation to be made again after a jump: until it is, any other
+        // navigation replaces it, and it is dropped.
+        let resuming: { readonly timer: ReturnType<typeof setTimeout>; readonly again: Waiting } | null = null
 
         // Where each entry was left, by its key. Chromium's own restoration, called with
         // `event.scroll()` once the screen is drawn, put a list back where the page
         // left behind it had been scrolled, not where the list was left; this is the
         // same position, kept by the router and put back after the data is drawn.
-        const positions = new Map<string, number>()
+        const positions = new Map<string, { readonly left: number; readonly top: number }>()
         const keepPosition = () => {
           const entry = navigation.currentEntry
-          if (entry) positions.set(entry.key, window.scrollY)
+          if (entry) positions.set(entry.key, { left: window.scrollX, top: window.scrollY })
+        }
+        // An entry the browser let go of has no position to keep.
+        const onDispose = (event: Event) => {
+          const entry = event.target as NavigationHistoryEntry
+          positions.delete(entry.key)
         }
 
         const commitHandler = (decision: () => Decision | undefined, event: NavigateEvent) => async () => {
@@ -195,7 +221,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           if (chosen?._tag === "Commit") await runner.render(chosen.render)
           const kept = event.navigationType === "traverse" ? positions.get(event.destination.key) : undefined
           if (kept === undefined) event.scroll()
-          else window.scrollTo({ top: kept, behavior: "instant" })
+          else window.scrollTo({ left: kept.left, top: kept.top, behavior: "instant" })
         }
 
         const resumeWaiting = () => {
@@ -203,14 +229,27 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           const again = waiting
           waiting = null
           runner.resume(again.info.token)
-          setTimeout(() => {
+          const timer = setTimeout(() => {
+            resuming = null
             quiet(navigation.navigate(again.url.href, { history: again.kind, state: again.state, info: wrapInfo(again.info) }))
           }, 0)
+          resuming = { timer, again }
+        }
+
+        /** A newer navigation came first: the one to be made again is not, and says so. */
+        const dropResuming = () => {
+          if (!resuming) return
+          clearTimeout(resuming.timer)
+          runner.forget(resuming.again.info.token)
+          handler.dropped(resuming.again.request)
+          resuming = null
         }
 
         const onNavigate = (event: NavigateEvent) => {
           if (!event.canIntercept || event.downloadRequest !== null) return
           const url = new URL(event.destination.url)
+          const own = routerInfo(event.info)
+          if (resuming && !(own.token && own.token === resuming.again.info.token)) dropResuming()
           if (event.hashChange && event.navigationType !== "traverse" && event.destination.sameDocument) {
             // A jump within the page never touches a load. Native mode only: the
             // browser has just aborted the navigation that was waiting, so it is made
@@ -219,7 +258,11 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
             resumeWaiting()
             return
           }
-          if (!handler.claims(url)) return
+          if (!handler.claims(url)) {
+            // Another document: nothing the router was loading will take the screen.
+            runner.cancel()
+            return
+          }
           if (event.formData && event.cancelable && handler.acts?.(url, event.formData, sourceKey(event))) {
             // Native mode: the browser has just aborted a navigation waiting for its
             // data; it is made again, as after a jump to an anchor.
@@ -229,13 +272,13 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           }
           const info = routerInfo(event.info)
 
-          if (info.commit) {
-            const decided = commits.get(info.commit)
-            commits.delete(info.commit)
+          const pendingCommit = info.commit ? commits.get(info.commit) : undefined
+          if (info.commit) commits.delete(info.commit)
+          if (pendingCommit && pendingCommit.href === url.href) {
             event.intercept({
               focusReset: "manual",
               scroll: "manual",
-              handler: commitHandler(() => decided, event),
+              handler: commitHandler(() => pendingCommit.decided, event),
             })
             return
           }
@@ -252,7 +295,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
             kind,
             deferred,
             formData: event.formData,
-            info,
+            info: { token: info.token, key: info.key },
             key: info.key ?? sourceKey(event),
             entryState: event.destination.getState(),
             drawnByBrowser: event.hasUAVisualTransition,
@@ -288,7 +331,8 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
               precommitHandler: async () => {
                 const fiber = runner.start(request)
                 runner.interruptOn(event.signal, fiber)
-                const own = { url, info, kind, state: event.destination.getState() }
+                // Made again after a jump, it keeps the link it came from.
+                const own = { url, info: { ...info, key: request.key }, kind, state: event.destination.getState(), request }
                 waiting = own
                 try {
                   decided = await runner.decision(fiber)
@@ -316,7 +360,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           void runner.decision(fiber).then((decided) => {
             if (decided._tag !== "Commit") return
             const commit = crypto.randomUUID()
-            commits.set(commit, decided)
+            commits.set(commit, { decided, href: url.href })
             keepPosition()
             quiet(navigation.navigate(url.href, {
               history: kind,
@@ -327,7 +371,18 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
         }
 
         navigation.addEventListener("navigate", onNavigate)
-        yield* Effect.addFinalizer(() => Effect.sync(() => navigation.removeEventListener("navigate", onNavigate)))
+        // Positions of entries the browser drops go with them.
+        const onEntryChange = () => {
+          for (const entry of navigation.entries()) entry.addEventListener("dispose", onDispose, { once: true })
+        }
+        navigation.addEventListener("currententrychange", onEntryChange)
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            navigation.removeEventListener("navigate", onNavigate)
+            navigation.removeEventListener("currententrychange", onEntryChange)
+            if (resuming) clearTimeout(resuming.timer)
+          })
+        )
       })
 
     return NavigationBackend.of({
@@ -355,10 +410,10 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
       traverse: (delta) => {
         const entries = navigation.entries()
         const target = entries[navigation.currentEntry!.index + delta]
-        if (target) navigation.traverseTo(target.key).finished?.catch(() => undefined)
+        if (target) quiet(navigation.traverseTo(target.key))
       },
       reload: (info) => {
-        navigation.reload({ info: wrapInfo(info) }).finished?.catch(() => undefined)
+        quiet(navigation.reload({ info: wrapInfo(info) }))
       },
     })
   })

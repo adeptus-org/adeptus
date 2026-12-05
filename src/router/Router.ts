@@ -100,6 +100,8 @@ export type Screen<Rt extends AnyRoute> =
 export interface Pending {
   readonly href: string
   readonly key: string | null
+  /** The navigation it belongs to: only that one clears it. */
+  readonly id?: number
 }
 
 export interface LinkFailure<E> extends Pending {
@@ -567,8 +569,11 @@ export const make = <Rt extends AnyRoute>(
       return a !== undefined && b !== undefined && a.routeId === b.routeId && a.key === b.key
     }
 
-    const draw = (patch: Partial<RouterState<Rt>>, request: NavigationRequest | null) =>
+    const draw = (makePatch: () => Partial<RouterState<Rt>>, request: NavigationRequest | null) =>
       Effect.gen(function*() {
+        // Worked out as it is published: a view transition publishes a frame or more
+        // later, and what another navigation set meanwhile (its pending) must stand.
+        const patch = makePatch()
         yield* FiberSet.clear(screenFibers)
         const from = allRoutes.find((route) => route.id === current.screen.routeId)
         const to = allRoutes.find((route) => route.id === patch.screen?.routeId)
@@ -585,7 +590,7 @@ export const make = <Rt extends AnyRoute>(
           root.dataset.routerScope = patch.screen && sharesLayout(current.screen, patch.screen) ? "outlet" : "root"
           const transition = document.startViewTransition({
             types: motions.map((motion) => motion.name),
-            update: () => Effect.runPromise(publish(patch)),
+            update: () => Effect.runPromise(Effect.suspend(() => publish(makePatch()))),
           })
           transition.ready.catch(() => undefined)
           transition.finished.catch(() => undefined).finally(() => {
@@ -595,12 +600,27 @@ export const make = <Rt extends AnyRoute>(
         } else {
           yield* publish(patch)
         }
-        if (request) focusTarget()?.focus({ preventScroll: true })
+        if (request && !request.initial) focusTarget()?.focus({ preventScroll: true })
       })
 
     // A navigation ----------------------------------------------------------
 
+    // Navigations in the order they started. One that started earlier than the last
+    // to take the screen never takes it after: a slow first load among them.
+    let started = 0
+    let shown = 0
+
     const decide = (request: NavigationRequest): Effect.Effect<Decision> =>
+      Effect.suspend(() => {
+        const id = ++started
+        return decideAs(request, id).pipe(
+          Effect.onInterrupt(() =>
+            Effect.suspend(() => current.pending?.id === id ? publish({ pending: null }) : Effect.void)
+          ),
+        )
+      })
+
+    const decideAs = (request: NavigationRequest, id: number): Effect.Effect<Decision> =>
       Effect.gen(function*() {
         const { url } = request
         const href = address(url)
@@ -611,7 +631,17 @@ export const make = <Rt extends AnyRoute>(
         const commit = (patch: Partial<RouterState<Rt>>, after?: Effect.Effect<unknown>): Decision => ({
           _tag: "Commit",
           render: Effect.gen(function*() {
-            yield* draw({ pending: null, linkFailure: null, source: "network", ...patch }, request)
+            if (id < shown) {
+              yield* settle(token, Result.fail(new NavigationAborted({ href })))
+              return
+            }
+            shown = id
+            yield* draw(() => ({
+              linkFailure: null,
+              source: "network",
+              ...patch,
+              pending: current.pending && current.pending.id !== id ? current.pending : null,
+            }), request)
             yield* settle(token, Result.succeed({ _tag: "Committed", href }))
             if (after) yield* after
           }),
@@ -657,13 +687,17 @@ export const make = <Rt extends AnyRoute>(
             if (current.screen.screenId !== shown.screenId) return
             if (Result.isFailure(loaded)) return yield* publish({ screen: failed(loaded.failure) })
             const ready = yield* readyScreen(found, url, loaded.success.data, visit)
+            // The loading view goes, and the focus it held with it: it moves to the page.
             yield* publish({ screen: ready.screen, source: loaded.success.source })
+            if (typeof document !== "undefined" && (document.activeElement === null || document.activeElement === document.body)) {
+              focusTarget()?.focus({ preventScroll: true })
+            }
             yield* ready.start
           })
           return commit({ screen: shown }, FiberSet.run(screenFibers, loadInPlace))
         }
 
-        yield* publish({ pending: { href, key: request.key }, linkFailure: null })
+        yield* publish({ pending: { href, key: request.key, id }, linkFailure: null })
         // The page and its layouts load together, never one after another. Layouts
         // that share the page's key share its one load, through the cache.
         const layouts = chain?.layouts ?? []
@@ -702,7 +736,10 @@ export const make = <Rt extends AnyRoute>(
           const error = failure.result.failure as LoadError<ErrorOf<Rt>>
           const placement = error._tag === "LoadFailed" ? failure.at.route.placementOf(error.error) : "destination"
           if (request.deferred && placement === "origin") {
-            yield* publish({ pending: null, linkFailure: { href, key: request.key, error } })
+            yield* publish({
+              pending: current.pending?.id === id ? null : current.pending,
+              linkFailure: { href, key: request.key, error },
+            })
             yield* settle(token, Result.fail(error))
             return { _tag: "Cancel" } as const
           }
@@ -729,13 +766,7 @@ export const make = <Rt extends AnyRoute>(
           { screen: ready.screen, source },
           Effect.andThen(ready.start, again ? revalidate(found, url, ready.screen.screenId) : Effect.void),
         )
-      }).pipe(
-        Effect.onInterrupt(() =>
-          Effect.suspend(() =>
-            current.pending?.href === address(request.url) ? publish({ pending: null }) : Effect.void
-          )
-        ),
-      )
+      })
 
     // A key written anywhere (a load, a revalidation, a change the app made) reaches
     // the screen that shows it, in place.
@@ -916,6 +947,7 @@ export const make = <Rt extends AnyRoute>(
       key: null,
       entryState: backend.currentState(),
       drawnByBrowser: false,
+      initial: true,
     }).pipe(Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void))
     const firstFound = match(routes, initialUrl)
     // Kept: in the entry, or in the data cache's store (a reload over sessionStorage
@@ -942,6 +974,12 @@ export const make = <Rt extends AnyRoute>(
         Effect.gen(function*() {
           const url = new URL(raw, backend.currentUrl())
           const href = address(url)
+          const here = backend.currentUrl()
+          if (url.origin === here.origin && url.pathname === here.pathname && url.search === here.search && url.hash !== "") {
+            // A jump within the page: the browser makes it, and nothing loads.
+            backend.navigate(url.href, { history, info: {} })
+            return { _tag: "Committed", href } as const
+          }
           if (url.origin !== initialUrl.origin || !selectRoute(routes, url.pathname)) {
             backend.navigate(url.href, { history, info: {} })
             return { _tag: "DocumentLoad", href } as const
