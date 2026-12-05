@@ -1,7 +1,8 @@
 import { Effect, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Store, Freshness, Navigation, Route, Router } from "../src/router"
+import { Route, Router } from "../src/router"
+import { Store, Freshness, Navigation } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
 const headers = (cacheControl: string, age?: string) => {

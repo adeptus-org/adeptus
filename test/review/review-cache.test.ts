@@ -1,7 +1,8 @@
 import { Deferred, Effect, Fiber, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Store, Freshness, Navigation, Route, Router } from "../../src/router"
+import { Route, Router } from "../../src/router"
+import { Store, Freshness, Navigation } from "../../src/router/advanced"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))

@@ -1,7 +1,8 @@
 /**
- * The router's core and its history: what an address is, what it loads, where the
- * data is kept, and the Navigation API under it. What draws the screens is apart:
- * `./web` for the document.
+ * The router's core: what an address is, what it loads, and the router that decides
+ * each navigation. Nothing here touches the document, so a server can import the
+ * routes. What draws the screens is `./web`; the layers under the router (the history,
+ * the store, the Renderer port) are in `./advanced`.
  */
 export * from "./core/errors"
 export { NavigationUnsupported } from "./navigation/Navigation"
@@ -23,8 +24,15 @@ export type {
   VisitTypeOf,
 } from "./core/Route"
 export { Router } from "./core/Router"
-export type { Committed, DocumentLoad, LinkState, Router as RouterService, RouterOptions, RouterState, Screen, Source } from "./core/Router"
-export * as Navigation from "./navigation/Navigation"
-export * as Store from "./core/Store"
-export * as Freshness from "./core/Freshness"
-export * as Renderer from "./core/Renderer"
+export type {
+  Committed,
+  DocumentLoad,
+  LinkState,
+  OriginError,
+  Router as RouterService,
+  RouterOptions,
+  RouterState,
+  Screen,
+  Source,
+} from "./core/Router"
+export type { CacheKey } from "./core/Store"

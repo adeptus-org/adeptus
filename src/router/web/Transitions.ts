@@ -38,9 +38,7 @@ const sharesLayout = (from: Screen<AnyRoute>, to: Screen<AnyRoute>) => {
  * `view-transition-name` is that name. The drawing itself is the outlet's,
  * which follows the router's state as it is published.
  */
-export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
-  Layer.effect(
-    Renderer.Renderer,
+export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
     Effect.gen(function*() {
       // A view transition's update is a callback of the document's: it runs the
       // publishing in this scope, and ends with it.
@@ -94,6 +92,10 @@ export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: Transition
           if (cause === "navigation") focus()
         })
 
-      return { show }
-    }),
-  )
+      // A screen's lazy views load before it is committed.
+      return { show, prepare: views.prepare } satisfies Renderer.RendererShape
+    })
+
+/** `make` as the Layer of the Renderer port. */
+export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
+  Layer.effect(Renderer.Renderer, make(views, options))

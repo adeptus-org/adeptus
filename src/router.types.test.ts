@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Route } from "./router"
-import { Views } from "./router/web"
+import { Views } from "./router/web/advanced"
 
 const ProjectId = Schema.String.check(Schema.isUUID()).pipe(Schema.brand("ProjectId"))
 type ProjectId = typeof ProjectId.Type
@@ -174,3 +174,83 @@ Route.define("/typed-actions/:id", {
     }),
   }),
 })
+
+// Pages: one per route of the tree, typed by it --------------------------------
+import { Layer } from "effect"
+import { InvalidPages, Page, RootNotFound, start, WebRouter } from "./router/web"
+import type { NavigationUnsupported } from "./router"
+
+const inner = Route.define("/extras/:id/inner", { id: "inner", params, load: () => Effect.succeed(1) })
+const shell = Route.define("/extras/:id", { id: "shell", params, load: () => Effect.succeed({ name: "s" }), children: [inner] })
+const tree = [shell, typed] as const
+
+// Inline: the props come from the route, the data, the params and the typed error.
+const shellPage = Page.of(shell, {
+  views: {
+    ready: (props) => {
+      const name: string = props.data.name
+      const id: ProjectId = props.params.id
+      // @ts-expect-error The loader gives no `title`.
+      props.data.title
+      return document.createTextNode(`${name} ${id}`)
+    },
+    frame: (props) => document.createTextNode(props.params.id),
+  },
+})
+const innerPage = Page.of(inner, { views: { ready: (props) => document.createTextNode(props.data.toFixed(0)) } })
+const typedPage = Page.of(typed, {
+  views: {
+    ready: (props) => document.createTextNode(props.data),
+    error: (props) => {
+      if (props.error._tag === "LoadFailed") {
+        const where: "origin" | "destination" = props.error.error.where
+        return document.createTextNode(where)
+      }
+      return document.createTextNode(props.error.message)
+    },
+  },
+})
+
+// Declared apart, by the route and the state.
+const shellReady: Page.View<typeof shell, "ready"> = (props) => document.createTextNode(props.data.name)
+Page.of(shell, { views: { ready: shellReady } })
+Page.of(shell, { views: { ready: Page.lazy(() => Promise.resolve(shellReady)) } })
+
+// A view that asks for what the loader does not give is refused, given at once or lazily.
+const wantsTitle = (props: { readonly data: { readonly title: string } }) => document.createTextNode(props.data.title)
+// @ts-expect-error `shell` gives { name }, not { title }.
+Page.of(shell, { views: { ready: wantsTitle } })
+// @ts-expect-error The same, through a module loaded later.
+Page.of(shell, { views: { ready: Page.lazy(() => Promise.resolve(wantsTitle)) } })
+
+export function startTyped(catalog: Layer.Layer<Catalog>) {
+  // Every route of the tree, the layout's child included, has its page.
+  const ok = WebRouter.layer({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view" })
+  // The layer needs what the loaders need, and fails with what starting can fail with.
+  const services: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | RootNotFound, Catalog> = ok
+  // @ts-expect-error Without Catalog it is not a whole app.
+  const whole: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | RootNotFound> = ok
+  // @ts-expect-error The child `inner` has no page.
+  WebRouter.layer({ routes: tree, pages: [shellPage, typedPage], root: "#view" })
+  // @ts-expect-error `page` is not a route of the tree.
+  WebRouter.layer({ routes: tree, pages: [shellPage, innerPage, typedPage, Page.of(page, { views: { ready: () => document.createTextNode("") } })], root: "#view" })
+
+  // start: the loaders' services are required, and typed.
+  void start({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view", provide: catalog })
+  // @ts-expect-error `typed` needs Catalog.
+  void start({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view" })
+  // A tree that needs nothing needs no `provide`.
+  void start({ routes: [page], pages: [Page.of(page, { views: { ready: (props) => document.createTextNode(props.data) } })], root: "#view" })
+
+  // The service, typed by the routes.
+  const program = Effect.gen(function*() {
+    const router = yield* WebRouter.typed(tree)
+    const screen = router.snapshot().screen
+    if (screen._tag === "Ready" && screen.routeId === "inner") {
+      const value: number = screen.data
+      return value
+    }
+    return 0
+  })
+  return [services, whole, program]
+}

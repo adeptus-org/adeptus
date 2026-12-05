@@ -1,4 +1,5 @@
 import { Effect, FiberSet, Scope } from "effect"
+import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
 import type { ErrorViewProps, View, Views, ViewTools } from "./View"
@@ -7,10 +8,11 @@ import type { LayoutScreen, Router, RouterState } from "../core/Router"
 export interface OutletOptions {
   /** For an address no route matches (only seen on a first load). */
   readonly notFound: View<ViewTools & { readonly error: RouteNotFound }>
-  /** For a route with no `errorView` of its own. */
+  /** For a route with no `error` view of its own, and for a view whose module did
+   * not load (`ViewUnavailable`). */
   readonly errorView: View<ErrorViewProps<unknown>>
   /** The first screen while its data loads, and an `immediate` commit for a route
-   * with no `loadingView` of its own. */
+   * with no `loading` view of its own (or one whose module has not loaded yet). */
   readonly loadingView: View<ViewTools>
   /** After a new page is drawn: to set the title, for instance. */
   readonly onScreen?: (outlet: HTMLElement) => void
@@ -154,10 +156,11 @@ export const mount = <Rt extends AnyRoute>(
 
     const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Level => {
       const route = router.routes.find((candidate) => candidate.id === layout.routeId)
-      const drawn = views.of(layout.routeId)
+      const ready = views.of(layout.routeId)?.ready.now()
       const own = listeners()
-      const node = drawn
-        ? drawn.ready({
+      if (!ready) console.warn(`The view of layout ${layout.routeId} is not loaded; its pages are drawn without it.`)
+      const node = ready
+        ? ready({
           ...tools(href, own),
           dataKey: layout.key,
           params: layout.params,
@@ -216,27 +219,34 @@ export const mount = <Rt extends AnyRoute>(
         const route = router.routes.find((candidate) => candidate.id === screen.routeId)
         const drawn = views.of(screen.routeId)
         const base = tools(screen.href, page)
+        // A lazy view whose module is not here (it failed to load, or a screen that
+        // could not wait for it) is drawn by the app's own views instead.
+        const loadingView = drawn?.loading?.now()
+        const errorView = drawn?.error?.now()
+        const readyView = drawn?.ready.now()
         let node: Node
         switch (screen._tag) {
           case "NotFound":
             node = options.notFound({ ...base, error: screen.error })
             break
           case "Loading":
-            node = drawn?.loading
-              ? drawn.loading({ ...base, params: screen.params })
+            node = loadingView
+              ? loadingView({ ...base, params: screen.params })
               : options.loadingView(base)
             break
           case "Failed":
           case "Invalid":
-            node = (drawn?.error ?? options.errorView)({
+            node = (errorView ?? options.errorView)({
               ...base,
               error: screen.error,
               retry: screen._tag === "Failed" ? () => run(router.reload) : null,
             })
             break
           case "Ready":
-            node = drawn
-              ? drawn.ready({
+            node = !drawn
+              ? document.createComment(`route ${screen.routeId} has no view`)
+              : readyView
+              ? readyView({
                 ...base,
                 dataKey: screen.key,
                 params: screen.params,
@@ -246,11 +256,16 @@ export const mount = <Rt extends AnyRoute>(
                 setVisit: (visit: never) => run(router.setVisit(route as Rt, visit)),
                 onUpdate: (listener: Update) => page.updates.push(listener),
               })
-              : document.createComment(`route ${screen.routeId} has no view`)
+              : options.errorView({
+                ...base,
+                error: new ViewUnavailable({ routeId: screen.routeId, reason: "its view is not loaded" }),
+                retry: () => run(router.reload),
+              })
         }
         // The route's frame, drawn with its params alone, stays while its state
         // changes on the same address; another route or address draws it anew.
-        const framed = drawn?.layout && screen._tag !== "NotFound" && screen._tag !== "Invalid" ? drawn.layout : undefined
+        const frameView = drawn?.frame?.now()
+        const framed = frameView && screen._tag !== "NotFound" && screen._tag !== "Invalid" ? frameView : undefined
         if (!framed) {
           frame = null
           target.replaceChildren(node)
@@ -328,6 +343,9 @@ export const mount = <Rt extends AnyRoute>(
       Effect.sync(() => {
         stop()
         unmark()
+        // Unmounted: what it drew goes with it.
+        outlet.replaceChildren()
+        delete outlet.dataset.route
       })
     )
   })

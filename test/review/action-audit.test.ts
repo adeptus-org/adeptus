@@ -1,7 +1,8 @@
 import { Effect, Layer, Schema, Fiber } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Store, Navigation, Route, Router } from "../../src/router"
+import { Route, Router } from "../../src/router"
+import { Store, Navigation } from "../../src/router/advanced"
 
 const form = (intent: string, fields: Record<string,string> = {}) => {
   const data = new FormData()

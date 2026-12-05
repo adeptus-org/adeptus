@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { Effect, Layer } from "effect"
 import { expect, it } from "vitest"
-import { Navigation, Route, Router, Store } from "../../src/router"
-import { Outlet, type ViewProps, Views } from "../../src/router/web"
+import { Route, Router } from "../../src/router"
+import { Navigation, Store } from "../../src/router/advanced"
+import { type ViewProps } from "../../src/router/web"
+import { Outlet, Views } from "../../src/router/web/advanced"
 
 // From the review of a9f6224. The view was a method, whose parameter is compared
 // both ways, so a view asking for a field the loader does not return compiled and

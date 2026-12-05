@@ -1,6 +1,7 @@
 import { Effect, Fiber, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Navigation, Route, Router, Store } from "../src/router"
+import { Route, Router } from "../src/router"
+import { Navigation, Store } from "../src/router/advanced"
 
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
 
