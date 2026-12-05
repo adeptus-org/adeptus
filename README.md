@@ -33,7 +33,9 @@ npm run review     # las pruebas de navegador de la revisión adversarial (scrip
     con el ETag (304 si nada cambió) en vez de contestar con su copia vieja. Sin headers, vale
     `staleTime`. No hace falta nada especial en el servidor: son headers estándar.
   - `onLoadError`: `origin` (el error se muestra en el enlace y no se navega) o `destination`.
-  - `view`, `errorView`, `loadingView`: lo que dibuja el `Outlet`.
+  - `view`, `errorView`, `loadingView`: lo que dibuja el `Outlet`. La vista se comprueba contra lo
+    que da el loader, también si se pasa por nombre: una vista que pide un campo que el loader no
+    devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros y su visita).
   - `children`: rutas que se dibujan dentro de esta, que pasa a ser su layout. Su `view` tiene un
     elemento con `data-router-outlet` donde va la hija. Los loaders del layout y de la hija corren en
     paralelo. Entre dos hijas del mismo layout, el layout no se desmonta: conserva su DOM y su estado
@@ -57,7 +59,11 @@ npm run review     # las pruebas de navegador de la revisión adversarial (scrip
   `layerLocalStorage`) guarda lo que la ruta declara en `persist`, con los plazos de su respuesta. Cada
   clave lleva una versión (un token por escritura, distinto entre pestañas) para descartar fotos viejas
   del historial. Las claves son por entidad (la opción `key` de la ruta), así que dos rutas que muestran
-  lo mismo comparten el valor.
+  lo mismo comparten el valor. `set` y `update` toman una `CacheKey<A>`, que dice qué valor guarda:
+  la de una ruta es `route.cacheKey({ params, url })` (y en su vista, `props.dataKey`), y
+  `DataCache.key<A>(nombre)` hace una para lo demás. Un string suelto no compila, y una escritura que no
+  cumple el schema con que se lee la clave (el `persist` de la ruta) se rechaza como defecto
+  (`InvalidCacheWrite`) sin escribir nada.
 - `src/router/NavigationBackend.ts`: la navegación (Navigation API nativa, emulada o en memoria).
 - `src/router/Router.ts`: orquesta las dos cosas: decide cada navegación y lee a través del cache.
 - `src/router/Outlet.ts`: monta la vista de cada ruta. Una pantalla nueva reemplaza la anterior; la

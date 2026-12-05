@@ -59,6 +59,26 @@ export type VersionToken = typeof VersionToken.Type
 
 export type Codec = Schema.Codec<any, any>
 
+declare const CacheKeyType: unique symbol
+
+/**
+ * A key that says what its value is: what `set` and `update` take, so a write of the
+ * wrong type does not compile. A route gives its own (`route.cacheKey`, and a view's
+ * `dataKey`); `DataCache.key` makes one for anything else. At run time it is the
+ * key's name, so it is read and expired as any key is.
+ */
+export type CacheKey<A> = string & { readonly [CacheKeyType]: (a: A) => A }
+
+/** A key for a value of type `A`. */
+export const key = <A>(name: string): CacheKey<A> => name as CacheKey<A>
+
+/** A value written to a key that does not fit the schema the key is read with: a
+ * bug, since `CacheKey` keeps it from compiling. The write is refused, as a defect. */
+export class InvalidCacheWrite extends Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
+  key: Schema.String,
+  issue: Schema.String,
+}) {}
+
 export interface ReadOptions {
   readonly staleMillis: number
   readonly force: boolean
@@ -86,9 +106,10 @@ export interface DataCacheShape {
   readonly seed: (key: string, data: unknown, version: string) => Effect.Effect<boolean>
   /** Whether a snapshot taken at `version` is still the latest value of the key. */
   readonly isCurrent: (key: string, version: string) => Effect.Effect<boolean>
-  /** Writes a value, as a change made by the app would. */
-  readonly set: (key: string, data: unknown) => Effect.Effect<void>
-  readonly update: (key: string, change: (data: unknown) => unknown) => Effect.Effect<void>
+  /** Writes a value, as a change made by the app would. A value that does not fit the
+   * schema the key is read with dies with `InvalidCacheWrite`, and nothing is written. */
+  readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<void>
+  readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => Effect.Effect<void>
   /** Marks the key stale: the next read draws it and loads it again behind it. */
   readonly invalidate: (key: string) => Effect.Effect<void>
   /** The key's current version: a token, "" when none was written. */
@@ -350,7 +371,19 @@ export const make: Effect.Effect<
     return { data: result.data, source: "network" as const, keep: result.keep }
   })
 
+  /** A write the app makes must fit the schema its key is read with, if it has one:
+   * what is drawn and what is persisted are then always what the route declared. */
+  const checked = (name: string, data: unknown) => {
+    const schema = peekEntry(name).schema
+    if (!schema) return Effect.void
+    return Schema.decodeUnknownEffect(Schema.toType(schema))(data).pipe(
+      Effect.catch((error) => Effect.die(new InvalidCacheWrite({ key: name, issue: error.message }))),
+      Effect.asVoid,
+    )
+  }
+
   const setValue = Effect.fn("DataCache.set")(function*(name: string, data: unknown) {
+    yield* checked(name, data)
     const at = now()
     const held = peekEntry(name).held
     const freshFor = held ? Math.max(0, held.freshUntil - at) : 0
@@ -381,9 +414,12 @@ export const make: Effect.Effect<
     }),
     isCurrent: (name, snapshot) => Effect.map(version(name), (current) => current === "" || current === snapshot),
     set: setValue,
-    update: Effect.fn("DataCache.update")(function*(name: string, change: (data: unknown) => unknown) {
+    update: Effect.fn("DataCache.update")(function*(name: string, change: (data: never) => unknown) {
       const held = peekEntry(name).held
-      if (held) yield* write(name, change(held.base), held.freshUntil, held.usableUntil)
+      if (!held) return
+      const next = change(held.base as never)
+      yield* checked(name, next)
+      yield* write(name, next, held.freshUntil, held.usableUntil)
     }),
     invalidate: (name) =>
       SynchronizedRef.update(state, (s) =>

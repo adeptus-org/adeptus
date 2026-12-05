@@ -1,4 +1,5 @@
 import { Duration, Effect, Result, Schema, SchemaIssue } from "effect"
+import type { CacheKey } from "./DataCache"
 import { InvalidRouteParams } from "./errors"
 import type { LoadError } from "./errors"
 import { motionOf } from "./Motion"
@@ -116,14 +117,18 @@ export interface ViewTools {
   /** The data cache, for a change the app makes: every screen showing the key is
    * drawn with it, and Back finds it. */
   readonly cache: {
-    readonly update: (key: string, change: (data: any) => unknown) => void
+    /** Typed by the key: a view's own is `dataKey`, another route's `route.cacheKey`. */
+    readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => void
     readonly invalidate: (key: string) => void
   }
 }
 
-export interface ViewProps<Params, Data, Res, Visit> extends ViewTools {
-  /** The data cache's key for `data` (the route's `key`). */
-  readonly dataKey: string
+/** Invariant in each of its types: a route's views are methods, whose parameter is
+ * compared both ways, and only invariance keeps a view from asking for more than
+ * its route gives it. */
+export interface ViewProps<in out Params, in out Data, Res, in out Visit> extends ViewTools {
+  /** The data cache's key for `data` (the route's `key`), typed by it. */
+  readonly dataKey: CacheKey<Data>
   readonly params: Params
   readonly data: Data
   readonly resources: Res
@@ -134,7 +139,7 @@ export interface ViewProps<Params, Data, Res, Visit> extends ViewTools {
   readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly visit: Visit | null }) => void) => void
 }
 
-export interface ErrorViewProps<E> extends ViewTools {
+export interface ErrorViewProps<in out E> extends ViewTools {
   readonly error: LoadError<E> | InvalidRouteParams
   /** Loads the page again; null when trying again cannot help (a bad URL). */
   readonly retry: (() => void) | null
@@ -225,7 +230,10 @@ interface RouteOptions<
    * says (handed to `respond`). A response that says nothing falls back to `staleTime`. */
   readonly freshness?: "staleTime" | "http"
   // Methods, not function properties: a view written elsewhere and passed by name
-  // then takes part in inference without deciding the loader's types.
+  // then takes part in inference as a loader does, and the resources are still
+  // inferred from `resources`. A method's parameter is compared both ways, so
+  // `ViewProps` is invariant in what it carries (`in out`): a view that asks for
+  // more than the loader gives (a field it does not return) is refused.
   view?(props: ViewProps<Params, Data, ResourceStates<Res>, VisitOf<VS>>): Node
   errorView?(props: ErrorViewProps<E>): Node
   /** Drawn while an `immediate` commit waits for its data. */
@@ -269,7 +277,8 @@ type WithParams<
   Acts extends Actions,
   Ch extends ReadonlyArray<AnyRoute>,
 > =
-  RouteOptions<Id, S["Type"], Data, E, R, Res, VS, Acts, Ch> & {
+  & RouteOptions<Id, S["Type"], Data, E, R, Res, VS, Acts, Ch>
+  & {
     readonly params: S & CheckKeys<NoInfer<Path>, NoInfer<S>>
   }
 type WithoutParams<
@@ -337,6 +346,9 @@ export interface DefinedRoute<
   readonly params: S
   readonly load: (context: LoadContext<Decoded<S>>) => Effect.Effect<Data, E, R>
   readonly href: Href<Decoded<S>>
+  /** The data cache's key for this route's data at an address, typed by the data:
+   * what `cache.set` and `cache.update` take. */
+  readonly cacheKey: (context: { readonly params: Decoded<S>; readonly url: URL }) => CacheKey<Data>
   /** Types only. */
   readonly "~types": {
     readonly params: Decoded<S>
@@ -424,6 +436,14 @@ function define<
 function define(input: string | object, options?: object): unknown {
   const spec = (typeof input === "string" ? { ...options, path: input } : input) as AnyOptions & { path: string }
   const placement = spec.onLoadError ?? "origin"
+  // Without a key: the address the route itself matched. A layout matches only its
+  // prefix, so its pages, and their queries, never change what it is.
+  const keyOf = (params: unknown, url: URL) => {
+    if (spec.key) return spec.key({ params: params as never, url })
+    if (!spec.children?.length) return `${spec.id}:${url.pathname}${url.search}`
+    const own = spec.path === "/" ? 1 : spec.path.split("/").length
+    return `${spec.id}:${url.pathname.split("/").slice(0, own).join("/") || "/"}`
+  }
   const enterMotion = motionOf(spec.enter)
   const exitMotion = motionOf(spec.exit)
   return {
@@ -439,14 +459,8 @@ function define(input: string | object, options?: object): unknown {
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
     tagsOf: (params: unknown, data: unknown) => spec.tags ? spec.tags({ params: params as never, data }) : [],
     actionsOf: spec.actions ? spec.actions({ action: (action) => action }) : {},
-    // Without a key: the address the route itself matched. A layout matches only its
-    // prefix, so its pages, and their queries, never change what it is.
-    keyOf: (params: unknown, url: URL) => {
-      if (spec.key) return spec.key({ params: params as never, url })
-      if (!spec.children?.length) return `${spec.id}:${url.pathname}${url.search}`
-      const own = spec.path === "/" ? 1 : spec.path.split("/").length
-      return `${spec.id}:${url.pathname.split("/").slice(0, own).join("/") || "/"}`
-    },
+    keyOf,
+    cacheKey: ({ params, url }: { params: unknown; url: URL }) => keyOf(params, url),
     resourcesOf: (context: { data: unknown; params: unknown }) =>
       spec.resources ? spec.resources(context as { data: unknown; params: never }) : {},
     views: { view: spec.view, errorView: spec.errorView, loadingView: spec.loadingView },

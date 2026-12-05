@@ -6,7 +6,7 @@ import { DataCache, Freshness, NavigationBackend, Route, Router } from "../../sr
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
 const readOptions = { force: false, staleMillis: 60_000 }
-const key = "shared"
+const key = DataCache.key<string>("shared")
 
 it("coalesces two overlapping forced revalidations of the same key", () => run(Effect.gen(function* () {
   const cache = yield* DataCache.make

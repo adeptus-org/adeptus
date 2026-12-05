@@ -94,7 +94,7 @@ describe("nested routes", () => {
       Effect.gen(function*() {
         yield* router.navigate("/teams/1/settings")
         const page = router.snapshot().screen.screenId
-        yield* router.cache.set("team:1", "renamed")
+        yield* router.cache.set(DataCache.key<string>("team:1"), "renamed")
         yield* Effect.sleep("10 millis")
         expect(layoutsOf(router)[0]?.data).toBe("renamed")
         expect(router.snapshot().screen.screenId).toBe(page)
