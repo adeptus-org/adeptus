@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Effect Router</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/">Effect Router</a>
+      <dl class="status">
+        <div><dt>URL</dt><dd id="current-path"></dd></div>
+        <div><dt>Transporte</dt><dd id="transport"></dd></div>
+        <div><dt>Pantalla</dt><dd id="restoration"></dd></div>
+      </dl>
+    </header>
+    <fieldset class="scenarios">
+      <legend>Próxima carga de un proyecto</legend>
+      <label><input type="radio" name="scenario" value="success" checked /> Funciona</label>
+      <label><input type="radio" name="scenario" value="source" /> Falla en el enlace</label>
+      <label><input type="radio" name="scenario" value="destination" /> Falla en el destino</label>
+    </fieldset>
+    <main id="view" tabindex="-1"></main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
