@@ -1,5 +1,6 @@
 import { Cause } from "effect"
-import type { ErrorViewProps, ResourceState, ViewProps, ViewTools } from "../router"
+import type { ResourceState } from "../router"
+import type { ErrorViewProps, ViewProps, ViewTools } from "../router/web"
 import type { Activity, Project, ProjectCard, ProjectFailure, ProjectId } from "./api"
 
 // Building blocks -------------------------------------------------------------

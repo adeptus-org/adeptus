@@ -32,7 +32,8 @@ import {
 import type { ActionError, LoadError } from "./errors"
 import { Navigation } from "../navigation/Navigation"
 import type { CommitMode, Decision, NavigationRequest } from "../navigation/Navigation"
-import { install } from "../web/Motion"
+import { Renderer } from "./Renderer"
+import type { Cause as ShowCause } from "./Renderer"
 import { flatten, FormFields, match, matchChain, rank, runLoader, selectRoute } from "./Route"
 import type {
   ActionErrorOf,
@@ -175,9 +176,6 @@ export type DocumentLoad = typeof DocumentLoad.Type
 
 export interface RouterOptions<Rt extends AnyRoute> {
   readonly routes: ReadonlyArray<Rt>
-  /** What takes the focus once a screen is drawn. Defaults to the first element
-   * marked `data-router-focus`. Not run for the first screen. */
-  readonly focus?: () => HTMLElement | null
 }
 
 export interface Router<Rt extends AnyRoute> {
@@ -266,12 +264,10 @@ export const make = <Rt extends AnyRoute>(
     // Runs what the browser or the DOM starts (a dropped request, a view transition's
     // update) in this scope, and ends with it.
     const fork = yield* FiberSet.makeRuntime<never>()
-    const promise = yield* FiberSet.makeRuntimePromise<never>()
+    const renderer = yield* Renderer
     // Called synchronously on each change: a view transition's update must find the
     // document drawn when it returns, which a Stream's subscriber, a fiber, cannot do.
     const drawers = new Set<(state: RouterState<Rt>) => void>()
-    const focusTarget = options.focus ??
-      (() => typeof document === "undefined" ? null : document.querySelector<HTMLElement>("[data-router-focus]"))
     const screens = MutableRef.make(0)
     const nextScreen = () => MutableRef.incrementAndGet(screens)
 
@@ -630,44 +626,27 @@ export const make = <Rt extends AnyRoute>(
 
     const layoutsOf = (screen: Screen<Rt>): ReadonlyArray<LayoutScreen> =>
       screen._tag === "Ready" || screen._tag === "Failed" ? screen.layouts : []
-    const sharesLayout = (from: Screen<Rt>, to: Screen<Rt>) => {
-      const a = layoutsOf(from)[0]
-      const b = layoutsOf(to)[0]
-      return a !== undefined && b !== undefined && a.routeId === b.routeId && a.key === b.key
-    }
 
-    const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<RouterState<Rt>>, request: NavigationRequest | null) {
-        // Worked out as it is published: a view transition publishes a frame or more
-        // later, and what another navigation set meanwhile (its pending) must stand.
-        const patch = makePatch()
-        yield* FiberSet.clear(screenFibers)
-        const from = allRoutes.find((route) => route.id === now().screen.routeId)
-        const to = allRoutes.find((route) => route.id === patch.screen?.routeId)
-        const motions = [from?.exitMotion, to?.enterMotion].filter((motion) => motion !== undefined)
-        const canTransition = request !== null && !request.drawnByBrowser && motions.length > 0 &&
-          typeof document !== "undefined" && typeof document.startViewTransition === "function" &&
-          !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches &&
-          patch.screen?.href !== now().screen.href
-        if (canTransition) {
-          motions.forEach(install)
-          // A layout that stays: only the page inside it moves (its outlet carries the
-          // name router-outlet, which the motions animate); the layout stands still.
-          const root = document.documentElement
-          root.dataset.routerScope = patch.screen && sharesLayout(now().screen, patch.screen) ? "outlet" : "root"
-          const transition = document.startViewTransition({
-            types: motions.map((motion) => motion.name),
-            update: () => promise(Effect.suspend(() => publish(makePatch()))),
-          })
-          transition.ready.catch(() => undefined)
-          transition.finished.catch(() => undefined).finally(() => {
-            delete root.dataset.routerScope
-          })
-          yield* Effect.promise(() => transition.updateCallbackDone.catch(() => undefined))
-        } else {
-          yield* publish(patch)
-        }
-        if (request && !request.initial) focusTarget()?.focus({ preventScroll: true })
-      })
+    /** Hands the next screen to the renderer, which shows it (in a view transition,
+     * say) and publishes it with `apply`. The patch is worked out again as it is
+     * published: a view transition publishes a frame or more later, and what another
+     * navigation set meanwhile (its pending) must stand. */
+    const show = Effect.fn("Router.show")(function*(
+      cause: ShowCause,
+      makePatch: () => Partial<RouterState<Rt>>,
+      drawnByBrowser = false,
+    ) {
+      const to = makePatch().screen ?? now().screen
+      yield* renderer.show(
+        { cause, from: now().screen, to, drawnByBrowser },
+        Effect.suspend(() => publish(makePatch())),
+      )
+    })
+
+    const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<RouterState<Rt>>, request: NavigationRequest) {
+      yield* FiberSet.clear(screenFibers)
+      yield* show(request.initial ? "first" : "navigation", makePatch, request.drawnByBrowser)
+    })
 
     // A navigation ----------------------------------------------------------
 
@@ -819,11 +798,8 @@ export const make = <Rt extends AnyRoute>(
             }
             if (Result.isFailure(loaded)) return
             const ready = yield* readyScreen(found, url, loaded.success.data, visit, held, loaded.success.keep)
-            // The loading view goes, and the focus it held with it: it moves to the page.
-            yield* publish({ screen: ready.screen, source: loaded.success.source })
-            if (typeof document !== "undefined" && (document.activeElement === null || document.activeElement === document.body)) {
-              focusTarget()?.focus({ preventScroll: true })
-            }
+            // The loading view goes, and the focus it held with it: the renderer moves it to the page.
+            yield* show("arrived", () => ({ screen: ready.screen, source: loaded.success.source }))
             yield* ready.start
           })
           return commit({ screen: shown }, FiberSet.run(screenFibers, loadInPlace))

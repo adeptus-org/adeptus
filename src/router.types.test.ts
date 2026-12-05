@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Route } from "./router"
+import { Views } from "./router/web"
 
 const ProjectId = Schema.String.check(Schema.isUUID()).pipe(Schema.brand("ProjectId"))
 type ProjectId = typeof ProjectId.Type
@@ -101,21 +102,27 @@ const withExtras = Route.define("/extras/:id", {
   load: ({ params }) => Effect.succeed({ title: String(params.id) }),
   resources: ({ data }) => ({ length: Effect.succeed(data.title.length), owner: Effect.fail(new NotThere({ where: "destination" })) }),
   visit: Schema.Struct({ tab: Schema.Literals(["a", "b"]) }),
-  view: (props) => {
-    const title: string = props.data.title
-    const tab: "a" | "b" | undefined = props.visit?.tab
-    // @ts-expect-error The visit is decoded with its schema: "c" is not a tab.
-    props.setVisit({ tab: "c" })
-    if (props.resources.length._tag === "Ready") {
-      const length: number = props.resources.length.value
-      return document.createTextNode(`${title} ${tab} ${length}`)
-    }
-    if (props.resources.owner._tag === "Failed" && props.resources.owner.error._tag === "LoadFailed") {
-      const where: "origin" | "destination" = props.resources.owner.error.error.where
-      return document.createTextNode(where)
-    }
-    // @ts-expect-error No resource is named `missing`.
-    return props.resources.missing
+})
+
+// The web views of a route are typed by it too, in the table that holds them.
+export const extrasViews = Views.make<typeof withExtras>({
+  extras: {
+    view: (props) => {
+      const title: string = props.data.title
+      const tab: "a" | "b" | undefined = props.visit?.tab
+      // @ts-expect-error The visit is decoded with its schema: "c" is not a tab.
+      props.setVisit({ tab: "c" })
+      if (props.resources.length._tag === "Ready") {
+        const length: number = props.resources.length.value
+        return document.createTextNode(`${title} ${tab} ${length}`)
+      }
+      if (props.resources.owner._tag === "Failed" && props.resources.owner.error._tag === "LoadFailed") {
+        const where: "origin" | "destination" = props.resources.owner.error.error.where
+        return document.createTextNode(where)
+      }
+      // @ts-expect-error No resource is named `missing`.
+      return props.resources.missing
+    },
   },
 })
 export const extrasVisit: VisitTypeOf<typeof withExtras> = { tab: "a" }

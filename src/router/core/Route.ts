@@ -2,8 +2,6 @@ import { Duration, Effect, Schema, SchemaIssue } from "effect"
 import type { CacheKey } from "./Store"
 import { InvalidRouteParams } from "./errors"
 import type { LoadError } from "./errors"
-import { motionOf } from "../web/Motion"
-import type { Motion, MotionInput } from "../web/Motion"
 
 type Values = Readonly<Record<string, unknown>>
 
@@ -81,7 +79,7 @@ export interface Persist<Data, Res> {
   readonly resources?: { readonly [K in keyof Res]?: Schema.Codec<SuccessOf<Res[K]>, any> }
 }
 
-// Views -----------------------------------------------------------------------
+// Forms and links -------------------------------------------------------------
 
 /** A form's fields, by name, as an action receives them before its own schema. */
 export const FormFields = Schema.Record(Schema.String, Schema.String)
@@ -101,51 +99,6 @@ export const LinkStatus = Schema.Struct({
 })
 export type LinkStatus = typeof LinkStatus.Type
 
-/** What every view is given besides its own data. */
-export interface ViewTools {
-  readonly url: URL
-  /** Calls `listener` now and whenever the state of a link changes, for as long
-   * as the view is on screen. `key` tells apart two links to one address. */
-  readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void) => void
-  readonly navigate: (href: string, options?: { readonly key?: string }) => void
-  /** Calls `listener` now and whenever the state of one of this page's actions
-   * changes: pending while it runs (with what was sent), its error if it failed. */
-  readonly actionState: (intent: string, listener: (state: ActionStatus) => void) => void
-  /** Calls `listener` now and whenever another page is drawn under this view: how a
-   * layout knows which of its children is on screen, to mark its tab, say. */
-  readonly onPage: (listener: (page: { readonly routeId: string | null; readonly href: string }) => void) => void
-  /** The store, for a change the app makes: every screen showing the key is
-   * drawn with it, and Back finds it. */
-  readonly store: {
-    /** Typed by the key: a view's own is `dataKey`, another route's `route.cacheKey`. */
-    readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => void
-    readonly invalidate: (key: string) => void
-  }
-}
-
-/** Invariant in each of its types: a route's views are methods, whose parameter is
- * compared both ways, and only invariance keeps a view from asking for more than
- * its route gives it. */
-export interface ViewProps<in out Params, in out Data, Res, in out Visit> extends ViewTools {
-  /** The store key for `data` (the route's `key`), typed by it. */
-  readonly dataKey: CacheKey<Data>
-  readonly params: Params
-  readonly data: Data
-  readonly resources: Res
-  readonly visit: Visit | null
-  readonly setVisit: (visit: Visit) => void
-  /** Called when the same visit changes: a resource arrived, the data was
-   * loaded again behind a stale copy, or the visit was written. */
-  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly visit: Visit | null }) => void) => void
-}
-
-export interface ErrorViewProps<in out E> extends ViewTools {
-  readonly error: LoadError<E> | InvalidRouteParams
-  /** Loads the page again; null when trying again cannot help (a bad URL). */
-  readonly retry: (() => void) | null
-}
-
-export type View<Props> = (props: Props) => Node
 
 // Actions -----------------------------------------------------------------------
 
@@ -234,24 +187,13 @@ interface RouteOptions<
    * may then be drawn while it loads again, are what the response's `Cache-Control`
    * says (handed to `respond`). A response that says nothing falls back to `staleTime`. */
   readonly freshness?: "staleTime" | "http"
-  // Methods, not function properties: a view written elsewhere and passed by name
-  // then takes part in inference as a loader does, and the resources are still
-  // inferred from `resources`. A method's parameter is compared both ways, so
-  // `ViewProps` is invariant in what it carries (`in out`): a view that asks for
-  // more than the loader gives (a field it does not return) is refused.
-  view?(props: ViewProps<Params, Data, ResourceStates<Res>, VisitOf<VS>>): Node
-  errorView?(props: ErrorViewProps<E>): Node
-  /** Drawn while an `immediate` commit waits for its data. */
-  loadingView?(props: ViewTools & { readonly params: Params }): Node
-  /** Routes drawn inside this one, which is then their layout: its `view` holds an
-   * element marked `data-router-outlet`, where the matching child is drawn. A
+  /** Routes nested in this one, which is then their layout: its data loads beside
+   * theirs and stays while they change, and a renderer draws the child inside it. A
    * layout is not a page by itself; a child at its own path is its index. Children
    * give their whole path, the layout's included, and declare its params too, so
    * the layout's params reach them typed. Moving between two children of one
    * layout leaves the layout in place, with what it holds. */
   readonly children?: Ch
-  readonly enter?: MotionInput
-  readonly exit?: MotionInput
 }
 
 type SegmentField = Schema.ConstraintCodec<unknown, string> & {
@@ -316,8 +258,6 @@ export interface AnyRoute {
   readonly staleMillis: number
   readonly freshness: "staleTime" | "http"
   readonly commitWhen: CommitWhen
-  readonly enterMotion: Motion | undefined
-  readonly exitMotion: Motion | undefined
   readonly visitSchema: VisitSchema | undefined
   readonly persistSpec: Persist<unknown, Resources> | undefined
   readonly placementOf: (error: unknown) => ErrorPlacement
@@ -326,11 +266,6 @@ export interface AnyRoute {
   readonly actionsOf: Actions
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: unknown }) => Resources
   readonly children: ReadonlyArray<AnyRoute>
-  readonly views: {
-    readonly view: View<any> | undefined
-    readonly errorView: View<any> | undefined
-    readonly loadingView: View<any> | undefined
-  }
   readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, any>
 }
 
@@ -449,16 +384,12 @@ function define(input: string | object, options?: object): unknown {
     const own = spec.path === "/" ? 1 : spec.path.split("/").length
     return `${spec.id}:${url.pathname.split("/").slice(0, own).join("/") || "/"}`
   }
-  const enterMotion = motionOf(spec.enter)
-  const exitMotion = motionOf(spec.exit)
   return {
     ...spec,
     params: spec.params,
     staleMillis: Duration.toMillis(spec.staleTime ?? DEFAULT_STALE),
     freshness: spec.freshness ?? "staleTime",
     commitWhen: spec.commit ?? "when-ready",
-    enterMotion,
-    exitMotion,
     visitSchema: spec.visit as VisitSchema | undefined,
     persistSpec: spec.persist as Persist<unknown, Resources> | undefined,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
@@ -468,7 +399,6 @@ function define(input: string | object, options?: object): unknown {
     cacheKey: ({ params, url }: { params: unknown; url: URL }) => keyOf(params, url),
     resourcesOf: (context: { data: unknown; params: unknown }) =>
       spec.resources ? spec.resources(context as { data: unknown; params: never }) : {},
-    views: { view: spec.view, errorView: spec.errorView, loadingView: spec.loadingView },
     children: spec.children ?? [],
     // match() validated the input with this route's decoder. Only the router
     // crosses the boundary between routes with heterogeneous params.

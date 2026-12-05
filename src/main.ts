@@ -1,11 +1,13 @@
 import { Context, Effect, FiberSet, Layer, Ref, Schema } from "effect"
-import { Store, Navigation, Outlet, Router } from "./router"
+import { Navigation, Router, Store } from "./router"
+import { Outlet, Transitions } from "./router/web"
 import type { RouterService } from "./router"
 import { atlasId, NextScenario, ProjectApi, ProjectId } from "./demo/api"
 import type { Scenario } from "./demo/api"
 import { project, routes } from "./demo/routes"
 import type { AppRoute } from "./demo/routes"
 import { element, errorScreen, heading, loadingScreen } from "./demo/views"
+import { views } from "./demo/web"
 
 // Wiring --------------------------------------------------------------------
 
@@ -28,6 +30,8 @@ const CacheLayer = { memory: Store.layerMemory, session: Store.layerSessionStora
 const Services = ProjectApi.fake().pipe(Layer.provideMerge(NextScenario.layer))
 const AppLayer = Layer.effect(AppRouter, Router.make({ routes })).pipe(
   Layer.provide(Navigation.layerBrowser(preference === "auto" ? undefined : preference)),
+  // What draws it: the document, each screen in a View Transition.
+  Layer.provide(Transitions.layer(views)),
   Layer.provide(CacheLayer),
   Layer.provideMerge(Services),
 )
@@ -46,8 +50,8 @@ const program = Effect.gen(function*() {
   // What the page's buttons start runs in the program's scope.
   const run = yield* FiberSet.makeRuntime<AppRouter | NextScenario>()
 
-  // Each route's view, errorView and loadingView, drawn by the router's outlet.
-  yield* Outlet.mount(router, outlet, {
+  // Each route's view, errorView and loadingView, drawn by the outlet.
+  yield* Outlet.mount(router, outlet, views, {
     notFound: () => errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
     errorView: (props) => errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
     loadingView: loadingScreen,

@@ -1,6 +1,7 @@
 import { Effect, FiberSet, Scope } from "effect"
 import type { RouteNotFound } from "../core/errors"
-import type { ActionStatus, AnyRoute, ErrorViewProps, LinkStatus, View, ViewTools } from "../core/Route"
+import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
+import type { ErrorViewProps, View, Views, ViewTools } from "./View"
 import type { LayoutScreen, Router, RouterState } from "../core/Router"
 
 export interface OutletOptions {
@@ -63,6 +64,7 @@ const listeners = (): Listeners => ({ updates: [], links: [], pages: [], actions
 export const mount = <Rt extends AnyRoute>(
   router: Router<Rt>,
   outlet: HTMLElement,
+  views: Views<NoInfer<Rt>>,
   options: OutletOptions,
 ): Effect.Effect<void, never, Scope.Scope> =>
   Effect.gen(function*() {
@@ -72,7 +74,6 @@ export const mount = <Rt extends AnyRoute>(
     let levels: Array<Level> = []
     let page = listeners()
     let shown = -1
-    const routeOf = (id: string | null) => router.routes.find((candidate) => candidate.id === id)
 
     const tell = (link: Link, state: RouterState<Rt>) => {
       const found = router.link(state, link.href, link.key)
@@ -134,10 +135,11 @@ export const mount = <Rt extends AnyRoute>(
     }
 
     const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Level => {
-      const route = routeOf(layout.routeId)
+      const route = router.routes.find((candidate) => candidate.id === layout.routeId)
+      const drawn = views.of(layout.routeId)
       const own = listeners()
-      const node = route?.views.view
-        ? route.views.view({
+      const node = drawn
+        ? drawn.view({
           ...tools(href, own),
           dataKey: layout.key,
           params: layout.params,
@@ -190,7 +192,8 @@ export const mount = <Rt extends AnyRoute>(
       } else {
         shown = screen.screenId
         page = listeners()
-        const route = routeOf(screen.routeId)
+        const route = router.routes.find((candidate) => candidate.id === screen.routeId)
+        const drawn = views.of(screen.routeId)
         const base = tools(screen.href, page)
         let node: Node
         switch (screen._tag) {
@@ -198,21 +201,21 @@ export const mount = <Rt extends AnyRoute>(
             node = options.notFound({ ...base, error: screen.error })
             break
           case "Loading":
-            node = route?.views.loadingView
-              ? route.views.loadingView({ ...base, params: screen.params })
+            node = drawn?.loadingView
+              ? drawn.loadingView({ ...base, params: screen.params })
               : options.loadingView(base)
             break
           case "Failed":
           case "Invalid":
-            node = (route?.views.errorView ?? options.errorView)({
+            node = (drawn?.errorView ?? options.errorView)({
               ...base,
               error: screen.error,
               retry: screen._tag === "Failed" ? () => run(router.reload) : null,
             })
             break
           case "Ready":
-            node = route?.views.view
-              ? route.views.view({
+            node = drawn
+              ? drawn.view({
                 ...base,
                 dataKey: screen.key,
                 params: screen.params,

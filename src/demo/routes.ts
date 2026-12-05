@@ -1,17 +1,7 @@
 import { Effect, Schema } from "effect"
-import { Motion, Route } from "../router"
+import { Route } from "../router"
 import type { RoutesOf } from "../router"
 import { Project, ProjectApi, ProjectId } from "./api"
-import {
-  activityLoadingView,
-  activityView,
-  catalogView,
-  projectEditView,
-  projectErrorView,
-  projectLayoutView,
-  projectLoadingView,
-  projectView,
-} from "./views"
 
 const projectParams = Schema.Struct({ id: ProjectId })
 const findProject = ({ params }: { readonly params: { readonly id: ProjectId } }) =>
@@ -60,15 +50,6 @@ export const project = Route.define("/projects/:id", {
   // Typed: `error` is a ProjectFailure.
   onLoadError: (error) => error.presentation,
   staleTime: "20 seconds",
-
-  view: projectView,
-  errorView: projectErrorView,
-  // Entered by its address with nothing kept in the entry: the skeleton. With
-  // something kept (F5, Back into a fresh document), that is drawn instead.
-  loadingView: projectLoadingView,
-
-  enter: Motion.slideIn({ from: "end" }),
-  exit: Motion.slideOut({ to: "end" }),
 })
 
 /** The edit page under the same layout, sharing the project by key. */
@@ -90,11 +71,6 @@ export const projectEdit = Route.define("/projects/:id/editar", {
       invalidates: () => ["projects"],
     }),
   }),
-  view: projectEditView,
-  errorView: projectErrorView,
-  loadingView: projectLoadingView,
-  enter: Motion.slideIn({ from: "end" }),
-  exit: Motion.slideOut({ to: "end" }),
 })
 
 /**
@@ -110,8 +86,6 @@ export const projectLayout = Route.define("/projects/:id", {
   load: findProject,
   onLoadError: (error) => error.presentation,
   staleTime: "20 seconds",
-  view: projectLayoutView,
-  errorView: projectErrorView,
   children: [project, projectEdit],
 })
 
@@ -121,9 +95,6 @@ export const catalog = Route.define("/", {
   // Every list, whatever it was searched for, answers to "projects".
   tags: () => ["projects"],
   staleTime: "10 seconds",
-  view: (props) => catalogView(props, (id) => project.href({ id })),
-  enter: Motion.fadeIn(),
-  exit: Motion.fadeOut({ duration: 160 }),
 })
 
 export const activity = Route.define("/activity", {
@@ -133,10 +104,6 @@ export const activity = Route.define("/activity", {
   load: ({ cache, respond }) => Effect.flatMap(ProjectApi, (api) => api.activity({ cache, respond })),
   freshness: "http",
   commit: "immediate",
-  view: activityView,
-  loadingView: activityLoadingView,
-  enter: Motion.slideIn({ from: "bottom", distance: "1rem" }),
-  exit: Motion.fadeOut({ duration: 160 }),
 })
 
 export const routes = [catalog, projectLayout, activity] as const
