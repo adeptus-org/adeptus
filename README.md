@@ -125,6 +125,15 @@ El detalle:
     Effect, así que puede ser asíncrono; ninguno puede pedir servicios (no compila). La excepción es
     codificar params para `route.href`, que es síncrono porque lo llama una vista: un `encode` de params
     tiene que serlo.
+  - `search`: la consulta de la URL, tipada con un `Schema.Struct` de codecs desde texto
+    (`page: Schema.FiniteFromString`, `q: Schema.optional(Schema.String)`), como `validateSearch` de
+    TanStack Router. Se decodifica el primer valor de cada nombre (los nombres que el schema no tiene se
+    ignoran), y el loader, `key`, `tags`, `resources`, las acciones y las vistas reciben `search` ya
+    decodificado. `route.href(params, { search })` lo codifica (`catalog.href({ search: { q } })` en una
+    ruta sin params); sin `search` solo compila si todos sus campos son opcionales. Una consulta que el
+    schema rechaza es `InvalidSearch`, tipado, y se dibuja como `InvalidRouteParams`: en la vista `error`
+    de la ruta, sin cargar nada. Un cambio solo de la consulta navega como cualquier otro, y carga si
+    cambia la clave (sin `key`, la clave incluye la consulta).
   - `resources`: datos no críticos que arrancan después del commit y llegan solos, cada uno con su
     estado (`Loading`, `Ready`, `Failed`) y en el cache, así que Atrás los encuentra cargados.
   - `visit`: el estado de la visita, con Schema, en el state de la entrada de la Navigation API.

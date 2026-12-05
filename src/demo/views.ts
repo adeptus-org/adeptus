@@ -77,7 +77,10 @@ function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnch
 
 // The catalog -----------------------------------------------------------------
 
-export function catalogView(props: ViewProps<{}, ReadonlyArray<ProjectCard>, {}, never>, hrefOf: (id: ProjectId) => string) {
+export function catalogView(
+  props: ViewProps<{}, ReadonlyArray<ProjectCard>, {}, never, { readonly q?: string | undefined }>,
+  hrefOf: (id: ProjectId) => string,
+) {
   const intro = element("header", "view-heading")
   intro.append(heading("Proyectos"), element("p", "view-description", "Selecciona un proyecto para abrir su ficha."))
 
@@ -88,7 +91,7 @@ export function catalogView(props: ViewProps<{}, ReadonlyArray<ProjectCard>, {},
   const input = element("input", "")
   input.name = "q"
   input.placeholder = "Buscar por título"
-  input.value = props.url.searchParams.get("q") ?? ""
+  input.value = props.search.q ?? ""
   form.append(input, element("button", "", "Buscar"))
 
   const list = element("ul", "project-list")

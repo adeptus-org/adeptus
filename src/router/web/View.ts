@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import type { CacheKey } from "../core/Store"
 import { ViewUnavailable } from "../core/errors"
-import type { InvalidRouteParams, LoadError } from "../core/errors"
+import type { InvalidRouteParams, InvalidSearch, LoadError } from "../core/errors"
 import type { Target } from "../core/Renderer"
 import type {
   ActionStatus,
@@ -11,6 +11,7 @@ import type {
   LinkStatus,
   ParamsOf,
   ResourcesOf,
+  SearchOf,
   VisitTypeOf,
 } from "../core/Route"
 import { motionOf } from "./Motion"
@@ -41,10 +42,12 @@ export interface ViewTools {
 /** Invariant in each of its types: only invariance keeps a view from asking for
  * more than its route gives it, whether it is written in the table or passed by
  * name. */
-export interface ViewProps<in out Params, in out Data, Res, in out Visit> extends ViewTools {
+export interface ViewProps<in out Params, in out Data, Res, in out Visit, in out Search = {}> extends ViewTools {
   /** The store key for `data` (the route's `key`), typed by it. */
   readonly dataKey: CacheKey<Data>
   readonly params: Params
+  /** The query, decoded with the route's `search` schema. */
+  readonly search: Search
   readonly data: Data
   readonly resources: Res
   readonly visit: Visit | null
@@ -57,7 +60,7 @@ export interface ViewProps<in out Params, in out Data, Res, in out Visit> extend
 export interface ErrorViewProps<in out E> extends ViewTools {
   /** `ViewUnavailable` only reaches the app's own `errorView`: a route's view that
    * could not be loaded is drawn by it. */
-  readonly error: LoadError<E> | InvalidRouteParams | ViewUnavailable
+  readonly error: LoadError<E> | InvalidRouteParams | InvalidSearch | ViewUnavailable
   /** Loads the page again; null when trying again cannot help (a bad URL). */
   readonly retry: (() => void) | null
 }
@@ -151,9 +154,9 @@ export interface RouteView<R extends AnyRoute> {
 }
 
 /** What a route's `ready` view is given. */
-export type ReadyProps<R extends AnyRoute> = ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, VisitTypeOf<R>>
-/** What its `loading` and `frame` views are given: its params, before any data. */
-export type FrameProps<R extends AnyRoute> = ViewTools & { readonly params: ParamsOf<R> }
+export type ReadyProps<R extends AnyRoute> = ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, VisitTypeOf<R>, SearchOf<R>>
+/** What its `loading` and `frame` views are given: its params and query, before any data. */
+export type FrameProps<R extends AnyRoute> = ViewTools & { readonly params: ParamsOf<R>; readonly search: SearchOf<R> }
 
 /** How one route is drawn on the web, and how its screen comes in and goes out. */
 export interface RouteViews<R extends AnyRoute> {

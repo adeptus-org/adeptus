@@ -30,6 +30,7 @@ import {
   RouteNotFound,
   ViewUnavailable,
 } from "./errors"
+import type { InvalidSearch } from "./errors"
 import type { ActionError, LoadError } from "./errors"
 import { Navigation } from "../navigation/Navigation"
 import type { CommitMode, Decision, NavigationRequest } from "../navigation/Navigation"
@@ -46,6 +47,7 @@ import type {
   ParamsOf,
   ResourceState,
   ResourcesOf,
+  SearchOf,
   ServicesOf,
   RoutesOf,
   VisitTypeOf,
@@ -59,6 +61,8 @@ export interface LayoutScreen {
   /** The store key for its data: a change to it reaches the layout. */
   readonly key: string
   readonly params: unknown
+  /** Its query, decoded with its own `search` schema. */
+  readonly search: unknown
   readonly data: unknown
   /** Its resources, each with its own state, as a page's. */
   readonly resources: Readonly<Record<string, ResourceState<unknown, unknown>>>
@@ -73,6 +77,7 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
       readonly href: string
       readonly routeId: Rt["id"]
       readonly params: ParamsOf<Rt>
+      readonly search: SearchOf<Rt>
     }
     | {
       readonly _tag: "Ready"
@@ -82,6 +87,8 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
       readonly href: string
       readonly routeId: Rt["id"]
       readonly params: ParamsOf<Rt>
+      /** The query, decoded with the route's `search` schema. */
+      readonly search: SearchOf<Rt>
       readonly data: DataOf<Rt>
       /** The layouts around the page, outermost first. */
       readonly layouts: ReadonlyArray<LayoutScreen>
@@ -96,6 +103,7 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
       readonly href: string
       readonly routeId: Rt["id"]
       readonly params: ParamsOf<Rt>
+      readonly search: SearchOf<Rt>
       readonly error: LoadError<ErrorOf<Rt>>
       /** The layouts that loaded: the error is drawn inside the innermost of them. */
       readonly layouts: ReadonlyArray<LayoutScreen>
@@ -105,7 +113,7 @@ type ScreenOf<Rt> = Rt extends AnyRoute ?
       readonly screenId: number
       readonly href: string
       readonly routeId: Rt["id"]
-      readonly error: InvalidRouteParams
+      readonly error: InvalidRouteParams | InvalidSearch
     }
   : never
 
@@ -246,7 +254,7 @@ export interface Router<Rt extends AnyRoute> {
 const STATE_KEY = "effect-router"
 
 const address = (url: URL) => url.pathname + url.search + url.hash
-const dataKeyOf = (found: Match, url: URL) => found.route.keyOf(found.params, url)
+const dataKeyOf = (found: Match, url: URL) => found.route.keyOf(found.params, url, found.search)
 const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
 
 /** What the router keeps in a history entry, under its own key. The entry's state
@@ -326,7 +334,7 @@ export const make = <Rt extends AnyRoute>(
 
     function loading(url: URL, found: Found): Screen<Rt> {
       const id = nextScreen()
-      return { _tag: "Loading", screenId: id, href: address(url), routeId: found.route.id, params: found.params } as Screen<
+      return { _tag: "Loading", screenId: id, href: address(url), routeId: found.route.id, params: found.params, search: found.search } as Screen<
         Rt
       >
     }
@@ -336,7 +344,7 @@ export const make = <Rt extends AnyRoute>(
       return { _tag: "NotFound", screenId: nextScreen(), href, routeId: null, error: new RouteNotFound({ href }) }
     }
 
-    function invalid(url: URL, found: Match & { invalid: InvalidRouteParams }): Screen<Rt> {
+    function invalid(url: URL, found: Match & { invalid: InvalidRouteParams | InvalidSearch }): Screen<Rt> {
       return {
         _tag: "Invalid",
         screenId: nextScreen(),
@@ -421,6 +429,7 @@ export const make = <Rt extends AnyRoute>(
         (signal) =>
           found.route[runLoader]({
             params: found.params,
+            search: found.search,
             url,
             signal,
             formData,
@@ -433,7 +442,7 @@ export const make = <Rt extends AnyRoute>(
         schema ?? found.route.persistSpec?.data,
         http ? () => said : undefined,
         // What the data answers to besides its key, for an action's `invalidates`.
-        (data) => found.route.tagsOf(found.params, data),
+        (data) => found.route.tagsOf(found.params, data, found.search),
       ).pipe(Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }))
     }
 
@@ -452,7 +461,7 @@ export const make = <Rt extends AnyRoute>(
     ) =>
       Effect.gen(function*() {
         const key = dataKeyOf(found, url)
-        const effects = found.route.resourcesOf({ data, params: found.params })
+        const effects = found.route.resourcesOf({ data, params: found.params, search: found.search })
         const resources: Record<string, ResourceState<unknown, unknown>> = {}
         const toLoad: Array<{ name: string; force: boolean }> = []
         for (const name of Object.keys(effects)) {
@@ -467,6 +476,7 @@ export const make = <Rt extends AnyRoute>(
           href: address(url),
           routeId: found.route.id,
           params: found.params,
+          search: found.search,
           data,
           layouts,
           resources,
@@ -566,7 +576,7 @@ export const make = <Rt extends AnyRoute>(
       const url = new URL(screen.href, backend.currentUrl())
       const found = yield* match(routes, url)
       if (!found || found.invalid) return
-      const effects = found.route.resourcesOf({ data: screen.data, params: found.params })
+      const effects = found.route.resourcesOf({ data: screen.data, params: found.params, search: found.search })
       yield* Effect.forEach(
         Object.entries(effects),
         ([name, effect]) => FiberSet.run(screenFibers, loadResource(found, url, screen.screenId, name, effect, true)),
@@ -760,7 +770,7 @@ export const make = <Rt extends AnyRoute>(
           at: Match = found,
           layouts: ReadonlyArray<LayoutScreen> = [],
         ): Screen<Rt> =>
-          ({ _tag: "Failed", screenId: nextScreen(), href, routeId: at.route.id, params: at.params, error, layouts }) as Screen<
+          ({ _tag: "Failed", screenId: nextScreen(), href, routeId: at.route.id, params: at.params, search: at.search, error, layouts }) as Screen<
             Rt
           >
 
@@ -798,7 +808,7 @@ export const make = <Rt extends AnyRoute>(
               if (Result.isFailure(result) || (brokenAt >= 0 && i >= brokenAt)) break
               const layout = layouts[i]!
               const layoutKey = dataKeyOf(layout, url)
-              const effects = layout.route.resourcesOf({ data: result.success.data, params: layout.params })
+              const effects = layout.route.resourcesOf({ data: result.success.data, params: layout.params, search: layout.search })
               const resources: Record<string, ResourceState<unknown, unknown>> = {}
               for (const [name, effect] of Object.entries(effects)) {
                 const kept = store.peek(resourceKeyOf(layoutKey, name), layout.route.staleMillis)
@@ -812,6 +822,7 @@ export const make = <Rt extends AnyRoute>(
                 routeId: layout.route.id,
                 key: layoutKey,
                 params: layout.params,
+                search: layout.search,
                 data: result.success.data,
                 resources,
                 visit: request.kind === "traverse" || request.kind === "reload"
@@ -1058,7 +1069,7 @@ export const make = <Rt extends AnyRoute>(
           }
         })
         const exit = yield* Effect.exit(
-          Effect.suspend(() => action.run({ input, params: at.params, formData })).pipe(Effect.provide(services)) as Effect.Effect<
+          Effect.suspend(() => action.run({ input, params: at.params, search: at.search, formData })).pipe(Effect.provide(services)) as Effect.Effect<
             unknown,
             unknown
           >,
@@ -1083,7 +1094,7 @@ export const make = <Rt extends AnyRoute>(
         // made old (named keys and tags) loads again before it is drawn next; what is
         // on screen loads again now, behind it, as the safety net for what nobody named.
         if (patched) yield* store.keep(key, id)
-        const named = action.invalidates?.({ input, params: at.params, result: exit.value }) ?? []
+        const named = action.invalidates?.({ input, params: at.params, search: at.search, result: exit.value }) ?? []
         const shownNow = now().screen
         const onScreen = new Set(layoutsOf(shownNow).map((layout) => layout.key))
         if (shownNow._tag === "Ready") onScreen.add(shownNow.key)

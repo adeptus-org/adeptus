@@ -32,6 +32,18 @@ export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()
   }
 }
 
+/** A route matched, but its `search` schema refused the query. Drawn like
+ * `InvalidRouteParams`, in the route's error view: the address is not one the route has. */
+export class InvalidSearch extends Schema.TaggedError<InvalidSearch>()("InvalidSearch", {
+  path: Schema.String,
+  fields: Schema.Array(Schema.String),
+}) {
+  override get message() {
+    const noun = this.fields.length === 1 ? "el campo" : "los campos"
+    return `La consulta de la URL no es válida. Revisa ${noun} ${this.fields.join(", ")}.`
+  }
+}
+
 const messageOf = (error: unknown) =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error)
 

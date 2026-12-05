@@ -164,6 +164,7 @@ export const mount = <Rt extends AnyRoute>(
           ...tools(href, own),
           dataKey: layout.key,
           params: layout.params,
+          search: layout.search,
           data: layout.data,
           resources: layout.resources,
           visit: layout.visit,
@@ -231,7 +232,7 @@ export const mount = <Rt extends AnyRoute>(
             break
           case "Loading":
             node = loadingView
-              ? loadingView({ ...base, params: screen.params })
+              ? loadingView({ ...base, params: screen.params, search: screen.search })
               : options.loadingView(base)
             break
           case "Failed":
@@ -250,6 +251,7 @@ export const mount = <Rt extends AnyRoute>(
                 ...base,
                 dataKey: screen.key,
                 params: screen.params,
+                search: screen.search,
                 data: screen.data,
                 resources: screen.resources,
                 visit: screen.visit,
@@ -273,7 +275,11 @@ export const mount = <Rt extends AnyRoute>(
           const same = frame !== null && frame.routeId === screen.routeId && frame.href === screen.href &&
             frame.node.parentNode === target
           if (!same) {
-            const made = framed({ ...tools(screen.href, page), params: (screen as { params: unknown }).params })
+            const made = framed({
+              ...tools(screen.href, page),
+              params: (screen as { params: unknown }).params,
+              search: (screen as { search: unknown }).search,
+            })
             const slot = slotIn(made, screen.routeId!)
             const node0 = made instanceof DocumentFragment && made.childNodes.length === 1 ? made.firstChild! : made
             target.replaceChildren(made)

@@ -21,9 +21,9 @@ export function checkProjectLinks(validatedId: ProjectId, unvalidatedId: string)
   project.href({ id: unvalidatedId })
   const url = new URL("https://localhost/")
   const signal = new AbortController().signal
-  const loaded: Effect.Effect<ProjectId, unknown> = project.load({ params: { id: validatedId }, url, signal })
+  const loaded: Effect.Effect<ProjectId, unknown> = project.load({ params: { id: validatedId }, search: {}, url, signal })
   // @ts-expect-error Manually invoking the loader has the same input contract as building a link.
-  project.load({ params: { id: unvalidatedId }, url, signal })
+  project.load({ params: { id: unvalidatedId }, search: {}, url, signal })
   // @ts-expect-error The path requires a parameter named id.
   project.href({ projectId: validatedId })
   // @ts-expect-error The path and schema declare different parameter names.
@@ -254,3 +254,50 @@ export function startTyped(catalog: Layer.Layer<Catalog>) {
   })
   return [services, whole, program]
 }
+
+// Search: the query, typed by its schema ----------------------------------------
+const listed = Route.define("/listed", {
+  id: "listed",
+  search: Schema.Struct({ page: Schema.FiniteFromString, q: Schema.optional(Schema.String) }),
+  load: ({ search }) => {
+    const page: number = search.page
+    const q: string | undefined = search.q
+    // @ts-expect-error The query has no field named `sort`.
+    search.sort
+    return Effect.succeed({ page, q })
+  },
+  key: ({ search }) => `listed:${search.page}`,
+})
+const browsed = Route.define("/browsed/:id", {
+  id: "browsed",
+  params,
+  search: Schema.Struct({ tab: Schema.optional(Schema.Literals(["a", "b"])) }),
+  load: ({ params, search }) => Effect.succeed(`${params.id} ${search.tab}`),
+})
+export function checkSearchLinks(id: ProjectId) {
+  listed.href({ search: { page: 2 } })
+  // @ts-expect-error `page` is required: the link needs its query.
+  listed.href()
+  // @ts-expect-error The query's `page` is a number, decoded and encoded by the schema.
+  listed.href({ search: { page: "2" } })
+  // @ts-expect-error No field named `sort`.
+  listed.href({ search: { page: 1, sort: "asc" } })
+  // Every field optional: the query may be left out.
+  browsed.href({ id })
+  browsed.href({ id }, { search: { tab: "b" } })
+  // @ts-expect-error "c" is not a tab.
+  browsed.href({ id }, { search: { tab: "c" } })
+  // @ts-expect-error A route without a search schema takes no query.
+  page.href({ page: 1 }, { search: { x: "1" } })
+}
+Page.of(listed, {
+  views: {
+    ready: (props) => {
+      const page: number = props.search.page
+      // @ts-expect-error The query is decoded: `page` is a number.
+      const text: string = props.search.page
+      return document.createTextNode(`${page} ${text} ${props.data.q}`)
+    },
+    loading: (props) => document.createTextNode(String(props.search.page)),
+  },
+})
