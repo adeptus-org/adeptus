@@ -56,9 +56,14 @@ export const Target = Schema.Struct({
 })
 export type Target = typeof Target.Type
 
-/** The port itself is not data: it is what a renderer does, Effects from the router's
- * changes, so it stays an interface. */
-export interface RendererShape {
+/**
+ * The port, as an Effect service: a reference whose default publishes at once and
+ * does nothing else, what a router with nothing drawing it (a test, a server) needs.
+ * A renderer provides its own. The reference declares what a renderer does (Effects
+ * from the router's changes, so a schema describes none of it), and `RendererShape`
+ * is derived from it.
+ */
+export const Renderer = Context.Reference<{
   readonly show: (change: Change, apply: Effect.Effect<void>) => Effect.Effect<void>
   /**
    * Gets ready to draw a screen (loads the code of its views, say) before it is
@@ -69,12 +74,12 @@ export interface RendererShape {
    * has. Left out, there is nothing to get ready.
    */
   readonly prepare?: (target: Target) => Effect.Effect<void, ViewUnavailable>
-}
+}>("effect-router/Renderer", { defaultValue: () => ({ show: (_, apply) => apply }) })
 
-/** Publishes at once and does nothing else: what a router with nothing drawing it
- * (a test, a server) needs. A renderer provides its own. */
+/** What a renderer does: the reference's own shape, derived from it. */
+export type RendererShape = typeof Renderer.Service
+
+/** The default: publishes at once and does nothing else. */
 export const immediate: RendererShape = { show: (_, apply) => apply }
-
-export const Renderer = Context.Reference<RendererShape>("effect-router/Renderer", { defaultValue: () => immediate })
 
 export const layer = (renderer: RendererShape): Layer.Layer<never> => Layer.succeed(Renderer, renderer)

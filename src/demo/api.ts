@@ -60,7 +60,10 @@ export class ActivityUnavailable extends Schema.TaggedError<ActivityUnavailable>
   message: Schema.String,
 }) {}
 
-export interface ProjectApiShape {
+/** The loaders' dependency, declared in their type and provided by a Layer: this
+ * module is the contract alone, which the routes import (and a server with them). The
+ * demo's implementation, over its HTTP API, is `ProjectApiFake` in `api.fake.ts`. */
+export class ProjectApi extends Context.Service<ProjectApi, {
   readonly list: (query: string) => Effect.Effect<ReadonlyArray<ProjectCard>, CatalogUnavailable>
   readonly find: (id: ProjectId) => Effect.Effect<Project, ProjectFailure>
   readonly toggleFavorite: (id: ProjectId) => Effect.Effect<Project, ChangeRefused>
@@ -72,9 +75,7 @@ export interface ProjectApiShape {
     readonly cache?: RequestCache | undefined
     readonly respond?: ((response: Response) => void) | undefined
   }) => Effect.Effect<Activity, ActivityUnavailable>
-}
+}>()("demo/ProjectApi") {}
 
-/** The loaders' dependency, declared in their type and provided by a Layer: this
- * module is the contract alone, which the routes import (and a server with them). The
- * demo's implementation, over its HTTP API, is `ProjectApiFake` in `api.fake.ts`. */
-export class ProjectApi extends Context.Service<ProjectApi, ProjectApiShape>()("demo/ProjectApi") {}
+/** What the API does: the service's own shape, derived from its tag. */
+export type ProjectApiShape = ProjectApi["Service"]

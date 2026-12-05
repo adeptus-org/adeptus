@@ -86,7 +86,12 @@ export interface NavigationHandler {
   readonly acts?: (url: URL, formData: FormData, key: string | null, source: unknown) => boolean
 }
 
-export interface NavigationShape {
+/**
+ * The history, as an Effect service: the tag declares what it does (functions and
+ * Effects over the browser's history, or an array in memory), and `NavigationShape`
+ * is derived from it.
+ */
+export class Navigation extends Context.Service<Navigation, {
   readonly mode: CommitMode
   readonly currentUrl: () => URL
   readonly currentState: () => unknown
@@ -100,11 +105,10 @@ export interface NavigationShape {
   ) => void
   readonly traverse: (delta: number) => void
   readonly reload: (info: RouterInfo) => void
-}
+}>()("effect-router/Navigation") {}
 
-export class Navigation extends Context.Service<Navigation, NavigationShape>()(
-  "effect-router/Navigation",
-) {}
+/** What the history does: the service's own shape, derived from its tag. */
+export type NavigationShape = Navigation["Service"]
 
 // The bridge to the browser's handlers -----------------------------------------
 

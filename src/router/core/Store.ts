@@ -80,9 +80,17 @@ export class InvalidCacheWrite extends Schema.TaggedError<InvalidCacheWrite>()("
   issue: Schema.String,
 }) {}
 
-export interface ReadOptions {
-  readonly staleMillis: number
-  readonly force: boolean
+/** How a read goes, as data: how long what it holds is fresh, and whether to load
+ * anyway. */
+export const ReadTiming = Schema.Struct({
+  staleMillis: Schema.Number,
+  force: Schema.Boolean,
+})
+export type ReadTiming = typeof ReadTiming.Type
+
+/** A read: its timing, and what it runs (the load, and what is asked of it once it
+ * ends), which are Effects and functions, not data. */
+export interface ReadOptions extends ReadTiming {
   readonly load: Effect.Effect<unknown, unknown>
   /** Keeps the value in the store too, encoded with this schema. */
   readonly schema?: Codec | undefined
@@ -92,7 +100,12 @@ export interface ReadOptions {
   readonly tags?: ((data: unknown) => ReadonlyArray<string>) | undefined
 }
 
-export interface StoreShape {
+/**
+ * The store, as an Effect service: the tag declares what it does (operations that are
+ * Effects, so a schema describes none of them), and `StoreShape` is derived from it.
+ * Its Layers say where it keeps what it holds.
+ */
+export class Store extends Context.Service<Store, {
   /** What is held, or loads it, once for all who ask at the same time. Fails with
    * the load's own error; a defect stays a defect. */
   readonly read: (key: string, options: ReadOptions) => Effect.Effect<CacheRead, unknown>
@@ -127,9 +140,10 @@ export interface StoreShape {
   readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
   /** The keys whose value changes from now on, for as long as the scope lasts. */
   readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
-}
+}>()("effect-router/Store") {}
 
-export class Store extends Context.Service<Store, StoreShape>()("effect-router/Store") {}
+/** What the store does: the service's own shape, derived from its tag. */
+export type StoreShape = Store["Service"]
 
 // The state -------------------------------------------------------------------
 
