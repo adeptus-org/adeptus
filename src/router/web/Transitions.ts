@@ -21,10 +21,10 @@ const flightOf = (source: unknown): { readonly element: HTMLElement; readonly na
   return element && name ? { element, name } : null
 }
 
-const layoutsOf = (screen: Screen<AnyRoute>): ReadonlyArray<LayoutScreen> =>
+const layoutsOf = (screen: typeof Screen.Type): ReadonlyArray<LayoutScreen> =>
   screen._tag === "Ready" || screen._tag === "Failed" ? screen.layouts : []
 
-const sharesLayout = (from: Screen<AnyRoute>, to: Screen<AnyRoute>) => {
+const sharesLayout = (from: typeof Screen.Type, to: typeof Screen.Type) => {
   const a = layoutsOf(from)[0]
   const b = layoutsOf(to)[0]
   return a !== undefined && b !== undefined && a.routeId === b.routeId && a.key === b.key

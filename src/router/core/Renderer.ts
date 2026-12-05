@@ -1,6 +1,5 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import type { ViewUnavailable } from "./errors"
-import type { AnyRoute } from "./Route"
 import type { Screen } from "./Router"
 
 /**
@@ -38,11 +37,11 @@ export const ChangeInfo = Schema.Struct({
 })
 export type ChangeInfo = typeof ChangeInfo.Type
 
-/** A change of screen: its info, and the screens it goes from and to, typed by the
- * routes (a `Screen` is the app's, which no schema of the router's can know). */
+/** A change of screen: its info, and the screens it goes from and to, as the
+ * router's schema has them (a renderer of any routes reads their ids and tags). */
 export interface Change extends ChangeInfo {
-  readonly from: Screen<AnyRoute>
-  readonly to: Screen<AnyRoute>
+  readonly from: typeof Screen.Type
+  readonly to: typeof Screen.Type
 }
 
 /** The state the page of a screen about to be drawn is in. */
