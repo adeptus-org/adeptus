@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Schema } from "effect"
 import type { ViewUnavailable } from "./errors"
 import type { AnyRoute } from "./Route"
 import type { Screen } from "./Router"
@@ -22,26 +22,43 @@ import type { Screen } from "./Router"
 /** Why a screen is shown. `first`: the document's first screen, which nobody moved
  * the focus to. `navigation`: a navigation committed. `arrived`: the data of an
  * `immediate` commit came, and replaces its loading screen in place. */
-export type Cause = "first" | "navigation" | "arrived"
+export const Cause = Schema.Literals(["first", "navigation", "arrived"])
+export type Cause = typeof Cause.Type
 
-export interface Change {
-  readonly cause: Cause
+/** What a change of screen is, besides the screens: why, and whether the browser
+ * drew it already. */
+export const ChangeInfo = Schema.Struct({
+  cause: Cause,
+  /** The browser drew a transition for it already (a swipe back). */
+  drawnByBrowser: Schema.Boolean,
+  /** What started the navigation, as the navigation layer has it (the element, on
+   * the web): what a renderer can carry into the new screen. Null when nothing did.
+   * Opaque: the core never looks into it. */
+  source: Schema.Unknown,
+})
+export type ChangeInfo = typeof ChangeInfo.Type
+
+/** A change of screen: its info, and the screens it goes from and to, typed by the
+ * routes (a `Screen` is the app's, which no schema of the router's can know). */
+export interface Change extends ChangeInfo {
   readonly from: Screen<AnyRoute>
   readonly to: Screen<AnyRoute>
-  /** The browser drew a transition for it already (a swipe back). */
-  readonly drawnByBrowser: boolean
-  /** What started the navigation, as the navigation layer has it (the element, on
-   * the web): what a renderer can carry into the new screen. Null when nothing did. */
-  readonly source: unknown
 }
+
+/** The state the page of a screen about to be drawn is in. */
+export const TargetState = Schema.Literals(["ready", "loading", "error"])
+export type TargetState = typeof TargetState.Type
 
 /** What a screen about to be drawn needs: its routes, the layouts outermost first and
  * the page last, and the state the page is drawn in. */
-export interface Target {
-  readonly routeIds: ReadonlyArray<string>
-  readonly state: "ready" | "loading" | "error"
-}
+export const Target = Schema.Struct({
+  routeIds: Schema.Array(Schema.String),
+  state: TargetState,
+})
+export type Target = typeof Target.Type
 
+/** The port itself is not data: it is what a renderer does, Effects from the router's
+ * changes, so it stays an interface. */
 export interface RendererShape {
   readonly show: (change: Change, apply: Effect.Effect<void>) => Effect.Effect<void>
   /**

@@ -1,0 +1,32 @@
+import { Effect, Schema } from "effect"
+import { expect, it } from "vitest"
+import { Route, Router, RouterState, Screen } from "../src/router"
+import { Navigation, Store } from "../src/router/advanced"
+
+class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
+
+it("publishes states its own schemas accept, through every kind of screen", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const home = Route.define("/", {
+      id: "home",
+      load: () => Effect.succeed({ title: "home" }),
+      resources: () => ({ count: Effect.succeed(1) }),
+      actions: ({ action }) => ({ save: action({ run: () => Effect.succeed(1) }) }),
+    })
+    const broken = Route.define("/broken", { id: "broken", load: () => Effect.fail(new Missing()), onLoadError: "destination" })
+    const item = Route.define("/items/:n", { id: "item", params: Schema.Struct({ n: Schema.FiniteFromString }), load: () => Effect.succeed(1) })
+    const router = yield* Router.make({ routes: [home, broken, item] })
+    const states: Array<unknown> = []
+    router.subscribe((state) => states.push(state))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const form = new FormData()
+    form.set("intent", "save")
+    yield* router.submit("/", form, { button: true })
+    yield* router.navigate("/broken")
+    yield* router.navigate("/items/x")
+    yield* router.navigate("/nowhere")
+    const tags = new Set(states.map((state) => (state as { screen: { _tag: string } }).screen._tag))
+    expect([...tags]).toEqual(expect.arrayContaining(["Loading", "Failed", "Invalid", "Ready"]))
+    for (const state of states) expect(Schema.is(RouterState)(state)).toBe(true)
+    expect(Schema.is(Screen)({ _tag: "NotFound", screenId: 1, href: "/x", routeId: null, error: "not an error" })).toBe(false)
+  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerMemory("https://app.test/")))))

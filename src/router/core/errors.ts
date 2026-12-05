@@ -79,6 +79,10 @@ export class LoadDefect extends Schema.TaggedError<LoadDefect>()("LoadDefect", {
   }
 }
 
+/** Why a load failed, as a schema: what decodes it, its expected error `unknown`. */
+export const LoadError = Schema.Union([LoadFailedSchema, LoadDefect])
+/** Why a load failed, with the loader's own error type: the schema's type, typed by
+ * the route (a schema cannot carry the app's type parameter). */
 export type LoadError<E> = LoadFailed<E> | LoadDefect
 
 /** What a renderer needed to draw a route could not be had (a view's module that
@@ -144,4 +148,7 @@ export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefe
   }
 }
 
+/** Why an action failed, as a schema: what decodes it, its expected error `unknown`. */
+export const ActionError = Schema.Union([ActionFailedSchema, InvalidActionInput, ActionDefect])
+/** Why an action failed, with its own error type: the schema's, typed by the action. */
 export type ActionError<E> = ActionFailed<E> | InvalidActionInput | ActionDefect

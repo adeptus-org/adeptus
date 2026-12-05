@@ -1,9 +1,10 @@
 import { Duration, Effect, Result, Schema, SchemaIssue } from "effect"
 import type { CacheKey } from "./Store"
-import { InvalidRouteParams, InvalidSearch } from "./errors"
-import type { LoadError } from "./errors"
+import { InvalidRouteParams, InvalidSearch, LoadError } from "./errors"
 
-type Values = Readonly<Record<string, unknown>>
+/** Values by name: what params and a query decode to before a route types them. */
+export const Values = Schema.Record(Schema.String, Schema.Unknown)
+export type Values = typeof Values.Type
 
 export interface LoadContext<Params extends Values = Values, Search extends Values = Values> {
   readonly params: Params
@@ -44,10 +45,21 @@ export type CommitWhen = typeof CommitWhen.Type
  * and arrives by itself. The keys are the app's. */
 export type Resources = Readonly<Record<string, Effect.Effect<any, any, any>>>
 
+/** A resource's state, as a schema, over the schema of its value: its error decodes
+ * as a `LoadError`, whose expected error is `unknown`. */
+export const ResourceState = <A extends Schema.Top>(value: A) =>
+  Schema.Union([
+    Schema.TaggedStruct("Loading", {}),
+    Schema.TaggedStruct("Ready", { value }),
+    Schema.TaggedStruct("Failed", { error: LoadError }),
+  ])
+/** The schema's type, typed by the resource: its value `A`, its loader's error `E`
+ * (which no schema of the router's can know). */
 export type ResourceState<A, E> =
-  | { readonly _tag: "Loading" }
+  | typeof ResourceLoading.Type
   | { readonly _tag: "Ready"; readonly value: A }
   | { readonly _tag: "Failed"; readonly error: LoadError<E> }
+const ResourceLoading = Schema.TaggedStruct("Loading", {})
 
 export type ResourceStates<Res> = {
   readonly [K in keyof Res]: Res[K] extends Effect.Effect<infer A, infer E, any> ? ResourceState<A, E> : never
@@ -147,7 +159,8 @@ export type Actions = Readonly<Record<string, AnyAction>>
 export type ActionInput<S> = S extends Schema.Codec<infer I, any> ? I : FormFields
 
 /** What an action's schema decodes from: a form's text fields, by name. */
-export type ActionFields = Readonly<Record<string, string | undefined>>
+export const ActionFields = Schema.Record(Schema.String, Schema.UndefinedOr(Schema.String))
+export type ActionFields = typeof ActionFields.Type
 
 export interface ActionBuilder<Params, Data, Search = {}> {
   readonly action: <S extends Schema.Codec<any, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(

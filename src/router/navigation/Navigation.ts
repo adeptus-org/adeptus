@@ -43,30 +43,35 @@ const InfoEnvelope = Schema.Struct({ effectRouter: RouterInfo })
 const Position = Schema.Struct({ left: Schema.Number, top: Schema.Number })
 type Position = typeof Position.Type
 
-export interface NavigationRequest {
-  readonly url: URL
-  readonly kind: NavigationKind
+/** A navigation the router is asked to decide. */
+export const NavigationRequest = Schema.Struct({
+  url: Schema.instanceOf(URL),
+  kind: NavigationKind,
   /** True while the URL has not moved: the navigation can still be cancelled and
    * leave the user where they were. False for Back, Forward and reload. */
-  readonly deferred: boolean
-  readonly formData: FormData | null
-  readonly info: RouterInfo
+  deferred: Schema.Boolean,
+  formData: Schema.NullOr(Schema.instanceOf(FormData)),
+  info: RouterInfo,
   /** `data-router-link` of the element that started it, if any. */
-  readonly key: string | null
+  key: Schema.NullOr(Schema.String),
   /** What started it, as the platform has it: on the web, the link or the form's
    * submitter (`event.sourceElement`). Opaque to the core, which only hands it on. */
-  readonly source?: unknown
+  source: Schema.optional(Schema.Unknown),
   /** The state of the entry being navigated to: for Back and Forward, what was saved there. */
-  readonly entryState: unknown
+  entryState: Schema.Unknown,
   /** The browser already drew a transition for it (a swipe back). */
-  readonly drawnByBrowser: boolean
+  drawnByBrowser: Schema.Boolean,
   /** The first screen of the document: nobody moved the focus there, so it stays put. */
-  readonly initial?: boolean
-}
+  initial: Schema.optional(Schema.Boolean),
+})
+export type NavigationRequest = typeof NavigationRequest.Type
 
+/** What the router decided. `Cancel` is data; `Commit` carries the Effect that draws
+ * the screen, which no schema describes, so the union stays a type. */
+export const Cancel = Schema.TaggedStruct("Cancel", {})
 export type Decision =
   | { readonly _tag: "Commit"; readonly render: Effect.Effect<void> }
-  | { readonly _tag: "Cancel" }
+  | typeof Cancel.Type
 
 export interface NavigationHandler {
   /** Whether the router answers for this address. Others are left to the browser. */
@@ -440,10 +445,12 @@ export const layerBrowser = (prefer?: "native" | "emulated") => Layer.effect(Nav
 
 // Memory --------------------------------------------------------------------
 
-export interface MemoryEntry {
-  readonly url: URL
-  state: unknown
-}
+/** One entry of the history in memory. Its state is written as the browser's is. */
+export const MemoryEntry = Schema.Struct({
+  url: Schema.instanceOf(URL),
+  state: Schema.mutableKey(Schema.Unknown),
+})
+export type MemoryEntry = typeof MemoryEntry.Type
 
 /** Entries in an array, for tests. A navigation to an address the router does not
  * claim is pushed as it is, as a document load would be. */

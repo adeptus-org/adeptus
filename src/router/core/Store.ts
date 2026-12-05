@@ -206,7 +206,8 @@ const STORED_FOR_MILLIS = 7 * 24 * 60 * 60 * 1000
 /** What the store keeps of a key: its value, encoded with the read's schema, and the
  * times its response allowed. */
 const Timed = (schema: Codec) => Schema.Struct({ value: schema, freshUntil: Schema.Number, usableUntil: Schema.Number })
-type Timed = { readonly value: unknown; readonly freshUntil: number; readonly usableUntil: number }
+const AnyTimed = Timed(Schema.Unknown)
+type Timed = typeof AnyTimed.Type
 
 /** A key as `Persistence` wants it: `Persistable`, its value encoded with the read's schema. */
 class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {

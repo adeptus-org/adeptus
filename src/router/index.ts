@@ -3,45 +3,62 @@
  * each navigation. Nothing here touches the document, so a server can import the
  * routes. What draws the screens is `./web`; the layers under the router (the history,
  * the store, the Renderer port) are in `./advanced`.
+ *
+ * Its data are schemas first, each exported with the type derived from it (the same
+ * name for both). Where a type holds the app's own (a route's data, an action's
+ * error), the schema holds `unknown` and the type is typed by the routes.
  */
 export * from "./core/errors"
 export { NavigationUnsupported } from "./navigation/Navigation"
-export { Route } from "./core/Route"
+export {
+  ActionFields,
+  ActionStatus,
+  CommitWhen,
+  ErrorPlacement,
+  FormFields,
+  LinkStatus,
+  ResourceState,
+  Route,
+  Values,
+} from "./core/Route"
 export type {
   ActionFailureOf,
   ActionResultOf,
   ActionsOf,
   AnyRoute,
-  CommitWhen,
   DataOf,
   DefinedRoute,
   ErrorOf,
-  ErrorPlacement,
   IntentOf,
-  LinkStatus,
   LoadContext,
   ParamsOf,
   ResourcesOf,
-  ResourceState,
   RoutesOf,
   SearchOf,
   ServicesOf,
   VisitTypeOf,
 } from "./core/Route"
-export { Router } from "./core/Router"
-export type {
+export {
   ActionRun,
-  ActionRunOf,
+  ActionRunStatus,
   Committed,
   DocumentLoad,
-  LayoutScreenOf,
-  LayoutsOf,
+  FailedScreen,
+  InvalidScreen,
+  LayoutScreen,
+  LinkFailure,
   LinkState,
+  LoadingScreen,
+  NotFoundScreen,
+  Origin,
   OriginError,
-  Router as RouterService,
-  RouterOptions,
+  OriginPhase,
+  Pending,
+  ReadyScreen,
+  Router,
   RouterState,
   Screen,
   Source,
 } from "./core/Router"
+export type { ActionRunOf, LayoutScreenOf, LayoutsOf, Router as RouterService, RouterOptions } from "./core/Router"
 export type { CacheKey } from "./core/Store"
