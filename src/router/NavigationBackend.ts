@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Fiber, Layer, Scope } from "effect"
+import { Context, Effect, Fiber, FiberHandle, FiberSet, Layer, Ref, Scope } from "effect"
 import { NavigationUnsupported } from "./errors"
 
 /**
@@ -84,69 +84,70 @@ export class NavigationBackend extends Context.Service<NavigationBackend, Naviga
 
 // One navigation at a time --------------------------------------------------
 
-/** Runs each request in a fiber of its own, and interrupts the one before it:
- * the latest intention wins. */
-function makeRunner(context: Context.Context<never>, handler: NavigationHandler) {
-  const run = Effect.runForkWith(context)
-  let latest: { fiber: Fiber.Fiber<Decision>; request: NavigationRequest } | null = null
-  const resumed = new Set<string>()
+/**
+ * Runs each request in a fiber of a `FiberHandle`, which interrupts the one before
+ * it: the latest intention wins. Everything it starts from a DOM callback runs in
+ * the scope's own runtime, and ends with it.
+ */
+const makeRunner = Effect.fnUntraced(function*(handler: NavigationHandler) {
+  const handle = yield* FiberHandle.make<Decision, never>()
+  const decide = yield* FiberHandle.runtime(handle)<never>()
+  const fork = yield* FiberSet.makeRuntime<never>()
+  const promise = yield* FiberSet.makeRuntimePromise<never>()
+  // The tokens of navigations about to be made again after a jump: their interruption
+  // is no drop.
+  const resumed = yield* Ref.make<ReadonlySet<string>>(new Set())
 
-  function start(request: NavigationRequest) {
-    // The new one starts before the one it replaces is interrupted: a load both ask
-    // for (the same link pressed twice) then always has someone waiting for it, and
-    // the data cache, which interrupts a load nobody waits for, keeps it going.
-    const replaced = latest
-    const fiber = run(
-      handler.decide(request).pipe(
-        Effect.onInterrupt(() =>
-          Effect.sync(() => {
-            // Let a navigation that is about to be resumed claim its token first.
-            setTimeout(() => {
-              const token = request.info.token
-              if (token && resumed.delete(token)) return
-              handler.dropped(request)
-            }, 0)
-          })
-        ),
+  const start = (request: NavigationRequest): Fiber.Fiber<Decision> =>
+    decide(handler.decide(request).pipe(
+      Effect.onInterrupt(() =>
+        Effect.gen(function*() {
+          // A navigation that is about to be made again claims its token in the same
+          // task; a turn of the clock lets it.
+          yield* Effect.sleep(0)
+          const token = request.info.token
+          const kept = token !== undefined && (yield* Ref.modify(resumed, (all) => {
+            if (!all.has(token)) return [false, all] as const
+            const rest = new Set(all)
+            rest.delete(token)
+            return [true, rest] as const
+          }))
+          if (!kept) handler.dropped(request)
+        }).pipe(Effect.forkDetach, Effect.asVoid)
       ),
-    )
-    if (replaced) run(Fiber.interrupt(replaced.fiber))
-    const own = { fiber, request }
-    latest = own
-    fiber.addObserver(() => {
-      if (latest === own) latest = null
-    })
-    return fiber
-  }
-
-  function decision(fiber: Fiber.Fiber<Decision>): Promise<Decision> {
-    return new Promise((resolve, reject) =>
-      fiber.addObserver((exit) =>
-        Exit.isSuccess(exit) ? resolve(exit.value) : reject(new DOMException("Navigation replaced", "AbortError"))
-      )
-    )
-  }
-
-  function interruptOn(signal: AbortSignal, fiber: Fiber.Fiber<Decision>) {
-    if (signal.aborted) run(Fiber.interrupt(fiber))
-    else signal.addEventListener("abort", () => run(Fiber.interrupt(fiber)), { once: true })
-  }
+    ))
 
   return {
     start,
-    decision,
-    interruptOn,
-    /** Stops the navigation waiting for its data: another document is being loaded. */
-    cancel: () => {
-      if (latest) run(Fiber.interrupt(latest.fiber))
+    /** The decision, as the Promise a precommit or intercept handler awaits. */
+    decision: (fiber: Fiber.Fiber<Decision>): Promise<Decision> => promise(Fiber.join(fiber)),
+    /** Interrupts the request when the browser aborts its navigation. */
+    interruptOn: (signal: AbortSignal, fiber: Fiber.Fiber<Decision>) => {
+      if (signal.aborted) fork(Fiber.interrupt(fiber))
+      else signal.addEventListener("abort", () => fork(Fiber.interrupt(fiber)), { once: true })
     },
+    /** Stops the navigation waiting for its data: another document is being loaded. */
+    cancel: () => fork(FiberHandle.clear(handle)),
+    render: (effect: Effect.Effect<void>) => promise(effect),
+    /** Runs an effect from a DOM callback, in the scope. */
+    fork: (effect: Effect.Effect<unknown>) => fork(effect),
+    resume: (token: string | undefined) => token && fork(Ref.update(resumed, (all) => new Set(all).add(token))),
     /** A resumed navigation that will not be made after all: its interruption is a drop. */
-    forget: (token: string | undefined) => token && resumed.delete(token),
-    render: (effect: Effect.Effect<void>) => Effect.runPromiseWith(context)(effect),
-    /** A token whose navigation will be made again: its interruption is no drop. */
-    resume: (token: string | undefined) => token && resumed.add(token),
+    forget: (token: string | undefined) =>
+      token && fork(Ref.update(resumed, (all) => {
+        const rest = new Set(all)
+        rest.delete(token)
+        return rest
+      })),
   }
-}
+})
+
+/** A DOM event listener for as long as the scope lasts. */
+const listening = <T extends EventTarget>(target: T, type: string, listener: (event: any) => void) =>
+  Effect.acquireRelease(
+    Effect.sync(() => target.addEventListener(type, listener)),
+    () => Effect.sync(() => target.removeEventListener(type, listener)),
+  )
 
 // The browser ---------------------------------------------------------------
 
@@ -182,10 +183,11 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
 
     const listen = (handler: NavigationHandler) =>
       Effect.gen(function*() {
-        const runner = makeRunner(yield* Effect.context<never>(), handler)
+        const runner = yield* makeRunner(handler)
         // Emulated: the decisions waiting for their second navigation, with the address
         // each is for. A marker that names none of them (used already, or copied by other
         // code) is no commit, and the navigation is taken as any other.
+        let commitCount = 0
         const commits = new Map<string, { readonly decided: Decision & { _tag: "Commit" }; readonly href: string }>()
         // Native mode: the navigation waiting in its precommit handler. The browser
         // aborts it when any other navigation starts, a jump to an anchor among them.
@@ -197,9 +199,11 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           readonly request: NavigationRequest
         }
         let waiting: Waiting | null = null
-        // A waiting navigation to be made again after a jump: until it is, any other
-        // navigation replaces it, and it is dropped.
-        let resuming: { readonly timer: ReturnType<typeof setTimeout>; readonly again: Waiting } | null = null
+        // A waiting navigation to be made again after a jump: a fiber that does it a turn
+        // later, unless another navigation comes first, which replaces it and drops it.
+        const resumeHandle = yield* FiberHandle.make<void, never>()
+        const resumeLater = yield* FiberHandle.runtime(resumeHandle)<never>()
+        let resuming: Waiting | null = null
 
         // Where each entry was left, by its key. Chromium's own restoration, called with
         // `event.scroll()` once the screen is drawn, put a list back where the page
@@ -229,19 +233,19 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           const again = waiting
           waiting = null
           runner.resume(again.info.token)
-          const timer = setTimeout(() => {
+          resuming = again
+          resumeLater(Effect.sleep(0).pipe(Effect.andThen(Effect.sync(() => {
             resuming = null
             quiet(navigation.navigate(again.url.href, { history: again.kind, state: again.state, info: wrapInfo(again.info) }))
-          }, 0)
-          resuming = { timer, again }
+          }))))
         }
 
         /** A newer navigation came first: the one to be made again is not, and says so. */
         const dropResuming = () => {
           if (!resuming) return
-          clearTimeout(resuming.timer)
-          runner.forget(resuming.again.info.token)
-          handler.dropped(resuming.again.request)
+          runner.fork(FiberHandle.clear(resumeHandle))
+          runner.forget(resuming.info.token)
+          handler.dropped(resuming.request)
           resuming = null
         }
 
@@ -249,7 +253,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           if (!event.canIntercept || event.downloadRequest !== null) return
           const url = new URL(event.destination.url)
           const own = routerInfo(event.info)
-          if (resuming && !(own.token && own.token === resuming.again.info.token)) dropResuming()
+          if (resuming && !(own.token && own.token === resuming.info.token)) dropResuming()
           if (event.hashChange && event.navigationType !== "traverse" && event.destination.sameDocument) {
             // A jump within the page never touches a load. Native mode only: the
             // browser has just aborted the navigation that was waiting, so it is made
@@ -340,9 +344,9 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
                 } catch (error) {
                   // Aborted. The navigation that aborted it is dispatched in this same
                   // task, but microtasks run in between: leave `waiting` for it to see.
-                  setTimeout(() => {
+                  runner.fork(Effect.sleep(0).pipe(Effect.andThen(Effect.sync(() => {
                     if (waiting === own) waiting = null
-                  }, 0)
+                  }))))
                   throw error
                 }
                 if (decided._tag === "Cancel") throw new DOMException("The load failed at its source", "AbortError")
@@ -359,7 +363,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           const fiber = runner.start(request)
           void runner.decision(fiber).then((decided) => {
             if (decided._tag !== "Commit") return
-            const commit = crypto.randomUUID()
+            const commit = `${url.href}#${++commitCount}`
             commits.set(commit, { decided, href: url.href })
             keepPosition()
             quiet(navigation.navigate(url.href, {
@@ -370,19 +374,11 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           }, () => undefined)
         }
 
-        navigation.addEventListener("navigate", onNavigate)
+        yield* listening(navigation, "navigate", onNavigate)
         // Positions of entries the browser drops go with them.
-        const onEntryChange = () => {
+        yield* listening(navigation, "currententrychange", () => {
           for (const entry of navigation.entries()) entry.addEventListener("dispose", onDispose, { once: true })
-        }
-        navigation.addEventListener("currententrychange", onEntryChange)
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            navigation.removeEventListener("navigate", onNavigate)
-            navigation.removeEventListener("currententrychange", onEntryChange)
-            if (resuming) clearTimeout(resuming.timer)
-          })
-        )
+        })
       })
 
     return NavigationBackend.of({
@@ -439,16 +435,17 @@ export const makeMemory = (
     const entries: Array<MemoryEntry> = [{ url: new URL(initial), state: options.state }]
     let index = 0
     let handler: NavigationHandler | null = null
-    let runner: ReturnType<typeof makeRunner> | null = null
+    let runner: Effect.Success<ReturnType<typeof makeRunner>> | null = null
 
     const go = (request: NavigationRequest, commit: () => void) => {
       if (!runner) return
       const fiber = runner.start(request)
-      void runner.decision(fiber).then(async (decided) => {
+      runner.fork(Effect.gen(function*() {
+        const decided = yield* Fiber.join(fiber)
         if (decided._tag !== "Commit") return
         commit()
-        await runner!.render(decided.render)
-      }, () => undefined)
+        yield* decided.render
+      }).pipe(Effect.ignore))
     }
 
     const backend = NavigationBackend.of({
@@ -462,7 +459,7 @@ export const makeMemory = (
       listen: (h) =>
         Effect.gen(function*() {
           handler = h
-          runner = makeRunner(yield* Effect.context<never>(), h)
+          runner = yield* makeRunner(h)
           yield* Effect.addFinalizer(() => Effect.sync(() => (handler = runner = null)))
         }),
       navigate: (raw, { history = "auto", info, state }) => {
