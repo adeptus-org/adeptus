@@ -1,10 +1,14 @@
-import type { Cause } from "effect"
 import { Schema } from "effect"
 
 /**
  * The router's errors, as schemas: each is a `Schema.TaggedError`, so it can be
- * yielded, matched by `_tag`, encoded and decoded. The ones that carry what a loader
- * or an action failed with keep that value's own type through a type parameter.
+ * yielded, matched by `_tag`, encoded and decoded.
+ *
+ * The ones that carry what a loader or an action failed with keep that value's own
+ * type through a type parameter, and only where it is known: the router builds them
+ * with the loader's own error, and the constructor takes nothing but a value of the
+ * type it names. Decoded from outside (`Schema.decodeUnknown(LoadFailed)`), the
+ * payload is `unknown`, since no schema of the router's can know the app's.
  */
 
 /** No route matches the address. Only seen on the first load: a link to an
@@ -31,23 +35,33 @@ export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()
 const messageOf = (error: unknown) =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error)
 
-/** The loader failed with one of its declared, expected errors. */
-export class LoadFailed<E = unknown> extends Schema.TaggedError<LoadFailed<any>>()("LoadFailed", {
+/** The schema of `LoadFailed`, whose payload is `unknown`: what decoding gives. */
+export class LoadFailedSchema extends Schema.TaggedError<LoadFailedSchema>()("LoadFailed", {
   routeId: Schema.String,
   error: Schema.Unknown,
 }) {
-  declare readonly error: E
   override get message() {
     return messageOf(this.error)
   }
 }
 
-/** The loader died: a bug, not an expected failure. The cause is kept whole. */
+/** The loader failed with one of its declared, expected errors. */
+export interface LoadFailed<E = unknown> extends LoadFailedSchema {
+  readonly error: E
+}
+
+type LoadFailedClass = (new<E>(props: { readonly routeId: string; readonly error: E }) => LoadFailed<E>) & typeof LoadFailedSchema
+
+/** Built with the error it carries, whose type it then has; the schema besides. The
+ * class keeps what it is given, so the generic constructor says what it does. */
+export const LoadFailed = LoadFailedSchema as LoadFailedClass
+
+/** The loader died: a bug, not an expected failure. The cause is kept whole, and only
+ * a real `Cause` decodes as one. */
 export class LoadDefect extends Schema.TaggedError<LoadDefect>()("LoadDefect", {
   routeId: Schema.String,
-  cause: Schema.Unknown,
+  cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
 }) {
-  declare readonly cause: Cause.Cause<unknown>
   override get message() {
     return "Algo salió mal al cargar esta página."
   }
@@ -68,16 +82,28 @@ export class NavigationUnsupported extends Schema.TaggedError<NavigationUnsuppor
   }
 }
 
-/** An action's own, expected failure: the server refused the change. */
-export class ActionFailed<E = unknown> extends Schema.TaggedError<ActionFailed<any>>()("ActionFailed", {
+/** The schema of `ActionFailed`, whose payload is `unknown`: what decoding gives. */
+export class ActionFailedSchema extends Schema.TaggedError<ActionFailedSchema>()("ActionFailed", {
   intent: Schema.String,
   error: Schema.Unknown,
 }) {
-  declare readonly error: E
   override get message() {
     return messageOf(this.error)
   }
 }
+
+/** An action's own, expected failure: the server refused the change. */
+export interface ActionFailed<E = unknown> extends ActionFailedSchema {
+  readonly error: E
+}
+
+type ActionFailedClass =
+  & (new<E>(props: { readonly intent: string; readonly error: E }) => ActionFailed<E>)
+  & typeof ActionFailedSchema
+
+/** Built with the error it carries, whose type it then has; the schema besides. The
+ * class keeps what it is given, so the generic constructor says what it does. */
+export const ActionFailed = ActionFailedSchema as ActionFailedClass
 
 /** The form's fields did not fit the action's input schema. */
 export class InvalidActionInput extends Schema.TaggedError<InvalidActionInput>()("InvalidActionInput", {
@@ -92,9 +118,8 @@ export class InvalidActionInput extends Schema.TaggedError<InvalidActionInput>()
 /** The action died: a bug, not an expected failure. */
 export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefect", {
   intent: Schema.String,
-  cause: Schema.Unknown,
+  cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
 }) {
-  declare readonly cause: Cause.Cause<unknown>
   override get message() {
     return "Algo salió mal al guardar el cambio."
   }
