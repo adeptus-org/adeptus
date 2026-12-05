@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Fiber, FiberSet, Option, Result, Schema, Scope, Stream, SubscriptionRef } from "effect"
+import { Cause, Deferred, Effect, Fiber, FiberSet, Option, PubSub, Result, Schema, Scope, Stream, SubscriptionRef } from "effect"
 import { DataCache } from "./DataCache"
 import type { Codec, DataCacheShape } from "./DataCache"
 import { InvalidRouteParams, LoadDefect, LoadFailed, NavigationAborted, RouteNotFound } from "./errors"
@@ -561,22 +561,20 @@ export const make = <Rt extends AnyRoute>(
 
     // A key written anywhere (a load, a revalidation, a change the app made) reaches
     // the screen that shows it, in place.
-    const stopHearing = cache.subscribe((key) => {
-      const screen = current.screen
-      if (screen._tag !== "Ready") return
-      const route = routes.find((candidate) => candidate.id === screen.routeId)
-      const held = cache.peek(key, Infinity)
-      if (!route || !held) return
-      if (key === screen.key) {
-        Effect.runSync(updateScreen(screen.screenId, () => ({ data: held.data } as Partial<Screen<Rt>>)))
-      } else if (key.startsWith(`${screen.key}#`)) {
+    const onChange = (key: string) =>
+      Effect.suspend(() => {
+        const screen = current.screen
+        const held = cache.peek(key, Infinity)
+        if (screen._tag !== "Ready" || !held) return Effect.void
+        if (key === screen.key) return updateScreen(screen.screenId, () => ({ data: held.data } as Partial<Screen<Rt>>))
+        if (!key.startsWith(`${screen.key}#`)) return Effect.void
         const name = key.slice(screen.key.length + 1)
-        Effect.runSync(updateScreen(screen.screenId, (shown) => ({
+        return updateScreen(screen.screenId, (shown) => ({
           resources: { ...(shown.resources as object), [name]: { _tag: "Ready", value: held.data } },
-        } as Partial<Screen<Rt>>)))
-      }
-    })
-    yield* Effect.addFinalizer(() => Effect.sync(() => stopHearing()))
+        } as Partial<Screen<Rt>>))
+      })
+    const changes = yield* cache.changes
+    yield* Effect.forkIn(Effect.forever(Effect.flatMap(PubSub.take(changes), onChange)), scope)
 
     yield* backend.listen({
       claims: (url) => url.origin === initialUrl.origin && selectRoute(routes, url.pathname) !== null,

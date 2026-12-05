@@ -1,6 +1,6 @@
 import { Data, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { KeyValueStore } from "effect/persistence"
+import { KeyValueStore, Persistence } from "effect/persistence"
 import { DataCache, NavigationBackend, Route, Router } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 
@@ -277,6 +277,7 @@ describe("Router over the memory backend", () => {
         // The child found the item in the cache: no second load.
         expect(f.loads.filter((label) => label === "item 30")).toHaveLength(1)
         yield* router.cache.update("item:30", (data) => `${data} (renamed)`)
+        yield* Effect.sleep("1 millis") // changes reach the screens through a PubSub
         const child = router.snapshot().screen
         expect(child._tag === "Ready" && child.data).toBe("item 30 (renamed)")
         yield* router.back
@@ -312,9 +313,17 @@ describe("Router over the memory backend", () => {
       }), {
       wait: false,
       activation: "reload",
-      before: Effect.flatMap(
-        KeyValueStore.KeyValueStore,
-        (store) => Effect.orDie(store.set("effect-router:value:item:32", JSON.stringify({ at: 0, value: "stored 32" }))),
+      // An earlier document loaded it, over the same store.
+      before: Effect.scoped(
+        Effect.gen(function*() {
+          const earlier = yield* DataCache.make
+          yield* Effect.orDie(earlier.read("item:32", {
+            staleMillis: 60_000,
+            force: false,
+            load: Effect.succeed("stored 32"),
+            schema: Schema.String,
+          }))
+        }).pipe(Effect.provide(Persistence.layerKvs)),
       ),
     }))
 

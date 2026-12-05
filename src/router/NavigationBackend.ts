@@ -86,7 +86,10 @@ function makeRunner(context: Context.Context<never>, handler: NavigationHandler)
   const resumed = new Set<string>()
 
   function start(request: NavigationRequest) {
-    if (latest) run(Fiber.interrupt(latest.fiber))
+    // The new one starts before the one it replaces is interrupted: a load both ask
+    // for (the same link pressed twice) then always has someone waiting for it, and
+    // the data cache, which interrupts a load nobody waits for, keeps it going.
+    const replaced = latest
     const fiber = run(
       handler.decide(request).pipe(
         Effect.onInterrupt(() =>
@@ -101,6 +104,7 @@ function makeRunner(context: Context.Context<never>, handler: NavigationHandler)
         ),
       ),
     )
+    if (replaced) run(Fiber.interrupt(replaced.fiber))
     const own = { fiber, request }
     latest = own
     fiber.addObserver(() => {
