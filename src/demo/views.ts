@@ -227,21 +227,23 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   const toggle = element("button", "favorite-toggle", data.favorite ? "Quitar de favoritos" : "Marcar como favorito")
   toggle.name = "intent"
   toggle.value = "favorite"
-  const favoriteStatus = element("span", "action-status", "")
-  favoriteStatus.setAttribute("role", "status")
-  form.append(intent, heart, note, toggle, favoriteStatus)
-  // The page's state of the intent, whichever button sent it.
-  props.actionState("favorite", (state) => {
-    favoriteStatus.textContent = state.status === "pending" ? "Guardando…" : state.message ?? ""
-    favoriteStatus.toggleAttribute("data-error", state.status === "error")
-  })
-  // Each button's own: a retry beside the one that failed, which sends it again.
-  for (const button of [heart, toggle]) {
+  form.append(intent, heart, note, toggle)
+  // Each button says how its own submission goes, and only its own: "Guardando…"
+  // beside the one that sent it, its error, and a retry that sends it again. Nothing
+  // is said by the page for the intent as a whole, so one never speaks for the other.
+  // (Sent with no button, by form.requestSubmit(), the form itself is marked.)
+  for (const [name, button] of [["heart", heart], ["toggle", toggle]] as const) {
+    const status = element("span", "action-status source-status", "")
+    status.setAttribute("role", "status")
+    status.dataset.for = name
     const retry = element("button", "source-retry", "Reintentar")
     retry.type = "button"
     retry.hidden = true
-    button.after(retry)
+    retry.dataset.for = name
+    button.after(status, retry)
     props.submitState(button, (state) => {
+      status.textContent = state.status === "pending" ? "Guardando…" : state.message ?? ""
+      status.toggleAttribute("data-error", state.status === "error")
       retry.hidden = state.retry === null
       retry.onclick = state.retry
     })

@@ -174,7 +174,9 @@ El detalle:
     elemento con `submitState(el, listener)`, cuyo `retry` reenvía con `form.requestSubmit(el)`
     (`resubmit`). Desde código: `router.actionOf(state, el)`, `router.actionState(el)` (Effect),
     `router.onAction(el, listener)`, y en `start`, `app.actionState(el)` y `app.onAction(el, listener)`.
-    `state.actions` sigue dando, por página e intent, la última ejecución de cualquier origen. Las
+    `state.actions` (y `actionState(intent)` en una vista) dan, por página e intent, la última ejecución de
+    cualquier origen: sirven para «algo de este intent está en curso», nunca para lo que muestra un botón,
+    porque con dos botones del mismo intent hablaría por los dos. Para eso, `submitState(botón)`. Las
     ejecuciones ya terminadas se descartan cuando se dibuja otra pantalla.
   - `tags`: nombres a los que responde el dato además de su clave (la lista del catálogo: `projects`).
 - `core/Router.ts`: el router. Decide cada navegación, carga a través del `Store`, y publica su estado en
