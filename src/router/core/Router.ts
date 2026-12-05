@@ -28,12 +28,13 @@ import {
   LoadFailed,
   NavigationAborted,
   RouteNotFound,
+  ViewUnavailable,
 } from "./errors"
 import type { ActionError, LoadError } from "./errors"
 import { Navigation } from "../navigation/Navigation"
 import type { CommitMode, Decision, NavigationRequest } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
-import type { Cause as ShowCause } from "./Renderer"
+import type { Cause as ShowCause, Target } from "./Renderer"
 import { flatten, FormFields, match, matchChain, rank, runLoader, selectRoute } from "./Route"
 import type {
   ActionErrorOf,
@@ -129,8 +130,12 @@ export const Pending = Schema.Struct({
 })
 export type Pending = typeof Pending.Type
 
+/** Why a navigation that waited for its data did not happen: its load failed, or
+ * the renderer could not get ready to draw it. */
+export type OriginError<E> = LoadError<E> | ViewUnavailable
+
 export interface LinkFailure<E> extends Pending {
-  readonly error: LoadError<E>
+  readonly error: OriginError<E>
 }
 
 /**
@@ -153,7 +158,7 @@ export interface Origin<E> {
   readonly href: string
   readonly key: string | null
   readonly source: unknown
-  readonly error: LoadError<E> | null
+  readonly error: OriginError<E> | null
 }
 
 /** Where the data on screen came from: a cache read's source, or the entry's snapshot. */
@@ -189,7 +194,7 @@ export interface RouterState<Rt extends AnyRoute> {
 export interface LinkState<E> {
   readonly href: string
   readonly status: "idle" | "loading" | "error"
-  readonly error: LoadError<E> | null
+  readonly error: OriginError<E> | null
 }
 
 export const Committed = Schema.TaggedStruct("Committed", { href: Schema.String })
@@ -216,7 +221,7 @@ export interface Router<Rt extends AnyRoute> {
   readonly navigate: (
     href: string,
     options?: { readonly key?: string; readonly history?: "push" | "replace" },
-  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | LoadError<ErrorOf<Rt>>>
+  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | OriginError<ErrorOf<Rt>>>
   readonly back: Effect.Effect<void>
   readonly forward: Effect.Effect<void>
   /** Loads the screen again from the network. */
@@ -283,13 +288,16 @@ export const make = <Rt extends AnyRoute>(
     // Every route, layouts and children included, to find one by its id.
     const allRoutes = flatten(options.routes)
     // What `router.navigate` waits for, by the token it sends with its navigation.
-    const tokens = MutableHashMap.empty<string, Deferred.Deferred<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>>()
+    const tokens = MutableHashMap.empty<string, Deferred.Deferred<Committed, NavigationAborted | OriginError<ErrorOf<Rt>>>>()
     const tokenCount = MutableRef.make(0)
     const screenFibers = yield* FiberSet.make<unknown, unknown>()
     // Runs what the browser or the DOM starts (a dropped request, a view transition's
     // update) in this scope, and ends with it.
     const fork = yield* FiberSet.makeRuntime<never>()
     const renderer = yield* Renderer
+    /** What the renderer needs to draw a screen, got ready before it is committed. */
+    const prepare = (target: Target): Effect.Effect<void, ViewUnavailable> =>
+      renderer.prepare ? Effect.suspend(() => renderer.prepare!(target)) : Effect.void
     // Called synchronously on each change: a view transition's update must find the
     // document drawn when it returns, which a Stream's subscriber, a fiber, cannot do.
     const drawers = new Set<(state: RouterState<Rt>) => void>()
@@ -351,7 +359,7 @@ export const make = <Rt extends AnyRoute>(
         return publish({ screen: { ...screen, ...change(screen as Screen<Rt> & { _tag: "Ready" }) } as Screen<Rt> })
       })
 
-    const settle = (token: string | undefined, outcome: Result.Result<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>) =>
+    const settle = (token: string | undefined, outcome: Result.Result<Committed, NavigationAborted | OriginError<ErrorOf<Rt>>>) =>
       Effect.suspend(() => {
         const deferred = token ? Option.getOrUndefined(MutableHashMap.get(tokens, token)) : undefined
         if (!deferred) return Effect.void
@@ -761,6 +769,11 @@ export const make = <Rt extends AnyRoute>(
         // to the page; its layouts only read, and hear the page's write. A failure is
         // drawn at its own level: inside the layouts that loaded.
         const layouts = chain?.layouts ?? []
+        // The views of the screen it leads to get ready beside its data; the commit
+        // waits for both. A failure drawn at the destination needs the error's view.
+        const readyIds = [...layouts.map((layout) => layout.route.id), route.id]
+        const prepareError = (at: Match, held: ReadonlyArray<LayoutScreen>) =>
+          Effect.ignore(prepare({ routeIds: [...held.map((layout) => layout.routeId), at.route.id], state: "error" }))
         const loadChain = (pageForce: boolean) =>
           Effect.gen(function*() {
             const [layoutResults, loaded] = yield* Effect.all([
@@ -827,10 +840,17 @@ export const make = <Rt extends AnyRoute>(
           !store.peek(dataKeyOf(found, url), route.staleMillis)
         ) {
           const shown = loading(url, found)
+          // Nothing is waited for: what the renderer does not have yet, it draws as it can.
+          yield* Effect.forkIn(Effect.ignore(prepare({ routeIds: [route.id], state: "loading" })), scope)
           const loadInPlace = Effect.gen(function*() {
-            const { failure, held, loaded } = yield* loadChain(false)
+            const [{ failure, held, loaded }] = yield* Effect.all([
+              loadChain(false),
+              Effect.ignore(prepare({ routeIds: readyIds, state: "ready" })),
+            ], { concurrency: "unbounded" })
             if (now().screen.screenId !== shown.screenId) return
             if (failure && Result.isFailure(failure.result)) {
+              yield* prepareError(failure.at, held)
+              if (now().screen.screenId !== shown.screenId) return
               return yield* publish({ screen: failed(failure.result.failure as LoadError<ErrorOf<Rt>>, failure.at, held) })
             }
             if (Result.isFailure(loaded)) return
@@ -848,11 +868,9 @@ export const make = <Rt extends AnyRoute>(
           // A newer navigation supersedes the one under way, and whatever failed before.
           origin: { id, phase: "pending", href, key: request.key, source: request.source ?? null, error: null },
         })
-        const { failure, held, layoutResults, loaded } = yield* loadChain(force)
-        if (failure && Result.isFailure(failure.result)) {
-          const error = failure.result.failure as LoadError<ErrorOf<Rt>>
-          const placement = error._tag === "LoadFailed" ? failure.at.route.placementOf(error.error) : "destination"
-          if (request.deferred && placement === "origin") {
+        // Kept at the origin: the URL does not move, and the link says why.
+        const failAtOrigin = (error: OriginError<ErrorOf<Rt>>) =>
+          Effect.gen(function*() {
             yield* publish({
               pending: now().pending?.id === id ? null : now().pending,
               linkFailure: { href, key: request.key, error },
@@ -860,10 +878,22 @@ export const make = <Rt extends AnyRoute>(
             })
             yield* settle(token, Result.fail(error))
             return { _tag: "Cancel" } as const
-          }
+          })
+        const preparing = yield* Effect.forkChild(prepare({ routeIds: readyIds, state: "ready" }))
+        const { failure, held, layoutResults, loaded } = yield* loadChain(force)
+        if (failure && Result.isFailure(failure.result)) {
+          const error = failure.result.failure as LoadError<ErrorOf<Rt>>
+          const placement = error._tag === "LoadFailed" ? failure.at.route.placementOf(error.error) : "destination"
+          if (request.deferred && placement === "origin") return yield* failAtOrigin(error)
+          yield* prepareError(failure.at, held)
           return commit({ screen: failed(error, failure.at, held) })
         }
         if (Result.isFailure(loaded)) return { _tag: "Cancel" } as const
+        // The data is here, and in the store: a retry finds it while it is fresh. A
+        // navigation that can still be held does not move without its views; one that
+        // cannot (Back, a reload) is drawn with what the renderer has.
+        const prepared = yield* Effect.result(Fiber.join(preparing))
+        if (Result.isFailure(prepared) && request.deferred) return yield* failAtOrigin(prepared.failure)
 
         const { data } = loaded.success
         // A layout under the same key may have been the read that found it in the
@@ -1136,7 +1166,7 @@ export const make = <Rt extends AnyRoute>(
             return { _tag: "DocumentLoad", href } as const
           }
           const token = `navigation:${MutableRef.incrementAndGet(tokenCount)}`
-          const deferred = yield* Deferred.make<Committed, NavigationAborted | LoadError<ErrorOf<Rt>>>()
+          const deferred = yield* Deferred.make<Committed, NavigationAborted | OriginError<ErrorOf<Rt>>>()
           MutableHashMap.set(tokens, token, deferred)
           backend.navigate(url.href, { history, info: { token, key: key ?? null } })
           return yield* Deferred.await(deferred).pipe(Effect.ensuring(Effect.sync(() => MutableHashMap.remove(tokens, token))))
