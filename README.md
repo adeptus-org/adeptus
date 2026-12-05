@@ -145,6 +145,11 @@ El detalle:
     schema rechaza es `InvalidSearch`, tipado, y se dibuja como `InvalidRouteParams`: en la vista `error`
     de la ruta, sin cargar nada. Un cambio solo de la consulta navega como cualquier otro, y carga si
     cambia la clave (sin `key`, la clave incluye la consulta).
+  - `href`, `link` y `hrefResult`: la dirección de la ruta a partir de valores ya tipados. Como los tipos
+    no pueden descartar todo (un schema con un check en su lado codificado, un param que codifica a `""` o
+    `.`), construirla puede fallar con `HrefError` (`InvalidRouteParams | InvalidSearch`): `link` lo da en el
+    canal E de un Effect, `hrefResult` como `Result`, y `href`, que una vista llama al dibujar y es
+    síncrono, lanza ese mismo error: es el único `throw` del router.
   - `resources`: datos no críticos que arrancan después del commit y llegan solos, cada uno con su
     estado (`Loading`, `Ready`, `Failed`) y en el cache, así que Atrás los encuentra cargados.
   - `visit`: el estado de la visita, con Schema, en el state de la entrada de la Navigation API.

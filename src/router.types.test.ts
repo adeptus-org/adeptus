@@ -388,3 +388,14 @@ export function actWrongly(router: RouterService<typeof acting | typeof page>, i
   // @ts-expect-error The page route declares no actions.
   router.act(page, "rename", page.href({ page: 1 }))
 }
+
+// link: the same address as href, its failure in E.
+import type { InvalidRouteParams, InvalidSearch } from "./router"
+export function checkLinks(id: ProjectId) {
+  const linked: Effect.Effect<string, InvalidRouteParams | InvalidSearch> = listed.link({ search: { page: 2 } })
+  // @ts-expect-error The same input contract as href: `page` is a number.
+  listed.link({ search: { page: "2" } })
+  // @ts-expect-error And the same required params.
+  browsed.link()
+  return [linked, browsed.hrefResult({ id })]
+}
