@@ -359,3 +359,32 @@ export function readLayouts(screen: Screen<TreeRoutes<(typeof tree)[number]>>) {
   }
   return null
 }
+
+// router.act: by the route and the name of one of its actions, typed by it.
+const acting = Route.define("/acting/:id", {
+  id: "acting",
+  params,
+  load: () => Effect.succeed({ title: "t" }),
+  actions: ({ action }) => ({
+    rename: action({
+      input: Schema.Struct({ title: Schema.String }),
+      run: ({ input }) => input.title ? Effect.succeed(input.title.length) : Effect.fail(new NotThere({ where: "origin" })),
+    }),
+  }),
+})
+export const acted = (router: RouterService<typeof acting | typeof page>, id: ProjectId) =>
+  Effect.gen(function*() {
+    const length: number = yield* router.act(acting, "rename", acting.href({ id }), { title: "x" })
+    return length
+  }).pipe(
+    Effect.catchTag("ActionFailed", (failure) => {
+      const where: "origin" | "destination" = failure.error.where
+      return Effect.succeed(where.length)
+    }),
+  )
+export function actWrongly(router: RouterService<typeof acting | typeof page>, id: ProjectId) {
+  // @ts-expect-error `acting` has no action named `remove`.
+  router.act(acting, "remove", acting.href({ id }))
+  // @ts-expect-error The page route declares no actions.
+  router.act(page, "rename", page.href({ page: 1 }))
+}

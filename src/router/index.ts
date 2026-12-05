@@ -8,12 +8,16 @@ export * from "./core/errors"
 export { NavigationUnsupported } from "./navigation/Navigation"
 export { Route } from "./core/Route"
 export type {
+  ActionFailureOf,
+  ActionResultOf,
+  ActionsOf,
   AnyRoute,
   CommitWhen,
   DataOf,
   DefinedRoute,
   ErrorOf,
   ErrorPlacement,
+  IntentOf,
   LinkStatus,
   LoadContext,
   ParamsOf,

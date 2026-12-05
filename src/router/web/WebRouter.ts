@@ -5,7 +5,7 @@ import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { Router } from "../core/Router"
 import type { Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
-import type { AnyRoute, ErrorOf, RoutesOf, ServicesOf } from "../core/Route"
+import type { ActionResultOf, AnyRoute, ErrorOf, IntentOf, RoutesOf, ServicesOf } from "../core/Route"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/Router"
 import * as defaults from "./defaults"
@@ -149,6 +149,13 @@ export interface App<Rt extends AnyRoute> {
     href: string,
     options?: { readonly key?: string; readonly history?: "push" | "replace" },
   ) => Promise<Committed | DocumentLoad>
+  /** Runs one action of a route by its name (`router.act`), typed by it. */
+  readonly act: <R extends Rt, K extends IntentOf<R>>(
+    route: R,
+    intent: K,
+    href: string,
+    fields?: Readonly<Record<string, string>>,
+  ) => Promise<ActionResultOf<R, K>>
   readonly back: () => Promise<void>
   readonly forward: () => Promise<void>
   readonly reload: () => Promise<void>
@@ -189,6 +196,7 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
     router,
     mode: router.mode,
     navigate: (href, navigateOptions) => promise(router.navigate(href, navigateOptions)),
+    act: (route, intent, href, fields) => promise(router.act(route, intent, href, fields)),
     back: () => promise(router.back),
     forward: () => promise(router.forward),
     reload: () => promise(router.reload),

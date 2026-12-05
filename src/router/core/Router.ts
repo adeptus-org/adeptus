@@ -39,6 +39,9 @@ import type { Cause as ShowCause, Target } from "./Renderer"
 import { flatten, FormFields, match, matchChain, rank, runLoader, selectRoute } from "./Route"
 import type {
   ActionErrorOf,
+  ActionFailureOf,
+  ActionResultOf,
+  IntentOf,
   AnyRoute,
   FormFields as FormFieldsType,
   DataOf,
@@ -265,6 +268,16 @@ export interface Router<Rt extends AnyRoute> {
     href: string,
     formData: FormData,
   ) => Effect.Effect<unknown, ActionError<ActionErrorOf<Rt>> | RouteNotFound>
+  /** Runs one action of a route, by its name, at an address of that route: typed by
+   * the action, what it gives and what it fails with. `fields` are the form's,
+   * which its `input` schema decodes. Fails with `RouteNotFound` when the address is
+   * not the route's. */
+  readonly act: <R extends Rt, K extends IntentOf<R>>(
+    route: R,
+    intent: K,
+    href: string,
+    fields?: Readonly<Record<string, string>>,
+  ) => Effect.Effect<ActionResultOf<R, K>, ActionError<ActionFailureOf<R, K>> | RouteNotFound>
   /** The store the router reads through: the current value of each thing,
    * shared by every route. A value written here reaches every screen showing it. */
   readonly store: StoreShape
@@ -1042,9 +1055,10 @@ export const make = <Rt extends AnyRoute>(
     // speaks for a newer one still running.
     const latestRun = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
 
-    const runAction = Effect.fn("Router.runAction")(function*(url: URL, intent: string, formData: FormData) {
+    const runAction = Effect.fn("Router.runAction")(function*(url: URL, intent: string, formData: FormData, of?: AnyRoute) {
         const found = yield* actionAt(url, intent)
-        if (!found) return yield* new RouteNotFound({ href: address(url) })
+        // Asked of one route: the address has to be that route's, or one under it.
+        if (!found || (of !== undefined && found.at.route !== of)) return yield* new RouteNotFound({ href: address(url) })
         const { action, at } = found
         const href = address(url)
         // By path: a form posts to its page's path, whatever query the page was opened with.
@@ -1238,6 +1252,13 @@ export const make = <Rt extends AnyRoute>(
           if (typeof intent !== "string") return Effect.fail(new RouteNotFound({ href: address(url) }))
           return runAction(url, intent, formData)
         }),
+      act: (route, intent, raw, fields = {}) =>
+        Effect.suspend(() => {
+          const formData = new FormData()
+          for (const [name, value] of Object.entries(fields)) formData.set(name, value)
+          formData.set("intent", intent)
+          return runAction(new URL(raw, backend.currentUrl()), intent, formData, route)
+        }) as never,
       store,
       forScreen: (effect) => FiberSet.run(screenFibers, effect) as never,
     }

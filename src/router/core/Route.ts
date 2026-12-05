@@ -154,6 +154,17 @@ export type ActionErrorOf<Rt> = Rt extends { readonly "~types": { readonly actio
   ? Acts[keyof Acts] extends infer T ? T extends ActionSpec<any, any, any, any, infer E, any, any> ? E : never : never
   : never
 
+/** The actions a route declares, by name. */
+export type ActionsOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } } ? Acts : never
+/** The names of a route's actions: what a form sends as `intent`. */
+export type IntentOf<Rt> = keyof ActionsOf<Rt> & string
+/** What one action of a route gives when it is made. */
+export type ActionResultOf<Rt, K extends IntentOf<Rt>> = ActionsOf<Rt>[K] extends ActionSpec<any, any, any, infer A, any, any, any> ? A
+  : never
+/** What one action of a route fails with, as its `run` says. */
+export type ActionFailureOf<Rt, K extends IntentOf<Rt>> = ActionsOf<Rt>[K] extends
+  ActionSpec<any, any, any, any, infer E, any, any> ? E : never
+
 // Options -----------------------------------------------------------------------
 
 interface RouteOptions<

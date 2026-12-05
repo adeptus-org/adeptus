@@ -160,7 +160,8 @@ El detalle:
     tiene `input` (Schema de los campos; sin él, `run` recibe los campos como vinieron, strings por nombre, y no puede declarar otra cosa), `optimistic` (cómo se ve el dato mientras se guarda, en toda
     pantalla con esa clave; si falla se deshace solo ese cambio), `run` (el Effect, con error tipado que
     llega a la vista por `actionState`) e `invalidates` (claves o `tags` que quedaron viejas: se recargan
-    antes de dibujarse). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
+    antes de dibujarse). Desde código, `router.act(ruta, "nombre", href, campos)` corre una acción tipada por
+    la ruta y su nombre: devuelve lo que da su `run` y falla con su error (en `start`, `app.act`). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
   - `tags`: nombres a los que responde el dato además de su clave (la lista del catálogo: `projects`).
 - `core/Router.ts`: el router. Decide cada navegación, carga a través del `Store`, y publica su estado en
   un `SubscriptionRef`: la pantalla, y `origin`, la navegación en curso vista desde donde empezó, con su
