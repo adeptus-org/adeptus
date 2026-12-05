@@ -12,20 +12,38 @@
   color: var(--fg);
 }
 * { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 52rem; padding: 1.5rem 1.25rem 6rem; line-height: 1.5; }
+body { margin: 0; line-height: 1.5; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; min-height: 100vh; }
+.content { padding: 1.5rem 2rem 6rem; max-width: 52rem; width: 100%; margin: 0 auto; }
+.sidebar {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  border-left: 1px solid var(--line); background: var(--card);
+  padding: 1.25rem; display: grid; align-content: start; gap: 1rem; font-size: 0.85rem;
+}
+.side-block { border: 0; margin: 0; padding: 0 0 1rem; border-bottom: 1px solid var(--line); display: grid; gap: 0.35rem; min-width: 0; }
+.side-block:last-child { border-bottom: 0; }
+.side-title { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 0.25rem; padding: 0; font-weight: 600; }
+.side-note { margin: 0; color: var(--muted); }
+.side-note.result { min-height: 2.6em; font-family: ui-monospace, monospace; font-size: 0.75rem; overflow-wrap: anywhere; }
+#mode-explained { min-height: 7.5em; }
+.side-buttons { display: grid; gap: 0.35rem; }
+.side-buttons button { font: inherit; text-align: left; padding: 0.35rem 0.6rem; border-radius: 0.5rem; border: 1px solid var(--line); background: var(--bg); color: inherit; cursor: pointer; }
+.side-buttons button:hover { border-color: var(--accent); }
+@media (max-width: 52rem) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { position: static; height: auto; border-left: 0; border-top: 1px solid var(--line); }
+  .content { padding: 1.25rem 1.25rem 2rem; }
+}
 a { color: inherit; }
 .topbar { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: baseline; justify-content: space-between; }
 .brand { font-weight: 700; text-decoration: none; font-size: 1.1rem; }
-.status { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0; font-size: 0.8rem; }
-.status div { display: flex; gap: 0.4rem; }
+.status { display: grid; gap: 0.35rem; margin: 0; }
+.status div { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0.5rem; }
 .status dt { color: var(--muted); }
-.status dd { margin: 0; font-family: ui-monospace, monospace; }
+/* Two lines each, whatever they say, so a long address never moves what is under it. */
+.status dd { margin: 0; font-family: ui-monospace, monospace; font-size: 0.75rem; overflow-wrap: anywhere; min-height: 3.9em; }
 .mode-native { color: var(--accent); }
-.scenarios, .panel { border: 1px solid var(--line); border-radius: 0.75rem; margin: 1.25rem 0; padding: 0.6rem 1rem 0.8rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; font-size: 0.9rem; }
-.scenarios legend, .panel legend { color: var(--muted); font-size: 0.8rem; padding: 0 0.3rem; }
-.panel p { margin: 0; flex-basis: 100%; color: var(--muted); }
-.panel button, .panel a.button { font: inherit; }
-main { outline: none; }
+main { outline: none; display: flow-root; } /* its first child's margin stays inside it: the outlet never moves */
 .view-title { margin: 1.5rem 0 0.25rem; font-size: 2rem; letter-spacing: -0.02em; outline: none; }
 .view-description { margin: 0 0 1.5rem; color: var(--muted); }
 .view-loading { color: var(--muted); }
@@ -52,7 +70,8 @@ main { outline: none; }
 .art-prisma i:nth-child(1) { inset: 15% 40% 15% 15%; background: #ffffff88; border-radius: 0; transform: skewX(-15deg); }
 .art-prisma i:nth-child(2) { inset: 25% 15% 25% 45%; background: #6a5acd66; border-radius: 0; transform: skewX(-15deg); }
 .art-prisma i:nth-child(3) { display: none; }
-.card-feedback { display: flex; gap: 0.75rem; align-items: center; margin-top: 0.5rem; font-size: 0.85rem; }
+.card-feedback { display: flex; gap: 0.75rem; align-items: center; margin-top: 0.5rem; font-size: 0.85rem; min-height: 1.9rem; }
+.card-feedback[data-idle] { visibility: hidden; }
 .feedback-message { color: var(--muted); }
 .feedback-message[data-error] { color: var(--danger); }
 .retry-button { font: inherit; font-size: 0.85rem; padding: 0.25rem 0.7rem; border-radius: 999px; border: 1px solid currentColor; background: none; color: var(--accent); cursor: pointer; }

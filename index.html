@@ -7,41 +7,59 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <header class="topbar">
-      <nav class="site-nav">
-        <a class="brand" href="/">Effect Router</a>
-        <a href="/activity" data-router-link="nav-activity">Actividad</a>
-      </nav>
-      <dl class="status">
-        <div><dt>URL</dt><dd id="current-path"></dd></div>
-        <div><dt>Commit</dt><dd id="mode"></dd></div>
-        <div><dt>Datos</dt><dd id="source"></dd></div>
-        <div><dt>Estado</dt><dd id="pending"></dd></div>
-      </dl>
-    </header>
-    <fieldset class="panel" id="commit-panel">
-      <legend>Modo de commit</legend>
-      <p id="mode-explained"></p>
-      <label><input type="radio" name="commit" value="auto" /> Automático</label>
-      <label><input type="radio" name="commit" value="native" /> Nativo (<code>precommitHandler</code>)</label>
-      <label><input type="radio" name="commit" value="emulated" /> Emulado (como Safari)</label>
-    </fieldset>
-    <fieldset class="panel">
-      <legend>Otras formas de navegar (todas pasan por el evento navigate)</legend>
-      <button type="button" id="via-navigation">navigation.navigate(Órbita)</button>
-      <button type="button" id="via-location">location.href = Prisma</button>
-      <button type="button" id="via-router">router.navigate(Atlas)</button>
-      <button type="button" id="via-back">Atrás</button>
-      <button type="button" id="via-reload">Recargar datos</button>
-      <p id="navigate-result"></p>
-    </fieldset>
-    <fieldset class="scenarios">
-      <legend>Próxima carga de un proyecto</legend>
-      <label><input type="radio" name="scenario" value="success" checked /> Funciona</label>
-      <label><input type="radio" name="scenario" value="origin" /> Falla en el enlace</label>
-      <label><input type="radio" name="scenario" value="destination" /> Falla en el destino</label>
-    </fieldset>
-    <main id="view" tabindex="-1"></main>
+    <div class="layout">
+      <div class="content">
+        <header class="topbar">
+          <nav class="site-nav">
+            <a class="brand" href="/">Effect Router</a>
+            <a href="/activity" data-router-link="nav-activity">Actividad</a>
+          </nav>
+        </header>
+        <main id="view" tabindex="-1"></main>
+      </div>
+
+      <!-- The demo's controls. Fixed beside the page: what they say changes as
+           navigations run, and none of it moves the page. -->
+      <aside class="sidebar" aria-label="Controles de la demo">
+        <section class="side-block">
+          <h2 class="side-title">Estado del router</h2>
+          <dl class="status">
+            <div><dt>URL</dt><dd id="current-path"></dd></div>
+            <div><dt>Commit</dt><dd id="mode"></dd></div>
+            <div><dt>Datos</dt><dd id="source"></dd></div>
+            <div><dt>Estado</dt><dd id="pending"></dd></div>
+          </dl>
+        </section>
+
+        <fieldset class="side-block" id="commit-panel">
+          <legend class="side-title">Modo de commit</legend>
+          <label><input type="radio" name="commit" value="auto" /> Automático</label>
+          <label><input type="radio" name="commit" value="native" /> Nativo (<code>precommitHandler</code>)</label>
+          <label><input type="radio" name="commit" value="emulated" /> Emulado (como Safari)</label>
+          <p class="side-note" id="mode-explained"></p>
+        </fieldset>
+
+        <fieldset class="side-block">
+          <legend class="side-title">Próxima carga de un proyecto</legend>
+          <label><input type="radio" name="scenario" value="success" checked /> Funciona</label>
+          <label><input type="radio" name="scenario" value="origin" /> Falla en el enlace</label>
+          <label><input type="radio" name="scenario" value="destination" /> Falla en el destino</label>
+        </fieldset>
+
+        <fieldset class="side-block">
+          <legend class="side-title">Otras formas de navegar</legend>
+          <p class="side-note">Todas pasan por el evento <code>navigate</code>.</p>
+          <div class="side-buttons">
+            <button type="button" id="via-navigation">navigation.navigate(Órbita)</button>
+            <button type="button" id="via-location">location.href = Prisma</button>
+            <button type="button" id="via-router">router.navigate(Atlas)</button>
+            <button type="button" id="via-back">Atrás</button>
+            <button type="button" id="via-reload">Recargar datos</button>
+          </div>
+          <p class="side-note result" id="navigate-result"></p>
+        </fieldset>
+      </aside>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

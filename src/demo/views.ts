@@ -59,6 +59,7 @@ function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnch
   message.id = `status-${key}`
   anchor.setAttribute("aria-describedby", message.id)
   retry.type = "button"
+  retry.style.visibility = "hidden"
   retry.addEventListener("click", () => tools.navigate(href, { key }))
   feedback.append(message, retry)
   container.append(feedback)
@@ -66,9 +67,10 @@ function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnch
     message.textContent = state.status === "loading" ? "Cargando proyecto…" : state.message ?? ""
     container.dataset.status = state.status
     message.toggleAttribute("data-error", state.status === "error")
-    feedback.hidden = state.status === "idle"
+    // Hidden, not removed: the line stays, so the card keeps its height.
+    feedback.toggleAttribute("data-idle", state.status === "idle")
     if (state.status !== "error" && document.activeElement === retry) anchor.focus({ preventScroll: true })
-    retry.hidden = state.status !== "error"
+    retry.style.visibility = state.status === "error" ? "visible" : "hidden"
   })
 }
 
