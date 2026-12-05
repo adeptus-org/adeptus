@@ -24,8 +24,10 @@ export interface ViewTools {
    * as the view is on screen. `key` tells apart two links to one address. */
   readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void) => void
   readonly navigate: (href: string, options?: { readonly key?: string }) => void
-  /** Calls `listener` now and whenever the state of one of this page's actions
-   * changes: pending while it runs (with what was sent), its error if it failed. */
+  /** Calls `listener` now and whenever the latest run of an intent on this page
+   * changes, whatever sent it: pending while it runs (with what was sent), its error
+   * if it failed. For what one button shows, `submitState`: with two buttons of one
+   * intent, this speaks for both. */
   readonly actionState: (intent: string, listener: (state: ActionStatus) => void) => void
   /** Calls `listener` now and whenever the action sent by this element (a button,
    * or a form submitted with no button) changes: pending, or failed with its error,
@@ -47,6 +49,8 @@ export interface ViewTools {
 /** How an action sent by one element goes. */
 export interface SubmitStatus {
   readonly status: "idle" | "pending" | "error"
+  /** The form's fields, as this element sent them, while it runs. */
+  readonly input: Readonly<Record<string, string>> | null
   readonly message: string | null
   /** Sends the form again with the same button; null unless it failed. */
   readonly retry: (() => void) | null

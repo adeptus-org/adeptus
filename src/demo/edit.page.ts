@@ -35,7 +35,8 @@ export const projectEditView: Page.View<typeof projectEdit, "ready"> = (props) =
   form.append(input, save)
   const note = element("p", "action-status", "")
   note.setAttribute("role", "status")
-  props.actionState("rename", (state) => {
+  // What the save button sent (also by Enter in the title, its form's default).
+  props.submitState(save, (state) => {
     save.disabled = state.status === "pending"
     note.toggleAttribute("data-error", state.status === "error")
     note.textContent = state.status === "pending"

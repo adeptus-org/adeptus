@@ -125,10 +125,13 @@ async function scenario(type, mode) {
   await page.waitForTimeout(60)
   const optimistic = await page.evaluate(() => ({
     favorite: document.querySelector(".detail-meta").textContent.includes("Sí"),
-    status: document.querySelector(".action-status")?.textContent,
+    status: document.querySelector(".source-status[data-for=heart]")?.textContent,
+    other: document.querySelector(".source-status[data-for=toggle]")?.textContent,
+    shared: [...document.querySelectorAll("#view .action-status:not(.source-status)")].map((node) => node.textContent).join(""),
   }))
   check("acción: el cambio se ve al instante, mientras se guarda", optimistic.favorite && optimistic.status === "Guardando…", optimistic)
-  await until(page, () => document.querySelector(".action-status")?.textContent === "")
+  check("acción: «Guardando…» solo junto al botón que la envió, ni en el otro ni en un texto común", optimistic.other === "" && optimistic.shared === "", optimistic)
+  await until(page, () => document.querySelector(".source-status[data-for=heart]")?.textContent === "")
   const afterPost = await read(page)
   const saved = await (await page.request.get(BASE + `/api/projects/${ATLAS.split("/").pop()}`)).json()
   check("acción: llega al servidor y no toca la URL ni el historial", saved.favorite === true && afterPost.path === beforePost.path && afterPost.entries === beforePost.entries && afterPost.marker, { saved: saved.favorite, before: beforePost, after: afterPost })
@@ -136,12 +139,13 @@ async function scenario(type, mode) {
   // 7a. A change the server refuses is taken back, and the view says why.
   await choose(page, "action")
   await press(page, "button[value=favorite]")
-  await until(page, () => document.querySelector(".action-status[data-error]") !== null)
+  await until(page, () => document.querySelector(".source-status[data-for=heart][data-error]") !== null)
   const refused = await page.evaluate(() => ({
     favorite: document.querySelector(".detail-meta").textContent.includes("Sí"),
-    message: document.querySelector(".action-status").textContent,
+    message: document.querySelector(".source-status[data-for=heart]").textContent,
+    other: document.querySelector(".source-status[data-for=toggle]").textContent,
   }))
-  check("acción rechazada: se deshace el cambio y se muestra el error tipado", refused.favorite && refused.message.includes("rechazó"), refused)
+  check("acción rechazada: se deshace el cambio y se muestra el error tipado", refused.favorite && refused.message.includes("rechazó") && refused.other === "", refused)
 
   // 7c. Two buttons of one intent: the router knows which sent it (sourceElement),
   // and each says how its own submission goes.
@@ -159,15 +163,21 @@ async function scenario(type, mode) {
   await until(page, () => document.querySelector(".favorite-heart")?.dataset.routerAction === "failed")
   await press(page, ".favorite-toggle")
   await marked(page, "favorite-toggle", "pending")
+  const whileToggle = await page.evaluate(() => ({
+    toggle: document.querySelector(".source-status[data-for=toggle]").textContent,
+    heart: document.querySelector(".source-status[data-for=heart]").textContent,
+  }))
+  check("y al revés: el botón de texto dice «Guardando…», el corazón sigue con su propio error",
+    whileToggle.toggle === "Guardando…" && whileToggle.heart !== "Guardando…" && whileToggle.heart.includes("rechazó"), whileToggle)
   await quiet(page)
   const apart = await page.evaluate(() => {
     const heart = document.querySelector(".favorite-heart")
     const toggle = document.querySelector(".favorite-toggle")
     return {
       heart: heart.dataset.routerAction ?? null,
-      heartRetry: !heart.nextElementSibling.hidden,
+      heartRetry: !document.querySelector(".source-retry[data-for=heart]").hidden,
       toggle: toggle.dataset.routerAction ?? null,
-      toggleRetry: !toggle.nextElementSibling.hidden,
+      toggleRetry: !document.querySelector(".source-retry[data-for=toggle]").hidden,
       toggleBusy: toggle.getAttribute("aria-busy"),
     }
   })
@@ -175,7 +185,7 @@ async function scenario(type, mode) {
     apart.heart === "failed" && apart.heartRetry && apart.toggle === null && !apart.toggleRetry && apart.toggleBusy === null, apart)
   // Its retry sends the form again with the same button.
   await page.evaluate(() => (window.__marks = []))
-  await press(page, ".favorite-heart + .source-retry")
+  await press(page, ".source-retry[data-for=heart]")
   await marked(page, "favorite-heart", "pending")
   await quiet(page)
   const retried = await page.evaluate(() => ({

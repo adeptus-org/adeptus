@@ -132,10 +132,15 @@ export const mount = <Rt extends AnyRoute>(
       const run = router.actionOf(state, watch.element)
       const status = run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle"
       const message = run?.error?.message ?? null
-      const said = `${status}\u0000${message}`
+      const said = `${status}\u0000${message}\u0000${run?.id}`
       if (said === watch.last) return
       watch.last = said
-      watch.listener({ status, message, retry: status === "error" ? () => void resubmit(watch.element) : null })
+      watch.listener({
+        status,
+        input: status === "pending" ? run!.input : null,
+        message,
+        retry: status === "error" ? () => void resubmit(watch.element) : null,
+      })
     }
 
     const tools = (href: string, own: Listeners): ViewTools => ({
