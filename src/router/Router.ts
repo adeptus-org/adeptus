@@ -202,8 +202,8 @@ const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
 interface OwnState {
   readonly visit?: unknown
   /** The loader's data, encoded: a snapshot of its cache key at `version`. */
-  readonly data?: { readonly href: string; readonly key: string; readonly version: number; readonly value: unknown }
-  readonly resources?: Readonly<Record<string, { readonly version: number; readonly value: unknown }>>
+  readonly data?: { readonly href: string; readonly key: string; readonly version: string; readonly value: unknown }
+  readonly resources?: Readonly<Record<string, { readonly version: string; readonly value: unknown }>>
 }
 
 const ownState = (entryState: unknown): OwnState => {
@@ -321,12 +321,14 @@ export const make = <Rt extends AnyRoute>(
       force: boolean,
       schema: Codec | undefined,
       freshness?: () => Freshness | undefined,
+      tags?: (data: unknown) => ReadonlyArray<string>,
     ) =>
       cache.read(key, {
         staleMillis,
         force,
         schema,
         freshness,
+        tags,
         load: Effect.suspend(() => {
           const controller = new AbortController()
           return (load(controller.signal) as Effect.Effect<unknown, unknown, ServicesOf<Rt>>).pipe(
@@ -335,10 +337,14 @@ export const make = <Rt extends AnyRoute>(
         }).pipe(Effect.provide(services)),
       }).pipe(Effect.catchCause(asLoadError(routeId)))
 
-    const read = (found: Found, url: URL, formData: FormData | null, force: boolean) => {
+    const read = (found: Found, url: URL, formData: FormData | null, force: boolean, schema?: Codec) => {
       // What the response said of its timing, for a route that goes by HTTP.
       let said: Freshness | undefined
       const http = found.route.freshness === "http"
+      const key = dataKeyOf(found, url)
+      // A load of data memory has held is a revalidation: the browser's HTTP cache is
+      // asked to check with the server, not to answer with its own copy.
+      const mode: RequestCache = force || cache.knows(key) ? "no-cache" : "default"
       return readKey(
         dataKeyOf(found, url),
         found.route.staleMillis,
@@ -349,17 +355,16 @@ export const make = <Rt extends AnyRoute>(
             url,
             signal,
             formData,
-            cache: force ? "no-cache" : "default",
+            cache: mode,
             respond: (response) => {
               if (http) said = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
             },
           }),
         force,
-        found.route.persistSpec?.data,
+        schema ?? found.route.persistSpec?.data,
         http ? () => said : undefined,
-      ).pipe(
         // What the data answers to besides its key, for an action's `invalidates`.
-        Effect.tap(({ data }) => Effect.sync(() => cache.tag(dataKeyOf(found, url), found.route.tagsOf(found.params, data)))),
+        (data) => found.route.tagsOf(found.params, data),
       )
     }
 
@@ -373,6 +378,8 @@ export const make = <Rt extends AnyRoute>(
       data: unknown,
       visit: unknown,
       layouts: ReadonlyArray<LayoutScreen> = [],
+      // False for a no-store response: nothing of it goes to the history entry.
+      keep = true,
     ) =>
       Effect.gen(function*() {
         const key = dataKeyOf(found, url)
@@ -399,7 +406,7 @@ export const make = <Rt extends AnyRoute>(
         // Started once the screen is drawn, for that screen only: another screen
         // interrupts the waiting, never the load, whose result stays in the cache.
         const href = address(url)
-        const persistHeld = Effect.andThen(
+        const persistHeld = !keep ? Effect.void : Effect.andThen(
           persistData(found.route, href, key, data),
           Effect.forEach(
             Object.entries(resources),
@@ -407,40 +414,68 @@ export const make = <Rt extends AnyRoute>(
             { discard: true },
           ),
         )
-        const load = Effect.forEach(toLoad, ({ force, name }) =>
-          FiberSet.run(
-            screenFibers,
-            readKey(
-              resourceKeyOf(key, name),
-              found.route.staleMillis,
-              found.route.id,
-              () => effects[name]!,
-              force,
-              found.route.persistSpec?.resources?.[name],
-            )
-              .pipe(
-                Effect.result,
-                Effect.tap((result) =>
-                  Result.isSuccess(result) ? persistResource(found.route, href, key, name, result.success.data) : Effect.void
-                ),
-                Effect.flatMap((result) =>
-                  updateScreen(screen.screenId, (shown) => ({
-                    resources: {
-                      ...(shown.resources as object),
-                      [name]: Result.isSuccess(result)
-                        ? { _tag: "Ready", value: result.success.data }
-                        : { _tag: "Failed", error: result.failure },
-                    },
-                  } as Partial<Screen<Rt>>))
-                ),
-              ),
-          ), { discard: true })
+        const load = Effect.forEach(
+          toLoad,
+          ({ force, name }) =>
+            FiberSet.run(screenFibers, loadResource(found, url, screen.screenId, name, effects[name]!, force)),
+          { discard: true },
+        )
         return { screen, start: Effect.andThen(persistHeld, load) }
       })
 
+    /** Loads one resource of a screen, and tells the screen. What came from memory or
+     * the store, not the network, is loaded again behind it. */
+    const loadResource = (
+      found: Found,
+      url: URL,
+      screenId: number,
+      name: string,
+      effect: Effect.Effect<unknown, unknown, unknown>,
+      force: boolean,
+    ): Effect.Effect<void> =>
+      Effect.gen(function*() {
+        const href = address(url)
+        const key = dataKeyOf(found, url)
+        const result = yield* Effect.result(readKey(
+          resourceKeyOf(key, name),
+          found.route.staleMillis,
+          found.route.id,
+          () => effect,
+          force,
+          found.route.persistSpec?.resources?.[name],
+        ))
+        if (Result.isSuccess(result) && result.success.keep) yield* persistResource(found.route, href, key, name, result.success.data)
+        yield* updateScreen(screenId, (shown) => ({
+          resources: {
+            ...(shown.resources as object),
+            [name]: Result.isSuccess(result)
+              ? { _tag: "Ready", value: result.success.data }
+              : { _tag: "Failed", error: result.failure },
+          },
+        } as Partial<Screen<Rt>>))
+        if (Result.isSuccess(result) && result.success.source !== "network" && !force) {
+          yield* loadResource(found, url, screenId, name, effect, true)
+        }
+      })
+
+    /** Loads again every resource of the screen on display, behind what it shows. */
+    const refreshResources = Effect.suspend(() => {
+      const screen = current.screen
+      if (screen._tag !== "Ready") return Effect.void
+      const url = new URL(screen.href, backend.currentUrl())
+      const found = match(routes, url)
+      if (!found || found.invalid) return Effect.void
+      const effects = found.route.resourcesOf({ data: screen.data, params: found.params })
+      return Effect.forEach(
+        Object.entries(effects),
+        ([name, effect]) => FiberSet.run(screenFibers, loadResource(found, url, screen.screenId, name, effect, true)),
+        { discard: true },
+      )
+    })
+
     const revalidate = (found: Found, url: URL, screenId: number) =>
       read(found, url, null, true).pipe(
-        Effect.tap(({ data }) => persistData(found.route, address(url), dataKeyOf(found, url), data)),
+        Effect.tap(({ data, keep }) => keep ? persistData(found.route, address(url), dataKeyOf(found, url), data) : Effect.void),
         Effect.flatMap(({ data }) =>
           Effect.andThen(
             updateScreen(screenId, () => ({ data } as Partial<Screen<Rt>>)),
@@ -586,7 +621,13 @@ export const make = <Rt extends AnyRoute>(
         if (found.invalid) return commit({ screen: invalid(url, found) })
 
         const route = found.route
-        const visit = request.kind === "traverse" || request.kind === "reload" ? decodeVisit(route, request.entryState) : null
+        // A visit kept with data that something newer has replaced may point at what is
+        // no longer there (a row since deleted): it goes with its data.
+        const keptOwn = ownState(request.entryState).data
+        const visitCurrent = !keptOwn || (yield* cache.isCurrent(keptOwn.key, keptOwn.version))
+        const visit = (request.kind === "traverse" || request.kind === "reload") && visitCurrent
+          ? decodeVisit(route, request.entryState)
+          : null
         // Back, Forward, a reload and the first screen of a document can draw what the
         // entry kept, and load it again behind it.
         const fromEntry = !request.deferred && (yield* seedFromEntry(found, url, request.entryState))
@@ -630,7 +671,15 @@ export const make = <Rt extends AnyRoute>(
           // A form posts to the page; its layouts only read, and hear the page's write.
           Effect.forEach(
             layouts,
-            (layout) => Effect.result(read(layout, url, null, request.kind === "reload" && !swr)),
+            // A layout under the page's own key reads it as the page does: from the store too.
+            (layout) =>
+              Effect.result(read(
+                layout,
+                url,
+                null,
+                request.kind === "reload" && !swr,
+                dataKeyOf(layout, url) === dataKeyOf(found, url) ? found.route.persistSpec?.data : undefined,
+              )),
             { concurrency: "unbounded" },
           ),
           Effect.result(read(found, url, request.formData, force)),
@@ -675,7 +724,7 @@ export const make = <Rt extends AnyRoute>(
           : loaded.success.source
         const again = source === "stale-cache" || source === "persisted" || source === "stored" ||
           (request.kind === "reload" && source === "cache")
-        const ready = yield* readyScreen(found, url, data, visit, held)
+        const ready = yield* readyScreen(found, url, data, visit, held, loaded.success.keep)
         return commit(
           { screen: ready.screen, source },
           Effect.andThen(ready.start, again ? revalidate(found, url, ready.screen.screenId) : Effect.void),
@@ -747,17 +796,21 @@ export const make = <Rt extends AnyRoute>(
       // One read per key: a layout and its page under one key share it.
       const byKey = new Map<string, Found>()
       for (const at of [...chain.layouts, chain.page as Found]) byKey.set(dataKeyOf(at, url), at)
-      return Effect.forEach(
+      return Effect.andThen(Effect.forEach(
         byKey.values(),
         (at) =>
           read(at, url, null, true).pipe(
             // The entry's snapshot follows, so a reload draws what the server said.
-            Effect.tap(({ data }) => persistData(at.route, address(url), dataKeyOf(at, url), data)),
+            Effect.tap(({ data, keep }) => keep ? persistData(at.route, address(url), dataKeyOf(at, url), data) : Effect.void),
             Effect.ignore,
           ),
         { concurrency: "unbounded", discard: true },
-      )
+      ), refreshResources)
     })
+
+    // The latest submission of each intent on each page: an older one settling never
+    // speaks for a newer one still running.
+    const latestRun = new Map<string, number>()
 
     const runAction = (url: URL, intent: string, formData: FormData) =>
       Effect.gen(function*() {
@@ -765,12 +818,16 @@ export const make = <Rt extends AnyRoute>(
         if (!found) return yield* new RouteNotFound({ href: address(url) })
         const { action, at } = found
         const href = address(url)
-        const runId = `${href}#${intent}`
+        // By path: a form posts to its page's path, whatever query the page was opened with.
+        const runId = `${url.pathname}#${intent}`
+        const id = ++mutations
+        latestRun.set(runId, id)
         const fields: Record<string, string> = {}
         for (const [name, value] of formData) if (name !== "intent" && typeof value === "string") fields[name] = value
-        yield* setRun(runId, { intent, href, status: "pending", input: fields, error: null })
-        const fail = (error: ActionError<ActionErrorOf<Rt>>) =>
-          Effect.andThen(setRun(runId, { intent, href, status: "error", input: fields, error }), Effect.fail(error))
+        const say = (status: ActionRun<ActionErrorOf<Rt>>["status"], error: ActionError<ActionErrorOf<Rt>> | null) =>
+          latestRun.get(runId) === id ? setRun(runId, { intent, href, status, input: fields, error }) : Effect.void
+        const fail = (error: ActionError<ActionErrorOf<Rt>>) => Effect.andThen(say("error", error), Effect.fail(error))
+        yield* say("pending", null)
 
         const decoded = action.input
           ? Schema.decodeUnknownResult(action.input)(fields)
@@ -780,19 +837,33 @@ export const make = <Rt extends AnyRoute>(
         }
         const input = decoded.success
 
-        // Shown at once, on every screen with this key, and taken back alone if it fails.
+        // Shown at once, on every screen with this key, and taken back alone if it fails
+        // or is interrupted. Only over a value memory holds: a relative change applied
+        // to a value not loaded yet could count twice once the load brings it.
         const key = dataKeyOf(at, url)
-        const id = ++mutations
-        if (action.optimistic) yield* cache.patch(key, id, (data) => action.optimistic!({ input, data }))
+        const patched = action.optimistic
+          ? yield* cache.patch(key, id, (data) => action.optimistic!({ input, data }))
+          : false
         const exit = yield* Effect.exit(
           Effect.suspend(() => action.run({ input, params: at.params, formData })).pipe(Effect.provide(services)) as Effect.Effect<
             unknown,
             unknown
           >,
+        ).pipe(
+          Effect.onInterrupt(() =>
+            Effect.gen(function*() {
+              if (patched) yield* cache.unpatch(key, id)
+              if (latestRun.get(runId) === id) {
+                latestRun.delete(runId)
+                const { [runId]: _, ...rest } = current.actions
+                yield* publish({ actions: rest })
+              }
+            })
+          ),
         )
 
         if (exit._tag === "Failure") {
-          yield* cache.unpatch(key, id)
+          if (patched) yield* cache.unpatch(key, id)
           const failure = Cause.findError(exit.cause)
           return yield* fail(
             Result.isSuccess(failure)
@@ -804,12 +875,12 @@ export const make = <Rt extends AnyRoute>(
         // Made: the change becomes part of the value, so nothing flickers back. What it
         // made old (named keys and tags) loads again before it is drawn next; what is
         // on screen loads again now, behind it, as the safety net for what nobody named.
-        if (action.optimistic) yield* cache.keep(key, id)
+        if (patched) yield* cache.keep(key, id)
         const named = action.invalidates?.({ input, params: at.params, result: exit.value }) ?? []
         const onScreen = new Set(layoutsOf(current.screen).map((layout) => layout.key))
         if (current.screen._tag === "Ready") onScreen.add(current.screen.key)
         yield* cache.expire(named.filter((name) => !onScreen.has(name)))
-        yield* setRun(runId, { intent, href, status: "done", input: fields, error: null })
+        yield* say("done", null)
         yield* Effect.forkIn(refreshScreen, scope)
         return exit.value
       })

@@ -1,0 +1,88 @@
+import { Context, Deferred, Effect, Schema } from "effect"
+import { describe, expect, it } from "vitest"
+import { DataCache, NavigationBackend, Route, Router } from "../../src/router"
+import { matchChain, selectRoute } from "../../src/router/Route"
+
+const scope = <A,E>(program: Effect.Effect<A,E,DataCache.DataCache | NavigationBackend.NavigationBackend | import("effect/Scope").Scope>) =>
+  Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(DataCache.layerMemory), Effect.provide(NavigationBackend.layerMemory("https://app.test/"))))
+
+const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+const layoutKeys = (screen: { _tag: string; layouts?: ReadonlyArray<{ key: string }> }) =>
+  screen.layouts?.map(l => l.key) ?? []
+describe("regresiones del contrato de navegación", () => {
+  it("la carga inicial no puede pintar después de un push confirmado", () =>
+    scope(Effect.gen(function*() {
+      const started = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const first = Route.define("/", {id:"first", load:() => Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release))})
+      const next = Route.define("/next", {id:"next", load:() => Effect.succeed("siguiente")})
+      const router = yield* Router.make({routes:[first, next]})
+      yield* Deferred.await(started)
+      yield* router.navigate("/next")
+      expect(router.snapshot().screen.href).toBe("/next")
+      yield* Deferred.succeed(release, undefined)
+      yield* Effect.sleep("25 millis")
+      return router.snapshot().screen.href
+    })).then(href => expect(href).toBe("/next")))
+
+  it("un layout immediate se carga y conserva en el primer acceso a su hija", () =>
+    scope(Effect.gen(function*() {
+      let parentLoads = 0
+      const child = Route.define("/p/c", {id:"child", commit:"immediate", load:() => Effect.succeed("child")})
+      const layout = Route.define("/p", {id:"layout", children:[child], load:() => Effect.sync(() => ++parentLoads)})
+      const router = yield* Router.make({routes:[home,layout]})
+      yield* router.navigate("/p/c")
+      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+      return { parentLoads, layoutCount:layoutKeys(router.snapshot().screen).length }
+    })).then(value => expect(value).toEqual({parentLoads:1, layoutCount:1})))
+
+  it("un layout sin key conserva su identidad entre hermanas", () =>
+    scope(Effect.gen(function*() {
+      let loads = 0
+      const a = Route.define("/p/a",{id:"a",load:() => Effect.succeed("a")})
+      const b = Route.define("/p/b",{id:"b",load:() => Effect.succeed("b")})
+      const layout = Route.define("/p",{id:"layout",children:[a,b],load:() => Effect.sync(() => ++loads)})
+      const router = yield* Router.make({routes:[home,layout]})
+      yield* router.navigate("/p/a")
+      const first = layoutKeys(router.snapshot().screen)
+      yield* router.navigate("/p/b")
+      return { loads, first, second: layoutKeys(router.snapshot().screen) }
+    })).then(({loads,first,second}) => expect({loads,second}).toEqual({loads:1,second:first})))
+
+  it("un error al decodificar los params del padre impide cargar la hija", () =>
+    scope(Effect.gen(function*() {
+      let childLoads = 0
+      const child = Route.define("/p/:id/c",{id:"child",params:Schema.Struct({id:Schema.String}),load:()=>Effect.sync(()=>++childLoads)})
+      const layout = Route.define("/p/:id",{id:"layout",params:Schema.Struct({id:Schema.FiniteFromString}),children:[child],load:()=>Effect.succeed("parent")})
+      const router = yield* Router.make({routes:[home,layout]})
+      yield* router.navigate("/p/abc/c")
+      const {routeId,_tag} = router.snapshot().screen
+      return {routeId,_tag,childLoads}
+    })).then(value => expect(value).toEqual({routeId:"layout",_tag:"Invalid",childLoads:0})))
+
+  it("un layout raíz puede contener una ruta con URL absoluta", () => {
+    const child = Route.define("/c",{id:"child",load:() => Effect.succeed("child")})
+    const layout = Route.define("/",{id:"root",children:[child],load:() => Effect.succeed("root")})
+    expect(selectRoute([layout],"/c")?.page.route.id).toBe("child")
+  })
+
+  it("los servicios de descendientes forman parte del contrato estático de Router.make", async () => {
+    class Store extends Context.Service<Store, {read: () => string}>()("review/ChildStore") {}
+    const child = Route.define("/p/c",{id:"child",load:()=>Effect.map(Store, store => store.read())})
+    const layout = Route.define("/p",{id:"layout",children:[child],load:()=>Effect.succeed("layout")})
+    const program = Effect.gen(function*() {
+      const router = yield* Router.make({routes:[layout]})
+      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).not.toBe("Loading"))
+      return router.snapshot().screen._tag
+    }).pipe(Effect.scoped, Effect.provide(NavigationBackend.layerMemory("https://app.test/p/c")), Effect.provide(DataCache.layerMemory))
+    // Un proyecto bien tipado exige Layer.succeed(Store, ...) en la línea siguiente.
+    const unchecked: Effect.Effect<string, never, never> = program
+    expect(await Effect.runPromise(unchecked)).toBe("Ready")
+  })
+
+  it("un escape de porcentaje mal formado en un parámetro de hoja se rechaza", () => {
+    const r = Route.define("/p/:id",{id:"p",params:Schema.Struct({id:Schema.String}),load:()=>Effect.void})
+    expect(matchChain([r],new URL("https://app.test/p/%zz"))?.page.invalid?._tag).toBe("InvalidRouteParams")
+  })
+})
+

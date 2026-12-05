@@ -1,0 +1,54 @@
+import assert from "node:assert/strict"
+import { after, before, test } from "node:test"
+import { createServer } from "vite"
+import { chromium, webkit } from "playwright"
+
+let server
+let browser
+let base
+const engine = process.env.ENGINE ?? "chromium"
+const mode = process.env.MODE ?? "native"
+before(async () => {
+  server = await createServer({server:{host:"127.0.0.1",port:0,hmr:false},logLevel:"error"})
+  await server.listen()
+  base = "http://127.0.0.1:" + server.httpServer.address().port
+  browser = await ({chromium,webkit})[engine].launch(engine==="chromium" ? {ignoreDefaultArgs:["--disable-back-forward-cache"]} : {})
+})
+after(async () => { await browser?.close(); await server?.close() })
+async function atHome(t) {
+  const page = await browser.newPage({viewport:{width:900,height:700},reducedMotion:"reduce"})
+  t.after(() => page.close())
+  await page.addInitScript(mode => localStorage.setItem("effect-router:commit", mode), mode)
+  await page.goto(base)
+  await page.locator("[data-project=atlas]").waitFor()
+  return page
+}
+test("el foco permanece en el destino después de reemplazar loadingView", async t => {
+  const page = await atHome(t)
+  await page.evaluate(() => { const move=navigation.navigate("/activity"); void Promise.allSettled([move.committed,move.finished]) })
+  await page.locator(".activity-list li").first().waitFor()
+  const active = await page.evaluate(() => [document.activeElement.tagName,document.activeElement.hasAttribute("data-router-focus")])
+  assert.deepEqual(active,["H1",true])
+})
+for (const method of ["pushState","replaceState"]) {
+  test("URL y contenido siguen sincronizados después de history." + method, async t => {
+    const page = await atHome(t)
+    await page.evaluate(method => history[method]({widget:true},"","/activity"), method)
+    // La respuesta de la demo tarda 600ms. Esperar al contenido definitivo, no al skeleton.
+    await page.waitForFunction(() => location.pathname === "/activity" && document.querySelector(".activity-list"), undefined, {timeout:3000})
+  })
+}
+test("Atrás devuelve también el desplazamiento horizontal de la entrada", async t => {
+  const page = await atHome(t)
+  await page.addStyleTag({content:"html{scroll-behavior:auto!important} body{min-width:2000px!important}"})
+  await page.evaluate(()=>window.scrollTo({left:350,top:0,behavior:"instant"}))
+  assert.equal(await page.evaluate(()=>scrollX),350)
+  await page.evaluate(()=>{ const move=navigation.navigate("/projects/abc"); void Promise.allSettled([move.committed,move.finished]) })
+  await page.waitForURL(base+"/projects/abc")
+  await page.locator("#view h1").waitFor()
+  await page.evaluate(()=>window.scrollTo({left:0,top:0,behavior:"instant"}))
+  await page.evaluate(()=>{ const move=navigation.back(); void Promise.allSettled([move.committed,move.finished]) })
+  await page.waitForURL(base+"/")
+  await page.locator("[data-project=atlas]").waitFor()
+  await page.waitForFunction(()=>window.scrollX===350, undefined, {timeout:1500})
+})

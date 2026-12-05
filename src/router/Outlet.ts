@@ -82,7 +82,7 @@ export const mount = <Rt extends AnyRoute>(
     }
 
     const tellAction = (watch: ActionWatch, state: RouterState<Rt>) => {
-      const run = state.actions[`${watch.href}#${watch.intent}`]
+      const run = state.actions[`${new URL(watch.href, location.origin).pathname}#${watch.intent}`]
       const next: ActionStatus = {
         status: run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle",
         input: run?.status === "pending" ? run.input : null,

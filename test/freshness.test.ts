@@ -20,7 +20,7 @@ describe("Freshness.fromHeaders", () => {
     expect(Freshness.fromHeaders(headers("public, max-age=60", "45"))).toEqual({ freshFor: 15_000, staleFor: 0, keep: true })
   })
   it("no-cache is stale at once, no-store is kept by nobody, must-revalidate has no stale window", () => {
-    expect(Freshness.fromHeaders(headers("no-cache, stale-while-revalidate=30"))).toEqual({ freshFor: 0, staleFor: 30_000, keep: true })
+    expect(Freshness.fromHeaders(headers("no-cache, stale-while-revalidate=30"))).toEqual({ freshFor: 0, staleFor: 0, keep: true })
     expect(Freshness.fromHeaders(headers("no-store"))?.keep).toBe(false)
     expect(Freshness.fromHeaders(headers("max-age=10, must-revalidate, stale-while-revalidate=99"))?.staleFor).toBe(0)
   })
@@ -81,6 +81,7 @@ describe("a route with freshness: http", () => {
         expect(router.snapshot().source).toBe("network")
         const screen = router.snapshot().screen
         expect(screen._tag === "Ready" && screen.data).toBe(2)
-        expect(modes).toEqual(["default", "default"])
+        // A load of data memory has held is a revalidation, even past its window.
+        expect(modes).toEqual(["default", "no-cache"])
       })))
 })

@@ -1,5 +1,5 @@
-import { Cache, Clock, Context, Duration, Effect, Equal, Exit, Hash, Layer, PrimaryKey, PubSub, Schema, Scope } from "effect"
-import { KeyValueStore, Persistable, PersistedCache, Persistence } from "effect/persistence"
+import { Clock, Context, Effect, Exit, Fiber, Layer, Option, PrimaryKey, PubSub, Schema, Scope } from "effect"
+import { KeyValueStore, Persistable, Persistence } from "effect/persistence"
 import type { Freshness } from "./Freshness"
 
 /**
@@ -7,24 +7,19 @@ import type { Freshness } from "./Freshness"
  * value of a thing is, for every route that shows it. The router reads through it
  * and knows nothing of how it keeps what it holds.
  *
- * Built on Effect's own pieces:
- * - `Cache` holds each value in memory and runs one load per key at a time, shared
- *   by every reader. When every reader has stopped waiting, the load is
- *   interrupted: that is `Cache`'s rule.
- * - `PersistedCache`, over `Persistence` and a `KeyValueStore`, keeps the value of
- *   a key read with a schema (a route's `persist`), encoded with it, so a reload or
- *   another tab finds it. The `KeyValueStore` is the Layer's choice: memory only,
- *   `sessionStorage` or `localStorage`.
- * - A `PubSub` tells of every key whose value changed.
+ * Every key has one writer at a time, and every write a generation. A load records
+ * the generation it started at and writes only if nothing was written, expired or
+ * invalidated for that key, or for a tag it answers to, in between: a late answer
+ * never overwrites a later one. A load is shared by every reader of its key, and
+ * goes on when they stop waiting; a forced read joins a load that started after the
+ * last write, and starts one otherwise.
  *
- * What Effect has no piece for stays here: drawing a stale value while it loads
- * again behind it (a `Cache` drops what has expired), the version of each key that
- * tells an old snapshot in a history entry from what was written after it, and a
- * synchronous look at what memory holds, for the first frame of a screen.
- *
- * A key names a thing, not an address: two routes that show one project under one
- * key (`project:42`) share its value, so a change made on one is what the other
- * shows when Back returns to it.
+ * Behind memory, Effect's `Persistence` over the `KeyValueStore` the Layer chooses
+ * (memory, `sessionStorage` or `localStorage`) keeps what a read names a schema for,
+ * with the times its response allowed. A value past them is not drawn from there.
+ * Each key also has a version there: a token written with every value, which tells
+ * a snapshot a history entry kept from whatever was written after it, in this tab or
+ * another. A `PubSub` tells of every key whose value changed.
  */
 export interface CacheRead {
   readonly data: unknown
@@ -32,52 +27,56 @@ export interface CacheRead {
    * memory past its time. `stored`: from the store, after a reload or in another
    * tab. The last two are loaded again behind what they show. */
   readonly source: "network" | "cache" | "stale-cache" | "stored"
+  /** False when the response said `no-store`: nobody may keep a copy, the history
+   * entry included. */
+  readonly keep: boolean
 }
 
 export type Codec = Schema.Codec<any, any>
 
+export interface ReadOptions {
+  readonly staleMillis: number
+  readonly force: boolean
+  readonly load: Effect.Effect<unknown, unknown>
+  /** Keeps the value in the store too, encoded with this schema. */
+  readonly schema?: Codec | undefined
+  /** Asked once a load ends: what the response said of its timing. */
+  readonly freshness?: (() => Freshness | undefined) | undefined
+  /** Names the value answers to besides its key, for `expire`. */
+  readonly tags?: ((data: unknown) => ReadonlyArray<string>) | undefined
+}
+
 export interface DataCacheShape {
   /** What is held, or loads it, once for all who ask at the same time. Fails with
    * the load's own error; a defect stays a defect. */
-  readonly read: (
-    key: string,
-    options: {
-      readonly staleMillis: number
-      readonly force: boolean
-      readonly load: Effect.Effect<unknown, unknown>
-      /** Keeps the value in the store too, encoded with this schema. */
-      readonly schema?: Codec | undefined
-      /** Asked once a load ends: what the response said of its timing. Overrides
-       * `staleMillis` for that value, and adds a time after which it is not drawn. */
-      readonly freshness?: (() => Freshness | undefined) | undefined
-    },
-  ) => Effect.Effect<CacheRead, unknown>
-  /** What memory holds, without loading or asking the store. */
+  readonly read: (key: string, options: ReadOptions) => Effect.Effect<CacheRead, unknown>
+  /** What memory holds and may be drawn, without loading or asking the store. */
   readonly peek: (key: string, staleMillis: number) => { readonly data: unknown; readonly stale: boolean } | null
-  /** Whether a read would find something without loading: in memory, or in the store. */
+  /** Whether memory has ever held the key: its next load is a revalidation. */
+  readonly knows: (key: string) => boolean
+  /** Whether a read would find something to draw without loading: in memory, or in the store. */
   readonly holds: (key: string, schema?: Codec) => Effect.Effect<boolean>
   /** Puts a snapshot taken at `version` in memory, stale, if memory holds nothing for
    * the key and nothing has been written since. Says whether it did. */
-  readonly seed: (key: string, data: unknown, version: number) => Effect.Effect<boolean>
+  readonly seed: (key: string, data: unknown, version: string) => Effect.Effect<boolean>
   /** Whether a snapshot taken at `version` is still the latest value of the key. */
-  readonly isCurrent: (key: string, version: number) => Effect.Effect<boolean>
-  /** Writes a value, as a change made by the app would: in memory, in the store if
-   * the key has a schema, and told to every screen showing it. */
+  readonly isCurrent: (key: string, version: string) => Effect.Effect<boolean>
+  /** Writes a value, as a change made by the app would. */
   readonly set: (key: string, data: unknown) => Effect.Effect<void>
   readonly update: (key: string, change: (data: unknown) => unknown) => Effect.Effect<void>
   /** Marks the key stale: the next read draws it and loads it again behind it. */
   readonly invalidate: (key: string) => Effect.Effect<void>
-  readonly version: (key: string) => Effect.Effect<number>
-  /** A change an action has made but the server has not answered yet: shown over the
-   * key's value, as `id`, until it is taken back. Others made meanwhile stay. */
-  readonly patch: (key: string, id: number, change: (data: unknown) => unknown) => Effect.Effect<void>
+  /** The key's current version: a token, "" when none was written. */
+  readonly version: (key: string) => Effect.Effect<string>
+  /** A change an action has made but the server has not answered yet, shown over the
+   * key's value as `id` until it is kept or taken back. Others made meanwhile stay.
+   * Only over a value memory holds: a relative change over nothing could count twice. */
+  readonly patch: (key: string, id: number, change: (data: unknown) => unknown) => Effect.Effect<boolean>
   readonly unpatch: (key: string, id: number) => Effect.Effect<void>
   /** The change was made: it becomes part of the key's value, until a load replaces it. */
   readonly keep: (key: string, id: number) => Effect.Effect<void>
-  /** Names the key answers to besides itself, for `expire`. */
-  readonly tag: (key: string, tags: ReadonlyArray<string>) => void
-  /** Makes old every key named, or tagged with a name given: it is loaded again
-   * before it is drawn next. Gives back the keys it made old. */
+  /** Makes old every key named, or tagged with a name given, including a load of
+   * one still in flight: each is loaded again before it is drawn next. */
   readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
   /** The keys whose value changes from now on, for as long as the scope lasts. */
   readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
@@ -85,243 +84,267 @@ export interface DataCacheShape {
 
 export class DataCache extends Context.Service<DataCache, DataCacheShape>()("effect-router/DataCache") {}
 
-/** How long the store keeps a value it was given. A value older than this is
- * loaded again rather than drawn. */
-const STORED_FOR = Duration.days(7)
+/** How long the store keeps a value at most, whatever its response said. */
+const STORED_FOR_MILLIS = 7 * 24 * 60 * 60 * 1000
 
-/**
- * A key as `Cache` and `PersistedCache` want it: equal to another by its name, and
- * `Persistable`, its success encoded with the read's schema. It carries the load it
- * was read with, which is what the caches' lookups run.
- */
-class CacheKey implements Persistable.Persistable<Codec, typeof Schema.Unknown>, Equal.Equal {
-  constructor(
-    readonly name: string,
-    readonly load: Effect.Effect<unknown, unknown>,
-    readonly schema: Codec | undefined,
-  ) {}
+const Timed = (schema: Codec) =>
+  Schema.Struct({ value: schema, freshUntil: Schema.Number, usableUntil: Schema.Number })
+
+/** A key as `Persistence` wants it: `Persistable`, its value encoded with the read's schema. */
+class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {
+  constructor(readonly name: string, readonly schema: Codec) {}
   get [Persistable.symbol]() {
-    return { success: this.schema ?? Schema.Unknown, error: Schema.Unknown }
+    return { success: Timed(this.schema), error: Schema.Never }
   }
   [PrimaryKey.symbol]() {
     return this.name
   }
-  [Equal.symbol](that: unknown) {
-    return that instanceof CacheKey && that.name === this.name
-  }
-  [Hash.symbol]() {
-    return Hash.string(this.name)
-  }
 }
 
-/** The store could not be read or written: the load goes to the network instead. */
-const isStoreError = (error: unknown) =>
-  typeof error === "object" && error !== null && "_tag" in error &&
-  (error._tag === "PersistenceError" || error._tag === "SchemaError")
+interface Held {
+  base: unknown
+  data: unknown
+  freshUntil: number
+  usableUntil: number
+}
+
+interface Inflight {
+  readonly fiber: Fiber.Fiber<{ data: unknown; keep: boolean }, unknown>
+  readonly generation: number
+}
+
+const finite = (n: number) => Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER
 
 export const make: Effect.Effect<
   DataCacheShape,
   never,
   Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence
 > = Effect.gen(function*() {
+  const scope = yield* Scope.Scope
   const versions = KeyValueStore.prefix(yield* KeyValueStore.KeyValueStore, "effect-router:version:")
-  const persistence = yield* Persistence.Persistence
-  const store = yield* persistence.make({ storeId: "effect-router", timeToLive: () => STORED_FOR })
+  const store = yield* (yield* Persistence.Persistence).make({
+    storeId: "effect-router",
+    timeToLive: () => STORED_FOR_MILLIS,
+  })
   const changed = yield* PubSub.unbounded<string>()
 
-  // What Effect keeps no account of: when each value in memory was written, the
-  // latest value for a synchronous look, the keys each name was read with, and
-  // which lookups reached the network rather than the store.
-  // `freshUntil`: stale after it. `usableUntil`: not drawn after it, but loaded again.
-  // `base` is the value as written; `data` is it with the pending changes over it.
-  const written = new Map<string, { base: unknown; data: unknown; freshUntil: number; usableUntil: number }>()
+  const held = new Map<string, Held>()
+  const inflight = new Map<string, Inflight>()
   const patches = new Map<string, Array<{ readonly id: number; readonly change: (data: unknown) => unknown }>>()
-  const tags = new Map<string, ReadonlySet<string>>()
-  const compose = (name: string, base: unknown) =>
-    (patches.get(name) ?? []).reduce((data, { change }) => change(data), base)
-  const keys = new Map<string, CacheKey>()
-  const staleness = new Map<string, number>()
-  const loaded = new Set<string>()
-
-  // The store: a key read with a schema is looked up there first. A failure is
-  // never stored, so the next read tries again.
-  const persisted = yield* PersistedCache.make(
-    (key: CacheKey) => Effect.tap(key.load, () => Effect.sync(() => loaded.add(key.name))),
-    {
-      storeId: "effect-router",
-      timeToLive: (exit) => Exit.isSuccess(exit) ? STORED_FOR : Duration.zero,
-      // Memory is the cache below: this one only shares a lookup in flight.
-      inMemoryTTL: () => Duration.zero,
-    },
-  )
-
-  // Memory: every key, one load at a time. A value stays until it is replaced; when
-  // it is stale is written's to say. A failure is not kept.
-  const memory = yield* Cache.makeWith(
-    (key: CacheKey) =>
-      key.schema
-        ? Effect.catch(persisted.get(key), (error) => isStoreError(error) ? key.load : Effect.fail(error))
-        : Effect.tap(key.load, () => Effect.sync(() => loaded.add(key.name))),
-    { capacity: Number.POSITIVE_INFINITY, timeToLive: (exit) => Exit.isSuccess(exit) ? Duration.infinity : Duration.zero },
-  )
-
-  const keyOf = (name: string, load?: Effect.Effect<unknown, unknown>, schema?: Codec) => {
-    const known = keys.get(name)
-    const key = new CacheKey(name, load ?? known?.load ?? Effect.die(`No load for ${name}`), schema ?? known?.schema)
-    keys.set(name, key)
-    return key
+  const tagsOf = new Map<string, ReadonlySet<string>>()
+  const schemas = new Map<string, Codec>()
+  // Every write, expiry and invalidation of a name (a key or a tag) moves the clock.
+  let clock = 0
+  const touched = new Map<string, number>()
+  const touch = (name: string) => touched.set(name, ++clock)
+  const touchedSince = (names: Iterable<string>, since: number) => {
+    for (const name of names) if ((touched.get(name) ?? 0) > since) return true
+    return false
   }
 
-  // The store never fails a read: what it cannot give is what it does not hold.
-  const version = (name: string) =>
-    versions.get(name).pipe(Effect.map((raw) => Number(raw ?? 0) || 0), Effect.orElseSucceed(() => 0))
-  const bump = (name: string) => Effect.flatMap(version(name), (now) => Effect.ignore(versions.set(name, String(now + 1))))
+  const compose = (name: string, base: unknown) =>
+    (patches.get(name) ?? []).reduce((data, { change }) => change(data), base)
+  const tell = (name: string) => PubSub.publish(changed, name)
 
-  /** Notes a value written: how long it is fresh, its version, and every screen showing it. */
-  const wrote = (name: string, data: unknown, freshUntil: number, usableUntil = Number.POSITIVE_INFINITY) =>
-    Effect.gen(function*() {
-      written.set(name, { base: data, data: compose(name, data), freshUntil, usableUntil })
-      yield* bump(name)
-      yield* PubSub.publish(changed, name)
+  // Versions: a token per write. Another tab's write gives another token, so a
+  // snapshot is current only if no write, here or there, came after it.
+  const version = (name: string) => versions.get(name).pipe(Effect.map((raw) => raw ?? ""), Effect.orElseSucceed(() => ""))
+  const bump = (name: string) =>
+    Effect.flatMap(version(name), (now) => {
+      const count = Number.parseInt(now, 10) || 0
+      const token = `${count + 1}.${Math.random().toString(36).slice(2, 10)}`
+      return Effect.ignore(versions.set(name, token))
     })
 
-  const setValue = (name: string, data: unknown) =>
+  const fromStore = (name: string, schema: Codec) =>
+    store.get(new StoreKey(name, schema)).pipe(
+      Effect.map((exit) => exit && Exit.isSuccess(exit) ? Option.some(exit.value as Held & { value: unknown }) : Option.none()),
+      Effect.orElseSucceed(() => Option.none<Held & { value: unknown }>()),
+    )
+  const toStore = (name: string, value: Held) => {
+    const schema = schemas.get(name)
+    if (!schema) return Effect.void
+    return Effect.ignore(store.set(
+      new StoreKey(name, schema),
+      Exit.succeed({ value: value.base, freshUntil: finite(value.freshUntil), usableUntil: finite(value.usableUntil) }),
+    ))
+  }
+  const forget = (name: string) =>
+    Effect.suspend(() => {
+      held.delete(name)
+      const schema = schemas.get(name)
+      return schema ? Effect.ignore(store.remove(new StoreKey(name, schema))) : Effect.void
+    })
+
+  /** A value written: its times, its version, the store, and every screen showing it. */
+  const write = (name: string, base: unknown, freshUntil: number, usableUntil: number) =>
     Effect.gen(function*() {
-      const key = keyOf(name)
-      yield* Cache.set(memory, key, data)
-      if (key.schema) yield* Effect.ignore(store.set(key, Exit.succeed(data)))
-      // Written by the app: as fresh as its key's own time says, which the next read
-      // knows; until then, fresh now.
-      yield* wrote(name, data, (yield* Clock.currentTimeMillis) + (staleness.get(name) ?? 0))
+      const value = { base, data: compose(name, base), freshUntil, usableUntil }
+      held.set(name, value)
+      touch(name)
+      yield* bump(name)
+      yield* toStore(name, value)
+      yield* tell(name)
+    })
+
+  /** Runs one load for a key, in the cache's own scope: it outlives its readers. */
+  const startLoad = (name: string, options: ReadOptions) =>
+    Effect.gen(function*() {
+      const generation = clock
+      const run = Effect.gen(function*() {
+        const data = yield* options.load
+        const at = yield* Clock.currentTimeMillis
+        const said = options.freshness?.()
+        const tags = options.tags?.(data) ?? []
+        if (tags.length) tagsOf.set(name, new Set(tags))
+        // Written or made old since this load started: its answer is not the latest.
+        if (touchedSince([name, ...tags], generation)) {
+          const current = held.get(name)
+          if (current && (touched.get(name) ?? 0) > generation && current.usableUntil > at) {
+            return { data: current.data, keep: true }
+          }
+          // Made old (an expiry) while in flight: drawn for who waited, never kept as fresh.
+          yield* write(name, data, 0, 0)
+          return { data: held.get(name)!.data, keep: true }
+        }
+        if (said && !said.keep) {
+          // no-store: for the read that asked, and nobody after it.
+          yield* forget(name)
+          touch(name)
+          yield* bump(name)
+          yield* tell(name)
+          return { data: compose(name, data), keep: false }
+        }
+        const freshUntil = at + (said ? said.freshFor : options.staleMillis)
+        const usableUntil = said ? freshUntil + said.staleFor : Number.POSITIVE_INFINITY
+        yield* write(name, data, freshUntil, usableUntil)
+        return { data: held.get(name)!.data, keep: true }
+      }).pipe(Effect.ensuring(Effect.sync(() => {
+        if (inflight.get(name)?.fiber === fiber) inflight.delete(name)
+      })))
+      const fiber: Fiber.Fiber<{ data: unknown; keep: boolean }, unknown> = yield* Effect.forkIn(run, scope)
+      inflight.set(name, { fiber, generation })
+      return fiber
     })
 
   return {
-    read: (name, { force, freshness, load, schema, staleMillis }) =>
+    read: (name, options) =>
       Effect.gen(function*() {
-        const key = keyOf(name, load, schema)
-        staleness.set(name, staleMillis)
-        const held = written.get(name)
+        if (options.schema) schemas.set(name, options.schema)
         const now = yield* Clock.currentTimeMillis
-        if (!force && held && now <= held.usableUntil) {
-          return { data: held.data, source: now > held.freshUntil ? "stale-cache" as const : "cache" as const }
-        }
-        // Past the time its response allowed it to be used: loaded, and waited for.
-        if (!force && held) {
-          written.delete(name)
-          yield* Cache.invalidate(memory, key)
-          if (key.schema) yield* Effect.ignore(persisted.invalidate(key))
-        }
-        if (force) {
-          // Loaded again from the network: neither memory nor the store may answer.
-          yield* Cache.invalidate(memory, key)
-          if (key.schema) yield* Effect.ignore(persisted.invalidate(key))
-        }
-        loaded.delete(name)
-        const loadedData = yield* Cache.get(memory, key)
-        const fromNetwork = loaded.has(name)
-        if (fromNetwork) {
-          const at = yield* Clock.currentTimeMillis
-          const said = freshness?.()
-          if (said && !said.keep) {
-            // no-store: for the screen that asked, and nobody after it.
-            yield* Cache.invalidate(memory, key)
-            if (key.schema) yield* Effect.ignore(persisted.invalidate(key))
-            yield* PubSub.publish(changed, name)
-            return { data: compose(name, loadedData), source: "network" as const }
+        const current = held.get(name)
+        if (!options.force && current && now <= current.usableUntil) {
+          return {
+            data: current.data,
+            source: now > current.freshUntil ? "stale-cache" as const : "cache" as const,
+            keep: true,
           }
-          yield* said
-            ? wrote(name, loadedData, at + said.freshFor, at + said.freshFor + said.staleFor)
-            : wrote(name, loadedData, at + staleMillis)
-        } else if (!written.has(name)) {
-          // From the store: stale, so it is drawn and loaded again behind it.
-          yield* wrote(name, loadedData, 0)
         }
-        const data = written.get(name)?.data ?? compose(name, loadedData)
-        return { data, source: fromNetwork ? "network" as const : "stored" as const }
+        if (!options.force && !current && !inflight.has(name) && options.schema) {
+          const stored = yield* fromStore(name, options.schema)
+          if (Option.isSome(stored) && now <= stored.value.usableUntil) {
+            // Drawn at once, and stale: the caller loads it again behind it.
+            const value = { base: stored.value.value, data: compose(name, stored.value.value), freshUntil: 0, usableUntil: stored.value.usableUntil }
+            held.set(name, value)
+            return { data: value.data, source: "stored" as const, keep: true }
+          }
+        }
+        // A forced read joins a load that started after the last write; any other read
+        // joins whatever load is in flight.
+        const running = inflight.get(name)
+        const fiber = running && (!options.force || running.generation >= (touched.get(name) ?? 0))
+          ? running.fiber
+          : yield* startLoad(name, options)
+        const result = yield* Fiber.join(fiber)
+        return { data: result.data, source: "network" as const, keep: result.keep }
       }),
     peek: (name) => {
-      const held = written.get(name)
+      const current = held.get(name)
       const now = Date.now()
-      return held && now <= held.usableUntil ? { data: held.data, stale: now > held.freshUntil } : null
+      return current && now <= current.usableUntil ? { data: current.data, stale: now > current.freshUntil } : null
     },
+    knows: (name) => held.has(name),
     holds: (name, schema) =>
       Effect.suspend(() => {
-        if (written.has(name)) return Effect.succeed(true)
+        const current = held.get(name)
+        if (current) return Effect.succeed(Date.now() <= current.usableUntil)
         if (!schema) return Effect.succeed(false)
-        return store.get(keyOf(name, undefined, schema)).pipe(
-          Effect.map((exit) => exit !== undefined && Exit.isSuccess(exit)),
-          Effect.orElseSucceed(() => false),
-        )
+        return Effect.map(fromStore(name, schema), (stored) => Option.isSome(stored) && Date.now() <= stored.value.usableUntil)
       }),
-    seed: (name, data, at) =>
+    seed: (name, data, snapshot) =>
       Effect.gen(function*() {
-        if (written.has(name) || at < (yield* version(name))) return false
-        yield* Cache.set(memory, keyOf(name), data)
-        written.set(name, { base: data, data: compose(name, data), freshUntil: 0, usableUntil: Number.POSITIVE_INFINITY })
+        if (held.has(name)) return false
+        const now = yield* version(name)
+        if (now !== "" && now !== snapshot) return false
+        held.set(name, { base: data, data: compose(name, data), freshUntil: 0, usableUntil: Number.POSITIVE_INFINITY })
         return true
       }),
-    isCurrent: (name, snapshot) => Effect.map(version(name), (now) => snapshot >= now),
-    set: setValue,
+    isCurrent: (name, snapshot) => Effect.map(version(name), (now) => now === "" || now === snapshot),
+    set: (name, data) =>
+      Effect.flatMap(Clock.currentTimeMillis, (at) => {
+        const current = held.get(name)
+        const stale = current ? Math.max(0, current.freshUntil - at) : 0
+        return write(name, data, at + stale, current?.usableUntil ?? Number.POSITIVE_INFINITY)
+      }),
     update: (name, change) =>
       Effect.suspend(() => {
-        const held = written.get(name)
-        return held ? setValue(name, change(held.base)) : Effect.void
+        const current = held.get(name)
+        return current ? write(name, change(current.base), current.freshUntil, current.usableUntil) : Effect.void
       }),
     invalidate: (name) =>
       Effect.sync(() => {
-        const held = written.get(name)
-        if (held) held.freshUntil = 0
+        const current = held.get(name)
+        if (current) current.freshUntil = 0
+        touch(name)
       }),
     version,
     patch: (name, id, change) =>
       Effect.suspend(() => {
+        const current = held.get(name)
+        if (!current) return Effect.succeed(false)
         patches.set(name, [...(patches.get(name) ?? []), { id, change }])
-        const held = written.get(name)
-        if (!held) return Effect.void
-        held.data = compose(name, held.base)
-        return PubSub.publish(changed, name)
+        current.data = compose(name, current.base)
+        return Effect.as(tell(name), true)
       }),
     unpatch: (name, id) =>
       Effect.suspend(() => {
         const left = (patches.get(name) ?? []).filter((pending) => pending.id !== id)
         if (left.length) patches.set(name, left)
         else patches.delete(name)
-        const held = written.get(name)
-        if (!held) return Effect.void
-        held.data = compose(name, held.base)
-        return PubSub.publish(changed, name)
+        const current = held.get(name)
+        if (!current) return Effect.void
+        current.data = compose(name, current.base)
+        return tell(name)
       }),
     keep: (name, id) =>
       Effect.suspend(() => {
         const pending = (patches.get(name) ?? []).find((patch) => patch.id === id)
-        const held = written.get(name)
         const left = (patches.get(name) ?? []).filter((patch) => patch.id !== id)
         if (left.length) patches.set(name, left)
         else patches.delete(name)
-        if (held && pending) held.base = pending.change(held.base)
-        if (held) held.data = compose(name, held.base)
-        return PubSub.publish(changed, name)
+        const current = held.get(name)
+        if (!current || !pending) return Effect.void
+        // A write: a load that started before the change was made may not undo it.
+        return write(name, pending.change(current.base), current.freshUntil, current.usableUntil)
       }),
-    tag: (name, names) => {
-      tags.set(name, new Set(names))
-    },
     expire: (names) =>
       Effect.gen(function*() {
         const wanted = new Set(names)
-        const hit = [...written.keys()].filter((name) =>
-          wanted.has(name) || [...(tags.get(name) ?? [])].some((tagged) => wanted.has(tagged)) ||
-          // A resource goes old with the data it belongs to.
+        for (const name of wanted) touch(name)
+        const hit = [...new Set([...held.keys(), ...inflight.keys()])].filter((name) =>
+          wanted.has(name) || [...(tagsOf.get(name) ?? [])].some((tag) => wanted.has(tag)) ||
           [...wanted].some((given) => name.startsWith(`${given}#`))
         )
         for (const name of hit) {
-          const held = written.get(name)!
-          held.freshUntil = 0
-          held.usableUntil = 0
-          const key = keys.get(name)
-          if (key) {
-            yield* Cache.invalidate(memory, key)
-            if (key.schema) yield* Effect.ignore(persisted.invalidate(key))
+          touch(name)
+          const current = held.get(name)
+          if (current) {
+            current.freshUntil = 0
+            current.usableUntil = 0
           }
+          yield* bump(name)
+          const schema = schemas.get(name)
+          if (schema) yield* Effect.ignore(store.remove(new StoreKey(name, schema)))
         }
         return hit
       }),

@@ -6,7 +6,7 @@
  * - fresh for `max-age` minus `Age` (what a CDN already held it for);
  * - then drawn while it is loaded again behind it, for `stale-while-revalidate`;
  * - past both, not drawn at all: the next read waits for the network.
- * `no-cache` makes it stale at once (drawn, and always loaded again), and
+ * `no-cache` makes it stale at once and never drawn without asking again, and
  * `no-store` keeps it for nobody but the screen that asked.
  *
  * Nothing on the server has to know about the router: these are the headers any
@@ -43,8 +43,11 @@ export function fromHeaders(headers: Headers): Freshness | undefined {
   const swr = seconds(directives, "stale-while-revalidate") ?? 0
   if (maxAge === undefined && !directives.has("stale-while-revalidate")) return undefined
   const fresh = Math.max(0, (maxAge ?? 0) - age)
-  // must-revalidate: once stale it may not be used without asking again.
-  const staleFor = directives.has("must-revalidate") ? 0 : Math.max(0, swr - Math.max(0, age - (maxAge ?? 0)))
+  // no-cache and must-revalidate: once stale (no-cache: at once) it may not be used
+  // without asking the server first, whatever stale-while-revalidate says.
+  const staleFor = directives.has("must-revalidate") || directives.has("no-cache")
+    ? 0
+    : Math.max(0, swr - Math.max(0, age - (maxAge ?? 0)))
   return { freshFor: fresh * 1000, staleFor: staleFor * 1000, keep: true }
 }
 
