@@ -35,7 +35,7 @@ npm run review     # las pruebas de navegador de la revisión adversarial (scrip
     `stale-while-revalidate`, `no-cache`, `no-store`, `must-revalidate`, y `Age`). Cuando el router
     revalida, el loader recibe `cache: "no-cache"` para su `fetch`: el navegador pregunta al servidor
     con el ETag (304 si nada cambió) en vez de contestar con su copia vieja. Sin headers, vale
-    `staleTime`. No hace falta nada especial en el servidor: son headers estándar.
+    `staleTime`. No hace falta nada especial en el servidor: son headers estándar. `Cache-Control` se lee con la gramática de RFC 9111: `delta-seconds` son solo dígitos (`1e3` no es una edad), una coma dentro de comillas es parte del valor, una directiva mal formada se salta y de dos con el mismo nombre vale la primera.
   - `onLoadError`: `origin` (el error se muestra en el enlace y no se navega) o `destination`.
   - `view`, `errorView`, `loadingView`: lo que dibuja el `Outlet`. La vista se comprueba contra lo
     que da el loader, también si se pasa por nombre: una vista que pide un campo que el loader no

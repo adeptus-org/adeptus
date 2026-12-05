@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect"
+import { Option, Schema, SchemaGetter } from "effect"
 
 /**
  * How long a response may be used, as its server said in standard HTTP headers.
@@ -24,7 +24,18 @@ export const Freshness = Schema.Struct({
 })
 export type Freshness = typeof Freshness.Type
 
-const Seconds = Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0))
+/** The greatest delta-seconds a cache needs to tell apart (RFC 9111 §1.2.2): a larger
+ * value is read as this one. */
+const GREATEST_DELTA = 2147483648
+
+/** `delta-seconds`: one or more decimal digits, and nothing else (no sign, no point,
+ * no exponent: `1e3` is not a number of seconds). */
+const Seconds = Schema.String.check(Schema.isPattern(/^[0-9]+$/)).pipe(
+  Schema.decodeTo(Schema.Number, {
+    decode: SchemaGetter.transform((digits) => Math.min(Number(digits), GREATEST_DELTA)),
+    encode: SchemaGetter.transform((seconds) => String(seconds)),
+  }),
+)
 const Flag = Schema.Literal(true)
 
 /** The directives of `Cache-Control` the router reads, decoded from the header. */
@@ -37,30 +48,99 @@ export const CacheControl = Schema.Struct({
 })
 export type CacheControl = typeof CacheControl.Type
 
-/** The header as name and value pairs; a directive with no value is `true`. A value
- * that does not decode (a negative age, a word) is left out, as a cache would. */
-const directivesOf = (header: string): CacheControl => {
-  const raw: Record<string, string | true> = {}
-  for (const part of header.split(",")) {
-    const [name, value] = part.trim().split("=", 2)
-    if (name) raw[name.toLowerCase()] = value?.replace(/^"|"$/g, "") ?? true
+const TCHAR = /[!#$%&'*+\-.^_`|~0-9A-Za-z]/
+
+/**
+ * The header's directives, as RFC 9111 §5.2 writes them: `token [ "=" ( token /
+ * quoted-string ) ]`, separated by commas, with optional whitespace around them. A
+ * comma inside a quoted string is part of its value. A directive that does not fit
+ * the grammar is skipped up to the next comma; the first of two with one name wins.
+ * A directive with no value is `true`; a value is its text, unquoted.
+ */
+export function directivesOf(header: string): ReadonlyMap<string, string | true> {
+  const found = new Map<string, string | true>()
+  let at = 0
+  const skipSpace = () => {
+    while (header[at] === " " || header[at] === "\t") at++
   }
+  /** On to the next comma outside quotes, past a directive that does not parse. */
+  const skipDirective = () => {
+    let quoted = false
+    for (; at < header.length; at++) {
+      const char = header[at]
+      if (quoted && char === "\\") at++
+      else if (char === "\"") quoted = !quoted
+      else if (char === "," && !quoted) return
+    }
+  }
+  const token = () => {
+    const start = at
+    while (at < header.length && TCHAR.test(header[at]!)) at++
+    return header.slice(start, at)
+  }
+  const quoted = (): string | null => {
+    at++ // the opening quote
+    let value = ""
+    for (; at < header.length; at++) {
+      const char = header[at]!
+      if (char === "\"") {
+        at++
+        return value
+      }
+      if (char === "\\") {
+        at++
+        if (at >= header.length) return null
+        value += header[at]
+      } else value += char
+    }
+    return null // never closed
+  }
+  while (at < header.length) {
+    skipSpace()
+    const name = token().toLowerCase()
+    skipSpace()
+    let value: string | true | null = true
+    if (header[at] === "=") {
+      at++
+      skipSpace()
+      value = header[at] === "\"" ? quoted() : token() || null
+      skipSpace()
+    }
+    const ends = at >= header.length || header[at] === ","
+    if (name && value !== null && ends) {
+      if (!found.has(name)) found.set(name, value)
+    } else skipDirective()
+    at++ // the comma
+  }
+  return found
+}
+
+/** The directives the router reads, decoded: a value that does not decode (a negative
+ * age, a word, `1e3`) is left out, as a cache would. */
+const controlOf = (header: string): CacheControl => {
+  const raw = directivesOf(header)
   const decoded: Record<string, unknown> = {}
   for (const [name, field] of Object.entries(CacheControl.fields)) {
-    if (!(name in raw)) continue
-    const value = Schema.decodeUnknownOption(field as unknown as Schema.Codec<unknown, unknown>)(raw[name])
+    if (!raw.has(name)) continue
+    // `no-cache="Set-Cookie"` names fields not to reuse: the router keeps no fields
+    // apart from the body, so it is read as plain `no-cache`, the stricter reading.
+    if (name === "no-cache") {
+      decoded[name] = true
+      continue
+    }
+    const value = Schema.decodeUnknownOption(field as unknown as Schema.Codec<unknown, unknown>)(raw.get(name))
     if (Option.isSome(value)) decoded[name] = value.value
   }
   return decoded as CacheControl
 }
 
-const Age = Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0))
+const Age = Seconds
 
 /** Reads `Cache-Control` and `Age`. None when the response says nothing of its timing. */
 export function fromHeaders(headers: Headers): Freshness | undefined {
   const header = headers.get("cache-control")
   if (!header) return undefined
-  const control = directivesOf(header)
+  const control = controlOf(header)
   if (control["no-store"]) return { freshFor: 0, staleFor: 0, keep: false }
   const maxAge = control["no-cache"] ? 0 : control["max-age"]
   const swr = control["stale-while-revalidate"]

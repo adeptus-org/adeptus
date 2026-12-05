@@ -11,6 +11,35 @@ const headers = (cacheControl: string, age?: string) => {
 }
 
 describe("Freshness.fromHeaders", () => {
+  // From the review of a9f6224: the grammar of RFC 9111 §1.2.2 and §5.2.
+  it("reads delta-seconds as digits only: 1e3, a sign or a point is no age", () => {
+    expect(Freshness.fromHeaders(headers("max-age=1e3"))).toBeUndefined()
+    expect(Freshness.fromHeaders(headers("max-age=+5"))).toBeUndefined()
+    expect(Freshness.fromHeaders(headers("max-age=5.5"))).toBeUndefined()
+    expect(Freshness.fromHeaders(headers("max-age=60", "1e3"))).toEqual({ freshFor: 60_000, staleFor: 0, keep: true })
+  })
+
+  it("keeps a comma inside a quoted string as part of its value", () => {
+    expect(Freshness.fromHeaders(headers('x-note="tag,max-age=600", private'))).toBeUndefined()
+    expect(Freshness.fromHeaders(headers('x-note="a \\"q\\", max-age=9", max-age=60'))).toEqual({
+      freshFor: 60_000,
+      staleFor: 0,
+      keep: true,
+    })
+  })
+
+  it("accepts a quoted argument, skips a malformed directive, and takes the first of two", () => {
+    expect(Freshness.fromHeaders(headers('max-age="60"'))?.freshFor).toBe(60_000)
+    expect(Freshness.fromHeaders(headers("max age=5, max-age=60"))?.freshFor).toBe(60_000)
+    expect(Freshness.fromHeaders(headers("max-age=60, max-age=5"))?.freshFor).toBe(60_000)
+    expect(Freshness.fromHeaders(headers("MAX-AGE=60"))?.freshFor).toBe(60_000)
+  })
+
+  it("reads a qualified no-cache as no-cache, and a delta past 2^31 as 2^31", () => {
+    expect(Freshness.fromHeaders(headers('max-age=60, no-cache="Set-Cookie"'))).toEqual({ freshFor: 0, staleFor: 0, keep: true })
+    expect(Freshness.fromHeaders(headers("max-age=99999999999999999999"))?.freshFor).toBe(2147483648 * 1000)
+  })
+
   it("reads max-age, stale-while-revalidate and Age", () => {
     expect(Freshness.fromHeaders(headers("max-age=60, stale-while-revalidate=300"))).toEqual({
       freshFor: 60_000,
