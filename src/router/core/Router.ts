@@ -1048,7 +1048,7 @@ export const make = <Rt extends AnyRoute>(
     const reconcileResources = Effect.fn("Router.reconcileResources")(function*(
       part: LayoutScreen | ReadyData, url: URL, pageScreenId: number | null, force: boolean,
     ) {
-      const owner = mounted.get(part.params as object)
+      const owner = mounted.get(part.params)
       if (owner?.generation !== generation || options.resources === false) return
       const found = owner.found
       const effects = found.route.resourcesOf({ data: part.data, params: found.params, search: found.search })
@@ -1728,7 +1728,7 @@ export const make = <Rt extends AnyRoute>(
       if (!held) return
       const updates: Array<Effect.Effect<void>> = []
       const refresh = (part: LayoutScreen | ReadyData, url: URL, screenId: number | null) => {
-        const owner = mounted.get(part.params as object)
+        const owner = mounted.get(part.params)
         const resources = { ...part.resources }
         let changed = false
         for (const [name, entry] of owner?.resources ?? []) {
@@ -1764,7 +1764,7 @@ export const make = <Rt extends AnyRoute>(
     const catchUp = (screen: ScreenData) => {
       if (screen._tag !== "Ready" && screen._tag !== "Failed") return Effect.void
       const parts = [...(screen._tag === "Ready" ? [screen] : []), ...screen.layouts]
-      const keys = new Set(parts.flatMap((part) => [part.key, ...(mounted.get(part.params as object)?.resources.values() ?? [])]))
+      const keys = new Set(parts.flatMap((part) => [part.key, ...(mounted.get(part.params)?.resources.values() ?? [])]))
       return Effect.forEach(keys, (key) => onChange(key), { discard: true })
     }
     const changes = yield* store.changes
@@ -1775,7 +1775,7 @@ export const make = <Rt extends AnyRoute>(
       const screen = now().screen
       const parts = [...(screen._tag === "Ready" ? [screen] : []), ...layoutsOf(screen)]
       return parts.some((part) => part.key === key ||
-        Array.from(mounted.get(part.params as object)?.resources.values() ?? []).includes(key))
+        Array.from(mounted.get(part.params)?.resources.values() ?? []).includes(key))
     }
     yield* store.retainWhile(visibleKey)
     const expirations = yield* store.expirations
@@ -1802,14 +1802,15 @@ export const make = <Rt extends AnyRoute>(
     }
 
     /** The route of the chain that has an action of this name, the page first, with
-     * its params decoded. */
-    const actionAt = Effect.fnUntraced(function*(url: URL, intent: string) {
+     * its params decoded; only `of`, when one is named (`act`), whose action it is typed by. */
+    const actionAt = Effect.fnUntraced(function*(url: URL, intent: string, of?: AnyRoute) {
       const chain = yield* matchChain(routes, url)
       const page = chain?.page
       if (!chain || !page || page.invalid !== null) return null
       const branch = [...chain.layouts, page]
       for (let index = branch.length - 1; index >= 0; index--) {
         const at = branch[index]!
+        if (of !== undefined && at.route !== of) continue
         const declared = at.route.actionsOf[intent]
         if (declared) return { at, action: runnable<ServicesOf<Rt>>(declared), branch: branch.slice(0, index + 1) }
       }
@@ -1827,7 +1828,7 @@ export const make = <Rt extends AnyRoute>(
       const parts = [...screen.layouts, ...(screen._tag === "Ready" ? [screen] : [])]
       const byKey = new Map<string, Found>()
       for (const part of parts) {
-        const owner = mounted.get(part.params as object)
+        const owner = mounted.get(part.params)
         if (owner?.generation === generation) byKey.set(part.key, owner.found)
       }
       yield* Effect.forEach(
@@ -1909,9 +1910,9 @@ export const make = <Rt extends AnyRoute>(
       of?: AnyRoute,
       source: unknown = null,
     ) {
-        const found = yield* actionAt(url, intent)
         // Asked of one route: the address has to be that route's, or one under it.
-        if (!found || (of !== undefined && found.at.route !== of)) return yield* new RouteNotFound({ href: address(url) })
+        const found = yield* actionAt(url, intent, of)
+        if (!found) return yield* new RouteNotFound({ href: address(url) })
         const { action, at } = found
         const href = address(url)
         // By path: a form posts to its page's path, whatever query the page was opened with.
