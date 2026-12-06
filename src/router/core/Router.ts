@@ -24,7 +24,6 @@ import { Store } from "./Store"
 import { CacheSource, SnapshotStamp, VersionToken } from "./Store"
 import type { CacheRead, Codec, StoreShape } from "./Store"
 import * as Query from "./Query"
-import { outputOf } from "./ServerPayload"
 import { holdsRedacted } from "./redacted"
 import type { LateEntry, ShippedEntry } from "./ServerPayload"
 import { SessionIdentity } from "./Session"
@@ -347,9 +346,6 @@ export interface RouterOptions<Rt extends AnyRoute> {
   /** Told of each resource's load started before its screen commits, with its answer:
    * a server ships that answer instead of loading it again. */
   readonly onResourceStarted?: (key: string, answer: Effect.Effect<CacheRead, LoadErrorData>) => void
-  /** Told, for each load that says its output's schema (`Route.output`), the keys of
-   * the queries it read: a server ships that output for no longer than they last. */
-  readonly onDataRead?: (key: string, reads: ReadonlySet<string>) => void
   /** Contexts already acquired by the server for this request's initial branch. */
   readonly initialGuards?: ReadonlyMap<AnyRoute, Context.Context<never>>
   /** Entries a server's render shipped (`ServerPayload.entries`): those the first
@@ -740,7 +736,6 @@ export const make = <Rt extends AnyRoute>(
           // hears it, so a later change to one of them makes this old, and it is
           // kept for no longer than they are (`no-store` in one: by nobody).
           return Effect.map(Query.tracking(store, key, query ? Query.ownMillisOf(query) : found.route.staleMillis, run), (tracked) => {
-            if (tracked.keys.size) options.onDataRead?.(key, tracked.keys)
             fromReads = tracked.bound
             return tracked.data
           })
@@ -818,8 +813,8 @@ export const make = <Rt extends AnyRoute>(
 
     /** The query an address of a route reads, if the route reads one. */
     const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
-    /** The schema an address's load says its data has (`Route.output`), if it says one. */
-    const dataSchemaAt = (found: Found, url: URL) => found.route.dataSchemaOf(found.params, url, found.search)
+    /** The schema a load of its own keeps its data with (`persist.data`), if it says one. */
+    const dataSchemaAt = (found: Found, _url: URL) => found.route.persistSpec?.data
     /** The schema a route's data is kept with: the one it names, or its query's. */
     const dataCodecOf = (found: Found, url: URL): Codec | undefined =>
       dataSchemaAt(found, url) ?? queryAt(found, url)?.source.definition.success
@@ -835,6 +830,13 @@ export const make = <Rt extends AnyRoute>(
     // One written in the store since it was reserved (a change made meanwhile) is not
     // adopted: it is older than what the store has.
     const reserved = new Map<string, { readonly arrived: Deferred.Deferred<ShippedEntry | null>; readonly version: string }>()
+    /** What a shipped entry was built from, told to this store at the versions it has
+     * of them now: a later change to one of them here makes it old. */
+    const builtFromShipped = Effect.fnUntraced(function*(key: string, entry: ShippedEntry) {
+      if (!entry.builtFrom?.length) return
+      const reads = yield* Effect.forEach(entry.builtFrom, (dep) => Effect.map(store.version(dep), (version) => [dep, version] as const))
+      yield* store.dependOn(key, new Map(reads))
+    })
     // The first screen's data as a server's render shipped it: answered by the
     // network for this very response, so that screen draws it as it is, without
     // asking again (a `no-cache` entry is stale at once). The next visit asks.
@@ -857,6 +859,7 @@ export const make = <Rt extends AnyRoute>(
         const value = yield* decoded(Schema.toCodecJson(query.success), entry.result.value)
         if (Option.isNone(value)) return "load"
         yield* store.adopt(key, value.value, { lifetime: entry.lifetime, schema: query.success, tags: [Query.tagOf(query.name), ...query.tags(resource.args)], ifVersion: reservation.version })
+        yield* builtFromShipped(key, entry)
         return "adopted"
       }
       const error = yield* decoded(Schema.toCodecJson(query.error), entry.result.error)
@@ -2051,22 +2054,17 @@ export const make = <Rt extends AnyRoute>(
       const reads = chain && chain.page.invalid === null ? [...chain.layouts, chain.page] : []
       for (const at of reads) {
         const query = queryAt(at, initialUrl)
-        // A load's output, with the schema it says (`Route.output`): decoded with the
-        // client's own copy of it, and drawn without running the load.
-        const output = query ? undefined : dataSchemaAt(at, initialUrl)
-        if (!query && !output) continue
+        if (!query) continue
         const key = dataKeyOf(at, initialUrl)
-        const named = query ? query.source.definition.name : outputOf(at.route.id)
-        const entry = options.hydrate.entries.find((shipped) => shipped.key === key && shipped.query === named)
-        const schema = query?.source.definition.success ?? output
-        if (entry?.result._tag !== "Success" || !schema) continue
+        const entry = options.hydrate.entries.find((shipped) => shipped.key === key && shipped.query === query.source.definition.name)
+        const schema = query.source.definition.success
+        if (entry?.result._tag !== "Success") continue
         const value = yield* decoded(Schema.toCodecJson(schema), entry.result.value)
         if (Option.isNone(value)) continue
         // With the timing the server's answer had (an HTTP max-age, say), not the query's default.
-        const tags = query
-          ? [Query.tagOf(query.source.definition.name), ...query.source.definition.tags(query.args)]
-          : at.route.tagsOf(at.params, value.value, at.search)
+        const tags = [Query.tagOf(query.source.definition.name), ...query.source.definition.tags(query.args)]
         yield* store.adopt(key, value.value, { lifetime: entry.lifetime, schema, tags })
+        yield* builtFromShipped(key, entry)
         shippedForFirst.add(key)
         // Its resources that are queries, shipped fresh with it: adopted too.
         for (const resource of Object.values(at.route.resourcesOf({ data: value.value, params: at.params, search: at.search }))) {
@@ -2077,6 +2075,7 @@ export const make = <Rt extends AnyRoute>(
           const resourceValue = yield* decoded(Schema.toCodecJson(resource.source.definition.success), shipped.result.value)
           if (Option.isSome(resourceValue)) {
             yield* store.adopt(resourceKey, resourceValue.value, { lifetime: shipped.lifetime, schema: resource.source.definition.success, tags: [Query.tagOf(resource.source.definition.name), ...resource.source.definition.tags(resource.args)] })
+            yield* builtFromShipped(resourceKey, shipped)
           }
         }
       }
@@ -2127,8 +2126,7 @@ export const make = <Rt extends AnyRoute>(
     const kept = firstFound !== null && firstFound.invalid === null && (
       (yield* keptData(firstFound, initialUrl, backend.currentState())) !== null ||
       // In the store already (hydrated from a server's render), or in its storage.
-      (firstFound.route.persistSpec !== undefined || queryAt(firstFound, initialUrl) !== null ||
-        dataSchemaAt(firstFound, initialUrl) !== undefined) &&
+      (firstFound.route.persistSpec !== undefined || queryAt(firstFound, initialUrl) !== null) &&
         (yield* store.holds(dataKeyOf(firstFound, initialUrl), dataCodecOf(firstFound, initialUrl)))
     )
     if (kept) yield* first

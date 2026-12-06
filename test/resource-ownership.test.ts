@@ -37,14 +37,14 @@ it("publishes updates to the visible query when two pages share their data key a
 it("draws no-store resources in their layout and page without writing either to cache or history", () =>
   Effect.runPromise(Effect.gen(function*() {
     const child = Route.define("/group/child", {
-      id: "child", load: () => Route.output(Schema.String, Effect.succeed("child")),
+      id: "child", load: () => Effect.succeed("child"),
       resources: () => ({ label: Route.query(Label, { id: "page" }) }),
-      persist: { resources: { label: Schema.String } },
+      persist: { data: Schema.String, resources: { label: Schema.String } },
     })
     const group = Route.define("/group", {
-      id: "group", load: () => Route.output(Schema.String, Effect.succeed("group")), children: [child],
+      id: "group", load: () => Effect.succeed("group"), children: [child],
       resources: () => ({ label: Route.query(Label, { id: "layout" }) }),
-      persist: { resources: { label: Schema.String } },
+      persist: { data: Schema.String, resources: { label: Schema.String } },
     })
     const memory = yield* Navigation.makeMemory("https://app.test/group/child")
     const router = yield* Router.make({ routes: [group] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))

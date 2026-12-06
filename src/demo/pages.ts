@@ -45,7 +45,7 @@ export const pages = [
     },
     transitions: { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) },
   }),
-  // Its data is its load's output (Route.output): a server draws it and ships only that.
+  // Its data is a query built from two others: a server draws it and ships only its success.
   Page.of(projectOwner, {
     views: { ready: projectOwnerView, error: projectErrorView, loading: projectLoadingView },
     transitions: { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) },

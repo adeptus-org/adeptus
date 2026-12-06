@@ -127,37 +127,17 @@ export const extrasResources: ResourcesOf<typeof withExtras>["length"]["_tag"] =
 Route.define("/persisted/:id", {
   id: "persisted",
   params,
-  load: ({ params }) => Route.output(Schema.Struct({ title: Schema.String }), Effect.succeed({ title: String(params.id) })),
+  load: ({ params }) => Effect.succeed({ title: String(params.id) }),
   resources: () => ({ count: Effect.succeed(1) }),
-  persist: { resources: { count: Schema.Number } },
+  persist: { data: Schema.Struct({ title: Schema.String }), resources: { count: Schema.Number } },
 })
-export const persistedData: DataOf<typeof persistedWithSchema> = { title: "t" }
-const persistedWithSchema = Route.define("/persisted/:id", {
-  id: "persisted-typed",
-  params,
-  // The context is the route's: params typed by its schema.
-  load: ({ params }) => Route.output(Schema.Struct({ title: Schema.String }), Effect.succeed({ title: params.id })),
-})
+// @ts-expect-error The schema says a number where the loader gives { title }.
 Route.define("/persisted/:id", {
   id: "persisted-wrong",
   params,
-  // @ts-expect-error The schema says a number where the loader gives { title }.
-  load: ({ params }) => Route.output(Schema.Number, Effect.succeed({ title: String(params.id) })),
+  load: ({ params }) => Effect.succeed({ title: String(params.id) }),
+  persist: { data: Schema.Number },
 })
-Route.define("/persisted/:id", {
-  id: "persisted-misspelled",
-  params,
-  // @ts-expect-error A param the route does not have.
-  load: ({ params }) => Route.output(Schema.String, Effect.succeed(params.missing)),
-})
-// The output's load keeps its error typed: onLoadError reads it.
-export const outputWithError = Route.define("/persisted/:id", {
-  id: "persisted-error",
-  params,
-  load: ({ params }) => Route.output(Schema.String, params.id === "x" ? Effect.fail(new NotThere({ where: "origin" })) : Effect.succeed("ok")),
-  onLoadError: (error) => error.where,
-})
-export const outputError: ErrorOf<typeof outputWithError> = new NotThere({ where: "destination" })
 
 // Actions: the input is what the schema decodes, the data is the route's, the error is the run's.
 Route.define("/typed-actions/:id", {

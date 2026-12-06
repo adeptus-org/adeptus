@@ -66,10 +66,10 @@ describe("a load built from queries", () => {
       params: Schema.Struct({ id: Schema.String }),
       staleTime: "1 minute",
       load: ({ params }) =>
-        Route.output(Schema.String, Effect.suspend(() => {
+        Effect.suspend(() => {
           loads.count++
           return Effect.map(Item.get({ id: params.id }), (item) => `page of ${item}`)
-        })),
+        }),
     })
     const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
     return withClock(Effect.gen(function*() {

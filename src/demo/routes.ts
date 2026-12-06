@@ -2,7 +2,7 @@ import { Effect, Schema, SchemaGetter } from "effect"
 import { Route } from "../router"
 import type { RoutesOf } from "../router"
 import { ProjectApi, ProjectId } from "./api"
-import { InboxOf, MembersOf, NotesOf, OwnerOf, ProjectById } from "./queries"
+import { InboxOf, MembersOf, NotesOf, ProjectById, ProjectWithOwner } from "./queries"
 
 const projectParams = Schema.Struct({ id: ProjectId })
 
@@ -78,26 +78,12 @@ export const projectEdit = Route.define("/projects/:id/editar", {
   }),
 })
 
-/** What "Responsable" shows, and all that crosses from a server: the project's title
- * and who answers for it. Not the owner's contact, which the API gives too. */
-export const ProjectOwner = Schema.Struct({ title: Schema.String, name: Schema.String, role: Schema.String })
-
-/** Who answers for the project: data built from two queries, the owner read from what
- * the project says. Its load says the schema of its output (`Route.output`), so a
- * server draws it and ships only that; the client draws it without loading it again. */
+/** Who answers for the project: read from a query built from two others. A server
+ * draws it and ships only its `success`; the client draws it without loading it again. */
 export const projectOwner = Route.define("/projects/:id/responsable", {
   id: "project-owner",
   params: projectParams,
-  load: ({ params }) =>
-    Route.output(ProjectOwner, Effect.gen(function*() {
-      // Joins the layout's read of the project: one fetch for both.
-      const project = yield* ProjectById.get({ id: params.id })
-      const owner = yield* OwnerOf.get({ artwork: project.artwork })
-      return { title: project.title, name: owner.name, role: owner.role }
-    }).pipe(
-      // Arguments the types already checked: one that does not encode is a bug, not a failure to show.
-      Effect.catchTag("InvalidQueryArgs", Effect.die),
-    )),
+  load: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
   onLoadError: (error) => error.presentation,
 })
 

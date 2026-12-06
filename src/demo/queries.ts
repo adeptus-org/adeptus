@@ -48,6 +48,32 @@ export class OwnerOf extends Query.Service<OwnerOf>()("demo/OwnerOf", {
   static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ artwork }) => api.owner(artwork)))
 }
 
+/** What "Responsable" shows, and all that crosses from a server: the project's title
+ * and who answers for it. Not the owner's contact, which the API gives too. */
+export const ProjectOwner = Schema.Struct({ title: Schema.String, name: Schema.String, role: Schema.String })
+
+/** Who answers for a project: a query built from two others, the owner read from what
+ * the project says. The store knows what each entry was built from, so a change to the
+ * project or its owner reaches it; and a server ships only its own `success`. */
+export class ProjectWithOwner extends Query.Service<ProjectWithOwner>()("demo/ProjectWithOwner", {
+  args: { id: ProjectId },
+  success: ProjectOwner,
+  error: ProjectFailure,
+  staleTime: "1 minute",
+}) {
+  static readonly layer = this.toLayer(({ id }) =>
+    Effect.gen(function*() {
+      // Joins the layout's read of the project: one fetch for both.
+      const project = yield* ProjectById.get({ id })
+      const owner = yield* OwnerOf.get({ artwork: project.artwork })
+      return { title: project.title, name: owner.name, role: owner.role }
+    }).pipe(
+      // Arguments the types already checked: one that does not encode is a bug.
+      Effect.catchTag("InvalidQueryArgs", Effect.die),
+    )
+  )
+}
+
 /** The inbox of whoever is signed in. Its arguments say nothing of who: the router
  * keeps each session's entries apart (Session), so Bob never reads Alice's. */
 export class InboxOf extends Query.Service<InboxOf>()("demo/InboxOf", {
@@ -58,4 +84,7 @@ export class InboxOf extends Query.Service<InboxOf>()("demo/InboxOf", {
 }
 
 /** Every query of the demo, over the API. */
-export const QueriesLive = Layer.mergeAll(ProjectById.layer, NotesOf.layer, MembersOf.layer, OwnerOf.layer, InboxOf.layer)
+export const QueriesLive = Layer.provideMerge(
+  ProjectWithOwner.layer,
+  Layer.mergeAll(ProjectById.layer, NotesOf.layer, MembersOf.layer, OwnerOf.layer, InboxOf.layer),
+)

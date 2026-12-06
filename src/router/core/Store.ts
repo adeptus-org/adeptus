@@ -178,6 +178,9 @@ export class Store extends Context.Service<Store, {
    * change comes from memory. A key made old forgets what it was built from until it
    * loads again, so keys that read each other never expire each other for ever. */
   readonly dependOn: (key: string, reads: ReadonlyMap<string, string>) => Effect.Effect<void>
+  /** The keys a key's value was built from, as its last load said: what a server's
+   * render ships with it, so the client's store knows it too. */
+  readonly dependencies: (key: string) => Effect.Effect<ReadonlyArray<string>>
   /** Gives each key a new version, for a value it names that is kept elsewhere (a
    * query's entry): a snapshot taken before is no longer current. */
   readonly touch: (names: ReadonlyArray<string>) => Effect.Effect<void>
@@ -762,6 +765,8 @@ export const make: Effect.Effect<
           return hit
         }))
       }).pipe(Effect.withSpan("Store.expire"))),
+      dependencies: (name) => Effect.map(Ref.get(builtFrom), (all) =>
+        Option.match(HashMap.get(all, name), { onNone: () => [], onSome: (reads) => [...reads.keys()] })),
       dependOn: (name, reads) => Effect.gen(function*() {
         yield* Ref.update(builtFrom, (all) => reads.size ? HashMap.set(all, name, reads) : HashMap.remove(all, name))
         // One of them changed after it was read, before this was said: old already.
@@ -823,6 +828,7 @@ export const make: Effect.Effect<
     expire: (keys) => Effect.suspend(() => current.service.expire(keys)),
     touch: (keys) => Effect.suspend(() => current.service.touch(keys)),
     dependOn: (key, reads) => Effect.suspend(() => current.service.dependOn(key, reads)),
+    dependencies: (key) => Effect.suspend(() => current.service.dependencies(key)),
     rotate: (identity) => rotations.withPermits(1)(Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
       const next = yield* restore(acquire(identity))
       const old = current

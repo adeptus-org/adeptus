@@ -5,7 +5,7 @@ import { matchChain, runGuards } from "../core/Route"
 import type { AnyRoute, ErrorOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
-import { LATE_QUEUE, LateEntry, lateQueueScript, outputOf, PAYLOAD_ID, ServerPayload, shorter, ShippedEntry } from "../core/ServerPayload"
+import { LATE_QUEUE, LateEntry, lateQueueScript, PAYLOAD_ID, ServerPayload, ShippedEntry } from "../core/ServerPayload"
 import { SessionIdentity } from "../core/Session"
 import * as Query from "../core/Query"
 import { isRouteQuery } from "../core/RouteQuery"
@@ -264,8 +264,8 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       }
       if (guardedBy._tag === "Refused") return clientOnly(Cause.hasFails(guardedBy.cause) ? 403 : 500, "Failed", guardedBy.at.id)
     }
-    // Drawn here only if each level's data can be shipped: a query's entry, or a load's
-    // output with its schema (`Route.output`). Asking a load which it is runs nothing.
+    // Drawn here only if each level's data is a query's entry: a load of its own (an
+    // Effect) is the client's. Asking a load which it is runs nothing.
     // One whose schema holds a `Schema.Redacted` never leaves the server: the client
     // draws that screen and loads it.
     const redacted: Array<string> = []
@@ -277,12 +277,10 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     }
     const shippable = (at: NonNullable<typeof chain>["page"]): boolean => {
       const query = at.route.queryOf(at.params, url, at.search)
-      const schemas = query
-        ? [query.source.definition.args, query.source.definition.success, query.source.definition.error]
-        : [at.route.dataSchemaOf(at.params, url, at.search)]
-      if (schemas.some((schema) => schema === undefined)) return false
-      if (!schemas.some((schema) => schema !== undefined && holdsRedacted(schema))) return true
-      warnRedacted(query ? `query ${query.source.definition.name}` : `route ${at.route.id}`)
+      if (!query) return false
+      const { args, error, name, success } = query.source.definition
+      if (![args, success, error].some(holdsRedacted)) return true
+      warnRedacted(`query ${name}`)
       return false
     }
     const byQuery = chain !== null && [...chain.layouts, chain.page].every(shippable)
@@ -296,14 +294,11 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     // The resources that are queries start as soon as their route's data is here,
     // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
     const started = new Map<string, Effect.Effect<Store.CacheRead, typeof LoadError.Type>>()
-    // What each load that says its output's schema read: its output lasts no longer.
-    const reads = new Map<string, ReadonlySet<string>>()
     const router = yield* Router.make({
       routes: options.routes,
       resources: false,
       initialGuards,
       onResourceStarted: (key, answer) => started.set(key, answer),
-      onDataRead: (key, keys) => reads.set(key, keys),
     }).pipe(
       Effect.provideService(Renderer.Renderer, renderer),
     )
@@ -325,30 +320,16 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       if (!held || !lifetime || entries.some((entry) => entry.key === key)) return
       const value = yield* Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(held.data))
       if (Option.isSome(value)) {
-        entries.push({ key, query: query.source.definition.name, lifetime, result: { _tag: "Success", value: value.value } })
-      }
-    })
-    // A load's output: only it, encoded with its own schema (never what it read on the
-    // way), for no longer than the shortest-lived of the queries it read.
-    const shipOutput = Effect.fnUntraced(function*(key: string, routeId: string, schema: Schema.Codec<unknown, unknown>) {
-      const held = router.store.peek(key, Number.POSITIVE_INFINITY)
-      const own = yield* router.store.lifetime(key)
-      if (!held || !own || entries.some((entry) => entry.key === key)) return
-      let lifetime = own
-      for (const read of reads.get(key) ?? []) {
-        const theirs = yield* router.store.lifetime(read)
-        if (theirs) lifetime = shorter(lifetime, theirs)
-      }
-      const value = yield* Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(held.data))
-      if (Option.isSome(value)) {
-        entries.push({ key, query: outputOf(routeId), lifetime, result: { _tag: "Success", value: value.value } })
+        const builtFrom = yield* router.store.dependencies(key)
+        entries.push({
+          key, query: query.source.definition.name, lifetime, result: { _tag: "Success", value: value.value },
+          ...(builtFrom.length ? { builtFrom } : {}),
+        })
       }
     })
     for (const at of branch) {
       const query = at.route.queryOf(at.params, url, at.search)
       if (query) yield* ship(at.route.keyOf(at.params, url, at.search), query)
-      const schema = at.route.dataSchemaOf(at.params, url, at.search)
-      if (schema) yield* shipOutput(at.route.keyOf(at.params, url, at.search), at.route.id, schema)
     }
 
     // Its resources that are queries: shipped now if the store holds them fresh, or
@@ -485,7 +466,11 @@ const lateEntry = (pending: Pending, render: string, identity: string, store: St
     const encoded = yield* result
     if (Option.isNone(encoded)) return ""
     const lifetime = (yield* store.lifetime(key)) ?? { freshFor: 0, usableFor: 0 }
-    const entry: LateEntry = { render, identity, entry: { key, query: definition.name, lifetime, result: encoded.value } }
+    const builtFrom = yield* store.dependencies(key)
+    const entry: LateEntry = {
+      render, identity,
+      entry: { key, query: definition.name, lifetime, result: encoded.value, ...(builtFrom.length ? { builtFrom } : {}) },
+    }
     return `<script type="application/json" data-router-late>${serializeLate(entry)}</script>` +
       `<script>self.${LATE_QUEUE}.take(document.currentScript)</script>`
   }).pipe(

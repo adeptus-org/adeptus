@@ -25,13 +25,13 @@ function fixture() {
     id: "item",
     params: Schema.Struct({ n: Schema.FiniteFromString }),
     key: ({ params }) => `item:${params.n}`,
-    load: ({ params }) => Route.output(Schema.String, slow(`item ${params.n}`)),
+    load: ({ params }) => slow(`item ${params.n}`),
     resources: ({ params }) => ({
       // Slower than the item itself: the screen is drawn without it.
       details: Effect.as(Effect.sleep("40 millis"), `details ${params.n}`).pipe(Effect.tap(Effect.sync(() => loads.push(`details ${params.n}`)))),
       broken: params.n === 13 ? Effect.fail(new Missing({ where: "destination" })) : Effect.succeed("ok"),
     }),
-    persist: { resources: { details: Schema.String } },
+    persist: { data: Schema.String, resources: { details: Schema.String } },
     onLoadError: (error) => error.where,
     staleTime: "50 millis",
   })

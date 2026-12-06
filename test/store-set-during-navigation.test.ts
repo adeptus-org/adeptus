@@ -1,7 +1,7 @@
 // A change to a route's data made while its navigation waits for the rest of the
 // screen (a slower layout): the screen that commits draws the store's value, not the
 // one its load answered before the change.
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
@@ -13,7 +13,7 @@ it("a store.set between the page's load and the commit is what the committed scr
     const page = Route.define("/p", {
       id: "page",
       key: () => "page-data",
-      load: () => Route.output(Schema.String, Effect.andThen(Deferred.succeed(pageLoaded, undefined), Effect.succeed("from load"))),
+      load: () => Effect.andThen(Deferred.succeed(pageLoaded, undefined), Effect.succeed("from load")),
     })
     const layout = Route.define("/p", { id: "layout", load: () => Effect.as(Deferred.await(layoutGate), "layout"), children: [page] })
     const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })

@@ -63,7 +63,7 @@ it("una anotación genérica de LoadFailed conserva el contrato de la construcci
 })
 
 it("una escritura de caché incompatible no debe romper una ruta persistida", async () => {
-  const page = Route.define("/", { id: "r", key: () => "project", load: () => Route.output(Schema.Number, Effect.succeed(7)), persist: {} })
+  const page = Route.define("/", { id: "r", key: () => "project", load: () => Effect.succeed(7), persist: { data: Schema.Number } })
   const observation = await Effect.runPromise(
     Effect.gen(function*() {
       const router = yield* Router.make({ routes: [page] })

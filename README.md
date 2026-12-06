@@ -139,7 +139,7 @@ export class ProjectById extends Query.Service<ProjectById>()("demo/ProjectById"
 load: ({ params }) => Effect.flatMap(ProjectApi, (api) => api.find(params.id)),
 key: ({ params }) => `project:${params.id}`,
 staleTime: "20 seconds",
-persist: { resources: { … } },                    // los datos con el Schema de Route.output
+persist: { data: Project, resources: { … } },
 
 // routes.ts: ahora (detalle, editor y layout piden la misma entrada: un solo fetch)
 load: ({ params }) => Route.query(ProjectById, { id: params.id }),   // params tipado por la ruta, args por la query
@@ -180,40 +180,45 @@ se ve 2). Los optimistas de las acciones son los del `Store` (`patch`/`keep`), s
 entrada. F5 y Atrás usan el snapshot de la entrada del historial (`persist`), con la versión de su
 clave. La decisión de dejar las queries de effect/ui está en [NOTES.md](NOTES.md).
 
-### Un `load` con el Schema de su salida (`Route.output`)
+### Datos que se arman con varias queries: una query compuesta
 
-Cuando el dato crítico se arma con varias queries (el proyecto y su dueño), el `load` es un Effect y
-dice el Schema de lo que devuelve con `Route.output`. Ese Schema es lo que la ruta publica: lo que
-devuelve el Effect tiene que ser de su tipo (si no, no compila), es lo que guarda la entrada del
-historial (`persist`) y es lo único que el servidor manda.
+Lo crítico de una ruta es siempre una query con nombre: `load: ({ params }) => Route.query(Q, args)`.
+Si el dato se arma con varias (el proyecto y su dueño), se escribe una **query compuesta**: un
+`Query.Service` cuyo fetcher hace `get` de otras. No hay queries anónimas dentro del `load`.
 
 ```ts
-const ProjectDetail = Schema.Struct({ title: Schema.String, owner: Schema.String })
+class ProjectWithOwner extends Query.Service<ProjectWithOwner>()("demo/ProjectWithOwner", {
+  args: { id: ProjectId },
+  success: ProjectOwner,          // lo único que cruza desde el servidor
+  error: ProjectFailure,
+  staleTime: "1 minute",
+}) {
+  static readonly layer = this.toLayer(({ id }) => Effect.gen(function*() {
+    const project = yield* ProjectById.get({ id })                  // se une al fetch del layout
+    const owner = yield* OwnerOf.get({ artwork: project.artwork })   // arranca apenas llega el proyecto
+    return { title: project.title, name: owner.name, role: owner.role }
+  }).pipe(Effect.catchTag("InvalidQueryArgs", Effect.die)))
+}
+// La Layer recibe las queries de las que depende; el Store es siempre el del router.
+const QueriesLive = Layer.provideMerge(ProjectWithOwner.layer, Layer.mergeAll(ProjectById.layer, OwnerOf.layer))
 
-load: ({ params }) =>
-  Route.output(ProjectDetail, Effect.gen(function*() {
-    const project = yield* ProjectById.get({ id: params.id })   // se une al fetch del layout
-    const owner = yield* OwnerOf.get({ id: project.ownerId })    // arranca apenas llega el proyecto
-    return { title: project.title, owner: owner.name }
-  })),
+load: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
 ```
 
-- El servidor corre el `load`, dibuja y manda solo la salida codificada con `ProjectDetail`, bajo la
-  clave de la ruta, nunca lo que el `load` leyó en el camino (el proyecto o el dueño completos). La
-  manda con la vigencia más corta entre la de la ruta y la de las queries que leyó.
-- El cliente la decodifica con su propia copia del Schema y dibuja sin correr el `load` ni pedir nada.
-  Una salida que no decodifica no se adopta: el cliente corre el `load`.
-- En la demo, la pestaña "Responsable" de un proyecto (`/projects/:id/responsable`) es así: lee el
-  proyecto y su responsable (`OwnerOf`), y solo cruza `{ title, name, role }`, nunca el email que la
-  API también da.
-- Un `load` que devuelve un Effect sin `Route.output` funciona igual en el cliente, pero el servidor no
-  lo dibuja: queda para el cliente.
+- El Store sabe con qué se armó cada entrada: si el proyecto o el dueño cambian o se invalidan, la
+  compuesta queda vieja, y si está en pantalla se recarga en el sitio (lo que no cambió sale de
+  memoria). Su vigencia es la más corta entre la suya y la de sus piezas.
+- El servidor la dibuja y manda solo su entrada, codificada con su `success` (nunca el proyecto ni el
+  dueño completos), con lo que se armó (`builtFrom`), para que el cliente también se entere de un
+  cambio a una pieza. El cliente la adopta y dibuja sin pedir nada.
+- En la demo, la pestaña "Responsable" (`/projects/:id/responsable`) es así: el email que la API da
+  del responsable nunca cruza.
+- Un `load` que devuelve un Effect suelto (sin `Route.query`) es solo del cliente: el servidor no lo
+  dibuja. Para guardarlo en la entrada del historial, `persist: { data: Schema }`.
 - Lo que un Schema marca como secreto (`Schema.Redacted`, en los `args`, `success` o `error` de una
-  query o en la salida de `Route.output`) nunca sale del servidor: una pantalla cuyos datos lo
-  tienen la dibuja el cliente, y un resource que lo tiene no se manda, no se manda en streaming ni
-  se carga en el servidor: lo carga el cliente. El servidor lo avisa una vez por query o ruta.
-- `persist: { data }` ya no existe: el Schema de los datos es el de `Route.output`, o el `success` de la
-  query si el `load` devuelve `Route.query`.
+  query) nunca sale del servidor: una pantalla cuyos datos lo tienen la dibuja el cliente, y un
+  resource que lo tiene no se manda, ni en streaming, ni se carga en el servidor. El servidor lo avisa
+  una vez por query.
 
 ### Guards y sesión
 
@@ -262,14 +267,14 @@ se guarda como la entrada de la query, compartida por cualquier ruta que la lea 
 `ServerRouter.handler({ routes, pages, template, dom })` (en `src/router/server`) es
 `(request: Request) => Effect<Response>`, sin nada de Node: podría correr en un Worker. Primero mira
 las rutas, sin cargar nada: una dirección sin ruta es 404, una que no decodifica 400, y una cuya
-pantalla tiene un nivel que no es una query ni un `load` con `Route.output` va al cliente sin cargar
+pantalla tiene un nivel que no es una query va al cliente sin cargar
 nada en el servidor (200, el cliente la carga una vez). Si sí, crea por petición su historia en memoria en la URL pedida, un `Store` vacío y un
 renderer que dibuja al instante; espera `router.firstScreen` (la primera pantalla asentada, con el
 código de sus vistas lazy), y si es `Ready` la dibuja con las mismas vistas del cliente sobre el DOM
 del servidor que le da la app (`dom: (html) => parseHTML(html)`, linkedom en la demo). Debajo deja un
 `<script type="application/json" id="router-state">` con la pantalla y solo las entradas de las
-queries que lee y las salidas de sus `load` con `Route.output` (`entries`: clave, query o
-`route:<id>`, y resultado codificado con el JSON de su `success` o de su Schema de salida), escapado
+queries que lee (`entries`: clave, query, resultado codificado con el JSON de su `success`, y con
+qué se armó si es compuesta), escapado
 como `HtmlServer.serializeState` de effect/ui. Si las vistas no corren en el servidor, sale sin dibujar
 y la pinta el cliente. Status: `Failed` 500, `Ready` 200, o el que diga `status` (la demo da 404 a un
 proyecto que no existe). Los resources que son queries arrancan también en el servidor, en

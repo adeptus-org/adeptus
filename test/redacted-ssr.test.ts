@@ -31,16 +31,11 @@ const settings = Route.define("/settings", {
   resources: () => ({ token: Route.query(ApiToken, {}) }),
 })
 const tokenPage = Route.define("/token", { id: "token", load: () => Route.query(ApiToken, {}) })
-const outputPage = Route.define("/out", {
-  id: "out",
-  load: () => Route.output(Schema.Struct({ token: Schema.Redacted(Schema.String) }), Effect.succeed({ token: Redacted.make(SECRET) })),
-})
-const routes = [settings, tokenPage, outputPage] as const
+const routes = [settings, tokenPage] as const
 const text = (document: Document, value: string) => document.createTextNode(value)
 const pages = [
   Page.of(settings, { views: { ready: (props) => text(props.document, props.data.name) } }),
   Page.of(tokenPage, { views: { ready: (props) => text(props.document, Redacted.value(props.data.token)) } }),
-  Page.of(outputPage, { views: { ready: (props) => text(props.document, Redacted.value(props.data.token)) } }),
 ]
 const handle = ServerRouter.handler({ routes, pages, template: `<!doctype html><html><body><main id="view"></main></body></html>`, dom: (html) => parseHTML(html) })
 
@@ -71,13 +66,12 @@ describe("Schema.Redacted on a server's render", () => {
 
   it("a screen whose data holds one is left to the client, and that is said once", async () => {
     const warnings: Array<string> = []
-    for (const path of ["/token", "/out", "/token"]) {
+    for (const path of ["/token", "/token"]) {
       const { html, payload } = await render(path, warnings)
       expect(payload).toMatchObject({ rendered: false, entries: [] })
       expect(html).not.toContain(SECRET)
     }
-    // Once per query or route for the handler: the token's query was said already, above.
-    expect(warnings.filter((w) => w.includes("route out"))).toHaveLength(1)
+    // Once per query for the handler: the token's query was said already, above.
     expect(warnings.filter((w) => w.includes("test/redacted/ApiToken"))).toHaveLength(0)
   })
 })
