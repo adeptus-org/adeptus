@@ -399,3 +399,27 @@ export function checkLinks(id: ProjectId) {
   browsed.link()
   return [linked, browsed.hrefResult({ id })]
 }
+
+// A route that reads a query: its data, error and services are the query's, and it
+// names no key, freshness or tags of its own, which are the query's too.
+import { Query } from "effect/ui"
+class QueryMissing extends Schema.TaggedError<QueryMissing>()("QueryMissing", {}) {}
+const Item = Schema.Struct({ id: ProjectId, title: Schema.String })
+class ItemById extends Query.Service<ItemById>()("types/ItemById", {
+  args: { id: ProjectId },
+  success: Item,
+  error: QueryMissing,
+  staleTime: "1 minute",
+}) {}
+export function checkRouteQuery() {
+  const byId = Route.query(ItemById, ({ params }: { readonly params: { readonly id: ProjectId } }) => ({ id: params.id }))
+  const read = Route.define("/q/:id", { id: "read", params, load: byId })
+  const data: [DataOf<typeof read>] extends [typeof Item.Type] ? true : false = true
+  const error: [ErrorOf<typeof read>] extends [QueryMissing] ? true : false = true
+  const services: [ServicesOf<typeof read>] extends [ItemById | Query.Cache] ? true : false = true
+  // @ts-expect-error The key is the query's entry.
+  Route.define("/q/:id", { id: "keyed", params, load: byId, key: () => "x" })
+  // @ts-expect-error How long it is fresh is the query's staleTime.
+  Route.define("/q/:id", { id: "timed", params, load: byId, staleTime: "1 second" })
+  return [data, error, services]
+}
