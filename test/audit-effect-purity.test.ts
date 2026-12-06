@@ -203,8 +203,8 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
       routes: [shell],
       pages: [
         // No element marked data-router-outlet: the outlet adds one, and warns.
-        Page.of(shell, { views: { ready: () => document.createElement("section") } }),
-        Page.of(item, { views: { ready: (props) => document.createTextNode(props.data.id) } }),
+        Page.of(shell, { views: { ready: (props) => props.document.createElement("section") } }),
+        Page.of(item, { views: { ready: (props) => props.document.createTextNode(props.data.id) } }),
       ],
       template: `<!doctype html><html><body><main id="view"></main></body></html>`,
       dom: (html) => parseHTML(html),

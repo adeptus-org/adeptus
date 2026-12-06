@@ -46,48 +46,6 @@ export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>, Pages ex
   readonly loadingView?: OutletOptions["loadingView"]
 }
 
-/** What the views and the outlet read from the global scope: the server's DOM, while it draws. */
-const GLOBALS = [
-  "document",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLFormElement",
-  "HTMLButtonElement",
-  "HTMLInputElement",
-  "DocumentFragment",
-  "Comment",
-  "Text",
-  "Event",
-  "CustomEvent",
-  "location",
-] as const
-
-/**
- * Makes the global scope the server's DOM while `draw` runs, and puts it back: the
- * views are the client's, and name `document` as the browser has it. Drawing is
- * synchronous, so no other request's render sees them.
- */
-const withGlobals = <A>(dom: ServerDom, url: URL, draw: () => A): A => {
-  const saved = GLOBALS.map((name) => [name, Reflect.getOwnPropertyDescriptor(globalThis, name)] as const)
-  for (const name of GLOBALS) {
-    Reflect.defineProperty(globalThis, name, {
-      value: name === "location" ? url : Reflect.get(dom, name),
-      configurable: true,
-      writable: true,
-    })
-  }
-  const restore = () => {
-    for (const [name, descriptor] of saved) {
-      if (descriptor) Reflect.defineProperty(globalThis, name, descriptor)
-      else Reflect.deleteProperty(globalThis, name)
-    }
-  }
-  const result = Option.liftThrowable(draw)()
-  restore()
-  return Option.getOrThrowWith(result, () => new Error("The screen could not be drawn on the server."))
-}
-
 /** JSON that can sit in a `<script>`: what `HtmlServer.serializeState` of effect/ui does. */
 export const serializePayload = (payload: ServerPayload): string =>
   JSON.stringify(Schema.encodeSync(ServerPayload)(payload)).replace(
@@ -223,18 +181,15 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
       loadingView: options.loadingView ?? defaults.loadingView,
     }
     // Drawn and read in one go, the outlet mounted in a scope of its own: its unmount
-    // empties the element, so the HTML is read before. A view that throws is a defect,
-    // and the client draws that screen instead. Run synchronously, since the globals
-    // are the server DOM's only while it runs (see `withGlobals`), but with this
-    // request's own context: its Logger, Tracer, current span and services.
-    const context = yield* Effect.context<never>()
+    // empties the element, so the HTML is read before. The views draw with this
+    // request's own document (`ViewTools.document`), never the global scope's, so
+    // requests drawn at once never share one. A view that throws is a defect, and the
+    // client draws that screen instead.
     const draw = (into: HTMLElement) =>
-      Effect.sync(() =>
-        withGlobals(dom, url, () =>
-          Effect.runSyncWith(context)(
-            Effect.scoped(Effect.map(Outlet.mount(router, into, views, outletOptions), () => into.innerHTML)),
-          ))
-      )
+      Effect.scoped(Effect.map(
+        Outlet.mount(router, into, views, { ...outletOptions, document: dom.document, base: url }),
+        () => into.innerHTML,
+      ))
     const drawn = root && drawable ? yield* Effect.exit(draw(root)) : null
     const rendered = drawn !== null && Exit.isSuccess(drawn)
     if (root) root.innerHTML = rendered ? drawn.value : ""

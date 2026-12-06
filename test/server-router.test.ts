@@ -33,26 +33,27 @@ let homeLoads = 0
 const home = Route.define("/", { id: "home", load: () => Effect.sync(() => (homeLoads++, "home")) })
 const routes = [home, layout] as const
 
-const element = (tag: string, text: string) => {
+// Each view draws with the document it is handed: the request's own on the server.
+const element = (document: Document, tag: string, text: string) => {
   const made = document.createElement(tag)
   made.textContent = text
   return made
 }
 const pages = [
-  Page.of(home, { views: { ready: (props) => element("p", props.data) } }),
+  Page.of(home, { views: { ready: (props) => element(props.document, "p", props.data) } }),
   Page.of(layout, {
     views: {
       ready: (props) => {
-        const shell = element("header", props.data.title)
-        const outlet = document.createElement("section")
+        const shell = element(props.document, "header", props.data.title)
+        const outlet = props.document.createElement("section")
         outlet.dataset.routerOutlet = ""
-        const fragment = document.createDocumentFragment()
+        const fragment = props.document.createDocumentFragment()
         fragment.append(shell, outlet)
         return fragment
       },
     },
   }),
-  Page.of(detail, { views: { ready: (props) => element("h1", props.data.title) } }),
+  Page.of(detail, { views: { ready: (props) => element(props.document, "h1", props.data.title) } }),
 ]
 
 const template = `<!doctype html><html><head><title>t</title></head><body><main id="view"></main></body></html>`
@@ -143,5 +144,15 @@ describe("ServerRouter.handler", () => {
       yield* router.firstScreen
     }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped))
     expect(fetches).toEqual(["3"])
+  })
+
+  it("two requests drawn at once draw with their own documents, and never touch the global scope", async () => {
+    const [a, b] = await Promise.all([render("/projects/a"), render("/projects/b")])
+    expect(a.view).toContain("<h1>Project a")
+    expect(a.view).not.toContain("Project b")
+    expect(b.view).toContain("<h1>Project b")
+    expect(b.view).not.toContain("Project a")
+    // Nothing of a server's DOM was left in the global scope (vitest runs this in node).
+    expect(typeof globalThis.document).toBe("undefined")
   })
 })

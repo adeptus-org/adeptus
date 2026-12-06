@@ -6,7 +6,7 @@ import { ApiOrigin, DemoUser, HoldAlice, NextScenario, ProjectApiFake, SignedIn 
 import { pages } from "./demo/pages"
 import { QueriesLive } from "./demo/queries"
 import { routes } from "./demo/routes"
-import { errorScreen, loadingScreen } from "./demo/views"
+import { dom } from "./demo/views"
 
 // The demo's server entry: what `server.ts` loads through Vite (ssrLoadModule) for
 // each page request. The routes and pages are the client's; the DOM is linkedom's.
@@ -21,9 +21,9 @@ export const render = (request: Request, template: string): Promise<Response> =>
     // A document of linkedom's: its window has the document and the DOM's classes.
     // Provisional: see NOTES.md (linkedom) for its limits and how to swap it.
     dom: (html) => parseHTML(html),
-    notFound: () => errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
-    errorView: (props) => errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
-    loadingView: loadingScreen,
+    notFound: (props) => dom(props.document).errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
+    errorView: (props) => dom(props.document).errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
+    loadingView: (props) => dom(props.document).loadingScreen(),
     // A project the server does not have is a 404; any other failure, the default 500.
     status: (state) =>
       state.screen._tag === "Failed" && state.screen.error._tag === "LoadFailed" &&

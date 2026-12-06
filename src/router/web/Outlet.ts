@@ -1,4 +1,4 @@
-import { Duration, Effect, FiberHandle, FiberSet, Scope } from "effect"
+import { Duration, Effect, FiberHandle, FiberSet, Predicate, Scope } from "effect"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
@@ -24,7 +24,20 @@ export interface OutletOptions {
   /** How long a navigation waits before the element that started it says it is
    * pending, so a fast one never flashes. Defaults to 100 ms. */
   readonly pendingAfter?: number
+  /** The document it draws with, handed to every view (`ViewTools.document`): a
+   * server's own, one per request. Defaults to the page's. Nothing of the outlet
+   * reads the global scope's DOM when it is given. */
+  readonly document?: Document
+  /** What views' addresses are resolved against: the request's URL on a server.
+   * Defaults to the page's location. */
+  readonly base?: URL
 }
+
+/** A node's kind, by `nodeType`: a test that reads no class of the global scope (the
+ * DOM a server draws with is its own). */
+const isElement = (node: unknown): node is Element =>
+  Predicate.hasProperty(node, "nodeType") && node.nodeType === 1
+const isParent = (node: Node): node is Element | DocumentFragment => node.nodeType === 1 || node.nodeType === 11
 
 type Update = (next: { data: unknown; resources: unknown; search: unknown }) => void
 type PageListener = (page: PageInfo) => void
@@ -108,6 +121,10 @@ export const mount = <Rt extends AnyRoute>(
     // What a view asks for (a navigation, a change to the cache) runs in this
     // scope, and ends with it.
     const run = yield* FiberSet.makeRuntime<never>()
+    // The document it draws with, and what addresses are resolved against: given, or
+    // the page's (read only when none is given).
+    const doc = options.document ?? document
+    const base = () => options.base ?? new URL(location.href)
     /** A warning for the app's developer, through the app's `Logger`. */
     const warn = (message: string) => void run(Effect.logWarning(message))
     let levels: Array<Level> = []
@@ -126,7 +143,7 @@ export const mount = <Rt extends AnyRoute>(
     }
 
     const tellAction = (watch: ActionWatch, state: RouterState<Rt>) => {
-      const run = state.actions[`${new URL(watch.href, location.origin).pathname}#${watch.intent}`]
+      const run = state.actions[`${new URL(watch.href, base()).pathname}#${watch.intent}`]
       const next: ActionStatus = {
         status: run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle",
         input: run?.status === "pending" ? run.input : null,
@@ -164,7 +181,8 @@ export const mount = <Rt extends AnyRoute>(
         own.actions.push(watch)
         tellAction(watch, router.snapshot())
       },
-      url: new URL(href, location.origin),
+      url: new URL(href, base()),
+      document: doc,
       linkState: (to, key, listener) => {
         const link = { href: to, key, listener, last: "" }
         own.links.push(link)
@@ -184,12 +202,12 @@ export const mount = <Rt extends AnyRoute>(
 
     /** Where a route's frame puts its state: the element it marked. */
     const slotIn = (node: Node, routeId: string) => {
-      const marked = node instanceof Element || node instanceof DocumentFragment
+      const marked = isParent(node)
         ? node.querySelector<HTMLElement>("[data-router-slot]")
         : null
       if (marked) return marked
       warn(`The layout of ${routeId} has no element marked data-router-slot; its state goes at its end.`)
-      const added = document.createElement("div")
+      const added = doc.createElement("div")
       added.dataset.routerSlot = ""
       node.appendChild(added)
       return added
@@ -197,12 +215,12 @@ export const mount = <Rt extends AnyRoute>(
 
     /** Where a view is put: given whole, or with the outlet a layout marked. */
     const outletIn = (node: Node, routeId: string) => {
-      const marked = node instanceof Element || node instanceof DocumentFragment
+      const marked = isParent(node)
         ? node.querySelector<HTMLElement>("[data-router-outlet]")
         : null
       if (marked) return marked
       warn(`Layout ${routeId} has no element marked data-router-outlet; its pages go at its end.`)
-      const added = document.createElement("div")
+      const added = doc.createElement("div")
       added.dataset.routerOutlet = ""
       node.appendChild(added)
       return added
@@ -222,7 +240,7 @@ export const mount = <Rt extends AnyRoute>(
           resources: layout.resources,
           onUpdate: (listener: Update) => own.updates.push(listener),
         })
-        : document.createDocumentFragment()
+        : doc.createDocumentFragment()
       const inner = outletIn(node, layout.routeId)
       into.replaceChildren(node)
       return { ...own, routeId: layout.routeId, key: layout.key, outlet: inner, standIn: !ready, shown: layout }
@@ -296,7 +314,7 @@ export const mount = <Rt extends AnyRoute>(
             break
           case "Ready":
             node = !drawn
-              ? document.createComment(`route ${screen.routeId} has no view`)
+              ? doc.createComment(`route ${screen.routeId} has no view`)
               : readyView
               ? readyView({
                 ...base,
@@ -329,7 +347,7 @@ export const mount = <Rt extends AnyRoute>(
           if (!same) {
             const made = framed({ ...tools(screen.href, page), params: framing.params, search: framing.search })
             const slot = slotIn(made, screen.routeId!)
-            const node0 = made instanceof DocumentFragment && made.childNodes.length === 1 ? made.firstChild! : made
+            const node0 = made.nodeType === 11 && made.childNodes.length === 1 ? made.firstChild! : made
             target.replaceChildren(made)
             frame = { routeId: screen.routeId!, href: screen.href, node: node0, slot }
           }
@@ -370,7 +388,7 @@ export const mount = <Rt extends AnyRoute>(
     }
     const mark = (state: RouterState<Rt>) => {
       const origin = state.origin
-      const element = origin?.source instanceof Element ? origin.source : null
+      const element = isElement(origin?.source) ? origin.source : null
       if (!origin || !element) return unmark()
       if (marked && (marked.element !== element || marked.id !== origin.id)) unmark()
       if (!marked) marked = { element, id: origin.id }
@@ -405,7 +423,7 @@ export const mount = <Rt extends AnyRoute>(
     const markActions = (state: RouterState<Rt>) => {
       const now = new Set<Element>()
       for (const run of erased(state).runs) {
-        if (!(run.source instanceof Element) || run.status === "done") continue
+        if (!isElement(run.source) || run.status === "done") continue
         now.add(run.source)
         if (run.status === "pending") {
           run.source.setAttribute("aria-busy", "true")

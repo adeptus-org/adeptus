@@ -8,7 +8,7 @@ import type { Scenario } from "./demo/api.fake"
 import { pages } from "./demo/pages"
 import { QueriesLive } from "./demo/queries"
 import { project, routes } from "./demo/routes"
-import { element, errorScreen, heading, loadingScreen } from "./demo/views"
+import { dom } from "./demo/views"
 
 // The demo's panel chooses how the router runs; each choice is kept in localStorage
 // and takes effect on a reload.
@@ -46,9 +46,9 @@ const AppLive = WebRouter.layer({
   // Under `npm run dev:ssr` the server drew the first screen and left its payload in
   // the page: the store adopts the entries it shipped, and the screen is drawn at once.
   hydrate: true,
-  notFound: () => errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
-  errorView: (props) => errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
-  loadingView: loadingScreen,
+  notFound: (props) => dom(props.document).errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
+  errorView: (props) => dom(props.document).errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
+  loadingView: (props) => dom(props.document).loadingScreen(),
   onScreen: (view) => {
     const title = view.querySelector("h1")
     if (title) document.title = `${title.textContent} · Effect Router`
@@ -68,6 +68,8 @@ const prismaId = Schema.decodeUnknownSync(ProjectId)("62f6c459-e617-40b8-8506-e7
 
 const outlet = document.querySelector<HTMLElement>("#view")!
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
+// The page's own building blocks, for what main draws outside the router.
+const { element, heading } = dom(document)
 
 // The page around the outlet ------------------------------------------------
 

@@ -142,13 +142,13 @@ describe("guards", () => {
 
   it("on a server, a redirect is a 302 before anything is drawn or loaded", async () => {
     const a = app(null)
-    const text = (value: string) => document.createTextNode(value)
+    const text = (document: Document, value: string) => document.createTextNode(value)
     const pages = [
-      Page.of(a.home, { views: { ready: (props) => text(props.data) } }),
-      Page.of(a.login, { views: { ready: (props) => text(props.data) } }),
-      Page.of(a.admin, { views: { ready: () => document.createElement("section") } }),
-      Page.of(a.users, { views: { ready: (props) => text(props.data) } }),
-      Page.of(a.settings, { views: { ready: (props) => text(props.data) } }),
+      Page.of(a.home, { views: { ready: (props) => text(props.document, props.data) } }),
+      Page.of(a.login, { views: { ready: (props) => text(props.document, props.data) } }),
+      Page.of(a.admin, { views: { ready: (props) => props.document.createElement("section") } }),
+      Page.of(a.users, { views: { ready: (props) => text(props.document, props.data) } }),
+      Page.of(a.settings, { views: { ready: (props) => text(props.document, props.data) } }),
     ]
     const handle = ServerRouter.handler({
       routes: a.routes,

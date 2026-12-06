@@ -21,6 +21,10 @@ import type { Motion, MotionInput } from "./Motion"
 /** What every view is given besides its own data. */
 export interface ViewTools {
   readonly url: URL
+  /** The document to draw with: the page's in a browser, the request's own on a
+   * server. A view makes its nodes with it, never with the global `document`, so the
+   * same view draws in either, and two requests drawn at once never share one. */
+  readonly document: Document
   /** Calls `listener` now and whenever the state of a link changes, for as long
    * as the view is on screen. `key` tells apart two links to one address. */
   readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void) => void
