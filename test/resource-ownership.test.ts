@@ -37,14 +37,14 @@ it("publishes updates to the visible query when two pages share their data key a
 it("draws no-store resources in their layout and page without writing either to cache or history", () =>
   Effect.runPromise(Effect.gen(function*() {
     const child = Route.define("/group/child", {
-      id: "child", load: () => Effect.succeed("child"),
+      id: "child", load: () => Route.output(Schema.String, Effect.succeed("child")),
       resources: () => ({ label: Route.query(Label, { id: "page" }) }),
-      persist: { data: Schema.String, resources: { label: Schema.String } },
+      persist: { resources: { label: Schema.String } },
     })
     const group = Route.define("/group", {
-      id: "group", load: () => Effect.succeed("group"), children: [child],
+      id: "group", load: () => Route.output(Schema.String, Effect.succeed("group")), children: [child],
       resources: () => ({ label: Route.query(Label, { id: "layout" }) }),
-      persist: { data: Schema.String, resources: { label: Schema.String } },
+      persist: { resources: { label: Schema.String } },
     })
     const memory = yield* Navigation.makeMemory("https://app.test/group/child")
     const router = yield* Router.make({ routes: [group] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
@@ -116,6 +116,8 @@ it("rebinds a resource when Store.set changes its arguments on the same screen",
     const router = yield* Router.make({ routes: [route] }).pipe(Effect.provide(Label.toLayer(({ id }) =>
       id === "a" ? Effect.andThen(Deferred.succeed(first, undefined), Effect.as(Deferred.await(release), id)) : Effect.succeed(id))))
     yield* Deferred.await(first)
+    // The resource starts with the data, before the screen commits: changed once it is on screen.
+    yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready")))
     yield* router.store.set(Store.key<string>("selection"), "b")
     const visible = (value: string) => Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) =>
       screen._tag === "Ready" && screen.resources.label?._tag === "Ready" && screen.resources.label.value === value)))

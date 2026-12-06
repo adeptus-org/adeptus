@@ -19,7 +19,7 @@ class Feed extends Query.Service<Feed>()("test/lifetime/Feed", { success: Schema
     })
   )
 }
-const feed = Route.define("/feed", { id: "feed", query: () => Route.query(Feed, {}) })
+const feed = Route.define("/feed", { id: "feed", load: () => Route.query(Feed, {}) })
 const routes = [feed] as const
 const pages = [Page.of(feed, { views: { ready: (props) => props.document.createTextNode(props.data) } })]
 

@@ -151,7 +151,7 @@ it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable e
 
 it("the adopted route entry can be expired by query name before a network read", () => run(Effect.gen(function*() {
   class Feed extends Query.Service<Feed>()("audit/Feed", { success: Schema.String }) {}
-  const route = Route.define("/", { id: "feed", query: () => Route.query(Feed, {}) })
+  const route = Route.define("/", { id: "feed", load: () => Route.query(Feed, {}) })
   const service = yield* Store.make
   let calls = 0
   const program = Effect.gen(function*() {
@@ -168,18 +168,19 @@ it("the adopted route entry can be expired by query name before a network read",
   yield* program.pipe(Effect.provide(Navigation.layerMemory("https://app.test/")), Effect.provide(Feed.toLayer(() => Effect.sync(() => { calls++; return "fresh" }))), Effect.provideService(Store.Store, service))
 })))
 
-it("a history snapshot cannot reuse no-cache in a new document", () => run(Effect.gen(function*() {
+// A decision (NOTES.md, frescura por HTTP): no-cache is drawn while it is validated.
+it("a history snapshot of a no-cache answer is drawn at once in a new document, and validated behind it", () => run(Effect.gen(function*() {
   let reload = false
   const entered = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
-  const route = Route.define("/v", { id: "v", key: () => "v", persist: { data: Schema.String }, freshness: "http",
-    load: ({ respond }) => Effect.gen(function*() {
+  const route = Route.define("/v", { id: "v", key: () => "v", persist: {}, freshness: "http",
+    load: ({ respond }) => Route.output(Schema.String, Effect.gen(function*() {
       respond?.(new Headers({ "cache-control": "no-cache" }))
       if (!reload) return "old" as string
       yield* Deferred.succeed(entered, undefined)
       yield* Deferred.await(release)
       return "new"
-    }),
+    })),
   })
   const open = Effect.fnUntraced(function*(state?: unknown) {
     const memory = yield* Navigation.makeMemory("https://app.test/v", { state, activation: "reload" })
@@ -192,20 +193,19 @@ it("a history snapshot cannot reuse no-cache in a new document", () => run(Effec
   reload = true
   const second = yield* open(first.memory.state())
   yield* Deferred.await(entered)
-  expect(second.router.snapshot().screen._tag).toBe("Loading")
+  expect(second.router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "old" })
   yield* Deferred.succeed(release, undefined)
-  yield* second.router.firstScreen
-  expect(second.router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "new" })
+  yield* Stream.runHead(Stream.filter(second.router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "new"))
 })))
 
-it.each(["no-cache", "no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) => run(Effect.gen(function*() {
+it.each(["no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) => run(Effect.gen(function*() {
   const release = yield* Deferred.make<void>()
-  const route = Route.define("/v", { id: "v", key: () => "v", freshness: "http", persist: { data: Schema.String },
-    load: ({ respond }) => Effect.gen(function*() {
+  const route = Route.define("/v", { id: "v", key: () => "v", freshness: "http", persist: {},
+    load: ({ respond }) => Route.output(Schema.String, Effect.gen(function*() {
       yield* Deferred.await(release)
       respond?.(new Headers({ "cache-control": directive }))
       return "private" as string
-    }),
+    })),
   })
   const memory = yield* Navigation.makeMemory("https://app.test/v", { activation: "reload", state: {
     "effect-router": { data: { href: "/v", key: "v", value: "public", version: "", usableUntil: 10000 } },
@@ -234,9 +234,9 @@ it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old his
       : Effect.succeed(s)),
   }))
   const route = Route.define("/v", { id: "v", key: () => "v",
-    load: () => Effect.succeed(part === "data" ? "old" : "document"),
+    load: () => Route.output(part === "data" ? schema : Schema.String, Effect.succeed(part === "data" ? "old" : "document")),
     resources: () => ({ details: Effect.succeed("old") }),
-    persist: { data: part === "data" ? schema : Schema.String, resources: { details: part === "resource" ? schema : Schema.String } },
+    persist: { resources: { details: part === "resource" ? schema : Schema.String } },
   })
   const key = part === "data" ? "v" : "v#details"
   const store = yield* Store.make
@@ -255,9 +255,9 @@ it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old his
 
 it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wait for validation (%j)", (stamp) => run(Effect.gen(function*() {
   class Details extends Query.Service<Details>()("audit/Details", { success: Schema.String, freshness: "http" }) {}
-  const route = Route.define("/v", { id: "doc", key: () => "doc", load: () => Effect.succeed("document"),
+  const route = Route.define("/v", { id: "doc", key: () => "doc", load: () => Route.output(Schema.String, Effect.succeed("document")),
     resources: () => ({ details: Route.query(Details, {}) }),
-    persist: { data: Schema.String, resources: { details: Schema.String } },
+    persist: { resources: { details: Schema.String } },
   })
   yield* TestClock.adjust("10 millis")
   const started = yield* Deferred.make<void>()

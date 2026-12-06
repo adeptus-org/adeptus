@@ -65,7 +65,11 @@ export class ActivityUnavailable extends Schema.TaggedError<ActivityUnavailable>
  * demo's implementation, over its HTTP API, is `ProjectApiFake` in `api.fake.ts`. */
 export class ProjectApi extends Context.Service<ProjectApi, {
   readonly list: (query: string) => Effect.Effect<ReadonlyArray<ProjectCard>, CatalogUnavailable>
-  readonly find: (id: ProjectId) => Effect.Effect<Project, ProjectFailure>
+  /** From a real HTTP endpoint, which says in its headers how it may be reused. */
+  readonly find: (id: ProjectId, request?: {
+    readonly cache?: RequestCache | undefined
+    readonly respond?: ((response: Response) => void) | undefined
+  }) => Effect.Effect<Project, ProjectFailure>
   readonly toggleFavorite: (id: ProjectId) => Effect.Effect<Project, ChangeRefused>
   readonly rename: (id: ProjectId, title: string) => Effect.Effect<Project, ChangeRefused>
   readonly notes: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>

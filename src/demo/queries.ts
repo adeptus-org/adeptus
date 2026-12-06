@@ -4,8 +4,10 @@ import { Artwork, Project, ProjectApi, ProjectFailure, ProjectId } from "./api"
 
 /**
  * One project, by its id: a query of the router's. Its entries live in the router's
- * store, which says how long one is fresh and shares one fetch among the detail, the
- * editor and their layout, which read it through `Route.query`. Code outside the
+ * store, which shares one fetch among the detail, the editor and their layout, which
+ * read it through `Route.query`. No staleTime: the API says how it may be reused
+ * (`private, no-cache` with an ETag), so a project is drawn at once from the store and
+ * asked again behind it, a 304 when nothing changed. Code outside the
  * router reads the same store: `ProjectById.invalidate({ id })` reaches whatever
  * screen shows it.
  */
@@ -13,10 +15,9 @@ export class ProjectById extends Query.Service<ProjectById>()("demo/ProjectById"
   args: { id: ProjectId },
   success: Project,
   error: ProjectFailure,
-  staleTime: "20 seconds",
 }) {
   /** Over the API the app provides: the fake one in the browser, another on a server. */
-  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ id }) => api.find(id)))
+  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ id }, { cache, respond }) => api.find(id, { cache, respond })))
 }
 
 /** A project's notes, by its artwork: a resource of the detail, as an entry of its own

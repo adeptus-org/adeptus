@@ -127,18 +127,37 @@ export const extrasResources: ResourcesOf<typeof withExtras>["length"]["_tag"] =
 Route.define("/persisted/:id", {
   id: "persisted",
   params,
-  load: ({ params }) => Effect.succeed({ title: String(params.id) }),
+  load: ({ params }) => Route.output(Schema.Struct({ title: Schema.String }), Effect.succeed({ title: String(params.id) })),
   resources: () => ({ count: Effect.succeed(1) }),
-  persist: { data: Schema.Struct({ title: Schema.String }), resources: { count: Schema.Number } },
+  persist: { resources: { count: Schema.Number } },
 })
-// @ts-expect-error The schema says a number where the loader gives { title }.
+export const persistedData: DataOf<typeof persistedWithSchema> = { title: "t" }
+const persistedWithSchema = Route.define("/persisted/:id", {
+  id: "persisted-typed",
+  params,
+  // The context is the route's: params typed by its schema.
+  load: ({ params }) => Route.output(Schema.Struct({ title: Schema.String }), Effect.succeed({ title: params.id })),
+})
 Route.define("/persisted/:id", {
   id: "persisted-wrong",
   params,
-  load: ({ params }) => Effect.succeed({ title: String(params.id) }),
-  resources: () => ({ count: Effect.succeed(1) }),
-  persist: { data: Schema.Number },
+  // @ts-expect-error The schema says a number where the loader gives { title }.
+  load: ({ params }) => Route.output(Schema.Number, Effect.succeed({ title: String(params.id) })),
 })
+Route.define("/persisted/:id", {
+  id: "persisted-misspelled",
+  params,
+  // @ts-expect-error A param the route does not have.
+  load: ({ params }) => Route.output(Schema.String, Effect.succeed(params.missing)),
+})
+// The output's load keeps its error typed: onLoadError reads it.
+export const outputWithError = Route.define("/persisted/:id", {
+  id: "persisted-error",
+  params,
+  load: ({ params }) => Route.output(Schema.String, params.id === "x" ? Effect.fail(new NotThere({ where: "origin" })) : Effect.succeed("ok")),
+  onLoadError: (error) => error.where,
+})
+export const outputError: ErrorOf<typeof outputWithError> = new NotThere({ where: "destination" })
 
 // Actions: the input is what the schema decodes, the data is the route's, the error is the run's.
 Route.define("/typed-actions/:id", {
@@ -402,20 +421,20 @@ class ItemById extends Query.Service<ItemById>()("types/ItemById", {
 }) {}
 export function checkRouteQuery() {
   // params is typed by the route's own schema, the arguments by the query's.
-  const read = Route.define("/q/:id", { id: "read", params, query: ({ params }) => Route.query(ItemById, { id: params.id }) })
+  const read = Route.define("/q/:id", { id: "read", params, load: ({ params }) => Route.query(ItemById, { id: params.id }) })
   const data: [DataOf<typeof read>] extends [typeof Item.Type] ? true : false = true
   const error: [ErrorOf<typeof read>] extends [QueryMissing] ? true : false = true
   const services: [ServicesOf<typeof read>] extends [ItemById] ? true : false = true
   // @ts-expect-error The route's params have no `misspelled`.
-  Route.define("/q/:id", { id: "misspelled", params, query: ({ params }) => Route.query(ItemById, { id: params.misspelled }) })
+  Route.define("/q/:id", { id: "misspelled", params, load: ({ params }) => Route.query(ItemById, { id: params.misspelled }) })
   // @ts-expect-error The query's args want a ProjectId, not any string.
-  Route.define("/q/:id", { id: "unbranded", params, query: ({ params }) => Route.query(ItemById, { id: String(params.id) }) })
+  Route.define("/q/:id", { id: "unbranded", params, load: ({ params }) => Route.query(ItemById, { id: String(params.id) }) })
   // @ts-expect-error The query's args have no `slug`.
-  Route.define("/q/:id", { id: "extra", params, query: ({ params }) => Route.query(ItemById, { id: params.id, slug: "x" }) })
+  Route.define("/q/:id", { id: "extra", params, load: ({ params }) => Route.query(ItemById, { id: params.id, slug: "x" }) })
   // @ts-expect-error The key is the query's entry.
-  Route.define("/q/:id", { id: "keyed", params, query: ({ params }) => Route.query(ItemById, { id: params.id }), key: () => "x" })
+  Route.define("/q/:id", { id: "keyed", params, load: ({ params }) => Route.query(ItemById, { id: params.id }), key: () => "x" })
   // @ts-expect-error How long it is fresh is the query's staleTime.
-  Route.define("/q/:id", { id: "timed", params, query: ({ params }) => Route.query(ItemById, { id: params.id }), staleTime: "1 second" })
+  Route.define("/q/:id", { id: "timed", params, load: ({ params }) => Route.query(ItemById, { id: params.id }), staleTime: "1 second" })
   return [data, error, services]
 }
 

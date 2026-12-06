@@ -15,7 +15,7 @@ class Slow extends Query.Service<Slow>()("ssr-timeout/Slow", { success: Schema.S
 
 const page = Route.define("/", {
   id: "home",
-  query: () => Route.query(Headline, {}),
+  load: () => Route.query(Headline, {}),
   resources: () => ({ slow: Route.query(Slow, {}) }),
 })
 const pages = [Page.of(page, { views: { ready: ({ document, data }) => document.createTextNode(data) } })]

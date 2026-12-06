@@ -26,7 +26,7 @@ const world = Effect.gen(function*() {
       })
     )
   }
-  const inbox = Route.define("/inbox", { id: "inbox", query: () => Route.query(Inbox, {}), persist: {} })
+  const inbox = Route.define("/inbox", { id: "inbox", load: () => Route.query(Inbox, {}), persist: {} })
   const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
   return { signedIn, fetches, gates, Inbox, routes: [inbox, home] as const }
 })

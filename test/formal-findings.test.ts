@@ -90,7 +90,8 @@ it("Back interrupted by a link that fails at its origin still draws the URL's sc
     const prev = Route.define("/prev", {
       id: "prev",
       key: () => "prev",
-      load: () => (++prevLoads === 1 ? Effect.succeed(1) : Deferred.await(gate)),
+      // The work in the Effect, not in the function: the router calls it to learn what it reads.
+      load: () => Effect.suspend(() => ++prevLoads === 1 ? Effect.succeed(1) : Deferred.await(gate)),
     })
     const a = Route.define("/a", { id: "a", load: () => Effect.succeed(2) })
     const broken = Route.define("/broken", { id: "broken", load: () => Effect.fail(new Broken()) })

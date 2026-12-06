@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Exit, Layer, Option, Predicate, Schema } from "effect"
+import { Context, Duration, Effect, Exit, Layer, Option, Predicate, Ref, Schema } from "effect"
 import type { Scope } from "effect"
 import { unsafeCoerce } from "./coerce"
 import { synchronousExit } from "./synchronous"
@@ -26,7 +26,7 @@ import { Store } from "./Store"
  * }
  * ```
  *
- * A route reads one with `query: ({ params }) => Route.query(ProjectById, { id: params.id })`;
+ * A route reads one with `load: ({ params }) => Route.query(ProjectById, { id: params.id })`;
  * any other code with `ProjectById.get({ id })`, and makes it old with `invalidate`.
  */
 
@@ -65,6 +65,8 @@ export interface Definition {
   readonly error: Schema.Codec<any, any>
   readonly staleMillis: number
   readonly freshness: FreshnessMode
+  /** `wait`: a stale entry is never drawn; its read waits for the load. */
+  readonly whenStale: "draw" | "wait"
   readonly tags: (args: unknown) => ReadonlyArray<string>
 }
 
@@ -96,7 +98,6 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
 /** Any query, its types erased: what a route holds. */
 export type Any = Query<any, string, any, any, any>
 
-const DEFAULT_STALE = Duration.seconds(30)
 
 /**
  * JSON with its object keys sorted, `undefined` properties dropped and `-0` kept
@@ -150,6 +151,17 @@ export const keyOf = (definition: Definition, args: unknown): string | null => {
   return Exit.isSuccess(exit) ? exit.value : null
 }
 
+/** An entry's timing as its query reads it: what the response said (or its
+ * `staleTime`), never drawn stale when the query waits (`whenStale: "wait"`). */
+export const timingOf = (definition: Definition, said: Freshness.Freshness | undefined): Freshness.Freshness | undefined =>
+  definition.whenStale === "wait" ? { freshFor: said?.freshFor ?? null, staleFor: 0, keep: said?.keep ?? true } : said
+
+/** Where the entries a load reads are told, when someone listens: a server's render
+ * ships a load's output for no longer than the shortest of what it read. */
+export const Reads = Context.Reference<Ref.Ref<ReadonlyMap<string, boolean>> | null>("effect-router/QueryReads", {
+  defaultValue: () => null,
+})
+
 /** Reads an entry through the store, with a fetcher and what a fetch is handed: what
  * `get` does, and the router for a route that reads a query. */
 export const read = (
@@ -161,13 +173,14 @@ export const read = (
   Effect.gen(function*() {
     const store = yield* Store
     const key = yield* entryKey(definition, args)
+    const reads = yield* Reads
     let said: Freshness.Freshness | undefined
     const http = definition.freshness === "http"
-    return yield* store.read(key, {
+    const got = yield* store.read(key, {
       staleMillis: definition.staleMillis,
       force: options.force,
       schema: definition.success,
-      freshness: http ? () => said : undefined,
+      freshness: () => timingOf(definition, http ? said : undefined),
       tags: () => [tagOf(definition.name), ...definition.tags(args)],
       load: Effect.suspend(() => {
         const controller = new AbortController()
@@ -180,14 +193,22 @@ export const read = (
         }).pipe(Effect.onInterrupt(() => Effect.sync(() => controller.abort())))
       }),
     })
+    // Told to a load that listens: which entry it read, and whether it may be kept.
+    if (reads) yield* Ref.update(reads, (seen) => new Map([...seen, [key, (seen.get(key) ?? true) && got.keep]]))
+    return got
   })
 
 /**
  * Defines a query class. `args` is a fields record (or any schema), none when left
- * out; `success` is required; `error` defaults to `Schema.Never`. `staleTime`
- * defaults to 30 seconds; `freshness: "http"` takes it from the response the fetcher
- * hands to `respond`. `tags` names what else an entry answers to, for an action's
- * `invalidates`.
+ * out; `success` is required; `error` defaults to `Schema.Never`.
+ *
+ * How long an entry may be reused: without `staleTime`, what the response the
+ * fetcher hands to `respond` says (`Cache-Control`: `max-age`, `no-cache` with an
+ * `ETag`, `no-store`), and when it says nothing, not at all: each read asks the
+ * fetcher, and the browser's HTTP cache answers by its own rules. A `staleTime` is
+ * for a source that is not HTTP (IndexedDB, a computation); with `freshness: "http"`
+ * too, it applies only when the response says nothing. `tags` names what else an
+ * entry answers to, for an action's `invalidates`.
  */
 export const Service = <Self>() =>
 <
@@ -203,6 +224,10 @@ export const Service = <Self>() =>
     readonly error?: Error
     readonly staleTime?: Duration.Input
     readonly freshness?: FreshnessMode
+    /** What a read does with an entry that is stale but may still be drawn: `draw`
+     * it (the default) and load it again behind it, or `wait` for that load first
+     * (a price, a permission: data that must not be seen old). */
+    readonly whenStale?: "draw" | "wait"
     readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<string>
   },
 ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
@@ -217,8 +242,9 @@ export const Service = <Self>() =>
     args,
     success: unsafeCoerce<Schema.Codec<any, any>>(options.success),
     error: unsafeCoerce<Schema.Codec<any, any>>(options.error ?? Schema.Never),
-    staleMillis: Duration.toMillis(options.staleTime ?? DEFAULT_STALE),
-    freshness: options.freshness ?? "staleTime",
+    staleMillis: options.staleTime === undefined ? 0 : Duration.toMillis(options.staleTime),
+    freshness: options.freshness ?? (options.staleTime === undefined ? "http" : "staleTime"),
+    whenStale: options.whenStale ?? "draw",
     tags: (value) => options.tags ? options.tags(unsafeCoerce<ArgsSchema<Args>["Type"]>(value)) : [],
   }
   const Base = Context.Service<Self, Fetcher<unknown, unknown, unknown>>()(name)

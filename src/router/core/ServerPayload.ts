@@ -24,6 +24,17 @@ export const ShippedEntry = Schema.Struct({
 })
 export type ShippedEntry = typeof ShippedEntry.Type
 
+/** What a shipped entry names instead of a query when it is a load's output
+ * (`Route.output`): the route whose load it is, decoded with that load's schema. */
+export const outputOf = (routeId: string) => `route:${routeId}`
+
+/** The shorter of two lifetimes: fresh, and usable, for as long as both are
+ * (`usableFor: null` is as long as nothing replaces it). */
+export const shorter = (a: Lifetime, b: Lifetime): Lifetime => ({
+  freshFor: Math.min(a.freshFor, b.freshFor),
+  usableFor: a.usableFor === null ? b.usableFor : b.usableFor === null ? a.usableFor : Math.min(a.usableFor, b.usableFor),
+})
+
 /**
  * What a server's render hands the page it renders, in a `<script type="application/json">`:
  * the screen it drew, and the entries of the queries that screen reads (only those:
