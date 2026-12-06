@@ -54,7 +54,7 @@ it("a route view is drawn with what its loader returns", async () => {
     const router = yield* Router.make({ routes: [fits] }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
-    yield* Effect.sleep("10 millis")
+    yield* router.firstScreen
     const host = document.createElement("div")
     yield* Outlet.mount(router, host, views, {
       notFound: () => document.createTextNode("not found"),
