@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { projectsApi } from "../../server/projects"
 import { atlasId, Project, ProjectApi } from "../../src/demo/api"
 import { HoldAlice, NextScenario, ProjectApiFake, SignedIn } from "../../src/demo/api.fake"
-import { Route, Router } from "../../src/router"
+import { Query, Route, Router } from "../../src/router"
 import { Store, Navigation } from "../../src/router/advanced"
 import { LoadDefect, LoadFailed } from "../../src/router/core/errors"
 
@@ -63,7 +63,9 @@ it("una anotación genérica de LoadFailed conserva el contrato de la construcci
 })
 
 it("una escritura de caché incompatible no debe romper una ruta persistida", async () => {
-  const page = Route.define("/", { id: "r", key: () => "project", load: () => Effect.succeed(7), persist: { data: Schema.Number } })
+  class Count extends Query.Service<Count>()("review/Count", { success: Schema.Number, staleTime: "1 minute" }) {}
+  const page = Route.define("/", { id: "r", load: () => Route.query(Count, {}), persist: true })
+  const project = Count.keyOf({})!
   const observation = await Effect.runPromise(
     Effect.gen(function*() {
       const router = yield* Router.make({ routes: [page] })
@@ -71,12 +73,12 @@ it("una escritura de caché incompatible no debe romper una ruta persistida", as
       const typed = page.cacheKey({ params: {}, url: new URL("https://example.test/") })
       if (Math.random() > 2) {
         // @ts-expect-error A plain string is no key: it says nothing of the value.
-        yield* router.store.set("project", "incompatible")
+        yield* router.store.set(project, "incompatible")
         // @ts-expect-error The route's key says its value is a number.
         yield* router.store.set(typed, "incompatible")
       }
       // Past the types (a key made untyped on purpose): refused at run time.
-      const write = yield* Effect.exit(router.store.set(Store.key<unknown>("project"), "incompatible"))
+      const write = yield* Effect.exit(router.store.set(Store.key<unknown>(project), "incompatible"))
       yield* Effect.yieldNow
       const screen = router.snapshot().screen
       if (screen._tag !== "Ready") return null
@@ -84,6 +86,7 @@ it("una escritura de caché incompatible no debe romper una ruta persistida", as
       return { refused: Exit.isFailure(write) && Cause.hasDies(write.cause), data: typeof staticallyNumber }
     }).pipe(
       Effect.scoped,
+      Effect.provide(Count.toLayer(() => Effect.succeed(7))),
       Effect.provide(Store.layerMemory),
       Effect.provide(Navigation.layerMemory("https://example.test/")),
     ),

@@ -10,6 +10,7 @@ import { Navigation, Store } from "../src/router/advanced"
 import * as KeyedLock from "../src/router/core/KeyedLock"
 import { ServerRouter } from "../src/router/server"
 import { Page, WebRouter } from "../src/router/web"
+import { valueQuery } from "./support/value-query"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -162,10 +163,12 @@ it("two changes of one layout's resources at once both stay", () =>
     const shell = Route.define("/", {
       id: "shell",
       load: () => Effect.succeed("shell"),
-      resources: () => ({ a: Deferred.await(a), b: Deferred.await(b) }),
+      resources: () => ({ a: Route.query(A.query, {}), b: Route.query(B.query, {}) }),
       children: [page],
     })
-    const router = yield* Router.make({ routes: [shell] })
+    const A = valueQuery("test/audit/a", Schema.String, Deferred.await(a))
+    const B = valueQuery("test/audit/b", Schema.String, Deferred.await(b))
+    const router = yield* Router.make({ routes: [shell] }).pipe(Effect.provide(Layer.mergeAll(A.layer, B.layer)))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     // Both answers at once: each change of the layout is worked out from the state it
     // changes, in one step, so neither writes over the other.

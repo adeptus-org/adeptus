@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, Fiber, PubSub, Schema, SchemaGetter, Scope, Stream } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, PubSub, Schema, SchemaGetter, Scope, Stream } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
@@ -173,19 +173,20 @@ it("a history snapshot of a no-cache answer is drawn at once in a new document, 
   let reload = false
   const entered = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
-  const route = Route.define("/v", { id: "v", key: () => "v", persist: { data: Schema.String }, freshness: "http",
-    load: ({ respond }) => (Effect.gen(function*() {
-      respond?.(new Headers({ "cache-control": "no-cache" }))
+  class V extends Query.Service<V>()("audit/NoCacheV", { success: Schema.String }) {
+    static readonly layer = this.toLayer((_, { respond }) => Effect.gen(function*() {
+      respond(new Headers({ "cache-control": "no-cache" }))
       if (!reload) return "old" as string
       yield* Deferred.succeed(entered, undefined)
       yield* Deferred.await(release)
       return "new"
-    })),
-  })
+    }))
+  }
+  const route = Route.define("/v", { id: "v", persist: true, load: () => Route.query(V, {}) })
   const open = Effect.fnUntraced(function*(state?: unknown) {
     const memory = yield* Navigation.makeMemory("https://app.test/v", { state, activation: "reload" })
     const store = yield* Store.make
-    const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store))
+    const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(V.layer))
     return { memory, router }
   })
   const first = yield* open()
@@ -200,18 +201,19 @@ it("a history snapshot of a no-cache answer is drawn at once in a new document, 
 
 it.each(["no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) => run(Effect.gen(function*() {
   const release = yield* Deferred.make<void>()
-  const route = Route.define("/v", { id: "v", key: () => "v", freshness: "http", persist: { data: Schema.String },
-    load: ({ respond }) => (Effect.gen(function*() {
+  class V extends Query.Service<V>()("audit/PrivateV", { success: Schema.String }) {
+    static readonly layer = this.toLayer((_, { respond }) => Effect.gen(function*() {
       yield* Deferred.await(release)
-      respond?.(new Headers({ "cache-control": directive }))
+      respond(new Headers({ "cache-control": directive }))
       return "private" as string
-    })),
-  })
+    }))
+  }
+  const route = Route.define("/v", { id: "v", persist: true, load: () => Route.query(V, {}) })
   const memory = yield* Navigation.makeMemory("https://app.test/v", { activation: "reload", state: {
-    "effect-router": { data: { href: "/v", key: "v", value: "public", version: "", usableUntil: 10000 } },
+    "effect-router": { data: { href: "/v", key: V.keyOf({})!, value: "public", version: "", usableUntil: 10000 } },
   } })
   const store = yield* Store.make
-  const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store))
+  const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(V.layer))
   expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "public" })
   yield* Deferred.succeed(release, undefined)
   yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "private"))
@@ -233,15 +235,21 @@ it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old his
       })
       : Effect.succeed(s)),
   }))
-  const route = Route.define("/v", { id: "v", key: () => "v",
-    load: () => Effect.succeed(part === "data" ? "old" : "document"),
-    resources: () => ({ details: Effect.succeed("old") }),
-    persist: { data: part === "data" ? schema : Schema.String, resources: { details: part === "resource" ? schema : Schema.String } },
+  class Doc extends Query.Service<Doc>()(`audit/EncodedDoc/${part}`, { success: part === "data" ? schema : Schema.String, staleTime: "1 minute" }) {
+    static readonly layer = this.toLayer(() => Effect.succeed(part === "data" ? "old" : "document"))
+  }
+  class Details extends Query.Service<Details>()(`audit/EncodedDetails/${part}`, { success: part === "resource" ? schema : Schema.String, staleTime: "1 minute" }) {
+    static readonly layer = this.toLayer(() => Effect.succeed("old"))
+  }
+  const route = Route.define("/v", { id: "v", persist: true,
+    load: () => Route.query(Doc, {}),
+    resources: () => ({ details: Route.query(Details, {}) }),
   })
-  const key = part === "data" ? "v" : "v#details"
+  const key = part === "data" ? Doc.keyOf({})! : Details.keyOf({})!
   const store = yield* Store.make
   const memory = yield* Navigation.makeMemory("https://app.test/v")
-  yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store))
+  yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store),
+    Effect.provide(Layer.mergeAll(Doc.layer, Details.layer)))
   const writer = yield* Deferred.await(encoding)
   yield* store.set(Store.key<string>(key), "new")
   yield* store.touch([key])
@@ -255,21 +263,23 @@ it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old his
 
 it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wait for validation (%j)", (stamp) => run(Effect.gen(function*() {
   class Details extends Query.Service<Details>()("audit/Details", { success: Schema.String, freshness: "http" }) {}
-  const route = Route.define("/v", { id: "doc", key: () => "doc", load: () => Effect.succeed("document"),
+  class Doc extends Query.Service<Doc>()("audit/LegacyDoc", { success: Schema.String, staleTime: "1 minute" }) {
+    static readonly layer = this.toLayer(() => Effect.succeed("document"))
+  }
+  const route = Route.define("/v", { id: "doc", persist: true, load: () => Route.query(Doc, {}),
     resources: () => ({ details: Route.query(Details, {}) }),
-    persist: { data: Schema.String, resources: { details: Schema.String } },
   })
   yield* TestClock.adjust("10 millis")
   const started = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   const store = yield* Store.make
   const memory = yield* Navigation.makeMemory("https://app.test/v", { activation: "reload", state: {
-    "effect-router": { data: { key: "doc", href: "/v", value: "document", version: "" },
+    "effect-router": { data: { key: Doc.keyOf({})!, href: "/v", value: "document", version: "" },
       resources: { details: { value: "obsolete", version: "", ...stamp } } },
   } })
   const router = yield* Router.make({ routes: [route] }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store),
-    Effect.provide(Details.toLayer(() => Effect.as(Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)), "fresh"))),
+    Effect.provide(Layer.mergeAll(Doc.layer, Details.toLayer(() => Effect.as(Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)), "fresh")))),
   )
   yield* Deferred.await(started)
   expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", resources: { details: { _tag: "Loading" } } })

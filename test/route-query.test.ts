@@ -7,6 +7,7 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
+import { valueQuery } from "./support/value-query"
 import type { AnyRoute, RouterService } from "../src/router"
 
 const Project = Schema.Struct({ id: Schema.String, title: Schema.String, favorite: Schema.Boolean })
@@ -66,17 +67,16 @@ const change = (id: string, apply: (project: Project) => Project) =>
     return next
   })
 
+const notes = valueQuery("test/route-query/notes", Schema.Array(Schema.String), Effect.as(Effect.sleep("2 seconds"), ["a note"]))
+const members = valueQuery("test/route-query/members", Schema.Array(Schema.String), Effect.as(Effect.sleep("3 seconds"), ["a member"]))
 const detail = Route.define("/projects/:id", {
   id: "detail",
   params,
   search: Schema.Struct({ open: Schema.optional(Schema.String) }),
   load: ({ params }) => Route.query(ProjectById, { id: params.id }),
   onLoadError: (error) => error.presentation,
-  resources: () => ({
-    notes: Effect.as(Effect.sleep("2 seconds"), ["a note"]),
-    members: Effect.as(Effect.sleep("3 seconds"), ["a member"]),
-  }),
-  persist: {},
+  resources: () => ({ notes: Route.query(notes.query, {}), members: Route.query(members.query, {}) }),
+  persist: true,
   actions: ({ action }) => ({
     favorite: action({
       optimistic: ({ data }) => ({ ...data, favorite: !data.favorite }),
@@ -123,7 +123,7 @@ const screenOf = (router: RouterService<R>) => {
 const open = (start: string, state?: unknown) =>
   Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`, state === undefined ? {} : { state, activation: "reload" })
-    const cache = yield* Layer.build(Layer.merge(ProjectById.layer, Store.layer))
+    const cache = yield* Layer.build(Layer.mergeAll(ProjectById.layer, notes.layer, members.layer, Store.layer))
     const router = yield* Router.make({ routes }).pipe(
       Effect.provide(cache),
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),

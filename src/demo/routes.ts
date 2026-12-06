@@ -48,11 +48,9 @@ export const project = Route.define("/projects/:id", {
     members: Route.query(MembersOf, { artwork: data.artwork }),
   }),
 
-  // The data (with the query's own schema) and both resources are kept in the history
-  // entry too: after F5 they are drawn at once from there, and loaded again behind them.
-  persist: {
-    resources: { notes: Schema.Array(Schema.String), members: Schema.Array(Schema.String) },
-  },
+  // The data and both resources are kept in the history entry too, each with its own
+  // query's schema: after F5 they are drawn at once from there, and loaded again behind them.
+  persist: true,
 
   commit: "when-ready",
   // Typed: `error` is a ProjectFailure.
@@ -64,7 +62,7 @@ export const projectEdit = Route.define("/projects/:id/editar", {
   id: "project-edit",
   params: projectParams,
   load: ({ params }) => Route.query(ProjectById, { id: params.id }),
-  persist: {},
+  persist: true,
   onLoadError: (error) => error.presentation,
   actions: ({ action }) => ({
     rename: action({

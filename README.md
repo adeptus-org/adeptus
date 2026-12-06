@@ -143,7 +143,7 @@ persist: { data: Project, resources: { … } },
 
 // routes.ts: ahora (detalle, editor y layout piden la misma entrada: un solo fetch)
 load: ({ params }) => Route.query(ProjectById, { id: params.id }),   // params tipado por la ruta, args por la query
-persist: { resources: { … } },                    // los datos se guardan con el `success` de la query
+persist: true,                                     // datos y resources, cada uno con el `success` de su query
 
 // main.ts: la app da la Layer de la query
 WebRouter.layer({ … }).pipe(Layer.provide(ProjectById.layer), Layer.provide(ProjectApiLive))
@@ -214,7 +214,13 @@ load: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
 - En la demo, la pestaña "Responsable" (`/projects/:id/responsable`) es así: el email que la API da
   del responsable nunca cruza.
 - Un `load` que devuelve un Effect suelto (sin `Route.query`) es solo del cliente: el servidor no lo
-  dibuja. Para guardarlo en la entrada del historial, `persist: { data: Schema }`.
+  dibuja, y no se guarda en la entrada del historial.
+- `resources` acepta solo `Route.query`: cada resource es la entrada de una query, con sus Schemas
+  (se comparte, se manda en streaming, se guarda). Lo asíncrono que es solo del cliente y no crítico
+  es una query con `clientOnly: true` (el servidor nunca la carga, manda ni transmite) o trabajo de la
+  propia vista.
+- `persist: true` es solo una política, sin Schemas en la ruta: la entrada del historial guarda los
+  datos y los resources de la ruta que son queries, cada uno con el `success` de su query.
 - Lo que un Schema marca como secreto (`Schema.Redacted`, en los `args`, `success` o `error` de una
   query) nunca sale del servidor: una pantalla cuyos datos lo tienen la dibuja el cliente, y un
   resource que lo tiene no se manda, ni en streaming, ni se carga en el servidor. El servidor lo avisa
@@ -283,7 +289,7 @@ defecto, como un marcador `Defect` sin mensaje ni stack (que quedan en el log de
 dibuja esa misma pantalla de error sin volver a pedir nada; su reintento, o la siguiente visita, sí
 carga. Los resources que son queries arrancan también en el servidor, en
 cuanto están los datos de su ruta: los que llegan antes de dibujar van con la primera pantalla, y el
-resto, en streaming; los que son un Effect arrancan en el cliente.
+resto, en streaming; los de una query `clientOnly` los carga solo el cliente.
 
 Una dependencia adquirida por petición, por ejemplo una conexión usada por un resource tardío, se
 declara en `requestLayer: (request) => layer`. El handler la libera al terminar o cancelar el body,
@@ -316,7 +322,7 @@ resources en `Loading` y el payload diciendo cuáles siguen) y cada uno después
 cuando termina (`<script type="application/json" data-router-late>`). Un script clásico en línea los
 guarda al llegar; el router del cliente reserva los pendientes (no los pide), los adopta en su Store
 como respuesta de red o muestra su fallo tipado, y si la respuesta se corta pide lo que falte. Los
-resources que son un Effect suelto no corren en el servidor. La respuesta es un `ReadableStream` cuyo
+resources de una query `clientOnly` no corren en el servidor. La respuesta es un `ReadableStream` cuyo
 fin, cancelación o aborto interrumpe lo que siga cargando; `server.ts` la escribe a medida que llega, y
 el módulo de la app es `async` para arrancar antes del último trozo. Las vistas dibujan con
 `props.document` (`ViewTools.document`), nunca con el `document` global, así que dos peticiones a la vez
@@ -371,8 +377,9 @@ El detalle:
     `.`), construirla puede fallar con `HrefError` (`InvalidRouteParams | InvalidSearch`): `link` lo da en el
     canal E de un Effect, `hrefResult` como `Result`, y `href`, que una vista llama al dibujar y es
     síncrono, lanza ese mismo error: es el único `throw` del router.
-  - `resources`: datos no críticos que no retienen el commit: arrancan en cuanto están los datos de
-    su ruta (al lado de un layout más lento, no después) y llegan solos, cada uno con su
+  - `resources`: datos no críticos que no retienen el commit, cada uno `Route.query(Q, args)`:
+    arrancan en cuanto están los datos de su ruta (al lado de un layout más lento, no después) y
+    llegan solos, cada uno con su
     estado (`Loading`, `Ready`, `Failed`) y en el cache, así que Atrás los encuentra cargados.
   - `search`: la query de la dirección, con Schema. Es también donde vive el estado propio de una
     página (qué secciones están abiertas en la ficha: `?open=notes,members`): se comparte en un enlace,

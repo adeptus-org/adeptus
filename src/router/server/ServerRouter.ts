@@ -277,7 +277,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     }
     const shippable = (at: NonNullable<typeof chain>["page"]): boolean => {
       const query = at.route.queryOf(at.params, url, at.search)
-      if (!query) return false
+      if (!query || query.source.definition.clientOnly) return false
       const { args, error, name, success } = query.source.definition
       if (![args, success, error].some(holdsRedacted)) return true
       warnRedacted(`query ${name}`)
@@ -359,6 +359,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
         for (const resource of Object.values(at.route.resourcesOf({ data: dataOf(i), params: at.params, search: at.search }))) {
           if (!isRouteQuery(resource)) continue
           const definition = resource.source.definition
+          if (definition.clientOnly) continue
           if ([definition.args, definition.success, definition.error].some(holdsRedacted)) {
             warnRedacted(`query ${definition.name}`)
             continue

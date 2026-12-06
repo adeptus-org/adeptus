@@ -741,7 +741,7 @@ export const make = <Rt extends AnyRoute>(
           })
         },
         force,
-        schema ?? dataSchemaAt(found, url) ?? query?.success,
+        schema ?? query?.success,
         // A query's entry is timed as its query reads it (`whenStale`).
         () => Freshness.combined(query ? Query.timingOf(query, http ? said : undefined) : http ? said : undefined, fromReads),
         // What the data answers to besides its key, for an action's `invalidates`. A
@@ -813,11 +813,9 @@ export const make = <Rt extends AnyRoute>(
 
     /** The query an address of a route reads, if the route reads one. */
     const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
-    /** The schema a load of its own keeps its data with (`persist.data`), if it says one. */
-    const dataSchemaAt = (found: Found, _url: URL) => found.route.persistSpec?.data
     /** The schema a route's data is kept with: the one it names, or its query's. */
     const dataCodecOf = (found: Found, url: URL): Codec | undefined =>
-      dataSchemaAt(found, url) ?? queryAt(found, url)?.source.definition.success
+      queryAt(found, url)?.source.definition.success
 
     // Resources -------------------------------------------------------------
 
@@ -880,19 +878,8 @@ export const make = <Rt extends AnyRoute>(
 
     const resourceRead = Effect.fnUntraced(function*(owner: Found, url: URL, name: string, resource: Resource) {
       const local = resourceKeyOf(dataKeyOf(owner, url), name)
-      const kept = owner.route.persistSpec?.resources?.[name]
-      if (!isRouteQuery(resource)) {
-        const effect = unsafeCoerce<Effect.Effect<unknown, unknown, ServicesOf<Rt>>>(resource)
-        let bound: Freshness.Freshness | undefined
-        return {
-          key: local, staleMillis: owner.route.staleMillis, schema: kept, tags: undefined,
-          freshness: () => bound,
-          load: () => Effect.map(Query.tracking(store, local, owner.route.staleMillis, effect), (tracked) => {
-            bound = tracked.bound
-            return tracked.data
-          }),
-        }
-      }
+      // Only queries: what the types say (`Route.query`), and the app's bug otherwise.
+      if (!isRouteQuery(resource)) return yield* Effect.die(new Error(`Resource ${name} of ${owner.route.id} is not a Route.query`))
       const query = resource.source.definition
       const encodedKey = yield* Effect.result(Query.entryKey(query, resource.args))
       const key = Result.isSuccess(encodedKey) ? encodedKey.success : local
@@ -915,7 +902,7 @@ export const make = <Rt extends AnyRoute>(
           return tracked.data
         })
       return {
-        key, staleMillis: query.staleMillis, schema: kept ?? query.success,
+        key, staleMillis: query.staleMillis, schema: query.success,
         tags: () => [Query.tagOf(query.name), ...query.tags(resource.args)],
         freshness: () => Freshness.combined(Query.timingOf(query, http ? timing : undefined), bound), load,
       }
@@ -930,7 +917,7 @@ export const make = <Rt extends AnyRoute>(
     const startResources = Effect.fnUntraced(function*(at: Found, url: URL, data: unknown, into: Started) {
       for (const [name, resource] of Object.entries(at.route.resourcesOf({ data, params: at.params, search: at.search }))) {
         // On a server, only what it may ship: a query, and none whose schemas hold a secret.
-        if (options.resources === false && (!isRouteQuery(resource) ||
+        if (options.resources === false && (!isRouteQuery(resource) || resource.source.definition.clientOnly ||
           [resource.source.definition.args, resource.source.definition.success, resource.source.definition.error].some(holdsRedacted))) continue
         const read = yield* resourceRead(at, url, name, resource)
         if (reserved.has(read.key) || into.has(read.key) || store.peek(read.key, Infinity)) continue
@@ -958,10 +945,12 @@ export const make = <Rt extends AnyRoute>(
         const owner = mountOwner(found)
         const effects = found.route.resourcesOf({ data, params: found.params, search: found.search })
         const resources: Record<string, typeof ResourceData.Type> = {}
+        const schemas = new Map<string, Codec>()
         const toLoad: Array<Effect.Effect<void>> = []
         for (const [name, resource] of Object.entries(effects)) {
           const read = yield* resourceRead(found, url, name, resource)
           owner.resources.set(name, read.key)
+          schemas.set(name, read.schema)
           const held = store.peek(read.key, read.staleMillis)
           resources[name] = held ? { _tag: "Ready", value: held.data } : { _tag: "Loading" }
           // One started for this screen is its answer, however briefly it stays fresh.
@@ -987,7 +976,7 @@ export const make = <Rt extends AnyRoute>(
           !keep ? Effect.void : Effect.forEach(
             Object.entries(resources),
             ([name, state]) =>
-              state._tag === "Ready" ? persistResource(found.route, href, screenId, owner.resources.get(name)!, name, state.value) : Effect.void,
+              state._tag === "Ready" ? persistResource(found.route, href, screenId, owner.resources.get(name)!, name, state.value, schemas.get(name)) : Effect.void,
             { discard: true },
           ),
         )
@@ -1028,7 +1017,7 @@ export const make = <Rt extends AnyRoute>(
       if (Result.isFailure(result)) return yield* deliver({ _tag: "Failed", error: result.failure })
       const answer = result.success
       if (pageScreenId !== null && answer.keep && mounted.get(found.params)?.resources.get(name) === read.key) {
-        yield* persistResource(found.route, address(url), pageScreenId, read.key, name, answer.data)
+        yield* persistResource(found.route, address(url), pageScreenId, read.key, name, answer.data, read.schema)
       }
       yield* deliver({ _tag: "Ready", value: answer.data })
       if (answer.source !== "network" && !force && shipped !== "adopted") {
@@ -1144,7 +1133,7 @@ export const make = <Rt extends AnyRoute>(
     })
 
     const persistData = Effect.fn("Router.persistData")(function*(found: Found, url: URL, screenId: number, key: string, data: unknown, keep: boolean) {
-      const schema = found.route.persistSpec && dataCodecOf(found, url)
+      const schema = found.route.persists ? dataCodecOf(found, url) : undefined
       const screen = now().screen
       if (!schema || screen._tag !== "Ready" || screen.key !== key) return
       const href = address(url)
@@ -1157,8 +1146,9 @@ export const make = <Rt extends AnyRoute>(
       })
     })
 
-    const persistResource = Effect.fn("Router.persistResource")(function*(route: AnyRoute, href: string, screenId: number, key: string, name: string, value: unknown, keep = true) {
-      const schema = route.persistSpec?.resources?.[name]
+    const persistResource = Effect.fn("Router.persistResource")(function*(route: AnyRoute, href: string, screenId: number, key: string, name: string, value: unknown, codec: Codec | undefined, keep = true) {
+      // Kept with its query's own schema, if the route keeps what it shows.
+      const schema = route.persists ? codec : undefined
       if (schema) yield* persistSnapshot(href, screenId, key, schema, value, keep, (own, snap) => {
         if (snap) return { ...own, resources: { ...own.resources, [name]: { ...snap, key } } }
         if (own.resources && Object.hasOwn(own.resources, name)) {
@@ -1171,13 +1161,12 @@ export const make = <Rt extends AnyRoute>(
     /** The data an entry kept for this address, if it decodes and nothing has been
      * written to its key since the snapshot was taken. */
     const keptData = Effect.fn("Router.keptData")(function*(found: Found, url: URL, entryState: unknown) {
-        const spec = found.route.persistSpec
         const own = ownState(entryState)
         // Taken for another session: never drawn for this one.
         if ((own.identity ?? "") !== MutableRef.get(identity)) return null
         const kept = own.data
         const key = dataKeyOf(found, url)
-        const schema = spec && dataCodecOf(found, url)
+        const schema = found.route.persists ? dataCodecOf(found, url) : undefined
         if (!schema || !kept || kept.href !== address(url) || kept.key !== key) return null
         const query = queryAt(found, url)
         if (kept.usableUntil === undefined && (query?.source.definition.freshness ?? found.route.freshness) === "http") return null
@@ -1200,10 +1189,10 @@ export const make = <Rt extends AnyRoute>(
         if (!(yield* store.seed(kept.key, kept.data, kept.stamp.version, kept.stamp, kept.tags))) return false
         const own = ownState(entryState)
         const resources = found.route.resourcesOf({ data: kept.data, params: found.params, search: found.search })
-        for (const [name, schema] of Object.entries(found.route.persistSpec?.resources ?? {})) {
+        for (const [name, resource] of Object.entries(found.route.persists ? resources : {})) {
           const raw = own.resources?.[name]
-          const resource = resources[name]
-          if (!schema || raw === undefined || !resource) continue
+          if (raw === undefined || !isRouteQuery(resource)) continue
+          const schema = resource.source.definition.success
           if (raw.usableUntil === undefined && isRouteQuery(resource) && resource.source.definition.freshness === "http") continue
           const value = yield* decoded(schema, raw.value)
           if (Option.isSome(value)) {
@@ -1520,7 +1509,7 @@ export const make = <Rt extends AnyRoute>(
         const fromEntry = !request.deferred && (yield* seedFromEntry(found, url, request.entryState))
         // A route that persists: a reload draws what is held (memory, store or entry)
         // and loads behind it, instead of waiting for the network.
-        const swr = !request.deferred && route.persistSpec !== undefined && (yield* store.holds(dataKeyOf(found, url), dataCodecOf(found, url)))
+        const swr = !request.deferred && route.persists && (yield* store.holds(dataKeyOf(found, url), dataCodecOf(found, url)))
         const force = (request.kind === "reload" && !swr) || request.formData !== null
         const failed = (
           error: LoadErrorData,
@@ -1566,7 +1555,7 @@ export const make = <Rt extends AnyRoute>(
                     url,
                     null,
                     request.kind === "reload" && !swr,
-                    dataKeyOf(layout, url) === dataKeyOf(found, url) ? dataSchemaAt(found, url) : undefined,
+                    undefined,
                   ))).pipe(Effect.map(asShipped(layout)), Effect.tap(thenResources(layout))),
                 { concurrency: "unbounded" },
               ),
@@ -2148,7 +2137,7 @@ export const make = <Rt extends AnyRoute>(
       // Its failure, shipped by a server's render: drawn without the network too.
       failedForFirst.has(dataKeyOf(firstFound, initialUrl)) ||
       // In the store already (hydrated from a server's render), or in its storage.
-      (firstFound.route.persistSpec !== undefined || queryAt(firstFound, initialUrl) !== null) &&
+      (firstFound.route.persists || queryAt(firstFound, initialUrl) !== null) &&
         (yield* store.holds(dataKeyOf(firstFound, initialUrl), dataCodecOf(firstFound, initialUrl)))
     )
     if (kept) yield* first

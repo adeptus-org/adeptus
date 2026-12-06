@@ -51,12 +51,13 @@ export type CommitWhen = typeof CommitWhen.Type
 
 // Resources -------------------------------------------------------------------
 
-/** Data a screen can be drawn without: each starts once the screen is committed,
- * and arrives by itself. The keys are the app's. Each is an Effect (kept under the
- * screen's data and its name), or a query's entry (`Route.query(NotesOf, { … })`),
- * kept as that entry: shared by every screen and route that reads it, made old by
- * the query's `invalidate`, kept with its schema. */
-export type Resource = Effect.Effect<any, any, any> | { readonly _tag: "RouteQuery"; readonly args: unknown }
+/** Data a screen can be drawn without: each starts as soon as its route's data is
+ * here, and arrives by itself. The keys are the app's. Each is a query's entry
+ * (`Route.query(NotesOf, { … })`): shared by every screen and route that reads it,
+ * made old by the query's `invalidate`, kept and shipped with its schemas. Something
+ * asynchronous and the client's alone is a query whose Layer only the client has, or
+ * the view's own work. */
+export type Resource = { readonly _tag: "RouteQuery"; readonly args: unknown }
 export type Resources = Readonly<Record<string, Resource>>
 
 /** A resource's state, as a schema, over the schema of its value: its error decodes
@@ -76,33 +77,23 @@ export type ResourceState<A, E> =
 const ResourceLoading = Schema.TaggedStruct("Loading", {})
 
 export type ResourceStates<Res> = {
-  readonly [K in keyof Res]: Res[K] extends Effect.Effect<infer A, infer E, any> ? ResourceState<A, E>
-    : Res[K] extends RouteQuery<infer A, infer E, any> ? ResourceState<A, E>
-    : never
+  readonly [K in keyof Res]: Res[K] extends RouteQuery<infer A, infer E, any> ? ResourceState<A, E> : never
 }
 
-type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.Effect<any, any, infer R> ? R
-  : T extends RouteQuery<infer _A, infer _E, infer R> ? R
+type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends RouteQuery<infer _A, infer _E, infer R> ? R
   : never
   : never
 
 // Persist ---------------------------------------------------------------------
 
-type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : T extends RouteQuery<infer A, infer _E, infer _R> ? A : never
-
-/** Keeps the loader's data, and any resources named, in the history entry too,
- * encoded with these schemas: a query's entry with its `success` (or `data`), a load
- * of its own with `data`, without which it keeps only its resources. A reload of the page, or a traversal into a fresh
- * document, then draws what the entry holds at once and loads it again behind it
- * (stale-while-revalidate); the new data replaces it as it arrives. A value that
- * cannot be encoded, does not fit the browser's limit, or no longer decodes is
- * dropped, and the page loads as it would without it. The entry is this one's:
- * another tab, or a link to the same address, starts from the network. */
-export interface Persist<Data, Res> {
-  /** For a load of its own (an Effect); a query's entry is kept with its `success`. */
-  readonly data?: Schema.Codec<Data, unknown>
-  readonly resources?: { readonly [K in keyof Res]?: Schema.Codec<SuccessOf<Res[K]>, unknown> }
-}
+/** `persist: true` keeps the route's data, and its resources, in the history entry
+ * too, each encoded with its own query's `success`: a load of its own (an Effect) is
+ * not kept. A reload of the page, or a traversal into a fresh document, then draws
+ * what the entry holds at once and loads it again behind it (stale-while-revalidate).
+ * A value that cannot be encoded, does not fit the browser's limit, or no longer
+ * decodes is dropped, and the page loads as it would without it. The entry is this
+ * one's: another tab, or a link to the same address, starts from the network. */
+export type Persist = boolean
 
 // Forms and links -------------------------------------------------------------
 
@@ -386,7 +377,7 @@ type RouteOptions<
   /** What changes this route's page can send, by name. */
   readonly actions?: (builder: ActionBuilder<Params, Data, Search>) => Acts
   readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
-  readonly persist?: NoInfer<Persist<Data, Res>>
+  readonly persist?: Persist
   /** Defaults to `when-ready`. */
   readonly commit?: CommitWhen
   /** Only a `when-ready` navigation whose URL has not moved can show the error
@@ -490,7 +481,8 @@ export interface AnyRoute {
   readonly staleMillis: number
   readonly freshness: FreshnessMode
   readonly commitWhen: CommitWhen
-  readonly persistSpec: Persist<unknown, Resources> | undefined
+  /** Whether its data and resources are kept in the history entry (`persist: true`). */
+  readonly persists: boolean
   readonly placementOf: (error: unknown) => ErrorPlacement
   readonly keyOf: (params: Values, url: URL, search: Values) => string
   readonly tagsOf: (params: Values, data: unknown, search: Values) => ReadonlyArray<string>
@@ -595,7 +587,7 @@ interface ErasedSpec {
   readonly actions?: (builder: ActionBuilder<Values, unknown, Values>) => Actions
   readonly tags?: (context: { readonly params: Values; readonly search: Values; readonly data: unknown }) => ReadonlyArray<string>
   readonly resources?: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
-  readonly persist?: Persist<unknown, Resources>
+  readonly persist?: Persist
   readonly commit?: CommitWhen
   readonly onLoadError?: ErrorPlacement | ((error: unknown) => ErrorPlacement)
   readonly staleTime?: Duration.Input
@@ -796,7 +788,7 @@ function define(input: string | object, options?: object): unknown {
     freshness: spec.freshness ?? "staleTime",
     commitWhen: spec.commit ?? "when-ready",
     // A query's data is kept with its own schema, unless the route names another.
-    persistSpec: spec.persist,
+    persists: spec.persist === true,
     prepareKey,
     queryOf: queryAt,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,

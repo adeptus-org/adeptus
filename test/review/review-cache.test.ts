@@ -1,7 +1,7 @@
-import { Deferred, Effect, Fiber, Schema, Scope } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Route, Router } from "../../src/router"
+import { Query, Route, Router } from "../../src/router"
 import { Store, Freshness, Navigation } from "../../src/router/advanced"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
@@ -51,14 +51,15 @@ it("a late network result cannot overwrite a later explicit write", () => run(Ef
 
 it("a no-store response opted into route.persist is absent from the browser entry", () => run(Effect.gen(function* () {
   const secret = "private response"
-  const route = Route.define("/account", { id: "account", freshness: "http", persist: { data: Schema.String },
-    load: ({ respond }) => Effect.sync(() => { respond?.(new Headers({ "cache-control": "no-store" })); return secret }),
-  })
+  class Account extends Query.Service<Account>()("review/Account", { success: Schema.String }) {
+    static readonly layer = this.toLayer((_, { respond }) => Effect.sync(() => { respond(new Headers({ "cache-control": "no-store" })); return secret }))
+  }
+  const route = Route.define("/account", { id: "account", persist: true, load: () => Route.query(Account, {}) })
   const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
   const memory = yield* Navigation.makeMemory("https://app.test/")
   const cache = yield* Store.make
   const router = yield* Router.make({ routes: [home, route] }).pipe(
-    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache))
+    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache), Effect.provide(Account.layer))
   yield* router.navigate("/account")
   yield* Effect.yieldNow
   // `?? null`: once fixed, the entry may hold no state at all.
@@ -130,18 +131,25 @@ it("overlapping version writes in two independent tabs cannot accept the same ol
 
 it("on a cold reload, a resource found only in durable storage is also revalidated", () => run(Effect.gen(function* () {
   const previousTab = yield* Store.make
-  yield* previousTab.read("feed", { ...readOptions, load: Effect.succeed("old main"), schema: Schema.String })
-  yield* previousTab.read("feed#detail", { ...readOptions, load: Effect.succeed("old resource"), schema: Schema.String })
   let mainRequests = 0, resourceRequests = 0
+  class Feed extends Query.Service<Feed>()("review/Feed", { success: Schema.String, staleTime: "1 minute" }) {
+    static readonly layer = this.toLayer(() => Effect.sync(() => { mainRequests++; return "new main" }))
+  }
+  class Detail extends Query.Service<Detail>()("review/FeedDetail", { success: Schema.String, staleTime: "1 minute" }) {
+    static readonly layer = this.toLayer(() => Effect.sync(() => { resourceRequests++; return "new resource" }))
+  }
+  yield* previousTab.read(Feed.keyOf({})!, { ...readOptions, load: Effect.succeed("old main"), schema: Schema.String })
+  yield* previousTab.read(Detail.keyOf({})!, { ...readOptions, load: Effect.succeed("old resource"), schema: Schema.String })
   const page = Route.define("/feed", {
-    id: "feed", key: () => "feed", persist: { data: Schema.String, resources: { detail: Schema.String } },
-    load: () => Effect.sync(() => { mainRequests++; return "new main" }),
-    resources: () => ({ detail: Effect.sync(() => { resourceRequests++; return "new resource" }) }),
+    id: "feed", persist: true,
+    load: () => Route.query(Feed, {}),
+    resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const memory = yield* Navigation.makeMemory("https://app.test/feed", { activation: "reload" })
   const cache = yield* Store.make
   const router = yield* Router.make({ routes: [page] }).pipe(
-    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache))
+    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache),
+    Effect.provide(Layer.mergeAll(Feed.layer, Detail.layer)))
   yield* Effect.sleep("20 millis")
   const screen = router.snapshot().screen
   expect(mainRequests).toBe(1)

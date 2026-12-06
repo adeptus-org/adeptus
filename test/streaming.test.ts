@@ -39,14 +39,17 @@ function app() {
       })
     )
   }
+  class MembersOf extends Query.Service<MembersOf>()("test/stream/MembersOf", { success: Schema.Array(Schema.String), staleTime: "1 minute", clientOnly: true }) {
+    static readonly layer = this.toLayer(() => Effect.sync(() => (fetches.project += 100, ["someone"])))
+  }
   const project = Route.define("/p/:id", {
     id: "project",
     params: Schema.Struct({ id: Schema.String }),
     load: ({ params }) => Route.query(ProjectOf, { id: params.id }),
     resources: ({ data }) => ({
       notes: Route.query(NotesOf, { artwork: data.artwork }),
-      // An Effect of its own: the client's, never run on the server.
-      members: Effect.sync(() => (fetches.project += 100, ["someone"])),
+      // A query of the client's alone: never run on the server.
+      members: Route.query(MembersOf, {}),
     }),
   })
   const other = Route.define("/other", { id: "other", load: () => Effect.succeed("other") })
@@ -61,7 +64,7 @@ function app() {
     template: `<!doctype html><html><body><main id="view"></main><script type="module" src="/main.js"></script></body></html>`,
     dom: (html) => parseHTML(html),
   })
-  const services = Layer.mergeAll(ProjectOf.layer, NotesOf.layer)
+  const services = Layer.mergeAll(ProjectOf.layer, NotesOf.layer, MembersOf.layer)
   return { fetches, gate, failNotes: () => (failNotes = true), NotesOf, routes, handle, services }
 }
 

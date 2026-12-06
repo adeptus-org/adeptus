@@ -1,6 +1,6 @@
-import { Context, Deferred, Effect, Fiber, Layer, Scope } from "effect"
+import { Context, Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 class Connection extends Context.Service<Connection, { open: boolean }>()("test/branch/connection") {}
@@ -74,17 +74,20 @@ it("holds scoped services for a shared resource finishing after its page unmount
         return Context.make(Connection, connection)
       }))],
       load: () => Effect.succeed("report"),
-      resources: () => ({
-        detail: Effect.gen(function*() {
-          const connection = yield* Connection
-          yield* Deferred.succeed(entered, undefined)
-          yield* Deferred.await(allow)
-          yield* Deferred.succeed(observed, connection.open)
-          return "detail"
-        }),
-      }),
+      resources: () => ({ detail: Route.query(Detail, {}) }),
     })
-    const router = yield* Router.make({ routes: [home, page] })
+    // A query whose fetcher reads a service the branch's guard gives: from the read's
+    // own context (the branch's), not from its Layer, which has none.
+    class Detail extends Query.Service<Detail>()("test/branch/Detail", { success: Schema.String, staleTime: "1 minute" }) {
+      static readonly layer = this.toLayer(() => Effect.gen(function*() {
+        const connection = yield* Effect.serviceOption(Connection)
+        yield* Deferred.succeed(entered, undefined)
+        yield* Deferred.await(allow)
+        yield* Deferred.succeed(observed, connection._tag === "Some" && connection.value.open)
+        return "detail"
+      }))
+    }
+    const router = yield* Router.make({ routes: [home, page] }).pipe(Effect.provide(Detail.layer))
     yield* router.firstScreen
     yield* router.navigate("/report")
     yield* Deferred.await(entered)

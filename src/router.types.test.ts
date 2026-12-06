@@ -96,11 +96,21 @@ export function readScreen(screen: Screen<typeof typed | typeof page>) {
 // Resources and views take their types from the route.
 import type { ResourcesOf, RouterService } from "./router"
 
+class Gone extends Schema.TaggedError<Gone>()("Gone", { where: Schema.Literals(["origin", "destination"]) }) {}
+class LengthOf extends Query.Service<LengthOf>()("types/LengthOf", { args: { title: Schema.String }, success: Schema.Number }) {}
+class OwnerOfExtras extends Query.Service<OwnerOfExtras>()("types/OwnerOfExtras", { success: Schema.String, error: Gone }) {}
 const withExtras = Route.define("/extras/:id", {
   id: "extras",
   params,
   load: ({ params }) => Effect.succeed({ title: String(params.id) }),
-  resources: ({ data }) => ({ length: Effect.succeed(data.title.length), owner: Effect.fail(new NotThere({ where: "destination" })) }),
+  resources: ({ data }) => ({ length: Route.query(LengthOf, { title: data.title }), owner: Route.query(OwnerOfExtras, {}) }),
+})
+// @ts-expect-error A resource is a query's entry (Route.query), never a bare Effect.
+Route.define("/extras-effect/:id", {
+  id: "extras-effect",
+  params,
+  load: () => Effect.succeed({ title: "t" }),
+  resources: () => ({ count: Effect.succeed(1) }),
 })
 
 // The web views of a route are typed by it too, in the table that holds them.
@@ -123,20 +133,20 @@ export const extrasViews = Views.make<typeof withExtras>({
 })
 export const extrasResources: ResourcesOf<typeof withExtras>["length"]["_tag"] = "Loading"
 
-// persist: the schemas must describe the loader's data and the resources' values.
+// persist: a policy, with no schemas: what is kept is each query's own.
 Route.define("/persisted/:id", {
   id: "persisted",
   params,
-  load: ({ params }) => Effect.succeed({ title: String(params.id) }),
-  resources: () => ({ count: Effect.succeed(1) }),
-  persist: { data: Schema.Struct({ title: Schema.String }), resources: { count: Schema.Number } },
+  load: ({ params }) => Route.query(ItemById, { id: params.id }),
+  resources: ({ data }) => ({ length: Route.query(LengthOf, { title: String(data) }) }),
+  persist: true,
 })
-// @ts-expect-error The schema says a number where the loader gives { title }.
+// @ts-expect-error No schemas in the route: a load of its own is not kept.
 Route.define("/persisted/:id", {
-  id: "persisted-wrong",
+  id: "persisted-schema",
   params,
-  load: ({ params }) => Effect.succeed({ title: String(params.id) }),
-  persist: { data: Schema.Number },
+  load: () => Effect.succeed({ title: "t" }),
+  persist: { data: Schema.Struct({ title: Schema.String }) },
 })
 
 // Actions: the input is what the schema decodes, the data is the route's, the error is the run's.

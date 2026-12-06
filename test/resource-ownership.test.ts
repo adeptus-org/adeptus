@@ -39,12 +39,12 @@ it("draws no-store resources in their layout and page without writing either to 
     const child = Route.define("/group/child", {
       id: "child", load: () => Effect.succeed("child"),
       resources: () => ({ label: Route.query(Label, { id: "page" }) }),
-      persist: { data: Schema.String, resources: { label: Schema.String } },
+      persist: true,
     })
     const group = Route.define("/group", {
       id: "group", load: () => Effect.succeed("group"), children: [child],
       resources: () => ({ label: Route.query(Label, { id: "layout" }) }),
-      persist: { data: Schema.String, resources: { label: Schema.String } },
+      persist: true,
     })
     const memory = yield* Navigation.makeMemory("https://app.test/group/child")
     const router = yield* Router.make({ routes: [group] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
@@ -54,7 +54,7 @@ it("draws no-store resources in their layout and page without writing either to 
       resources: { label: { value: "page" } }, layouts: [{ resources: { label: { value: "layout" } } }],
     })
     for (const id of ["layout", "page"]) expect(router.store.peek(Label.keyOf({ id })!, Infinity)).toBeNull()
-    expect(memory.backend.currentState()).not.toHaveProperty(["effect-router", "resources", "label"])
+    expect(memory.backend.currentState() ?? {}).not.toHaveProperty(["effect-router", "resources", "label"])
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Label.toLayer(({ id }, fetch) =>
     Effect.sync(() => { fetch.respond(new Headers({ "cache-control": "no-store" })); return id })))))))
 
