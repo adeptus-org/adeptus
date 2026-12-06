@@ -44,6 +44,8 @@ import type { Decision, NavigationRequest } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
 import { flatten, FormFields, LinkStatus, match, matchChain, rank, Redirect, ResourceState, runGuards, runLoader, selectRoute } from "./Route"
+import type { Resource } from "./Route"
+import { isRouteQuery } from "./RouteQuery"
 
 /** A resource's state as the router keeps it: its value and error `unknown`. */
 const ResourceData = ResourceState(Schema.Unknown)
@@ -665,6 +667,38 @@ export const make = <Rt extends AnyRoute>(
 
     // Resources -------------------------------------------------------------
 
+    /** The store keys an entry of a query is shown under, by its key: the name a
+     * screen (or a layout) gave the resource that reads it (`screenKey#name`). */
+    const shownAs = new Map<string, Set<string>>()
+
+    /** How one resource is read: an Effect under the screen's key and its name, or a
+     * query's entry under its own key, whatever the screen calls it. */
+    const resourceRead = (owner: Found, url: URL, name: string, resource: Resource) => {
+      const local = resourceKeyOf(dataKeyOf(owner, url), name)
+      const kept = owner.route.persistSpec?.resources?.[name]
+      if (!isRouteQuery(resource)) {
+        // An Effect of the route's: its services are the branch's.
+        const effect = unsafeCoerce<Effect.Effect<unknown, unknown, ServicesOf<Rt>>>(resource)
+        return { key: local, staleMillis: owner.route.staleMillis, schema: kept, tags: undefined, load: () => effect }
+      }
+      const query = resource.source.definition
+      const key = Query.keyOf(query, resource.args) ?? local
+      if (key !== local) shownAs.set(key, (shownAs.get(key) ?? new Set()).add(local))
+      // A query's fetcher, handed what a loader is.
+      const load = (signal: AbortSignal): Effect.Effect<unknown, unknown, ServicesOf<Rt>> =>
+        Effect.gen(function*() {
+          const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>, never, ServicesOf<Rt>>>(resource.source)
+          return yield* fetcher(resource.args, { signal, cache: store.knows(key) ? "no-cache" : "default", respond: () => undefined })
+        })
+      return {
+        key,
+        staleMillis: query.staleMillis,
+        schema: kept ?? query.success,
+        tags: () => [Query.tagOf(query.name), ...query.tags(resource.args)],
+        load,
+      }
+    }
+
     /** The screen of a route whose data is here. Resources the cache holds are
      * Ready at once, so Back finds them as they were; the rest are Loading. */
     const readyScreen = Effect.fn("Router.readyScreen")(function*(
@@ -681,8 +715,9 @@ export const make = <Rt extends AnyRoute>(
         const effects = found.route.resourcesOf({ data, params: found.params, search: found.search })
         const resources: Record<string, typeof ResourceData.Type> = {}
         const toLoad: Array<{ name: string; force: boolean }> = []
-        for (const name of Object.keys(effects)) {
-          const held = store.peek(resourceKeyOf(key, name), found.route.staleMillis)
+        for (const [name, resource] of Object.entries(effects)) {
+          const read = resourceRead(found, url, name, resource)
+          const held = store.peek(read.key, read.staleMillis)
           resources[name] = held ? { _tag: "Ready", value: held.data } : { _tag: "Loading" }
           if (!held || held.stale) toLoad.push({ name, force: held !== null })
         }
@@ -705,7 +740,8 @@ export const make = <Rt extends AnyRoute>(
           persistData(found, url, href, key, data),
           Effect.forEach(
             Object.entries(resources),
-            ([name, state]) => state._tag === "Ready" ? persistResource(found.route, href, key, name, state.value) : Effect.void,
+            ([name, state]) =>
+              state._tag === "Ready" ? persistResource(found.route, href, resourceRead(found, url, name, effects[name]!).key, name, state.value) : Effect.void,
             { discard: true },
           ),
         )
@@ -725,23 +761,23 @@ export const make = <Rt extends AnyRoute>(
       url: URL,
       screenId: number,
       name: string,
-      effect: Effect.Effect<unknown, unknown, ServicesOf<Rt>>,
+      effect: Resource,
       force: boolean,
     ): Effect.fn.Return<void> {
         const href = address(url)
-        const key = dataKeyOf(found, url)
+        const read = resourceRead(found, url, name, effect)
         const result = yield* Effect.result(readKey(
-          resourceKeyOf(key, name),
-          found.route.staleMillis,
+          read.key,
+          read.staleMillis,
           found.route.id,
-          () => effect,
+          read.load,
           force,
-          found.route.persistSpec?.resources?.[name],
+          read.schema,
           undefined,
-          undefined,
+          read.tags,
           servicesFor(found),
         ))
-        if (Result.isSuccess(result) && result.success.keep) yield* persistResource(found.route, href, key, name, result.success.data)
+        if (Result.isSuccess(result) && result.success.keep) yield* persistResource(found.route, href, read.key, name, result.success.data)
         yield* updateScreen(screenId, (shown) => ({
           resources: {
             ...shown.resources,
@@ -761,19 +797,19 @@ export const make = <Rt extends AnyRoute>(
       layout: Found,
       url: URL,
       name: string,
-      effect: Effect.Effect<unknown, unknown, ServicesOf<Rt>>,
+      effect: Resource,
       force: boolean,
     ): Effect.fn.Return<void> {
-        const key = resourceKeyOf(dataKeyOf(layout, url), name)
+        const read = resourceRead(layout, url, name, effect)
         const result = yield* Effect.result(readKey(
-          key,
-          layout.route.staleMillis,
+          read.key,
+          read.staleMillis,
           layout.route.id,
-          () => effect,
+          read.load,
           force,
+          read.schema,
           undefined,
-          undefined,
-          undefined,
+          read.tags,
           servicesFor(layout),
         ))
         if (Result.isSuccess(result)) {
@@ -861,12 +897,13 @@ export const make = <Rt extends AnyRoute>(
         writeOwn(href, (own) => ({ ...own, data: { href, key, version, value: value.value } }))
       })
 
-    const persistResource = Effect.fn("Router.persistResource")(function*(route: AnyRoute, href: string, key: string, name: string, value: unknown) {
+    /** Keeps a resource in the entry, with the version of the store key it is read under. */
+    const persistResource = Effect.fn("Router.persistResource")(function*(route: AnyRoute, href: string, storeKey: string, name: string, value: unknown) {
         const schema = route.persistSpec?.resources?.[name]
         if (!schema) return
         const written = yield* encoded(schema, value)
         if (Option.isNone(written)) return
-        const version = yield* store.version(resourceKeyOf(key, name))
+        const version = yield* store.version(storeKey)
         writeOwn(href, (own) => ({ ...own, resources: { ...own.resources, [name]: { version, value: written.value } } }))
       })
 
@@ -894,11 +931,13 @@ export const make = <Rt extends AnyRoute>(
         if (!kept) return false
         if (!(yield* store.seed(kept.key, kept.data, kept.version))) return false
         const own = ownState(entryState)
+        const resources = found.route.resourcesOf({ data: kept.data, params: found.params, search: found.search })
         for (const [name, schema] of Object.entries(found.route.persistSpec?.resources ?? {})) {
           const raw = own.resources?.[name]
-          if (!schema || raw === undefined) continue
+          const resource = resources[name]
+          if (!schema || raw === undefined || !resource) continue
           const value = yield* decoded(schema, raw.value)
-          if (Option.isSome(value)) yield* store.seed(resourceKeyOf(kept.key, name), value.value, raw.version)
+          if (Option.isSome(value)) yield* store.seed(resourceRead(found, url, name, resource).key, value.value, raw.version)
         }
         return true
       })
@@ -1193,7 +1232,8 @@ export const make = <Rt extends AnyRoute>(
               const effects = layout.route.resourcesOf({ data: result.success.data, params: layout.params, search: layout.search })
               const resources: Record<string, ResourceState<unknown, unknown>> = {}
               for (const [name, effect] of Object.entries(effects)) {
-                const kept = store.peek(resourceKeyOf(layoutKey, name), layout.route.staleMillis)
+                const read = resourceRead(layout, url, name, effect)
+                const kept = store.peek(read.key, read.staleMillis)
                 resources[name] = kept ? { _tag: "Ready", value: kept.data } : { _tag: "Loading" }
                 // Loaded in the cache's own time: it outlives the page, and its value
                 // reaches the layout through the cache's change.
@@ -1327,7 +1367,10 @@ export const make = <Rt extends AnyRoute>(
     // the screen that shows it, in place.
     const onChange = Effect.fn("Router.onChange")(function*(key: string) {
       const held = store.peek(key, Infinity)
-      if (held) yield* deliver(key, held.data)
+      if (!held) return
+      yield* deliver(key, held.data)
+      // A query's entry read as a resource: every screen name it is shown under.
+      for (const local of shownAs.get(key) ?? []) yield* deliver(local, held.data)
     })
     /** A key's value, from the store or a query's entry, to every part of the screen showing it. */
     const deliver = Effect.fn("Router.deliver")(function*(key: string, data: unknown) {
@@ -1379,7 +1422,11 @@ export const make = <Rt extends AnyRoute>(
       Effect.forever(Effect.flatMap(PubSub.take(expirations), (key) =>
         Effect.suspend(() => {
           const screen = now().screen
-          const shown = (screen._tag === "Ready" && screen.key === key) || layoutsOf(screen).some((layout) => layout.key === key)
+          const owners = [...(screen._tag === "Ready" ? [screen.key] : []), ...layoutsOf(screen).map((layout) => layout.key)]
+          // The screen's data or a layout's, or a resource of one (by its own key, or the
+          // query's entry it reads).
+          const names = [key, ...(shownAs.get(key) ?? [])]
+          const shown = names.some((name) => owners.some((owner) => name === owner || name.startsWith(`${owner}#`)))
           return shown ? Effect.asVoid(Effect.forkIn(refreshScreen(), scope)) : Effect.void
         }))),
       scope,

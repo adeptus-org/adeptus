@@ -48,8 +48,12 @@ export type CommitWhen = typeof CommitWhen.Type
 // Resources -------------------------------------------------------------------
 
 /** Data a screen can be drawn without: each starts once the screen is committed,
- * and arrives by itself. The keys are the app's. */
-export type Resources = Readonly<Record<string, Effect.Effect<any, any, any>>>
+ * and arrives by itself. The keys are the app's. Each is an Effect (kept under the
+ * screen's data and its name), or a query's entry (`Route.query(NotesOf, { … })`),
+ * kept as that entry: shared by every screen and route that reads it, made old by
+ * the query's `invalidate`, kept with its schema. */
+export type Resource = Effect.Effect<any, any, any> | { readonly _tag: "RouteQuery"; readonly args: unknown }
+export type Resources = Readonly<Record<string, Resource>>
 
 /** A resource's state, as a schema, over the schema of its value: its error decodes
  * as a `LoadError`, whose expected error is `unknown`. */
@@ -68,15 +72,19 @@ export type ResourceState<A, E> =
 const ResourceLoading = Schema.TaggedStruct("Loading", {})
 
 export type ResourceStates<Res> = {
-  readonly [K in keyof Res]: Res[K] extends Effect.Effect<infer A, infer E, any> ? ResourceState<A, E> : never
+  readonly [K in keyof Res]: Res[K] extends Effect.Effect<infer A, infer E, any> ? ResourceState<A, E>
+    : Res[K] extends RouteQuery<infer A, infer E, any> ? ResourceState<A, E>
+    : never
 }
 
-type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.Effect<any, any, infer R> ? R : never
+type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.Effect<any, any, infer R> ? R
+  : T extends RouteQuery<any, any, infer R> ? R
+  : never
   : never
 
 // Persist ---------------------------------------------------------------------
 
-type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : never
+type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : T extends RouteQuery<infer A, any, any> ? A : never
 
 /** Keeps the loader's data, and any resources named, in the history entry too,
  * encoded with these schemas. A reload of the page, or a traversal into a fresh
