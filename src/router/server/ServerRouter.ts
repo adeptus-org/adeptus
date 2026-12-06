@@ -224,11 +224,16 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
     }
     // Drawn and read in one go, the outlet mounted in a scope of its own: its unmount
     // empties the element, so the HTML is read before. A view that throws is a defect,
-    // and the client draws that screen instead.
+    // and the client draws that screen instead. Run synchronously, since the globals
+    // are the server DOM's only while it runs (see `withGlobals`), but with this
+    // request's own context: its Logger, Tracer, current span and services.
+    const context = yield* Effect.context<never>()
     const draw = (into: HTMLElement) =>
       Effect.sync(() =>
         withGlobals(dom, url, () =>
-          Effect.runSync(Effect.scoped(Effect.map(Outlet.mount(router, into, views, outletOptions), () => into.innerHTML))))
+          Effect.runSyncWith(context)(
+            Effect.scoped(Effect.map(Outlet.mount(router, into, views, outletOptions), () => into.innerHTML)),
+          ))
       )
     const drawn = root && drawable ? yield* Effect.exit(draw(root)) : null
     const rendered = drawn !== null && Exit.isSuccess(drawn)
