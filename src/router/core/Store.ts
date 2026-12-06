@@ -337,6 +337,10 @@ export const make: Effect.Effect<
       locks.withLock(name)(TxReentrantLock.withReadLock(commits, effect))
     const collect = Effect.gen(function*() {
       const at = now()
+      // Where the clock stood before the checks below. They yield, so a read, a load or
+      // a write may start after them: its clock is at least this one, and every touch
+      // it may need (later than its start) is later than this, so it is kept.
+      const watermark = (yield* Ref.get(state)).clock
       const busy = new Set(yield* locks.held)
       const canForgetTouches = readers.size === 0 && (yield* FiberMap.size(loads)) === 0 && busy.size === 0
       yield* Ref.update(state, (s) => {
@@ -347,7 +351,7 @@ export const make: Effect.Effect<
           return false
         })
         for (const key of access.keys()) if (!HashMap.has(entries, key) && !busy.has(key)) access.delete(key)
-        return { ...s, entries, touched: canForgetTouches ? HashMap.empty() : s.touched }
+        return { ...s, entries, touched: canForgetTouches ? HashMap.filter(s.touched, (at) => at > watermark) : s.touched }
       })
     })
     yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(idleMillis), collect)), generationScope)
@@ -409,7 +413,6 @@ export const make: Effect.Effect<
       const entry = update(yield* entryNow(name))
       const stamps = yield* epochsOf(dependencies(name, entry.tags))
       const token = yield* nextVersion(name)
-      const next = holding(entry, base, freshUntil, usableUntil, token, stamps)
       // App codecs can suspend indefinitely. Run them before the first external
       // write, with the same JSON representation Persistence uses for this schema.
       const encoded = entry.schema
@@ -417,7 +420,14 @@ export const make: Effect.Effect<
         : Option.none()
       yield* Effect.uninterruptible(Effect.gen(function*() {
         yield* setVersion(name, token)
-        yield* Ref.update(state, (s) => touching(withEntry(s, name, () => next), [name]))
+        // Built from the entry as it is now, not as it was before the I/O above: what
+        // is written outside the key's lock meanwhile (a load's `loadedFrom`, a read's
+        // schema) stays. Tags and patches change only under the lock, so they still
+        // are the ones the stamps and the encoding were made for.
+        yield* Ref.update(state, (s) => touching(
+          withEntry(s, name, (live) => holding(update(live), base, freshUntil, usableUntil, token, stamps)),
+          [name],
+        ))
         if (Option.isSome(encoded)) {
           yield* Effect.ignore(store.set(new StoreKey(name, Schema.Unknown), Exit.succeed({
             value: encoded.value, freshUntil: finite(freshUntil), usableUntil: finite(usableUntil),
