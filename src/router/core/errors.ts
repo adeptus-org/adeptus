@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Schema, SchemaIssue } from "effect"
 import { unsafeCoerce } from "./coerce"
 
 /**
@@ -22,10 +22,95 @@ export class RouteNotFound extends Schema.TaggedError<RouteNotFound>()("RouteNot
   }
 }
 
+/** The routes cannot make a router: an intent declared by a route and by one under
+ * it. An action is found by its intent among the routes of an address (a form names
+ * no route), and its state is told by address and intent: two of one name on one
+ * branch would be one to both. */
+export class InvalidRoutes extends Schema.TaggedError<InvalidRoutes>()("InvalidRoutes", {
+  /** Each intent declared twice on one branch, with the ids of the routes that declare it. */
+  intents: Schema.Array(Schema.Struct({ intent: Schema.String, routeIds: Schema.Array(Schema.String) })),
+}) {
+  override get message() {
+    const said = this.intents.map(({ intent, routeIds }) => `"${intent}" (${routeIds.join(", ")})`)
+    return `Un intent solo puede declararlo una ruta de cada rama. Repetidos: ${said.join("; ")}.`
+  }
+}
+
+/** A query was asked with arguments its `args` schema does not encode (a check
+ * its type cannot say, as a number out of range): they name no entry, so nothing
+ * of the store is read, written or made old. */
+export class InvalidQueryArgs extends Schema.TaggedError<InvalidQueryArgs>()("InvalidQueryArgs", {
+  query: Schema.String,
+  issue: Schema.String,
+}) {
+  override get message() {
+    return `Los argumentos de ${this.query} no son válidos: ${this.issue}`
+  }
+}
+
+/** A synchronous cache-key lookup encountered an asynchronous query encoder. */
+export class AsyncQueryKey extends Schema.TaggedError<AsyncQueryKey>()("AsyncQueryKey", {
+  routeId: Schema.String,
+}) {
+  override get message() {
+    return `The cache key for ${this.routeId} needs an asynchronous encoder. Use route.cacheKeyEffect().`
+  }
+}
+
+/** A route's guards led round: one redirect after another, more than the router
+ * follows, or one to the address it guards. A bug of the app's guards, so it is the
+ * defect of a `LoadDefect`, where it can be told apart by its tag. */
+export class RedirectLoop extends Schema.TaggedError<RedirectLoop>()("RedirectLoop", {
+  href: Schema.String,
+  /** How many redirects in a row had been followed when it was given up. */
+  redirects: Schema.Number,
+}) {
+  override get message() {
+    return `Redirect loop at ${this.href}`
+  }
+}
+
+/** A query's key could not be worked out because its codec died: a bug of the app's
+ * schema, not arguments it refuses. The cause is kept whole. */
+export class QueryKeyDefect extends Schema.TaggedError<QueryKeyDefect>()("QueryKeyDefect", {
+  routeId: Schema.String,
+  cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
+}) {
+  override get message() {
+    return `The cache key for ${this.routeId} could not be worked out: its encoder died.`
+  }
+}
+
+const ValidationIssues = Schema.Array(Schema.Struct({
+  path: Schema.Array(Schema.Union([Schema.String, Schema.Number])),
+  message: Schema.String,
+}))
+
+const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
+export const validationIssues = (issue: SchemaIssue.Issue): typeof ValidationIssues.Type =>
+  formatIssues(issue).issues.map((item) => ({
+    path: (item.path ?? []).map((part) => {
+      const key = typeof part === "object" ? part.key : part
+      return typeof key === "number" ? key : String(key)
+    }),
+    message: item.message,
+  }))
+
+/** A synchronous address builder could not run the encoder to completion. */
+export class HrefEncoderError extends Schema.TaggedError<HrefEncoderError>()("HrefEncoderError", {
+  path: Schema.String,
+  asynchronous: Schema.Boolean,
+}) {
+  override get message() {
+    return this.asynchronous ? "This address needs an asynchronous encoder. Use route.link()." : "The address encoder failed."
+  }
+}
+
 /** A route matched, but its params schema refused the segments. */
 export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()("InvalidRouteParams", {
   path: Schema.String,
   fields: Schema.Array(Schema.String),
+  issues: Schema.optional(ValidationIssues),
 }) {
   override get message() {
     const noun = this.fields.length === 1 ? "el parámetro" : "los parámetros"
@@ -38,6 +123,7 @@ export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()
 export class InvalidSearch extends Schema.TaggedError<InvalidSearch>()("InvalidSearch", {
   path: Schema.String,
   fields: Schema.Array(Schema.String),
+  issues: Schema.optional(ValidationIssues),
 }) {
   override get message() {
     const noun = this.fields.length === 1 ? "el campo" : "los campos"
@@ -129,8 +215,25 @@ type ActionFailedClass =
  * class keeps what it is given, so the generic constructor says what it does. */
 export const ActionFailed = unsafeCoerce<ActionFailedClass>(ActionFailedSchema)
 
+/** A guard of the action or an enclosing layout refused the submitted operation. */
+export class ActionGuardFailed extends Schema.TaggedError<ActionGuardFailed>()("ActionGuardFailed", {
+  intent: Schema.String,
+  routeId: Schema.String,
+  error: Schema.Unknown,
+}) {
+  override get message() { return messageOf(this.error) }
+}
+
+export class ActionRedirected extends Schema.TaggedError<ActionRedirected>()("ActionRedirected", {
+  intent: Schema.String,
+  href: Schema.String,
+}) {
+  override get message() { return this.href }
+}
+
 /** The form's fields did not fit the action's input schema. */
 export class InvalidActionInput extends Schema.TaggedError<InvalidActionInput>()("InvalidActionInput", {
+  issues: Schema.optional(ValidationIssues),
   intent: Schema.String,
   issue: Schema.String,
 }) {
@@ -150,6 +253,6 @@ export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefe
 }
 
 /** Why an action failed, as a schema: what decodes it, its expected error `unknown`. */
-export const ActionError = Schema.Union([ActionFailedSchema, InvalidActionInput, ActionDefect])
+export const ActionError = Schema.Union([ActionFailedSchema, InvalidActionInput, ActionDefect, ActionGuardFailed, ActionRedirected])
 /** Why an action failed, with its own error type: the schema's, typed by the action. */
-export type ActionError<E> = ActionFailed<E> | InvalidActionInput | ActionDefect
+export type ActionError<E> = ActionFailed<E> | InvalidActionInput | ActionDefect | ActionGuardFailed | ActionRedirected

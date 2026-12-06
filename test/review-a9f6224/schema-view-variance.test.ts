@@ -22,14 +22,14 @@ export function viewAsksForMore() {
     p: {
       view: {
         // @ts-expect-error The view asks for `name`, which the loader does not return.
-        ready: (props: ViewProps<{}, { id: string; name: string }, {}, never>) =>
+        ready: (props: ViewProps<{}, { id: string; name: string }, {}>) =>
           document.createTextNode(props.data.name.toUpperCase()),
       },
     },
   })
 }
 
-const named = (props: ViewProps<{}, { id: string; name: string }, {}, never>) =>
+const named = (props: ViewProps<{}, { id: string; name: string }, {}>) =>
   document.createTextNode(props.data.name.toUpperCase())
 
 export function namedViewAsksForMore() {
@@ -54,7 +54,7 @@ it("a route view is drawn with what its loader returns", async () => {
     const router = yield* Router.make({ routes: [fits] }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
-    yield* Effect.sleep("10 millis")
+    yield* router.firstScreen
     const host = document.createElement("div")
     yield* Outlet.mount(router, host, views, {
       notFound: () => document.createTextNode("not found"),

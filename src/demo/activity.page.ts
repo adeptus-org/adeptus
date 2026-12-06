@@ -1,12 +1,13 @@
 import type { Page } from "../router/web"
 import type { Activity } from "./api"
 import type { activity } from "./routes"
-import { backLink, element, fragment, heading } from "./views"
+import { dom } from "./views"
 
 // A module of its own, loaded when the activity page is first drawn (Page.lazy).
 // The page commits at once: its skeleton is drawn meanwhile.
 
 export const activityView: Page.View<typeof activity, "ready"> = (props) => {
+  const { element, heading, fragment, backLink } = dom(props.document)
   const intro = element("header", "view-heading")
   intro.append(
     heading("Actividad"),

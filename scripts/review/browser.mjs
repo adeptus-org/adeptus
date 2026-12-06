@@ -9,16 +9,17 @@ let base
 const engine = process.env.ENGINE ?? "chromium"
 const mode = process.env.MODE ?? "native"
 before(async () => {
-  server = await createServer({server:{host:"127.0.0.1",port:0,hmr:false},logLevel:"error"})
+  server = await createServer({server:{host:"127.0.0.1",port:0},logLevel:"error"})
   await server.listen()
   base = "http://127.0.0.1:" + server.httpServer.address().port
   browser = await ({chromium,webkit})[engine].launch(engine==="chromium" ? {ignoreDefaultArgs:["--disable-back-forward-cache"]} : {})
 })
 after(async () => { await browser?.close(); await server?.close() })
-async function atHome(t) {
+async function atHome(t, init) {
   const page = await browser.newPage({viewport:{width:900,height:700},reducedMotion:"reduce"})
   t.after(() => page.close())
   await page.addInitScript(mode => localStorage.setItem("effect-router:commit", mode), mode)
+  if (init) await page.addInitScript(init)
   await page.goto(base)
   await page.locator("[data-project=atlas]").waitFor()
   return page
@@ -51,4 +52,25 @@ test("Atrás devuelve también el desplazamiento horizontal de la entrada", asyn
   await page.waitForURL(base+"/")
   await page.locator("[data-project=atlas]").waitFor()
   await page.waitForFunction(()=>window.scrollX===350, undefined, {timeout:1500})
+})
+
+test("el reemplazo HMR cierra el ámbito de los controles antes de volver a montarlos", async t => {
+  const page = await atHome(t, () => {
+    window.controlSignals = []
+    const add = EventTarget.prototype.addEventListener
+    EventTarget.prototype.addEventListener = function(type, listener, options) {
+      if (this instanceof HTMLElement && this.id === "via-router" && type === "click") {
+        window.controlSignals.push(options?.signal)
+      }
+      return add.call(this, type, listener, options)
+    }
+  })
+  assert.deepEqual(await page.evaluate(() => window.controlSignals.map(signal => signal?.aborted)), [false])
+  const client = server.environments.client
+  const main = await client.moduleGraph.getModuleByUrl("/src/main.ts")
+  assert.ok(main)
+  await client.reloadModule(main)
+  await page.waitForFunction(() => window.controlSignals.length === 2)
+  assert.deepEqual(await page.evaluate(() => window.controlSignals.map(signal => signal?.aborted)), [true, false])
+  await page.locator("[data-project=atlas]").waitFor()
 })

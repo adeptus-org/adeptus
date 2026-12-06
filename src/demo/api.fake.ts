@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Ref, Schema } from "effect"
+import { Context, Effect, Layer, Option, Ref, Schema, Stream, SubscriptionRef } from "effect"
 import {
   Activity,
   ActivityUnavailable,
@@ -9,7 +9,7 @@ import {
   ProjectCard,
   ProjectFailure,
 } from "./api"
-import type { Artwork, ProjectId } from "./api"
+import type { Artwork, Owner, ProjectId } from "./api"
 
 // The demo's implementation of ProjectApi, apart from its contract: the routes (and
 // a server that imports them) never bring it along.
@@ -26,13 +26,42 @@ const projectMembers: Record<Artwork, ReadonlyArray<string>> = {
   prisma: ["Carla Núñez, fotografía", "Diego Vela, dirección de arte"],
 }
 
+const projectOwners: Record<Artwork, Owner> = {
+  atlas: { name: "Lucía Ferrer", role: "Edición", email: "lucia@estudio.example" },
+  orbita: { name: "Ana Ibarra", role: "Dirección", email: "ana@estudio.example" },
+  prisma: { name: "Diego Vela", role: "Dirección de arte", email: "diego@estudio.example" },
+}
+
 export type Scenario = "success" | "origin" | "destination" | "action"
+
+/** Who is signed in to the demo: Alice or Bob. The app's session, which the router
+ * follows (Session.fromRef) and the fake API reads as its cookie. */
+export const DemoUser = Schema.Literals(["alice", "bob"])
+export type DemoUser = typeof DemoUser.Type
+export class SignedIn extends Context.Service<SignedIn, SubscriptionRef.SubscriptionRef<DemoUser>>()("demo/SignedIn") {
+  static readonly layerAs = (user: DemoUser) => Layer.effect(SignedIn, SubscriptionRef.make<DemoUser>(user))
+}
+
+/** While true, Alice's inbox answers only once it is let go: to see her late answer
+ * arrive after Bob signed in. */
+export class HoldAlice extends Context.Service<HoldAlice, SubscriptionRef.SubscriptionRef<boolean>>()("demo/HoldAlice") {
+  static readonly layer = Layer.effect(HoldAlice, SubscriptionRef.make(false))
+}
+
+const inboxes: Record<DemoUser, ReadonlyArray<string>> = {
+  alice: ["Alice: revisar las pruebas de color de Atlas", "Alice: confirmar la sesión de fotos de Prisma"],
+  bob: ["Bob: enviar los créditos de Órbita", "Bob: cerrar el presupuesto de impresión"],
+}
 
 /** What the next project load does. The demo's panel sets it; a test sets its own. */
 export class NextScenario extends Context.Service<NextScenario, Ref.Ref<Scenario>>()("demo/NextScenario") {
   static readonly layer = Layer.effect(NextScenario, Ref.make<Scenario>("success"))
 }
 
+
+/** Where the API is: the page's own origin in the browser (relative addresses), the
+ * request's on a server, which has no page to be relative to. */
+export const ApiOrigin = Context.Reference<string>("demo/ApiOrigin", { defaultValue: () => "" })
 
 // The wire --------------------------------------------------------------------
 
@@ -55,7 +84,7 @@ const Refusal = Schema.Struct({
 
 const UNREACHED = "No se pudo contactar con el servidor."
 
-const ask = (url: string, init?: RequestInit) =>
+const askAt = (url: string, init?: RequestInit) =>
   Effect.tryPromise({
     try: async (signal): Promise<Answer> => {
       const response = await fetch(url, { ...init, signal })
@@ -82,10 +111,14 @@ const decodedAs = <A, E>(schema: Schema.Codec<A, unknown>, onFailure: (refusal: 
 /** The catalog on the demo's server (server/projects.ts): what an action changes
  * there is what every later read gets. Notes and members stay in memory. Every
  * answer is decoded with its schema, and what does not decode is a typed failure. */
-export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario> = Layer.effect(
+export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | SignedIn | HoldAlice> = Layer.effect(
   ProjectApi,
   Effect.gen(function*() {
     const scenario = yield* NextScenario
+    const signedIn = yield* SignedIn
+    const hold = yield* HoldAlice
+    const origin = yield* ApiOrigin
+    const ask = (path: string, init?: RequestInit) => askAt(origin + path, init)
     // A scenario other than success is spent by the call it is meant for.
     const next = (forAction: boolean) =>
       Ref.modify(scenario, (now) =>
@@ -110,20 +143,32 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario> = Laye
           Effect.flatMap(decodedAs(Schema.Array(ProjectCard), unavailable)),
         )
       },
-      find: (id) =>
+      find: (id, request) =>
         Effect.gen(function*() {
           const fail = yield* next(false)
           const failure = (refusal: typeof Refusal.Type) =>
             new ProjectFailure({ presentation: refusal.presentation ?? "destination", message: refusal.message })
-          const answer = yield* ask(`/api/projects/${id}${fail ? `?fail=${fail}` : ""}`).pipe(
+          const answer = yield* ask(`/api/projects/${id}${fail ? `?fail=${fail}` : ""}`, { cache: request?.cache ?? "default" }).pipe(
             Effect.mapError((error) => new ProjectFailure({ presentation: "origin", message: error.message })),
           )
-          return yield* decodedAs(Project, failure)(answer)
+          const project = yield* decodedAs(Project, failure)(answer)
+          // Its headers say how it may be reused: handed over once it is known good.
+          request?.respond?.(answer.response)
+          return project
         }),
       toggleFavorite: (id) => change(id, "favorite"),
       rename: (id, title) => change(id, "title", { title }),
+      inbox: () =>
+        Effect.gen(function*() {
+          // Who is signed in as the request leaves, as a cookie would say.
+          const user = yield* SubscriptionRef.get(signedIn)
+          yield* Effect.sleep("600 millis")
+          if (user === "alice") yield* Stream.runDrain(Stream.takeWhile(SubscriptionRef.changes(hold), (held) => held))
+          return inboxes[user]
+        }),
       notes: (artwork) => Effect.as(Effect.sleep("1.4 seconds"), projectNotes[artwork]),
       members: (artwork) => Effect.as(Effect.sleep("2.4 seconds"), projectMembers[artwork]),
+      owner: (artwork) => Effect.as(Effect.sleep("400 millis"), projectOwners[artwork]),
       activity: ({ cache, respond }) => {
         const unavailable = () => new ActivityUnavailable({ message: "No se pudo cargar la actividad." })
         return ask("/api/activity", { cache: cache ?? "default" }).pipe(

@@ -1,11 +1,14 @@
 import { Motion, Page } from "../router/web"
-import { activity, catalog, project, projectEdit, projectLayout } from "./routes"
+import { activity, catalog, inbox, project, projectEdit, projectLayout, projectOwner } from "./routes"
 import {
   activityLoadingView,
   catalogView,
+  inboxLoadingView,
+  inboxView,
   projectErrorView,
   projectLayoutView,
   projectLoadingView,
+  projectOwnerView,
   projectView,
 } from "./views"
 
@@ -22,7 +25,8 @@ export const pages = [
   Page.of(projectLayout, { views: { ready: projectLayoutView, error: projectErrorView } }),
   Page.of(project, {
     views: {
-      ready: projectView,
+      ready: (props) =>
+        projectView(props, (open) => project.href({ id: props.params.id }, { search: { open: open.length ? open : undefined } })),
       error: projectErrorView,
       // Entered by its address with nothing kept in the entry: the skeleton. With
       // something kept (F5, Back into a fresh document), that is drawn instead.
@@ -41,9 +45,18 @@ export const pages = [
     },
     transitions: { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) },
   }),
+  // Its data is a query built from two others: a server draws it and ships only its success.
+  Page.of(projectOwner, {
+    views: { ready: projectOwnerView, error: projectErrorView, loading: projectLoadingView },
+    transitions: { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) },
+  }),
   Page.of(activity, {
     // Committed at once: the skeleton is drawn while the data and the module load.
     views: { ready: Page.lazy(() => import("./activity.page").then((module) => module.activityView)), loading: activityLoadingView },
     transitions: { enter: Motion.slideIn({ from: "bottom", distance: "1rem" }), exit: Motion.fadeOut({ duration: 160 }) },
+  }),
+  Page.of(inbox, {
+    // Committed at once: its skeleton, also while it is loaded again for another user.
+    views: { ready: inboxView, loading: inboxLoadingView },
   }),
 ]

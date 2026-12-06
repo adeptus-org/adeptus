@@ -7,7 +7,9 @@ import type { Connect } from "vite"
  * list included. It answers as slowly as a real one, so the router's waiting shows.
  *
  * GET  /api/projects?q=            the list
- * GET  /api/projects/:id?fail=     one project (fail=origin|destination to simulate)
+ * GET  /api/projects/:id?fail=     one project (fail=origin|destination to simulate):
+ *                                  private, no-cache, with an ETag of its revision, and a
+ *                                  304 with no body when the client's is current
  * POST /api/projects/:id/favorite  toggles it            (?fail=action to refuse)
  * POST /api/projects/:id/title     { title }             (?fail=action to refuse)
  * POST /api/reset                  back to the start, for the tests
@@ -44,6 +46,13 @@ const initial = (): Array<Stored> => [
  * (not JSON, `null`, a title that is not a string) is refused with a 400. */
 const FavoriteBody = Schema.fromJsonString(Schema.Struct({}))
 const TitleBody = Schema.fromJsonString(Schema.Struct({ title: Schema.String }))
+
+/** A project's revision: a hash of what it is, so any change to it is a new one. */
+const revisionOf = (project: Stored) => {
+  let hash = 0
+  for (const char of JSON.stringify(project)) hash = (Math.imul(31, hash) + char.charCodeAt(0)) | 0
+  return (hash >>> 0).toString(36)
+}
 
 const plain = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
 
@@ -100,7 +109,18 @@ export function projectsApi(): Connect.NextHandleFunction {
             message: `No se pudo abrir ${project.title}. Comprueba la conexión e inténtalo otra vez.`,
           })
         }
-        send(200, project)
+        // Kept by the browser, and asked again on every read: a 304 when nothing changed,
+        // whoever changed it (an action, or anything else that writes the catalog).
+        const etag = `"${revisionOf(project)}"`
+        response.setHeader("cache-control", "private, no-cache")
+        response.setHeader("etag", etag)
+        if (request.headers["if-none-match"] === etag) {
+          response.statusCode = 304
+          return response.end()
+        }
+        response.statusCode = 200
+        response.setHeader("content-type", "application/json")
+        response.end(JSON.stringify(project))
       })
     }
     const change = (act: (project: Stored) => string | null) =>

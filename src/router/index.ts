@@ -18,11 +18,15 @@ export {
   FormFields,
   FreshnessMode,
   LinkStatus,
+  Redirect,
   ResourceState,
   Route,
   Values,
 } from "./core/Route"
 export type {
+  AnyGuard,
+  Guard,
+  GuardContext,
   ActionFailureOf,
   ActionResultOf,
   ActionsOf,
@@ -38,7 +42,6 @@ export type {
   RoutesOf,
   SearchOf,
   ServicesOf,
-  VisitTypeOf,
 } from "./core/Route"
 export {
   ActionRun,
@@ -64,3 +67,8 @@ export {
 } from "./core/Router"
 export type { ActionRunOf, LayoutScreenOf, LayoutsOf, Router as RouterService, RouterOptions } from "./core/Router"
 export type { CacheKey } from "./core/Store"
+export type { RouteQuery } from "./core/RouteQuery"
+/** The router's own queries: data loaded by its arguments and shared, kept in its store. */
+export * as Query from "./core/Query"
+/** Whose data the router holds: the app's session publishes it, the router follows it. */
+export * as Session from "./core/Session"

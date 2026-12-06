@@ -1,0 +1,41 @@
+import { Cause, Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect"
+import { KeyValueStore, Persistence } from "effect/persistence"
+import { expect, it } from "vitest"
+import { Store } from "../src/router/advanced"
+
+const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
+  Effect.runPromise(Effect.scoped(task).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)))
+
+const counter = Store.key<number>("counter")
+
+// A write builds the entry it commits after waiting on storage (the key's version).
+// What a read puts in the entry meanwhile, outside the key's lock, must survive it.
+it("a write waiting on its version keeps the schema a read installed meanwhile", () => run(Effect.gen(function*() {
+  const backing = yield* KeyValueStore.KeyValueStore
+  const inside = yield* Deferred.make<void>()
+  const release = yield* Deferred.make<void>()
+  let armed = true
+  const kv = KeyValueStore.KeyValueStore.of({ ...backing,
+    get: (name) => backing.get(name).pipe(Effect.tap(() => {
+      if (!armed || name !== "effect-router:version:counter") return Effect.void
+      armed = false
+      return Effect.andThen(Deferred.succeed(inside, undefined), Deferred.await(release))
+    })),
+  })
+  const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
+  const writer = yield* Effect.forkChild(store.set(counter, 2))
+  yield* Deferred.await(inside)
+  // Installs the key's schema and starts a load that never answers.
+  const reader = yield* Effect.forkChild(
+    store.read("counter", { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.never }),
+    { startImmediately: true },
+  )
+  yield* Deferred.succeed(release, undefined)
+  yield* Fiber.join(writer)
+  expect(store.peek("counter", Infinity)?.data).toBe(2)
+  // The schema is still the key's: a write that does not fit it is refused.
+  const wrong = yield* Effect.exit(store.set(Store.key<string>("counter"), "two"))
+  expect(Exit.isFailure(wrong) && Cause.hasDies(wrong.cause)).toBe(true)
+  expect(store.peek("counter", Infinity)?.data).toBe(2)
+  yield* Fiber.interrupt(reader)
+})))

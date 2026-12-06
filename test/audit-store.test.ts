@@ -1,8 +1,8 @@
 // From the Effect audit of 454e357: the store's shared keys.
-import { Deferred, Effect, Fiber, Schema, Scope } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
@@ -35,21 +35,18 @@ it("two updates of one key, one held at the version, both count", () => run(Effe
   expect(store.peek(counter, Infinity)?.data).toBe(2)
 })))
 
-it("a key shared by routes with other schemas never hands one route the other's value", () =>
+// Data of two types under one key was a route's own `key` with a `persist.data` each;
+// a route's data that is kept is now a query's entry, whose key is its query's name and
+// arguments: two of another type never share one.
+it("routes whose data are queries of other types never share an entry", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const count = Route.define("/count", {
-      id: "count",
-      key: () => "shared",
-      load: () => Effect.succeed(123),
-      persist: { data: Schema.Number },
-    })
-    const label = Route.define("/label", {
-      id: "label",
-      key: () => "shared",
-      load: () => Effect.succeed("one two three"),
-      persist: { data: Schema.String },
-    })
-    const router = yield* Router.make({ routes: [count, label] })
+    class Count extends Query.Service<Count>()("audit/Count", { success: Schema.Number, staleTime: "1 minute" }) {}
+    class Label extends Query.Service<Label>()("audit/Label", { success: Schema.String, staleTime: "1 minute" }) {}
+    const count = Route.define("/count", { id: "count", load: () => Route.query(Count, {}), persist: true })
+    const label = Route.define("/label", { id: "label", load: () => Route.query(Label, {}), persist: true })
+    const router = yield* Router.make({ routes: [count, label] }).pipe(
+      Effect.provide(Layer.mergeAll(Count.toLayer(() => Effect.succeed(123)), Label.toLayer(() => Effect.succeed("one two three")))),
+    )
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     yield* router.navigate("/label")
     const screen = router.snapshot().screen

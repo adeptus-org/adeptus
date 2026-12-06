@@ -2,10 +2,13 @@
 // Starts its own Vite server; needs Playwright's browsers (npx playwright install chromium webkit).
 import { chromium, webkit } from "playwright"
 import { createServer } from "vite"
+import { startSsr } from "../server.ts"
 
-const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: "error" })
+// Ports of its own, unless E2E_PORT says others (another checkout running its e2e at once).
+const PORT = Number(process.env.E2E_PORT ?? 5199)
+const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: "error" })
 await server.listen()
-const BASE = "http://localhost:5199"
+const BASE = `http://localhost:${PORT}`
 const ORBITA = "/projects/732215c3-80d5-42c1-b515-10842e90b860"
 const PRISMA = "/projects/62f6c459-e617-40b8-8506-e77225feae2b"
 const ATLAS = "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d"
@@ -56,6 +59,9 @@ async function scenario(type, mode) {
   // 1. A link: the URL waits for the data.
   await page.evaluate(() => window.scrollTo(0, 400))
   await press(page, "[data-project=orbita] a")
+  // The navigate event reaches the router a turn after the click (its decision decodes
+  // the address with the route's schemas first): read once the load is under way.
+  await until(page, () => document.querySelector("#pending").textContent !== "listo" || location.pathname !== "/")
   const during = await read(page)
   const left = await page.evaluate(() => scrollY) // where the list was left: the click scrolls the link into view
   check("el enlace no mueve la URL mientras carga", during.path === "/" && during.pending.startsWith("cargando"), during)
@@ -66,8 +72,25 @@ async function scenario(type, mode) {
   check("commit tras la carga, scroll arriba y foco en el título", after.path === ORBITA && top === 0 && (focused === "H1" || focused === "H2"), { after, top, focused })
 
   // 2. Notes open state is kept in the entry; Back restores scroll after the data.
+  // Opening a section writes it into the query (?open=notes), replacing the entry:
+  // the same screen, in place, without moving the scroll or growing the history.
+  const entriesOpen = await page.evaluate(() => navigation.entries().length)
+  const screenBefore = await page.evaluate(() => document.querySelector("#view h1"))
+  await page.evaluate(() => window.scrollTo(0, 120))
   await press(page, "summary")
+  await until(page, () => location.search === "?open=notes")
   await page.waitForTimeout(100)
+  const opened = await page.evaluate(() => ({
+    entries: navigation.entries().length,
+    scrollY,
+    open: document.querySelector("details").open,
+    source: document.querySelector("#source").textContent,
+  }))
+  check(
+    "abrir una sección la pone en la URL (?open=notes) con replace, sin redibujar ni mover el scroll",
+    opened.entries === entriesOpen && opened.open && opened.scrollY === 120 && screenBefore !== null,
+    opened,
+  )
   await goBack(page)
   await settled(page, "Proyectos")
   await page.waitForTimeout(100)
@@ -75,7 +98,11 @@ async function scenario(type, mode) {
   check("Atrás restaura el scroll de la lista", left > 0 && Math.abs(back - left) < 2, { back, left })
   await goForward(page)
   await settled(page, "Órbita")
-  check("Adelante encuentra las notas abiertas (visit en la entrada)", await page.evaluate(() => document.querySelector("details").open), null)
+  check(
+    "Adelante encuentra las notas abiertas (en la query de la URL)",
+    await page.evaluate(() => location.search === "?open=notes" && document.querySelector("details").open),
+    null,
+  )
   // Resources: the screen is drawn without them, and they arrive by themselves.
   await until(page, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
   const members = await page.evaluate(() => document.querySelector("[data-section=members] .notes-content").textContent)
@@ -283,7 +310,8 @@ async function scenario(type, mode) {
   // 9. Entered by its address with nothing kept: the route's skeleton, then the data.
   // (The tab's sessionStorage, where the store keeps what it holds, is emptied first.)
   await page.evaluate(() => {
-    for (const key of Object.keys(sessionStorage)) if (key.startsWith("effect-router:")) sessionStorage.removeItem(key)
+    // The store's, any session's (effect-router:…, effect-router.alice:…).
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith("effect-router")) sessionStorage.removeItem(key)
   })
   await page.request.post(BASE + "/api/reset")
   await page.goto(BASE + ATLAS, { waitUntil: "commit" })
@@ -314,13 +342,14 @@ async function scenario(type, mode) {
   const revalidated = await page.evaluate(() => document.querySelector(".detail-meta").textContent)
   check("F5: revalida detrás, y el servidor confirma lo guardado", revalidated.includes("Sí"), revalidated)
   const kept = await page.evaluate(() => document.querySelector("[data-section=members]").open)
-  check("F5 conserva la visita (state de la entrada)", kept, null)
+  check("F5 conserva las secciones abiertas (?open= en la URL)", kept, await page.evaluate(() => location.search))
 
   await browser.close()
 }
 
-// With the store over localStorage, another tab draws what the first one loaded
-// at once, and loads it again behind it.
+// With the store over localStorage, another tab draws what the first one loaded at
+// once (the project's query entry and its notes and members, all in the store), and
+// loads it again behind it.
 async function anotherTab(type) {
   const browser = await type.launch()
   const context = await browser.newContext()
@@ -328,6 +357,7 @@ async function anotherTab(type) {
   const first = await context.newPage()
   await first.goto(BASE + PRISMA)
   await settled(first, "Prisma")
+  await until(first, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
   const second = await context.newPage()
   await second.goto(BASE + PRISMA, { waitUntil: "commit" })
   await until(second, () => document.querySelector("#view h1") !== null || document.querySelector("#view .skeleton") !== null)
@@ -335,9 +365,14 @@ async function anotherTab(type) {
     skeleton: document.querySelector("#view .skeleton") !== null,
     h1: document.querySelector("#view h1")?.textContent,
     source: document.querySelector("#source").textContent,
+    members: document.querySelector("[data-section=members] .notes-content")?.dataset.state,
   }))
   console.log(`${type.name()}, otra pestaña con localStorage`)
-  check("otra pestaña dibuja lo que guardó la primera, sin skeleton, y revalida", !seen.skeleton && seen.h1 === "Prisma" && seen.source.includes("localStorage"), seen)
+  check(
+    "otra pestaña dibuja lo que guardó la primera (la entrada de la query y sus resources), sin skeleton, y revalida",
+    !seen.skeleton && seen.h1 === "Prisma" && seen.source.includes("localStorage") && seen.members === "Ready",
+    seen,
+  )
   await until(second, () => document.querySelector("#source").textContent === "red")
   await browser.close()
 }
@@ -384,14 +419,190 @@ async function httpFreshness(type) {
   await browser.close()
 }
 
+// The session: Alice's inbox, Bob signs in on the same page while her answer is held,
+// her answer is let go after: Bob's is what shows, then Back and F5 keep it his.
+async function sessionSwitch(type) {
+  const browser = await type.launch()
+  const page = await browser.newPage()
+  await page.goto(BASE + "/")
+  await settled(page, "Proyectos")
+  console.log(`${type.name()}, sesión Alice → Bob`)
+  const inboxItems = () => page.evaluate(() => [...document.querySelectorAll(".inbox-item")].map((item) => item.textContent))
+  // Alice's answer is held: her inbox is still loading when Bob signs in.
+  await press(page, "#hold-alice")
+  await press(page, "a[href='/inbox']")
+  await until(page, () => location.pathname === "/inbox")
+  await page.waitForTimeout(300)
+  await press(page, "input[name=user][value=bob]")
+  await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
+  const shown = await inboxItems()
+  check("cambio de sesión en la misma página: se ve la bandeja de Bob", shown.every((item) => item.startsWith("Bob:")), shown)
+  // Alice's answer arrives now.
+  await press(page, "#hold-alice")
+  await page.waitForTimeout(1200)
+  const after = await inboxItems()
+  check("la respuesta tardía de Alice no aparece", after.every((item) => item.startsWith("Bob:")), after)
+  await press(page, ".brand")
+  await settled(page, "Proyectos")
+  await goBack(page)
+  await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
+  const back = await inboxItems()
+  check("Atrás a la bandeja: la de Bob", back.every((item) => item.startsWith("Bob:")), back)
+  await page.reload()
+  await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
+  const reloaded = await inboxItems()
+  check("F5 en la bandeja: la de Bob", reloaded.every((item) => item.startsWith("Bob:")), reloaded)
+  await browser.close()
+}
+
+// The first screen rendered on the server (npm run dev:ssr): the HTML has the project
+// drawn and the payload with the query's entry; the client hydrates the cache with it
+// and draws the same screen without asking the API for the project again.
+const SSR = `http://localhost:${PORT - 1}`
+async function serverRendered(type) {
+  const browser = await type.launch()
+  const page = await browser.newPage()
+  await page.request.post(SSR + "/api/reset")
+  console.log(`${type.name()}, primera pantalla del servidor`)
+  const html = await (await page.request.get(SSR + ATLAS, { headers: { accept: "text/html" } })).text()
+  const view = html.slice(html.indexOf('<main id="view"'), html.indexOf("</main>"))
+  const payload = JSON.parse(html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  check(
+    "SSR: el HTML trae la ficha pintada y el payload con la entrada de la query",
+    view.includes('<h1 class="view-title">Atlas</h1>') && view.includes("Diseño editorial") && payload?.rendered === true &&
+      payload?.status === 200 && payload?.entries?.length === 1 && payload.entries[0].query === "demo/ProjectById" &&
+      payload.entries[0].result._tag === "Success",
+    { view: view.slice(0, 200), payload: payload && { ...payload, entries: payload.entries?.map((entry) => entry.key) } },
+  )
+  // Streamed: the first chunk has the project drawn and its notes and members pending;
+  // they follow in the same response, as late entries, once the server has them.
+  const streamed = await fetch(SSR + ATLAS, { headers: { accept: "text/html" } })
+  const reader = streamed.body.getReader()
+  const decoder = new TextDecoder()
+  const firstChunk = decoder.decode((await reader.read()).value)
+  const firstPayload = JSON.parse(firstChunk.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  let restChunks = ""
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) restChunks += decoder.decode(chunk.value)
+  check(
+    "SSR en streaming: la ficha llega antes que sus notas y miembros, que siguen en la misma respuesta",
+    firstChunk.includes('<h1 class="view-title">Atlas</h1>') && !firstChunk.includes("data-router-late") &&
+      firstPayload?.pending?.map((one) => one.query).sort().join() === "demo/MembersOf,demo/NotesOf" &&
+      (restChunks.match(/data-router-late/g) ?? []).length === 2 && restChunks.endsWith("</html>"),
+    { pending: firstPayload?.pending, late: (restChunks.match(/data-router-late/g) ?? []).length },
+  )
+  const asked = []
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/projects")) asked.push(request.url())
+  })
+  const openHtml = await (await page.request.get(SSR + ATLAS + "?open=members", { headers: { accept: "text/html" } })).text()
+  check(
+    "SSR: la sección abierta en la URL (?open=members) llega abierta en el HTML",
+    /<details open[^>]*data-section="members"/.test(openHtml) && !/<details open[^>]*data-section="notes"/.test(openHtml),
+    openHtml.match(/<details[^>]*>/g),
+  )
+  await page.goto(SSR + ATLAS, { waitUntil: "commit" })
+  // The server's HTML first: the title is there before the client runs.
+  await until(page, () => document.querySelector("#view h1") !== null)
+  const before = await page.evaluate(() => ({ h1: document.querySelector("#view h1").textContent, skeleton: !!document.querySelector("#view .skeleton") }))
+  await until(page, () => document.querySelector("#view")?.dataset.route === "project")
+  const after = await page.evaluate(() => ({
+    h1: document.querySelector("#view h1")?.textContent,
+    skeleton: !!document.querySelector("#view .skeleton"),
+    source: document.querySelector("#source").textContent,
+  }))
+  check("SSR: el cliente arranca con la misma ficha, sin skeleton", before.h1 === "Atlas" && !before.skeleton && after.h1 === "Atlas" && !after.skeleton && after.source === "cache", { before, after })
+  await page.waitForTimeout(1500)
+  check("SSR: el cliente no vuelve a pedir el proyecto", asked.length === 0, asked)
+  // The notes and members came in the response: drawn without the client asking.
+  await until(page, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
+  check("SSR en streaming: notas y miembros llegan de la respuesta", true, null)
+
+  // Interactive before the last chunk: the app has started and a link navigates while
+  // the response is still open (its members are still on their way).
+  const early = await browser.newPage()
+  await early.goto(SSR + ATLAS, { waitUntil: "commit" })
+  await until(early, () => document.querySelector("#view")?.dataset.route === "project")
+  const openBefore = await early.evaluate(() => self.__effectRouterLate?.ended === false)
+  await press(early, ".back-link")
+  await until(early, () => document.querySelector("#view h1")?.textContent === "Proyectos")
+  check("SSR en streaming: la página navega antes del último trozo", openBefore, null)
+  await early.close()
+  // And from there it is the client's router: an action goes to the API as always.
+  await press(page, ".favorite-heart")
+  await until(page, () => document.querySelector(".detail-meta")?.textContent.includes("Sí"))
+  // The change (a POST) and the screen's refresh after it (a GET of the project).
+  for (let i = 0; i < 100 && asked.length < 2; i++) await page.waitForTimeout(50)
+  check("SSR: después, la acción y su revalidación van a la API", asked.length === 2 && asked[1].endsWith(ATLAS.slice("/projects".length)), asked)
+
+  // A query built from two others: "Responsable" is drawn on the server from the
+  // project and its owner, and only that query's entry crosses; the client draws it
+  // without asking for it again.
+  const ownerHtml = await (await page.request.get(SSR + ATLAS + "/responsable", { headers: { accept: "text/html" } })).text()
+  const ownerPayload = JSON.parse(ownerHtml.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  check(
+    "SSR con query compuesta: Responsable sale en el HTML, con solo su entrada",
+    ownerHtml.includes('<p class="owner-name">Lucía Ferrer</p>') && ownerPayload?.rendered === true &&
+      ownerPayload.entries.some((entry) => entry.query === "demo/ProjectWithOwner" && entry.result.value?.name === "Lucía Ferrer") &&
+      !ownerHtml.includes("lucia@estudio.example"),
+    ownerPayload && ownerPayload.entries?.map((entry) => entry.query),
+  )
+  const owner = await browser.newPage()
+  const ownerAsked = []
+  owner.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) ownerAsked.push(request.url())
+  })
+  await owner.goto(SSR + ATLAS + "/responsable", { waitUntil: "commit" })
+  await until(owner, () => document.querySelector("#view")?.dataset.route === "project-owner")
+  await owner.waitForTimeout(1500)
+  const ownerShown = await owner.evaluate(() => ({
+    name: document.querySelector(".owner-name")?.textContent,
+    skeleton: !!document.querySelector("#view .skeleton"),
+  }))
+  check(
+    "SSR con query compuesta: el cliente la dibuja sin volver a pedirla",
+    ownerShown.name === "Lucía Ferrer" && !ownerShown.skeleton && ownerAsked.length === 0,
+    { ownerShown, ownerAsked },
+  )
+  await owner.close()
+
+  // A project the catalog does not have: the server draws its error view with a 404,
+  // and ships the failure; the client draws it without asking the API again.
+  const MISSING = "/projects/00000000-0000-4000-8000-000000000000"
+  const missingResponse = await page.request.get(SSR + MISSING, { headers: { accept: "text/html" } })
+  const missingHtml = await missingResponse.text()
+  const missingPayload = JSON.parse(missingHtml.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  check(
+    "SSR de un error: 404, la vista de error en el HTML y la falla en el payload",
+    missingResponse.status() === 404 && missingPayload?.screen === "Failed" && missingPayload?.rendered === true &&
+      missingPayload.entries.some((entry) => entry.result._tag === "Failure" && entry.result.error?._tag === "ProjectFailure"),
+    { status: missingResponse.status(), entries: missingPayload?.entries?.map((entry) => entry.result._tag) },
+  )
+  const missing = await browser.newPage()
+  const missingAsked = []
+  missing.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/projects")) missingAsked.push(request.url())
+  })
+  await missing.goto(SSR + MISSING, { waitUntil: "commit" })
+  await until(missing, () => document.querySelector("#view")?.dataset.route === "project-layout" || document.querySelector("#view [role=alert], #view .error-screen") !== null)
+  await missing.waitForTimeout(1500)
+  check("SSR de un error: el cliente lo dibuja sin volver a pedirlo", missingAsked.length === 0, missingAsked)
+  await missing.close()
+  await browser.close()
+}
+
+const ssr = await startSsr(PORT - 1)
+
 try {
+  for (const type of [chromium, webkit]) await serverRendered(type)
   for (const type of [chromium, webkit]) {
     for (const mode of ["native", "emulated"]) await scenario(type, mode)
     await anotherTab(type)
+    await sessionSwitch(type)
     await httpFreshness(type)
   }
 } finally {
   await server.close()
+  await ssr.close()
 }
 console.log(failures ? `\n${failures} fallaron` : "\nTodo bien")
 process.exit(failures ? 1 : 0)

@@ -7,7 +7,7 @@ import type { ErrorViewProps, View, ViewTools } from "./View"
  * the heading marked as where the focus goes, so they read well before any style.
  */
 
-const screen = (role: "alert" | "status" | null, title: string, detail: string | null) => {
+const screen = (document: Document, role: "alert" | "status" | null, title: string, detail: string | null) => {
   const section = document.createElement("section")
   section.className = "router-screen"
   if (role) section.setAttribute("role", role)
@@ -24,13 +24,13 @@ const screen = (role: "alert" | "status" | null, title: string, detail: string |
   return section
 }
 
-export const notFound: View<ViewTools & { readonly error: RouteNotFound }> = () =>
-  screen(null, "Página no encontrada", "Ninguna ruta coincide con esta dirección.")
+export const notFound: View<ViewTools & { readonly error: RouteNotFound }> = (props) =>
+  screen(props.document, null, "Página no encontrada", "Ninguna ruta coincide con esta dirección.")
 
 export const errorView: View<ErrorViewProps<unknown>> = (props) => {
-  const section = screen("alert", "No se pudo abrir esta página", props.error.message)
+  const section = screen(props.document, "alert", "No se pudo abrir esta página", props.error.message)
   if (props.retry) {
-    const retry = document.createElement("button")
+    const retry = props.document.createElement("button")
     retry.type = "button"
     retry.textContent = "Reintentar"
     retry.addEventListener("click", props.retry)
@@ -39,8 +39,8 @@ export const errorView: View<ErrorViewProps<unknown>> = (props) => {
   return section
 }
 
-export const loadingView: View<ViewTools> = () => {
-  const section = screen("status", "Cargando…", null)
+export const loadingView: View<ViewTools> = (props) => {
+  const section = screen(props.document, "status", "Cargando…", null)
   section.setAttribute("aria-busy", "true")
   return section
 }

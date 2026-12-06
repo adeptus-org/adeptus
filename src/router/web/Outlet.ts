@@ -1,14 +1,15 @@
-import { Effect, FiberSet, Scope } from "effect"
+import { Cause, Duration, Effect, Equal, FiberHandle, FiberSet, Predicate, Scope } from "effect"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
-import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
+import type { ActionStatus, AnyRoute, LinkStatus, Values } from "../core/Route"
+import { key as storeKey } from "../core/Store"
 import type { ErrorViewProps, PageInfo, SubmitStatus, View, Views, ViewTools } from "./View"
 import type { LayoutScreen, Router, RouterState } from "../core/Router"
-import { unsafeCoerce } from "../core/coerce"
+import { detached } from "../core/services"
 
 /** The outlet draws any routes: it reads the state as the router's schema has it,
  * which is the value the router keeps, before the routes type it. */
-const erased = <Rt extends AnyRoute>(state: RouterState<Rt>) => unsafeCoerce<typeof RouterState.Type>(state)
+const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState.Type => state
 
 export interface OutletOptions {
   /** For an address no route matches (only seen on a first load). */
@@ -22,36 +23,53 @@ export interface OutletOptions {
   /** After a new page is drawn: to set the title, for instance. */
   readonly onScreen?: (outlet: HTMLElement) => void
   /** How long a navigation waits before the element that started it says it is
-   * pending, so a fast one never flashes. Defaults to 100 ms. */
-  readonly pendingAfter?: number
+   * pending, so a fast one never flashes: a Duration (`"150 millis"`), or a number of
+   * milliseconds. Defaults to 100 ms. */
+  readonly pendingAfter?: Duration.Input
+  /** The document it draws with, handed to every view (`ViewTools.document`): a
+   * server's own, one per request. Defaults to the page's. Nothing of the outlet
+   * reads the global scope's DOM when it is given. */
+  readonly document?: Document
+  /** What views' addresses are resolved against: the request's URL on a server.
+   * Defaults to the page's location. */
+  readonly base?: URL
 }
 
-type Update = (next: { data: unknown; resources: unknown; visit: unknown }) => void
+/** A node's kind, by `nodeType`: a test that reads no class of the global scope (the
+ * DOM a server draws with is its own). */
+const isElement = (node: unknown): node is Element =>
+  Predicate.hasProperty(node, "nodeType") && node.nodeType === 1
+const isParent = (node: Node): node is Element | DocumentFragment => node.nodeType === 1 || node.nodeType === 11
+
+type Update = (next: { readonly data: unknown; readonly resources: unknown; readonly search: Values }) => void
 type PageListener = (page: PageInfo) => void
 interface Link {
   readonly href: string
   readonly key: string | undefined
   readonly listener: (state: LinkStatus) => void
-  last: string
+  /** What it was last told: told again only when that changes. */
+  last: LinkStatus | null
 }
 
 interface SourceWatch {
   readonly element: Element
   readonly listener: (state: SubmitStatus) => void
-  last: string
+  /** What it was last told (the run it is about, by its id): told again only when that changes. */
+  last: { readonly status: SubmitStatus["status"]; readonly message: string | null; readonly run: number | null } | null
 }
 
 interface ActionWatch {
   readonly href: string
   readonly intent: string
   readonly listener: (state: ActionStatus) => void
-  last: string
+  last: ActionStatus | null
 }
 
 /** What one drawn view listens to, dropped with it. */
 interface Listeners {
   updates: Array<Update>
-  links: Array<Link>
+  readonly lifetime: AbortController
+  links: Set<Link>
   pages: Array<PageListener>
   actions: Array<ActionWatch>
   sources: Array<SourceWatch>
@@ -67,7 +85,19 @@ interface Level extends Listeners {
   shown: LayoutScreen
 }
 
-const listeners = (): Listeners => ({ updates: [], links: [], pages: [], actions: [], sources: [] })
+const listeners = (): Listeners => ({ lifetime: new AbortController(), updates: [], links: new Set(), pages: [], actions: [], sources: [] })
+
+/** A view may subscribe before throwing while it draws. Its owner exists only
+ * after mounting completes, so unwind a failed mount here. */
+const mountWithListeners = <A>(mount: (own: Listeners) => A): A => {
+  const own = listeners()
+  try {
+    return mount(own)
+  } catch (error) {
+    own.lifetime.abort()
+    throw error
+  }
+}
 
 /**
  * Sends a form again as it was sent: with the same button (`form.requestSubmit(button)`),
@@ -95,7 +125,7 @@ export const resubmit = (source: Element): boolean => {
  * its `data-router-outlet` is redrawn, so what the layout holds of its own (a field
  * being typed in, an open panel) stays. A layout whose data changes hears it through
  * `onUpdate`, and which page is under it through `onPage`. The same page updated in
- * place (a resource arriving, the data loaded again, the visit written) is told
+ * place (a resource arriving, the data loaded again, its query changed) is told
  * through `onUpdate` too, and is not drawn again.
  */
 export const mount = <Rt extends AnyRoute>(
@@ -105,43 +135,51 @@ export const mount = <Rt extends AnyRoute>(
   options: OutletOptions,
 ): Effect.Effect<void, never, Scope.Scope> =>
   Effect.gen(function*() {
-    // What a view asks for (a navigation, a visit, a change to the cache) runs in this
+    // What a view asks for (a navigation, a change to the cache) runs in this
     // scope, and ends with it.
-    const run = yield* FiberSet.makeRuntime<never>()
+    const run = yield* detached(FiberSet.makeRuntime<never>())
+    /** Runs what a view asks of the cache. Nobody waits for its fiber, so its failure
+     * (a change that throws, say) is logged instead of lost. */
+    const ask = (message: string, effect: Effect.Effect<unknown, unknown>) =>
+      run(Effect.tapCause(effect, (cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(message, cause)))
+    // The document it draws with, and what addresses are resolved against: given, or
+    // the page's (read only when none is given).
+    const doc = options.document ?? document
+    const base = () => options.base ?? new URL(location.href)
+    /** A warning for the app's developer, through the app's `Logger`. */
+    const warn = (message: string) => void run(Effect.logWarning(message))
     let levels: Array<Level> = []
     let page = listeners()
     let shown = -1
     /** The route's own frame around the page's state, kept while the state changes. */
-    let frame: { readonly routeId: string; readonly href: string; readonly node: Node; readonly slot: HTMLElement } | null = null
+    let frame: { readonly routeId: string; readonly href: string; readonly slot: HTMLElement; readonly listeners: Listeners } | null = null
 
     const tell = (link: Link, state: RouterState<Rt>) => {
       const found = router.link(state, link.href, link.key)
       const next: LinkStatus = { status: found.status, message: found.error?.message ?? null }
-      const said = `${next.status}\u0000${next.message}`
-      if (said === link.last) return
-      link.last = said
+      if (link.last !== null && Equal.equals(next, link.last)) return
+      link.last = next
       link.listener(next)
     }
 
     const tellAction = (watch: ActionWatch, state: RouterState<Rt>) => {
-      const run = state.actions[`${new URL(watch.href, location.origin).pathname}#${watch.intent}`]
+      const run = state.actions[`${new URL(watch.href, base()).pathname}#${watch.intent}`]
       const next: ActionStatus = {
         status: run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle",
         input: run?.status === "pending" ? run.input : null,
         message: run?.error?.message ?? null,
       }
-      const said = JSON.stringify(next)
-      if (said === watch.last) return
-      watch.last = said
+      if (watch.last !== null && Equal.equals(next, watch.last)) return
+      watch.last = next
       watch.listener(next)
     }
 
     const tellSource = (watch: SourceWatch, state: RouterState<Rt>) => {
       const run = router.actionOf(state, watch.element)
-      const status = run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle"
+      const status: SubmitStatus["status"] = run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle"
       const message = run?.error?.message ?? null
-      const said = `${status}\u0000${message}\u0000${run?.id}`
-      if (said === watch.last) return
+      const said = { status, message, run: run?.id ?? null }
+      if (watch.last !== null && Equal.equals(said, watch.last)) return
       watch.last = said
       watch.listener({
         status,
@@ -153,19 +191,23 @@ export const mount = <Rt extends AnyRoute>(
 
     const tools = (href: string, own: Listeners): ViewTools => ({
       submitState: (element, listener) => {
-        const watch = { element, listener, last: "" }
+        const watch: SourceWatch = { element, listener, last: null }
         own.sources.push(watch)
         tellSource(watch, router.snapshot())
       },
       actionState: (intent, listener) => {
-        const watch = { href, intent, listener, last: "" }
+        const watch: ActionWatch = { href, intent, listener, last: null }
         own.actions.push(watch)
         tellAction(watch, router.snapshot())
       },
-      url: new URL(href, location.origin),
-      linkState: (to, key, listener) => {
-        const link = { href: to, key, listener, last: "" }
-        own.links.push(link)
+      url: new URL(href, base()),
+      document: doc,
+      signal: own.lifetime.signal,
+      linkState: (to, key, listener, signal) => {
+        if (signal?.aborted) return
+        const link: Link = { href: to, key, listener, last: null }
+        own.links.add(link)
+        signal?.addEventListener("abort", () => own.links.delete(link), { once: true, signal: own.lifetime.signal })
         tell(link, router.snapshot())
       },
       navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
@@ -175,19 +217,19 @@ export const mount = <Rt extends AnyRoute>(
         listener({ routeId: screen.routeId, href: screen.href })
       },
       store: {
-        update: (key, change) => run(router.store.update(key, change)),
-        invalidate: (key) => run(router.store.invalidate(key)),
+        update: (key, change) => ask("A view's change to the cache failed", router.store.update(key, change)),
+        invalidate: (key) => ask("A view's invalidation failed", router.store.invalidate(key)),
       },
     })
 
     /** Where a route's frame puts its state: the element it marked. */
     const slotIn = (node: Node, routeId: string) => {
-      const marked = node instanceof Element || node instanceof DocumentFragment
+      const marked = isParent(node)
         ? node.querySelector<HTMLElement>("[data-router-slot]")
         : null
       if (marked) return marked
-      console.warn(`The layout of ${routeId} has no element marked data-router-slot; its state goes at its end.`)
-      const added = document.createElement("div")
+      warn(`The layout of ${routeId} has no element marked data-router-slot; its state goes at its end.`)
+      const added = doc.createElement("div")
       added.dataset.routerSlot = ""
       node.appendChild(added)
       return added
@@ -195,39 +237,35 @@ export const mount = <Rt extends AnyRoute>(
 
     /** Where a view is put: given whole, or with the outlet a layout marked. */
     const outletIn = (node: Node, routeId: string) => {
-      const marked = node instanceof Element || node instanceof DocumentFragment
+      const marked = isParent(node)
         ? node.querySelector<HTMLElement>("[data-router-outlet]")
         : null
       if (marked) return marked
-      console.warn(`Layout ${routeId} has no element marked data-router-outlet; its pages go at its end.`)
-      const added = document.createElement("div")
+      warn(`Layout ${routeId} has no element marked data-router-outlet; its pages go at its end.`)
+      const added = doc.createElement("div")
       added.dataset.routerOutlet = ""
       node.appendChild(added)
       return added
     }
 
-    const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Level => {
-      const route = router.routes.find((candidate) => candidate.id === layout.routeId)
+    const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Level => mountWithListeners((own) => {
       const ready = views.of(layout.routeId)?.ready.now()
-      const own = listeners()
-      if (!ready) console.warn(`The view of layout ${layout.routeId} is not loaded; its pages are drawn without it.`)
+      if (!ready) warn(`The view of layout ${layout.routeId} is not loaded; its pages are drawn without it.`)
       const node = ready
         ? ready({
           ...tools(href, own),
-          dataKey: layout.key,
+          dataKey: storeKey(layout.key),
           params: layout.params,
           search: layout.search,
           data: layout.data,
           resources: layout.resources,
-          visit: layout.visit,
-          setVisit: (visit: never) => route && run(router.setVisit(route, visit)),
           onUpdate: (listener: Update) => own.updates.push(listener),
         })
-        : document.createDocumentFragment()
+        : doc.createDocumentFragment()
       const inner = outletIn(node, layout.routeId)
       into.replaceChildren(node)
       return { ...own, routeId: layout.routeId, key: layout.key, outlet: inner, standIn: !ready, shown: layout }
-    }
+    })
 
     const draw = (state: RouterState<Rt>) => {
       const screen = erased(state).screen
@@ -242,15 +280,16 @@ export const mount = <Rt extends AnyRoute>(
       while (kept < levels.length && kept < layouts.length && stays(levels[kept]!, layouts[kept]!)) kept++
       if (kept < levels.length || kept < layouts.length) {
         shown = -1
+        frame?.listeners.lifetime.abort()
         frame = null
       }
-      levels = levels.slice(0, kept)
+      for (const level of levels.splice(kept)) level.lifetime.abort()
       for (const [i, level] of levels.entries()) {
         const layout = layouts[i]!
         if (layout !== level.shown) {
           level.shown = layout
           for (const listener of level.updates) {
-            listener({ data: layout.data, resources: layout.resources, visit: layout.visit })
+            listener({ data: layout.data, resources: layout.resources, search: layout.search })
           }
         }
       }
@@ -265,12 +304,12 @@ export const mount = <Rt extends AnyRoute>(
       const target = levels.at(-1)?.outlet ?? outlet
       if (screen.screenId === shown) {
         if (screen._tag === "Ready") {
-          for (const listener of page.updates) listener({ data: screen.data, resources: screen.resources, visit: screen.visit })
+          for (const listener of page.updates) listener({ data: screen.data, resources: screen.resources, search: screen.search })
         }
       } else {
         shown = screen.screenId
+        page.lifetime.abort()
         page = listeners()
-        const route = router.routes.find((candidate) => candidate.id === screen.routeId)
         const drawn = views.of(screen.routeId)
         const base = tools(screen.href, page)
         // A lazy view whose module is not here (it failed to load, or a screen that
@@ -298,17 +337,15 @@ export const mount = <Rt extends AnyRoute>(
             break
           case "Ready":
             node = !drawn
-              ? document.createComment(`route ${screen.routeId} has no view`)
+              ? doc.createComment(`route ${screen.routeId} has no view`)
               : readyView
               ? readyView({
                 ...base,
-                dataKey: screen.key,
+                dataKey: storeKey(screen.key),
                 params: screen.params,
                 search: screen.search,
                 data: screen.data,
                 resources: screen.resources,
-                visit: screen.visit,
-                setVisit: (visit: never) => route && run(router.setVisit(route, visit)),
                 onUpdate: (listener: Update) => page.updates.push(listener),
               })
               : options.errorView({
@@ -325,17 +362,20 @@ export const mount = <Rt extends AnyRoute>(
         const framing = screen._tag === "NotFound" || screen._tag === "Invalid" ? null : screen
         const framed = frameView && framing ? frameView : undefined
         if (!framed || !framing) {
+          frame?.listeners.lifetime.abort()
           frame = null
           target.replaceChildren(node)
         } else {
           const same = frame !== null && frame.routeId === screen.routeId && frame.href === screen.href &&
-            frame.node.parentNode === target
+            target.contains(frame.slot)
           if (!same) {
-            const made = framed({ ...tools(screen.href, page), params: framing.params, search: framing.search })
-            const slot = slotIn(made, screen.routeId!)
-            const node0 = made instanceof DocumentFragment && made.childNodes.length === 1 ? made.firstChild! : made
-            target.replaceChildren(made)
-            frame = { routeId: screen.routeId!, href: screen.href, node: node0, slot }
+            frame?.listeners.lifetime.abort()
+            frame = mountWithListeners((own) => {
+              const made = framed({ ...tools(screen.href, own), params: framing.params, search: framing.search })
+              const slot = slotIn(made, screen.routeId!)
+              target.replaceChildren(made)
+              return { routeId: screen.routeId!, href: screen.href, slot, listeners: own }
+            })
           }
           frame!.slot.replaceChildren(node)
         }
@@ -345,7 +385,7 @@ export const mount = <Rt extends AnyRoute>(
         }
         options.onScreen?.(outlet)
       }
-      for (const own of [...levels, page]) {
+      for (const own of frame ? [...levels, frame.listeners, page] : [...levels, page]) {
         for (const link of own.links) tell(link, state)
         for (const watch of own.actions) tellAction(watch, state)
         for (const watch of own.sources) tellSource(watch, state)
@@ -356,38 +396,49 @@ export const mount = <Rt extends AnyRoute>(
     // `data-navigation` ("pending", "committing", "failed"), for its own animation:
     // CSS reads it, and a view that needs more listens with `linkState`.
     let marked: { readonly element: Element; readonly id: number } | null = null
-    let waiting: ReturnType<typeof setTimeout> | undefined
-    const pendingAfter = options.pendingAfter ?? 100
+    // The wait before an element says "pending": a fiber of the outlet's scope, on the
+    // app's clock (a `TestClock` in tests), and stopped with the outlet.
+    const timer = yield* FiberHandle.make<void, never>()
+    const later = yield* FiberHandle.runtime(timer)<never>()
+    let waiting = false
+    const stopWaiting = () => {
+      if (!waiting) return
+      waiting = false
+      run(FiberHandle.clear(timer))
+    }
+    const pendingAfter = Duration.fromInputUnsafe(options.pendingAfter ?? 100)
     const unmark = () => {
-      clearTimeout(waiting)
+      stopWaiting()
       marked?.element.removeAttribute("data-navigation")
       marked = null
     }
     const mark = (state: RouterState<Rt>) => {
       const origin = state.origin
-      const element = origin?.source instanceof Element ? origin.source : null
+      const element = isElement(origin?.source) ? origin.source : null
       if (!origin || !element) return unmark()
       if (marked && (marked.element !== element || marked.id !== origin.id)) unmark()
       if (!marked) marked = { element, id: origin.id }
       switch (origin.phase) {
         case "pending":
-          if (element.getAttribute("data-navigation") === "pending" || waiting !== undefined) return
-          waiting = setTimeout(() => {
-            waiting = undefined
-            if (marked?.id === origin.id && router.snapshot().origin?.phase === "pending") {
-              element.setAttribute("data-navigation", "pending")
-            }
-          }, pendingAfter)
+          if (element.getAttribute("data-navigation") === "pending" || waiting) return
+          waiting = true
+          later(Effect.andThen(
+            Effect.sleep(pendingAfter),
+            Effect.sync(() => {
+              waiting = false
+              if (marked?.id === origin.id && router.snapshot().origin?.phase === "pending") {
+                element.setAttribute("data-navigation", "pending")
+              }
+            }),
+          ))
           return
         case "committing":
           // Only where it was seen pending: a navigation that was quick never says so.
-          clearTimeout(waiting)
-          waiting = undefined
+          stopWaiting()
           if (element.getAttribute("data-navigation") === "pending") element.setAttribute("data-navigation", "committing")
           return
         case "failed":
-          clearTimeout(waiting)
-          waiting = undefined
+          stopWaiting()
           element.setAttribute("data-navigation", "failed")
       }
     }
@@ -398,7 +449,7 @@ export const mount = <Rt extends AnyRoute>(
     const markActions = (state: RouterState<Rt>) => {
       const now = new Set<Element>()
       for (const run of erased(state).runs) {
-        if (!(run.source instanceof Element) || run.status === "done") continue
+        if (!isElement(run.source) || run.status === "done") continue
         now.add(run.source)
         if (run.status === "pending") {
           run.source.setAttribute("aria-busy", "true")
@@ -422,11 +473,13 @@ export const mount = <Rt extends AnyRoute>(
       mark(state)
       markActions(state)
     }
-    follow(router.snapshot())
-    const stop = router.subscribe(follow)
+    let stop: (() => void) | undefined
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        stop()
+        stop?.()
+        page.lifetime.abort()
+        frame?.listeners.lifetime.abort()
+        for (const level of levels) level.lifetime.abort()
         unmark()
         markActions({ ...router.snapshot(), runs: [] })
         // Unmounted: what it drew goes with it.
@@ -434,6 +487,8 @@ export const mount = <Rt extends AnyRoute>(
         delete outlet.dataset.route
       })
     )
+    follow(router.snapshot())
+    stop = router.subscribe(follow, { render: true })
   }).pipe(Effect.withSpan("Outlet.mount"))
 
 export const Outlet = { mount }

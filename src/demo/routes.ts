@@ -1,23 +1,34 @@
-import { Effect, Schema } from "effect"
+import { Effect, Schema, SchemaGetter } from "effect"
 import { Route } from "../router"
 import type { RoutesOf } from "../router"
-import { Project, ProjectApi, ProjectId } from "./api"
+import { ProjectApi, ProjectId } from "./api"
+import { InboxOf, MembersOf, NotesOf, ProjectById, ProjectWithOwner } from "./queries"
 
 const projectParams = Schema.Struct({ id: ProjectId })
-const findProject = ({ params }: { readonly params: { readonly id: ProjectId } }) =>
-  Effect.flatMap(ProjectApi, (api) => api.find(params.id))
+
+/** A section of the project's page that can be open. */
+export const ProjectSection = Schema.Literals(["notes", "members"])
+export type ProjectSection = typeof ProjectSection.Type
+
+/** Which sections are open, in the URL as `?open=notes,members`: a link keeps them,
+ * the server draws them open, and Back and Forward find them as they were left. */
+const OpenSections = Schema.String.pipe(
+  Schema.decodeTo(Schema.Array(Schema.String), { decode: SchemaGetter.split(), encode: SchemaGetter.transform((open) => open.join(",")) }),
+  Schema.decodeTo(Schema.Array(ProjectSection)),
+)
 
 /** The project's page under its layout: what "Detalles" shows. */
 export const project = Route.define("/projects/:id", {
   id: "project",
   params: projectParams,
+  search: Schema.Struct({ open: Schema.optional(OpenSections) }),
 
-  // The thing, not the address: the layout and the edit page show the same project
-  // under the same key, so they share one value and one load.
-  key: ({ params }) => `project:${params.id}`,
-
-  // The router infers Effect<Project, ProjectFailure, ProjectApi>.
-  load: findProject,
+  // The project of the address, read from the query (its entry in the store): the detail, the editor
+  // and their layout ask the same entry, so they share one fetch. `params` is typed
+  // by the route's schema and `{ id }` by the query's `args`; the router infers
+  // Project and ProjectFailure from the query. No key, no staleTime and no tags here:
+  // they are the query's.
+  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
 
   // What the page's forms send. <form method="post"> with <button name="intent"
   // value="favorite">: the router runs this instead of navigating.
@@ -30,37 +41,29 @@ export const project = Route.define("/projects/:id", {
   }),
 
   // Not needed to draw the screen: each starts once it is committed and arrives
-  // by itself. Kept in the cache, so Back finds them loaded.
+  // by itself. Each is an entry of its query, shared by any route that reads the same
+  // notes, so Back finds them loaded.
   resources: ({ data }) => ({
-    notes: Effect.flatMap(ProjectApi, (api) => api.notes(data.artwork)),
-    members: Effect.flatMap(ProjectApi, (api) => api.members(data.artwork)),
+    notes: Route.query(NotesOf, { artwork: data.artwork }),
+    members: Route.query(MembersOf, { artwork: data.artwork }),
   }),
 
-  // This visit's state, in the history entry: which sections are open.
-  visit: Schema.Struct({ open: Schema.Array(Schema.Literals(["notes", "members"])) }),
-
-  // The data and both resources are kept in the history entry too: after F5 they
-  // are drawn at once from there, and loaded again behind them.
-  persist: {
-    data: Project,
-    resources: { notes: Schema.Array(Schema.String), members: Schema.Array(Schema.String) },
-  },
+  // The data and both resources are kept in the history entry too, each with its own
+  // query's schema: after F5 they are drawn at once from there, and loaded again behind them.
+  persist: true,
 
   commit: "when-ready",
   // Typed: `error` is a ProjectFailure.
   onLoadError: (error) => error.presentation,
-  staleTime: "20 seconds",
 })
 
-/** The edit page under the same layout, sharing the project by key. */
+/** The edit page under the same layout, reading the same entry of the query. */
 export const projectEdit = Route.define("/projects/:id/editar", {
   id: "project-edit",
   params: projectParams,
-  key: ({ params }) => `project:${params.id}`,
-  load: findProject,
-  persist: { data: Project },
+  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+  persist: true,
   onLoadError: (error) => error.presentation,
-  staleTime: "20 seconds",
   actions: ({ action }) => ({
     rename: action({
       // The form's fields, decoded: a title that is empty never reaches the server.
@@ -73,20 +76,27 @@ export const projectEdit = Route.define("/projects/:id/editar", {
   }),
 })
 
+/** Who answers for the project: read from a query built from two others. A server
+ * draws it and ships only its `success`; the client draws it without loading it again. */
+export const projectOwner = Route.define("/projects/:id/responsable", {
+  id: "project-owner",
+  params: projectParams,
+  load: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
+  onLoadError: (error) => error.presentation,
+})
+
 /**
  * The project's layout: its head and its tabs, drawn once and kept while the pages
- * under it change. Its data is the project under the same key, loaded alongside the
- * page (one load for both), and a change to it (the title, on the edit page) reaches
+ * under it change. Its data is the project's entry of the query, loaded alongside the
+ * page (one fetch for both), and a change to it (the title, on the edit page) reaches
  * the head in place.
  */
 export const projectLayout = Route.define("/projects/:id", {
   id: "project-layout",
   params: projectParams,
-  key: ({ params }) => `project:${params.id}`,
-  load: findProject,
+  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
   onLoadError: (error) => error.presentation,
-  staleTime: "20 seconds",
-  children: [project, projectEdit],
+  children: [project, projectEdit, projectOwner],
 })
 
 /** The catalog's query, typed: `/?q=atlas`. Its link is `catalog.href({ search: { q } })`,
@@ -111,6 +121,14 @@ export const activity = Route.define("/activity", {
   commit: "immediate",
 })
 
-export const routes = [catalog, projectLayout, activity] as const
+/** The inbox of whoever is signed in (the panel switches Alice and Bob). Its query's
+ * arguments say nothing of who: the router keeps each session's entries apart. */
+export const inbox = Route.define("/inbox", {
+  id: "inbox",
+  load: () => Route.query(InboxOf, {}),
+  commit: "immediate",
+})
+
+export const routes = [catalog, projectLayout, activity, inbox] as const
 /** Every route, the layout's children included: what the router's screens are typed by. */
 export type AppRoute = RoutesOf<(typeof routes)[number]>
