@@ -1405,18 +1405,25 @@ export const make = <Rt extends AnyRoute>(
         Effect.gen(function*() {
           const schema = route.visitSchema
           if (!schema) return
+          // The visit it is set on, taken before the encoding, which may wait: the page
+          // by its screen (another address of the same route is another visit), a layout
+          // by its key and the entry it is on (it stays while its pages change, and each
+          // entry keeps its own).
+          const before = now().screen
+          const layoutBefore = layoutsOf(before).find((candidate) => candidate.routeId === route.id)
+          const pageBefore = before._tag === "Ready" && before.routeId === route.id ? before.screenId : null
+          if (!layoutBefore && pageBefore === null) return
           const value = yield* encoded(schema, visit)
           if (Option.isNone(value)) return
-          // Read after the encoding, which may have waited: the visit is the screen's
-          // that is on display now, and is written to its entry only.
+          // Written only if that visit is still the one on display; otherwise it is dropped.
           const screen = now().screen
-          // A layout around the page keeps its visit beside the page's.
-          const layout = layoutsOf(screen).find((candidate) => candidate.routeId === route.id)
-          if (layout) {
+          if (layoutBefore) {
+            const layout = layoutsOf(screen).find((candidate) => candidate.routeId === route.id)
+            if (!layout || layout.key !== layoutBefore.key || screen.href !== before.href) return
             writeOwn(screen.href, (own) => ({ ...own, layoutVisits: { ...own.layoutVisits, [route.id]: value.value } }))
             return yield* updateLayout(layout.key, () => ({ visit }))
           }
-          if (screen._tag !== "Ready" || screen.routeId !== route.id) return
+          if (screen.screenId !== pageBefore) return
           writeOwn(screen.href, (own) => ({ ...own, visit: value.value }))
           yield* updateScreen(screen.screenId, () => ({ visit }))
         }),
