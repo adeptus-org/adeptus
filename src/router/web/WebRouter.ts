@@ -5,6 +5,7 @@ import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { Router } from "../core/Router"
 import type { ActionRunOf, Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
+import { flatten } from "../core/Route"
 import type { ActionResultOf, AnyRoute, ErrorOf, IntentOf, RoutesOf, ServicesOf } from "../core/Route"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/Router"
@@ -15,6 +16,16 @@ import type { ErrorViewProps, View } from "./View"
 import * as Page from "./Page"
 import * as Transitions from "./Transitions"
 import { unsafeCoerce } from "../core/coerce"
+
+/** `WebRouter.typed` was asked for routes the router was not built with. */
+export class RoutesMismatch extends Schema.TaggedError<RoutesMismatch>()("RoutesMismatch", {
+  asked: Schema.Array(Schema.String),
+  built: Schema.Array(Schema.String),
+}) {
+  override get message() {
+    return `El router se construyó con otras rutas (${this.built.join(", ")}), no con ${this.asked.join(", ")}.`
+  }
+}
 
 /** Where the store keeps what it holds besides memory: `session` (the default) is
  * the tab's, `local` is shared by the tabs of the origin, `memory` goes with the page. */
@@ -122,9 +133,20 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
   }
 
   /** The service, typed by the routes it was built with: `yield* WebRouter.typed(routes)`. */
-  static readonly typed = <const Routes extends ReadonlyArray<AnyRoute>>(_routes: Routes) =>
-    // The service, read typed by the routes it was built with.
-    unsafeCoerce<Context.Key<WebRouter, RouterService<TreeOf<Routes>>>>(WebRouter)
+  static readonly typed = <const Routes extends ReadonlyArray<AnyRoute>>(
+    routes: Routes,
+  ): Effect.Effect<RouterService<TreeOf<Routes>>, never, WebRouter> =>
+    Effect.flatMap(WebRouter, (router: RouterService<AnyRoute>) => {
+      // Typed by these routes only if it was built with them: the same route objects,
+      // the whole tree. Any other tree is a bug of the app's, a defect.
+      const built = new Set(router.routes)
+      const asked = flatten(routes)
+      if (asked.length !== built.size || asked.some((route) => !built.has(route))) {
+        return Effect.die(new RoutesMismatch({ asked: asked.map((route) => route.id), built: router.routes.map((route) => route.id) }))
+      }
+      // The same routes: read typed by them.
+      return Effect.succeed(unsafeCoerce<RouterService<TreeOf<Routes>>>(router))
+    })
 }
 
 export declare namespace WebRouter {

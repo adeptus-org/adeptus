@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 import type { AnyRoute, ErrorOf, RoutesOf } from "../core/Route"
 import { flatten } from "../core/Route"
+import { unsafeCoerce } from "../core/coerce"
 import { MotionInput } from "./Motion"
 import { fromEntries, lazy as lazyView } from "./View"
 import type { ErrorViewProps, FrameProps, Lazy as LazyOf, ReadyProps, RouteView, ViewInput, Views } from "./View"
@@ -21,15 +22,20 @@ import type { ErrorViewProps, FrameProps, Lazy as LazyOf, ReadyProps, RouteView,
  * ]
  * ```
  */
-export interface Page<R extends AnyRoute> {
+/** What every page is, whatever its route: its views erased, as the registry of a
+ * tree of routes of different types holds them. A page of one route is a `Page<R>`. */
+export interface Any {
   readonly _tag: "Page"
-  readonly route: R
-  readonly views: RouteView<any>
+  readonly route: AnyRoute
+  readonly views: unknown
   readonly transitions: Transitions
 }
 
-/** What every page is, whatever its route. */
-export type Any = Page<AnyRoute>
+/** A page of a route, its views typed by it: another route's views do not fit. */
+export interface Page<R extends AnyRoute> extends Any {
+  readonly route: R
+  readonly views: RouteView<R>
+}
 
 export const Transitions = Schema.Struct({
   /** How its screen comes in: a `Motion`, or a View Transition type of the app's own. */
@@ -96,9 +102,12 @@ export class InvalidPages extends Schema.TaggedError<InvalidPages>()("InvalidPag
   duplicated: Schema.Array(Schema.String),
   /** Pages of a route that is not in the tree (another route with the same id among them). */
   foreign: Schema.Array(Schema.String),
+  /** Ids that more than one route of the tree has: an id names one route only. */
+  shared: Schema.Array(Schema.String),
 }) {
   override get message() {
     const said = [
+      this.shared.length ? `con un id que otra ruta del árbol también tiene: ${this.shared.join(", ")}` : null,
       this.missing.length ? `sin página: ${this.missing.join(", ")}` : null,
       this.duplicated.length ? `con más de una página: ${this.duplicated.join(", ")}` : null,
       this.foreign.length ? `páginas de rutas que no están en routes: ${this.foreign.join(", ")}` : null,
@@ -118,6 +127,10 @@ export const table = <Rt extends AnyRoute>(
 ): Effect.Effect<Views<RoutesOf<Rt>>, InvalidPages> =>
   Effect.suspend(() => {
     const tree = flatten(routes)
+    // An id is what the router's state and the pages are keyed by: one route each.
+    const byId = new Map<string, Set<AnyRoute>>()
+    for (const route of tree) byId.set(route.id, (byId.get(route.id) ?? new Set()).add(route))
+    const shared = [...byId].filter(([, all]) => all.size > 1).map(([id]) => id)
     const seen = new Map<AnyRoute, number>()
     const foreign: Array<string> = []
     for (const page of pages) {
@@ -126,10 +139,11 @@ export const table = <Rt extends AnyRoute>(
     }
     const missing = tree.filter((route) => !seen.has(route)).map((route) => route.id)
     const duplicated = [...seen].filter(([, count]) => count > 1).map(([route]) => route.id)
-    if (missing.length || duplicated.length || foreign.length) {
-      return Effect.fail(new InvalidPages({ missing, duplicated, foreign }))
+    if (missing.length || duplicated.length || foreign.length || shared.length) {
+      return Effect.fail(new InvalidPages({ missing, duplicated, foreign, shared }))
     }
     return Effect.succeed(fromEntries<RoutesOf<Rt>>(
-      pages.map((page) => [page.route.id, { view: page.views, ...page.transitions }] as const),
+      // Each page's views, typed by its route by Page.of, held erased in the registry.
+      pages.map((page) => [page.route.id, { view: unsafeCoerce<RouteView<AnyRoute>>(page.views), ...page.transitions }] as const),
     ))
   })
