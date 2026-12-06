@@ -32,6 +32,9 @@ const AppLive = WebRouter.layer({
   root: "#view",
   storage,
   navigationMode: preference,
+  // Under `npm run dev:ssr` the server drew the first screen and left its payload in
+  // the page: the query's cache starts from it, and the screen is drawn at once.
+  hydrate: true,
   notFound: () => errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
   errorView: (props) => errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
   loadingView: loadingScreen,

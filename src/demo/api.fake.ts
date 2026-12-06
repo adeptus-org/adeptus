@@ -34,6 +34,10 @@ export class NextScenario extends Context.Service<NextScenario, Ref.Ref<Scenario
 }
 
 
+/** Where the API is: the page's own origin in the browser (relative addresses), the
+ * request's on a server, which has no page to be relative to. */
+export const ApiOrigin = Context.Reference<string>("demo/ApiOrigin", { defaultValue: () => "" })
+
 // The wire --------------------------------------------------------------------
 
 /** What the server answered: its status, and its body as JSON, still unknown. */
@@ -55,7 +59,7 @@ const Refusal = Schema.Struct({
 
 const UNREACHED = "No se pudo contactar con el servidor."
 
-const ask = (url: string, init?: RequestInit) =>
+const askAt = (url: string, init?: RequestInit) =>
   Effect.tryPromise({
     try: async (signal): Promise<Answer> => {
       const response = await fetch(url, { ...init, signal })
@@ -86,6 +90,8 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario> = Laye
   ProjectApi,
   Effect.gen(function*() {
     const scenario = yield* NextScenario
+    const origin = yield* ApiOrigin
+    const ask = (path: string, init?: RequestInit) => askAt(origin + path, init)
     // A scenario other than success is spent by the call it is meant for.
     const next = (forAction: boolean) =>
       Ref.modify(scenario, (now) =>

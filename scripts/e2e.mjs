@@ -2,6 +2,7 @@
 // Starts its own Vite server; needs Playwright's browsers (npx playwright install chromium webkit).
 import { chromium, webkit } from "playwright"
 import { createServer } from "vite"
+import { startSsr } from "../server.ts"
 
 const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: "error" })
 await server.listen()
@@ -389,7 +390,53 @@ async function httpFreshness(type) {
   await browser.close()
 }
 
+// The first screen rendered on the server (npm run dev:ssr): the HTML has the project
+// drawn and the payload with the query's entry; the client hydrates the cache with it
+// and draws the same screen without asking the API for the project again.
+const SSR = "http://localhost:5198"
+async function serverRendered(type) {
+  const browser = await type.launch()
+  const page = await browser.newPage()
+  await page.request.post(SSR + "/api/reset")
+  console.log(`${type.name()}, primera pantalla del servidor`)
+  const html = await (await page.request.get(SSR + ATLAS, { headers: { accept: "text/html" } })).text()
+  const view = html.slice(html.indexOf('<main id="view"'), html.indexOf("</main>"))
+  const payload = JSON.parse(html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  check(
+    "SSR: el HTML trae la ficha pintada y el payload con la entrada de la query",
+    view.includes('<h1 class="view-title">Atlas</h1>') && view.includes("Diseño editorial") && payload?.rendered === true &&
+      payload?.status === 200 && payload?.query?.["demo/ProjectById"]?.length === 1,
+    { view: view.slice(0, 200), payload: payload && { ...payload, query: Object.keys(payload.query) } },
+  )
+  const asked = []
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/projects")) asked.push(request.url())
+  })
+  await page.goto(SSR + ATLAS, { waitUntil: "commit" })
+  // The server's HTML first: the title is there before the client runs.
+  await until(page, () => document.querySelector("#view h1") !== null)
+  const before = await page.evaluate(() => ({ h1: document.querySelector("#view h1").textContent, skeleton: !!document.querySelector("#view .skeleton") }))
+  await until(page, () => document.querySelector("#view")?.dataset.route === "project")
+  const after = await page.evaluate(() => ({
+    h1: document.querySelector("#view h1")?.textContent,
+    skeleton: !!document.querySelector("#view .skeleton"),
+    source: document.querySelector("#source").textContent,
+  }))
+  check("SSR: el cliente arranca con la misma ficha, sin skeleton", before.h1 === "Atlas" && !before.skeleton && after.h1 === "Atlas" && !after.skeleton && after.source === "cache", { before, after })
+  await page.waitForTimeout(1500)
+  check("SSR: el cliente no vuelve a pedir el proyecto", asked.length === 0, asked)
+  // And from there it is the client's router: an action goes to the API as always.
+  await press(page, ".favorite-heart")
+  await until(page, () => document.querySelector(".detail-meta")?.textContent.includes("Sí"))
+  await until(page, () => document.querySelector("#source").textContent === "red")
+  check("SSR: después, la acción y su revalidación van a la API", asked.length >= 1, asked)
+  await browser.close()
+}
+
+const ssr = await startSsr(5198)
+
 try {
+  for (const type of [chromium, webkit]) await serverRendered(type)
   for (const type of [chromium, webkit]) {
     for (const mode of ["native", "emulated"]) await scenario(type, mode)
     await anotherTab(type)
@@ -397,6 +444,7 @@ try {
   }
 } finally {
   await server.close()
+  await ssr.close()
 }
 console.log(failures ? `\n${failures} fallaron` : "\nTodo bien")
 process.exit(failures ? 1 : 0)
