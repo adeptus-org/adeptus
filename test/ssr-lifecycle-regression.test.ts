@@ -1,0 +1,208 @@
+import { Cause, Context, Deferred, Effect, Exit, Layer, Schema } from "effect"
+import { parseHTML } from "linkedom"
+import { expect, it } from "vitest"
+import { Query, Route } from "../src/router"
+import { Store } from "../src/router/advanced"
+import { ServerRouter } from "../src/router/server"
+import { Page } from "../src/router/web"
+
+const template = "<html><body><main id=view></main></body></html>"
+const dom = (html: string) => parseHTML(html)
+const url = "https://ssr.test/"
+
+class Headline extends Query.Service<Headline>()("ssr-lifetime/Headline", { success: Schema.String }) {}
+class Detail extends Query.Service<Detail>()("ssr-lifetime/Detail", { success: Schema.String }) {}
+
+const page = Route.define("/", {
+  id: "home",
+  load: () => Route.query(Headline, {}),
+  resources: () => ({ detail: Route.query(Detail, {}) }),
+})
+const pages = [Page.of(page, { views: { ready: ({ document, data }) => document.createTextNode(data) } })]
+const options = { routes: [page], pages, template, dom }
+
+it("aborting before headers interrupts the first query and closes the request scope", async () => {
+  const began = Promise.withResolvers<AbortSignal>()
+  const closed = Promise.withResolvers<void>()
+  const controller = new AbortController()
+  const handle = ServerRouter.handler({
+    ...options,
+    requestLayer: () => Layer.mergeAll(
+      Headline.toLayer(Effect.acquireRelease(
+        Effect.succeed((_: {}, { signal }: Query.Fetch) => Effect.andThen(Effect.sync(() => began.resolve(signal)), Effect.never)),
+        () => Effect.sync(() => closed.resolve()),
+      )),
+      Detail.toLayer(() => Effect.succeed("detail")),
+    ),
+  })
+  const finished = Effect.runPromiseExit(handle(new Request(url, { signal: controller.signal })))
+  const signal = await began.promise
+  controller.abort()
+  const exit = await finished
+  expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+  expect(signal.aborted).toBe(true)
+  await closed.promise
+})
+
+it.each(["abort without pulling", "cancel the reader"] as const)(
+  "%s interrupts a late query's own fetch signal and releases its request layer",
+  async (stop) => {
+    const began = Promise.withResolvers<AbortSignal>()
+    const closed = Promise.withResolvers<Exit.Exit<unknown, unknown>>()
+    let released = false
+    const controller = new AbortController()
+    const handle = ServerRouter.handler({
+      ...options,
+      requestLayer: () => Layer.mergeAll(
+        Headline.toLayer(() => Effect.succeed("headline")),
+        Detail.toLayer(Effect.acquireRelease(
+          Effect.succeed((_: {}, { signal }: Query.Fetch) => Effect.andThen(Effect.sync(() => began.resolve(signal)), Effect.never)),
+          (_, exit) => Effect.sync(() => {
+            released = true
+            closed.resolve(exit)
+          }),
+        )),
+      ),
+    })
+    const response = await Effect.runPromise(handle(new Request(url, { signal: controller.signal })))
+    const signal = await began.promise
+    expect(released).toBe(false)
+    expect(response.headers.get("cache-control")).toBe("private, no-store")
+    if (stop === "cancel the reader") {
+      const reader = response.body!.getReader()
+      await reader.read()
+      await reader.cancel()
+    } else controller.abort()
+    const exit = await closed.promise
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+    expect(signal.aborted).toBe(true)
+  },
+)
+
+it("keeps the request layer alive until a late query finishes and the body drains", async () => {
+  const gate = Effect.runSync(Deferred.make<void>())
+  let closed = false
+  const handle = ServerRouter.handler({
+    ...options,
+    headers: () => ({ "cache-control": "public, max-age=10" }),
+    requestLayer: () => Layer.mergeAll(
+      Headline.toLayer(() => Effect.succeed("headline")),
+      Detail.toLayer(Effect.acquireRelease(
+        Effect.succeed(() => Effect.map(Deferred.await(gate), () => closed ? "expired" : "available")),
+        () => Effect.sync(() => { closed = true }),
+      )),
+    ),
+  })
+  const response = await Effect.runPromise(handle(new Request(url)))
+  expect(response.headers.get("cache-control")).toBe("public, max-age=10")
+  expect(closed).toBe(false)
+  await Effect.runPromise(Deferred.succeed(gate, undefined))
+  expect(await response.text()).toContain('"value":"available"')
+  expect(closed).toBe(true)
+})
+
+it("runs each guard once and supplies its Context to its owner's streamed resources", async () => {
+  let guards = 0
+  const home = Route.define("/", {
+    id: "guarded",
+    guards: [Route.guard(Effect.gen(function*() {
+      guards++
+      const request = yield* ServerRouter.CurrentRequest
+      return Context.make(Detail, () => Effect.succeed(request!.headers.get("x-request")!))
+    }))],
+    load: () => Route.query(Headline, {}),
+    resources: () => ({ detail: Route.query(Detail, {}) }),
+  })
+  const handle = ServerRouter.handler({
+    routes: [home],
+    pages: [Page.of(home, { views: { ready: ({ data, document }) => document.createTextNode(data) } })],
+    template,
+    dom,
+    requestLayer: () => Headline.toLayer(() => Effect.succeed("headline")),
+  })
+  const response = await Effect.runPromise(handle(new Request(url, { headers: { "x-request": "from guard" } })))
+  expect(await response.text()).toContain('"value":"from guard"')
+  expect(guards).toBe(1)
+})
+
+it("allocates isolated stores when the ambient runtime has memoized that same layer", async () => {
+  const seen: Array<Store.StoreShape> = []
+  const home = Route.define("/", {
+    id: "isolated",
+    guards: [Route.guard(Effect.map(Store.Store, (store) => {
+      seen.push(store)
+      return Context.empty()
+    }))],
+    load: () => Effect.succeed("client only"),
+  })
+  const handle = ServerRouter.handler({
+    routes: [home], pages: [Page.of(home, { views: { ready: ({ document }) => document.createElement("p") } })], dom, template,
+  })
+  await Effect.runPromise(Effect.gen(function*() {
+    const ambient = yield* Store.Store
+    const responses = yield* Effect.all([handle(new Request(url)), handle(new Request(url))], { concurrency: 2 })
+    expect(responses.map((response) => response.headers.get("cache-control"))).toEqual(["private, no-store", "private, no-store"])
+    expect(seen).toHaveLength(2)
+    expect(new Set([ambient, ...seen]).size).toBe(3)
+  }).pipe(Effect.provide(Store.layerMemory)))
+})
+
+it("renders an initial URL with a BigInt parameter and ships the query value", async () => {
+  class Count extends Query.Service<Count>()("ssr-lifetime/Count", {
+    args: { count: Schema.BigIntFromString }, success: Schema.String,
+  }) {}
+  const route = Route.define("/count/:count", {
+    id: "count", params: Schema.Struct({ count: Schema.BigIntFromString }),
+    load: ({ params }) => Route.query(Count, params),
+  })
+  const handle = ServerRouter.handler({
+    routes: [route],
+    pages: [Page.of(route, { views: { ready: ({ document, data }) => document.createTextNode(data) } })],
+    template, dom, requestLayer: () => Count.toLayer(({ count }) => Effect.succeed("Count " + count)),
+  })
+  const response = await Effect.runPromise(handle(new Request(url + "count/42")))
+  const { document } = parseHTML(await response.text())
+  expect(response.status).toBe(200)
+  expect(document.querySelector("#view")?.textContent).toBe("Count 42")
+  expect(JSON.parse(document.querySelector("#router-state")!.textContent!)).toMatchObject({
+    screen: "Ready", rendered: true, entries: [{ result: { _tag: "Success", value: "Count 42" } }],
+  })
+})
+
+it("keeps the guard's branch scope open for the streamed request", async () => {
+  const unblock = Promise.withResolvers<void>()
+  const started = Promise.withResolvers<void>()
+  let live = false
+  const guarded = Route.define("/", {
+    id: "guarded",
+    guards: [Route.guard(({ scope, branchScope }) => Effect.gen(function*() {
+      expect(scope).toBe(branchScope)
+      expect(yield* Effect.scope).toBe(branchScope)
+      yield* Effect.acquireRelease(
+        Effect.sync(() => { live = true }),
+        () => Effect.sync(() => { live = false }),
+      )
+      return Context.empty()
+    }))],
+    load: () => Route.query(Headline, {}),
+    resources: () => ({ detail: Route.query(Detail, {}) }),
+  })
+  const handle = ServerRouter.handler({
+    ...options, routes: [guarded],
+    pages: [Page.of(guarded, { views: { ready: ({ document, data }) => document.createTextNode(data) } })],
+    requestLayer: () => Layer.merge(
+      Headline.toLayer(() => Effect.succeed("headline")),
+      Detail.toLayer(() => Effect.promise(async () => {
+        started.resolve()
+        await unblock.promise
+        return live ? "active-branch" : "closed-branch"
+      })),
+    ),
+  })
+  const response = await Effect.runPromise(handle(new Request(url)))
+  await started.promise
+  expect(live).toBe(true)
+  unblock.resolve()
+  expect(await response.text()).toContain('"value":"active-branch"')
+  expect(live).toBe(false)
+})

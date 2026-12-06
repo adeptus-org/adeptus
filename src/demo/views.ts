@@ -1,86 +1,140 @@
 import { Cause } from "effect"
+import type { ProjectSection } from "./routes"
 import type { ResourceState } from "../router"
 import type { ErrorViewProps, ViewProps, ViewTools } from "../router/web"
 import type { Project, ProjectCard, ProjectFailure, ProjectId } from "./api"
 
 // Building blocks -------------------------------------------------------------
 
-export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) {
-  const result = document.createElement(tag)
-  result.className = className
-  if (text !== undefined) result.textContent = text
-  return result
-}
+/**
+ * The demo's building blocks, over a document: the page's in a browser, the
+ * request's own on a server (`ViewTools.document`). Each view takes them from its
+ * props, so it never reads the global `document`, and two requests drawn at once on a
+ * server never share one.
+ */
+export const dom = (document: Document) => {
+  function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) {
+    const result = document.createElement(tag)
+    result.className = className
+    if (text !== undefined) result.textContent = text
+    return result
+  }
 
-export function heading(text: string) {
-  const h1 = element("h1", "view-title", text)
-  h1.tabIndex = -1
-  h1.dataset.routerFocus = ""
-  return h1
-}
+  function heading(text: string) {
+    const h1 = element("h1", "view-title", text)
+    h1.tabIndex = -1
+    h1.dataset.routerFocus = ""
+    return h1
+  }
 
-export function fragment(...nodes: Array<Node>) {
-  const result = document.createDocumentFragment()
-  result.append(...nodes)
-  return result
-}
+  function fragment(...nodes: Array<Node>) {
+    const result = document.createDocumentFragment()
+    result.append(...nodes)
+    return result
+  }
 
-function projectArt(id: ProjectCard["artwork"]) {
-  const art = element("span", `project-art art-${id}`)
-  art.setAttribute("aria-hidden", "true")
-  art.append(element("i", ""), element("i", ""), element("i", ""))
-  return art
-}
+  function projectArt(id: ProjectCard["artwork"]) {
+    const art = element("span", `project-art art-${id}`)
+    art.setAttribute("aria-hidden", "true")
+    art.append(element("i", ""), element("i", ""), element("i", ""))
+    return art
+  }
 
-function link(href: string, key: string, className: string, text?: string) {
-  const anchor = element("a", className, text)
-  anchor.href = href
-  anchor.dataset.routerLink = key
-  return anchor
-}
+  function link(href: string, key: string, className: string, text?: string) {
+    const anchor = element("a", className, text)
+    anchor.href = href
+    anchor.dataset.routerLink = key
+    return anchor
+  }
 
-function arrow() {
-  const mark = element("span", "project-action", "→")
-  mark.setAttribute("aria-hidden", "true")
-  return mark
-}
+  function arrow() {
+    const mark = element("span", "project-action", "→")
+    mark.setAttribute("aria-hidden", "true")
+    return mark
+  }
 
-export function backLink() {
-  return link("/", "volver", "back-link", "← Todos los proyectos")
-}
+  function backLink() {
+    return link("/", "volver", "back-link", "← Todos los proyectos")
+  }
 
-/** A link that says how its navigation is going, under it. */
-function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnchorElement) {
-  const href = anchor.getAttribute("href")!
-  const key = anchor.dataset.routerLink!
-  const feedback = element("div", "card-feedback")
-  const message = element("span", "feedback-message")
-  const retry = element("button", "retry-button", "Reintentar")
-  message.setAttribute("role", "status")
-  message.id = `status-${key}`
-  anchor.setAttribute("aria-describedby", message.id)
-  retry.type = "button"
-  retry.style.visibility = "hidden"
-  retry.addEventListener("click", () => tools.navigate(href, { key }))
-  feedback.append(message, retry)
-  container.append(feedback)
-  tools.linkState(href, key, (state) => {
-    message.textContent = state.status === "loading" ? "Cargando proyecto…" : state.message ?? ""
-    container.dataset.status = state.status
-    message.toggleAttribute("data-error", state.status === "error")
-    // Hidden, not removed: the line stays, so the card keeps its height.
-    feedback.toggleAttribute("data-idle", state.status === "idle")
-    if (state.status !== "error" && document.activeElement === retry) anchor.focus({ preventScroll: true })
-    retry.style.visibility = state.status === "error" ? "visible" : "hidden"
-  })
+  /** A link that says how its navigation is going, under it. */
+  function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnchorElement, signal: AbortSignal) {
+    const href = anchor.getAttribute("href")!
+    const key = anchor.dataset.routerLink!
+    const feedback = element("div", "card-feedback")
+    const message = element("span", "feedback-message")
+    const retry = element("button", "retry-button", "Reintentar")
+    message.setAttribute("role", "status")
+    message.id = `status-${key}`
+    anchor.setAttribute("aria-describedby", message.id)
+    retry.type = "button"
+    retry.style.visibility = "hidden"
+    retry.addEventListener("click", () => tools.navigate(href, { key }), { signal })
+    feedback.append(message, retry)
+    container.append(feedback)
+    tools.linkState(href, key, (state) => {
+      message.textContent = state.status === "loading" ? "Cargando proyecto…" : state.message ?? ""
+      container.dataset.status = state.status
+      message.toggleAttribute("data-error", state.status === "error")
+      // Hidden, not removed: the line stays, so the card keeps its height.
+      feedback.toggleAttribute("data-idle", state.status === "idle")
+      if (state.status !== "error" && document.activeElement === retry) anchor.focus({ preventScroll: true })
+      retry.style.visibility = state.status === "error" ? "visible" : "hidden"
+    }, signal)
+  }
+
+  function section(title: string) {
+    const details = element("details", "notes-section")
+    const content = element("div", "notes-content")
+    content.setAttribute("aria-live", "polite")
+    details.append(element("summary", "notes-title", title), content)
+    return { details, content }
+  }
+
+  function showList(into: HTMLElement, state: ResourceState<ReadonlyArray<string>, never>, pending: string) {
+    const status = state._tag
+    if (into.dataset.state === status) return
+    into.dataset.state = status
+    if (status === "Loading") return into.replaceChildren(element("span", "resource-state", pending))
+    if (status === "Failed") {
+      const failed = element("span", "resource-state", state.error.message)
+      failed.toggleAttribute("data-error", true)
+      return into.replaceChildren(failed)
+    }
+    const list = element("ul", "note-list")
+    for (const item of state.value) list.append(element("li", "note-item", item))
+    into.replaceChildren(list)
+  }
+
+
+  function errorScreen(title: string, detail: string, retry: (() => void) | null) {
+    const box = element("div", "route-error")
+    box.append(heading(title), element("p", "view-description", detail))
+    if (retry) {
+      const button = element("button", "retry-button", "Reintentar")
+      button.type = "button"
+      button.addEventListener("click", retry)
+      box.append(button)
+    }
+    return fragment(backLink(), box)
+  }
+
+  function loadingScreen() {
+    const status = element("p", "view-loading", "Cargando…")
+    status.setAttribute("role", "status")
+    return status
+  }
+  return { element, heading, fragment, projectArt, link, arrow, backLink, withFeedback, section, showList, errorScreen, loadingScreen }
 }
+export type Dom = ReturnType<typeof dom>
 
 // The catalog -----------------------------------------------------------------
 
 export function catalogView(
-  props: ViewProps<{}, ReadonlyArray<ProjectCard>, {}, never, { readonly q?: string | undefined }>,
+  props: ViewProps<{}, ReadonlyArray<ProjectCard>, {}, { readonly q?: string | undefined }>,
   hrefOf: (id: ProjectId) => string,
 ) {
+  const { element, heading, fragment, projectArt, link, arrow, withFeedback } = dom(props.document)
   const intro = element("header", "view-heading")
   intro.append(heading("Proyectos"), element("p", "view-description", "Selecciona un proyecto para abrir su ficha."))
 
@@ -95,32 +149,53 @@ export function catalogView(
   form.append(input, element("button", "", "Buscar"))
 
   const list = element("ul", "project-list")
-  const titles = new Map<string, HTMLElement>()
-  for (const card of props.data) {
+  const makeRow = (card: ProjectCard) => {
     const item = element("li", "project-card")
+    const lifetime = new AbortController()
     item.dataset.project = card.artwork
     const anchor = link(hrefOf(card.id), `catalogo-${card.artwork}`, "project-link")
     const copy = element("span", "project-copy")
     const title = element("strong", "project-title", card.title)
-    titles.set(card.id, title)
-    copy.append(title, element("span", "project-subtitle", card.discipline))
-    // The artwork travels into the project's page as it opens (data-router-flight),
-    // and the link says its phase on itself (data-navigation), for the CSS to animate.
+    const subtitle = element("span", "project-subtitle", card.discipline)
+    copy.append(title, subtitle)
     const art = projectArt(card.artwork)
     art.dataset.routerFlight = "project-art"
     anchor.append(art, copy, arrow())
     item.append(anchor)
-    withFeedback(props, item, anchor)
-    list.append(item)
+    withFeedback(props, item, anchor, lifetime.signal)
+    return { item, title, subtitle, lifetime }
   }
-  if (!props.data.length) list.append(element("li", "view-description", "Ningún proyecto coincide."))
-  // The list loaded again where it stands (a change made it old): the titles follow.
-  props.onUpdate((next) => {
-    for (const card of next.data) {
-      const title = titles.get(card.id)
-      if (title && title.textContent !== card.title) title.textContent = card.title
+  const rows = new Map<string, ReturnType<typeof makeRow>>()
+  const empty = element("li", "view-description", "Ningún proyecto coincide.")
+  const show = (cards: ReadonlyArray<ProjectCard>) => {
+    const ids = new Set<string>(cards.map((card) => card.id))
+    for (const [id, row] of rows) {
+      if (ids.has(id)) continue
+      row.lifetime.abort()
+      row.item.remove()
+      rows.delete(id)
     }
-  })
+    if (cards.length) empty.remove()
+    else if (!empty.parentNode) list.append(empty)
+    for (const [index, card] of cards.entries()) {
+      let row = rows.get(card.id)
+      if (!row || row.item.dataset.project !== card.artwork) {
+        row?.lifetime.abort()
+        row?.item.remove()
+        row = makeRow(card)
+        rows.set(card.id, row)
+      }
+      if (row.title.textContent !== card.title) row.title.textContent = card.title
+      if (row.subtitle.textContent !== card.discipline) row.subtitle.textContent = card.discipline
+      const at = list.children.item(index)
+      if (at !== row.item) list.insertBefore(row.item, at)
+    }
+  }
+  props.signal.addEventListener("abort", () => {
+    for (const row of rows.values()) row.lifetime.abort()
+  }, { once: true })
+  show(props.data)
+  props.onUpdate((next) => show(next.data))
 
   // Anchors: a jump within the page while a project loads must not stop the load.
   const anchors = element("nav", "anchors")
@@ -137,10 +212,6 @@ export function catalogView(
 
 // A project -------------------------------------------------------------------
 
-export type ProjectSection = "notes" | "members"
-export interface ProjectVisit {
-  readonly open: ReadonlyArray<ProjectSection>
-}
 export type ProjectResources = {
   readonly notes: ResourceState<ReadonlyArray<string>, never>
   readonly members: ResourceState<ReadonlyArray<string>, never>
@@ -151,7 +222,8 @@ export type ProjectResources = {
  * outlet its pages are drawn in. It is drawn once per project: moving between its
  * tabs leaves it as it is, the draft included, and only its outlet changes.
  */
-export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, Project, {}, never>) {
+export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, Project, {}>) {
+  const { element, fragment, projectArt, link, backLink } = dom(props.document)
   const hero = element("div", "detail-hero")
   const intro = element("header", "view-heading")
   const title = element("h1", "view-title", props.data.title)
@@ -166,7 +238,8 @@ export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, P
   tabs.setAttribute("aria-label", "Secciones del proyecto")
   const details = link(base, "tab-detalles", "tab", "Detalles")
   const edit = link(`${base}/editar`, "tab-editar", "tab", "Editar título")
-  tabs.append(details, edit)
+  const owner = link(`${base}/responsable`, "tab-responsable", "tab", "Responsable")
+  tabs.append(details, edit, owner)
 
   // The reader's own state, which no route knows of: it stays while the tabs change.
   const draft = element("label", "draft")
@@ -186,12 +259,18 @@ export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, P
   props.onPage((page) => {
     details.toggleAttribute("aria-current", page.routeId === "project")
     edit.toggleAttribute("aria-current", page.routeId === "project-edit")
+    owner.toggleAttribute("aria-current", page.routeId === "project-owner")
   })
   return fragment(backLink(), hero, tabs, draft, outlet)
 }
 
 /** "Detalles", under the project's layout. */
-export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project, ProjectResources, ProjectVisit>) {
+export function projectView(
+  props: ViewProps<{ readonly id: ProjectId }, Project, ProjectResources, { readonly open?: ReadonlyArray<ProjectSection> | undefined }>,
+  /** The page's address with these sections open. */
+  hrefWith: (open: ReadonlyArray<ProjectSection>) => string,
+) {
+  const { element, fragment, section, showList } = dom(props.document)
   const data = props.data
   const body = element("div", "detail-body")
   const meta = element("dl", "detail-meta")
@@ -253,21 +332,30 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   summaryHeading.dataset.routerFocus = ""
   body.append(summaryHeading, element("p", "detail-summary", data.summary), meta, form)
 
-  // Resources: drawn as they arrive. Visit: which sections are open, kept in the
-  // history entry, so Back and Forward find them as the user left them.
+  // Resources: drawn as they arrive. Which sections are open is the page's query
+  // (?open=notes,members): a toggle replaces the entry's address, which updates this
+  // screen in place, so a link, F5, Back and Forward and the server all find them open.
   const sections: Record<ProjectSection, { details: HTMLDetailsElement; content: HTMLElement }> = {
     notes: section("Notas del proyecto"),
     members: section("Equipo"),
   }
-  const open = new Set(props.visit?.open ?? [])
-  for (const [name, { details }] of Object.entries(sections) as Array<[ProjectSection, { details: HTMLDetailsElement }]>) {
+  const names = Object.keys(sections) as Array<ProjectSection>
+  let open = new Set(props.search.open ?? [])
+  const showOpen = () => {
+    // As an attribute too, so the server's HTML draws them open.
+    for (const name of names) sections[name].details.toggleAttribute("open", open.has(name))
+  }
+  for (const name of names) {
+    const { details } = sections[name]
     details.dataset.section = name
-    details.open = open.has(name)
     details.addEventListener("toggle", () => {
-      const now = (Object.keys(sections) as Array<ProjectSection>).filter((key) => sections[key].details.open)
-      props.setVisit({ open: now })
+      const now = names.filter((key) => sections[key].details.open)
+      if (now.length === open.size && now.every((key) => open.has(key))) return
+      open = new Set(now)
+      props.navigate(hrefWith(now), { history: "replace" })
     })
   }
+  showOpen()
 
   const showResources = (resources: ProjectResources) => {
     showList(sections.notes.content, resources.notes, "Cargando notas…")
@@ -281,35 +369,16 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
     toggle.textContent = next.data.favorite ? "Quitar de favoritos" : "Marcar como favorito"
     heart.textContent = next.data.favorite ? "♥" : "♡"
     showResources(next.resources)
+    // Its query changed (Back or Forward, or another link to it): the sections follow.
+    open = new Set(next.search.open ?? [])
+    showOpen()
   })
 
   return fragment(body, sections.notes.details, sections.members.details)
 }
 
-function section(title: string) {
-  const details = element("details", "notes-section")
-  const content = element("div", "notes-content")
-  content.setAttribute("aria-live", "polite")
-  details.append(element("summary", "notes-title", title), content)
-  return { details, content }
-}
-
-function showList(into: HTMLElement, state: ResourceState<ReadonlyArray<string>, never>, pending: string) {
-  const status = state._tag
-  if (into.dataset.state === status) return
-  into.dataset.state = status
-  if (status === "Loading") return into.replaceChildren(element("span", "resource-state", pending))
-  if (status === "Failed") {
-    const failed = element("span", "resource-state", state.error.message)
-    failed.toggleAttribute("data-error", true)
-    return into.replaceChildren(failed)
-  }
-  const list = element("ul", "note-list")
-  for (const item of state.value) list.append(element("li", "note-item", item))
-  into.replaceChildren(list)
-}
-
 export function projectErrorView(props: ErrorViewProps<ProjectFailure>) {
+  const { errorScreen } = dom(props.document)
   const error = props.error
   let title = "Proyecto no disponible"
   let detail = error.message
@@ -323,9 +392,55 @@ export function projectErrorView(props: ErrorViewProps<ProjectFailure>) {
   return errorScreen(title, detail, props.retry)
 }
 
+// Who answers for a project ------------------------------------------------------------
+
+/** "Responsable", under the project's layout: drawn from its load's output alone. */
+export function projectOwnerView(props: ViewProps<{ readonly id: ProjectId }, { readonly title: string; readonly name: string; readonly role: string }, {}>) {
+  const { element, fragment } = dom(props.document)
+  const body = element("div", "detail-body owner-body")
+  const heading = element("h2", "detail-heading", "Responsable")
+  heading.tabIndex = -1
+  heading.dataset.routerFocus = ""
+  const name = element("p", "owner-name", props.data.name)
+  const role = element("p", "detail-summary owner-role", `${props.data.role} de ${props.data.title}`)
+  body.append(heading, name, role)
+  props.onUpdate((next) => {
+    name.textContent = next.data.name
+    role.textContent = `${next.data.role} de ${next.data.title}`
+  })
+  return fragment(body)
+}
+
+// The inbox, of whoever is signed in ------------------------------------------------
+
+export function inboxView(props: ViewProps<{}, ReadonlyArray<string>, {}>) {
+  const { element, heading, fragment, backLink } = dom(props.document)
+  const intro = element("header", "view-heading")
+  intro.append(
+    heading("Bandeja de entrada"),
+    element("p", "view-description", "La de quien tiene la sesión. Cambia de usuario en el panel: la de antes no se ve ni un instante."),
+  )
+  const list = element("ul", "inbox-list")
+  const show = (items: ReadonlyArray<string>) => list.replaceChildren(...items.map((item) => element("li", "inbox-item", item)))
+  show(props.data)
+  props.onUpdate((next) => show(next.data))
+  return fragment(backLink(), intro, list)
+}
+
+export function inboxLoadingView(props: ViewTools) {
+  const { element, heading, fragment, backLink } = dom(props.document)
+  const intro = element("header", "view-heading")
+  intro.append(heading("Bandeja de entrada"), element("p", "view-description", "Cargando la bandeja…"))
+  const skeleton = element("div", "activity-skeleton inbox-skeleton")
+  skeleton.setAttribute("aria-hidden", "true")
+  for (const width of ["wide", "mid"]) skeleton.append(element("div", `skeleton ${width}`))
+  return fragment(backLink(), intro, skeleton)
+}
+
 // Activity, committed immediately ------------------------------------------------
 
-export function activityLoadingView() {
+export function activityLoadingView(props: ViewTools) {
+  const { element, heading, fragment, backLink } = dom(props.document)
   const intro = element("header", "view-heading")
   intro.append(heading("Actividad"), element("p", "view-description", "Cargando la actividad…"))
   const skeleton = element("div", "activity-skeleton")
@@ -336,7 +451,8 @@ export function activityLoadingView() {
 
 /** The first screen of a project reached by its address with nothing kept: its
  * shape, before its data. */
-export function projectLoadingView() {
+export function projectLoadingView(props: ViewTools) {
+  const { element, fragment, backLink } = dom(props.document)
   const hero = element("div", "detail-hero")
   hero.setAttribute("aria-hidden", "true")
   const art = element("span", "project-art skeleton-art")
@@ -351,22 +467,3 @@ export function projectLoadingView() {
   return fragment(backLink(), hero, body, status)
 }
 
-// Shared screens ----------------------------------------------------------------
-
-export function errorScreen(title: string, detail: string, retry: (() => void) | null) {
-  const box = element("div", "route-error")
-  box.append(heading(title), element("p", "view-description", detail))
-  if (retry) {
-    const button = element("button", "retry-button", "Reintentar")
-    button.type = "button"
-    button.addEventListener("click", retry)
-    box.append(button)
-  }
-  return fragment(backLink(), box)
-}
-
-export function loadingScreen() {
-  const status = element("p", "view-loading", "Cargando…")
-  status.setAttribute("role", "status")
-  return status
-}

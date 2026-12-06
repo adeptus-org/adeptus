@@ -1,6 +1,6 @@
 import type { Page } from "../router/web"
 import type { projectEdit } from "./routes"
-import { element, fragment } from "./views"
+import { dom } from "./views"
 
 // A module of its own, loaded when the edit page is about to be drawn (Page.lazy):
 // the navigation waits for it beside the project's data.
@@ -9,6 +9,7 @@ import { element, fragment } from "./views"
  * the project page shares. Back then shows the new title there at once. Sending the
  * change to the API is the part that comes later. */
 export const projectEditView: Page.View<typeof projectEdit, "ready"> = (props) => {
+  const { element, fragment } = dom(props.document)
   const intro = element("header", "")
   const title = element("h2", "detail-heading", "Editar título")
   title.tabIndex = -1

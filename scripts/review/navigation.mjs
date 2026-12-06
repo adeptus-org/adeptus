@@ -17,7 +17,7 @@ before(async () => {
       return code.replace('const router = yield* AppRouter', `const router = yield* AppRouter
         window.navProbe = {
           state: () => router.snapshot(),
-          subscribe: f => router.subscribe(f),
+          subscribe: (f, options) => router.subscribe(f, options),
           run: url => Effect.runPromise(router.navigate(url).pipe(Effect.match({
              onFailure: e => ({ outcome: e._tag }), onSuccess: v => ({ outcome: v._tag, href: v.href })
           })))
@@ -232,4 +232,99 @@ test('each button of one intent is its own run, keyed by the element that submit
   assert.deepEqual(runs.during,['heart','toggle','form'],JSON.stringify(runs))
   assert.equal(runs.ids,3,JSON.stringify(runs))
   assert.deepEqual(runs.after,['done','done','done'],JSON.stringify(runs))
+})
+
+test('a browser veto settles the public navigate operation', async t => {
+  const p = await pageFor(t)
+  await waitReady(p)
+  // A second integration can cancel after the router called intercept. In
+  // emulated mode this also vetoes its second, committing event.
+  const outcome = await p.evaluate(async href => {
+    navigation.addEventListener('navigate', event => {
+      if (new URL(event.destination.url).pathname === href || event.hashChange) event.preventDefault()
+    })
+    return navProbe.run(href)
+  }, A)
+  assert.equal(outcome.outcome, 'NavigationAborted')
+  assert.equal((await state(p)).path, '/')
+  assert.equal((await p.evaluate(() => navProbe.run('#cancelled'))).outcome, 'NavigationAborted')
+  assert.equal((await state(p)).hash, '')
+})
+
+test('a local fragment preserves a pending POST, its source and its running guard', async t => {
+  const p = await browser.newPage()
+  t.after(() => p.close())
+  await p.route('**/__navigationFixture?*', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<form method="post" action="/__postTarget"><button name="color" value="green">Send</button></form><div id="notes"></div><script type="module" src="/scripts/review/navigation-fixture.mjs"></script>',
+  }))
+  await p.goto(base + '/__navigationFixture?mode=' + mode)
+  await p.waitForFunction(() => !!window.postProbe)
+  await p.evaluate(() => document.forms[0].requestSubmit(document.querySelector('button')))
+  await p.waitForFunction(() => postProbe.guarded === 1)
+  await p.evaluate(() => { location.hash = 'notes' })
+  await p.waitForFunction(() => location.hash === '#notes')
+  if (mode === 'native') await p.waitForFunction(() => postProbe.requests >= 2)
+  await p.evaluate(() => postProbe.release())
+  await p.waitForFunction(() => postProbe.screen === '/__postTarget')
+  const result = await p.evaluate(() => ({ body: postProbe.body, guarded: postProbe.guarded, source: postProbe.sourcePreserved }))
+  assert.deepEqual(result, { body: 'green', guarded: 1, source: true })
+})
+
+test('a rejected view-transition update fails the commit and publishes its error screen', async t => {
+  const p = await pageFor(t)
+  await waitReady(p)
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const result = await p.evaluate(async href => {
+    const transition = document.startViewTransition?.bind(document)
+    if (!transition) return { supported: false }
+    let updates = 0
+    document.startViewTransition = options => {
+      updates++
+      return transition(options)
+    }
+    const stop = navProbe.subscribe(state => {
+      if (state.screen._tag === 'Ready' && state.screen.href === href) throw new Error('broken destination view')
+    }, { render: true })
+    try {
+      const outcome = await navProbe.run(href).then(() => 'success', error => String(error))
+      return { supported: true, updates, outcome, tag: navProbe.state().screen._tag, href: navProbe.state().screen.href }
+    } finally {
+      stop()
+      document.startViewTransition = transition
+    }
+  }, A)
+  if (!result.supported) { t.skip('browser lacks View Transitions'); return }
+  assert.ok(result.updates > 0, 'the browser ran the transition')
+  assert.match(result.outcome, /broken destination view/)
+  assert.equal(result.tag, 'Failed')
+  assert.equal(result.href, A)
+})
+
+test('changing session aborts a submitted form and clears its optimistic state', async t => {
+  const page = await pageFor(t, A)
+  await waitReady(page)
+  await page.evaluate(() => {
+    const fetchRequest = window.fetch.bind(window)
+    window.fetch = (url, init) => {
+      if (init?.method !== 'POST' || !String(url).endsWith('/favorite')) return fetchRequest(url, init)
+      window.actionSignal = init.signal
+      return new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+      })
+    }
+    document.querySelector('.favorite-heart').click()
+  })
+  await page.waitForFunction(() => window.actionSignal && navProbe.state().runs.some(run => run.status === 'pending'))
+  const before = await page.evaluate(() => navProbe.state().screen.screenId)
+  await page.evaluate(() => document.querySelector('input[name=user][value=bob]').click())
+  await page.waitForFunction(oldId => {
+    const { screen } = navProbe.state()
+    return actionSignal.aborted && screen._tag === 'Ready' && screen.screenId !== oldId
+  }, before)
+  const state = await page.evaluate(() => {
+    const { actions, runs, pending, screen } = navProbe.state()
+    return { actions, runs, pending, href: screen.href }
+  })
+  assert.deepEqual(state, { actions: {}, runs: [], pending: null, href: A })
 })

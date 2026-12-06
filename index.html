@@ -13,6 +13,7 @@
           <nav class="site-nav">
             <a class="brand" href="/">Effect Router</a>
             <a href="/activity" data-router-link="nav-activity">Actividad</a>
+            <a href="/inbox" data-router-link="nav-inbox">Bandeja</a>
           </nav>
         </header>
         <main id="view" tabindex="-1"></main>
@@ -30,6 +31,14 @@
             <div><dt>Estado</dt><dd id="pending"></dd></div>
           </dl>
         </section>
+
+        <fieldset class="side-block" id="session-panel">
+          <legend class="side-title">Sesión</legend>
+          <label><input type="radio" name="user" value="alice" /> Alice</label>
+          <label><input type="radio" name="user" value="bob" /> Bob</label>
+          <label><input type="checkbox" id="hold-alice" /> Retener la respuesta de Alice</label>
+          <p class="side-note">El router sigue la identidad de la sesión: al cambiar, no queda nada de la anterior, ni su respuesta tardía.</p>
+        </fieldset>
 
         <fieldset class="side-block" id="commit-panel">
           <legend class="side-title">Modo de commit</legend>
@@ -70,6 +79,9 @@
         </fieldset>
       </aside>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <!-- async: under npm run dev:ssr the page's response stays open while its
+         resources arrive; the app starts as soon as its code is here, not when the
+         response ends. -->
+    <script type="module" async src="/src/main.ts"></script>
   </body>
 </html>

@@ -8,8 +8,9 @@ Un router sobre la Navigation API y Effect, rehecho a partir de la primera itera
 ```sh
 npm install
 npm run dev        # la demo en http://localhost:5173
+npm run dev:ssr    # la misma, con la primera pantalla renderizada en el servidor: http://localhost:5174
 npm run check      # tipos (tsc) y tests unitarios (vitest), incluidos los de las revisiones (test/review, test/review-a9f6224); lo que una revisión mostró que compilaba sin deber es ahí un test negativo de tipos (`@ts-expect-error`)
-npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
+npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit, y su primera pantalla renderizada en el servidor
 npm run review     # las pruebas de navegador de la revisión adversarial (scripts/review)
 ```
 
@@ -24,7 +25,7 @@ ve cada una, y `main.ts` lo arranca.
 // routes.ts: qué es cada dirección y qué carga
 import { Route } from "effect-router"            // aquí: src/router
 export const project = Route.define("/projects/:id", {
-  id: "project",                                  // estable: el historial guarda la visita por id
+  id: "project",                                  // estable: las pantallas y las páginas se buscan por id
   params: Schema.Struct({ id: ProjectId }),
   key: ({ params }) => `project:${params.id}`,
   load: ({ params }) => Effect.flatMap(ProjectApi, (api) => api.find(params.id)),
@@ -54,7 +55,8 @@ export const pages = [
 Con Effect, el router es una `Layer` con scope: al construirse monta el outlet y escucha las
 navegaciones; al cerrarse el scope lo desmonta y para sus listeners y fibras. Necesita los servicios
 de los loaders, y falla tipado en `E`: `NavigationUnsupported` (el navegador no tiene la Navigation API),
-`InvalidPages` (las páginas no son una por ruta, o dos rutas del árbol comparten un id) o `RootNotFound`.
+`InvalidPages` (las páginas no son una por ruta, o dos rutas del árbol comparten un id), `InvalidRoutes`
+(un layout y una ruta bajo él declaran el mismo `intent`) o `RootNotFound`.
 
 ```ts
 // main.ts, con Effect
@@ -107,6 +109,238 @@ crea una sola entrada. Atrás, una recarga y un commit `immediate` no pueden esp
 `loadingView` o la `errorView` de la app (con reintento) mientras el módulo no está. Un módulo cargado se
 guarda; uno que falló se pide otra vez en el siguiente intento.
 
+### Datos de una query (`Route.query`)
+
+Una ruta puede leer sus datos de una query en vez de un loader propio. Las queries son del router
+(`Query.Service`, con la misma forma que las de effect/ui) y sus entradas viven en el mismo `Store` que
+todo dato: una sola política de frescura, un fetch compartido por entrada, invalidación por entrada o
+por query, frescura HTTP, storage entre pestañas y optimistas que no cuentan dos veces. La ruta no
+escribe `key`, `staleTime` ni `tags` (no compila si los escribe): son de la query.
+
+Su `load` devuelve `Route.query(Q, args)` en lugar de un Effect: la entrada de la query **es** el dato
+de la ruta (`Route.query` arma el par query + args, sin ejecutar nada). El router llama a `load` antes
+de cargar para saber qué entrada lee, para armar la clave, compartir el fetch y saber en el servidor
+qué puede pintar. Los args se comprueban con el `args` de la query: un param mal escrito o un arg que
+no encaja no compilan.
+
+Por eso el cuerpo de la función `load` tiene que ser puro, devuelva lo que devuelva: el router puede
+llamarla más de una vez (para saber qué lee y para cargar). El trabajo va dentro del Effect
+(`Effect.suspend`, `Effect.gen`), que corre una vez por carga.
+
+```ts
+// queries.ts
+import { Query } from "effect-router"            // aquí: src/router
+export class ProjectById extends Query.Service<ProjectById>()("demo/ProjectById", {
+  args: { id: ProjectId }, success: Project, error: ProjectFailure, staleTime: "20 seconds",
+}) {
+  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ id }) => api.find(id)))
+}
+
+// routes.ts: antes
+load: ({ params }) => Effect.flatMap(ProjectApi, (api) => api.find(params.id)),
+key: ({ params }) => `project:${params.id}`,
+staleTime: "20 seconds",
+persist: { data: Project, resources: { … } },
+
+// routes.ts: ahora (detalle, editor y layout piden la misma entrada: un solo fetch)
+load: ({ params }) => Route.query(ProjectById, { id: params.id }),   // params tipado por la ruta, args por la query
+persist: true,                                     // datos y resources, cada uno con el `success` de su query
+
+// main.ts: la app da la Layer de la query
+WebRouter.layer({ … }).pipe(Layer.provide(ProjectById.layer), Layer.provide(ProjectApiLive))
+
+// en cualquier otra parte, con el Store del router
+yield* ProjectById.get({ id })          // lo fresco, o lo carga (compartido)
+yield* ProjectById.invalidate({ id })   // o sin args: todas las entradas de la query
+```
+
+Cuánto se reutiliza una entrada lo dice la respuesta de su API, no la query: sin `staleTime`, la query
+toma el `Cache-Control` que el fetcher pasa a `respond` (`max-age`, `stale-while-revalidate`,
+`no-cache` con `ETag`, `no-store`), y si la respuesta no dice nada, cada lectura vuelve a preguntar y
+la caché HTTP del navegador decide. Una entrada `no-cache` se pinta al instante y se revalida detrás
+(un `304` si no cambió); una query que no debe verse vieja (precios, permisos) pone
+`whenStale: "wait"` y la navegación espera esa respuesta. En la demo, el proyecto viene así:
+`private, no-cache` con un `ETag` de su revisión. La primera pantalla que dibujó el servidor no se
+vuelve a preguntar al hidratar; la siguiente visita sí. `staleTime` es para fuentes que no son HTTP (IndexedDB, un
+cálculo, un fake en un test). Una respuesta `no-store` solo se comparte con quien la pidió mientras
+está en curso (el layout y la página a la vez): no se guarda en el Store, ni en el historial aunque
+la ruta tenga `persist`, ni dentro de un `load` compuesto. Un `load` que lee queries no tiene tiempo
+propio más allá del de ellas: se reutiliza lo que dure la más corta (y su `staleTime`, si es menor).
+
+La clave de una entrada es el nombre de la query y sus args en JSON canónico (`{a,b}` y `{b,a}` son la
+misma). El fetcher recibe, además de los args, lo que recibe un loader: `signal`, `cache` y `respond`
+(para `freshness: "http"` en la query). El `signal` es de esa carga: se aborta cuando termina o cuando
+se interrumpe. Cada carga y cada acción corre además en un `Scope` propio: lo que adquiere
+(`Effect.acquireRelease`) se libera al terminar, no al cerrar el router (lo que da un guard vive con
+su rama). Sus spans cuelgan del span de la navegación o la acción que las pidió, y cada navegación
+empieza su propia traza. Las entradas responden al tag de su query y a sus `tags`, así
+que una acción puede invalidarlas con `invalidates`. Una invalidación (`ProjectById.invalidate`) de una
+entrada que la pantalla muestra la vuelve a cargar enseguida y el cambio llega en el sitio; una que no
+se ve se carga antes de dibujarse (el caso de Codex: leer 1, salir, cambiar a 2 e invalidar, volver:
+se ve 2). Los optimistas de las acciones son los del `Store` (`patch`/`keep`), sobre la clave de la
+entrada. F5 y Atrás usan el snapshot de la entrada del historial (`persist`), con la versión de su
+clave. La decisión de dejar las queries de effect/ui está en [NOTES.md](NOTES.md).
+
+### La regla: dónde va cada dato
+
+- **Crítico (retiene el commit):** `load`. Una query, `Route.query(Q, args)`, o un Effect libre,
+  que es el escape solo cliente: el servidor no lo dibuja y no se guarda en el historial.
+- **De segundo plano (no lo retiene, llega solo):** `resources`, solo `Route.query(Q, args)`, que
+  también carga el servidor (en la primera pantalla o en streaming).
+- **Solo del navegador y no crítico** (un borrador en IndexedDB, la ubicación, un SDK del navegador):
+  en la vista.
+
+### Datos que se arman con varias queries: una query compuesta
+
+Lo crítico de una ruta es siempre una query con nombre: `load: ({ params }) => Route.query(Q, args)`.
+Si el dato se arma con varias (el proyecto y su dueño), se escribe una **query compuesta**: un
+`Query.Service` cuyo fetcher hace `get` de otras. No hay queries anónimas dentro del `load`.
+
+```ts
+class ProjectWithOwner extends Query.Service<ProjectWithOwner>()("demo/ProjectWithOwner", {
+  args: { id: ProjectId },
+  success: ProjectOwner,          // lo único que cruza desde el servidor
+  error: ProjectFailure,
+  staleTime: "1 minute",
+}) {
+  static readonly layer = this.toLayer(({ id }) => Effect.gen(function*() {
+    const project = yield* ProjectById.get({ id })                  // se une al fetch del layout
+    const owner = yield* OwnerOf.get({ artwork: project.artwork })   // arranca apenas llega el proyecto
+    return { title: project.title, name: owner.name, role: owner.role }
+  }).pipe(Effect.catchTag("InvalidQueryArgs", Effect.die)))
+}
+// La Layer recibe las queries de las que depende; el Store es siempre el del router.
+const QueriesLive = Layer.provideMerge(ProjectWithOwner.layer, Layer.mergeAll(ProjectById.layer, OwnerOf.layer))
+
+load: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
+```
+
+- El Store sabe con qué se armó cada entrada: si el proyecto o el dueño cambian o se invalidan, la
+  compuesta queda vieja, y si está en pantalla se recarga en el sitio (lo que no cambió sale de
+  memoria). Su vigencia es la más corta entre la suya y la de sus piezas.
+- El servidor la dibuja y manda solo su entrada, codificada con su `success` (nunca el proyecto ni el
+  dueño completos), con lo que se armó (`builtFrom`), para que el cliente también se entere de un
+  cambio a una pieza. El cliente la adopta y dibuja sin pedir nada.
+- En la demo, la pestaña "Responsable" (`/projects/:id/responsable`) es así: el email que la API da
+  del responsable nunca cruza.
+- Un `load` que devuelve un Effect suelto (sin `Route.query`) es solo del cliente: el servidor no lo
+  dibuja, y no se guarda en la entrada del historial.
+- `resources` acepta solo `Route.query`: cada resource es la entrada de una query, con sus Schemas
+  (se comparte, se manda en streaming, se guarda), que también carga el servidor. Lo asíncrono que es
+  solo del navegador y no crítico (un borrador en IndexedDB, la ubicación, un SDK del navegador) es
+  trabajo de la vista; lo que tiene que bloquear, un `load` con un Effect libre.
+- `persist: true` es solo una política, sin Schemas en la ruta: la entrada del historial guarda los
+  datos y los resources de la ruta que son queries, cada uno con el `success` de su query.
+- Lo que un Schema marca como secreto (`Schema.Redacted`, en los `args`, `success` o `error` de una
+  query) nunca sale del servidor: una pantalla cuyos datos lo tienen la dibuja el cliente, y un
+  resource que lo tiene no se manda, ni en streaming, ni se carga en el servidor. El servidor lo avisa
+  una vez por query.
+
+### Guards y sesión
+
+Un guard corre antes de que su rama lea nada (sus datos, los de sus hijas, sus resources, una acción
+enviada a ella), padre → hijo y en orden. Deja pasar dando servicios a la rama, falla con un error
+tipado (en el origen o el destino, como una carga) o redirige:
+
+```ts
+const requireUser = Route.guard(Effect.gen(function*() {
+  const user = yield* (yield* Session).current           // la sesión de la app
+  if (!user) return yield* Route.redirect("/login")
+  return Context.make(CurrentUser, user)                  // lo que da a la rama
+}))
+
+Route.define("/projects/:id", { id: "project-layout", guards: [requireUser, requireMember], … })
+```
+
+Lo que da un guard lo usan los siguientes y toda la rama, y la app ya no tiene que darlo (no
+compila al revés: una ruta fuera de la rama sí lo pide). Un redirect en un clic termina en el destino
+sin dejar la dirección protegida en el historial y resuelve `router.navigate` una vez; en Atrás, una
+recarga o la primera pantalla la reemplaza; en el servidor es un 302. Entre hijas de un mismo layout
+sus guards no se repiten.
+
+El guard recibe `scope` para finalizadores del intento de navegación, que se ejecutan al
+terminar el render, cancelar o interrumpir. En una acción ese scope dura hasta que termina
+el envío. Para un servicio que la rama va a usar, `Effect.acquireRelease` dentro del guard
+adquiere en `branchScope`. El layout conserva ese servicio entre hijas. Al salir, la última
+acción o carga que todavía lo usa libera el servicio. En SSR ambos scopes duran hasta que
+termina o se cancela el cuerpo de la respuesta.
+
+En una acción, un rechazo del guard llega como
+`ActionGuardFailed` con el `routeId` y el error original. `ActionRedirected` lleva el `href`
+del destino. El error declarado por el propio `run` sigue llegando como `ActionFailed`.
+
+Quién es la sesión lo dice la app, no un guard: `Session.SessionIdentity` (con `Session.fromRef` sobre
+el `SubscriptionRef` de la sesión, o `Session.fixed` por petición en un servidor). Cuando cambia, sin
+navegar, el router no muestra nada más de la sesión anterior: rota su Store (memoria, cargas en vuelo,
+storage y versiones), interrumpe las acciones y los guards anteriores, borra sus formularios pendientes
+y vuelve a decidir la pantalla con la nueva identidad. En la demo, el panel cambia entre Alice y Bob, y puede retener la respuesta de Alice.
+
+Un resource también puede ser una query (`notes: Route.query(NotesOf, { artwork: data.artwork })`):
+se guarda como la entrada de la query, compartida por cualquier ruta que la lea con cualquier nombre.
+
+### Primera pantalla en el servidor
+
+`ServerRouter.handler({ routes, pages, template, dom })` (en `src/router/server`) es
+`(request: Request) => Effect<Response>`, sin nada de Node: podría correr en un Worker. Primero mira
+las rutas, sin cargar nada: una dirección sin ruta es 404, una que no decodifica 400, y una cuya
+pantalla tiene un nivel que no es una query va al cliente sin cargar
+nada en el servidor (200, el cliente la carga una vez). Si sí, crea por petición su historia en memoria en la URL pedida, un `Store` vacío y un
+renderer que dibuja al instante; espera `router.firstScreen` (la primera pantalla asentada, con el
+código de sus vistas lazy), y si es `Ready` la dibuja con las mismas vistas del cliente sobre el DOM
+del servidor que le da la app (`dom: (html) => parseHTML(html)`, linkedom en la demo). Debajo deja un
+`<script type="application/json" id="router-state">` con la pantalla y solo las entradas de las
+queries que lee (`entries`: clave, query, resultado codificado con el JSON de su `success`, y con
+qué se armó si es compuesta), escapado
+como `HtmlServer.serializeState` de effect/ui. Si las vistas no corren en el servidor, sale sin dibujar
+y la pinta el cliente. Status: `Failed` 500, `Ready` 200, o el que diga `status` (la demo da 404 a un
+proyecto que no existe). Una primera pantalla que falla también se dibuja en el servidor, con su vista
+de error, y su falla viaja en `entries`: un error que su query declara, codificado con su `error`; un
+defecto, como un marcador `Defect` sin mensaje ni stack (que quedan en el log del servidor). El cliente
+dibuja esa misma pantalla de error sin volver a pedir nada; su reintento, o la siguiente visita, sí
+carga. Los resources que son queries arrancan también en el servidor, en
+cuanto están los datos de su ruta: los que llegan antes de dibujar van con la primera pantalla, y el
+resto, en streaming.
+
+Una dependencia adquirida por petición, por ejemplo una conexión usada por un resource tardío, se
+declara en `requestLayer: (request) => layer`. El handler la libera al terminar o cancelar el body,
+también cuando el cliente deja de leer. Los servicios del runtime de aplicación pueden proveerse desde
+fuera si siguen vivos durante todo el consumo del body. Los guards y loaders pueden consultar
+`ServerRouter.CurrentRequest` para acceder a las cabeceras. El servidor usa `Cache-Control: private,
+no-store` por defecto. La opción `headers(request)` permite declarar otra política para contenido público.
+
+El streaming tiene dos plazos, como el de TanStack Start. `streamTimeout` (60 segundos por defecto)
+cuenta desde la primera pantalla: una entrada tardía que todavía carga entonces no se envía, el
+documento termina normalmente y el cliente la carga, sin error. Al doble de ese plazo, el scope de la
+petición (con su `requestLayer`) se cierra aunque nadie lea, cancele ni aborte el body, por ejemplo
+una respuesta que un middleware descartó.
+
+En el cliente, `WebRouter.layer({ hydrate: true })` lee ese script; si es de esta dirección, el `Store`
+adopta esas entradas como respuesta de red (`Store.adopt`, frescas por el `staleTime` de su query, y
+ganan sobre lo guardado) y la primera pantalla sale `Ready` al construirse la Layer, reemplazando el
+HTML del servidor, sin loading y sin red. Cada entrada viaja suelta y el payload lleva un id de render,
+pensando en el streaming.
+
+Lo provisional (linkedom, el store por sesión, `persist`) está en [NOTES.md](NOTES.md), con lo que haría
+falta para cambiarlo.
+
+`npm run dev:ssr` corre `server.ts`: Vite en `middlewareMode`, que convierte cada petición en un
+`Request` estándar y carga `src/entry-server.ts` con `ssrLoadModule`.
+
+**Streaming de resources.** Si la primera pantalla tiene resources que son queries, el servidor los
+carga empezando con la respuesta pero no los espera: manda la página entera al instante (con esos
+resources en `Loading` y el payload diciendo cuáles siguen) y cada uno después, en la misma respuesta,
+cuando termina (`<script type="application/json" data-router-late>`). Un script clásico en línea los
+guarda al llegar; el router del cliente reserva los pendientes (no los pide), los adopta en su Store
+como respuesta de red o muestra su fallo tipado, y si la respuesta se corta pide lo que falte. Los
+La respuesta es un `ReadableStream` cuyo
+fin, cancelación o aborto interrumpe lo que siga cargando; `server.ts` la escribe a medida que llega, y
+el módulo de la app es `async` para arrancar antes del último trozo. Las vistas dibujan con
+`props.document` (`ViewTools.document`), nunca con el `document` global, así que dos peticiones a la vez
+no comparten DOM.
+
+Pendiente: acciones tipadas en las vistas, dibujar en el servidor las pantallas de error, resources
+dependientes (ver [NOTES.md](NOTES.md)).
+
 ## Schemas primero
 
 Todo dato del router es un `Schema` y su tipo sale de él (`typeof X.Type`), con el mismo nombre para
@@ -132,10 +366,13 @@ El detalle:
 
 - `core/Route.ts`: `Route.define`, con todo lo que una ruta declara (y nada de cómo se ve):
   - `params` (Schema) y `load`, del que se infieren los datos, el error y los servicios. Todo schema
-    que la app le da al router (params, `input` de una acción, `visit`, `persist`) se corre como
-    Effect, así que puede ser asíncrono; ninguno puede pedir servicios (no compila). La excepción es
-    codificar params para `route.href`, que es síncrono porque lo llama una vista: un `encode` de params
-    tiene que serlo.
+    que la app le da al router (params, `search`, `input` de una acción, `persist`) se corre como
+    Effect y admite encoders asíncronos sin requisitos de servicios. Usa `yield* route.link(…)`
+    para esperar la codificación de params y search. Las vistas pueden usar `route.href(…)` para codecs
+    síncronos o manejar `HrefEncoderError` con `route.hrefResult(…)`. Para una query con un encoder
+    asíncrono, `yield* route.cacheKeyEffect({ params, url })` y `yield* Q.keyOfEffect(args)` obtienen
+    la clave que utiliza el Store. `route.cacheKeyResult({ params, url })` da la misma clave como
+    `Result`, para código que no es un Effect y no quiere un throw.
   - `search`: la consulta de la URL, tipada con un `Schema.Struct` de codecs desde texto
     (`page: Schema.FiniteFromString`, `q: Schema.optional(Schema.String)`), como `validateSearch` de
     TanStack Router. Se decodifica el primer valor de cada nombre (los nombres que el schema no tiene se
@@ -150,11 +387,16 @@ El detalle:
     `.`), construirla puede fallar con `HrefError` (`InvalidRouteParams | InvalidSearch`): `link` lo da en el
     canal E de un Effect, `hrefResult` como `Result`, y `href`, que una vista llama al dibujar y es
     síncrono, lanza ese mismo error: es el único `throw` del router.
-  - `resources`: datos no críticos que arrancan después del commit y llegan solos, cada uno con su
+  - `resources`: datos no críticos que no retienen el commit, cada uno `Route.query(Q, args)`:
+    arrancan en cuanto están los datos de su ruta (al lado de un layout más lento, no después) y
+    llegan solos, cada uno con su
     estado (`Loading`, `Ready`, `Failed`) y en el cache, así que Atrás los encuentra cargados.
-  - `visit`: el estado de la visita, con Schema, en el state de la entrada de la Navigation API.
-    Se codifica al escribirlo (`router.setVisit`) y se decodifica al leerlo; si ya no cumple el
-    schema, se descarta.
+  - `search`: la query de la dirección, con Schema. Es también donde vive el estado propio de una
+    página (qué secciones están abiertas en la ficha: `?open=notes,members`): se comparte en un enlace,
+    la lee el servidor, y Atrás, Adelante y F5 la encuentran. Una navegación que solo cambia la query
+    de la misma ruta, datos y layouts actualiza la pantalla en el sitio (`onUpdate` recibe `search`),
+    sin redibujar, sin mover el foco ni el scroll, y con `navigate(href, { history: "replace" })` sin
+    sumar entradas al historial. (Antes había `visit`, estado en la entrada del historial; se quitó.)
   - `commit`: `when-ready` (la URL espera al loader) o `immediate` (la URL cambia al instante y se ve
     el estado `loading` de su vista).
   - `freshness`: `staleTime` (por defecto) o `http`. Con `http`, el loader pasa la respuesta a
@@ -177,7 +419,7 @@ El detalle:
     pantalla con esa clave; si falla se deshace solo ese cambio), `run` (el Effect, con error tipado que
     llega a la vista por `actionState`) e `invalidates` (claves o `tags` que quedaron viejas: se recargan
     antes de dibujarse). Desde código, `router.act(ruta, "nombre", href, campos)` corre una acción tipada por
-    la ruta y su nombre: devuelve lo que da su `run` y falla con su error (en `start`, `app.act`). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
+    la ruta y su nombre: devuelve lo que da su `run` y falla con su error (en `start`, `app.act`). Un `intent` lo declara una sola ruta de cada rama: un formulario no nombra ruta, y el estado de una acción se cuenta por dirección e intent, así que un layout y una ruta bajo él con el mismo `intent` no arrancan (`InvalidRoutes`, al construir el router); dos páginas hermanas sí pueden repetirlo. Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
   - El origen de cada acción: el router toma el `sourceElement` del evento `navigate` (el botón que
     envió el formulario, el botón predeterminado si fue con Enter, o el propio `<form>` si se envió con
     `form.requestSubmit()` sin botón) y lo guarda sin interpretarlo. `state.runs` tiene la última
@@ -212,9 +454,11 @@ El detalle:
   sobre el `KeyValueStore` que elige la Layer (`layerMemory`, `layerSessionStorage`,
   `layerLocalStorage`) guarda lo que la ruta declara en `persist`, con los plazos de su respuesta. Cada
   clave lleva una versión (un token por escritura, distinto entre pestañas) para descartar fotos viejas
-  del historial. Las claves son por entidad (la opción `key` de la ruta), así que dos rutas que muestran
+  del historial. La memoria comprueba cada cinco minutos qué entradas llevan cinco minutos sin uso.
+  Conserva las visibles y las que tienen cargas, escrituras o parches pendientes. Las claves son por entidad (la opción `key` de la ruta), así que dos rutas que muestran
   lo mismo comparten el valor. `set` y `update` toman una `CacheKey<A>`, que dice qué valor guarda:
-  la de una ruta es `route.cacheKey({ params, url })` (y en su vista, `props.dataKey`), y
+  la de una ruta es `route.cacheKey({ params, url })` o `yield* route.cacheKeyEffect({ params, url })`
+  con encoders asíncronos (en su vista, `props.dataKey`), y
   `Store.key<A>(nombre)` hace una para lo demás. Un string suelto no compila, y una escritura que no
   cumple el schema con que se lee la clave (el `persist` de la ruta) se rechaza como defecto
   (`InvalidCacheWrite`) sin escribir nada.
@@ -223,14 +467,14 @@ El detalle:
   marco, que se dibuja solo con los params alrededor del estado que toque y se queda mientras el estado
   cambia; su elemento `data-router-slot` recibe el estado. `transitions.enter` y `exit` son un `Motion`
   (`web/Motion.ts`), un tipo de View Transition y su CSS. Una vista que pide un campo que el loader no
-  devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros, su consulta, sus resources y su visita: tampoco compila una vista que pide un resource que la ruta no declara), escrita en
+  devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros, su consulta, y sus resources: tampoco compila una vista que pide un resource que la ruta no declara), escrita en
   línea o aparte con `Page.View<typeof ruta, "ready">`. La cobertura (una página por ruta del árbol, ninguna
   de otra) se comprueba en tipos y, al construir el router, recorriendo el árbol: `InvalidPages`.
 - `web/WebRouter.ts`: `WebRouter.layer` y `start`, descritos arriba.
 - `web/View.ts`: la tabla de vistas por id que leen el outlet y las transiciones, con las vistas lazy
   (`Views.make` la arma a mano, en `web/advanced`).
 - `web/Outlet.ts`: monta la vista de cada ruta. Una pantalla nueva reemplaza la anterior; la misma
-  pantalla actualizada (un resource que llega, una revalidación, la visita escrita) llama a `onUpdate`
+  pantalla actualizada (un resource que llega, una revalidación, un cambio solo de su query) llama a `onUpdate`
   sin redibujar. Marca el elemento que inició la navegación con `data-navigation` (`pending` pasados
   100 ms, `committing`, `failed`) para que el CSS lo anime, sin código en la vista.
 - `web/Transitions.ts`: el `Renderer` de la web. Dibuja cada cambio dentro de una View Transition, con

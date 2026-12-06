@@ -1,0 +1,31 @@
+import { Context, Deferred, Effect } from "effect"
+import { Route, Router } from "/src/router/index.ts"
+import { Navigation, Store } from "/src/router/advanced.ts"
+
+const mode = new URL(location.href).searchParams.get("mode")
+Effect.runFork(Effect.gen(function*() {
+  const release = yield* Deferred.make()
+  const probe = { guarded: 0, requests: 0 }
+  const home = Route.define("/__navigationFixture", { id: "home", load: () => Effect.void })
+  const target = Route.define("/__postTarget", {
+    id: "target",
+    guards: [Route.guard(Effect.sync(() => { probe.guarded++ }).pipe(Effect.andThen(Deferred.await(release)), Effect.as(Context.empty())))],
+    load: ({ formData }) => Effect.sync(() => { probe.body = formData?.get("color") ?? null }),
+  })
+  navigation.addEventListener("navigate", (event) => {
+    if (new URL(event.destination.url).pathname === target.path) {
+      probe.requests++
+      if (event.formData) probe.submitter = event.sourceElement
+    }
+  })
+  const router = yield* Router.make({ routes: [home, target] })
+  yield* router.firstScreen
+  router.subscribe((state) => {
+    if (state.origin?.href === target.path && state.origin.phase === "pending") {
+      probe.sourcePreserved = state.origin.source === probe.submitter
+    }
+    probe.screen = state.screen.href
+  })
+  window.postProbe = Object.assign(probe, { release: () => Effect.runPromise(Deferred.succeed(release, undefined)) })
+  return yield* Effect.never
+}).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerBrowser(mode))))

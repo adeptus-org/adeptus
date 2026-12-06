@@ -25,6 +25,10 @@ export type Project = typeof Project.Type
 
 export const atlasId = projectId("e5696d41-50d9-4ee1-8dfe-44c16eca044d")
 
+/** Who answers for a project, as the API gives it: with a contact the page never shows. */
+export const Owner = Schema.Struct({ name: Schema.String, role: Schema.String, email: Schema.String })
+export type Owner = typeof Owner.Type
+
 
 
 /** A failure the loader expects, typed all the way to the view. */
@@ -65,11 +69,19 @@ export class ActivityUnavailable extends Schema.TaggedError<ActivityUnavailable>
  * demo's implementation, over its HTTP API, is `ProjectApiFake` in `api.fake.ts`. */
 export class ProjectApi extends Context.Service<ProjectApi, {
   readonly list: (query: string) => Effect.Effect<ReadonlyArray<ProjectCard>, CatalogUnavailable>
-  readonly find: (id: ProjectId) => Effect.Effect<Project, ProjectFailure>
+  /** From a real HTTP endpoint, which says in its headers how it may be reused. */
+  readonly find: (id: ProjectId, request?: {
+    readonly cache?: RequestCache | undefined
+    readonly respond?: ((response: Response) => void) | undefined
+  }) => Effect.Effect<Project, ProjectFailure>
   readonly toggleFavorite: (id: ProjectId) => Effect.Effect<Project, ChangeRefused>
   readonly rename: (id: ProjectId, title: string) => Effect.Effect<Project, ChangeRefused>
   readonly notes: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
   readonly members: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
+  readonly owner: (artwork: Artwork) => Effect.Effect<Owner>
+  /** The inbox of whoever is signed in: nothing in the call says who, as an API that
+   * reads its session cookie would. */
+  readonly inbox: () => Effect.Effect<ReadonlyArray<string>>
   /** From a real HTTP endpoint, which says in its headers how long it is fresh. */
   readonly activity: (request: {
     readonly cache?: RequestCache | undefined

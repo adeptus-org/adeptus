@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, FiberSet, Layer, Schema, Scope } from "effect"
+import { Cause, Context, Effect, Exit, FiberSet, Layer, Option, Queue, Schema, Scope, Stream } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import { NavigationUnsupported } from "../navigation/Navigation"
 import * as Renderer from "../core/Renderer"
@@ -7,6 +7,7 @@ import { Router } from "../core/Router"
 import type { ActionRunOf, Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
 import { flatten } from "../core/Route"
 import type { ActionResultOf, AnyRoute, ErrorOf, IntentOf, RoutesOf, ServicesOf } from "../core/Route"
+import { InvalidRoutes } from "../core/errors"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/Router"
 import * as defaults from "./defaults"
@@ -16,6 +17,7 @@ import type { ErrorViewProps, View } from "./View"
 import * as Page from "./Page"
 import * as Transitions from "./Transitions"
 import { unsafeCoerce } from "../core/coerce"
+import { LATE_QUEUE, LateEntry, PAYLOAD_ID, ServerPayload } from "../core/ServerPayload"
 
 /** `WebRouter.typed` was asked for routes the router was not built with. */
 export class RoutesMismatch extends Schema.TaggedError<RoutesMismatch>()("RoutesMismatch", {
@@ -63,19 +65,77 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
   /** The history itself, in place of the browser's: `Navigation.layerMemory(url)` for
    * a test. When given, `navigationMode` says nothing. */
   readonly navigation?: Layer.Layer<Navigation.Navigation, never, never>
+  /** The page was rendered by a server (`ServerRouter.handler`): its payload is read
+   * from the script with this id (`true`: the default, `router-state`), the entries
+   * of the queries it shipped put in the store as answers of the network, and the first screen
+   * drawn at once from them, in place of the server's HTML, without the network. A
+   * payload that is missing, does not decode, or is of another address is ignored. */
+  readonly hydrate?: boolean | string
 }
 
 /** Every route of the tree under the ones given. */
 export type TreeOf<Routes extends ReadonlyArray<AnyRoute>> = RoutesOf<Routes[number]>
 
+/** What the app provides for its routes: their services (a query's Layer among them),
+ * but what each branch's guards give it. */
+export type AppServices<Routes extends ReadonlyArray<AnyRoute>> = ServicesOf<Routes[number]>
+
 /** What building the router can fail with, before any screen is drawn. */
-export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages, RootNotFound])
+export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages, InvalidRoutes, RootNotFound])
 export type StartError = typeof StartError.Type
 
 const storages: Record<Storage, Layer.Layer<Store.Store>> = {
   session: Store.layerSessionStorage,
   local: Store.layerLocalStorage,
   memory: Store.layerMemory,
+}
+
+/** The queue a streamed page's first script made (`lateQueueScript`): the late
+ * entries' text as they arrived, whether the response has ended, and who listens. The
+ * script's own object on `window`, which it goes on writing: checked as it is, with
+ * `Schema.is`, never decoded into a copy. */
+const LateQueue = Schema.Struct({
+  items: Schema.mutable(Schema.Array(Schema.String)),
+  ended: Schema.Boolean,
+  listeners: Schema.mutable(Schema.Array(
+    Schema.declare((u): u is (text: string | null) => void => typeof u === "function"),
+  )),
+})
+const isLateQueue = Schema.is(LateQueue)
+
+/**
+ * The late entries of a streamed page: what its queue holds already, then each as it
+ * arrives, until the response has ended (or was cut: the document's end says so). One
+ * that does not decode is left out. Without a queue, none.
+ */
+const lateEntries: Stream.Stream<LateEntry> = Stream.callback<string>((queue) =>
+  Effect.gen(function*() {
+    const late: unknown = typeof window === "undefined" ? undefined : Reflect.get(window, LATE_QUEUE)
+    if (!isLateQueue(late)) return Queue.endUnsafe(queue)
+    const listener = (text: string | null) => void (text === null ? Queue.endUnsafe(queue) : Queue.offerUnsafe(queue, text))
+    yield* Effect.acquireRelease(
+      Effect.sync(() => late.listeners.push(listener)),
+      () => Effect.sync(() => late.listeners.splice(late.listeners.indexOf(listener), 1)),
+    )
+    for (const text of late.items) Queue.offerUnsafe(queue, text)
+    if (late.ended) Queue.endUnsafe(queue)
+  })
+).pipe(
+  Stream.flatMap((text) =>
+    Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(LateEntry))(text), {
+      onNone: () => Stream.empty,
+      onSome: (entry) => Stream.make(entry),
+    })
+  ),
+)
+
+/** The payload a server's render left in the page, if it decodes and is of this address. */
+const payloadIn = (id: string): Option.Option<ServerPayload> => {
+  const text = typeof document === "undefined" ? null : document.getElementById(id)?.textContent ?? null
+  if (text === null) return Option.none()
+  return Schema.decodeUnknownOption(Schema.fromJsonString(ServerPayload))(text).pipe(
+    Option.filter((payload) => payload.href.split("#")[0] === location.pathname + location.search),
+  )
 }
 
 const rootOf = (root: string | HTMLElement): Effect.Effect<HTMLElement, RootNotFound> =>
@@ -105,7 +165,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
    */
   static readonly layer = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
     options: Options<Routes, Pages>,
-  ): Layer.Layer<WebRouter, StartError, ServicesOf<TreeOf<Routes>>> => {
+  ): Layer.Layer<WebRouter, StartError, AppServices<Routes>> => {
     const mode = options.navigationMode ?? "auto"
     const history = options.navigation ?? Navigation.layerBrowser(mode === "auto" ? undefined : mode)
     return Layer.effect(
@@ -114,7 +174,22 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         const views = yield* Page.table(options.routes, options.pages)
         const root = yield* rootOf(options.root)
         const renderer = yield* Transitions.make(views, options.focus ? { focus: options.focus } : {})
-        const router = yield* Router.make({ routes: options.routes }).pipe(
+        // A server's render: the entries it shipped go in the store before the first screen is decided.
+        const payload = options.hydrate ? payloadIn(options.hydrate === true ? PAYLOAD_ID : options.hydrate) : Option.none()
+        const router = yield* Router.make({
+          routes: options.routes,
+          ...(Option.isSome(payload)
+            ? {
+              hydrate: {
+                identity: payload.value.identity,
+                entries: payload.value.entries,
+                render: payload.value.render,
+                pending: payload.value.pending,
+                late: lateEntries,
+              },
+            }
+            : {}),
+        }).pipe(
           Effect.provideService(Renderer.Renderer, renderer),
         )
         yield* Outlet.mount(router, root, views, {
@@ -141,7 +216,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
       // the whole tree. Any other tree is a bug of the app's, a defect.
       const built = new Set(router.routes)
       const asked = flatten(routes)
-      if (asked.length !== built.size || asked.some((route) => !built.has(route))) {
+      if (asked.length !== built.size || new Set(asked).size !== built.size || asked.some((route) => !built.has(route))) {
         return Effect.die(new RoutesMismatch({ asked: asked.map((route) => route.id), built: router.routes.map((route) => route.id) }))
       }
       // The same routes: read typed by them.
@@ -162,7 +237,7 @@ type Provide<S> = [S] extends [never] ? { readonly provide?: Layer.Layer<never, 
 
 export type StartOptions<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>> =
   & Options<Routes, Pages>
-  & Provide<ServicesOf<TreeOf<Routes>>>
+  & Provide<AppServices<Routes>>
 
 /** What `navigate` rejects with: the navigation was replaced, or failed at its origin. */
 export type NavigateError<Rt extends AnyRoute> = NavigationAborted | OriginError<ErrorOf<Rt>>
@@ -226,7 +301,7 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
   options: StartOptions<Routes, Pages>,
 ): Promise<App<TreeOf<Routes>>> => {
   // `Provide` made it required when the routes need services; Layer.empty when they need none.
-  const services = unsafeCoerce<Layer.Layer<ServicesOf<TreeOf<Routes>>, unknown, never>>(options.provide ?? Layer.empty)
+  const services = unsafeCoerce<Layer.Layer<AppServices<Routes>, unknown, never>>(options.provide ?? Layer.empty)
   const scope = Effect.runSync(Scope.make())
   const context = await promise(
     Layer.buildWithScope(WebRouter.layer<Routes, Pages>(options).pipe(Layer.provide(services)), scope).pipe(

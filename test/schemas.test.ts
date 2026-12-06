@@ -2,20 +2,22 @@ import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, RouterState, Screen } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
+import { valueQuery } from "./support/value-query"
 
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
 
 it("publishes states its own schemas accept, through every kind of screen", () =>
   Effect.runPromise(Effect.gen(function*() {
+    const count = valueQuery("test/schemas/count", Schema.Number, Effect.succeed(1))
     const home = Route.define("/", {
       id: "home",
       load: () => Effect.succeed({ title: "home" }),
-      resources: () => ({ count: Effect.succeed(1) }),
+      resources: () => ({ count: Route.query(count.query, {}) }),
       actions: ({ action }) => ({ save: action({ run: () => Effect.succeed(1) }) }),
     })
     const broken = Route.define("/broken", { id: "broken", load: () => Effect.fail(new Missing()), onLoadError: "destination" })
     const item = Route.define("/items/:n", { id: "item", params: Schema.Struct({ n: Schema.FiniteFromString }), load: () => Effect.succeed(1) })
-    const router = yield* Router.make({ routes: [home, broken, item] })
+    const router = yield* Router.make({ routes: [home, broken, item] }).pipe(Effect.provide(count.layer))
     const states: Array<unknown> = []
     router.subscribe((state) => states.push(state))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
