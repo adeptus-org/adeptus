@@ -1407,6 +1407,10 @@ export const make = <Rt extends AnyRoute>(
             const depth = branch.findIndex((at) => at.route.id === patch.screen?.routeId)
             const visible = branch.slice(0, depth + 1).findLast((at) => guarded.has(at))
             yield* mountBranches(visible ? branchesOf(visible) : [], id)
+            // What was written to the screen's keys while the navigation waited for the
+            // rest of it (a slower layout, its views) was told to no screen: it reaches
+            // this one now, as any later change would.
+            yield* catchUp(now().screen)
             yield* settle(request.info, Result.succeed({ _tag: "Committed", href }))
             if (after) yield* after
           }).pipe(Effect.onError((cause) => Effect.gen(function*() {
@@ -1751,6 +1755,14 @@ export const make = <Rt extends AnyRoute>(
       })
       yield* Effect.forEach(updates, (job) => FiberSet.run(screenFibers, job), { discard: true })
     })
+    /** Tells a screen just committed of what its keys hold now: its data, its layouts'
+     * and its resources'. A key that did not change since it was read changes nothing. */
+    const catchUp = (screen: ScreenData) => {
+      if (screen._tag !== "Ready" && screen._tag !== "Failed") return Effect.void
+      const parts = [...(screen._tag === "Ready" ? [screen] : []), ...screen.layouts]
+      const keys = new Set(parts.flatMap((part) => [part.key, ...(mounted.get(part.params as object)?.resources.values() ?? [])]))
+      return Effect.forEach(keys, (key) => onChange(key), { discard: true })
+    }
     const changes = yield* store.changes
     yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => onChange(key).pipe(Effect.catchCause(reportDrawFailure))))), scope)
     // A key made old by anyone (a query's `invalidate`): what the screen shows of it
