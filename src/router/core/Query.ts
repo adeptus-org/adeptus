@@ -69,8 +69,6 @@ export interface Definition {
   readonly freshness: FreshnessMode
   /** `wait`: a stale entry is never drawn; its read waits for the load. */
   readonly whenStale: "draw" | "wait"
-  /** Loaded by the client only: a server's render never loads, ships or streams it. */
-  readonly clientOnly: boolean
   readonly tags: (args: unknown) => ReadonlyArray<string>
 }
 
@@ -283,10 +281,6 @@ export const Service = <Self>() =>
      * it (the default) and load it again behind it, or `wait` for that load first
      * (a price, a permission: data that must not be seen old). */
     readonly whenStale?: "draw" | "wait"
-    /** Loaded by the client only (a browser API, something not worth a server's
-     * time): a server's render never loads, ships or streams it; a screen whose data
-     * it is, the client draws. */
-    readonly clientOnly?: boolean
     readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<string>
   },
 ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
@@ -304,7 +298,6 @@ export const Service = <Self>() =>
     staleMillis: options.staleTime === undefined ? 0 : Duration.toMillis(options.staleTime),
     freshness: options.freshness ?? (options.staleTime === undefined ? "http" : "staleTime"),
     whenStale: options.whenStale ?? "draw",
-    clientOnly: options.clientOnly ?? false,
     tags: (value) => options.tags ? options.tags(unsafeCoerce<ArgsSchema<Args>["Type"]>(value)) : [],
   }
   const Base = Context.Service<Self, Fetcher<unknown, unknown, unknown>>()(name)

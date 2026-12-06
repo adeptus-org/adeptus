@@ -39,17 +39,12 @@ function app() {
       })
     )
   }
-  class MembersOf extends Query.Service<MembersOf>()("test/stream/MembersOf", { success: Schema.Array(Schema.String), staleTime: "1 minute", clientOnly: true }) {
-    static readonly layer = this.toLayer(() => Effect.sync(() => (fetches.project += 100, ["someone"])))
-  }
   const project = Route.define("/p/:id", {
     id: "project",
     params: Schema.Struct({ id: Schema.String }),
     load: ({ params }) => Route.query(ProjectOf, { id: params.id }),
     resources: ({ data }) => ({
       notes: Route.query(NotesOf, { artwork: data.artwork }),
-      // A query of the client's alone: never run on the server.
-      members: Route.query(MembersOf, {}),
     }),
   })
   const other = Route.define("/other", { id: "other", load: () => Effect.succeed("other") })
@@ -64,7 +59,7 @@ function app() {
     template: `<!doctype html><html><body><main id="view"></main><script type="module" src="/main.js"></script></body></html>`,
     dom: (html) => parseHTML(html),
   })
-  const services = Layer.mergeAll(ProjectOf.layer, NotesOf.layer, MembersOf.layer)
+  const services = Layer.mergeAll(ProjectOf.layer, NotesOf.layer)
   return { fetches, gate, failNotes: () => (failNotes = true), NotesOf, routes, handle, services }
 }
 
@@ -136,7 +131,6 @@ describe("streaming a first screen's resources", () => {
       // e) A later read is the same entry of the store, with no fetch.
       expect(yield* a.NotesOf.get({ artwork: "art-1" })).toEqual(["note of art-1"])
       expect(a.fetches.notes).toBe(1)
-      expect(a.fetches.project).toBe(101)
     }))
   })
 

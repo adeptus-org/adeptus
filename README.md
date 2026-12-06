@@ -180,6 +180,15 @@ se ve 2). Los optimistas de las acciones son los del `Store` (`patch`/`keep`), s
 entrada. F5 y Atrás usan el snapshot de la entrada del historial (`persist`), con la versión de su
 clave. La decisión de dejar las queries de effect/ui está en [NOTES.md](NOTES.md).
 
+### La regla: dónde va cada dato
+
+- **Crítico (retiene el commit):** `load`. Una query, `Route.query(Q, args)`, o un Effect libre,
+  que es el escape solo cliente: el servidor no lo dibuja y no se guarda en el historial.
+- **De segundo plano (no lo retiene, llega solo):** `resources`, solo `Route.query(Q, args)`, que
+  también carga el servidor (en la primera pantalla o en streaming).
+- **Solo del navegador y no crítico** (un borrador en IndexedDB, la ubicación, un SDK del navegador):
+  en la vista.
+
 ### Datos que se arman con varias queries: una query compuesta
 
 Lo crítico de una ruta es siempre una query con nombre: `load: ({ params }) => Route.query(Q, args)`.
@@ -216,9 +225,9 @@ load: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
 - Un `load` que devuelve un Effect suelto (sin `Route.query`) es solo del cliente: el servidor no lo
   dibuja, y no se guarda en la entrada del historial.
 - `resources` acepta solo `Route.query`: cada resource es la entrada de una query, con sus Schemas
-  (se comparte, se manda en streaming, se guarda). Lo asíncrono que es solo del cliente y no crítico
-  es una query con `clientOnly: true` (el servidor nunca la carga, manda ni transmite) o trabajo de la
-  propia vista.
+  (se comparte, se manda en streaming, se guarda), que también carga el servidor. Lo asíncrono que es
+  solo del navegador y no crítico (un borrador en IndexedDB, la ubicación, un SDK del navegador) es
+  trabajo de la vista; lo que tiene que bloquear, un `load` con un Effect libre.
 - `persist: true` es solo una política, sin Schemas en la ruta: la entrada del historial guarda los
   datos y los resources de la ruta que son queries, cada uno con el `success` de su query.
 - Lo que un Schema marca como secreto (`Schema.Redacted`, en los `args`, `success` o `error` de una
@@ -289,7 +298,7 @@ defecto, como un marcador `Defect` sin mensaje ni stack (que quedan en el log de
 dibuja esa misma pantalla de error sin volver a pedir nada; su reintento, o la siguiente visita, sí
 carga. Los resources que son queries arrancan también en el servidor, en
 cuanto están los datos de su ruta: los que llegan antes de dibujar van con la primera pantalla, y el
-resto, en streaming; los de una query `clientOnly` los carga solo el cliente.
+resto, en streaming.
 
 Una dependencia adquirida por petición, por ejemplo una conexión usada por un resource tardío, se
 declara en `requestLayer: (request) => layer`. El handler la libera al terminar o cancelar el body,
@@ -322,7 +331,7 @@ resources en `Loading` y el payload diciendo cuáles siguen) y cada uno después
 cuando termina (`<script type="application/json" data-router-late>`). Un script clásico en línea los
 guarda al llegar; el router del cliente reserva los pendientes (no los pide), los adopta en su Store
 como respuesta de red o muestra su fallo tipado, y si la respuesta se corta pide lo que falte. Los
-resources de una query `clientOnly` no corren en el servidor. La respuesta es un `ReadableStream` cuyo
+La respuesta es un `ReadableStream` cuyo
 fin, cancelación o aborto interrumpe lo que siga cargando; `server.ts` la escribe a medida que llega, y
 el módulo de la app es `async` para arrancar antes del último trozo. Las vistas dibujan con
 `props.document` (`ViewTools.document`), nunca con el `document` global, así que dos peticiones a la vez
