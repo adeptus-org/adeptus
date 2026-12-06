@@ -28,9 +28,8 @@ class ProjectById extends Query.Service<ProjectById>()("test/server/ProjectById"
 }
 
 const params = Schema.Struct({ id: Schema.String })
-const byId = Route.query(ProjectById, ({ params }: { readonly params: { readonly id: string } }) => ({ id: params.id }))
-const detail = Route.define("/projects/:id", { id: "detail", params, load: byId, onLoadError: () => "destination" })
-const layout = Route.define("/projects/:id", { id: "layout", params, load: byId, onLoadError: () => "destination", children: [detail] })
+const detail = Route.define("/projects/:id", { id: "detail", params, query: ({ params }) => Route.query(ProjectById, { id: params.id }), onLoadError: () => "destination" })
+const layout = Route.define("/projects/:id", { id: "layout", params, query: ({ params }) => Route.query(ProjectById, { id: params.id }), onLoadError: () => "destination", children: [detail] })
 // A loader of its own, not a query's: the server never runs it.
 let homeLoads = 0
 const home = Route.define("/", { id: "home", load: () => Effect.sync(() => (homeLoads++, "home")) })

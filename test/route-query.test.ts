@@ -56,7 +56,6 @@ class ProjectById extends Query.Service<ProjectById>()("test/ProjectById", {
 }
 
 const params = Schema.Struct({ id: Schema.String })
-const byId = Route.query(ProjectById, ({ params }: { readonly params: { readonly id: string } }) => ({ id: params.id }))
 
 const change = (id: string, apply: (project: Project) => Project) =>
   Effect.gen(function*() {
@@ -72,7 +71,7 @@ const detail = Route.define("/projects/:id", {
   id: "detail",
   params,
   search: Schema.Struct({ open: Schema.optional(Schema.String) }),
-  load: byId,
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
   onLoadError: (error) => error.presentation,
   resources: () => ({
     notes: Effect.as(Effect.sleep("2 seconds"), ["a note"]),
@@ -89,7 +88,7 @@ const detail = Route.define("/projects/:id", {
 const editor = Route.define("/projects/:id/edit", {
   id: "editor",
   params,
-  load: byId,
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
   actions: ({ action }) => ({
     rename: action({
       input: Schema.Struct({ title: Schema.String }),
@@ -98,7 +97,7 @@ const editor = Route.define("/projects/:id/edit", {
     }),
   }),
 })
-const layout = Route.define("/projects/:id", { id: "layout", params, load: byId, children: [detail, editor] })
+const layout = Route.define("/projects/:id", { id: "layout", params, query: ({ params }) => Route.query(ProjectById, { id: params.id }), children: [detail, editor] })
 const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
 const routes = [home, layout] as const
 type R = typeof home | typeof layout | typeof detail | typeof editor

@@ -401,14 +401,20 @@ class ItemById extends Query.Service<ItemById>()("types/ItemById", {
   staleTime: "1 minute",
 }) {}
 export function checkRouteQuery() {
-  const byId = Route.query(ItemById, ({ params }: { readonly params: { readonly id: ProjectId } }) => ({ id: params.id }))
-  const read = Route.define("/q/:id", { id: "read", params, load: byId })
+  // params is typed by the route's own schema, the arguments by the query's.
+  const read = Route.define("/q/:id", { id: "read", params, query: ({ params }) => Route.query(ItemById, { id: params.id }) })
   const data: [DataOf<typeof read>] extends [typeof Item.Type] ? true : false = true
   const error: [ErrorOf<typeof read>] extends [QueryMissing] ? true : false = true
   const services: [ServicesOf<typeof read>] extends [ItemById | Query.Cache] ? true : false = true
+  // @ts-expect-error The route's params have no `misspelled`.
+  Route.define("/q/:id", { id: "misspelled", params, query: ({ params }) => Route.query(ItemById, { id: params.misspelled }) })
+  // @ts-expect-error The query's args want a ProjectId, not any string.
+  Route.define("/q/:id", { id: "unbranded", params, query: ({ params }) => Route.query(ItemById, { id: String(params.id) }) })
+  // @ts-expect-error The query's args have no `slug`.
+  Route.define("/q/:id", { id: "extra", params, query: ({ params }) => Route.query(ItemById, { id: params.id, slug: "x" }) })
   // @ts-expect-error The key is the query's entry.
-  Route.define("/q/:id", { id: "keyed", params, load: byId, key: () => "x" })
+  Route.define("/q/:id", { id: "keyed", params, query: ({ params }) => Route.query(ItemById, { id: params.id }), key: () => "x" })
   // @ts-expect-error How long it is fresh is the query's staleTime.
-  Route.define("/q/:id", { id: "timed", params, load: byId, staleTime: "1 second" })
+  Route.define("/q/:id", { id: "timed", params, query: ({ params }) => Route.query(ItemById, { id: params.id }), staleTime: "1 second" })
   return [data, error, services]
 }

@@ -63,4 +63,4 @@ export {
 } from "./core/Router"
 export type { ActionRunOf, LayoutScreenOf, LayoutsOf, Router as RouterService, RouterOptions } from "./core/Router"
 export type { CacheKey } from "./core/Store"
-export type { QueryContext, QuerySource, RouteQuery } from "./core/RouteQuery"
+export type { QuerySource, RouteQuery } from "./core/RouteQuery"

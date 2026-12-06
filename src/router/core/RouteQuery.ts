@@ -2,7 +2,6 @@ import { Option, Predicate, Schema } from "effect"
 import type { Effect, Stream } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { Query } from "effect/ui"
-import type { Values } from "./Route"
 
 /**
  * What the router asks of a query of `effect/ui`: a class made by `Query.Service`,
@@ -24,37 +23,32 @@ export interface QuerySource<Args, A, E, R> extends Query.Query<Args, A, E> {
   readonly patch: (args: Args, f: (value: A) => A) => Query.Patch<Query.Query<Args, A, E>>
 }
 
-/** What a route's query is asked with: the address, decoded. */
-export interface QueryContext<Params, Search> {
-  readonly params: Params
-  readonly search: Search
-  readonly url: URL
-}
-
 /**
- * A route's data read from a query: the query and the arguments an address asks it
- * with. Given as a route's `load`, the key, the freshness and the tags are the
- * query's, never the route's.
+ * A route's data read from a query: the query and the arguments one address asks it
+ * with. What a route's `load` returns, instead of an Effect, to read the query's
+ * cache: then the key, the freshness and the tags are the query's, never the route's.
  */
-export interface RouteQuery<Params, Search, A, E, R> {
+export interface RouteQuery<A, E, R> {
   readonly _tag: "RouteQuery"
   readonly source: QuerySource<any, A, E, R>
-  readonly args: (context: QueryContext<Params, Search>) => unknown
+  readonly args: unknown
 }
 
 /** Any route's query, its own types erased: what the router reads. */
-export type AnyRouteQuery = RouteQuery<Values, Values, unknown, unknown, any>
+export type AnyRouteQuery = RouteQuery<unknown, unknown, any>
 
 /**
- * The data of a route, read from a query: `load: Route.query(ProjectById, ({ params }) => ({ id: params.id }))`.
- * The router reads it straight from the query's cache, and follows its entry while
- * the screen shows it: an invalidation or a write reaches the page, and its layouts,
- * in place.
+ * The data of a route, read from a query: `query: ({ params }) => Route.query(ProjectById, { id: params.id })`.
+ * Its context types `params` and `search` with the route's own schemas, and
+ * the arguments are checked against the query's `args` schema. Building it runs
+ * nothing: the router reads which entry an address needs before any load, reads it
+ * straight from the query's cache, and follows the entry while the screen shows it.
  */
-export const query = <Args, A, E, R, Params = any, Search = any>(
-  source: QuerySource<Args, A, E, R>,
-  args: (context: QueryContext<Params, Search>) => NoInfer<Args>,
-): RouteQuery<Params, Search, A, E, R> => ({ _tag: "RouteQuery", source, args })
+export const query = <Args, A, E, R>(source: QuerySource<Args, A, E, R>, args: NoInfer<Args>): RouteQuery<A, E, R> => ({
+  _tag: "RouteQuery",
+  source,
+  args,
+})
 
 export const isRouteQuery = (load: unknown): load is AnyRouteQuery =>
   Predicate.isObject(load) && Predicate.hasProperty(load, "_tag") && load._tag === "RouteQuery"

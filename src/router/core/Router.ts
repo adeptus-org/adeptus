@@ -563,7 +563,7 @@ export const make = <Rt extends AnyRoute>(
       }).pipe(Effect.catchCause(asLoadError(routeId)))
 
     const read = (found: Found, url: URL, formData: FormData | null, force: boolean, schema?: Codec): Effect.Effect<CacheRead, LoadErrorData> => {
-      if (found.route.querySource) return readQuery(found, url, force)
+      if (queryAt(found, url)) return readQuery(found, url, force)
       // What the response said of its timing, for a route that goes by HTTP.
       let said: Freshness.Freshness | undefined
       const http = found.route.freshness === "http"
@@ -627,12 +627,15 @@ export const make = <Rt extends AnyRoute>(
      * change) is held back, so nothing counts twice. */
     const overlays = new Map<string, { readonly base: unknown; readonly patches: Array<QueryPatch> }>()
 
+    /** The query an address of a route reads, if its load returns one. */
+    const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
+
     const targetOf = (found: Found, url: URL) => {
       const key = dataKeyOf(found, url)
       const known = queryTargets.get(key)
       if (known) return { key, ...known }
-      const query = found.route.querySource!
-      const target = { query, args: query.args({ params: found.params, search: found.search, url }) }
+      const query = queryAt(found, url)!
+      const target = { query, args: query.args }
       queryTargets.set(key, target)
       return { key, ...target }
     }
@@ -708,7 +711,7 @@ export const make = <Rt extends AnyRoute>(
     /** Whether a query's cache holds the entry of an address (hydrated from the
      * server's render, say), or the history entry kept it. */
     const queryHolds = (found: Found, url: URL) => {
-      if (!found.route.querySource) return Effect.succeed(false)
+      if (!queryAt(found, url)) return Effect.succeed(false)
       return keptQueries.has(targetOf(found, url).key) ? Effect.succeed(true) : queryCached(found, url)
     }
     /** Whether the query's cache holds a value for the address's entry. */
@@ -972,7 +975,8 @@ export const make = <Rt extends AnyRoute>(
     // Each snapshot carries the version its key had when it was taken: one taken
     // before a later change is told apart, and dropped, when the entry is read.
     const persistData = Effect.fn("Router.persistData")(function*(route: AnyRoute, href: string, key: string, data: unknown) {
-        const schema = route.persistSpec?.data
+        // A query's data is kept with its own schema, unless the route names another.
+        const schema = route.persistSpec && (route.persistSpec.data ?? queryTargets.get(key)?.query.source.success)
         if (!schema) return
         // Never a value with a change the server has not made yet.
         if (overlays.get(key)?.patches.some((patch) => patch.heldAt === null)) return
@@ -997,9 +1001,10 @@ export const make = <Rt extends AnyRoute>(
         const spec = found.route.persistSpec
         const kept = ownState(entryState).data
         const key = dataKeyOf(found, url)
-        if (!spec?.data || !kept || kept.href !== address(url) || kept.key !== key) return null
+        const schema = spec && (spec.data ?? queryAt(found, url)?.source.success)
+        if (!schema || !kept || kept.href !== address(url) || kept.key !== key) return null
         if (!(yield* store.isCurrent(key, kept.version))) return null
-        const data = yield* decoded(spec.data!, kept.value)
+        const data = yield* decoded(schema, kept.value)
         return Option.isSome(data) ? { key, version: kept.version, data: data.value } : null
       })
 
@@ -1009,7 +1014,7 @@ export const make = <Rt extends AnyRoute>(
     const seedFromEntry = Effect.fn("Router.seedFromEntry")(function*(found: Found, url: URL, entryState: unknown) {
         const kept = yield* keptData(found, url, entryState)
         if (!kept) return false
-        if (found.route.querySource) {
+        if (queryAt(found, url)) {
           // Drawn until the query's cache has the entry, which it then fetches. A cache
           // that has it (hydrated from a server's render) wins: it is the network's.
           if (yield* queryCached(found, url)) return false
@@ -1212,7 +1217,7 @@ export const make = <Rt extends AnyRoute>(
         const fromEntry = !request.deferred && (yield* seedFromEntry(found, url, request.entryState))
         // A route that persists: a reload draws what is held (memory, store or entry)
         // and loads behind it, instead of waiting for the network.
-        const swr = !request.deferred && route.persistSpec !== undefined && (route.querySource
+        const swr = !request.deferred && route.persistSpec !== undefined && (queryAt(found, url)
           ? yield* queryHolds(found, url)
           : yield* store.holds(dataKeyOf(found, url), route.persistSpec.data))
         const force = (request.kind === "reload" && !swr) || request.formData !== null
@@ -1276,7 +1281,7 @@ export const make = <Rt extends AnyRoute>(
               // Loaded again behind it when stale; the cache's change reaches the layout. A
               // query's entry is loaded again by the screen that follows it.
               const source = result.success.source
-              if ((source === "stale-cache" || source === "stored") && !layout.route.querySource) {
+              if ((source === "stale-cache" || source === "stored") && !queryAt(layout, url)) {
                 yield* Effect.forkIn(Effect.ignore(read(layouts[i]!, url, null, true)), scope)
               }
             }
@@ -1386,7 +1391,7 @@ export const make = <Rt extends AnyRoute>(
         return commit(
           { screen: ready.screen, source },
           // A query's entry is loaded again by the screen that follows it, not here.
-          Effect.andThen(ready.start, again && !route.querySource ? revalidate(found, url, ready.screen.screenId) : Effect.void),
+          Effect.andThen(ready.start, again && !queryAt(found, url) ? revalidate(found, url, ready.screen.screenId) : Effect.void),
           inPlace,
         )
       })
@@ -1579,7 +1584,7 @@ export const make = <Rt extends AnyRoute>(
         const fail = (error: ActionErrorData) => Effect.andThen(say("error", error), Effect.fail(error))
         const key = dataKeyOf(at, url)
         // A route that reads a query lays the change over its entry; any other, over the store's key.
-        const query = at.route.querySource !== undefined
+        const query = queryAt(at, url) !== null
         if (query) targetOf(at, url)
         // The optimistic change, once it is shown: what an interruption takes back.
         let patched = false

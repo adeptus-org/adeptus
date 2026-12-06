@@ -135,8 +135,10 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
     // loads none of it (a load here would be paid and thrown away), and the client
     // loads it once. Its address is decoded, which runs no loader, for its status.
     const chain = yield* matchChain(options.routes, url)
-    const routesOf = chain ? [...chain.layouts, chain.page].map((at) => at.route) : []
-    if (!chain || chain.page.invalid !== null || !routesOf.every((route) => route.querySource !== undefined)) {
+    // Asking a load which query it reads builds a description, and runs nothing.
+    const byQuery = chain !== null &&
+      [...chain.layouts, chain.page].every((at) => at.route.queryOf(at.params, url, at.search) !== null)
+    if (!chain || chain.page.invalid !== null || !byQuery) {
       const status = !chain ? 404 : chain.page.invalid !== null ? 400 : 200
       return documentOf(options.dom(options.template), {
         href: url.pathname + url.search,

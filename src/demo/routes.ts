@@ -5,10 +5,6 @@ import { ProjectApi, ProjectId } from "./api"
 import { ProjectById } from "./queries"
 
 const projectParams = Schema.Struct({ id: ProjectId })
-/** The project of the address, read from the query's cache: the detail, the editor
- * and their layout ask it the same thing, so they share one entry and one fetch, and
- * its freshness is the query's (20 seconds), not theirs. */
-const projectQuery = Route.query(ProjectById, ({ params }: { readonly params: { readonly id: ProjectId } }) => ({ id: params.id }))
 
 /** A section of the project's page that can be open. */
 export const ProjectSection = Schema.Literals(["notes", "members"])
@@ -27,9 +23,12 @@ export const project = Route.define("/projects/:id", {
   params: projectParams,
   search: Schema.Struct({ open: Schema.optional(OpenSections) }),
 
-  // The router infers Project and ProjectFailure from the query: no key, no
-  // staleTime and no tags here, they are the query's.
-  load: projectQuery,
+  // The project of the address, read from the query's cache: the detail, the editor
+  // and their layout ask the same entry, so they share one fetch. `params` is typed
+  // by the route's schema and `{ id }` by the query's `args`; the router infers
+  // Project and ProjectFailure from the query. No key, no staleTime and no tags here:
+  // they are the query's.
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
 
   // What the page's forms send. <form method="post"> with <button name="intent"
   // value="favorite">: the router runs this instead of navigating.
@@ -63,7 +62,7 @@ export const project = Route.define("/projects/:id", {
 export const projectEdit = Route.define("/projects/:id/editar", {
   id: "project-edit",
   params: projectParams,
-  load: projectQuery,
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
   persist: {},
   onLoadError: (error) => error.presentation,
   actions: ({ action }) => ({
@@ -87,7 +86,7 @@ export const projectEdit = Route.define("/projects/:id/editar", {
 export const projectLayout = Route.define("/projects/:id", {
   id: "project-layout",
   params: projectParams,
-  load: projectQuery,
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
   onLoadError: (error) => error.presentation,
   children: [project, projectEdit],
 })

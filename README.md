@@ -114,6 +114,11 @@ Una ruta puede leer sus datos de una query de `effect/ui` en vez de un loader pr
 directamente del cache de la query (`Query.layer()`, que trae `WebRouter.layer`), sin copiarlos a su
 `Store`: la frescura, el fetch compartido y la invalidación son de la query, y no hay dos políticas para
 el mismo dato. Por eso la ruta no escribe `key`, `staleTime` ni `tags` (no compila si los escribe).
+La ruta declara `query` en lugar de `load`: una función del contexto (params y search tipados por la ruta)
+que solo describe qué entrada lee (`Route.query` arma el par query + args, sin ejecutar nada). El router
+la consulta antes de cargar, para armar la clave, compartir el fetch y saber en el servidor qué puede
+pintar. Los args se comprueban con el `args` de la query: un param mal escrito o un arg que no encaja no
+compilan.
 
 ```ts
 // queries.ts
@@ -130,7 +135,7 @@ staleTime: "20 seconds",
 persist: { data: Project, resources: { … } },
 
 // routes.ts: ahora (detalle, editor y layout piden la misma entrada: un solo fetch)
-load: Route.query(ProjectById, ({ params }) => ({ id: params.id })),
+query: ({ params }) => Route.query(ProjectById, { id: params.id }),   // params tipado por la ruta, args por la query
 persist: { resources: { … } },                    // los datos se guardan con el schema de la query
 
 // main.ts: la app da la Layer de la query; el cache lo pone el router

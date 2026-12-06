@@ -48,7 +48,7 @@ const increment = Effect.gen(function*() {
 
 const counter = Route.define("/count", {
   id: "counter",
-  load: Route.query(Count, () => ({ filter: { a: "x", b: "y" } })),
+  query: () => Route.query(Count, { filter: { a: "x", b: "y" } }),
   actions: ({ action }) => ({
     add: action({ optimistic: ({ data }) => data + 1, run: () => increment }),
   }),
@@ -56,7 +56,7 @@ const counter = Route.define("/count", {
 // The same entry, its arguments given in another order.
 const reordered = Route.define("/again", {
   id: "reordered",
-  load: Route.query(Count, () => ({ filter: { b: "y", a: "x" } })),
+  query: () => Route.query(Count, { filter: { b: "y", a: "x" } }),
 })
 const routes = [counter, reordered] as const
 

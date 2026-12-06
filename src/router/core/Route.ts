@@ -194,6 +194,7 @@ export type FreshnessMode = typeof FreshnessMode.Type
 type DataSource<Params extends Values, Search extends Values, Data, E, R> =
   | {
     readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
+    readonly query?: never
     /** What the data is, as a key of the store: the thing it is, not the
      * address it was loaded at (`project:42`). Routes that give one key share one
      * value, so a change seen on one is what Back finds on the other. Defaults to
@@ -212,8 +213,12 @@ type DataSource<Params extends Values, Search extends Values, Data, E, R> =
     readonly freshness?: FreshnessMode
   }
   | {
-    /** The data, read from a query's cache: `Route.query(ProjectById, ({ params }) => ({ id: params.id }))`. */
-    readonly load: RouteQuery<Params, Search, Data, E, R>
+    /** The data, read from a query's cache: `({ params }) => Route.query(ProjectById, { id: params.id })`,
+     * a description of which entry an address reads. The router asks it before any
+     * load (to key the data, share one fetch, ship it from a server), so it runs
+     * nothing: `Route.query` only builds the pair. */
+    readonly query: (context: LoadContext<Params, Search>) => RouteQuery<Data, E, R>
+    readonly load?: never
     readonly key?: never
     readonly tags?: never
     readonly staleTime?: never
@@ -342,8 +347,9 @@ export interface AnyRoute {
   readonly actionsOf: Actions
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
   readonly children: ReadonlyArray<AnyRoute>
-  /** The query the route reads its data from (`Route.query`), or none. */
-  readonly querySource: AnyRouteQuery | undefined
+  /** The query an address reads its data from, when the route's `load` returns one
+   * (`Route.query`): asked of the load without running anything. Null otherwise. */
+  readonly queryOf: (params: Values, url: URL, search: Values) => AnyRouteQuery | null
   readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, any>
 }
 
@@ -418,7 +424,8 @@ interface ErasedSpec {
   readonly id: string
   readonly params?: ParamsSchema
   readonly search?: SearchSchema
-  readonly load: ((context: LoadContext) => Effect.Effect<unknown, unknown, unknown>) | AnyRouteQuery
+  readonly load?: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
+  readonly query?: (context: LoadContext) => AnyRouteQuery
   readonly key?: (context: { readonly params: Values; readonly search: Values; readonly url: URL }) => string
   readonly actions?: (builder: ActionBuilder<Values, unknown, Values>) => Actions
   readonly tags?: (context: { readonly params: Values; readonly search: Values; readonly data: unknown }) => ReadonlyArray<string>
@@ -495,18 +502,35 @@ function define(input: string | object, options?: object): unknown {
   // they are read erased (see ErasedSpec).
   const spec = unsafeCoerce<ErasedSpec>(typeof input === "string" ? { ...options, path: input } : input)
   const placement = spec.onLoadError ?? "origin"
-  const load = spec.load
-  const source = isRouteQuery(load) ? load : undefined
-  // With a query: the entry the address asks it for. Arguments that do not encode
-  // (the types allow none) fall back to the address, as a route without a key.
-  const queryKeyOf = (query: AnyRouteQuery, params: Values, url: URL, search: Values) =>
-    entryKey(query.source, query.args({ params, search, url })) ?? `${spec.id}:${url.pathname}${url.search}`
+  // The entry of which query an address reads, for a route whose data is a query's:
+  // asked of its `query`, which only describes it, before any load. Asked once per
+  // address (its decoded params, which a navigation keeps). A route with a `load` of
+  // its own is never asked: its loader runs only to load.
+  const never = new AbortController().signal
+  const asked = new WeakMap<object, Map<string, AnyRouteQuery | null>>()
+  const queryAt = (params: Values, url: URL, search: Values = {}): AnyRouteQuery | null => {
+    const byHref = asked.get(params) ?? new Map<string, AnyRouteQuery | null>()
+    asked.set(params, byHref)
+    const known = byHref.get(url.href)
+    if (known !== undefined) return known
+    if (!spec.query) return null
+    // A description that throws as it is built says nothing here: run, it is a defect.
+    const built = Option.liftThrowable(spec.query)({ params, search, url, signal: never })
+    const found = Option.isSome(built) && isRouteQuery(built.value) ? built.value : null
+    byHref.set(url.href, found)
+    return found
+  }
   // A query's loader is its `get`: what reads the cache, fetching when it must.
-  const loader = isRouteQuery(load) ? (context: LoadContext) => load.source.get(load.args(context)) : load
+  const loader = (context: LoadContext): Effect.Effect<unknown, unknown, unknown> => {
+    if (!spec.query) return spec.load!(context)
+    const built = spec.query(context)
+    return built.source.get(built.args)
+  }
   // Without a key: the address the route itself matched. A layout matches only its
   // prefix, so its pages, and their queries, never change what it is.
   const keyOf = (params: Values, url: URL, search: Values = {}) => {
-    if (source) return queryKeyOf(source, params, url, search)
+    const query = queryAt(params, url, search)
+    if (query) return entryKey(query.source, query.args) ?? `${spec.id}:${url.pathname}${url.search}`
     if (spec.key) return spec.key({ params, search, url })
     if (!spec.children?.length) return `${spec.id}:${url.pathname}${url.search}`
     const own = spec.path === "/" ? 1 : spec.path.split("/").length
@@ -569,10 +593,10 @@ function define(input: string | object, options?: object): unknown {
     freshness: spec.freshness ?? "staleTime",
     commitWhen: spec.commit ?? "when-ready",
     // A query's data is kept with its own schema, unless the route names another.
-    persistSpec: spec.persist && source ? { ...spec.persist, data: spec.persist.data ?? source.source.success } : spec.persist,
-    querySource: source,
+    persistSpec: spec.persist,
+    queryOf: queryAt,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
-    tagsOf: (params: Values, data: unknown, search: Values = {}) => !source && spec.tags ? spec.tags({ params, search, data }) : [],
+    tagsOf: (params: Values, data: unknown, search: Values = {}) => spec.tags ? spec.tags({ params, search, data }) : [],
     actionsOf: spec.actions ? spec.actions({ action: (action) => action }) : {},
     keyOf,
     cacheKey: ({ params, search, url }: { params: Values; search?: Values; url: URL }) => keyOf(params, url, search),
