@@ -129,7 +129,7 @@ const open = (start: string, state?: unknown) =>
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     // What the document drew first, before anything came back.
-    const first = { source: router.snapshot().source, tag: router.snapshot().screen._tag }
+    const first = { source: router.snapshot().source, tag: router.snapshot().screen._tag, title: screenTitle(router) }
     yield* settle(router)
     return { router, memory, cache, first }
   })
@@ -266,20 +266,28 @@ describe("Route.query", () => {
       const server = yield* Server
       const first = yield* open("/projects/1")
       const kept = first.memory.backend.currentState()
+      // Changed on the server by someone else: the entry's snapshot is still the tab's latest word.
+      server.projects.set("1", { id: "1", title: "Uno", favorite: false })
       // A reload of that document: drawn from the entry, then the server's answer.
       const reloaded = yield* open("/projects/1", kept)
+      expect(reloaded.first).toEqual({ source: "persisted", tag: "Ready", title: "One" })
       expect(server.fetches).toEqual(["1", "1"])
-      expect(reloaded.first).toEqual({ source: "persisted", tag: "Ready" })
-      expect(screenOf(reloaded.router).data).toMatchObject({ title: "One" })
       yield* Effect.sleep("40 millis")
       expect(reloaded.router.snapshot().source).toBe("network")
+      expect(screenOf(reloaded.router)).toMatchObject({ data: { title: "Uno" }, layout: { title: "Uno" } })
       // A change made after the snapshot: the snapshot is no longer current.
       yield* first.router.act(detail, "favorite", "/projects/1")
       const after = yield* open("/projects/1", kept)
       expect(after.first.tag).toBe("Loading")
+      yield* Effect.sleep("40 millis")
       expect(after.router.snapshot().source).toBe("network")
       expect(screenOf(after.router).data).toMatchObject({ favorite: true })
     })))
 })
+
+const screenTitle = (router: RouterService<AnyRoute>) => {
+  const screen = router.snapshot().screen
+  return screen._tag === "Ready" ? Schema.decodeUnknownSync(Project)(screen.data).title : undefined
+}
 
 const TestClockNow = Effect.clockWith((clock) => clock.currentTimeMillis)

@@ -699,6 +699,16 @@ export const make = <Rt extends AnyRoute>(
       )
     }
 
+    /** Whether a query's cache holds the entry of an address (hydrated from the
+     * server's render, say), or the history entry kept it. */
+    const queryHolds = (found: Found, url: URL) => {
+      if (!found.route.querySource) return Effect.succeed(false)
+      const { args, key, query } = targetOf(found, url)
+      if (keptQueries.has(key)) return Effect.succeed(true)
+      const peeked: Effect.Effect<{ readonly _tag: string }, never, ServicesOf<Rt>> = query.source.peek(args)
+      return Effect.map(Effect.provide(peeked, services), (result) => result._tag === "Success")
+    }
+
     /** Follows an entry while the screen shows it: what its server says reaches the
      * screen in place. Watched, a stale entry is fetched, and an invalidated one at once. */
     const followQuery = (key: string, target: { readonly query: AnyRouteQuery; readonly args: unknown }) => {
@@ -1203,8 +1213,9 @@ export const make = <Rt extends AnyRoute>(
         const fromEntry = !request.deferred && (yield* seedFromEntry(found, url, request.entryState))
         // A route that persists: a reload draws what is held (memory, store or entry)
         // and loads behind it, instead of waiting for the network.
-        const swr = !request.deferred && route.persistSpec !== undefined &&
-          (yield* store.holds(dataKeyOf(found, url), route.persistSpec.data))
+        const swr = !request.deferred && route.persistSpec !== undefined && (route.querySource
+          ? yield* queryHolds(found, url)
+          : yield* store.holds(dataKeyOf(found, url), route.persistSpec.data))
         const force = (request.kind === "reload" && !swr) || request.formData !== null
         const failed = (
           error: LoadErrorData,
@@ -1664,12 +1675,7 @@ export const make = <Rt extends AnyRoute>(
     // Numbered now, before anything else can start: whatever comes after it is newer.
     const firstId = MutableRef.incrementAndGet(started)
     const firstDrawn = yield* Deferred.make<void>()
-    const queryHolds = (found: Found, url: URL) => {
-      if (!found.route.querySource) return Effect.succeed(false)
-      const { args, query } = targetOf(found, url)
-      const peeked: Effect.Effect<{ readonly _tag: string }, never, ServicesOf<Rt>> = query.source.peek(args)
-      return Effect.map(Effect.provide(peeked, services), (result) => result._tag === "Success")
-    }
+
     const first = decideAs({
       url: initialUrl,
       kind: backend.activation(),
