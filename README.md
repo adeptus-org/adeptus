@@ -218,10 +218,20 @@ falta para cambiarlo.
 `npm run dev:ssr` corre `server.ts`: Vite en `middlewareMode`, que convierte cada petición en un
 `Request` estándar y carga `src/entry-server.ts` con `ssrLoadModule`.
 
-Pendiente: streaming, acciones tipadas en las vistas, dibujar en el servidor las pantallas de error
-(ver [NOTES.md](NOTES.md)). linkedom no refleja algunas
-propiedades como atributos (`form.method`): el HTML del servidor es para verse, el cliente lo
-reemplaza al arrancar.
+**Streaming de resources.** Si la primera pantalla tiene resources que son queries, el servidor los
+carga empezando con la respuesta pero no los espera: manda la página entera al instante (con esos
+resources en `Loading` y el payload diciendo cuáles siguen) y cada uno después, en la misma respuesta,
+cuando termina (`<script type="application/json" data-router-late>`). Un script clásico en línea los
+guarda al llegar; el router del cliente reserva los pendientes (no los pide), los adopta en su Store
+como respuesta de red o muestra su fallo tipado, y si la respuesta se corta pide lo que falte. Los
+resources que son un Effect suelto no corren en el servidor. La respuesta es un `ReadableStream` cuyo
+fin, cancelación o aborto interrumpe lo que siga cargando; `server.ts` la escribe a medida que llega, y
+el módulo de la app es `async` para arrancar antes del último trozo. Las vistas dibujan con
+`props.document` (`ViewTools.document`), nunca con el `document` global, así que dos peticiones a la vez
+no comparten DOM.
+
+Pendiente: acciones tipadas en las vistas, dibujar en el servidor las pantallas de error, resources
+dependientes (ver [NOTES.md](NOTES.md)).
 
 ## Schemas primero
 
