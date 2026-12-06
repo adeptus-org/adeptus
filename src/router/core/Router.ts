@@ -677,7 +677,7 @@ export const make = <Rt extends AnyRoute>(
         const data = yield* source.get(args)
         const after = yield* source.peek(args)
         const cached = !force && before._tag === "Success" && after._tag === "Success" && before.timestamp === after.timestamp
-        yield* hear(key, data)
+        yield* hear(key, data, after._tag === "Success" ? after.timestamp : undefined)
         return { data: overlaid(key, data), source: cached ? "cache" as const : "network" as const, keep: true }
       }).pipe(
         Effect.provide(services),
@@ -686,13 +686,23 @@ export const make = <Rt extends AnyRoute>(
       )
     }
 
-    /** A value of an entry's server, from `get` or `changes`: what is new reaches every
-     * part of the screen that shows the entry, in place. One heard already says nothing. */
-    const hear = (key: string, value: unknown) =>
+    /** When each entry's server last answered, as the query's cache stamps it. */
+    const servedAt = new Map<string, number>()
+    /** A value of an entry's server, from `get` or `changes`. An answer is told apart
+     * by when the cache settled it, not by its value: a refetch that brings the same
+     * value still confirms a change made before it, and lets its overlay go. What is
+     * shown is drawn again only if it changed. */
+    const hear = (key: string, value: unknown, at: number | undefined) =>
       Effect.suspend(() => {
-        if (served.get(key) === value) return Effect.void
+        const answer = at === undefined || servedAt.get(key) !== at || served.get(key) !== value
+        if (!answer) return Effect.void
+        const before = overlaid(key, served.get(key))
+        const unchanged = served.has(key) && served.get(key) === value
+        if (at !== undefined) servedAt.set(key, at)
         heard(key, value)
-        return Effect.andThen(deliver(key, overlaid(key, value)), followed(key))
+        const shown = overlaid(key, value)
+        if (unchanged && shown === before) return Effect.void
+        return Effect.andThen(deliver(key, shown), followed(key))
       })
 
     /** Whether a query's cache holds the entry of an address (hydrated from the
@@ -712,11 +722,11 @@ export const make = <Rt extends AnyRoute>(
      * screen in place. Watched, a stale entry is fetched, and an invalidated one at once. */
     const followQuery = (key: string, target: { readonly query: AnyRouteQuery; readonly args: unknown }) => {
       // The query's services are the route's, among the router's.
-      const changes: Stream.Stream<{ readonly _tag: string; readonly value?: unknown; readonly waiting: boolean }, never, ServicesOf<Rt>> =
+      const changes: Stream.Stream<{ readonly _tag: string; readonly value?: unknown; readonly waiting: boolean; readonly timestamp?: number }, never, ServicesOf<Rt>> =
         target.query.source.changes(target.args)
       return Stream.runForEach(changes, (result) =>
         // The value heard already (by `get`, as the screen was read) says nothing new.
-        result._tag === "Success" && !result.waiting ? hear(key, result.value) : Effect.void).pipe(
+        result._tag === "Success" && !result.waiting ? hear(key, result.value, result.timestamp) : Effect.void).pipe(
           Effect.provide(services),
           Effect.ignoreCause,
         )
