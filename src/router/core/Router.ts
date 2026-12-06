@@ -517,20 +517,25 @@ export const make = <Rt extends AnyRoute>(
       }
     }
 
-    const publish = Effect.fnUntraced(function*(patch: Partial<State>) {
-        const next = yield* SubscriptionRef.updateAndGet(ref, (state) => ({ ...state, ...patch }))
-        for (const drawer of drawers) drawer(next)
+    /** Changes the state in one step, the change worked out from the state it
+     * changes (`undefined`: none), and draws what it made. Read and written apart, two
+     * changes at once could each write over the other's. */
+    const publishWith = Effect.fnUntraced(function*(change: (state: State) => Partial<State> | undefined) {
+      const next = yield* SubscriptionRef.modifySome(ref, (state) => {
+        const patch = change(state)
+        if (patch === undefined) return [Option.none<State>(), Option.none<State>()] as const
+        const made: State = { ...state, ...patch }
+        return [Option.some(made), Option.some(made)] as const
       })
+      if (Option.isSome(next)) for (const drawer of drawers) drawer(next.value)
+    })
+    const publish = (patch: Partial<State>) => publishWith(() => patch)
 
     /** Changes the screen on display in place, if it is still the one given. */
-    const updateScreen = Effect.fn("Router.updateScreen")(function*(
-      screenId: number,
-      change: (screen: ReadyData) => Partial<ReadyData>,
-    ) {
-      const screen = now().screen
-      if (screen.screenId !== screenId || screen._tag !== "Ready") return
-      yield* publish({ screen: { ...screen, ...change(screen) } })
-    })
+    const updateScreen = (screenId: number, change: (screen: ReadyData) => Partial<ReadyData>) =>
+      publishWith(({ screen }) =>
+        screen.screenId === screenId && screen._tag === "Ready" ? { screen: { ...screen, ...change(screen) } } : undefined
+      ).pipe(Effect.withSpan("Router.updateScreen"))
 
     /** Tells `router.navigate` how its navigation went, by the token it sent. */
     /** Tokens whose navigation a guard redirected: what ends the redirect's own tells
@@ -825,17 +830,14 @@ export const make = <Rt extends AnyRoute>(
       })
 
     /** Changes the layout on display under a key, in place. */
-    const updateLayout = Effect.fn("Router.updateLayout")(function*(
-      key: string,
-      change: (layout: LayoutScreen) => Partial<LayoutScreen>,
-    ) {
-      const screen = now().screen
-      // Only a page with its data, or its failure, is drawn inside layouts.
-      if (screen._tag !== "Ready" && screen._tag !== "Failed") return
-      if (!screen.layouts.some((layout) => layout.key === key)) return
-      const next = screen.layouts.map((layout) => layout.key === key ? { ...layout, ...change(layout) } : layout)
-      yield* publish({ screen: { ...screen, layouts: next } })
-    })
+    const updateLayout = (key: string, change: (layout: LayoutScreen) => Partial<LayoutScreen>) =>
+      publishWith(({ screen }) => {
+        // Only a page with its data, or its failure, is drawn inside layouts.
+        if (screen._tag !== "Ready" && screen._tag !== "Failed") return undefined
+        if (!screen.layouts.some((layout) => layout.key === key)) return undefined
+        const next = screen.layouts.map((layout) => layout.key === key ? { ...layout, ...change(layout) } : layout)
+        return { screen: { ...screen, layouts: next } }
+      }).pipe(Effect.withSpan("Router.updateLayout"))
 
     /** Loads again every resource of the screen on display, behind what it shows. */
     const refreshResources = Effect.fn("Router.refreshResources")(function*() {
@@ -859,7 +861,7 @@ export const make = <Rt extends AnyRoute>(
         Effect.flatMap(({ data }) =>
           Effect.andThen(
             updateScreen(screenId, () => ({ data })),
-            Effect.suspend(() => now().screen.screenId === screenId ? publish({ source: "network" }) : Effect.void),
+            publishWith(({ screen }) => screen.screenId === screenId ? { source: "network" } : undefined),
           )
         ),
         Effect.ignore,
@@ -957,12 +959,12 @@ export const make = <Rt extends AnyRoute>(
       drawnByBrowser = false,
       source: unknown = null,
       /** Whether this screen may still be published, asked as it is. */
-      mine: () => boolean = () => true,
+      mine: Effect.Effect<boolean> = Effect.succeed(true),
     ) {
       const to = makePatch().screen ?? now().screen
       yield* renderer.show(
         { cause, from: now().screen, to, drawnByBrowser, source },
-        Effect.suspend(() => mine() ? publish(makePatch()) : Effect.void),
+        Effect.flatMap(mine, (yes) => yes ? publish(makePatch()) : Effect.void),
       )
     })
 
@@ -972,10 +974,13 @@ export const make = <Rt extends AnyRoute>(
     const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<State>, request: NavigationRequest, id: number) {
       yield* FiberSet.clear(screenFibers)
       let published = false
-      yield* show(request.initial ? "first" : "navigation", makePatch, request.drawnByBrowser, request.source ?? null, () => {
-        published = Ref.getUnsafe(shown) === id
-        return published
-      })
+      yield* show(
+        request.initial ? "first" : "navigation",
+        makePatch,
+        request.drawnByBrowser,
+        request.source ?? null,
+        Effect.map(Ref.get(shown), (last) => (published = last === id)),
+      )
       return published
     })
 
@@ -988,13 +993,10 @@ export const make = <Rt extends AnyRoute>(
 
     /** A navigation that will never be drawn lets go of its pending and its origin. */
     const release = (id: number) =>
-      Effect.suspend(() =>
-        now().pending?.id === id || now().origin?.id === id
-          ? publish({
-            pending: now().pending?.id === id ? null : now().pending,
-            origin: now().origin?.id === id ? null : now().origin,
-          })
-          : Effect.void
+      publishWith(({ pending, origin }) =>
+        pending?.id === id || origin?.id === id
+          ? { pending: pending?.id === id ? null : pending, origin: origin?.id === id ? null : origin }
+          : undefined
       )
 
     // Navigations under way, from their decision until they are drawn, abandoned
@@ -1088,7 +1090,7 @@ export const make = <Rt extends AnyRoute>(
               yield* settle(token, Result.fail(new NavigationAborted({ href })))
               return
             }
-            if (now().origin?.id === id) yield* publish({ origin: { ...now().origin!, phase: "committing" } })
+            yield* publishWith(({ origin }) => origin?.id === id ? { origin: { ...origin, phase: "committing" } } : undefined)
             const drawn = yield* draw(() => ({
               linkFailure: null,
               source: "network",
@@ -1279,8 +1281,8 @@ export const make = <Rt extends AnyRoute>(
             if (now().screen.screenId !== shown.screenId) return
             if (failure && Result.isFailure(failure.result)) {
               yield* prepareError(failure.at, held)
-              if (now().screen.screenId !== shown.screenId) return
-              return yield* publish({ screen: failed(failure.result.failure, failure.at, held) })
+              const screen = failed(failure.result.failure, failure.at, held)
+              return yield* publishWith((state) => state.screen.screenId === shown.screenId ? { screen } : undefined)
             }
             if (Result.isFailure(loaded)) return
             const ready = yield* readyScreen(found, url, loaded.success.data, held, loaded.success.keep)
@@ -1395,8 +1397,7 @@ export const make = <Rt extends AnyRoute>(
         return
       }
       if ((screen._tag === "Ready" || screen._tag === "Failed") && layouts.some((layout) => layout.key === key)) {
-        const next = layouts.map((layout) => layout.key === key ? { ...layout, data: held.data } : layout)
-        yield* publish({ screen: { ...screen, layouts: next } })
+        yield* updateLayout(key, () => ({ data: held.data }))
         if (screen._tag === "Ready" && (key === screen.key || key.startsWith(`${screen.key}#`))) yield* onPage(key, held.data)
         return
       }
@@ -1458,7 +1459,7 @@ export const make = <Rt extends AnyRoute>(
       return null
     })
 
-    const setRun = (id: string, run: ActionRunData) => publish({ actions: { ...now().actions, [id]: run } })
+    const setRun = (id: string, run: ActionRunData) => publishWith(({ actions }) => ({ actions: { ...actions, [id]: run } }))
 
     /** Loads again what is on screen, behind what it shows: after a change, so the
      * page and its layouts show what the server now has, even where nothing named it. */
@@ -1522,22 +1523,22 @@ export const make = <Rt extends AnyRoute>(
     /** The summary of an intent on a page: its latest run that may be told, or none. */
     const showIntent = (runId: string, run: ActionRunData | null) => {
       if (run) return setRun(runId, { ...run, source: null })
-      if (!(runId in now().actions)) return Effect.void
-      const { [runId]: _, ...rest } = now().actions
-      return publish({ actions: rest })
+      return publishWith(({ actions }) => {
+        if (!(runId in actions)) return undefined
+        const { [runId]: _, ...rest } = actions
+        return { actions: rest }
+      })
     }
     /** A source's run in `runs`: its latest that may be told, or none. */
     // A run is stored as the schema has it; the state reads it typed by the routes.
-    const showSource = Effect.fn("Router.showSource")(function*(source: unknown, run: ActionRunData | null) {
-      const runs: ReadonlyArray<ActionRun<unknown>> = now().runs
-      const at = runs.findIndex((other) => other.source === source)
-      if (run === null) {
-        if (at >= 0) yield* publish({ runs: runs.filter((_, i) => i !== at) })
-        return
-      }
-      if (at >= 0 && runs[at] === run) return
-      yield* publish({ runs: at >= 0 ? runs.map((other, i) => i === at ? run : other) : [...runs, run] })
-    })
+    const showSource = (source: unknown, run: ActionRunData | null) =>
+      publishWith((state) => {
+        const runs: ReadonlyArray<ActionRun<unknown>> = state.runs
+        const at = runs.findIndex((other) => other.source === source)
+        if (run === null) return at >= 0 ? { runs: runs.filter((_, i) => i !== at) } : undefined
+        if (at >= 0 && runs[at] === run) return undefined
+        return { runs: at >= 0 ? runs.map((other, i) => i === at ? run : other) : [...runs, run] }
+      }).pipe(Effect.withSpan("Router.showSource"))
 
     const runAction = Effect.fn("Router.runAction")(function*(
       url: URL,
@@ -1555,9 +1556,10 @@ export const make = <Rt extends AnyRoute>(
         const runId = `${url.pathname}#${intent}`
         const id = yield* Ref.updateAndGet(mutations, (n) => n + 1)
         // The form's text fields, but the intent: what the action's own schema decodes.
-        const fields: FormFieldsType = Schema.decodeUnknownSync(FormFields)(
+        // Only text fields are taken, so they always decode: a failure here is a bug.
+        const fields: FormFieldsType = yield* Schema.decodeUnknownEffect(FormFields)(
           Object.fromEntries([...formData].filter(([name, value]) => name !== "intent" && typeof value === "string")),
-        )
+        ).pipe(Effect.orDie)
         const say = (status: ActionRunData["status"], error: ActionErrorData | null) => {
           const run: ActionRunData = { id, routeId: at.route.id, source, intent, href, status, input: fields, error }
           return Effect.andThen(
