@@ -1,4 +1,4 @@
-import { Duration, Effect, FiberHandle, FiberSet, Predicate, Scope } from "effect"
+import { Duration, Effect, Equal, FiberHandle, FiberSet, Predicate, Scope } from "effect"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
@@ -45,20 +45,22 @@ interface Link {
   readonly href: string
   readonly key: string | undefined
   readonly listener: (state: LinkStatus) => void
-  last: string
+  /** What it was last told: told again only when that changes. */
+  last: LinkStatus | null
 }
 
 interface SourceWatch {
   readonly element: Element
   readonly listener: (state: SubmitStatus) => void
-  last: string
+  /** What it was last told (the run it is about, by its id): told again only when that changes. */
+  last: { readonly status: SubmitStatus["status"]; readonly message: string | null; readonly run: number | null } | null
 }
 
 interface ActionWatch {
   readonly href: string
   readonly intent: string
   readonly listener: (state: ActionStatus) => void
-  last: string
+  last: ActionStatus | null
 }
 
 /** What one drawn view listens to, dropped with it. */
@@ -136,9 +138,8 @@ export const mount = <Rt extends AnyRoute>(
     const tell = (link: Link, state: RouterState<Rt>) => {
       const found = router.link(state, link.href, link.key)
       const next: LinkStatus = { status: found.status, message: found.error?.message ?? null }
-      const said = `${next.status}\u0000${next.message}`
-      if (said === link.last) return
-      link.last = said
+      if (link.last !== null && Equal.equals(next, link.last)) return
+      link.last = next
       link.listener(next)
     }
 
@@ -149,18 +150,17 @@ export const mount = <Rt extends AnyRoute>(
         input: run?.status === "pending" ? run.input : null,
         message: run?.error?.message ?? null,
       }
-      const said = JSON.stringify(next)
-      if (said === watch.last) return
-      watch.last = said
+      if (watch.last !== null && Equal.equals(next, watch.last)) return
+      watch.last = next
       watch.listener(next)
     }
 
     const tellSource = (watch: SourceWatch, state: RouterState<Rt>) => {
       const run = router.actionOf(state, watch.element)
-      const status = run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle"
+      const status: SubmitStatus["status"] = run?.status === "pending" ? "pending" : run?.status === "error" ? "error" : "idle"
       const message = run?.error?.message ?? null
-      const said = `${status}\u0000${message}\u0000${run?.id}`
-      if (said === watch.last) return
+      const said = { status, message, run: run?.id ?? null }
+      if (watch.last !== null && Equal.equals(said, watch.last)) return
       watch.last = said
       watch.listener({
         status,
@@ -172,19 +172,19 @@ export const mount = <Rt extends AnyRoute>(
 
     const tools = (href: string, own: Listeners): ViewTools => ({
       submitState: (element, listener) => {
-        const watch = { element, listener, last: "" }
+        const watch: SourceWatch = { element, listener, last: null }
         own.sources.push(watch)
         tellSource(watch, router.snapshot())
       },
       actionState: (intent, listener) => {
-        const watch = { href, intent, listener, last: "" }
+        const watch: ActionWatch = { href, intent, listener, last: null }
         own.actions.push(watch)
         tellAction(watch, router.snapshot())
       },
       url: new URL(href, base()),
       document: doc,
       linkState: (to, key, listener) => {
-        const link = { href: to, key, listener, last: "" }
+        const link: Link = { href: to, key, listener, last: null }
         own.links.push(link)
         tell(link, router.snapshot())
       },

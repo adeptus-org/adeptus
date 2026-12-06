@@ -216,3 +216,57 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
     expect(yield* Effect.promise(() => response.text())).toMatch(/<section><div[^>]*data-router-outlet[^>]*>7<\/div><\/section>/)
     expect(logged.some((line) => line.includes("has no element marked data-router-outlet"))).toBe(true)
   })))
+
+it("a view is told of its action when that changes, and not of changes elsewhere", () =>
+  Effect.runPromise(
+    Effect.gen(function*() {
+      const release = yield* Deferred.make<void>()
+      const item = Route.define("/item", {
+        id: "item",
+        load: () => Effect.succeed("item"),
+        actions: ({ action }) => ({ rename: action({ run: () => Deferred.await(release) }) }),
+      })
+      const told: Array<unknown> = []
+      const host = document.createElement("main")
+      const scope = yield* Scope.make()
+      const built = yield* Layer.buildWithScope(
+        WebRouter.layer({
+          routes: [item],
+          pages: [Page.of(item, {
+            views: {
+              ready: (props) => {
+                props.actionState("rename", (state) => told.push(state))
+                return props.document.createTextNode(props.data)
+              },
+            },
+          })],
+          root: host,
+          storage: "memory",
+          navigation: Navigation.layerMemory("https://app.test/item"),
+        }),
+        scope,
+      )
+      const router = yield* WebRouter.typed([item]).pipe(Effect.provide(built))
+      yield* drain
+      while (router.snapshot().screen._tag !== "Ready") yield* Effect.yieldNow
+      yield* drain
+      const form = new FormData()
+      form.set("intent", "rename")
+      form.set("title", "Órbita")
+      const sending = yield* Effect.forkChild(router.submit("/item", form))
+      while (told.length < 2) yield* Effect.yieldNow
+      // Changes the view shows nothing of: it is told nothing.
+      yield* router.store.invalidate("elsewhere")
+      yield* router.store.set(Store.key<string>("other"), "changed")
+      yield* drain
+      yield* Deferred.succeed(release, undefined)
+      yield* Fiber.join(sending)
+      yield* drain
+      expect(told).toEqual([
+        { status: "idle", input: null, message: null },
+        { status: "pending", input: { title: "Órbita" }, message: null },
+        { status: "idle", input: null, message: null },
+      ])
+      yield* Scope.close(scope, Exit.void)
+    }).pipe(Effect.provide(TestClock.layer())),
+  ))
