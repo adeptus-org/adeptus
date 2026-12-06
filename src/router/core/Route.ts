@@ -19,9 +19,11 @@ export interface LoadContext<Params extends Values = Values, Search extends Valu
   /** The query, decoded with the route's `search` schema: `{}` without one. */
   readonly search: Search
   readonly url: URL
-  /** Aborted when the router stops. A load is shared by every navigation that
+  /** The load's own: aborted when the load ends, and when it is interrupted (the
+   * router stops, the session changes). A load is shared by every navigation that
    * asks for the same route and params, so a navigation that is replaced does
-   * not abort it: the result still goes to the cache. */
+   * not abort it: the result still goes to the cache. The load also runs in a Scope
+   * of its own, closed when it ends: what it acquires is released then. */
   readonly signal: AbortSignal
   /** The body of a submitted form (POST). A GET form puts its fields in `url`. */
   readonly formData?: FormData | null

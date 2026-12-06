@@ -151,7 +151,11 @@ yield* ProjectById.invalidate({ id })   // o sin args: todas las entradas de la 
 
 La clave de una entrada es el nombre de la query y sus args en JSON canónico (`{a,b}` y `{b,a}` son la
 misma). El fetcher recibe, además de los args, lo que recibe un loader: `signal`, `cache` y `respond`
-(para `freshness: "http"` en la query). Las entradas responden al tag de su query y a sus `tags`, así
+(para `freshness: "http"` en la query). El `signal` es de esa carga: se aborta cuando termina o cuando
+se interrumpe. Cada carga y cada acción corre además en un `Scope` propio: lo que adquiere
+(`Effect.acquireRelease`) se libera al terminar, no al cerrar el router (lo que da un guard vive con
+su rama). Sus spans cuelgan del span de la navegación o la acción que las pidió, y cada navegación
+empieza su propia traza. Las entradas responden al tag de su query y a sus `tags`, así
 que una acción puede invalidarlas con `invalidates`. Una invalidación (`ProjectById.invalidate`) de una
 entrada que la pantalla muestra la vuelve a cargar enseguida y el cambio llega en el sitio; una que no
 se ve se carga antes de dibujarse (el caso de Codex: leer 1, salir, cambiar a 2 e invalidar, volver:
@@ -281,7 +285,8 @@ El detalle:
     para esperar la codificación de params y search. Las vistas pueden usar `route.href(…)` para codecs
     síncronos o manejar `HrefEncoderError` con `route.hrefResult(…)`. Para una query con un encoder
     asíncrono, `yield* route.cacheKeyEffect({ params, url })` y `yield* Q.keyOfEffect(args)` obtienen
-    la clave que utiliza el Store.
+    la clave que utiliza el Store. `route.cacheKeyResult({ params, url })` da la misma clave como
+    `Result`, para código que no es un Effect y no quiere un throw.
   - `search`: la consulta de la URL, tipada con un `Schema.Struct` de codecs desde texto
     (`page: Schema.FiniteFromString`, `q: Schema.optional(Schema.String)`), como `validateSearch` de
     TanStack Router. Se decodifica el primer valor de cada nombre (los nombres que el schema no tiene se
