@@ -9,7 +9,7 @@ import {
   ProjectCard,
   ProjectFailure,
 } from "./api"
-import type { Artwork, ProjectId } from "./api"
+import type { Artwork, Owner, ProjectId } from "./api"
 
 // The demo's implementation of ProjectApi, apart from its contract: the routes (and
 // a server that imports them) never bring it along.
@@ -24,6 +24,12 @@ const projectMembers: Record<Artwork, ReadonlyArray<string>> = {
   atlas: ["Lucía Ferrer, edición", "Tomás Rey, cartografía"],
   orbita: ["Ana Ibarra, dirección", "Martín Soto, tipografía", "Julia Paz, animación"],
   prisma: ["Carla Núñez, fotografía", "Diego Vela, dirección de arte"],
+}
+
+const projectOwners: Record<Artwork, Owner> = {
+  atlas: { name: "Lucía Ferrer", role: "Edición", email: "lucia@estudio.example" },
+  orbita: { name: "Ana Ibarra", role: "Dirección", email: "ana@estudio.example" },
+  prisma: { name: "Diego Vela", role: "Dirección de arte", email: "diego@estudio.example" },
 }
 
 export type Scenario = "success" | "origin" | "destination" | "action"
@@ -162,6 +168,7 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | Signe
         }),
       notes: (artwork) => Effect.as(Effect.sleep("1.4 seconds"), projectNotes[artwork]),
       members: (artwork) => Effect.as(Effect.sleep("2.4 seconds"), projectMembers[artwork]),
+      owner: (artwork) => Effect.as(Effect.sleep("400 millis"), projectOwners[artwork]),
       activity: ({ cache, respond }) => {
         const unavailable = () => new ActivityUnavailable({ message: "No se pudo cargar la actividad." })
         return ask("/api/activity", { cache: cache ?? "default" }).pipe(

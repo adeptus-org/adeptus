@@ -1,5 +1,5 @@
 import { Motion, Page } from "../router/web"
-import { activity, catalog, inbox, project, projectEdit, projectLayout } from "./routes"
+import { activity, catalog, inbox, project, projectEdit, projectLayout, projectOwner } from "./routes"
 import {
   activityLoadingView,
   catalogView,
@@ -8,6 +8,7 @@ import {
   projectErrorView,
   projectLayoutView,
   projectLoadingView,
+  projectOwnerView,
   projectView,
 } from "./views"
 
@@ -42,6 +43,11 @@ export const pages = [
       error: projectErrorView,
       loading: projectLoadingView,
     },
+    transitions: { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) },
+  }),
+  // Its data is its load's output (Route.output): a server draws it and ships only that.
+  Page.of(projectOwner, {
+    views: { ready: projectOwnerView, error: projectErrorView, loading: projectLoadingView },
     transitions: { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) },
   }),
   Page.of(activity, {

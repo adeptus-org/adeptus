@@ -203,6 +203,9 @@ load: ({ params }) =>
   manda con la vigencia más corta entre la de la ruta y la de las queries que leyó.
 - El cliente la decodifica con su propia copia del Schema y dibuja sin correr el `load` ni pedir nada.
   Una salida que no decodifica no se adopta: el cliente corre el `load`.
+- En la demo, la pestaña "Responsable" de un proyecto (`/projects/:id/responsable`) es así: lee el
+  proyecto y su responsable (`OwnerOf`), y solo cruza `{ title, name, role }`, nunca el email que la
+  API también da.
 - Un `load` que devuelve un Effect sin `Route.output` funciona igual en el cliente, pero el servidor no
   lo dibuja: queda para el cliente.
 - Lo que un Schema marca como secreto (`Schema.Redacted`, en los `args`, `success` o `error` de una

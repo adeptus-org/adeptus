@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema } from "effect"
 import { Query } from "../router"
-import { Artwork, Project, ProjectApi, ProjectFailure, ProjectId } from "./api"
+import { Artwork, Owner, Project, ProjectApi, ProjectFailure, ProjectId } from "./api"
 
 /**
  * One project, by its id: a query of the router's. Its entries live in the router's
@@ -39,6 +39,15 @@ export class MembersOf extends Query.Service<MembersOf>()("demo/MembersOf", {
   static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ artwork }) => api.members(artwork)))
 }
 
+/** Who answers for a project, by its artwork: in memory, not HTTP, so it says its own time. */
+export class OwnerOf extends Query.Service<OwnerOf>()("demo/OwnerOf", {
+  args: { artwork: Artwork },
+  success: Owner,
+  staleTime: "1 minute",
+}) {
+  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ artwork }) => api.owner(artwork)))
+}
+
 /** The inbox of whoever is signed in. Its arguments say nothing of who: the router
  * keeps each session's entries apart (Session), so Bob never reads Alice's. */
 export class InboxOf extends Query.Service<InboxOf>()("demo/InboxOf", {
@@ -49,4 +58,4 @@ export class InboxOf extends Query.Service<InboxOf>()("demo/InboxOf", {
 }
 
 /** Every query of the demo, over the API. */
-export const QueriesLive = Layer.mergeAll(ProjectById.layer, NotesOf.layer, MembersOf.layer, InboxOf.layer)
+export const QueriesLive = Layer.mergeAll(ProjectById.layer, NotesOf.layer, MembersOf.layer, OwnerOf.layer, InboxOf.layer)

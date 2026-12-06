@@ -4,7 +4,7 @@ import type { Context } from "effect"
 import { unsafeCoerce } from "./coerce"
 import { appServices } from "./services"
 import { synchronousExit } from "./synchronous"
-import type { CacheKey } from "./Store"
+import type { CacheKey, Store } from "./Store"
 import { AsyncQueryKey, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadError, HrefEncoderError, QueryKeyDefect, validationIssues } from "./errors"
 import * as Query from "./Query"
 import { isRouteQuery, query } from "./RouteQuery"
@@ -583,9 +583,10 @@ export interface DefinedRoute<
     /** The load's errors and its guards'. */
     readonly error: E | GuardError<G[number]>
     /** What the branch needs from the app: its own and its children's, but what its
-     * guards give it, and what the guards themselves need. */
+     * guards give it and the router's own store (a load's `Query.get` reads it), and
+     * what the guards themselves need. */
     readonly services:
-      | Exclude<R | ResourceServices<Res> | ActionServices<Acts> | ServicesOf<Ch[number]>, GuardsGive<G>>
+      | Exclude<R | ResourceServices<Res> | ActionServices<Acts> | ServicesOf<Ch[number]>, GuardsGive<G> | Store>
       | GuardsNeed<G>
     readonly actions: Acts
     readonly children: Ch[number]

@@ -238,7 +238,8 @@ export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, P
   tabs.setAttribute("aria-label", "Secciones del proyecto")
   const details = link(base, "tab-detalles", "tab", "Detalles")
   const edit = link(`${base}/editar`, "tab-editar", "tab", "Editar título")
-  tabs.append(details, edit)
+  const owner = link(`${base}/responsable`, "tab-responsable", "tab", "Responsable")
+  tabs.append(details, edit, owner)
 
   // The reader's own state, which no route knows of: it stays while the tabs change.
   const draft = element("label", "draft")
@@ -258,6 +259,7 @@ export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, P
   props.onPage((page) => {
     details.toggleAttribute("aria-current", page.routeId === "project")
     edit.toggleAttribute("aria-current", page.routeId === "project-edit")
+    owner.toggleAttribute("aria-current", page.routeId === "project-owner")
   })
   return fragment(backLink(), hero, tabs, draft, outlet)
 }
@@ -388,6 +390,25 @@ export function projectErrorView(props: ErrorViewProps<ProjectFailure>) {
   }
   // error._tag === "LoadFailed": error.error is a ProjectFailure, typed.
   return errorScreen(title, detail, props.retry)
+}
+
+// Who answers for a project ------------------------------------------------------------
+
+/** "Responsable", under the project's layout: drawn from its load's output alone. */
+export function projectOwnerView(props: ViewProps<{ readonly id: ProjectId }, { readonly title: string; readonly name: string; readonly role: string }, {}>) {
+  const { element, fragment } = dom(props.document)
+  const body = element("div", "detail-body owner-body")
+  const heading = element("h2", "detail-heading", "Responsable")
+  heading.tabIndex = -1
+  heading.dataset.routerFocus = ""
+  const name = element("p", "owner-name", props.data.name)
+  const role = element("p", "detail-summary owner-role", `${props.data.role} de ${props.data.title}`)
+  body.append(heading, name, role)
+  props.onUpdate((next) => {
+    name.textContent = next.data.name
+    role.textContent = `${next.data.role} de ${next.data.title}`
+  })
+  return fragment(body)
 }
 
 // The inbox, of whoever is signed in ------------------------------------------------

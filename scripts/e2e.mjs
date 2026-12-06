@@ -533,6 +533,37 @@ async function serverRendered(type) {
   // The change (a POST) and the screen's refresh after it (a GET of the project).
   for (let i = 0; i < 100 && asked.length < 2; i++) await page.waitForTimeout(50)
   check("SSR: después, la acción y su revalidación van a la API", asked.length === 2 && asked[1].endsWith(ATLAS.slice("/projects".length)), asked)
+
+  // A load with its output's schema (Route.output): "Responsable" is drawn on the server
+  // from the project and its owner, and only that output crosses; the client draws it
+  // without asking for it again.
+  const ownerHtml = await (await page.request.get(SSR + ATLAS + "/responsable", { headers: { accept: "text/html" } })).text()
+  const ownerPayload = JSON.parse(ownerHtml.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  check(
+    "SSR con Route.output: Responsable sale en el HTML, con solo su salida",
+    ownerHtml.includes('<p class="owner-name">Lucía Ferrer</p>') && ownerPayload?.rendered === true &&
+      ownerPayload.entries.some((entry) => entry.query === "route:project-owner" && entry.result.value?.name === "Lucía Ferrer") &&
+      !ownerHtml.includes("lucia@estudio.example"),
+    ownerPayload && ownerPayload.entries?.map((entry) => entry.query),
+  )
+  const owner = await browser.newPage()
+  const ownerAsked = []
+  owner.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) ownerAsked.push(request.url())
+  })
+  await owner.goto(SSR + ATLAS + "/responsable", { waitUntil: "commit" })
+  await until(owner, () => document.querySelector("#view")?.dataset.route === "project-owner")
+  await owner.waitForTimeout(1500)
+  const ownerShown = await owner.evaluate(() => ({
+    name: document.querySelector(".owner-name")?.textContent,
+    skeleton: !!document.querySelector("#view .skeleton"),
+  }))
+  check(
+    "SSR con Route.output: el cliente la dibuja sin volver a pedirla",
+    ownerShown.name === "Lucía Ferrer" && !ownerShown.skeleton && ownerAsked.length === 0,
+    { ownerShown, ownerAsked },
+  )
+  await owner.close()
   await browser.close()
 }
 
