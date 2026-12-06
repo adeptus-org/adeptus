@@ -224,6 +224,12 @@ fuera si siguen vivos durante todo el consumo del body. Los guards y loaders pue
 `ServerRouter.CurrentRequest` para acceder a las cabeceras. El servidor usa `Cache-Control: private,
 no-store` por defecto. La opción `headers(request)` permite declarar otra política para contenido público.
 
+El streaming tiene dos plazos, como el de TanStack Start. `streamTimeout` (60 segundos por defecto)
+cuenta desde la primera pantalla: una entrada tardía que todavía carga entonces no se envía, el
+documento termina normalmente y el cliente la carga, sin error. Al doble de ese plazo, el scope de la
+petición (con su `requestLayer`) se cierra aunque nadie lea, cancele ni aborte el body, por ejemplo
+una respuesta que un middleware descartó.
+
 En el cliente, `WebRouter.layer({ hydrate: true })` lee ese script; si es de esta dirección, el `Store`
 adopta esas entradas como respuesta de red (`Store.adopt`, frescas por el `staleTime` de su query, y
 ganan sobre lo guardado) y la primera pantalla sale `Ready` al construirse la Layer, reemplazando el

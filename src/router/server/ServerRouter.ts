@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Result, Schema, Scope, Stream } from "effect"
+import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Result, Schema, Scope, Stream } from "effect"
 import { Router } from "../core/Router"
 import type { RouterState } from "../core/Router"
 import { matchChain, runGuards } from "../core/Route"
@@ -49,7 +49,14 @@ export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>, Pages ex
   readonly notFound?: OutletOptions["notFound"]
   readonly errorView?: View<ErrorViewProps<ErrorOf<TreeOf<Routes>>>>
   readonly loadingView?: OutletOptions["loadingView"]
+  /** How long, from the first screen, the response waits for its late entries (60
+   * seconds by default). One still loading then is not sent: the document ends, and
+   * the client loads it. Twice this, the request's scope (its `requestLayer`
+   * included) is closed even if nobody reads or cancels the body. */
+  readonly streamTimeout?: Duration.Input
 }
+
+const DEFAULT_STREAM_TIMEOUT: Duration.Input = "60 seconds"
 
 /** JSON that can sit in a `<script>`: what `HtmlServer.serializeState` of effect/ui does. */
 export const serializePayload = (payload: ServerPayload): string =>
@@ -144,6 +151,21 @@ export function handler<const Routes extends ReadonlyArray<AnyRoute>, const Page
         Stream.onExit((exit) => Scope.close(scope, exit)),
       )
       const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), { signal: request.signal })
+      // The backstop: a body nobody reads, cancels or aborts (a response dropped by a
+      // middleware, say) would hold the request's scope forever. Armed now, not at the
+      // first read. Outside the scope it closes, so closing it never waits on itself.
+      const lifetime = Duration.times(Duration.fromInputUnsafe(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT), 2)
+      const backstop = yield* Effect.forkDetach(
+        Effect.andThen(
+          Effect.sleep(lifetime),
+          Effect.uninterruptible(Effect.andThen(
+            Effect.logWarning("A streamed response outlived its lifetime; its request scope is closed."),
+            Scope.close(scope, Exit.interrupt()),
+          )),
+        ),
+        { uninterruptible: false },
+      )
+      yield* Scope.addFinalizer(scope, Effect.sync(() => backstop.interruptUnsafe()))
       return new Response(readable, { status: reply.status, headers })
     }).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))))
   })).pipe(
@@ -332,8 +354,20 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     // sent as it ends, in the order they end.
     const requestScope = yield* Scope.Scope
     const loads = yield* Effect.forEach(pending, (one) => Effect.forkIn(lateEntry(one, render, identity, router.store), requestScope))
+    // The stream's deadline, from now: whether or not anyone reads yet. An entry still
+    // loading then is left to the client; the load ends with the request's scope, once
+    // the document has ended.
+    const expired = yield* Deferred.make<void>()
+    yield* Effect.forkIn(
+      Effect.andThen(Effect.sleep(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT), Deferred.succeed(expired, undefined)),
+      requestScope,
+    )
     const late = Stream.fromIterable(loads).pipe(
-      Stream.mapEffect(Fiber.join, { concurrency: "unbounded", unordered: true }),
+      Stream.mapEffect((fiber) =>
+        Effect.raceFirst(
+          Fiber.join(fiber),
+          Effect.as(Effect.andThen(Deferred.await(expired), Effect.logWarning("A streamed query outlived streamTimeout; the client loads it.")), ""),
+        ), { concurrency: "unbounded", unordered: true }),
       Stream.filter((chunk) => chunk !== ""),
     )
     return {
