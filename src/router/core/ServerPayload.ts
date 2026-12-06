@@ -44,8 +44,40 @@ export const ServerPayload = Schema.Struct({
   /** Whether the HTML has the screen drawn, or only the page around it (the client draws it). */
   rendered: Schema.Boolean,
   entries: Schema.Array(ShippedEntry),
+  /** The entries the server is still loading for this screen (its resources that are
+   * queries), each sent later in the same response (`LateEntry`): the client waits
+   * for them instead of asking for them, until the response ends. */
+  pending: Schema.Array(Schema.Struct({ key: Schema.String, query: Schema.String })),
 })
 export type ServerPayload = typeof ServerPayload.Type
 
 /** The id of the payload's script: what `WebRouter.layer({ hydrate })` reads by default. */
 export const PAYLOAD_ID = "router-state"
+
+/**
+ * An entry sent after the first screen, in the same response, once the server has it:
+ * the render and the session it belongs to (one of another is never adopted), and the
+ * entry itself, its result encoded with its query's JSON codecs (an error too).
+ */
+export const LateEntry = Schema.Struct({
+  render: Schema.String,
+  identity: Schema.String,
+  entry: ShippedEntry,
+})
+export type LateEntry = typeof LateEntry.Type
+
+/** Where a page collects the late entries as they arrive, from its first byte on, for
+ * the router to take when it starts and after. */
+export const LATE_QUEUE = "__effectRouterLate"
+
+/**
+ * The first script of a page rendered with late entries: a queue that keeps each one
+ * as its script arrives (`take`), and says when the response has ended (`end`, sent
+ * last, or the document's own end if the response was cut). A classic script in
+ * line, so it runs at once, before any module; the router's own module then takes
+ * what it holds and listens for the rest.
+ */
+export const lateQueueScript = `(function(){var q=self.${LATE_QUEUE}={items:[],ended:false,listeners:[],` +
+  `take:function(s){var t=s.previousElementSibling.textContent;q.items.push(t);q.listeners.forEach(function(l){l(t)})},` +
+  `end:function(){if(q.ended)return;q.ended=true;q.listeners.forEach(function(l){l(null)})}};` +
+  `document.addEventListener("DOMContentLoaded",function(){q.end()})})()`

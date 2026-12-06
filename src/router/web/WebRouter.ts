@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, FiberSet, Layer, Option, Schema, Scope } from "effect"
+import { Cause, Context, Effect, Exit, FiberSet, Layer, Option, Predicate, Queue, Schema, Scope, Stream } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import { NavigationUnsupported } from "../navigation/Navigation"
 import * as Renderer from "../core/Renderer"
@@ -16,7 +16,7 @@ import type { ErrorViewProps, View } from "./View"
 import * as Page from "./Page"
 import * as Transitions from "./Transitions"
 import { unsafeCoerce } from "../core/coerce"
-import { PAYLOAD_ID, ServerPayload } from "../core/ServerPayload"
+import { LATE_QUEUE, LateEntry, PAYLOAD_ID, ServerPayload } from "../core/ServerPayload"
 
 /** `WebRouter.typed` was asked for routes the router was not built with. */
 export class RoutesMismatch extends Schema.TaggedError<RoutesMismatch>()("RoutesMismatch", {
@@ -89,6 +89,43 @@ const storages: Record<Storage, Layer.Layer<Store.Store>> = {
   memory: Store.layerMemory,
 }
 
+/** The queue a streamed page's first script made (`lateQueueScript`): the late
+ * entries' text as they arrived, whether the response has ended, and who listens. */
+interface LateQueue {
+  readonly items: Array<string>
+  readonly ended: boolean
+  readonly listeners: Array<(text: string | null) => void>
+}
+const isLateQueue = (u: unknown): u is LateQueue =>
+  Predicate.hasProperty(u, "items") && Array.isArray(u.items) && Predicate.hasProperty(u, "listeners") &&
+  Array.isArray(u.listeners) && Predicate.hasProperty(u, "ended")
+
+/**
+ * The late entries of a streamed page: what its queue holds already, then each as it
+ * arrives, until the response has ended (or was cut: the document's end says so). One
+ * that does not decode is left out. Without a queue, none.
+ */
+const lateEntries: Stream.Stream<LateEntry> = Stream.callback<string>((queue) =>
+  Effect.gen(function*() {
+    const late: unknown = typeof window === "undefined" ? undefined : Reflect.get(window, LATE_QUEUE)
+    if (!isLateQueue(late)) return Queue.endUnsafe(queue)
+    const listener = (text: string | null) => void (text === null ? Queue.endUnsafe(queue) : Queue.offerUnsafe(queue, text))
+    yield* Effect.acquireRelease(
+      Effect.sync(() => late.listeners.push(listener)),
+      () => Effect.sync(() => late.listeners.splice(late.listeners.indexOf(listener), 1)),
+    )
+    for (const text of late.items) Queue.offerUnsafe(queue, text)
+    if (late.ended) Queue.endUnsafe(queue)
+  })
+).pipe(
+  Stream.flatMap((text) =>
+    Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(LateEntry))(text), {
+      onNone: () => Stream.empty,
+      onSome: (entry) => Stream.make(entry),
+    })
+  ),
+)
+
 /** The payload a server's render left in the page, if it decodes and is of this address. */
 const payloadIn = (id: string): Option.Option<ServerPayload> => {
   const text = typeof document === "undefined" ? null : document.getElementById(id)?.textContent ?? null
@@ -138,7 +175,17 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         const payload = options.hydrate ? payloadIn(options.hydrate === true ? PAYLOAD_ID : options.hydrate) : Option.none()
         const router = yield* Router.make({
           routes: options.routes,
-          ...(Option.isSome(payload) ? { hydrate: { identity: payload.value.identity, entries: payload.value.entries } } : {}),
+          ...(Option.isSome(payload)
+            ? {
+              hydrate: {
+                identity: payload.value.identity,
+                entries: payload.value.entries,
+                render: payload.value.render,
+                pending: payload.value.pending,
+                late: lateEntries,
+              },
+            }
+            : {}),
         }).pipe(
           Effect.provideService(Renderer.Renderer, renderer),
         )

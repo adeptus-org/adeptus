@@ -21,7 +21,7 @@ import { Store } from "./Store"
 import { CacheSource, VersionToken } from "./Store"
 import type { CacheRead, Codec, StoreShape } from "./Store"
 import * as Query from "./Query"
-import type { ShippedEntry } from "./ServerPayload"
+import type { LateEntry, ShippedEntry } from "./ServerPayload"
 import { SessionIdentity } from "./Session"
 import * as Freshness from "./Freshness"
 import { unsafeCoerce } from "./coerce"
@@ -336,7 +336,16 @@ export interface RouterOptions<Rt extends AnyRoute> {
   /** Entries a server's render shipped (`ServerPayload.entries`): those the first
    * screen reads are put in the store as answers of the network, before it is
    * decided, so it is drawn from them at once. */
-  readonly hydrate?: { readonly identity: string; readonly entries: ReadonlyArray<ShippedEntry> }
+  readonly hydrate?: {
+    readonly identity: string
+    readonly entries: ReadonlyArray<ShippedEntry>
+    /** The render they came from: a late entry of another is never adopted. */
+    readonly render?: string
+    /** Entries the server is still loading, sent later in `late`: the screen waits for
+     * them instead of asking for them, until `late` ends. */
+    readonly pending?: ReadonlyArray<{ readonly key: string; readonly query: string }>
+    readonly late?: Stream.Stream<LateEntry>
+  }
 }
 
 export interface Router<Rt extends AnyRoute> {
@@ -672,6 +681,39 @@ export const make = <Rt extends AnyRoute>(
 
     // Resources -------------------------------------------------------------
 
+    // Late entries ------------------------------------------------------------
+    //
+    // A server's render may send a resource's entry after the first screen, in the
+    // same response. Each is reserved: whoever would load it waits for it instead, and
+    // adopts it in the store as the network's answer (or its typed failure). When the
+    // response ends (or is cut), what never came is released, and loaded as any other.
+    // One written in the store since it was reserved (a change made meanwhile) is not
+    // adopted: it is older than what the store has.
+    const reserved = new Map<string, { readonly arrived: Deferred.Deferred<ShippedEntry | null>; readonly version: string }>()
+
+    /** What a reserved resource came as: not reserved or never came (`load` it),
+     * adopted in the store (`adopted`: read it, and nothing behind it), or its failure. */
+    const awaitShipped = Effect.fn("Router.awaitShipped")(function*(
+      key: string,
+      resource: Resource,
+      routeId: string,
+    ): Effect.fn.Return<"load" | "adopted" | LoadErrorData> {
+      const reservation = reserved.get(key)
+      if (!reservation || !isRouteQuery(resource)) return "load"
+      const entry = yield* Deferred.await(reservation.arrived)
+      reserved.delete(key)
+      if (!entry || (yield* store.version(key)) !== reservation.version) return "load"
+      const query = resource.source.definition
+      if (entry.result._tag === "Success") {
+        const value = yield* decoded(Schema.toCodecJson(query.success), entry.result.value)
+        if (Option.isNone(value)) return "load"
+        yield* store.adopt(key, value.value, { lifetime: entry.lifetime, schema: query.success })
+        return "adopted"
+      }
+      const error = yield* decoded(Schema.toCodecJson(query.error), entry.result.error)
+      return Option.isSome(error) ? new LoadFailed({ routeId, error: error.value }) : "load"
+    })
+
     /** The store keys an entry of a query is shown under, by its key: the name a
      * screen (or a layout) gave the resource that reads it (`screenKey#name`). */
     const shownAs = new Map<string, Set<string>>()
@@ -771,6 +813,11 @@ export const make = <Rt extends AnyRoute>(
     ): Effect.fn.Return<void> {
         const href = address(url)
         const read = resourceRead(found, url, name, effect)
+        // Sent later by the server's render: waited for, not asked for.
+        const shipped = yield* awaitShipped(read.key, effect, found.route.id)
+        if (shipped !== "load" && shipped !== "adopted") {
+          return yield* updateScreen(screenId, (shown) => ({ resources: { ...shown.resources, [name]: { _tag: "Failed", error: shipped } } }))
+        }
         const result = yield* Effect.result(readKey(
           read.key,
           read.staleMillis,
@@ -791,7 +838,7 @@ export const make = <Rt extends AnyRoute>(
               : { _tag: "Failed", error: result.failure },
           },
         }))
-        if (Result.isSuccess(result) && result.success.source !== "network" && !force) {
+        if (Result.isSuccess(result) && result.success.source !== "network" && !force && shipped !== "adopted") {
           yield* loadResource(found, url, screenId, name, effect, true)
         }
       })
@@ -806,6 +853,12 @@ export const make = <Rt extends AnyRoute>(
       force: boolean,
     ): Effect.fn.Return<void> {
         const read = resourceRead(layout, url, name, effect)
+        const shipped = yield* awaitShipped(read.key, effect, layout.route.id)
+        if (shipped !== "load" && shipped !== "adopted") {
+          return yield* updateLayout(dataKeyOf(layout, url), (shown) => ({
+            resources: { ...shown.resources, [name]: { _tag: "Failed", error: shipped } },
+          }))
+        }
         const result = yield* Effect.result(readKey(
           read.key,
           read.staleMillis,
@@ -821,7 +874,9 @@ export const make = <Rt extends AnyRoute>(
           yield* updateLayout(dataKeyOf(layout, url), (shown) => ({
             resources: { ...shown.resources, [name]: { _tag: "Ready", value: result.success.data } },
           }))
-          if (result.success.source !== "network" && !force) yield* loadLayoutResource(layout, url, name, effect, true)
+          if (result.success.source !== "network" && !force && shipped !== "adopted") {
+            yield* loadLayoutResource(layout, url, name, effect, true)
+          }
           return
         }
         yield* updateLayout(dataKeyOf(layout, url), (shown) => ({
@@ -1701,7 +1756,39 @@ export const make = <Rt extends AnyRoute>(
         if (Option.isNone(value)) continue
         // With the timing the server's answer had (an HTTP max-age, say), not the query's default.
         yield* store.adopt(key, value.value, { lifetime: entry.lifetime, schema: query.source.definition.success })
+        // Its resources that are queries, shipped fresh with it: adopted too.
+        for (const resource of Object.values(at.route.resourcesOf({ data: value.value, params: at.params, search: at.search }))) {
+          if (!isRouteQuery(resource)) continue
+          const resourceKey = Query.keyOf(resource.source.definition, resource.args)
+          const shipped = options.hydrate.entries.find((one) => one.key === resourceKey)
+          if (resourceKey === null || shipped?.result._tag !== "Success") continue
+          const resourceValue = yield* decoded(Schema.toCodecJson(resource.source.definition.success), shipped.result.value)
+          if (Option.isSome(resourceValue)) {
+            yield* store.adopt(resourceKey, resourceValue.value, { lifetime: shipped.lifetime, schema: resource.source.definition.success })
+          }
+        }
       }
+    }
+    // What the server is still loading for the first screen: reserved, and each taken
+    // as it arrives in the same response, from its render and its session only.
+    if (options.hydrate && options.hydrate.identity === MutableRef.get(identity) && options.hydrate.pending?.length) {
+      const render = options.hydrate.render
+      for (const { key } of options.hydrate.pending) {
+        reserved.set(key, { arrived: yield* Deferred.make<ShippedEntry | null>(), version: yield* store.version(key) })
+      }
+      const take = (late: LateEntry) =>
+        Effect.suspend(() => {
+          const reservation = reserved.get(late.entry.key)
+          if (!reservation || late.render !== render || late.identity !== MutableRef.get(identity)) return Effect.void
+          return Effect.asVoid(Deferred.succeed(reservation.arrived, late.entry))
+        })
+      // Once the response has ended (or was cut, or this session is no longer the one it
+      // was for), what never came is released, and loaded as any other.
+      const release = Effect.forEach(reserved.values(), (reservation) => Deferred.succeed(reservation.arrived, null), { discard: true })
+      yield* Effect.forkIn(
+        Stream.runForEach(options.hydrate.late ?? Stream.empty, take).pipe(Effect.ignoreCause, Effect.ensuring(release)),
+        scope,
+      )
     }
 
     const firstId = MutableRef.incrementAndGet(started)
@@ -1740,8 +1827,10 @@ export const make = <Rt extends AnyRoute>(
     const onIdentity = Effect.fn("Router.onIdentity")(function*(next: string) {
       if (next === MutableRef.get(identity)) return
       MutableRef.set(identity, next)
-      // What guards let open was for the session before: they run again.
+      // What guards let open was for the session before: they run again. What a
+      // server's render was still sending was for it too: released, never adopted.
       guarded.clear()
+      yield* Effect.forEach(reserved.values(), (reservation) => Deferred.succeed(reservation.arrived, null), { discard: true })
       yield* FiberSet.clear(screenFibers)
       yield* store.rotate(next)
       const url = backend.currentUrl()
