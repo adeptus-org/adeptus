@@ -119,6 +119,10 @@ export class Store extends Context.Service<Store, {
   /** Puts a snapshot taken at `version` in memory, stale, if memory holds nothing for
    * the key and nothing has been written since. Says whether it did. */
   readonly seed: (key: string, data: unknown, version: string) => Effect.Effect<boolean>
+  /** Puts a value as an answer of the network (a server's render shipped it): fresh
+   * for `staleMillis`, over whatever memory held, and kept in the storage when a
+   * schema is given. */
+  readonly adopt: (key: string, data: unknown, options: { readonly staleMillis: number; readonly schema?: Codec | undefined }) => Effect.Effect<void>
   /** Whether a snapshot taken at `version` is still the latest value of the key. */
   readonly isCurrent: (key: string, version: string) => Effect.Effect<boolean>
   /** Writes a value, as a change made by the app would. A value that does not fit the
@@ -142,6 +146,9 @@ export class Store extends Context.Service<Store, {
   /** Gives each key a new version, for a value it names that is kept elsewhere (a
    * query's entry): a snapshot taken before is no longer current. */
   readonly touch: (names: ReadonlyArray<string>) => Effect.Effect<void>
+  /** The keys made old from now on (`expire`, a query's `invalidate`), for as long as
+   * the scope lasts: a screen showing one loads it again. */
+  readonly expirations: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
   /** The keys whose value changes from now on, for as long as the scope lasts. */
   readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
 }>()("effect-router/Store") {}
@@ -262,6 +269,7 @@ export const make: Effect.Effect<
     timeToLive: () => STORED_FOR_MILLIS,
   })
   const changed = yield* PubSub.unbounded<string>()
+  const expired = yield* PubSub.unbounded<string>()
   const loads = yield* FiberMap.make<string, Loaded, unknown>()
   const state = yield* SynchronizedRef.make<State>({ clock: 0, entries: new Map(), touched: new Map() })
 
@@ -480,6 +488,11 @@ export const make: Effect.Effect<
       yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => holding(entry, data, 0, Number.POSITIVE_INFINITY)))
       return true
     }),
+    adopt: (name, data, options) =>
+      serially(name)(Effect.gen(function*() {
+        if (options.schema) yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, schema: options.schema })))
+        yield* write(name, data, now() + options.staleMillis, Number.POSITIVE_INFINITY)
+      }).pipe(Effect.withSpan("Store.adopt", { attributes: { key: name } }))),
     isCurrent: (name, snapshot) => Effect.map(version(name), (current) => current === "" || current === snapshot),
     set: (name, data) => serially(name)(setValue(name, data)),
     update: (name, change) =>
@@ -541,10 +554,12 @@ export const make: Effect.Effect<
       for (const name of hit) {
         yield* bump(name)
         yield* unstore(name)
+        yield* PubSub.publish(expired, name)
       }
       return hit
     }),
     touch: (names) => Effect.forEach(names, (name) => serially(name)(bump(name)), { discard: true }),
+    expirations: PubSub.subscribe(expired),
     changes: PubSub.subscribe(changed),
   } satisfies StoreShape
 })
