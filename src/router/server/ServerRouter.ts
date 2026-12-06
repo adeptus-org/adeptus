@@ -154,6 +154,7 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
       query,
     })
 
+    // The app's server DOM (linkedom in the demo): provisional, see NOTES.md (linkedom).
     const dom = options.dom(options.template)
     const root = dom.document.querySelector<HTMLElement>(options.root ?? "#view")
     const outletOptions: OutletOptions = {
