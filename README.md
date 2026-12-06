@@ -8,8 +8,9 @@ Un router sobre la Navigation API y Effect, rehecho a partir de la primera itera
 ```sh
 npm install
 npm run dev        # la demo en http://localhost:5173
+npm run dev:ssr    # la misma, con la primera pantalla renderizada en el servidor: http://localhost:5174
 npm run check      # tipos (tsc) y tests unitarios (vitest), incluidos los de las revisiones (test/review, test/review-a9f6224); lo que una revisión mostró que compilaba sin deber es ahí un test negativo de tipos (`@ts-expect-error`)
-npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit
+npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit, y su primera pantalla renderizada en el servidor
 npm run review     # las pruebas de navegador de la revisión adversarial (scripts/review)
 ```
 
@@ -106,6 +107,97 @@ muestra `ViewUnavailable` con su reintento; al reintentar, los datos aún fresco
 crea una sola entrada. Atrás, una recarga y un commit `immediate` no pueden esperar: se dibujan con la
 `loadingView` o la `errorView` de la app (con reintento) mientras el módulo no está. Un módulo cargado se
 guarda; uno que falló se pide otra vez en el siguiente intento.
+
+### Datos de una query (`Route.query`)
+
+Una ruta puede leer sus datos de una query de `effect/ui` en vez de un loader propio. El router los lee
+directamente del cache de la query (`Query.layer()`, que trae `WebRouter.layer`), sin copiarlos a su
+`Store`: la frescura, el fetch compartido y la invalidación son de la query, y no hay dos políticas para
+el mismo dato. Por eso la ruta no escribe `key`, `staleTime` ni `tags` (no compila si los escribe).
+
+```ts
+// queries.ts
+export class ProjectById extends Query.Service<ProjectById>()("demo/ProjectById", {
+  args: { id: ProjectId }, success: Project, error: ProjectFailure, staleTime: "20 seconds",
+}) {
+  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ id }) => api.find(id)))
+}
+
+// routes.ts: antes
+load: ({ params }) => Effect.flatMap(ProjectApi, (api) => api.find(params.id)),
+key: ({ params }) => `project:${params.id}`,
+staleTime: "20 seconds",
+persist: { data: Project, resources: { … } },
+
+// routes.ts: ahora (detalle, editor y layout piden la misma entrada: un solo fetch)
+load: Route.query(ProjectById, ({ params }) => ({ id: params.id })),
+persist: { resources: { … } },                    // los datos se guardan con el schema de la query
+
+// main.ts: la app da la Layer de la query; el cache lo pone el router
+WebRouter.layer({ … }).pipe(Layer.provide(ProjectById.layer), Layer.provide(ProjectApiLive))
+```
+
+El router sigue siendo dueño de lo suyo: pending y error por enlace, `onLoadError` origin/destination,
+reintento, visit, scroll, resources, commit `when-ready`/`immediate` y precommit. Lee con `get` (que
+devuelve lo fresco o hace el fetch, compartido) y, mientras la pantalla muestra la entrada, la sigue con
+`changes`: una invalidación (`ProjectById.invalidate({ id })`, desde cualquier parte) o un fetch nuevo
+llegan a la página y a sus layouts en el sitio, sin redibujarlos. Una entrada vista y vigilada que se
+pone vieja se vuelve a pedir sola; una invalidada y no vigilada se pide antes de dibujarse (el caso de
+Codex: leer 1, salir, cambiar a 2 e invalidar, volver: se ve 2).
+
+**Optimistas.** Las acciones no cambian: `optimistic: ({ data, input }) => …`. Sobre una ruta con query, el
+router convierte ese cambio en el descriptor de la query (`ProjectById.patch(args, f)`) y lo aplica con
+`Query.applyPatches`, la función que usa el cache de la query. Lo que no se pudo usar es lo que haría
+que el cache mismo lo mostrara: en la API pública un parche solo vive dentro de la ejecución de un
+`Command` (un componente de effect/ui), `get` y `changes` devuelven siempre el valor del servidor, y
+`.set` solo existe para los `writes` de un `Command`. Sin componente, el router guarda la capa
+optimista él mismo, encima del valor que tenía la entrada al empezar el primer cambio: mientras una
+acción corre, una respuesta del servidor (que podría traer ya el cambio) no se dibuja, para no contarlo
+dos veces; al terminar bien, el cambio se queda hasta que el servidor responde después de él (la
+acción invalida la entrada, y el refetch es esa respuesta); si falla o se interrumpe, se quita solo
+ese cambio. En vez de `.set`, la confirmación es ese refetch: un pedido más, a cambio de no tocar
+APIs internas del cache. Si effect/ui expusiera un `beginRun` público (hoy está en `Query.internals`),
+el router podría delegarle todo esto.
+
+**F5 y Atrás.** Se queda el snapshot en la entrada del historial, no `QueryPersistence`. El snapshot es
+de esa visita, viaja con la entrada (Atrás a un documento nuevo, F5) y lleva la versión de su clave:
+una acción sobre la entrada le da una versión nueva (`Store.touch`), y un snapshot anterior a esa
+mutación se descarta al leerse. `QueryPersistence` guarda por query y argumentos en un
+`KeyValueStore` compartido por pestañas, sin saber de entradas ni de mutaciones hechas por el router:
+pintaría en una entrada vieja un valor posterior, o en otra pestaña uno anterior a su cambio, y la
+regla de descartar se perdería. El snapshot se pinta mientras el cache de la query no tiene la
+entrada (`source: "persisted"`), y la pantalla, que la vigila, la pide detrás. Un cache que ya la
+tiene (hidratado desde el servidor) gana. Consecuencia: otra pestaña ya no encuentra el proyecto en
+`localStorage` (sí las notas y los miembros, que siguen en el `Store`).
+
+### Primera pantalla en el servidor
+
+`ServerRouter.handler({ routes, pages, template, dom })` (en `src/router/server`) es
+`(request: Request) => Effect<Response>`, sin nada de Node: podría correr en un Worker. Por petición
+crea su historia en memoria en la URL pedida, un `Store` y un cache de query vacíos y un renderer que
+dibuja al instante; espera `router.firstScreen` (la primera pantalla asentada, con el código de sus
+vistas lazy), y si es `Ready` y sus datos son todos de queries la dibuja con las mismas vistas del
+cliente sobre el DOM del servidor que le da la app (`dom: (html) => parseHTML(html)`, linkedom en la
+demo). Debajo deja un `<script type="application/json" id="router-state">` con la pantalla y el cache
+de la query deshidratado (el `~query` de effect/ui), escapado como `HtmlServer.serializeState`. Una
+pantalla con datos que no son de una query, o cuyas vistas no corren en el servidor, sale sin dibujar
+y la pinta el cliente. Status: `NotFound` 404, `Invalid` 400, `Failed` 500, `Ready` 200, o el que diga
+`status` (la demo da 404 a un proyecto que no existe). Los resources arrancan en el cliente.
+
+En el cliente, `WebRouter.layer({ hydrate: true })` lee ese script; si es de esta dirección, hidrata
+el cache de la query como respuesta de red y la primera pantalla sale `Ready` al construirse la Layer,
+reemplazando el HTML del servidor, sin loading y sin red. La API pública de effect/ui no tiene forma
+de mover un cache de query del servidor al cliente fuera de su árbol de componentes: eso, y solo eso,
+pasa por `Query.internals` (`dehydrate`, `hydrate`, `closeWindow`), en `core/QueryHydration.ts`.
+
+`npm run dev:ssr` corre `server.ts`: Vite en `middlewareMode`, que convierte cada petición en un
+`Request` estándar y carga `src/entry-server.ts` con `ssrLoadModule`.
+
+Pendiente: streaming, middleware y `provide` por ruta, redirects desde un loader, acciones tipadas en
+las vistas, los datos de rutas que no son de una query en el payload (hoy esas pantallas las pinta el
+cliente), dibujar en el servidor las pantallas de error, y un `beginRun` público en effect/ui para los
+optimistas. linkedom no refleja algunas propiedades como atributos (`form.method`): el HTML del
+servidor es para verse, el cliente lo reemplaza al arrancar.
 
 ## Schemas primero
 
