@@ -53,8 +53,8 @@ import { changesFragment, CommitMode, Navigation } from "../navigation/Navigatio
 import type { Decision, NavigationRequest, RouterInfo } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
-import { flatten, FormFields, LinkStatus, match, matchChain, rank, ResourceState, runGuards, runLoader, selectRoute } from "./Route"
-import type { GuardedRoute, Resource } from "./Route"
+import { flatten, FormFields, LinkStatus, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, Values } from "./Route"
+import type { GuardedRoute, LoadContext, Resource } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 
 /** A resource's state as the router keeps it: its value and error `unknown`. */
@@ -92,9 +92,9 @@ export const LayoutScreen = Schema.Struct({
   routeId: Schema.String,
   /** The store key for its data: a change to it reaches the layout. */
   key: Schema.String,
-  params: Schema.Unknown,
+  params: Values,
   /** Its query, decoded with its own `search` schema. */
-  search: Schema.Unknown,
+  search: Values,
   data: Schema.Unknown,
   /** Its resources, each with its own state, as a page's. */
   resources: Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
@@ -130,8 +130,8 @@ const screen = {
 export const LoadingScreen = Schema.TaggedStruct("Loading", {
   ...screen,
   routeId: Schema.String,
-  params: Schema.Unknown,
-  search: Schema.Unknown,
+  params: Values,
+  search: Values,
 })
 
 /** A route's screen with its data. */
@@ -140,9 +140,9 @@ export const ReadyScreen = Schema.TaggedStruct("Ready", {
   /** The store key for this screen's data: a change to it reaches the screen. */
   key: Schema.String,
   routeId: Schema.String,
-  params: Schema.Unknown,
+  params: Values,
   /** The query, decoded with the route's `search` schema. */
-  search: Schema.Unknown,
+  search: Values,
   data: Schema.Unknown,
   /** The layouts around the page, outermost first. */
   layouts: Schema.Array(LayoutScreen),
@@ -154,8 +154,8 @@ export const ReadyScreen = Schema.TaggedStruct("Ready", {
 export const FailedScreen = Schema.TaggedStruct("Failed", {
   ...screen,
   routeId: Schema.String,
-  params: Schema.Unknown,
-  search: Schema.Unknown,
+  params: Values,
+  search: Values,
   error: LoadError,
   /** The layouts that loaded: the error is drawn inside the innermost of them. */
   layouts: Schema.Array(LayoutScreen),
@@ -741,7 +741,8 @@ export const make = <Rt extends AnyRoute>(
         query?.staleMillis ?? found.route.staleMillis,
         found,
         (signal) => {
-          const run = found.route[runLoader]({
+          // The route's own services, erased by `AnyRoute`: the tree's, which the app provides.
+          const run = unsafeCoerce<(context: LoadContext) => Effect.Effect<unknown, unknown, ServicesOf<Rt>>>(found.route[runLoader])({
             params: found.params,
             search: found.search,
             url,
@@ -1809,8 +1810,8 @@ export const make = <Rt extends AnyRoute>(
       const branch = [...chain.layouts, page]
       for (let index = branch.length - 1; index >= 0; index--) {
         const at = branch[index]!
-        const action = at.route.actionsOf[intent]
-        if (action) return { at, action, branch: branch.slice(0, index + 1) }
+        const declared = at.route.actionsOf[intent]
+        if (declared) return { at, action: runnable<ServicesOf<Rt>>(declared), branch: branch.slice(0, index + 1) }
       }
       return null
     })

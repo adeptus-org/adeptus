@@ -5,6 +5,7 @@ import { ViewUnavailable } from "../core/errors"
 import type { InvalidRouteParams, InvalidSearch, LoadError } from "../core/errors"
 import type { Target } from "../core/Renderer"
 import { FormFields } from "../core/Route"
+import type { Values } from "../core/Route"
 import type {
   ActionStatus,
   AnyRoute,
@@ -120,32 +121,53 @@ export type ViewInput<Props> = View<Props> | Lazy<View<Props>>
  * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`. */
 export const lazy = <V>(load: () => Promise<V>): Lazy<V> => ({ _tag: "LazyView", load })
 
-const isLazy = (input: unknown): input is Lazy<unknown> => Predicate.isTagged(input, "LazyView")
+const isLazy = <V>(input: V | Lazy<V>): input is Lazy<V> => Predicate.isTagged(input, "LazyView")
 
 /** One view of a route, as the outlet reads it: there now, or not yet. */
-export interface Slot {
+export interface Slot<Props> {
   /** The view, if it is here: a lazy one once its module has loaded. */
-  readonly now: () => View<any> | undefined
+  readonly now: () => View<Props> | undefined
   /** Loads it, once: what loaded is kept, what failed is asked again next time. */
-  readonly load: Effect.Effect<View<any>, ViewUnavailable>
+  readonly load: Effect.Effect<View<Props>, ViewUnavailable>
 }
+
+/** What any route's `ready` view is given, as the outlet hands it: the router's state
+ * holds every route's params, query, data and resources as `unknown`. */
+export type AnyReadyProps = ViewProps<Values, unknown, unknown, Values>
+/** What any route's `loading` and `frame` views are given. */
+export type AnyFrameProps = ViewTools & { readonly params: Values; readonly search: Values }
+
+/** A route's views as the outlet draws them: for any route, so with the props any
+ * route's view is given. */
+export interface AnyRouteView {
+  readonly ready: ViewInput<AnyReadyProps>
+  readonly loading?: ViewInput<AnyFrameProps> | undefined
+  readonly error?: ViewInput<ErrorViewProps<unknown>> | undefined
+  readonly frame?: ViewInput<AnyFrameProps> | undefined
+}
+export interface AnyRouteViews {
+  readonly view: AnyRouteView
+  readonly enter?: MotionInput | undefined
+  readonly exit?: MotionInput | undefined
+}
+
+/** The views of a route, read as any route's: `Page.of` and `make` typed each by its
+ * route, and the outlet hands a route's view only that route's state. The one place
+ * the views' types are erased. */
+export const erase = <R extends AnyRoute>(view: RouteView<R>): AnyRouteView => unsafeCoerce<AnyRouteView>(view)
 
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-/** A view of a route, as `Page.of` typed it by the route; the outlet draws any route,
- * so it holds it as a view of any props. */
-const asView = (view: Function): View<any> => unsafeCoerce<View<any>>(view)
-
-const slotOf = (routeId: string, input: unknown): Slot | undefined => {
+const slotOf = <Props>(routeId: string, input: ViewInput<Props> | undefined): Slot<Props> | undefined => {
   if (input === undefined) return undefined
   if (!isLazy(input)) {
     if (!Predicate.isFunction(input)) return undefined
-    const view = asView(input)
+    const view = input
     return { now: () => view, load: Effect.succeed(view) }
   }
   const unavailable = (reason: string) => new ViewUnavailable({ routeId, reason })
-  let loaded: View<any> | undefined
-  let pending: { readonly promise: Promise<unknown>; readers: number } | undefined
+  let loaded: View<Props> | undefined
+  let pending: { readonly promise: Promise<View<Props>>; readers: number } | undefined
   const acquire = Effect.try({
     try: () => {
       const attempt = pending ??= { promise: input.load(), readers: 0 }
@@ -160,7 +182,7 @@ const slotOf = (routeId: string, input: unknown): Slot | undefined => {
       acquire,
       ({ promise }) => Effect.tryPromise({ try: () => promise, catch: (error) => unavailable(reasonOf(error)) }).pipe(
         Effect.flatMap((view) => Predicate.isFunction(view)
-          ? Effect.sync(() => (loaded = asView(view)))
+          ? Effect.sync(() => (loaded = view))
           : Effect.fail(unavailable(`the module gave ${typeof view}, not a view`))),
       ),
       (attempt) => Effect.sync(() => {
@@ -227,16 +249,16 @@ export interface Views<Rt extends AnyRoute> {
 }
 
 export interface DrawnRoute {
-  readonly ready: Slot
-  readonly loading: Slot | undefined
-  readonly error: Slot | undefined
-  readonly frame: Slot | undefined
+  readonly ready: Slot<AnyReadyProps>
+  readonly loading: Slot<AnyFrameProps> | undefined
+  readonly error: Slot<ErrorViewProps<unknown>> | undefined
+  readonly frame: Slot<AnyFrameProps> | undefined
   readonly enter: Motion | undefined
   readonly exit: Motion | undefined
 }
 
 /** Builds the table from entries by route id: what `make` and the pages share. */
-export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [string, RouteViews<AnyRoute>]>): Views<Rt> => {
+export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [string, AnyRouteViews]>): Views<Rt> => {
   const byId = new Map<string, DrawnRoute>()
   for (const [id, entry] of entries) {
     byId.set(id, {
@@ -278,4 +300,4 @@ export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [str
  */
 export const make = <Rt extends AnyRoute>(table: ViewsTable<Rt>): Views<Rt> =>
   // One entry per route id, each typed by its route: read as entries of any route.
-  fromEntries(Object.entries(unsafeCoerce<Record<string, RouteViews<AnyRoute>>>(table)))
+  fromEntries(Object.entries<RouteViews<Rt>>(table).map(([id, views]) => [id, { ...views, view: erase(views.view) }] as const))

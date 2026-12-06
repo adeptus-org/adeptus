@@ -1,7 +1,8 @@
 import { Cause, Duration, Effect, Equal, FiberHandle, FiberSet, Predicate, Scope } from "effect"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
-import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
+import type { ActionStatus, AnyRoute, LinkStatus, Values } from "../core/Route"
+import { key as storeKey } from "../core/Store"
 import type { ErrorViewProps, PageInfo, SubmitStatus, View, Views, ViewTools } from "./View"
 import type { LayoutScreen, Router, RouterState } from "../core/Router"
 import { unsafeCoerce } from "../core/coerce"
@@ -41,7 +42,7 @@ const isElement = (node: unknown): node is Element =>
   Predicate.hasProperty(node, "nodeType") && node.nodeType === 1
 const isParent = (node: Node): node is Element | DocumentFragment => node.nodeType === 1 || node.nodeType === 11
 
-type Update = (next: { data: unknown; resources: unknown; search: unknown }) => void
+type Update = (next: { readonly data: unknown; readonly resources: unknown; readonly search: Values }) => void
 type PageListener = (page: PageInfo) => void
 interface Link {
   readonly href: string
@@ -254,7 +255,7 @@ export const mount = <Rt extends AnyRoute>(
       const node = ready
         ? ready({
           ...tools(href, own),
-          dataKey: layout.key,
+          dataKey: storeKey(layout.key),
           params: layout.params,
           search: layout.search,
           data: layout.data,
@@ -341,7 +342,7 @@ export const mount = <Rt extends AnyRoute>(
               : readyView
               ? readyView({
                 ...base,
-                dataKey: screen.key,
+                dataKey: storeKey(screen.key),
                 params: screen.params,
                 search: screen.search,
                 data: screen.data,
