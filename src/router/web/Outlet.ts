@@ -5,12 +5,11 @@ import type { ActionStatus, AnyRoute, LinkStatus, Values } from "../core/Route"
 import { key as storeKey } from "../core/Store"
 import type { ErrorViewProps, PageInfo, SubmitStatus, View, Views, ViewTools } from "./View"
 import type { LayoutScreen, Router, RouterState } from "../core/Router"
-import { unsafeCoerce } from "../core/coerce"
 import { detached } from "../core/services"
 
 /** The outlet draws any routes: it reads the state as the router's schema has it,
  * which is the value the router keeps, before the routes type it. */
-const erased = <Rt extends AnyRoute>(state: RouterState<Rt>) => unsafeCoerce<typeof RouterState.Type>(state)
+const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState.Type => state
 
 export interface OutletOptions {
   /** For an address no route matches (only seen on a first load). */
