@@ -15,8 +15,9 @@ import { Option, Schema, SchemaGetter } from "effect"
  * API or CDN sends. Without them, the route's `staleTime` applies as before.
  */
 export const Freshness = Schema.Struct({
-  /** Milliseconds it is fresh from now. */
-  freshFor: Schema.Number,
+  /** Milliseconds it is fresh from now; null when the response does not say, and the
+   * route's `staleTime` applies. */
+  freshFor: Schema.NullOr(Schema.Number),
   /** Milliseconds after that during which it may be drawn while it loads again. */
   staleFor: Schema.Number,
   /** False for `no-store`. */
@@ -145,7 +146,10 @@ export function fromHeaders(headers: Headers): Freshness | undefined {
   if (control["no-store"]) return { freshFor: 0, staleFor: 0, keep: false }
   const maxAge = control["no-cache"] ? 0 : control["max-age"]
   const swr = control["stale-while-revalidate"]
-  if (maxAge === undefined && swr === undefined) return undefined
+  // must-revalidate alone: fresh for the route's staleTime, never drawn stale after it.
+  if (maxAge === undefined && swr === undefined) {
+    return control["must-revalidate"] ? { freshFor: null, staleFor: 0, keep: true } : undefined
+  }
   const age = Option.getOrElse(Schema.decodeUnknownOption(Age)(headers.get("age") ?? "0"), () => 0)
   const fresh = Math.max(0, (maxAge ?? 0) - age)
   // no-cache and must-revalidate: once stale (no-cache: at once) it may not be used

@@ -346,7 +346,7 @@ export const make: Effect.Effect<
       yield* write(name, data, 0, 0)
       return { data: peekEntry(name).held!.data, keep: true }
     }
-    const freshUntil = at + (said ? said.freshFor : options.staleMillis)
+    const freshUntil = at + (said?.freshFor ?? options.staleMillis)
     yield* write(name, data, freshUntil, said ? freshUntil + said.staleFor : Number.POSITIVE_INFINITY)
     return { data: peekEntry(name).held!.data, keep: true }
   })
@@ -371,13 +371,15 @@ export const make: Effect.Effect<
     // this read's only if it is of this read's type. Another type is loaded again.
     const fits = !held || !options.schema || Schema.is(Schema.toType(options.schema))(held.data)
     if (!fits && !options.force) return yield* read(name, { ...options, force: true })
-    if (!options.force && held && at <= held.usableUntil) {
-      return { data: held.data, source: at > held.freshUntil ? "stale-cache" as const : "cache" as const, keep: true }
+    // Fresh, and usable, until those times, not at them: an answer that is stale at once
+    // (no-cache) is asked for again on every read, the same millisecond included.
+    if (!options.force && held && at < held.usableUntil) {
+      return { data: held.data, source: at >= held.freshUntil ? "stale-cache" as const : "cache" as const, keep: true }
     }
     if (!options.force && !held && !(yield* FiberMap.has(loads, name)) && options.schema) {
       const asked = SynchronizedRef.getUnsafe(state).clock
       const stored = yield* fromStore(name, options.schema)
-      if (Option.isSome(stored) && at <= stored.value.usableUntil) {
+      if (Option.isSome(stored) && at < stored.value.usableUntil) {
         // Drawn at once, and stale: the caller loads it again behind it. Only if memory
         // still holds nothing and nothing touched the key while the store answered: a
         // value written meanwhile (a `set`) is newer than anything on disk.
@@ -438,15 +440,15 @@ export const make: Effect.Effect<
     peek: (name) => {
       const held = peekEntry(name).held
       const at = now()
-      return held && at <= held.usableUntil ? { data: held.data, stale: at > held.freshUntil } : null
+      return held && at < held.usableUntil ? { data: held.data, stale: at >= held.freshUntil } : null
     },
     knows: (name) => peekEntry(name).held !== undefined,
     holds: Effect.fn("Store.holds")(function*(name: string, schema?: Codec) {
       const held = peekEntry(name).held
-      if (held) return now() <= held.usableUntil
+      if (held) return now() < held.usableUntil
       if (!schema) return false
       const stored = yield* fromStore(name, schema)
-      return Option.isSome(stored) && now() <= stored.value.usableUntil
+      return Option.isSome(stored) && now() < stored.value.usableUntil
     }),
     seed: Effect.fn("Store.seed")(function*(name: string, data: unknown, snapshot: string) {
       if (peekEntry(name).held) return false
