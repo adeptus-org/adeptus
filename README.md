@@ -25,7 +25,7 @@ ve cada una, y `main.ts` lo arranca.
 // routes.ts: qué es cada dirección y qué carga
 import { Route } from "effect-router"            // aquí: src/router
 export const project = Route.define("/projects/:id", {
-  id: "project",                                  // estable: el historial guarda la visita por id
+  id: "project",                                  // estable: las pantallas y las páginas se buscan por id
   params: Schema.Struct({ id: ProjectId }),
   key: ({ params }) => `project:${params.id}`,
   load: ({ params }) => Effect.flatMap(ProjectApi, (api) => api.find(params.id)),
@@ -138,7 +138,7 @@ WebRouter.layer({ … }).pipe(Layer.provide(ProjectById.layer), Layer.provide(Pr
 ```
 
 El router sigue siendo dueño de lo suyo: pending y error por enlace, `onLoadError` origin/destination,
-reintento, visit, scroll, resources, commit `when-ready`/`immediate` y precommit. Lee con `get` (que
+reintento, scroll, resources, commit `when-ready`/`immediate` y precommit. Lee con `get` (que
 devuelve lo fresco o hace el fetch, compartido) y, mientras la pantalla muestra la entrada, la sigue con
 `changes`: una invalidación (`ProjectById.invalidate({ id })`, desde cualquier parte) o un fetch nuevo
 llegan a la página y a sus layouts en el sitio, sin redibujarlos. Una entrada vista y vigilada que se
@@ -160,7 +160,7 @@ APIs internas del cache. Si effect/ui expusiera un `beginRun` público (hoy est�
 el router podría delegarle todo esto.
 
 **F5 y Atrás.** Se queda el snapshot en la entrada del historial, no `QueryPersistence`. El snapshot es
-de esa visita, viaja con la entrada (Atrás a un documento nuevo, F5) y lleva la versión de su clave:
+de esa entrada, viaja con ella (Atrás a un documento nuevo, F5) y lleva la versión de su clave:
 una acción sobre la entrada le da una versión nueva (`Store.touch`), y un snapshot anterior a esa
 mutación se descarta al leerse. `QueryPersistence` guarda por query y argumentos en un
 `KeyValueStore` compartido por pestañas, sin saber de entradas ni de mutaciones hechas por el router:
@@ -227,7 +227,7 @@ El detalle:
 
 - `core/Route.ts`: `Route.define`, con todo lo que una ruta declara (y nada de cómo se ve):
   - `params` (Schema) y `load`, del que se infieren los datos, el error y los servicios. Todo schema
-    que la app le da al router (params, `input` de una acción, `visit`, `persist`) se corre como
+    que la app le da al router (params, `search`, `input` de una acción, `persist`) se corre como
     Effect, así que puede ser asíncrono; ninguno puede pedir servicios (no compila). La excepción es
     codificar params para `route.href`, que es síncrono porque lo llama una vista: un `encode` de params
     tiene que serlo.
@@ -247,9 +247,12 @@ El detalle:
     síncrono, lanza ese mismo error: es el único `throw` del router.
   - `resources`: datos no críticos que arrancan después del commit y llegan solos, cada uno con su
     estado (`Loading`, `Ready`, `Failed`) y en el cache, así que Atrás los encuentra cargados.
-  - `visit`: el estado de la visita, con Schema, en el state de la entrada de la Navigation API.
-    Se codifica al escribirlo (`router.setVisit`) y se decodifica al leerlo; si ya no cumple el
-    schema, se descarta.
+  - `search`: la query de la dirección, con Schema. Es también donde vive el estado propio de una
+    página (qué secciones están abiertas en la ficha: `?open=notes,members`): se comparte en un enlace,
+    la lee el servidor, y Atrás, Adelante y F5 la encuentran. Una navegación que solo cambia la query
+    de la misma ruta, datos y layouts actualiza la pantalla en el sitio (`onUpdate` recibe `search`),
+    sin redibujar, sin mover el foco ni el scroll, y con `navigate(href, { history: "replace" })` sin
+    sumar entradas al historial. (Antes había `visit`, estado en la entrada del historial; se quitó.)
   - `commit`: `when-ready` (la URL espera al loader) o `immediate` (la URL cambia al instante y se ve
     el estado `loading` de su vista).
   - `freshness`: `staleTime` (por defecto) o `http`. Con `http`, el loader pasa la respuesta a
@@ -318,14 +321,14 @@ El detalle:
   marco, que se dibuja solo con los params alrededor del estado que toque y se queda mientras el estado
   cambia; su elemento `data-router-slot` recibe el estado. `transitions.enter` y `exit` son un `Motion`
   (`web/Motion.ts`), un tipo de View Transition y su CSS. Una vista que pide un campo que el loader no
-  devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros, su consulta, sus resources y su visita: tampoco compila una vista que pide un resource que la ruta no declara), escrita en
+  devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros, su consulta, y sus resources: tampoco compila una vista que pide un resource que la ruta no declara), escrita en
   línea o aparte con `Page.View<typeof ruta, "ready">`. La cobertura (una página por ruta del árbol, ninguna
   de otra) se comprueba en tipos y, al construir el router, recorriendo el árbol: `InvalidPages`.
 - `web/WebRouter.ts`: `WebRouter.layer` y `start`, descritos arriba.
 - `web/View.ts`: la tabla de vistas por id que leen el outlet y las transiciones, con las vistas lazy
   (`Views.make` la arma a mano, en `web/advanced`).
 - `web/Outlet.ts`: monta la vista de cada ruta. Una pantalla nueva reemplaza la anterior; la misma
-  pantalla actualizada (un resource que llega, una revalidación, la visita escrita) llama a `onUpdate`
+  pantalla actualizada (un resource que llega, una revalidación, un cambio solo de su query) llama a `onUpdate`
   sin redibujar. Marca el elemento que inició la navegación con `data-navigation` (`pending` pasados
   100 ms, `committing`, `failed`) para que el CSS lo anime, sin código en la vista.
 - `web/Transitions.ts`: el `Renderer` de la web. Dibuja cada cambio dentro de una View Transition, con
