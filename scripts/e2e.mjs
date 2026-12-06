@@ -564,6 +564,29 @@ async function serverRendered(type) {
     { ownerShown, ownerAsked },
   )
   await owner.close()
+
+  // A project the catalog does not have: the server draws its error view with a 404,
+  // and ships the failure; the client draws it without asking the API again.
+  const MISSING = "/projects/00000000-0000-4000-8000-000000000000"
+  const missingResponse = await page.request.get(SSR + MISSING, { headers: { accept: "text/html" } })
+  const missingHtml = await missingResponse.text()
+  const missingPayload = JSON.parse(missingHtml.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  check(
+    "SSR de un error: 404, la vista de error en el HTML y la falla en el payload",
+    missingResponse.status() === 404 && missingPayload?.screen === "Failed" && missingPayload?.rendered === true &&
+      missingPayload.entries.some((entry) => entry.result._tag === "Failure" && entry.result.error?._tag === "ProjectFailure"),
+    { status: missingResponse.status(), entries: missingPayload?.entries?.map((entry) => entry.result._tag) },
+  )
+  const missing = await browser.newPage()
+  const missingAsked = []
+  missing.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/projects")) missingAsked.push(request.url())
+  })
+  await missing.goto(SSR + MISSING, { waitUntil: "commit" })
+  await until(missing, () => document.querySelector("#view")?.dataset.route === "project-layout" || document.querySelector("#view [role=alert], #view .error-screen") !== null)
+  await missing.waitForTimeout(1500)
+  check("SSR de un error: el cliente lo dibuja sin volver a pedirlo", missingAsked.length === 0, missingAsked)
+  await missing.close()
   await browser.close()
 }
 

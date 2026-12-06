@@ -99,7 +99,8 @@ describe("ServerRouter.handler", () => {
     expect(homePage).toMatchObject({ status: 200, payload: { screen: "Loading", rendered: false } })
     expect(homePage.view).toBe('<main id="view">')
     expect((await render("/nowhere")).status).toBe(404)
-    expect(await render("/projects/404")).toMatchObject({ status: 500, payload: { screen: "Failed", rendered: false } })
+    // A failure is drawn too (its error view), and shipped: see test/ssr-errors.test.ts.
+    expect(await render("/projects/404")).toMatchObject({ status: 500, payload: { screen: "Failed", rendered: true } })
   })
 
   it("a loader that is not a query's runs on the client only: the server loads none of its screen", async () => {

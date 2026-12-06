@@ -277,7 +277,11 @@ queries que lee (`entries`: clave, query, resultado codificado con el JSON de su
 qué se armó si es compuesta), escapado
 como `HtmlServer.serializeState` de effect/ui. Si las vistas no corren en el servidor, sale sin dibujar
 y la pinta el cliente. Status: `Failed` 500, `Ready` 200, o el que diga `status` (la demo da 404 a un
-proyecto que no existe). Los resources que son queries arrancan también en el servidor, en
+proyecto que no existe). Una primera pantalla que falla también se dibuja en el servidor, con su vista
+de error, y su falla viaja en `entries`: un error que su query declara, codificado con su `error`; un
+defecto, como un marcador `Defect` sin mensaje ni stack (que quedan en el log del servidor). El cliente
+dibuja esa misma pantalla de error sin volver a pedir nada; su reintento, o la siguiente visita, sí
+carga. Los resources que son queries arrancan también en el servidor, en
 cuanto están los datos de su ruta: los que llegan antes de dibujar van con la primera pantalla, y el
 resto, en streaming; los que son un Effect arrancan en el cliente.
 

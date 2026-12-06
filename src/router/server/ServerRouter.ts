@@ -307,8 +307,9 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     const screen = state.screen
     // The state the router keeps, read typed by the routes it was built with.
     const status = options.status?.(unsafeCoerce<RouterState<TreeOf<Routes>>>(state)) ?? defaultStatus(state)
-    // Every route of the screen reads a query (decided above): drawn if it is Ready.
-    const drawable = screen._tag === "Ready"
+    // Every route of the screen reads a query (decided above): drawn whether it is Ready
+    // or Failed (its error view, with the status the app says).
+    const drawable = screen._tag === "Ready" || screen._tag === "Failed"
     const branch = [...chain.layouts, chain.page]
 
     // Only the entries this screen reads, each encoded with its own query's JSON codec
@@ -330,6 +331,23 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     for (const at of branch) {
       const query = at.route.queryOf(at.params, url, at.search)
       if (query) yield* ship(at.route.keyOf(at.params, url, at.search), query)
+    }
+    // A first screen that failed: the failure of the level that failed goes with it, so
+    // the client draws the same error view without asking again. An error its query
+    // declares, encoded with that query's `error`; a defect, as a bare marker.
+    if (screen._tag === "Failed") {
+      const at = branch.find((one) => one.route.id === screen.routeId)
+      const query = at?.route.queryOf(at.params, url, at.search)
+      if (at && query) {
+        const key = at.route.keyOf(at.params, url, at.search)
+        const failure: Option.Option<ShippedEntry["result"]> = screen.error._tag === "LoadFailed"
+          ? yield* Effect.option(Effect.map(
+            Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.error))(screen.error.error),
+            (error) => ({ _tag: "Failure" as const, error }),
+          ))
+          : Option.some({ _tag: "Defect" as const })
+        if (Option.isSome(failure)) entries.push({ key, query: query.source.definition.name, lifetime: { freshFor: 0, usableFor: 0 }, result: failure.value })
+      }
     }
 
     // Its resources that are queries: shipped now if the store holds them fresh, or

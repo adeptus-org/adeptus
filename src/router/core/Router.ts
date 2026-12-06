@@ -841,6 +841,9 @@ export const make = <Rt extends AnyRoute>(
     // network for this very response, so that screen draws it as it is, without
     // asking again (a `no-cache` entry is stale at once). The next visit asks.
     const shippedForFirst = new Set<string>()
+    // The first screen's failure as a server's render shipped it: that screen draws it
+    // (its error view, its retry) instead of loading again. A retry or the next visit loads.
+    const failedForFirst = new Map<string, LoadErrorData>()
 
     /** What a reserved resource came as: not reserved or never came (`load` it),
      * adopted in the store (`adopted`: read it, and nothing behind it), or its failure. */
@@ -862,6 +865,7 @@ export const make = <Rt extends AnyRoute>(
         yield* builtFromShipped(key, entry)
         return "adopted"
       }
+      if (entry.result._tag === "Defect") return "load"
       const error = yield* decoded(Schema.toCodecJson(query.error), entry.result.error)
       return Option.isSome(error) ? new LoadFailed({ routeId, error: error.value }) : "load"
     })
@@ -1541,6 +1545,13 @@ export const make = <Rt extends AnyRoute>(
           request.initial && Result.isSuccess(result) && result.success.source === "stale-cache" && shippedForFirst.has(dataKeyOf(at, url))
             ? Result.succeed({ ...result.success, source: "cache" as const })
             : result
+        /** A first screen's read of what failed on a server's render: that failure, for
+         * every level that reads it (a layout and its page under one key), on that
+         * screen only: a retry or the next visit loads. */
+        const orShippedFailure = (at: Found, effect: Effect.Effect<CacheRead, LoadErrorData>) => {
+          const failed = request.initial ? failedForFirst.get(dataKeyOf(at, url)) : undefined
+          return failed ? Effect.fail(failed) : effect
+        }
         const loadChain = Effect.fn("Router.loadChain")(function*(pageForce: boolean) {
             const early: Started = new Map()
             const thenResources = (at: Found) => (result: Result.Result<CacheRead, LoadErrorData>) =>
@@ -1550,16 +1561,16 @@ export const make = <Rt extends AnyRoute>(
                 layouts,
                 // A layout under the page's own key reads it as the page does: from the store too.
                 (layout) =>
-                  Effect.result(read(
+                  Effect.result(orShippedFailure(layout, read(
                     layout,
                     url,
                     null,
                     request.kind === "reload" && !swr,
                     dataKeyOf(layout, url) === dataKeyOf(found, url) ? dataSchemaAt(found, url) : undefined,
-                  )).pipe(Effect.map(asShipped(layout)), Effect.tap(thenResources(layout))),
+                  ))).pipe(Effect.map(asShipped(layout)), Effect.tap(thenResources(layout))),
                 { concurrency: "unbounded" },
               ),
-              Effect.result(read(found, url, request.formData, pageForce)).pipe(Effect.map(asShipped(found)), Effect.tap(thenResources(found))),
+              Effect.result(orShippedFailure(found, read(found, url, request.formData, pageForce))).pipe(Effect.map(asShipped(found)), Effect.tap(thenResources(found))),
             ], { concurrency: "unbounded" })
             const brokenAt = layoutResults.findIndex(Result.isFailure)
             const held: Array<LayoutScreen> = []
@@ -2058,6 +2069,15 @@ export const make = <Rt extends AnyRoute>(
         const key = dataKeyOf(at, initialUrl)
         const entry = options.hydrate.entries.find((shipped) => shipped.key === key && shipped.query === query.source.definition.name)
         const schema = query.source.definition.success
+        if (entry?.result._tag === "Defect") {
+          failedForFirst.set(key, new LoadDefect({ routeId: at.route.id, cause: Cause.die("The server could not load this screen.") }))
+          continue
+        }
+        if (entry?.result._tag === "Failure") {
+          const error = yield* decoded(Schema.toCodecJson(query.source.definition.error), entry.result.error)
+          if (Option.isSome(error)) failedForFirst.set(key, new LoadFailed({ routeId: at.route.id, error: error.value }))
+          continue
+        }
         if (entry?.result._tag !== "Success") continue
         const value = yield* decoded(Schema.toCodecJson(schema), entry.result.value)
         if (Option.isNone(value)) continue
@@ -2125,6 +2145,8 @@ export const make = <Rt extends AnyRoute>(
     // or localStorage). Either is drawn without the network, so it is waited for.
     const kept = firstFound !== null && firstFound.invalid === null && (
       (yield* keptData(firstFound, initialUrl, backend.currentState())) !== null ||
+      // Its failure, shipped by a server's render: drawn without the network too.
+      failedForFirst.has(dataKeyOf(firstFound, initialUrl)) ||
       // In the store already (hydrated from a server's render), or in its storage.
       (firstFound.route.persistSpec !== undefined || queryAt(firstFound, initialUrl) !== null) &&
         (yield* store.holds(dataKeyOf(firstFound, initialUrl), dataCodecOf(firstFound, initialUrl)))

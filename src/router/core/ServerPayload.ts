@@ -23,6 +23,10 @@ export const ShippedEntry = Schema.Struct({
   result: Schema.Union([
     Schema.TaggedStruct("Success", { value: Schema.Unknown }),
     Schema.TaggedStruct("Failure", { error: Schema.Unknown }),
+    /** A first screen's load that died (a bug, not an error its query declares): said
+     * with nothing of what happened, which stays in the server's log. The client draws
+     * the error view and its retry, without loading it again by itself. */
+    Schema.TaggedStruct("Defect", {}),
   ]),
 })
 export type ShippedEntry = typeof ShippedEntry.Type
