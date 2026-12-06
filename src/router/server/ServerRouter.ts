@@ -2,6 +2,7 @@ import { Effect, Exit, Layer, Option, Schema } from "effect"
 import { Query } from "effect/ui"
 import { Router } from "../core/Router"
 import type { RouterState } from "../core/Router"
+import { matchChain } from "../core/Route"
 import type { AnyRoute, ErrorOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
@@ -36,8 +37,10 @@ export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>, Pages ex
   readonly root?: string
   /** A document of the server's DOM, from the template's HTML. */
   readonly dom: (html: string) => ServerDom
-  /** The HTTP status of a screen, typed by the routes (a failure's own error), or
-   * `undefined` for the default: 200, NotFound 404, Invalid 400, Failed 500. */
+  /** The HTTP status of a screen the server loaded (one of routes that read a query),
+   * typed by the routes (a failure's own error), or `undefined` for the default: 200,
+   * Failed 500. An address no route has is 404, one that does not decode 400, and
+   * one whose data the server does not load 200, before anything loads. */
   readonly status?: (state: RouterState<TreeOf<Routes>>) => number | undefined
   readonly notFound?: OutletOptions["notFound"]
   readonly errorView?: View<ErrorViewProps<ErrorOf<TreeOf<Routes>>>>
@@ -127,6 +130,23 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
   Effect.gen(function*() {
     const url = new URL(request.url)
     const views = yield* Page.table(options.routes, options.pages)
+    // Decided from the routes before anything loads: a screen whose data is not all a
+    // query's could not be drawn by the client without the network, so the server
+    // loads none of it (a load here would be paid and thrown away), and the client
+    // loads it once. Its address is decoded, which runs no loader, for its status.
+    const chain = yield* matchChain(options.routes, url)
+    const routesOf = chain ? [...chain.layouts, chain.page].map((at) => at.route) : []
+    if (!chain || chain.page.invalid !== null || !routesOf.every((route) => route.querySource !== undefined)) {
+      const status = !chain ? 404 : chain.page.invalid !== null ? 400 : 200
+      return documentOf(options.dom(options.template), {
+        href: url.pathname + url.search,
+        status,
+        screen: !chain ? "NotFound" : chain.page.invalid !== null ? "Invalid" : "Loading",
+        routeId: chain?.page.route.id ?? null,
+        rendered: false,
+        query: {},
+      })
+    }
     // Draws at once, once the views' code is here: a lazy view loads before the commit.
     const renderer: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
     const router = yield* Router.make({ routes: options.routes, resources: false }).pipe(
@@ -137,13 +157,8 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
     const screen = state.screen
     // The state the router keeps, read typed by the routes it was built with.
     const status = options.status?.(unsafeCoerce<RouterState<TreeOf<Routes>>>(state)) ?? defaultStatus(state)
-    // What the client can draw without the network: a screen of routes that read a query.
-    const chain = [
-      ...(screen._tag === "Ready" || screen._tag === "Failed" ? screen.layouts.map((layout) => layout.routeId) : []),
-      screen.routeId,
-    ]
-    const byQuery = chain.every((id) => router.routes.find((route) => route.id === id)?.querySource !== undefined)
-    const drawable = screen._tag === "Ready" && byQuery
+    // Every route of the screen reads a query (decided above): drawn if it is Ready.
+    const drawable = screen._tag === "Ready"
     const query = yield* dehydrate
     const payload = (rendered: boolean): ServerPayload => ({
       href: screen.href,
@@ -176,15 +191,7 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
     if (drawn !== null && Exit.isFailure(drawn)) {
       yield* Effect.logWarning("The screen could not be drawn on the server; the client draws it.", drawn.cause)
     }
-    const script = dom.document.createElement("script")
-    script.type = "application/json"
-    script.id = PAYLOAD_ID
-    script.textContent = serializePayload(payload(rendered))
-    dom.document.body.append(script)
-    return new Response(`<!doctype html>\n${dom.document.documentElement.outerHTML}`, {
-      status,
-      headers: { "content-type": "text/html; charset=utf-8" },
-    })
+    return documentOf(dom, payload(rendered))
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(Navigation.layerMemory(request.url), Store.layerMemory, Query.layer())),
@@ -195,5 +202,18 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
       )
     ),
   )
+
+/** The template, with the payload in its script: the response's document. */
+const documentOf = (dom: ServerDom, payload: ServerPayload, status = payload.status) => {
+  const script = dom.document.createElement("script")
+  script.type = "application/json"
+  script.id = PAYLOAD_ID
+  script.textContent = serializePayload(payload)
+  dom.document.body.append(script)
+  return new Response(`<!doctype html>\n${dom.document.documentElement.outerHTML}`, {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  })
+}
 
 export const ServerRouter = { handler }

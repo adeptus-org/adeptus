@@ -31,7 +31,9 @@ const params = Schema.Struct({ id: Schema.String })
 const byId = Route.query(ProjectById, ({ params }: { readonly params: { readonly id: string } }) => ({ id: params.id }))
 const detail = Route.define("/projects/:id", { id: "detail", params, load: byId, onLoadError: () => "destination" })
 const layout = Route.define("/projects/:id", { id: "layout", params, load: byId, onLoadError: () => "destination", children: [detail] })
-const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+// A loader of its own, not a query's: the server never runs it.
+let homeLoads = 0
+const home = Route.define("/", { id: "home", load: () => Effect.sync(() => (homeLoads++, "home")) })
 const routes = [home, layout] as const
 
 const element = (tag: string, text: string) => {
@@ -89,10 +91,23 @@ describe("ServerRouter.handler", () => {
 
   it("leaves to the client a screen whose data is not a query's, and says each status", async () => {
     const homePage = await render("/")
-    expect(homePage).toMatchObject({ status: 200, payload: { screen: "Ready", rendered: false } })
+    expect(homePage).toMatchObject({ status: 200, payload: { screen: "Loading", rendered: false } })
     expect(homePage.view).toBe('<main id="view">')
     expect((await render("/nowhere")).status).toBe(404)
     expect(await render("/projects/404")).toMatchObject({ status: 500, payload: { screen: "Failed", rendered: false } })
+  })
+
+  it("a loader that is not a query's runs on the client only: the server loads none of its screen", async () => {
+    homeLoads = 0
+    const served = await render("/")
+    expect(served.payload).toMatchObject({ screen: "Loading", rendered: false, query: {} })
+    expect(homeLoads).toBe(0)
+    await Effect.runPromise(Effect.gen(function*() {
+      const memory = yield* Navigation.makeMemory("https://app.test/")
+      const router = yield* Router.make({ routes }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      yield* router.firstScreen
+    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, Layer.provideMerge(ProjectById.layer, Query.layer()))), Effect.scoped))
+    expect(homeLoads).toBe(1)
   })
 
   it("the client hydrates the cache and draws the screen at once, without fetching", async () => {
