@@ -938,6 +938,21 @@ export function selectRoute(routes: ReadonlyArray<AnyRoute>, pathname: string) {
 }
 
 /** Every route of the tree, layouts and children included. */
+/** The intents declared more than once on one branch (by a route and by one under
+ * it), each with the ids of the routes that declare it, outermost first. */
+export function sharedIntents(
+  routes: ReadonlyArray<AnyRoute>,
+  above: ReadonlyArray<AnyRoute> = [],
+): ReadonlyArray<{ readonly intent: string; readonly routeIds: ReadonlyArray<string> }> {
+  return routes.flatMap((route) => {
+    const own = Object.keys(route.actionsOf).flatMap((intent) => {
+      const declaring = above.filter((layout) => intent in layout.actionsOf)
+      return declaring.length ? [{ intent, routeIds: [...declaring, route].map((one) => one.id) }] : []
+    })
+    return [...own, ...sharedIntents(route.children, [...above, route])]
+  })
+}
+
 export function flatten(routes: ReadonlyArray<AnyRoute>): ReadonlyArray<AnyRoute> {
   return routes.flatMap((route) => [route, ...flatten(route.children)])
 }

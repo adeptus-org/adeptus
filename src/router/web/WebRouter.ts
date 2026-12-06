@@ -7,6 +7,7 @@ import { Router } from "../core/Router"
 import type { ActionRunOf, Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
 import { flatten } from "../core/Route"
 import type { ActionResultOf, AnyRoute, ErrorOf, IntentOf, RoutesOf, ServicesOf } from "../core/Route"
+import { InvalidRoutes } from "../core/errors"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/Router"
 import * as defaults from "./defaults"
@@ -80,7 +81,7 @@ export type TreeOf<Routes extends ReadonlyArray<AnyRoute>> = RoutesOf<Routes[num
 export type AppServices<Routes extends ReadonlyArray<AnyRoute>> = ServicesOf<Routes[number]>
 
 /** What building the router can fail with, before any screen is drawn. */
-export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages, RootNotFound])
+export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages, InvalidRoutes, RootNotFound])
 export type StartError = typeof StartError.Type
 
 const storages: Record<Storage, Layer.Layer<Store.Store>> = {

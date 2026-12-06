@@ -186,7 +186,7 @@ Route.define("/typed-actions/:id", {
 // Pages: one per route of the tree, typed by it --------------------------------
 import { Layer } from "effect"
 import { InvalidPages, Page, RootNotFound, start, WebRouter } from "./router/web"
-import type { NavigationUnsupported } from "./router"
+import type { InvalidRoutes, NavigationUnsupported } from "./router"
 
 const inner = Route.define("/extras/:id/inner", { id: "inner", params, load: () => Effect.succeed(1) })
 const shell = Route.define("/extras/:id", { id: "shell", params, load: () => Effect.succeed({ name: "s" }), children: [inner] })
@@ -235,9 +235,9 @@ export function startTyped(catalog: Layer.Layer<Catalog>) {
   // Every route of the tree, the layout's child included, has its page.
   const ok = WebRouter.layer({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view" })
   // The layer needs what the loaders need, and fails with what starting can fail with.
-  const services: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | RootNotFound, Catalog> = ok
+  const services: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | InvalidRoutes | RootNotFound, Catalog> = ok
   // @ts-expect-error Without Catalog it is not a whole app.
-  const whole: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | RootNotFound> = ok
+  const whole: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | InvalidRoutes | RootNotFound> = ok
   // @ts-expect-error The child `inner` has no page.
   WebRouter.layer({ routes: tree, pages: [shellPage, typedPage], root: "#view" })
   // @ts-expect-error `page` is not a route of the tree.
