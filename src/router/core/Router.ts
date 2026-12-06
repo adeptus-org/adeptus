@@ -1213,29 +1213,19 @@ export const make = <Rt extends AnyRoute>(
         const say = (status: ActionRunData["status"], error: ActionErrorData | null) => {
           const run = { id, routeId: at.route.id, source, intent, href, status, input: fields, error }
           return Effect.andThen(
-            Effect.flatMap(latest, (mine) => mine ? setRun(runId, run) : Effect.void),
+            // The page's summary of the intent holds no element: only `runs` does, and
+            // lets it go with its screen.
+            Effect.flatMap(latest, (mine) => mine ? setRun(runId, { ...run, source: null }) : Effect.void),
             setSourceRun(run),
           )
         }
         const fail = (error: ActionErrorData) => Effect.andThen(say("error", error), Effect.fail(error))
-        yield* say("pending", null)
-
-        // The action's schema may be asynchronous, and needs no services.
-        const input = action.input
-          ? yield* Schema.decodeUnknownEffect(action.input)(fields).pipe(
-            Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message }))),
-          )
-          : fields
-
-        // Shown at once, on every screen with this key, and taken back alone if it fails
-        // or is interrupted. Only over a value memory holds: a relative change applied
-        // to a value not loaded yet could count twice once the load brings it.
         const key = dataKeyOf(at, url)
-        const patched = action.optimistic
-          ? yield* store.patch(key, id, (data) => action.optimistic!({ input, data }))
-          : false
-        // An interrupted action is no failure of the app's: its change is taken back,
-        // and the action is no longer pending, as if it had never been sent.
+        // The optimistic change, once it is shown: what an interruption takes back.
+        let patched = false
+        // An interrupted action is no failure of the app's: this run's change is taken
+        // back, and it is no longer pending, as if it had never been sent. It covers the
+        // whole life of the run from its pending on, its input's decoding included.
         const forget = Effect.gen(function*() {
           if (patched) yield* store.unpatch(key, id)
           yield* dropSourceRun(id)
@@ -1249,39 +1239,58 @@ export const make = <Rt extends AnyRoute>(
             yield* publish({ actions: rest })
           }
         })
-        // The action's own effect, with what it needs: the services of the routes.
-        const made: Effect.Effect<unknown, unknown, ServicesOf<Rt>> = Effect.suspend(() =>
-          action.run({ input, params: at.params, search: at.search, formData })
-        )
-        const exit = yield* Effect.exit(made.pipe(Effect.provide(services))).pipe(Effect.onInterrupt(() => forget))
 
-        if (exit._tag === "Failure") {
-          // Interrupted from within (the action's own effect stopped itself): the same.
-          if (Cause.hasInterruptsOnly(exit.cause)) {
-            yield* forget
-            return yield* Effect.interrupt
-          }
-          if (patched) yield* store.unpatch(key, id)
-          const failure = Cause.findError(exit.cause)
-          return yield* fail(
-            Result.isSuccess(failure)
-              ? new ActionFailed({ intent, error: failure.success })
-              : new ActionDefect({ intent, cause: exit.cause }),
+        const sent = Effect.gen(function*() {
+          yield* say("pending", null)
+          // The action's schema may be asynchronous, and needs no services.
+          const input = action.input
+            ? yield* Schema.decodeUnknownEffect(action.input)(fields).pipe(
+              Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message }))),
+            )
+            : fields
+
+          // Shown at once, on every screen with this key, and taken back alone if it fails
+          // or is interrupted. Only over a value memory holds: a relative change applied
+          // to a value not loaded yet could count twice once the load brings it.
+          if (action.optimistic) patched = yield* store.patch(key, id, (data) => action.optimistic!({ input, data }))
+          // The action's own effect, with what it needs: the services of the routes.
+          const made: Effect.Effect<unknown, unknown, ServicesOf<Rt>> = Effect.suspend(() =>
+            action.run({ input, params: at.params, search: at.search, formData })
           )
-        }
+          const exit = yield* Effect.exit(made.pipe(Effect.provide(services)))
 
-        // Made: the change becomes part of the value, so nothing flickers back. What it
-        // made old (named keys and tags) loads again before it is drawn next; what is
-        // on screen loads again now, behind it, as the safety net for what nobody named.
-        if (patched) yield* store.keep(key, id)
-        const named = action.invalidates?.({ input, params: at.params, search: at.search, result: exit.value }) ?? []
-        const shownNow = now().screen
-        const onScreen = new Set(layoutsOf(shownNow).map((layout) => layout.key))
-        if (shownNow._tag === "Ready") onScreen.add(shownNow.key)
-        yield* store.expire(named.filter((name) => !onScreen.has(name)))
-        yield* say("done", null)
-        yield* Effect.forkIn(refreshScreen(), scope)
-        return exit.value
+          if (exit._tag === "Failure") {
+            // Interrupted from within (the action's own effect stopped itself): the same.
+            if (Cause.hasInterruptsOnly(exit.cause)) return yield* Effect.interrupt
+            if (patched) {
+              patched = false
+              yield* store.unpatch(key, id)
+            }
+            const failure = Cause.findError(exit.cause)
+            return yield* fail(
+              Result.isSuccess(failure)
+                ? new ActionFailed({ intent, error: failure.success })
+                : new ActionDefect({ intent, cause: exit.cause }),
+            )
+          }
+
+          // Made: the change becomes part of the value, so nothing flickers back. What it
+          // made old (named keys and tags) loads again before it is drawn next; what is
+          // on screen loads again now, behind it, as the safety net for what nobody named.
+          if (patched) {
+            patched = false
+            yield* store.keep(key, id)
+          }
+          const named = action.invalidates?.({ input, params: at.params, search: at.search, result: exit.value }) ?? []
+          const shownNow = now().screen
+          const onScreen = new Set(layoutsOf(shownNow).map((layout) => layout.key))
+          if (shownNow._tag === "Ready") onScreen.add(shownNow.key)
+          yield* store.expire(named.filter((name) => !onScreen.has(name)))
+          yield* say("done", null)
+          yield* Effect.forkIn(refreshScreen(), scope)
+          return exit.value
+        })
+        return yield* sent.pipe(Effect.onInterrupt(() => forget))
       })
 
     yield* backend.listen({
