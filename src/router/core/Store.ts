@@ -171,6 +171,13 @@ export class Store extends Context.Service<Store, {
   /** Makes old every key named, or tagged with a name given, including a load of
    * one still in flight: each is loaded again before it is drawn next. */
   readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
+  /** What a key's value was built from: the keys its load read, each at the version
+   * it read. Said again by each load of it (empty as one starts). When one of them
+   * changes or is made old after that, the key is made old too (and whatever was
+   * built from it, in turn): a screen showing it loads it again, and what did not
+   * change comes from memory. A key made old forgets what it was built from until it
+   * loads again, so keys that read each other never expire each other for ever. */
+  readonly dependOn: (key: string, reads: ReadonlyMap<string, string>) => Effect.Effect<void>
   /** Gives each key a new version, for a value it names that is kept elsewhere (a
    * query's entry): a snapshot taken before is no longer current. */
   readonly touch: (names: ReadonlyArray<string>) => Effect.Effect<void>
@@ -357,6 +364,9 @@ export const make: Effect.Effect<
       })
     })
     yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(idleMillis), collect)), generationScope)
+
+    // What each key was built from, and the version of each it read.
+    const builtFrom = yield* Ref.make(HashMap.empty<string, ReadonlyMap<string, string>>())
     /** Memory, synchronously: for `peek` and `knows`, which are no Effects. */
     const peekEntry = (name: string) => entryOf(Ref.getUnsafe(state), name)
     /** Memory, as an Effect: what everything else reads. */
@@ -623,7 +633,15 @@ export const make: Effect.Effect<
       }
     }).pipe(Effect.withSpan(confirm ? "Store.keep" : "Store.unpatch")))
 
-    return {
+    /** Made old because what they were built from changed: they forget it, until
+     * they load again, and are expired as any key is (and what was built from them). */
+    const outdated = (names: ReadonlyArray<string>): Effect.Effect<void> =>
+      Effect.andThen(
+        Ref.update(builtFrom, (all) => HashMap.removeMany(all, names)),
+        Effect.suspend(() => Effect.asVoid(shape.expire(names))),
+      )
+
+    const shape = {
       read: (key, options) => Effect.acquireUseRelease(
         Effect.sync(() => readers.set(key, (readers.get(key) ?? 0) + 1)),
         () => read(key, options),
@@ -738,16 +756,41 @@ export const make: Effect.Effect<
             return [hits, next] as const
           })
           if (generationScope.state._tag !== "Closed") {
-            for (const name of hit) yield* PubSub.publish(expired, name)
+            // What was asked for too, held or not: what was built from it must hear.
+            for (const name of new Set([...hit, ...wanted])) yield* PubSub.publish(expired, name)
           }
           return hit
         }))
       }).pipe(Effect.withSpan("Store.expire"))),
+      dependOn: (name, reads) => Effect.gen(function*() {
+        yield* Ref.update(builtFrom, (all) => reads.size ? HashMap.set(all, name, reads) : HashMap.remove(all, name))
+        // One of them changed after it was read, before this was said: old already.
+        for (const [dep, read] of reads) {
+          if ((yield* version(dep)) !== read) return yield* outdated([name])
+        }
+      }),
       touch: (names) => TxReentrantLock.withWriteLock(commits, Effect.gen(function*() {
         const revisions = yield* Effect.forEach(new Set(names), (name) => Effect.map(nextVersion(name), (v) => [name, v] as const))
         yield* Effect.uninterruptible(Effect.forEach(revisions, ([name, revision]) => setVersion(name, revision), { discard: true }))
       })),
     } satisfies Omit<StoreShape, "rotate" | "changes" | "expirations" | "retainWhile">
+
+    // A key changed or made old reaches what was built from it, if it was built from
+    // another version than the one there is now (its own load's write is not news).
+    const follow = (name: string) => Effect.gen(function*() {
+      const dependents = [...HashMap.filter(yield* Ref.get(builtFrom), (reads) => reads.has(name))]
+      if (dependents.length === 0) return
+      const now = yield* version(name)
+      const stale = dependents.filter(([, reads]) => reads.get(name) !== now).map(([key]) => key)
+      if (stale.length) yield* outdated(stale)
+    })
+    const heard = yield* PubSub.subscribe(changed)
+    const madeOld = yield* PubSub.subscribe(expired)
+    yield* Effect.forkIn(
+      Effect.forever(Effect.flatMap(Effect.raceFirst(PubSub.take(heard), PubSub.take(madeOld)), follow)),
+      generationScope,
+    )
+    return shape
   })
 
   const acquire = (id: string) => Effect.gen(function*() {
@@ -779,6 +822,7 @@ export const make: Effect.Effect<
     unpatch: (...args) => Effect.suspend(() => current.service.unpatch(...args)),
     expire: (keys) => Effect.suspend(() => current.service.expire(keys)),
     touch: (keys) => Effect.suspend(() => current.service.touch(keys)),
+    dependOn: (key, reads) => Effect.suspend(() => current.service.dependOn(key, reads)),
     rotate: (identity) => rotations.withPermits(1)(Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
       const next = yield* restore(acquire(identity))
       const old = current

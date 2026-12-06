@@ -707,22 +707,6 @@ export const make = <Rt extends AnyRoute>(
       }).pipe(Effect.catchCause(asLoadError(found.route.id)))
     }
 
-    /** How long what a load built from queries may be reused: no longer than the
-     * route's own time or than any entry it read, and not at all past one `no-store`. */
-    const freshnessOfReads = Effect.fnUntraced(function*(read: ReadonlyMap<string, boolean>, ownMillis: number) {
-      if (read.size === 0) return undefined
-      if ([...read.values()].some((kept) => !kept)) return { freshFor: 0, staleFor: 0, keep: false }
-      let fresh = ownMillis
-      let usable = Number.POSITIVE_INFINITY
-      for (const key of read.keys()) {
-        const lifetime = yield* store.lifetime(key)
-        if (!lifetime) continue
-        fresh = Math.min(fresh, lifetime.freshFor)
-        if (lifetime.usableFor !== null) usable = Math.min(usable, lifetime.usableFor)
-      }
-      return { freshFor: fresh, staleFor: Math.max(0, usable - fresh), keep: true } satisfies Freshness.Freshness
-    })
-
     const read = (found: Found, url: URL, formData: FormData | null, force: boolean, schema?: Codec): Effect.Effect<CacheRead, LoadErrorData> => {
       // A route that reads a query reads its entry as any data, with the query's timing,
       // tags and schema: the store is the one cache.
@@ -752,27 +736,19 @@ export const make = <Rt extends AnyRoute>(
               if (http) said = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
             },
           })
-          if (query) return run
-          // A load of its own (an Effect) that reads queries: it holds what it built
-          // for no longer than they last, and keeps it only if each of them may be
-          // kept (`no-store` in one: in none). It has no time of its own past theirs.
-          return Effect.gen(function*() {
-            const reads = yield* Ref.make<ReadonlyMap<string, boolean>>(new Map())
-            const data = yield* Effect.provideService(run, Query.Reads, reads)
-            const read = yield* Ref.get(reads)
-            options.onDataRead?.(key, new Set(read.keys()))
-            fromReads = yield* freshnessOfReads(read, found.route.staleMillis)
-            return data
+          // What it reads (a load of its own, or a query built from others): the store
+          // hears it, so a later change to one of them makes this old, and it is
+          // kept for no longer than they are (`no-store` in one: by nobody).
+          return Effect.map(Query.tracking(store, key, query ? Query.ownMillisOf(query) : found.route.staleMillis, run), (tracked) => {
+            if (tracked.keys.size) options.onDataRead?.(key, tracked.keys)
+            fromReads = tracked.bound
+            return tracked.data
           })
         },
         force,
         schema ?? dataSchemaAt(found, url) ?? query?.success,
-        () => {
-          // A query's entry: timed as its query reads it (`whenStale`).
-          if (query) return Query.timingOf(query, http ? said : undefined)
-          const own = http ? said : undefined
-          return own && fromReads ? Freshness.shortest(own, fromReads) : own ?? fromReads
-        },
+        // A query's entry is timed as its query reads it (`whenStale`).
+        () => Freshness.combined(query ? Query.timingOf(query, http ? said : undefined) : http ? said : undefined, fromReads),
         // What the data answers to besides its key, for an action's `invalidates`. A
         // query's entries answer to the query (`invalidate()`) and to its own tags.
         (data) => query
@@ -900,29 +876,41 @@ export const make = <Rt extends AnyRoute>(
       const kept = owner.route.persistSpec?.resources?.[name]
       if (!isRouteQuery(resource)) {
         const effect = unsafeCoerce<Effect.Effect<unknown, unknown, ServicesOf<Rt>>>(resource)
-        return { key: local, staleMillis: owner.route.staleMillis, schema: kept, tags: undefined, freshness: undefined, load: () => effect }
+        let bound: Freshness.Freshness | undefined
+        return {
+          key: local, staleMillis: owner.route.staleMillis, schema: kept, tags: undefined,
+          freshness: () => bound,
+          load: () => Effect.map(Query.tracking(store, local, owner.route.staleMillis, effect), (tracked) => {
+            bound = tracked.bound
+            return tracked.data
+          }),
+        }
       }
       const query = resource.source.definition
       const encodedKey = yield* Effect.result(Query.entryKey(query, resource.args))
       const key = Result.isSuccess(encodedKey) ? encodedKey.success : local
       let timing: Freshness.Freshness | undefined
+      let bound: Freshness.Freshness | undefined
       const http = query.freshness === "http"
       const load = (signal: AbortSignal): Effect.Effect<unknown, unknown, ServicesOf<Rt>> =>
         Effect.gen(function*() {
           if (Result.isFailure(encodedKey)) return yield* Effect.die(encodedKey.failure)
           timing = undefined
           const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>, never, ServicesOf<Rt>>>(resource.source)
-          return yield* fetcher(resource.args, {
+          // A query built from others: told when they change, as any read of it is.
+          const tracked = yield* Query.tracking(store, key, Query.ownMillisOf(query), fetcher(resource.args, {
             signal, cache: store.knows(key) ? "no-cache" : "default",
             respond: (response) => {
               if (http) timing = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
             },
-          })
+          }))
+          bound = tracked.bound
+          return tracked.data
         })
       return {
         key, staleMillis: query.staleMillis, schema: kept ?? query.success,
         tags: () => [Query.tagOf(query.name), ...query.tags(resource.args)],
-        freshness: () => Query.timingOf(query, http ? timing : undefined), load,
+        freshness: () => Freshness.combined(Query.timingOf(query, http ? timing : undefined), bound), load,
       }
     })
 

@@ -171,3 +171,7 @@ export const shortest = (a: Freshness, b: Freshness): Freshness => {
   const fresh = a.freshFor === null ? b.freshFor : b.freshFor === null ? a.freshFor : Math.min(a.freshFor, b.freshFor)
   return { freshFor: fresh, staleFor: Math.min(a.staleFor, b.staleFor), keep: a.keep && b.keep }
 }
+
+/** Both timings, the stricter of each, when there are two; the one there is, else. */
+export const combined = (a: Freshness | undefined, b: Freshness | undefined): Freshness | undefined =>
+  a && b ? shortest(a, b) : a ?? b

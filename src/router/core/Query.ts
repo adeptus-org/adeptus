@@ -7,6 +7,7 @@ import * as Freshness from "./Freshness"
 import type { FreshnessMode } from "./Route"
 import { InvalidQueryArgs } from "./errors"
 import { Store } from "./Store"
+import type { StoreShape } from "./Store"
 
 /**
  * A query: data loaded by its arguments and shared, the router's own. It has the
@@ -80,10 +81,12 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
   readonly success: Schema.Codec<A, any>
   readonly error: Schema.Codec<E, any>
   /** Provides the fetcher, from a function or an Effect that builds one once (and may
-   * use services: they are captured as the Layer is built). */
+   * use services: they are captured as the Layer is built). A query built from others
+   * `get`s them in its fetcher: their services are the Layer's, and the store is the
+   * router's own, the one each read runs in, never one captured here. */
   toLayer<R = never, LE = never, LR = never>(
     build: Fetcher<Args, A, E> | ((args: Args, fetch: Fetch) => Effect.Effect<A, E, R>) | Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, LE, LR>,
-  ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | R>
+  ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<R, Store>>
   /** What the store holds under one entry if it is fresh, or the load of it, once for
    * every reader: never a value past its time. */
   get(args: Args): Effect.Effect<A, E | InvalidQueryArgs, Self | Store>
@@ -159,9 +162,51 @@ export const timingOf = (definition: Definition, said: Freshness.Freshness | und
 
 /** Where the entries a load reads are told, when someone listens: a server's render
  * ships a load's output for no longer than the shortest of what it read. */
-export const Reads = Context.Reference<Ref.Ref<ReadonlyMap<string, boolean>> | null>("effect-router/QueryReads", {
+export const Reads = Context.Reference<Ref.Ref<ReadonlyMap<string, Read>> | null>("effect-router/QueryReads", {
   defaultValue: () => null,
 })
+
+/** What a load read of one entry: whether it may be kept, and its version then. */
+export interface Read {
+  readonly keep: boolean
+  readonly version: string
+}
+
+/** How long what was built from these reads may be reused: no longer than its own
+ * time or than any entry it read, and not at all past one `no-store`. */
+export const boundByReads = Effect.fnUntraced(function*(store: StoreShape, read: ReadonlyMap<string, Read>, ownMillis: number) {
+  if (read.size === 0) return undefined
+  if ([...read.values()].some(({ keep }) => !keep)) return { freshFor: 0, staleFor: 0, keep: false } satisfies Freshness.Freshness
+  let fresh = ownMillis
+  let usable = Number.POSITIVE_INFINITY
+  for (const key of read.keys()) {
+    const lifetime = yield* store.lifetime(key)
+    if (!lifetime) continue
+    fresh = Math.min(fresh, lifetime.freshFor)
+    if (lifetime.usableFor !== null) usable = Math.min(usable, lifetime.usableFor)
+  }
+  return { freshFor: fresh, staleFor: Math.max(0, usable - fresh), keep: true } satisfies Freshness.Freshness
+})
+
+/**
+ * Runs the load of a key noting what it reads (each `get`, through `read`): the
+ * store hears what the key was built from, so a later change to one of them makes it
+ * old, and its timing is bounded by theirs. `ownMillis`: its own time, if it has one.
+ */
+export const tracking = <A, E, R>(store: StoreShape, key: string, ownMillis: number, run: Effect.Effect<A, E, R>) =>
+  Effect.gen(function*() {
+    // Built from nothing while it loads: its own reads' writes are no news to it.
+    yield* store.dependOn(key, new Map())
+    const reads = yield* Ref.make<ReadonlyMap<string, Read>>(new Map())
+    const data = yield* Effect.provideService(run, Reads, reads)
+    const read = yield* Ref.get(reads)
+    yield* store.dependOn(key, new Map([...read].map(([dep, { version }]) => [dep, version])))
+    return { data, bound: yield* boundByReads(store, read, ownMillis), keys: new Set(read.keys()) }
+  })
+
+/** A query's own time: its `staleTime`; none past what it reads when it has none. */
+export const ownMillisOf = (definition: Definition) =>
+  definition.freshness === "staleTime" ? definition.staleMillis : Number.POSITIVE_INFINITY
 
 /** Reads an entry through the store, with a fetcher and what a fetch is handed: what
  * `get` does, and the router for a route that reads a query. */
@@ -176,25 +221,33 @@ export const read = (
     const key = yield* entryKey(definition, args)
     const reads = yield* Reads
     let said: Freshness.Freshness | undefined
+    let fromReads: Freshness.Freshness | undefined
     const http = definition.freshness === "http"
     const got = yield* store.read(key, {
       staleMillis: definition.staleMillis,
       force: options.force,
       schema: definition.success,
-      freshness: () => timingOf(definition, http ? said : undefined),
+      freshness: () => Freshness.combined(timingOf(definition, http ? said : undefined), fromReads),
       tags: () => [tagOf(definition.name), ...definition.tags(args)],
-      // The fetch's own signal, aborted when the fetch ends or is interrupted.
-      load: Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
+      // The fetch's own signal, aborted when the fetch ends or is interrupted. A query
+      // built from others (its fetcher `get`s them) is told when they change.
+      load: Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
         fetcher(args, {
           signal: options.signal ? AbortSignal.any([own, options.signal]) : own,
           cache: options.cache ?? (options.force || store.knows(key) ? "no-cache" : "default"),
           respond: (response) => {
             if (http) said = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
           },
-        }))),
+        })))), ({ bound, data }) => {
+        fromReads = bound
+        return data
+      }),
     })
     // Told to a load that listens: which entry it read, and whether it may be kept.
-    if (reads) yield* Ref.update(reads, (seen) => new Map([...seen, [key, (seen.get(key) ?? true) && got.keep]]))
+    if (reads) {
+      const version = yield* store.version(key)
+      yield* Ref.update(reads, (seen) => new Map([...seen, [key, { keep: (seen.get(key)?.keep ?? true) && got.keep, version }]]))
+    }
     return got
   })
 
@@ -260,7 +313,8 @@ export const Service = <Self>() =>
           // The services the fetcher needs, captured as the Layer is built.
           // Without the Scope and the span of the Layer's build: a fetch runs in its
           // caller's.
-          const captured = appServices(yield* Effect.context<never>())
+          // Nor the store: a fetch reads the one its read runs in (the router's own).
+          const captured = Context.omit(Store)(appServices(yield* Effect.context<never>()))
           const made = Effect.isEffect(build) ? yield* unsafeCoerce<Effect.Effect<Fetcher<unknown, unknown, unknown>>>(build) : unsafeCoerce<Fetcher<unknown, unknown, unknown>>(build)
           return (args: unknown, fetch: Fetch) => Effect.provide(made(args, fetch), captured)
         }),
