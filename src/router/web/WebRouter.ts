@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, FiberSet, Layer, Option, Predicate, Queue, Schema, Scope, Stream } from "effect"
+import { Cause, Context, Effect, Exit, FiberSet, Layer, Option, Queue, Schema, Scope, Stream } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import { NavigationUnsupported } from "../navigation/Navigation"
 import * as Renderer from "../core/Renderer"
@@ -90,15 +90,17 @@ const storages: Record<Storage, Layer.Layer<Store.Store>> = {
 }
 
 /** The queue a streamed page's first script made (`lateQueueScript`): the late
- * entries' text as they arrived, whether the response has ended, and who listens. */
-interface LateQueue {
-  readonly items: Array<string>
-  readonly ended: boolean
-  readonly listeners: Array<(text: string | null) => void>
-}
-const isLateQueue = (u: unknown): u is LateQueue =>
-  Predicate.hasProperty(u, "items") && Array.isArray(u.items) && Predicate.hasProperty(u, "listeners") &&
-  Array.isArray(u.listeners) && Predicate.hasProperty(u, "ended")
+ * entries' text as they arrived, whether the response has ended, and who listens. The
+ * script's own object on `window`, which it goes on writing: checked as it is, with
+ * `Schema.is`, never decoded into a copy. */
+const LateQueue = Schema.Struct({
+  items: Schema.mutable(Schema.Array(Schema.String)),
+  ended: Schema.Boolean,
+  listeners: Schema.mutable(Schema.Array(
+    Schema.declare((u): u is (text: string | null) => void => typeof u === "function"),
+  )),
+})
+const isLateQueue = Schema.is(LateQueue)
 
 /**
  * The late entries of a streamed page: what its queue holds already, then each as it

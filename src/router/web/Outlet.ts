@@ -23,8 +23,9 @@ export interface OutletOptions {
   /** After a new page is drawn: to set the title, for instance. */
   readonly onScreen?: (outlet: HTMLElement) => void
   /** How long a navigation waits before the element that started it says it is
-   * pending, so a fast one never flashes. Defaults to 100 ms. */
-  readonly pendingAfter?: number
+   * pending, so a fast one never flashes: a Duration (`"150 millis"`), or a number of
+   * milliseconds. Defaults to 100 ms. */
+  readonly pendingAfter?: Duration.Input
   /** The document it draws with, handed to every view (`ViewTools.document`): a
    * server's own, one per request. Defaults to the page's. Nothing of the outlet
    * reads the global scope's DOM when it is given. */
@@ -405,7 +406,7 @@ export const mount = <Rt extends AnyRoute>(
       waiting = false
       run(FiberHandle.clear(timer))
     }
-    const pendingAfter = Duration.millis(options.pendingAfter ?? 100)
+    const pendingAfter = Duration.fromInputUnsafe(options.pendingAfter ?? 100)
     const unmark = () => {
       stopWaiting()
       marked?.element.removeAttribute("data-navigation")
