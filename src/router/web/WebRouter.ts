@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, FiberSet, Layer, Schema, Scope } from "effect"
+import { Cause, Context, Effect, Exit, FiberSet, Layer, Option, Schema, Scope } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import { NavigationUnsupported } from "../navigation/Navigation"
 import * as Renderer from "../core/Renderer"
@@ -17,6 +17,8 @@ import * as Page from "./Page"
 import * as Transitions from "./Transitions"
 import { unsafeCoerce } from "../core/coerce"
 import { Query } from "effect/ui"
+import * as QueryHydration from "../core/QueryHydration"
+import { PAYLOAD_ID, ServerPayload } from "../core/ServerPayload"
 
 /** `WebRouter.typed` was asked for routes the router was not built with. */
 export class RoutesMismatch extends Schema.TaggedError<RoutesMismatch>()("RoutesMismatch", {
@@ -64,6 +66,12 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
   /** The history itself, in place of the browser's: `Navigation.layerMemory(url)` for
    * a test. When given, `navigationMode` says nothing. */
   readonly navigation?: Layer.Layer<Navigation.Navigation, never, never>
+  /** The page was rendered by a server (`ServerRouter.handler`): its payload is read
+   * from the script with this id (`true`: the default, `router-state`), the query
+   * cache hydrated with its entries as answers of the network, and the first screen
+   * drawn at once from them, in place of the server's HTML, without the network. A
+   * payload that is missing, does not decode, or is of another address is ignored. */
+  readonly hydrate?: boolean | string
 }
 
 /** Every route of the tree under the ones given. */
@@ -81,6 +89,15 @@ const storages: Record<Storage, Layer.Layer<Store.Store>> = {
   session: Store.layerSessionStorage,
   local: Store.layerLocalStorage,
   memory: Store.layerMemory,
+}
+
+/** The payload a server's render left in the page, if it decodes and is of this address. */
+const payloadIn = (id: string): Option.Option<ServerPayload> => {
+  const text = typeof document === "undefined" ? null : document.getElementById(id)?.textContent ?? null
+  if (text === null) return Option.none()
+  return Schema.decodeUnknownOption(Schema.fromJsonString(ServerPayload))(text).pipe(
+    Option.filter((payload) => payload.href.split("#")[0] === location.pathname + location.search),
+  )
 }
 
 const rootOf = (root: string | HTMLElement): Effect.Effect<HTMLElement, RootNotFound> =>
@@ -119,6 +136,9 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         const views = yield* Page.table(options.routes, options.pages)
         const root = yield* rootOf(options.root)
         const renderer = yield* Transitions.make(views, options.focus ? { focus: options.focus } : {})
+        // A server's render: its query entries go in the cache before the first screen is decided.
+        const payload = options.hydrate ? payloadIn(options.hydrate === true ? PAYLOAD_ID : options.hydrate) : Option.none()
+        if (Option.isSome(payload)) yield* QueryHydration.hydrate(payload.value.query)
         const router = yield* Router.make({ routes: options.routes }).pipe(
           Effect.provideService(Renderer.Renderer, renderer),
         )
@@ -131,6 +151,10 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
           ...(options.onScreen ? { onScreen: options.onScreen } : {}),
           ...(options.pendingAfter !== undefined ? { pendingAfter: options.pendingAfter } : {}),
         })
+        // Drawn: the hydrated entries age, and refetch, as any other from now on.
+        if (Option.isSome(payload)) {
+          yield* Effect.forkScoped(Effect.andThen(router.firstScreen, QueryHydration.closeWindow))
+        }
         // Held erased by the service; `WebRouter.typed(routes)` reads it typed again.
         return unsafeCoerce<RouterService<AnyRoute>>(router)
       }).pipe(Effect.withSpan("WebRouter.build")),
