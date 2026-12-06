@@ -63,7 +63,7 @@ export type CacheRead = typeof CacheRead.Type
 export const VersionToken = Schema.String.check(Schema.isPattern(/^(?:\d+\.[0-9a-z-]+)?$/))
 export type VersionToken = typeof VersionToken.Type
 
-export type Codec = Schema.Codec<any, any>
+export type Codec = Schema.Codec<unknown, unknown>
 
 declare const CacheKeyType: unique symbol
 

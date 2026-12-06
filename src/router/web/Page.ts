@@ -1,10 +1,9 @@
 import { Effect, Schema } from "effect"
 import type { AnyRoute, ErrorOf, RoutesOf } from "../core/Route"
 import { flatten } from "../core/Route"
-import { unsafeCoerce } from "../core/coerce"
 import { MotionInput } from "./Motion"
-import { fromEntries, lazy as lazyView } from "./View"
-import type { ErrorViewProps, FrameProps, Lazy as LazyOf, ReadyProps, RouteView, ViewInput, Views } from "./View"
+import { erase, fromEntries, lazy as lazyView } from "./View"
+import type { AnyRouteView, ErrorViewProps, FrameProps, Lazy as LazyOf, ReadyProps, RouteView, ViewInput, Views } from "./View"
 
 /**
  * A page: how one route is drawn on the web, by its state, and how its screen comes
@@ -28,6 +27,8 @@ export interface Any {
   readonly _tag: "Page"
   readonly route: AnyRoute
   readonly views: unknown
+  /** The same views, as the outlet draws them: erased once, by `Page.of`. */
+  readonly drawn: AnyRouteView
   readonly transitions: Transitions
 }
 
@@ -57,6 +58,7 @@ export const of = <R extends AnyRoute>(route: R, spec: Spec<NoInfer<R>>): Page<R
   _tag: "Page",
   route,
   views: spec.views,
+  drawn: erase(spec.views),
   transitions: spec.transitions ?? {},
 })
 
@@ -144,6 +146,6 @@ export const table = <Rt extends AnyRoute>(
     }
     return Effect.succeed(fromEntries<RoutesOf<Rt>>(
       // Each page's views, typed by its route by Page.of, held erased in the registry.
-      pages.map((page) => [page.route.id, { view: unsafeCoerce<RouteView<AnyRoute>>(page.views), ...page.transitions }] as const),
+      pages.map((page) => [page.route.id, { view: page.drawn, ...page.transitions }] as const),
     ))
   })

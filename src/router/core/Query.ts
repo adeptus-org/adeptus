@@ -48,10 +48,10 @@ export type Fetcher<Args, A, E> = (args: Args, fetch: Fetch) => Effect.Effect<A,
 
 /** A schema whose JSON encoding needs no services: what a query's arguments, value
  * and error are, so an entry can be keyed, kept and shipped from a server. */
-export type NoServices = Schema.Top & {
-  readonly DecodingServices: never
-  readonly EncodingServices: never
-}
+export type NoServices = Schema.Codec<unknown, unknown, never, never>
+
+/** An `args` option that is a schema, not a record of fields: told apart at run time. */
+const isCodec = (args: NoServices | Readonly<Record<PropertyKey, NoServices>>): args is NoServices => Schema.isSchema(args)
 
 /** The arguments schema of an `args` option: the schema, or the struct of its fields. */
 export type ArgsSchema<Args> = Args extends Schema.Top ? Args
@@ -61,9 +61,9 @@ export type ArgsSchema<Args> = Args extends Schema.Top ? Args
 /** What the router reads of any query: its definition, the types erased. */
 export interface Definition {
   readonly name: string
-  readonly args: Schema.Codec<any, any>
-  readonly success: Schema.Codec<any, any>
-  readonly error: Schema.Codec<any, any>
+  readonly args: Schema.Codec<unknown, unknown>
+  readonly success: Schema.Codec<unknown, unknown>
+  readonly error: Schema.Codec<unknown, unknown>
   readonly staleMillis: number
   readonly freshness: FreshnessMode
   /** `wait`: a stale entry is never drawn; its read waits for the load. */
@@ -76,9 +76,9 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
   extends Context.ServiceClass<Self, Name, Fetcher<Args, A, E>>
 {
   readonly definition: Definition
-  readonly args: Schema.Codec<Args, any>
-  readonly success: Schema.Codec<A, any>
-  readonly error: Schema.Codec<E, any>
+  readonly args: Schema.Codec<Args, unknown, never, never>
+  readonly success: Schema.Codec<A, unknown, never, never>
+  readonly error: Schema.Codec<E, unknown, never, never>
   /** Provides the fetcher, from a function or an Effect that builds one once (and may
    * use services: they are captured as the Layer is built). */
   toLayer<R = never, LE = never, LR = never>(
@@ -234,14 +234,14 @@ export const Service = <Self>() =>
   // Schemas that need no services, as the overload's constraint says: read as codecs.
   const args = options.args === undefined
     ? Schema.Struct({})
-    : Schema.isSchema(options.args)
-    ? unsafeCoerce<Schema.Codec<any, any>>(options.args)
-    : unsafeCoerce<Schema.Codec<any, any>>(Schema.Struct(unsafeCoerce<Schema.Struct.Fields>(options.args)))
+    : isCodec(options.args)
+    ? options.args
+    : Schema.Struct<Readonly<Record<PropertyKey, NoServices>>>(options.args)
   const definition: Definition = {
     name,
     args,
-    success: unsafeCoerce<Schema.Codec<any, any>>(options.success),
-    error: unsafeCoerce<Schema.Codec<any, any>>(options.error ?? Schema.Never),
+    success: options.success,
+    error: options.error ?? Schema.Never,
     staleMillis: options.staleTime === undefined ? 0 : Duration.toMillis(options.staleTime),
     freshness: options.freshness ?? (options.staleTime === undefined ? "http" : "staleTime"),
     whenStale: options.whenStale ?? "draw",

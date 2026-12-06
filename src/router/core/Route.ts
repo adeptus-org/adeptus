@@ -56,7 +56,7 @@ export type CommitWhen = typeof CommitWhen.Type
  * screen's data and its name), or a query's entry (`Route.query(NotesOf, { … })`),
  * kept as that entry: shared by every screen and route that reads it, made old by
  * the query's `invalidate`, kept with its schema. */
-export type Resource = Effect.Effect<any, any, any> | { readonly _tag: "RouteQuery"; readonly args: unknown }
+export type Resource = Effect.Effect<unknown, unknown, unknown> | { readonly _tag: "RouteQuery"; readonly args: unknown }
 export type Resources = Readonly<Record<string, Resource>>
 
 /** A resource's state, as a schema, over the schema of its value: its error decodes
@@ -111,7 +111,7 @@ export interface RouteOutput<A, E, R> {
   readonly schema: Schema.Codec<A, unknown>
   readonly effect: Effect.Effect<A, E, R>
 }
-type AnyRouteOutput = RouteOutput<unknown, unknown, any>
+type AnyRouteOutput = RouteOutput<unknown, unknown, unknown>
 
 /**
  * A load's data with its schema:
@@ -182,12 +182,30 @@ export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
 /** What every action is. Its functions take `any`: an action whose `run` never
  * succeeds has `never` as its result, which no other type stands for. */
 export interface AnyAction {
-  readonly input?: Schema.Codec<any, ActionFields> | undefined
-  readonly optimistic?: ((context: any) => unknown) | undefined
-  readonly run: (context: any) => Effect.Effect<any, any, any>
-  readonly invalidates?: ((context: any) => ReadonlyArray<string>) | undefined
+  readonly input?: Schema.Codec<unknown, ActionFields> | undefined
+  readonly optimistic?: ((context: never) => unknown) | undefined
+  readonly run: (context: never) => Effect.Effect<unknown, unknown, unknown>
+  readonly invalidates?: ((context: never) => ReadonlyArray<string>) | undefined
 }
 export type Actions = Readonly<Record<string, AnyAction>>
+
+/** An action as the router runs it: for any route, so with what any route's action is
+ * handed (decoded fields, params and query by name) and the services `R` of the tree. */
+export interface RunnableAction<R> {
+  readonly input: Schema.Codec<unknown, ActionFields> | undefined
+  readonly optimistic: ((context: { readonly input: unknown; readonly data: unknown }) => unknown) | undefined
+  readonly run: (
+    context: { readonly input: unknown; readonly params: Values; readonly search: Values; readonly formData: FormData },
+  ) => Effect.Effect<unknown, unknown, R>
+  readonly invalidates:
+    | ((context: { readonly input: unknown; readonly params: Values; readonly search: Values; readonly result: unknown }) => ReadonlyArray<string>)
+    | undefined
+}
+
+/** The router's one reading of an action as any route's: the route that declared it
+ * typed its context by its own schemas, which decode what the router hands it, and its
+ * services are the tree's. */
+export const runnable = <R>(action: AnyAction): RunnableAction<R> => unsafeCoerce<RunnableAction<R>>(action)
 
 /** What an action's `run` receives: what its schema decodes the form's fields to,
  * or, with no schema, the fields as they came, strings by name. Worked out from the
@@ -199,7 +217,7 @@ export const ActionFields = Schema.Record(Schema.String, Schema.UndefinedOr(Sche
 export type ActionFields = typeof ActionFields.Type
 
 export interface ActionBuilder<Params, Data, Search = {}> {
-  readonly action: <S extends Schema.Codec<any, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(
+  readonly action: <S extends Schema.Codec<unknown, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(
     spec: ActionSpec<Params, Data, ActionInput<S>, A, E, R, Search> & { readonly input?: S },
   ) => ActionSpec<Params, Data, ActionInput<S>, A, E, R, Search>
 }
@@ -255,7 +273,7 @@ export interface Guard<Out, E, In> {
   readonly _tag: "Guard"
   readonly run: (context: GuardContext) => Effect.Effect<Context.Context<Out>, E | Redirect, In>
 }
-export type AnyGuard = Guard<never, any, any>
+export type AnyGuard = Guard<never, unknown, unknown>
 export type Guards = ReadonlyArray<AnyGuard>
 
 /** A guard from an Effect that gives the services it opens the branch with, or from a
@@ -531,7 +549,7 @@ export interface AnyRoute {
    * (`Route.query`): asked of the load without running anything. Null otherwise. */
   readonly prepareKey?: (params: Values, url: URL, search: Values) => Effect.Effect<void>
   readonly queryOf: (params: Values, url: URL, search: Values) => AnyRouteQuery | null
-  readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, any>
+  readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
 }
 
 type CacheKeyContext<P, S> = { readonly params: P; readonly url: URL } &

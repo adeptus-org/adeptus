@@ -13,7 +13,7 @@ export interface RouteQuery<A, E, R> {
 }
 
 /** Any route's query, its own types erased: what the router reads. */
-export type AnyRouteQuery = RouteQuery<unknown, unknown, any>
+export type AnyRouteQuery = RouteQuery<unknown, unknown, unknown>
 
 /**
  * The data of a route, read from a query: `load: ({ params }) => Route.query(ProjectById, { id: params.id })`.
