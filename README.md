@@ -54,7 +54,7 @@ export const pages = [
 Con Effect, el router es una `Layer` con scope: al construirse monta el outlet y escucha las
 navegaciones; al cerrarse el scope lo desmonta y para sus listeners y fibras. Necesita los servicios
 de los loaders, y falla tipado en `E`: `NavigationUnsupported` (el navegador no tiene la Navigation API),
-`InvalidPages` (las páginas no son una por ruta) o `RootNotFound`.
+`InvalidPages` (las páginas no son una por ruta, o dos rutas del árbol comparten un id) o `RootNotFound`.
 
 ```ts
 // main.ts, con Effect
@@ -65,7 +65,7 @@ const AppLive = WebRouter.layer({ routes, pages, root: "#view", storage: "sessio
 )
 
 const program = Effect.gen(function*() {
-  const router = yield* WebRouter.typed(routes)       // tipado por las rutas (o el tipo WebRouter.Of<typeof routes>)
+  const router = yield* WebRouter.typed(routes)       // tipado por las rutas; muere con RoutesMismatch si no son con las que se construyó
   yield* router.navigate(project.href({ id }))        // Effect<Committed | DocumentLoad, NavigationAborted | OriginError<…>>
 })
 
@@ -86,7 +86,7 @@ const app = await start({ routes, pages, root: "#view", provide: ProjectApiLive 
 await app.navigate(project.href({ id }))   // resuelve con Committed | DocumentLoad, rechaza con el error tipado
 await app.back(); await app.forward(); await app.reload()
 app.subscribe((state) => …); app.snapshot(); app.mode; app.router   // el servicio de Effect
-await app.dispose()                        // cierra el scope
+await app.dispose()                        // cierra el scope: lo que estaba en curso y lo que se pida después rechaza con AppDisposed
 ```
 
 Las opciones de los dos: `storage` (`session` por defecto, `local`, `memory`), `navigationMode` (`auto`
