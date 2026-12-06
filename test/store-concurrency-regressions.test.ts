@@ -168,7 +168,8 @@ it("the adopted route entry can be expired by query name before a network read",
   yield* program.pipe(Effect.provide(Navigation.layerMemory("https://app.test/")), Effect.provide(Feed.toLayer(() => Effect.sync(() => { calls++; return "fresh" }))), Effect.provideService(Store.Store, service))
 })))
 
-it("a history snapshot cannot reuse no-cache in a new document", () => run(Effect.gen(function*() {
+// A decision (NOTES.md, frescura por HTTP): no-cache is drawn while it is validated.
+it("a history snapshot of a no-cache answer is drawn at once in a new document, and validated behind it", () => run(Effect.gen(function*() {
   let reload = false
   const entered = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
@@ -192,13 +193,12 @@ it("a history snapshot cannot reuse no-cache in a new document", () => run(Effec
   reload = true
   const second = yield* open(first.memory.state())
   yield* Deferred.await(entered)
-  expect(second.router.snapshot().screen._tag).toBe("Loading")
+  expect(second.router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "old" })
   yield* Deferred.succeed(release, undefined)
-  yield* second.router.firstScreen
-  expect(second.router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "new" })
+  yield* Stream.runHead(Stream.filter(second.router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "new"))
 })))
 
-it.each(["no-cache", "no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) => run(Effect.gen(function*() {
+it.each(["no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) => run(Effect.gen(function*() {
   const release = yield* Deferred.make<void>()
   const route = Route.define("/v", { id: "v", key: () => "v", freshness: "http", persist: {},
     load: ({ respond }) => Route.output(Schema.String, Effect.gen(function*() {

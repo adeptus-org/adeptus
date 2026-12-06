@@ -76,9 +76,11 @@ it("an expired must-revalidate value cannot be returned as stored in a fresh doc
   expect(result).toMatchObject({ source: "network", data: "new" })
 })))
 
-it("no-cache requires validation even when stale-while-revalidate is present", () => {
+// Changed by a decision (NOTES.md, frescura por HTTP): no-cache is drawn while it is
+// validated, whatever stale-while-revalidate says; a query that must not be seen old waits.
+it("no-cache is drawn while it is validated, whatever stale-while-revalidate says", () => {
   const headers = new Headers({ "cache-control": "no-cache, stale-while-revalidate=60" })
-  expect(Freshness.fromHeaders(headers)?.staleFor).toBe(0)
+  expect(Freshness.fromHeaders(headers)?.staleFor).toBe(Number.POSITIVE_INFINITY)
 })
 
 it("a previously cacheable value is not resurrected after its forced refresh says no-store", () => run(Effect.gen(function* () {

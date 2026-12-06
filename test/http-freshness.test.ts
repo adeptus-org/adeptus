@@ -5,6 +5,9 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
+import { ServerPayload, ServerRouter } from "../src/router/server"
+import { Page } from "../src/router/web"
+import { parseHTML } from "linkedom"
 import type { AnyRoute, RouterService } from "../src/router"
 
 /** A query over a fake HTTP API: each answer carries the Cache-Control it is given. */
@@ -106,5 +109,86 @@ describe("a load built from queries", () => {
       yield* router.navigate("/p/1")
       expect({ loads: loads.count, fetches: fetches.length }).toEqual({ loads: 2, fetches: 2 })
     }))
+  })
+})
+
+describe("a no-cache answer, back on its page", () => {
+  const visit = (whenStale: "draw" | "wait") => {
+    let fetches = 0
+    class Item extends Query.Service<Item>()(`test/http/NoCache/${whenStale}`, {
+      args: { id: Schema.String },
+      success: Schema.String,
+      whenStale,
+    }) {
+      static readonly layer = this.toLayer(({ id }, { respond }) =>
+        Effect.sync(() => {
+          respond(new Headers({ "cache-control": "private, no-cache", etag: `"${id}"` }))
+          return `item ${id} #${++fetches}`
+        })
+      )
+    }
+    const page = Route.define("/p/:id", { id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
+    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    return withClock(Effect.gen(function*() {
+      const memory = yield* Navigation.makeMemory("https://app.test/")
+      const router = yield* Router.make({ routes: [home, page] }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      yield* router.firstScreen
+      yield* router.navigate("/p/1")
+      yield* router.navigate("/")
+      yield* router.navigate("/p/1")
+      const drawn = router.snapshot().screen
+      yield* Effect.sleep("10 millis")
+      const after = router.snapshot().screen
+      return { drawn: drawn._tag === "Ready" ? drawn.data : null, after: after._tag === "Ready" ? after.data : null, fetches }
+    }), Item.layer)
+  }
+
+  it("is drawn at once, and asked again behind it (the default)", async () => {
+    expect(await visit("draw")).toEqual({ drawn: "item 1 #1", after: "item 1 #2", fetches: 2 })
+  })
+
+  it("waits for that answer before it is drawn, for a query that must not be seen old", async () => {
+    expect(await visit("wait")).toEqual({ drawn: "item 1 #2", after: "item 1 #2", fetches: 2 })
+  })
+})
+
+describe("a no-cache answer shipped by a server's render", () => {
+  it("draws the first screen without asking again; the next visit asks", async () => {
+    let fetches = 0
+    class Item extends Query.Service<Item>()("test/http/Shipped", { args: { id: Schema.String }, success: Schema.String }) {
+      static readonly layer = this.toLayer(({ id }, { respond }) =>
+        Effect.sync(() => {
+          respond(new Headers({ "cache-control": "private, no-cache", etag: `"${id}"` }))
+          return `item ${id} #${++fetches}`
+        })
+      )
+    }
+    const page = Route.define("/p/:id", { id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
+    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const routes = [home, page] as const
+    const handle = ServerRouter.handler({
+      routes,
+      pages: [Page.of(home, { views: { ready: (props) => props.document.createTextNode(props.data) } }), Page.of(page, { views: { ready: (props) => props.document.createTextNode(props.data) } })],
+      template: `<!doctype html><html><body><main id="view"></main></body></html>`,
+      dom: (html) => parseHTML(html),
+    })
+    const html = await Effect.runPromise(Effect.flatMap(handle(new Request("https://app.test/p/1")), (r) => Effect.promise(() => r.text())).pipe(Effect.provide(Item.layer)))
+    const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)![1]!)
+    expect(fetches).toBe(1)
+    const seen = await withClock(Effect.gen(function*() {
+      const memory = yield* Navigation.makeMemory("https://app.test/p/1")
+      const router = yield* Router.make({ routes, hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      )
+      yield* router.firstScreen
+      yield* Effect.sleep("10 millis")
+      const onFirst = fetches
+      yield* router.navigate("/")
+      yield* router.navigate("/p/1")
+      yield* Effect.sleep("10 millis")
+      return { onFirst, afterVisit: fetches, source: router.snapshot().source }
+    }), Item.layer)
+    // The first screen is the server's answer; coming back, it is drawn and validated behind it.
+    expect(seen).toEqual({ onFirst: 1, afterVisit: 2, source: "network" })
   })
 })

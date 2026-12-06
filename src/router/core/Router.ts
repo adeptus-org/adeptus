@@ -744,6 +744,8 @@ export const make = <Rt extends AnyRoute>(
         force,
         schema ?? dataSchemaAt(found, url) ?? query?.success,
         () => {
+          // A query's entry: timed as its query reads it (`whenStale`).
+          if (query) return Query.timingOf(query, http ? said : undefined)
           const own = http ? said : undefined
           return own && fromReads ? Freshness.shortest(own, fromReads) : own ?? fromReads
         },
@@ -833,6 +835,10 @@ export const make = <Rt extends AnyRoute>(
     // One written in the store since it was reserved (a change made meanwhile) is not
     // adopted: it is older than what the store has.
     const reserved = new Map<string, { readonly arrived: Deferred.Deferred<ShippedEntry | null>; readonly version: string }>()
+    // The first screen's data as a server's render shipped it: answered by the
+    // network for this very response, so that screen draws it as it is, without
+    // asking again (a `no-cache` entry is stale at once). The next visit asks.
+    const shippedForFirst = new Set<string>()
 
     /** What a reserved resource came as: not reserved or never came (`load` it),
      * adopted in the store (`adopted`: read it, and nothing behind it), or its failure. */
@@ -892,7 +898,7 @@ export const make = <Rt extends AnyRoute>(
       return {
         key, staleMillis: query.staleMillis, schema: kept ?? query.success,
         tags: () => [Query.tagOf(query.name), ...query.tags(resource.args)],
-        freshness: http ? () => timing : undefined, load,
+        freshness: () => Query.timingOf(query, http ? timing : undefined), load,
       }
     })
 
@@ -1508,6 +1514,11 @@ export const make = <Rt extends AnyRoute>(
         const prepareError = (at: Match, held: ReadonlyArray<LayoutScreen>) =>
           Effect.ignore(prepare({ routeIds: [...held.map((layout) => layout.routeId), at.route.id], state: "error" }))
         // Each level's resources start as soon as its own data is here.
+        /** A first screen's read of what a server's render just shipped: as fresh. */
+        const asShipped = (at: Found) => (result: Result.Result<CacheRead, LoadErrorData>) =>
+          request.initial && Result.isSuccess(result) && result.success.source === "stale-cache" && shippedForFirst.has(dataKeyOf(at, url))
+            ? Result.succeed({ ...result.success, source: "cache" as const })
+            : result
         const loadChain = Effect.fn("Router.loadChain")(function*(pageForce: boolean) {
             const early: Started = new Map()
             const thenResources = (at: Found) => (result: Result.Result<CacheRead, LoadErrorData>) =>
@@ -1523,10 +1534,10 @@ export const make = <Rt extends AnyRoute>(
                     null,
                     request.kind === "reload" && !swr,
                     dataKeyOf(layout, url) === dataKeyOf(found, url) ? dataSchemaAt(found, url) : undefined,
-                  )).pipe(Effect.tap(thenResources(layout))),
+                  )).pipe(Effect.map(asShipped(layout)), Effect.tap(thenResources(layout))),
                 { concurrency: "unbounded" },
               ),
-              Effect.result(read(found, url, request.formData, pageForce)).pipe(Effect.tap(thenResources(found))),
+              Effect.result(read(found, url, request.formData, pageForce)).pipe(Effect.map(asShipped(found)), Effect.tap(thenResources(found))),
             ], { concurrency: "unbounded" })
             const brokenAt = layoutResults.findIndex(Result.isFailure)
             const held: Array<LayoutScreen> = []
@@ -2021,6 +2032,7 @@ export const make = <Rt extends AnyRoute>(
           ? [Query.tagOf(query.source.definition.name), ...query.source.definition.tags(query.args)]
           : at.route.tagsOf(at.params, value.value, at.search)
         yield* store.adopt(key, value.value, { lifetime: entry.lifetime, schema, tags })
+        shippedForFirst.add(key)
         // Its resources that are queries, shipped fresh with it: adopted too.
         for (const resource of Object.values(at.route.resourcesOf({ data: value.value, params: at.params, search: at.search }))) {
           if (!isRouteQuery(resource)) continue

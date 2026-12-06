@@ -156,7 +156,11 @@ yield* ProjectById.invalidate({ id })   // o sin args: todas las entradas de la 
 Cuánto se reutiliza una entrada lo dice la respuesta de su API, no la query: sin `staleTime`, la query
 toma el `Cache-Control` que el fetcher pasa a `respond` (`max-age`, `stale-while-revalidate`,
 `no-cache` con `ETag`, `no-store`), y si la respuesta no dice nada, cada lectura vuelve a preguntar y
-la caché HTTP del navegador decide. `staleTime` es para fuentes que no son HTTP (IndexedDB, un
+la caché HTTP del navegador decide. Una entrada `no-cache` se pinta al instante y se revalida detrás
+(un `304` si no cambió); una query que no debe verse vieja (precios, permisos) pone
+`whenStale: "wait"` y la navegación espera esa respuesta. En la demo, el proyecto viene así:
+`private, no-cache` con un `ETag` de su revisión. La primera pantalla que dibujó el servidor no se
+vuelve a preguntar al hidratar; la siguiente visita sí. `staleTime` es para fuentes que no son HTTP (IndexedDB, un
 cálculo, un fake en un test). Una respuesta `no-store` solo se comparte con quien la pidió mientras
 está en curso (el layout y la página a la vez): no se guarda en el Store, ni en el historial aunque
 la ruta tenga `persist`, ni dentro de un `load` compuesto. Un `load` que lee queries no tiene tiempo

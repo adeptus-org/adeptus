@@ -137,15 +137,18 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | Signe
           Effect.flatMap(decodedAs(Schema.Array(ProjectCard), unavailable)),
         )
       },
-      find: (id) =>
+      find: (id, request) =>
         Effect.gen(function*() {
           const fail = yield* next(false)
           const failure = (refusal: typeof Refusal.Type) =>
             new ProjectFailure({ presentation: refusal.presentation ?? "destination", message: refusal.message })
-          const answer = yield* ask(`/api/projects/${id}${fail ? `?fail=${fail}` : ""}`).pipe(
+          const answer = yield* ask(`/api/projects/${id}${fail ? `?fail=${fail}` : ""}`, { cache: request?.cache ?? "default" }).pipe(
             Effect.mapError((error) => new ProjectFailure({ presentation: "origin", message: error.message })),
           )
-          return yield* decodedAs(Project, failure)(answer)
+          const project = yield* decodedAs(Project, failure)(answer)
+          // Its headers say how it may be reused: handed over once it is known good.
+          request?.respond?.(answer.response)
+          return project
         }),
       toggleFavorite: (id) => change(id, "favorite"),
       rename: (id, title) => change(id, "title", { title }),

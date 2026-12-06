@@ -22,11 +22,26 @@ const reading = (control: string) => {
   return { options, loads: () => loads }
 }
 
-it("asks again on every read of a no-cache answer, in the same millisecond too", () => run(Effect.gen(function*() {
+// A decision (NOTES.md, frescura por HTTP): a no-cache answer is stale at once, and
+// drawn while its reader asks again behind it; waiting is the query's choice.
+it("draws a no-cache answer stale at once, in the same millisecond too, for its reader to ask again", () => run(Effect.gen(function*() {
   const store = yield* Store.make
   const { loads, options } = reading("no-cache")
   yield* store.read("feed", options)
   const second = yield* store.read("feed", options)
+  expect(loads()).toBe(1)
+  expect(second.source).toBe("stale-cache")
+  const forced = yield* store.read("feed", { ...options, force: true })
+  expect(loads()).toBe(2)
+  expect(forced.source).toBe("network")
+})))
+
+it("asks again on every read of a no-cache answer whose reader waits for it", () => run(Effect.gen(function*() {
+  const store = yield* Store.make
+  const { loads, options } = reading("no-cache")
+  const waiting = { ...options, freshness: () => ({ ...options.freshness()!, staleFor: 0 }) }
+  yield* store.read("feed", waiting)
+  const second = yield* store.read("feed", waiting)
   expect(loads()).toBe(2)
   expect(second.source).toBe("network")
 })))

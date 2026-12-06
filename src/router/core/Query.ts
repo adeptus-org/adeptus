@@ -65,6 +65,8 @@ export interface Definition {
   readonly error: Schema.Codec<any, any>
   readonly staleMillis: number
   readonly freshness: FreshnessMode
+  /** `wait`: a stale entry is never drawn; its read waits for the load. */
+  readonly whenStale: "draw" | "wait"
   readonly tags: (args: unknown) => ReadonlyArray<string>
 }
 
@@ -149,6 +151,11 @@ export const keyOf = (definition: Definition, args: unknown): string | null => {
   return Exit.isSuccess(exit) ? exit.value : null
 }
 
+/** An entry's timing as its query reads it: what the response said (or its
+ * `staleTime`), never drawn stale when the query waits (`whenStale: "wait"`). */
+export const timingOf = (definition: Definition, said: Freshness.Freshness | undefined): Freshness.Freshness | undefined =>
+  definition.whenStale === "wait" ? { freshFor: said?.freshFor ?? null, staleFor: 0, keep: said?.keep ?? true } : said
+
 /** Where the entries a load reads are told, when someone listens: a server's render
  * ships a load's output for no longer than the shortest of what it read. */
 export const Reads = Context.Reference<Ref.Ref<ReadonlyMap<string, boolean>> | null>("effect-router/QueryReads", {
@@ -173,7 +180,7 @@ export const read = (
       staleMillis: definition.staleMillis,
       force: options.force,
       schema: definition.success,
-      freshness: http ? () => said : undefined,
+      freshness: () => timingOf(definition, http ? said : undefined),
       tags: () => [tagOf(definition.name), ...definition.tags(args)],
       load: Effect.suspend(() => {
         const controller = new AbortController()
@@ -217,6 +224,10 @@ export const Service = <Self>() =>
     readonly error?: Error
     readonly staleTime?: Duration.Input
     readonly freshness?: FreshnessMode
+    /** What a read does with an entry that is stale but may still be drawn: `draw`
+     * it (the default) and load it again behind it, or `wait` for that load first
+     * (a price, a permission: data that must not be seen old). */
+    readonly whenStale?: "draw" | "wait"
     readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<string>
   },
 ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
@@ -233,6 +244,7 @@ export const Service = <Self>() =>
     error: unsafeCoerce<Schema.Codec<any, any>>(options.error ?? Schema.Never),
     staleMillis: options.staleTime === undefined ? 0 : Duration.toMillis(options.staleTime),
     freshness: options.freshness ?? (options.staleTime === undefined ? "http" : "staleTime"),
+    whenStale: options.whenStale ?? "draw",
     tags: (value) => options.tags ? options.tags(unsafeCoerce<ArgsSchema<Args>["Type"]>(value)) : [],
   }
   const Base = Context.Service<Self, Fetcher<unknown, unknown, unknown>>()(name)
