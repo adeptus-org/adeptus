@@ -177,7 +177,9 @@ test('replaying info observed by another integration still renders the new URL',
   await p.waitForFunction(A => window.navResults[A]?.outcome==='Committed'&&!!window.lastNavigationInfo,A)
   // Adapted: in emulated mode every navigation the router claims is cancelled and made
   // again, so the browser's own promise for it rejects; what matters is what is drawn.
-  await p.evaluate(B=>navigation.navigate(B,{info:window.lastNavigationInfo}).finished.then(()=>{},()=>{}),B)
+  // Both of the browser's promises are observed: an unobserved rejection would be noise
+  // that hides a new one.
+  await p.evaluate(B=>{const move=navigation.navigate(B,{info:window.lastNavigationInfo});return Promise.allSettled([move.committed,move.finished]).then(()=>{})},B)
   await pause(1250)
   const actual=await state(p)
   assert.equal(actual.screen,actual.path,JSON.stringify(actual))
