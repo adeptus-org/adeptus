@@ -153,6 +153,15 @@ yield* ProjectById.get({ id })          // lo fresco, o lo carga (compartido)
 yield* ProjectById.invalidate({ id })   // o sin args: todas las entradas de la query
 ```
 
+Cuánto se reutiliza una entrada lo dice la respuesta de su API, no la query: sin `staleTime`, la query
+toma el `Cache-Control` que el fetcher pasa a `respond` (`max-age`, `stale-while-revalidate`,
+`no-cache` con `ETag`, `no-store`), y si la respuesta no dice nada, cada lectura vuelve a preguntar y
+la caché HTTP del navegador decide. `staleTime` es para fuentes que no son HTTP (IndexedDB, un
+cálculo, un fake en un test). Una respuesta `no-store` solo se comparte con quien la pidió mientras
+está en curso (el layout y la página a la vez): no se guarda en el Store, ni en el historial aunque
+la ruta tenga `persist`, ni dentro de un `load` compuesto. Un `load` que lee queries no tiene tiempo
+propio más allá del de ellas: se reutiliza lo que dure la más corta (y su `staleTime`, si es menor).
+
 La clave de una entrada es el nombre de la query y sus args en JSON canónico (`{a,b}` y `{b,a}` son la
 misma). El fetcher recibe, además de los args, lo que recibe un loader: `signal`, `cache` y `respond`
 (para `freshness: "http"` en la query). Las entradas responden al tag de su query y a sus `tags`, así

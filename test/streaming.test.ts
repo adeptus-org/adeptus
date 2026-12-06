@@ -20,6 +20,7 @@ function app() {
   class ProjectOf extends Query.Service<ProjectOf>()("test/stream/ProjectOf", {
     args: { id: Schema.String },
     success: Schema.Struct({ id: Schema.String, artwork: Schema.String }),
+    staleTime: "1 minute",
   }) {
     static readonly layer = this.toLayer(({ id }) => Effect.sync(() => (fetches.project++, { id, artwork: `art-${id}` })))
   }

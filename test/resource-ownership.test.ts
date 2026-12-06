@@ -116,6 +116,8 @@ it("rebinds a resource when Store.set changes its arguments on the same screen",
     const router = yield* Router.make({ routes: [route] }).pipe(Effect.provide(Label.toLayer(({ id }) =>
       id === "a" ? Effect.andThen(Deferred.succeed(first, undefined), Effect.as(Deferred.await(release), id)) : Effect.succeed(id))))
     yield* Deferred.await(first)
+    // The resource starts with the data, before the screen commits: changed once it is on screen.
+    yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready")))
     yield* router.store.set(Store.key<string>("selection"), "b")
     const visible = (value: string) => Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) =>
       screen._tag === "Ready" && screen.resources.label?._tag === "Ready" && screen.resources.label.value === value)))

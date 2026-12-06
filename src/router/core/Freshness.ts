@@ -160,3 +160,9 @@ export function fromHeaders(headers: Headers): Freshness | undefined {
   return { freshFor: fresh * 1000, staleFor: staleFor * 1000, keep: true }
 }
 
+/** The stricter of two timings: fresh, and drawn stale, for as long as both allow, and
+ * kept only if both may be. */
+export const shortest = (a: Freshness, b: Freshness): Freshness => {
+  const fresh = a.freshFor === null ? b.freshFor : b.freshFor === null ? a.freshFor : Math.min(a.freshFor, b.freshFor)
+  return { freshFor: fresh, staleFor: Math.min(a.staleFor, b.staleFor), keep: a.keep && b.keep }
+}

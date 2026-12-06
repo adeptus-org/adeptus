@@ -18,6 +18,7 @@ describe("Query", () => {
     class Ratio extends Query.Service<Ratio>()("test/query/Ratio", {
       args: { n: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })) },
       success: Schema.Number,
+      staleTime: "1 minute",
     }) {
       static readonly layer = this.toLayer(({ n }) => Effect.sync(() => (fetches++, n)))
     }

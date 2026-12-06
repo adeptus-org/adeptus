@@ -683,12 +683,30 @@ export const make = <Rt extends AnyRoute>(
       }).pipe(Effect.catchCause(asLoadError(found.route.id)))
     }
 
+    /** How long what a load built from queries may be reused: no longer than the
+     * route's own time or than any entry it read, and not at all past one `no-store`. */
+    const freshnessOfReads = Effect.fnUntraced(function*(read: ReadonlyMap<string, boolean>, ownMillis: number) {
+      if (read.size === 0) return undefined
+      if ([...read.values()].some((kept) => !kept)) return { freshFor: 0, staleFor: 0, keep: false }
+      let fresh = ownMillis
+      let usable = Number.POSITIVE_INFINITY
+      for (const key of read.keys()) {
+        const lifetime = yield* store.lifetime(key)
+        if (!lifetime) continue
+        fresh = Math.min(fresh, lifetime.freshFor)
+        if (lifetime.usableFor !== null) usable = Math.min(usable, lifetime.usableFor)
+      }
+      return { freshFor: fresh, staleFor: Math.max(0, usable - fresh), keep: true } satisfies Freshness.Freshness
+    })
+
     const read = (found: Found, url: URL, formData: FormData | null, force: boolean, schema?: Codec): Effect.Effect<CacheRead, LoadErrorData> => {
       // A route that reads a query reads its entry as any data, with the query's timing,
       // tags and schema: the store is the one cache.
       const query = queryAt(found, url)?.source.definition
       // What the response said of its timing, for a route that goes by HTTP.
       let said: Freshness.Freshness | undefined
+      // What the queries a load of its own read allow, if it read any.
+      let fromReads: Freshness.Freshness | undefined
       const http = (query?.freshness ?? found.route.freshness) === "http"
       const key = dataKeyOf(found, url)
       // A load of data memory has held is a revalidation: the browser's HTTP cache is
@@ -710,20 +728,25 @@ export const make = <Rt extends AnyRoute>(
               if (http) said = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
             },
           })
-          // A load that says its output's schema, on a server: what its queries read is
-          // told, so its output is shipped for no longer than the shortest of them.
-          const told = options.onDataRead
-          if (!told || query || !dataSchemaAt(found, url)) return run
+          if (query) return run
+          // A load of its own (an Effect) that reads queries: it holds what it built
+          // for no longer than they last, and keeps it only if each of them may be
+          // kept (`no-store` in one: in none). It has no time of its own past theirs.
           return Effect.gen(function*() {
-            const reads = yield* Ref.make<ReadonlySet<string>>(new Set())
+            const reads = yield* Ref.make<ReadonlyMap<string, boolean>>(new Map())
             const data = yield* Effect.provideService(run, Query.Reads, reads)
-            told(key, yield* Ref.get(reads))
+            const read = yield* Ref.get(reads)
+            options.onDataRead?.(key, new Set(read.keys()))
+            fromReads = yield* freshnessOfReads(read, found.route.staleMillis)
             return data
           })
         },
         force,
         schema ?? dataSchemaAt(found, url) ?? query?.success,
-        http ? () => said : undefined,
+        () => {
+          const own = http ? said : undefined
+          return own && fromReads ? Freshness.shortest(own, fromReads) : own ?? fromReads
+        },
         // What the data answers to besides its key, for an action's `invalidates`. A
         // query's entries answer to the query (`invalidate()`) and to its own tags.
         (data) => query
@@ -876,15 +899,15 @@ export const make = <Rt extends AnyRoute>(
     /** A route's resources, started as soon as its data is here: beside whatever
      * else the commit waits for (a slow layout), not after it. Only into the store:
      * the screen it commits reads them there, joining a load under way, and one the
-     * navigation never commits stays there for whoever reads it next. Not for what
-     * the store holds, what a server's render reserved, or an answer that may not be
-     * kept (by HTTP); on a server (no `resources`), only queries. */
+     * navigation never commits stays there for whoever reads it next; one that may not
+     * be kept (`no-store`) is handed to that screen only. Not for what the store holds
+     * or what a server's render reserved; on a server (no `resources`), only queries. */
     const startResources = Effect.fnUntraced(function*(at: Found, url: URL, data: unknown, into: Started) {
       for (const [name, resource] of Object.entries(at.route.resourcesOf({ data, params: at.params, search: at.search }))) {
         if (options.resources === false && !isRouteQuery(resource)) continue
         const read = yield* resourceRead(at, url, name, resource)
-        if (read.freshness !== undefined || reserved.has(read.key) || into.has(read.key) || store.peek(read.key, Infinity)) continue
-        const fiber = yield* Effect.forkIn(readKey(read.key, read.staleMillis, at, read.load, false, read.schema, undefined, read.tags), scope)
+        if (reserved.has(read.key) || into.has(read.key) || store.peek(read.key, Infinity)) continue
+        const fiber = yield* Effect.forkIn(readKey(read.key, read.staleMillis, at, read.load, false, read.schema, read.freshness, read.tags), scope)
         into.set(read.key, fiber)
         options.onResourceStarted?.(read.key, Fiber.join(fiber))
       }
@@ -914,7 +937,8 @@ export const make = <Rt extends AnyRoute>(
           owner.resources.set(name, read.key)
           const held = store.peek(read.key, read.staleMillis)
           resources[name] = held ? { _tag: "Ready", value: held.data } : { _tag: "Loading" }
-          if (!held || held.stale) toLoad.push(loadResource(found, url, screenId, name, resource, read, held !== null, early.get(read.key)))
+          // One started for this screen is its answer, however briefly it stays fresh.
+          if (!held || held.stale) toLoad.push(loadResource(found, url, screenId, name, resource, read, held !== null && !early.has(read.key), early.get(read.key)))
         }
         const screen: ReadyData = {
           _tag: "Ready",
@@ -1520,7 +1544,7 @@ export const make = <Rt extends AnyRoute>(
                 const kept = store.peek(read.key, read.staleMillis)
                 resources[name] = kept ? { _tag: "Ready", value: kept.data } : { _tag: "Loading" }
                 if ((!kept || kept.stale) && options.resources !== false) {
-                  layoutJobs.push(loadResource(layout, url, null, name, effect, read, kept !== null, early.get(read.key)))
+                  layoutJobs.push(loadResource(layout, url, null, name, effect, read, kept !== null && !early.has(read.key), early.get(read.key)))
                 }
               }
               held.push({

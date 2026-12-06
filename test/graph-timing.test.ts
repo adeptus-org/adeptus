@@ -20,14 +20,17 @@ function app(options: { readonly ownerFails?: boolean } = {}) {
   const timed = <A>(name: string, millis: number, value: A) =>
     Effect.andThen(at(`${name}:start`), Effect.as(Effect.andThen(Effect.sleep(millis), at(`${name}:end`)), value))
 
+  // Fakes, not HTTP: each says how long it is fresh.
   class Viewer extends Query.Service<Viewer>()("test/graph/Viewer", {
     success: Schema.Struct({ name: Schema.String }),
+    staleTime: "1 minute",
   }) {
     static readonly layer = this.toLayer(() => timed("viewer", 800, { name: "ana" }))
   }
   class ProjectById extends Query.Service<ProjectById>()("test/graph/ProjectById", {
     args: { id: Schema.String },
     success: Schema.Struct({ id: Schema.String, ownerId: Schema.String }),
+    staleTime: "1 minute",
   }) {
     static readonly layer = this.toLayer(({ id }) => timed("project", 50, { id, ownerId: `owner-of-${id}` }))
   }
@@ -35,6 +38,7 @@ function app(options: { readonly ownerFails?: boolean } = {}) {
     args: { id: Schema.String },
     success: Schema.Struct({ id: Schema.String, name: Schema.String }),
     error: NoOwner,
+    staleTime: "1 minute",
   }) {
     static readonly layer = this.toLayer(({ id }) =>
       options.ownerFails
