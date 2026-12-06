@@ -3,7 +3,7 @@ import type * as Query from "./Query"
 
 /**
  * A route's data read from a query: the query and the arguments one address asks it
- * with. What a route's `query` returns: the key, the freshness and the tags are then
+ * with. What a route's `load` may return: the key, the freshness and the tags are then
  * the query's, never the route's.
  */
 export interface RouteQuery<A, E, R> {
@@ -16,7 +16,7 @@ export interface RouteQuery<A, E, R> {
 export type AnyRouteQuery = RouteQuery<unknown, unknown, any>
 
 /**
- * The data of a route, read from a query: `query: ({ params }) => Route.query(ProjectById, { id: params.id })`.
+ * The data of a route, read from a query: `load: ({ params }) => Route.query(ProjectById, { id: params.id })`.
  * Its context types `params` and `search` with the route's own schemas, and the
  * arguments are checked against the query's `args` schema. Building it runs nothing:
  * the router reads which entry an address needs before any load, and reads it through

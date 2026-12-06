@@ -28,7 +28,7 @@ it("reads a single canonical store entry for the route and Query.get with an asy
   }) {}
   const route = Route.define("/p/:name", {
     id: "by-name", params: Schema.Struct({ name: Schema.String }),
-    query: ({ params }) => Route.query(ByName, { name: params.name }),
+    load: ({ params }) => Route.query(ByName, { name: params.name }),
   })
   return Effect.runPromise(Effect.gen(function*() {
     const expected = yield* ByName.keyOfEffect({ name: "ada" })

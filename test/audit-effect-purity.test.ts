@@ -192,11 +192,11 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
       static readonly layer = this.toLayer(({ id }) => Effect.succeed({ id }))
     }
     const params = Schema.Struct({ id: Schema.String })
-    const item = Route.define("/items/:id", { id: "item", params, query: ({ params }) => Route.query(ItemById, { id: params.id }) })
+    const item = Route.define("/items/:id", { id: "item", params, load: ({ params }) => Route.query(ItemById, { id: params.id }) })
     const shell = Route.define("/items/:id", {
       id: "shell",
       params,
-      query: ({ params }) => Route.query(ItemById, { id: params.id }),
+      load: ({ params }) => Route.query(ItemById, { id: params.id }),
       children: [item],
     })
     const handle = ServerRouter.handler({

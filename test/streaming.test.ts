@@ -41,7 +41,7 @@ function app() {
   const project = Route.define("/p/:id", {
     id: "project",
     params: Schema.Struct({ id: Schema.String }),
-    query: ({ params }) => Route.query(ProjectOf, { id: params.id }),
+    load: ({ params }) => Route.query(ProjectOf, { id: params.id }),
     resources: ({ data }) => ({
       notes: Route.query(NotesOf, { artwork: data.artwork }),
       // An Effect of its own: the client's, never run on the server.

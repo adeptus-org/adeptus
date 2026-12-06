@@ -15,7 +15,7 @@ class Detail extends Query.Service<Detail>()("ssr-lifetime/Detail", { success: S
 
 const page = Route.define("/", {
   id: "home",
-  query: () => Route.query(Headline, {}),
+  load: () => Route.query(Headline, {}),
   resources: () => ({ detail: Route.query(Detail, {}) }),
 })
 const pages = [Page.of(page, { views: { ready: ({ document, data }) => document.createTextNode(data) } })]
@@ -110,7 +110,7 @@ it("runs each guard once and supplies its Context to its owner's streamed resour
       const request = yield* ServerRouter.CurrentRequest
       return Context.make(Detail, () => Effect.succeed(request!.headers.get("x-request")!))
     }))],
-    query: () => Route.query(Headline, {}),
+    load: () => Route.query(Headline, {}),
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const handle = ServerRouter.handler({
@@ -153,7 +153,7 @@ it("renders an initial URL with a BigInt parameter and ships the query value", a
   }) {}
   const route = Route.define("/count/:count", {
     id: "count", params: Schema.Struct({ count: Schema.BigIntFromString }),
-    query: ({ params }) => Route.query(Count, params),
+    load: ({ params }) => Route.query(Count, params),
   })
   const handle = ServerRouter.handler({
     routes: [route],
@@ -184,7 +184,7 @@ it("keeps the guard's branch scope open for the streamed request", async () => {
       )
       return Context.empty()
     }))],
-    query: () => Route.query(Headline, {}),
+    load: () => Route.query(Headline, {}),
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const handle = ServerRouter.handler({

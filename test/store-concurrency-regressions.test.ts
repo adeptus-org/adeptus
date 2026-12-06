@@ -151,7 +151,7 @@ it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable e
 
 it("the adopted route entry can be expired by query name before a network read", () => run(Effect.gen(function*() {
   class Feed extends Query.Service<Feed>()("audit/Feed", { success: Schema.String }) {}
-  const route = Route.define("/", { id: "feed", query: () => Route.query(Feed, {}) })
+  const route = Route.define("/", { id: "feed", load: () => Route.query(Feed, {}) })
   const service = yield* Store.make
   let calls = 0
   const program = Effect.gen(function*() {

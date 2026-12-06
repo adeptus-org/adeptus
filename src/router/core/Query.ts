@@ -26,7 +26,7 @@ import { Store } from "./Store"
  * }
  * ```
  *
- * A route reads one with `query: ({ params }) => Route.query(ProjectById, { id: params.id })`;
+ * A route reads one with `load: ({ params }) => Route.query(ProjectById, { id: params.id })`;
  * any other code with `ProjectById.get({ id })`, and makes it old with `invalidate`.
  */
 

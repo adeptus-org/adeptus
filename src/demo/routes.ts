@@ -28,7 +28,7 @@ export const project = Route.define("/projects/:id", {
   // by the route's schema and `{ id }` by the query's `args`; the router infers
   // Project and ProjectFailure from the query. No key, no staleTime and no tags here:
   // they are the query's.
-  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
+  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
 
   // What the page's forms send. <form method="post"> with <button name="intent"
   // value="favorite">: the router runs this instead of navigating.
@@ -63,7 +63,7 @@ export const project = Route.define("/projects/:id", {
 export const projectEdit = Route.define("/projects/:id/editar", {
   id: "project-edit",
   params: projectParams,
-  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
+  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
   persist: {},
   onLoadError: (error) => error.presentation,
   actions: ({ action }) => ({
@@ -87,7 +87,7 @@ export const projectEdit = Route.define("/projects/:id/editar", {
 export const projectLayout = Route.define("/projects/:id", {
   id: "project-layout",
   params: projectParams,
-  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
+  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
   onLoadError: (error) => error.presentation,
   children: [project, projectEdit],
 })
@@ -118,7 +118,7 @@ export const activity = Route.define("/activity", {
  * arguments say nothing of who: the router keeps each session's entries apart. */
 export const inbox = Route.define("/inbox", {
   id: "inbox",
-  query: () => Route.query(InboxOf, {}),
+  load: () => Route.query(InboxOf, {}),
   commit: "immediate",
 })
 

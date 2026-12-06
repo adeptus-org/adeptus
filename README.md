@@ -116,11 +116,15 @@ todo dato: una sola política de frescura, un fetch compartido por entrada, inva
 por query, frescura HTTP, storage entre pestañas y optimistas que no cuentan dos veces. La ruta no
 escribe `key`, `staleTime` ni `tags` (no compila si los escribe): son de la query.
 
-La ruta declara `query` en lugar de `load`: una función del contexto (params y search tipados por la
-ruta) que solo describe qué entrada lee (`Route.query` arma el par query + args, sin ejecutar nada). El
-router la consulta antes de cargar, para armar la clave, compartir el fetch y saber en el servidor qué
-puede pintar. Los args se comprueban con el `args` de la query: un param mal escrito o un arg que no
-encaja no compilan.
+Su `load` devuelve `Route.query(Q, args)` en lugar de un Effect: la entrada de la query **es** el dato
+de la ruta (`Route.query` arma el par query + args, sin ejecutar nada). El router llama a `load` antes
+de cargar para saber qué entrada lee, para armar la clave, compartir el fetch y saber en el servidor
+qué puede pintar. Los args se comprueban con el `args` de la query: un param mal escrito o un arg que
+no encaja no compilan.
+
+Por eso el cuerpo de la función `load` tiene que ser puro, devuelva lo que devuelva: el router puede
+llamarla más de una vez (para saber qué lee y para cargar). El trabajo va dentro del Effect
+(`Effect.suspend`, `Effect.gen`), que corre una vez por carga.
 
 ```ts
 // queries.ts
@@ -138,7 +142,7 @@ staleTime: "20 seconds",
 persist: { data: Project, resources: { … } },
 
 // routes.ts: ahora (detalle, editor y layout piden la misma entrada: un solo fetch)
-query: ({ params }) => Route.query(ProjectById, { id: params.id }),   // params tipado por la ruta, args por la query
+load: ({ params }) => Route.query(ProjectById, { id: params.id }),   // params tipado por la ruta, args por la query
 persist: { resources: { … } },                    // los datos se guardan con el `success` de la query
 
 // main.ts: la app da la Layer de la query
