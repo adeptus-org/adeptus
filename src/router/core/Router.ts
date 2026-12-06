@@ -605,6 +605,12 @@ export const make = <Rt extends AnyRoute>(
     const reportDrawFailure = (cause: Cause.Cause<never>) => Cause.hasInterruptsOnly(cause)
       ? Effect.failCause(cause)
       : Effect.logError("Background screen update failed", cause)
+    /** What the router does behind a screen has no navigation to fail, and nobody
+     * waits for its fiber: its failure is logged. An interruption stays one. */
+    const reportBackground = (message: string) => (cause: Cause.Cause<unknown>) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.logError(message, cause)
+    /** A load behind a screen that fails leaves the screen as it is: said in the log. */
+    const keepShown = Effect.ignore({ log: "Warn", message: "A screen's data could not be loaded again behind it" })
 
     /** Changes the screen on display in place, if it is still the one given. */
     const updateScreen = (owner: Found, screenId: number, change: (screen: ReadyData) => Partial<ReadyData>) =>
@@ -1013,7 +1019,8 @@ export const make = <Rt extends AnyRoute>(
             publishWith(({ screen }) => screen.screenId === screenId ? { source: "network" } : undefined),
           )
         ),
-        Effect.ignore,
+        keepShown,
+        Effect.catchCause(reportDrawFailure),
         Effect.forkIn(generation.scope),
       )
 
@@ -1498,7 +1505,7 @@ export const make = <Rt extends AnyRoute>(
               // Loaded again behind it when stale; the cache's change reaches the layout.
               const source = result.success.source
               if (source === "stale-cache" || source === "stored") {
-                layoutJobs.push(Effect.asVoid(Effect.ignore(read(layout, url, null, true))))
+                layoutJobs.push(keepShown(read(layout, url, null, true)))
               }
             }
             const failure = brokenAt >= 0
@@ -1670,7 +1677,10 @@ export const make = <Rt extends AnyRoute>(
     const expirations = yield* store.expirations
     yield* Effect.forkIn(
       detached(Effect.forever(Effect.flatMap(PubSub.take(expirations), (key) =>
-        visibleKey(key) ? Effect.asVoid(Effect.forkIn(refreshScreen(), generation.scope)) : Effect.void))),
+        Effect.suspend(() => visibleKey(key) ? Effect.asVoid(Effect.forkIn(refreshBehind, generation.scope)) : Effect.void).pipe(
+          // The loop outlives one key's failure: the next key made old is still followed.
+          Effect.catchCause(reportBackground("A key made old could not be loaded again")),
+        )))),
       scope,
     )
 
@@ -1722,12 +1732,14 @@ export const make = <Rt extends AnyRoute>(
           read(at, url, null, true).pipe(
             // The entry's snapshot follows, so a reload draws what the server said.
             Effect.tap(({ data, keep }) => persistData(at, url, screen.screenId, dataKeyOf(at, url), data, keep)),
-            Effect.ignore,
+            keepShown,
           ),
         { concurrency: "unbounded", discard: true },
       )
       yield* refreshResources()
     })
+    /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
+    const refreshBehind = Effect.suspend(refreshScreen).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
 
     // The runs that may still be told, of each intent on each page (by its runId)
     // and of each source: the latest one not interrupted is the one shown. An older
@@ -1903,7 +1915,7 @@ export const make = <Rt extends AnyRoute>(
           if (shownNow._tag === "Ready") onScreen.add(shownNow.key)
           yield* store.expire(named.filter((name) => !onScreen.has(name)))
           yield* say("done", null)
-          yield* Effect.forkIn(refreshScreen(), generation.scope)
+          yield* Effect.forkIn(refreshBehind, generation.scope)
           return exit.value
         })
         return yield* sent.pipe(Effect.onInterrupt(() => forget))
@@ -2061,7 +2073,15 @@ export const make = <Rt extends AnyRoute>(
         drawnByBrowser: false,
       }, id)).pipe(Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void)), nextGeneration.scope)
     })
-    yield* Effect.forkIn(Stream.runForEach(session.changes, onIdentity), scope)
+    // One change that fails is logged, and the next one is still followed. So is the
+    // end of the app's own stream, were it to break: nobody waits for this fiber.
+    yield* Effect.forkIn(
+      detached(Stream.runForEach(session.changes, (next) =>
+        onIdentity(next).pipe(Effect.catchCause(reportBackground("The router could not move to the session's new identity")))).pipe(
+          Effect.catchCause(reportBackground("The session's identity is no longer followed")),
+        )),
+      scope,
+    )
 
     // Every route of the tree, the one the router's state and errors are typed by.
     type Tree = RoutesOf<Rt>

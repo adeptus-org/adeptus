@@ -371,7 +371,11 @@ export const make: Effect.Effect<
       )
     const nextToken = (previous: string) => `${(Number.parseInt(previous, 10) || 0) + 1}.${random.nextIntUnsafe().toString(36)}`
     const nextVersion = (name: string) => Effect.map(version(name), nextToken)
-    const setVersion = (name: string, token: string) => Effect.ignore(versions.set(name, token))
+    // The storage may refuse a write (its quota, a private window): memory still holds
+    // the value, so the cache goes on, and the log says what was not kept.
+    const unkept = (message: string) => Effect.ignore({ log: "Warn", message })
+    const setVersion = (name: string, token: string) =>
+      versions.set(name, token).pipe(unkept("A key's version could not be written to the storage"))
 
     const dependencies = (name: string, tags: Iterable<string>) => {
       const names = new Set([name, ...tags])
@@ -399,7 +403,8 @@ export const make: Effect.Effect<
       return Option.some(saved)
     })
 
-    const unstore = (name: string) => Effect.ignore(store.remove(new StoreKey(name, Schema.Unknown)))
+    const unstore = (name: string) =>
+      store.remove(new StoreKey(name, Schema.Unknown)).pipe(unkept("A key could not be removed from the storage"))
 
     const write = Effect.fn("Store.write")(function*(
       name: string, base: unknown, freshUntil: number, usableUntil: number,
@@ -419,10 +424,10 @@ export const make: Effect.Effect<
         yield* setVersion(name, token)
         yield* Ref.update(state, (s) => touching(withEntry(s, name, () => next), [name]))
         if (Option.isSome(encoded)) {
-          yield* Effect.ignore(store.set(new StoreKey(name, Schema.Unknown), Exit.succeed({
+          yield* store.set(new StoreKey(name, Schema.Unknown), Exit.succeed({
             value: encoded.value, freshUntil: finite(freshUntil), usableUntil: finite(usableUntil),
             version: token, epochs: stamps, tags: [...entry.tags],
-          })))
+          })).pipe(unkept("A key's value could not be written to the storage"))
         }
         yield* tell(name)
       }))
@@ -703,7 +708,9 @@ export const make: Effect.Effect<
         const markers = yield* Effect.forEach(wanted, (name) => Effect.map(epoch(name), (v) => [name, nextToken(v)] as const))
         const versions = yield* Effect.forEach(keys, (name) => Effect.map(nextVersion(name), (v) => [name, v] as const))
         return yield* Effect.uninterruptible(Effect.gen(function*() {
-          for (const [name, revision] of markers) yield* Effect.ignore(expiryVersions.set(name, revision))
+          for (const [name, revision] of markers) {
+            yield* expiryVersions.set(name, revision).pipe(unkept("A key's expiry could not be written to the storage"))
+          }
           for (const [name, revision] of versions) {
             yield* setVersion(name, revision)
             yield* unstore(name)

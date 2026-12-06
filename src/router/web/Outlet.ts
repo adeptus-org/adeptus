@@ -1,4 +1,4 @@
-import { Duration, Effect, Equal, FiberHandle, FiberSet, Predicate, Scope } from "effect"
+import { Cause, Duration, Effect, Equal, FiberHandle, FiberSet, Predicate, Scope } from "effect"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
@@ -137,6 +137,10 @@ export const mount = <Rt extends AnyRoute>(
     // What a view asks for (a navigation, a change to the cache) runs in this
     // scope, and ends with it.
     const run = yield* detached(FiberSet.makeRuntime<never>())
+    /** Runs what a view asks of the cache. Nobody waits for its fiber, so its failure
+     * (a change that throws, say) is logged instead of lost. */
+    const ask = (message: string, effect: Effect.Effect<unknown, unknown>) =>
+      run(Effect.tapCause(effect, (cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(message, cause)))
     // The document it draws with, and what addresses are resolved against: given, or
     // the page's (read only when none is given).
     const doc = options.document ?? document
@@ -212,8 +216,8 @@ export const mount = <Rt extends AnyRoute>(
         listener({ routeId: screen.routeId, href: screen.href })
       },
       store: {
-        update: (key, change) => run(router.store.update(key, change)),
-        invalidate: (key) => run(router.store.invalidate(key)),
+        update: (key, change) => ask("A view's change to the cache failed", router.store.update(key, change)),
+        invalidate: (key) => ask("A view's invalidation failed", router.store.invalidate(key)),
       },
     })
 
