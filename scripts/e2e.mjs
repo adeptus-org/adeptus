@@ -474,6 +474,22 @@ async function serverRendered(type) {
       payload.entries[0].result._tag === "Success",
     { view: view.slice(0, 200), payload: payload && { ...payload, entries: payload.entries?.map((entry) => entry.key) } },
   )
+  // Streamed: the first chunk has the project drawn and its notes and members pending;
+  // they follow in the same response, as late entries, once the server has them.
+  const streamed = await fetch(SSR + ATLAS, { headers: { accept: "text/html" } })
+  const reader = streamed.body.getReader()
+  const decoder = new TextDecoder()
+  const firstChunk = decoder.decode((await reader.read()).value)
+  const firstPayload = JSON.parse(firstChunk.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  let restChunks = ""
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) restChunks += decoder.decode(chunk.value)
+  check(
+    "SSR en streaming: la ficha llega antes que sus notas y miembros, que siguen en la misma respuesta",
+    firstChunk.includes('<h1 class="view-title">Atlas</h1>') && !firstChunk.includes("data-router-late") &&
+      firstPayload?.pending?.map((one) => one.query).sort().join() === "demo/MembersOf,demo/NotesOf" &&
+      (restChunks.match(/data-router-late/g) ?? []).length === 2 && restChunks.endsWith("</html>"),
+    { pending: firstPayload?.pending, late: (restChunks.match(/data-router-late/g) ?? []).length },
+  )
   const asked = []
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/projects")) asked.push(request.url())
@@ -497,6 +513,20 @@ async function serverRendered(type) {
   check("SSR: el cliente arranca con la misma ficha, sin skeleton", before.h1 === "Atlas" && !before.skeleton && after.h1 === "Atlas" && !after.skeleton && after.source === "cache", { before, after })
   await page.waitForTimeout(1500)
   check("SSR: el cliente no vuelve a pedir el proyecto", asked.length === 0, asked)
+  // The notes and members came in the response: drawn without the client asking.
+  await until(page, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
+  check("SSR en streaming: notas y miembros llegan de la respuesta", true, null)
+
+  // Interactive before the last chunk: the app has started and a link navigates while
+  // the response is still open (its members are still on their way).
+  const early = await browser.newPage()
+  await early.goto(SSR + ATLAS, { waitUntil: "commit" })
+  await until(early, () => document.querySelector("#view")?.dataset.route === "project")
+  const openBefore = await early.evaluate(() => self.__effectRouterLate?.ended === false)
+  await press(early, ".back-link")
+  await until(early, () => document.querySelector("#view h1")?.textContent === "Proyectos")
+  check("SSR en streaming: la página navega antes del último trozo", openBefore, null)
+  await early.close()
   // And from there it is the client's router: an action goes to the API as always.
   await press(page, ".favorite-heart")
   await until(page, () => document.querySelector(".detail-meta")?.textContent.includes("Sí"))

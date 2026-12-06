@@ -5,16 +5,34 @@
 // Response, and would run as it is in a Worker.
 import { readFileSync } from "node:fs"
 import { createServer as createHttpServer } from "node:http"
-import type { IncomingMessage } from "node:http"
+import type { IncomingMessage, ServerResponse } from "node:http"
 import { createServer } from "vite"
 
-/** The Node request as a standard one: what the router's handler takes, on any runtime. */
-const requestOf = (incoming: IncomingMessage, url: URL) => {
+/** The Node request as a standard one: what the router's handler takes, on any runtime.
+ * Aborted when the client goes away before the response has ended. */
+const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL) => {
   const headers = new Headers()
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value)
   }
-  return new Request(url, { method: incoming.method ?? "GET", headers })
+  const controller = new AbortController()
+  outgoing.on("close", () => {
+    if (!outgoing.writableFinished) controller.abort()
+  })
+  return new Request(url, { method: incoming.method ?? "GET", headers, signal: controller.signal })
+}
+
+/** Sends a standard response's body as it comes: a streamed page's chunks are written
+ * as the server has them, not once it has all of them. */
+const send = async (response: Response, outgoing: ServerResponse) => {
+  outgoing.statusCode = response.status
+  response.headers.forEach((value, name) => outgoing.setHeader(name, value))
+  if (!response.body) return outgoing.end()
+  const reader = response.body.getReader()
+  // The client went away: the body is cancelled, and the server's loads with it.
+  outgoing.on("close", () => void reader.cancel().catch(() => undefined))
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) outgoing.write(chunk.value)
+  outgoing.end()
 }
 
 /** Starts the server on a port; resolves once it listens, with what closes it. */
@@ -31,15 +49,13 @@ export const startSsr = async (port: number) => {
       try {
         const template = await vite.transformIndexHtml(url.pathname, readFileSync("index.html", "utf8"))
         const { render } = await vite.ssrLoadModule("/src/entry-server.ts")
-        const response: Response = await render(requestOf(incoming, url), template)
-        outgoing.statusCode = response.status
-        response.headers.forEach((value, name) => outgoing.setHeader(name, value))
-        outgoing.end(await response.text())
+        const response: Response = await render(requestOf(incoming, outgoing, url), template)
+        await send(response, outgoing)
       } catch (error) {
         vite.ssrFixStacktrace(error as Error)
         console.error(error)
-        outgoing.statusCode = 500
-        outgoing.end(String(error))
+        if (!outgoing.headersSent) outgoing.statusCode = 500
+        outgoing.end(outgoing.headersSent ? undefined : String(error))
       }
     })
   })

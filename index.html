@@ -79,6 +79,9 @@
         </fieldset>
       </aside>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <!-- async: under npm run dev:ssr the page's response stays open while its
+         resources arrive; the app starts as soon as its code is here, not when the
+         response ends. -->
+    <script type="module" async src="/src/main.ts"></script>
   </body>
 </html>
