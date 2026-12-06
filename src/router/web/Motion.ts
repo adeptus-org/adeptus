@@ -1,3 +1,5 @@
+import { Schema } from "effect"
+
 /**
  * How a screen enters and leaves, as View Transition types. Each motion is a
  * type name and the CSS that animates the root under that type; the router
@@ -8,18 +10,24 @@
  * old one (`::view-transition-old(root)`). Going from A to B uses A's exit and
  * B's enter together.
  */
-export interface Motion {
-  readonly _tag: "Motion"
-  readonly name: string
-  readonly css: string
-}
+export const MotionSchema = Schema.TaggedStruct("Motion", {
+  /** The View Transition type. */
+  name: Schema.String,
+  /** What animates it; empty for a type whose CSS the app writes. */
+  css: Schema.String,
+})
+export type Motion = typeof MotionSchema.Type
 
-export type MotionInput = Motion | string
+/** A motion, or the name of a View Transition type the app animates itself. */
+export const MotionInput = Schema.Union([MotionSchema, Schema.String])
+export type MotionInput = typeof MotionInput.Type
 
-interface Timing {
-  readonly duration?: number
-  readonly easing?: string
-}
+/** How long a motion takes, in milliseconds, and its easing. */
+export const Timing = Schema.Struct({
+  duration: Schema.optional(Schema.Number),
+  easing: Schema.optional(Schema.String),
+})
+export type Timing = typeof Timing.Type
 
 const STANDARD = "cubic-bezier(0.2, 0, 0, 1)"
 
@@ -38,7 +46,9 @@ function make(name: string, part: "old" | "new", keyframes: string, { duration =
   } satisfies Motion
 }
 
-type Side = "start" | "end" | "bottom"
+/** Where a slide comes from or goes to. */
+export const Side = Schema.Literals(["start", "end", "bottom"])
+export type Side = typeof Side.Type
 const offset = (side: Side, distance: string) =>
   side === "bottom" ? `translateY(${distance})` : `translateX(${side === "end" ? "" : "-"}${distance})`
 

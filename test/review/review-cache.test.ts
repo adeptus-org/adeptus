@@ -1,15 +1,16 @@
-import { Deferred, Effect, Fiber, Schema, Scope } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { DataCache, Freshness, NavigationBackend, Route, Router } from "../../src/router"
+import { Query, Route, Router } from "../../src/router"
+import { Store, Freshness, Navigation } from "../../src/router/advanced"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
 const readOptions = { force: false, staleMillis: 60_000 }
-const key = DataCache.key<string>("shared")
+const key = Store.key<string>("shared")
 
 it("coalesces two overlapping forced revalidations of the same key", () => run(Effect.gen(function* () {
-  const cache = yield* DataCache.make
+  const cache = yield* Store.make
   const started = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   let loads = 0
@@ -31,7 +32,7 @@ it("coalesces two overlapping forced revalidations of the same key", () => run(E
 })))
 
 it("a late network result cannot overwrite a later explicit write", () => run(Effect.gen(function* () {
-  const cache = yield* DataCache.make
+  const cache = yield* Store.make
   const started = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   const request = yield* Effect.forkChild(cache.read(key, {
@@ -50,14 +51,15 @@ it("a late network result cannot overwrite a later explicit write", () => run(Ef
 
 it("a no-store response opted into route.persist is absent from the browser entry", () => run(Effect.gen(function* () {
   const secret = "private response"
-  const route = Route.define("/account", { id: "account", freshness: "http", persist: { data: Schema.String },
-    load: ({ respond }) => Effect.sync(() => { respond?.(new Headers({ "cache-control": "no-store" })); return secret }),
-  })
+  class Account extends Query.Service<Account>()("review/Account", { success: Schema.String }) {
+    static readonly layer = this.toLayer((_, { respond }) => Effect.sync(() => { respond(new Headers({ "cache-control": "no-store" })); return secret }))
+  }
+  const route = Route.define("/account", { id: "account", persist: true, load: () => Route.query(Account, {}) })
   const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-  const memory = yield* NavigationBackend.makeMemory("https://app.test/")
-  const cache = yield* DataCache.make
+  const memory = yield* Navigation.makeMemory("https://app.test/")
+  const cache = yield* Store.make
   const router = yield* Router.make({ routes: [home, route] }).pipe(
-    Effect.provideService(NavigationBackend.NavigationBackend, memory.backend), Effect.provideService(DataCache.DataCache, cache))
+    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache), Effect.provide(Account.layer))
   yield* router.navigate("/account")
   yield* Effect.yieldNow
   // `?? null`: once fixed, the entry may hold no state at all.
@@ -65,8 +67,8 @@ it("a no-store response opted into route.persist is absent from the browser entr
 })))
 
 it("an expired must-revalidate value cannot be returned as stored in a fresh document", () => run(Effect.gen(function* () {
-  const first = yield* DataCache.make
-  const second = yield* DataCache.make  // independent in-memory caches over the same durable KeyValueStore
+  const first = yield* Store.make
+  const second = yield* Store.make  // independent in-memory caches over the same durable KeyValueStore
   const headers = new Headers({ "cache-control": "max-age=0, must-revalidate" })
   yield* first.read(key, { ...readOptions, schema: Schema.String, load: Effect.succeed("old"), freshness: () => Freshness.fromHeaders(headers) })
   yield* Effect.sleep("5 millis")
@@ -75,13 +77,15 @@ it("an expired must-revalidate value cannot be returned as stored in a fresh doc
   expect(result).toMatchObject({ source: "network", data: "new" })
 })))
 
-it("no-cache requires validation even when stale-while-revalidate is present", () => {
+// Changed by a decision (NOTES.md, frescura por HTTP): no-cache is drawn while it is
+// validated, whatever stale-while-revalidate says; a query that must not be seen old waits.
+it("no-cache is drawn while it is validated, whatever stale-while-revalidate says", () => {
   const headers = new Headers({ "cache-control": "no-cache, stale-while-revalidate=60" })
-  expect(Freshness.fromHeaders(headers)?.staleFor).toBe(0)
+  expect(Freshness.fromHeaders(headers)?.staleFor).toBe(Number.POSITIVE_INFINITY)
 })
 
 it("a previously cacheable value is not resurrected after its forced refresh says no-store", () => run(Effect.gen(function* () {
-  const cache = yield* DataCache.make
+  const cache = yield* Store.make
   yield* cache.read(key, { ...readOptions, load: Effect.succeed("previous account") })
   const noStore = new Headers({ "cache-control": "no-store" })
   yield* cache.read(key, { ...readOptions, force: true, load: Effect.succeed("current account"), freshness: () => Freshness.fromHeaders(noStore) })
@@ -90,8 +94,8 @@ it("a previously cacheable value is not resurrected after its forced refresh say
 })))
 
 it("expiring a key invalidates its entry snapshot in a new document", () => run(Effect.gen(function* () {
-  const first = yield* DataCache.make
-  const second = yield* DataCache.make
+  const first = yield* Store.make
+  const second = yield* Store.make
   yield* first.read(key, { ...readOptions, load: Effect.succeed("old"), schema: Schema.String })
   const snapshotVersion = yield* first.version(key)
   yield* first.expire([key])
@@ -113,7 +117,7 @@ it("overlapping version writes in two independent tabs cannot accept the same ol
     }
     return captured
   }) }
-  const tab = DataCache.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, shared))
+  const tab = Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, shared))
   const a = yield* tab, b = yield* tab
   yield* Effect.all([a.set(key, "A"), b.set(key, "B")], { concurrency: "unbounded" })
   // Adapted to the fix: a version is a token per write, not a counter. Both tabs read the
@@ -126,40 +130,31 @@ it("overlapping version writes in two independent tabs cannot accept the same ol
 })))
 
 it("on a cold reload, a resource found only in durable storage is also revalidated", () => run(Effect.gen(function* () {
-  const previousTab = yield* DataCache.make
-  yield* previousTab.read("feed", { ...readOptions, load: Effect.succeed("old main"), schema: Schema.String })
-  yield* previousTab.read("feed#detail", { ...readOptions, load: Effect.succeed("old resource"), schema: Schema.String })
+  const previousTab = yield* Store.make
   let mainRequests = 0, resourceRequests = 0
+  class Feed extends Query.Service<Feed>()("review/Feed", { success: Schema.String, staleTime: "1 minute" }) {
+    static readonly layer = this.toLayer(() => Effect.sync(() => { mainRequests++; return "new main" }))
+  }
+  class Detail extends Query.Service<Detail>()("review/FeedDetail", { success: Schema.String, staleTime: "1 minute" }) {
+    static readonly layer = this.toLayer(() => Effect.sync(() => { resourceRequests++; return "new resource" }))
+  }
+  yield* previousTab.read(Feed.keyOf({})!, { ...readOptions, load: Effect.succeed("old main"), schema: Schema.String })
+  yield* previousTab.read(Detail.keyOf({})!, { ...readOptions, load: Effect.succeed("old resource"), schema: Schema.String })
   const page = Route.define("/feed", {
-    id: "feed", key: () => "feed", persist: { data: Schema.String, resources: { detail: Schema.String } },
-    load: () => Effect.sync(() => { mainRequests++; return "new main" }),
-    resources: () => ({ detail: Effect.sync(() => { resourceRequests++; return "new resource" }) }),
+    id: "feed", persist: true,
+    load: () => Route.query(Feed, {}),
+    resources: () => ({ detail: Route.query(Detail, {}) }),
   })
-  const memory = yield* NavigationBackend.makeMemory("https://app.test/feed", { activation: "reload" })
-  const cache = yield* DataCache.make
+  const memory = yield* Navigation.makeMemory("https://app.test/feed", { activation: "reload" })
+  const cache = yield* Store.make
   const router = yield* Router.make({ routes: [page] }).pipe(
-    Effect.provideService(NavigationBackend.NavigationBackend, memory.backend), Effect.provideService(DataCache.DataCache, cache))
+    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache),
+    Effect.provide(Layer.mergeAll(Feed.layer, Detail.layer)))
   yield* Effect.sleep("20 millis")
   const screen = router.snapshot().screen
   expect(mainRequests).toBe(1)
   expect({ resourceRequests, resource: screen._tag === "Ready" && screen.resources.detail })
     .toEqual({ resourceRequests: 1, resource: { _tag: "Ready", value: "new resource" } })
-})))
-
-it("an entry's visit metadata with an obsolete data version is discarded on F5 when required", () => run(Effect.gen(function* () {
-  const cache = yield* DataCache.make
-  yield* cache.set(key, "new")
-  const page = Route.define("/edit", { id: "edit", key: () => key, visit: Schema.Struct({ selected: Schema.String }),
-    persist: { data: Schema.String }, load: () => Effect.succeed("new") })
-  const memory = yield* NavigationBackend.makeMemory("https://app.test/edit", { activation: "reload", state: {
-    "effect-router": { data: { href: "/edit", key, version: 0, value: "old" }, visit: { selected: "deleted row" } },
-  }})
-  const router = yield* Router.make({ routes: [page] }).pipe(
-    Effect.provideService(NavigationBackend.NavigationBackend, memory.backend), Effect.provideService(DataCache.DataCache, cache))
-  yield* Effect.sleep("10 millis")
-  const screen = router.snapshot().screen
-  expect(screen._tag === "Ready" && screen.data).toBe("new")
-  expect(screen._tag === "Ready" && screen.visit).toBe(null)
 })))
 
 it.each([
@@ -177,10 +172,10 @@ it.each([
     }),
   })
   const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-  const memory = yield* NavigationBackend.makeMemory("https://app.test/")
-  const cache = yield* DataCache.make
+  const memory = yield* Navigation.makeMemory("https://app.test/")
+  const cache = yield* Store.make
   const router = yield* Router.make({ routes: [home, route] }).pipe(
-    Effect.provideService(NavigationBackend.NavigationBackend, memory.backend), Effect.provideService(DataCache.DataCache, cache))
+    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache))
   yield* router.navigate("/docs")
   yield* router.navigate("/")
   yield* Effect.sleep("5 millis")

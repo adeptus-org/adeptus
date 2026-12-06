@@ -1,7 +1,8 @@
-import { Data, Effect, Layer, Schema } from "effect"
+import { Data, Deferred, Effect, Fiber, Layer, Queue, Schema, Stream } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { DataCache, NavigationBackend, Route, Router } from "../src/router"
+import { Route, Router } from "../src/router"
+import { Store, Navigation } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
 class Broken extends Data.TaggedError("Broken")<{}> {}
@@ -9,10 +10,12 @@ class Broken extends Data.TaggedError("Broken")<{}> {}
 function teams() {
   const loads: Array<string> = []
   const failing = new Set<string>()
+  let beforeLoad: (label: string) => Effect.Effect<void> = () => Effect.void
+  const onLoad = (f: typeof beforeLoad) => { beforeLoad = f }
   const slow = (label: string) =>
     Effect.gen(function*() {
       loads.push(label)
-      yield* Effect.sleep("20 millis")
+      yield* beforeLoad(label)
       if (failing.has(label)) return yield* new Broken()
       return label
     })
@@ -38,7 +41,7 @@ function teams() {
     children: [members, settings],
   })
   const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-  return { loads, failing, routes: [home, team] as const, all: [home, team, members, settings] as const }
+  return { loads, failing, onLoad, routes: [home, team] as const, all: [home, team, members, settings] as const }
 }
 
 type T = ReturnType<typeof teams>
@@ -47,14 +50,14 @@ type R = T["all"][number]
 const run = <A>(body: (router: RouterService<R>, t: T) => Effect.Effect<A, unknown>) => {
   const t = teams()
   const program = Effect.gen(function*() {
-    const memory = yield* NavigationBackend.makeMemory("https://app.test/")
+    const memory = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make<R>({ routes: t.routes }).pipe(
-      Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, memory.backend)),
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
-    yield* Effect.sleep("10 millis")
+    yield* router.firstScreen
     return yield* body(router, t)
   })
-  const services = DataCache.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 
@@ -67,15 +70,18 @@ describe("nested routes", () => {
   it("draws the page inside its layout, loading both at once", () =>
     run((router, t) =>
       Effect.gen(function*() {
-        const started = Date.now()
-        yield* router.navigate("/teams/1")
-        // Two loads of 20 ms each, side by side, not one after the other.
-        expect(Date.now() - started).toBeLessThan(38)
+        const entered = yield* Queue.unbounded<string>()
+        const release = yield* Deferred.make<void>()
+        t.onLoad((label) => Effect.andThen(Queue.offer(entered, label), Deferred.await(release)))
+        const navigation = yield* Effect.forkChild(router.navigate("/teams/1"))
+        // Neither load may finish before both have started.
+        expect(new Set(yield* Queue.takeN(entered, 2))).toEqual(new Set(["team 1", "members 1"]))
+        yield* Deferred.succeed(release, undefined)
+        yield* Fiber.join(navigation)
         const screen = router.snapshot().screen
         expect(screen.routeId).toBe("members")
         expect(screen._tag === "Ready" && screen.data).toBe("members 1")
         expect(layoutsOf(router).map((layout) => [layout.routeId, layout.data])).toEqual([["team", "team 1"]])
-        expect(t.loads).toEqual(["team 1", "members 1"])
       })))
 
   it("moving between the layout's children keeps the layout and its data, without loading it again", () =>
@@ -94,8 +100,11 @@ describe("nested routes", () => {
       Effect.gen(function*() {
         yield* router.navigate("/teams/1/settings")
         const page = router.snapshot().screen.screenId
-        yield* router.cache.set(DataCache.key<string>("team:1"), "renamed")
-        yield* Effect.sleep("10 millis")
+        yield* router.store.set(Store.key<string>("team:1"), "renamed")
+        yield* router.changes.pipe(
+          Stream.filter(({ screen }) => screen._tag === "Ready" && screen.layouts[0]?.data === "renamed"),
+          Stream.runHead,
+        )
         expect(layoutsOf(router)[0]?.data).toBe("renamed")
         expect(router.snapshot().screen.screenId).toBe(page)
       })))

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:ssr": "node server.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
@@ -14,10 +15,11 @@
     "review": "for e in chromium webkit; do for m in native emulated; do ENGINE=$e MODE=$m node --test scripts/review/navigation.mjs scripts/review/browser.mjs || exit 1; done; ENGINE=$e node --test scripts/review/promises.mjs || exit 1; done && node scripts/review/cache-tabs.mjs && node --expose-gc --experimental-transform-types scripts/review/cache-retention.mjs"
   },
   "dependencies": {
-    "effect": "^4.2.0"
+    "effect": "4.2.0"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",
+    "linkedom": "^0.18.15",
     "playwright": "^1.63.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",

@@ -1,7 +1,8 @@
 import { Effect, Layer, Schema, Fiber } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { DataCache, NavigationBackend, Route, Router } from "../../src/router"
+import { Query, Route, Router } from "../../src/router"
+import { Store, Navigation } from "../../src/router/advanced"
 
 const form = (intent: string, fields: Record<string,string> = {}) => {
   const data = new FormData()
@@ -23,10 +24,10 @@ const inspect = (router: { snapshot(): { screen: unknown } }) => router.snapshot
 }
 const run = <A>(work: Effect.Effect<A, unknown, any>) =>
   Effect.runPromise(Effect.scoped(work).pipe(Effect.provide(
-    DataCache.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)),
+    Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)),
   )) as Effect.Effect<A, unknown>)
-const open = (raw: string) => NavigationBackend.makeMemory("https://app.test"+raw)
-const provideBackend = (mem: { backend: NavigationBackend.NavigationBackendShape }) => Layer.succeed(NavigationBackend.NavigationBackend, mem.backend)
+const open = (raw: string) => Navigation.makeMemory("https://app.test"+raw)
+const provideBackend = (mem: { backend: Navigation.NavigationShape }) => Layer.succeed(Navigation.Navigation, mem.backend)
 
 describe("action correctness regressions", () => {
   it("an older refresh finishing last cannot overwrite the later mutation on screen", () => run(Effect.gen(function*() {
@@ -84,16 +85,19 @@ describe("action correctness regressions", () => {
 
   it("tag invalidation refreshes visible route resources as well as the primary loader", () => run(Effect.gen(function*() {
     let note = "old", pageReads = 0
+    class Note extends Query.Service<Note>()("review/action/Note", { success: Schema.String, staleTime: "1 hour", tags: () => ["record-list"] }) {
+      static readonly layer = this.toLayer(() => Effect.sync(() => note))
+    }
     const route = Route.define("/",{
       id:"record", tags: () => ["record-list"], staleTime:"1 hour",
       load: () => Effect.sync(() => { pageReads++; return "base" }),
-      resources: () => ({ note: Effect.sync(() => note) }),
+      resources: () => ({ note: Route.query(Note, {}) }),
       actions: ({action}) => ({ edit: action({
         run: () => Effect.sync(() => { note="new" }), invalidates: () => ["record-list"],
       }) }),
     })
     const mem = yield* open("/")
-    const router = yield* Router.make({ routes:[route] }).pipe(Effect.provide(provideBackend(mem)))
+    const router = yield* Router.make({ routes:[route] }).pipe(Effect.provide(provideBackend(mem)), Effect.provide(Note.layer))
     yield* until(() => inspect(router).resources?.note?.value === "old")
     yield* router.submit("/",form("edit"))
     yield* until(() => pageReads >= 2)

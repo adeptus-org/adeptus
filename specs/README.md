@@ -1,0 +1,27 @@
+# Models
+
+What passes late between the router's parts, checked on models: each `.tla` is a
+description of that logic in TLA+, small enough for
+[everystate](https://www.npmjs.com/package/everystate) to try every order its events
+can come in (`npm install -g everystate`). What it finds is the shortest order that
+breaks a promise. Each module says at its head what it stands for, what it leaves
+out, and the commit it was read against: passing says nothing of code changed since.
+
+The `.cfg` of a model's own name is the code as it is; each `_before` one is the code
+before a fix, kept to see the check fail.
+
+| Model | Promise | Code as it is | Before the fix |
+|---|---|---|---|
+| `DataCache` | what is shown never counts a change twice; an expired key is loaded again before it is drawn; a late answer never takes the value back | passes | `DataCache_before*.cfg` fail |
+| `ActionRuns` | the page's summary of an intent, and a button's state, tell the latest run not interrupted | passes | `ActionRuns_before.cfg` fails |
+| `Navigations` | at rest: no pending left, every `navigate` answered, the screen is the URL's (with Back, Stop, and both timing gaps) | passes | `Navigations_before*.cfg` fail, but `_before_pushes` |
+
+```sh
+for m in DataCache ActionRuns Navigations; do
+  for c in specs/$m*.cfg; do echo "$c"; everystate -config "$c" specs/$m.tla > /dev/null; echo "  exit $?"; done
+done
+```
+
+Exit 0 is a pass, 12 an invariant broken, 13 a property broken. Each counterexample
+of the code before its fix is replayed on the code by `test/formal-findings.test.ts`,
+in the suite.

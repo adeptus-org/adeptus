@@ -8,15 +8,18 @@ import { Option, Schema, SchemaGetter } from "effect"
  * - fresh for `max-age` minus `Age` (what a CDN already held it for);
  * - then drawn while it is loaded again behind it, for `stale-while-revalidate`;
  * - past both, not drawn at all: the next read waits for the network.
- * `no-cache` makes it stale at once and never drawn without asking again, and
- * `no-store` keeps it for nobody but the screen that asked.
+ * `no-cache` makes it stale at once: drawn while it is asked again behind it (its
+ * `ETag` makes that a `304` when nothing changed), unless the query waits for that
+ * answer (`whenStale: "wait"`). `must-revalidate` is never drawn stale. `no-store`
+ * keeps it for nobody but the screen that asked.
  *
  * Nothing on the server has to know about the router: these are the headers any
  * API or CDN sends. Without them, the route's `staleTime` applies as before.
  */
 export const Freshness = Schema.Struct({
-  /** Milliseconds it is fresh from now. */
-  freshFor: Schema.Number,
+  /** Milliseconds it is fresh from now; null when the response does not say, and the
+   * route's `staleTime` applies. */
+  freshFor: Schema.NullOr(Schema.Number),
   /** Milliseconds after that during which it may be drawn while it loads again. */
   staleFor: Schema.Number,
   /** False for `no-store`. */
@@ -128,10 +131,11 @@ const controlOf = (header: string): CacheControl => {
       decoded[name] = true
       continue
     }
-    const value = Schema.decodeUnknownOption(field as unknown as Schema.Codec<unknown, unknown>)(raw.get(name))
+    const value = Schema.decodeUnknownOption(field)(raw.get(name))
     if (Option.isSome(value)) decoded[name] = value.value
   }
-  return decoded as CacheControl
+  // Each field decoded by its own schema; the whole is then what CacheControl says.
+  return Schema.is(CacheControl)(decoded) ? decoded : {}
 }
 
 const Age = Seconds
@@ -144,14 +148,30 @@ export function fromHeaders(headers: Headers): Freshness | undefined {
   if (control["no-store"]) return { freshFor: 0, staleFor: 0, keep: false }
   const maxAge = control["no-cache"] ? 0 : control["max-age"]
   const swr = control["stale-while-revalidate"]
-  if (maxAge === undefined && swr === undefined) return undefined
+  // must-revalidate alone: fresh for the route's staleTime, never drawn stale after it.
+  if (maxAge === undefined && swr === undefined) {
+    return control["must-revalidate"] ? { freshFor: null, staleFor: 0, keep: true } : undefined
+  }
   const age = Option.getOrElse(Schema.decodeUnknownOption(Age)(headers.get("age") ?? "0"), () => 0)
   const fresh = Math.max(0, (maxAge ?? 0) - age)
-  // no-cache and must-revalidate: once stale (no-cache: at once) it may not be used
-  // without asking the server first, whatever stale-while-revalidate says.
-  const staleFor = control["must-revalidate"] || control["no-cache"]
+  // must-revalidate: once stale it may not be used without asking the server first,
+  // whatever stale-while-revalidate says. no-cache: stale at once, and drawn while it
+  // is asked again behind it (a decision of the app's, NOTES.md: frescura por HTTP).
+  const staleFor = control["must-revalidate"]
     ? 0
+    : control["no-cache"]
+    ? Number.POSITIVE_INFINITY
     : Math.max(0, (swr ?? 0) - Math.max(0, age - (maxAge ?? 0)))
   return { freshFor: fresh * 1000, staleFor: staleFor * 1000, keep: true }
 }
 
+/** The stricter of two timings: fresh, and drawn stale, for as long as both allow, and
+ * kept only if both may be. */
+export const shortest = (a: Freshness, b: Freshness): Freshness => {
+  const fresh = a.freshFor === null ? b.freshFor : b.freshFor === null ? a.freshFor : Math.min(a.freshFor, b.freshFor)
+  return { freshFor: fresh, staleFor: Math.min(a.staleFor, b.staleFor), keep: a.keep && b.keep }
+}
+
+/** Both timings, the stricter of each, when there are two; the one there is, else. */
+export const combined = (a: Freshness | undefined, b: Freshness | undefined): Freshness | undefined =>
+  a && b ? shortest(a, b) : a ?? b

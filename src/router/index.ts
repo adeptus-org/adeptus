@@ -1,31 +1,74 @@
-export * from "./errors"
-export { Motion } from "./Motion"
-export type { MotionInput } from "./Motion"
-export { Outlet } from "./Outlet"
-export type { OutletOptions } from "./Outlet"
-export { Route } from "./Route"
-export type {
-  AnyRoute,
+/**
+ * The router's core: what an address is, what it loads, and the router that decides
+ * each navigation. Nothing here touches the document, so a server can import the
+ * routes. What draws the screens is `./web`; the layers under the router (the history,
+ * the store, the Renderer port) are in `./advanced`.
+ *
+ * Its data are schemas first, each exported with the type derived from it (the same
+ * name for both). Where a type holds the app's own (a route's data, an action's
+ * error), the schema holds `unknown` and the type is typed by the routes.
+ */
+export * from "./core/errors"
+export { NavigationUnsupported } from "./navigation/Navigation"
+export {
+  ActionFields,
+  ActionStatus,
   CommitWhen,
+  ErrorPlacement,
+  FormFields,
+  FreshnessMode,
+  LinkStatus,
+  Redirect,
+  ResourceState,
+  Route,
+  Values,
+} from "./core/Route"
+export type {
+  AnyGuard,
+  Guard,
+  GuardContext,
+  ActionFailureOf,
+  ActionResultOf,
+  ActionsOf,
+  AnyRoute,
   DataOf,
   DefinedRoute,
   ErrorOf,
-  ErrorPlacement,
-  ErrorViewProps,
-  LinkStatus,
+  HrefError,
+  IntentOf,
   LoadContext,
   ParamsOf,
   ResourcesOf,
-  ResourceState,
   RoutesOf,
+  SearchOf,
   ServicesOf,
-  View,
-  ViewProps,
-  ViewTools,
-  VisitTypeOf,
-} from "./Route"
-export { Router } from "./Router"
-export type { Committed, DocumentLoad, LinkState, Router as RouterService, RouterOptions, RouterState, Screen, Source } from "./Router"
-export * as NavigationBackend from "./NavigationBackend"
-export * as DataCache from "./DataCache"
-export * as Freshness from "./Freshness"
+} from "./core/Route"
+export {
+  ActionRun,
+  ActionRunStatus,
+  Committed,
+  DocumentLoad,
+  FailedScreen,
+  InvalidScreen,
+  LayoutScreen,
+  LinkFailure,
+  LinkState,
+  LoadingScreen,
+  NotFoundScreen,
+  Origin,
+  OriginError,
+  OriginPhase,
+  Pending,
+  ReadyScreen,
+  Router,
+  RouterState,
+  Screen,
+  Source,
+} from "./core/Router"
+export type { ActionRunOf, LayoutScreenOf, LayoutsOf, Router as RouterService, RouterOptions } from "./core/Router"
+export type { CacheKey } from "./core/Store"
+export type { RouteQuery } from "./core/RouteQuery"
+/** The router's own queries: data loaded by its arguments and shared, kept in its store. */
+export * as Query from "./core/Query"
+/** Whose data the router holds: the app's session publishes it, the router follows it. */
+export * as Session from "./core/Session"
