@@ -87,7 +87,7 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
             transition.finished.catch(() => undefined).finally(() => {
               delete root.dataset.routerScope
             })
-            yield* Effect.promise(() => transition.updateCallbackDone.catch(() => undefined))
+            yield* Effect.promise(() => transition.updateCallbackDone)
           } else {
             yield* apply
           }

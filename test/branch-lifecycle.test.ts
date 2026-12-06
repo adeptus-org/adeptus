@@ -1,0 +1,144 @@
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, SchemaGetter, Scope, Stream, SubscriptionRef } from "effect"
+import { expect, it } from "vitest"
+import { Route, Router, Session } from "../src/router"
+import { Navigation, Store } from "../src/router/advanced"
+
+const application = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/"))
+const home = Route.define("/", { id: "home", load: () => Effect.void })
+
+it.each(["act", "submit"] as const)("ends a pending %s and its form state with its identity", (method) =>
+  Effect.runPromise(Effect.gen(function*() {
+    const identity = yield* SubscriptionRef.make("alice")
+    const started = yield* Deferred.make<void>()
+    const gate = yield* Deferred.make<void>()
+    const ended = yield* Deferred.make<void>()
+    const invalidated: string[] = []
+    const page = Route.define("/", {
+      id: "account",
+      load: () => SubscriptionRef.get(identity),
+      actions: ({ action }) => ({
+        save: action({
+          run: () => Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(gate))
+            .pipe(Effect.onInterrupt(() => Deferred.succeed(ended, undefined))),
+          invalidates: () => { invalidated.push("save"); return [] },
+        }),
+      }),
+    })
+    const router = yield* Router.make({ routes: [page] }).pipe(Effect.provide(Session.fromRef(identity)))
+    yield* router.firstScreen
+    const source = {}
+    const form = new FormData()
+    form.set("intent", "save")
+    form.set("draft", "alice-only")
+    const sent = yield* Effect.forkChild(method === "act"
+      ? router.act(page, "save", "/", { draft: "alice-only" })
+      : router.submit("/", form, source))
+    yield* Deferred.await(started)
+    expect(router.snapshot().actions["/#save"]?.input).toEqual({ draft: "alice-only" })
+    yield* SubscriptionRef.set(identity, "bob")
+    yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" && screen.data === "bob")))
+    expect(router.snapshot()).toMatchObject({ actions: {}, runs: [] })
+    expect(yield* Deferred.isDone(ended)).toBe(true)
+    yield* Deferred.succeed(gate, undefined)
+    const exit = yield* Fiber.await(sent)
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+    expect(invalidated).toEqual([])
+  }).pipe(Effect.scoped, Effect.provide(application))))
+
+it("keeps each guard's services through a concurrent action's asynchronous input decoder", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    class Marker extends Context.Service<Marker, number>()("regression/actions/marker") {}
+    const entered = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    let runs = 0
+    const input = Schema.String.pipe(Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transformEffect((s) => s === "first"
+        ? Effect.andThen(Deferred.succeed(entered, undefined), Effect.as(Deferred.await(release), s))
+        : Effect.succeed(s)),
+      encode: SchemaGetter.transform((s) => s),
+    }))
+    const target = Route.define("/target", {
+      id: "target",
+      guards: [Route.guard(Effect.sync(() => Context.make(Marker, ++runs)))],
+      load: () => Effect.void,
+      actions: ({ action }) => ({ read: action({ input: Schema.Struct({ value: input }), run: () => Effect.gen(function*() { return yield* Marker }) }) }),
+    })
+    const router = yield* Router.make({ routes: [home, target] })
+    yield* router.firstScreen
+    const first = yield* Effect.forkChild(router.act(target, "read", "/target", { value: "first" }))
+    yield* Deferred.await(entered)
+    const second = yield* router.act(target, "read", "/target", { value: "second" })
+    yield* Deferred.succeed(release, undefined)
+    expect([yield* Fiber.join(first), second]).toEqual([1, 2])
+  }).pipe(Effect.scoped, Effect.provide(application))))
+
+it("decodes BigInt params on initial navigation and closes the guard scope after the renderer commits", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const order: string[] = []
+    const finalized = yield* Deferred.make<void>()
+    const page = Route.define("/n/:id", {
+      id: "number",
+      params: Schema.Struct({ id: Schema.BigIntFromString }),
+      guards: [Route.guard(({ scope }) => Effect.gen(function*() {
+        yield* Scope.addFinalizerExit(scope, (exit) => Effect.gen(function*() {
+          order.push(exit._tag)
+          yield* Deferred.succeed(finalized, undefined)
+        }))
+        return Context.empty()
+      }))],
+      load: ({ params }) => Effect.sync(() => { order.push("load"); return params.id }),
+    })
+    const router = yield* Router.make({ routes: [page] })
+    router.subscribe(({ screen }) => { if (screen._tag === "Ready") order.push("draw") }, { render: true })
+    yield* router.firstScreen
+    yield* Deferred.await(finalized)
+    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", params: { id: 42n }, data: 42n })
+    expect(order.indexOf("draw")).toBeGreaterThan(order.indexOf("load"))
+    expect(order.indexOf("Success")).toBeGreaterThan(order.indexOf("draw"))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/n/42"))))))
+
+it("reports a parent guard refusal and an action redirect as distinct typed failures", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const target = Route.define("/area/edit", {
+      id: "edit", load: () => Effect.void,
+      actions: ({ action }) => ({ save: action({ run: () => Effect.die("guard bypassed") }) }),
+    })
+    const parent = Route.define("/area", {
+      id: "area", load: () => Effect.void,
+      guards: [Route.guard(({ url }) => Effect.gen(function*() { if (url.search) return yield* Route.redirect("/"); return yield* Effect.fail("denied") }))], children: [target],
+    })
+    const router = yield* Router.make({ routes: [home, parent] })
+    yield* router.firstScreen
+    const refused = yield* Effect.flip(router.act(target, "save", "/area/edit"))
+    expect(refused).toMatchObject({ _tag: "ActionGuardFailed", intent: "save", routeId: "area", error: "denied" })
+    const redirect = yield* Effect.flip(router.act(target, "save", "/area/edit?redirect"))
+    expect(redirect).toMatchObject({ _tag: "ActionRedirected", intent: "save", href: "/" })
+  }).pipe(Effect.scoped, Effect.provide(application))))
+
+it("interrupts an older navigation during its guard and still rotates after a renderer error", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const identity = yield* SubscriptionRef.make("alice")
+    const entered = yield* Deferred.make<void>()
+    const ended = yield* Deferred.make<void>()
+    const guard = Route.guard(() => Effect.gen(function*() {
+      yield* Deferred.succeed(entered, undefined)
+      return yield* Effect.never.pipe(Effect.onInterrupt(() => Deferred.succeed(ended, undefined)))
+    }))
+    const account = Route.define("/", { id: "account", load: () => SubscriptionRef.get(identity) })
+    const target = Route.define("/team", { id: "team", guards: [guard], load: () => Effect.die("closed guard") })
+    const router = yield* Router.make({ routes: [account, target] }).pipe(Effect.provide(Session.fromRef(identity)))
+    yield* router.firstScreen
+    let failOnce = true
+    router.subscribe(({ screen }) => {
+      if (screen._tag === "Loading" && failOnce) {
+        failOnce = false
+        throw new Error("failed to draw the loading state")
+      }
+    }, { render: true })
+    const navigation = yield* Effect.forkChild(Effect.flip(router.navigate("/team")))
+    yield* Deferred.await(entered)
+    yield* SubscriptionRef.set(identity, "bob")
+    yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" && screen.data === "bob")))
+    expect(yield* Deferred.isDone(ended)).toBe(true)
+    expect(yield* Fiber.join(navigation)).toMatchObject({ _tag: "NavigationAborted" })
+  }).pipe(Effect.scoped, Effect.provide(application))))

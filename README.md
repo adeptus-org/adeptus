@@ -181,11 +181,22 @@ sin dejar la dirección protegida en el historial y resuelve `router.navigate` u
 recarga o la primera pantalla la reemplaza; en el servidor es un 302. Entre hijas de un mismo layout
 sus guards no se repiten.
 
+El guard recibe `scope` para finalizadores del intento de navegación, que se ejecutan al
+terminar el render, cancelar o interrumpir. En una acción ese scope dura hasta que termina
+el envío. Para un servicio que la rama va a usar, `Effect.acquireRelease` dentro del guard
+adquiere en `branchScope`. El layout conserva ese servicio entre hijas. Al salir, la última
+acción o carga que todavía lo usa libera el servicio. En SSR ambos scopes duran hasta que
+termina o se cancela el cuerpo de la respuesta.
+
+En una acción, un rechazo del guard llega como
+`ActionGuardFailed` con el `routeId` y el error original. `ActionRedirected` lleva el `href`
+del destino. El error declarado por el propio `run` sigue llegando como `ActionFailed`.
+
 Quién es la sesión lo dice la app, no un guard: `Session.SessionIdentity` (con `Session.fromRef` sobre
 el `SubscriptionRef` de la sesión, o `Session.fixed` por petición en un servidor). Cuando cambia, sin
 navegar, el router no muestra nada más de la sesión anterior: rota su Store (memoria, cargas en vuelo,
-storage y versiones), descarta los snapshots y los renders de otra identidad, y vuelve a decidir la
-pantalla. En la demo, el panel cambia entre Alice y Bob, y puede retener la respuesta de Alice.
+storage y versiones), interrumpe las acciones y los guards anteriores, borra sus formularios pendientes
+y vuelve a decidir la pantalla con la nueva identidad. En la demo, el panel cambia entre Alice y Bob, y puede retener la respuesta de Alice.
 
 Un resource también puede ser una query (`notes: Route.query(NotesOf, { artwork: data.artwork })`):
 se guarda como la entrada de la query, compartida por cualquier ruta que la lea con cualquier nombre.
@@ -205,6 +216,13 @@ queries que lee (`entries`: clave, query y resultado codificado con el JSON de s
 como `HtmlServer.serializeState` de effect/ui. Si las vistas no corren en el servidor, sale sin dibujar
 y la pinta el cliente. Status: `Failed` 500, `Ready` 200, o el que diga `status` (la demo da 404 a un
 proyecto que no existe). Los resources arrancan en el cliente.
+
+Una dependencia adquirida por petición, por ejemplo una conexión usada por un resource tardío, se
+declara en `requestLayer: (request) => layer`. El handler la libera al terminar o cancelar el body,
+también cuando el cliente deja de leer. Los servicios del runtime de aplicación pueden proveerse desde
+fuera si siguen vivos durante todo el consumo del body. Los guards y loaders pueden consultar
+`ServerRouter.CurrentRequest` para acceder a las cabeceras. El servidor usa `Cache-Control: private,
+no-store` por defecto. La opción `headers(request)` permite declarar otra política para contenido público.
 
 En el cliente, `WebRouter.layer({ hydrate: true })` lee ese script; si es de esta dirección, el `Store`
 adopta esas entradas como respuesta de red (`Store.adopt`, frescas por el `staleTime` de su query, y
@@ -259,9 +277,11 @@ El detalle:
 - `core/Route.ts`: `Route.define`, con todo lo que una ruta declara (y nada de cómo se ve):
   - `params` (Schema) y `load`, del que se infieren los datos, el error y los servicios. Todo schema
     que la app le da al router (params, `search`, `input` de una acción, `persist`) se corre como
-    Effect, así que puede ser asíncrono; ninguno puede pedir servicios (no compila). La excepción es
-    codificar params para `route.href`, que es síncrono porque lo llama una vista: un `encode` de params
-    tiene que serlo.
+    Effect y admite encoders asíncronos sin requisitos de servicios. Usa `yield* route.link(…)`
+    para esperar la codificación de params y search. Las vistas pueden usar `route.href(…)` para codecs
+    síncronos o manejar `HrefEncoderError` con `route.hrefResult(…)`. Para una query con un encoder
+    asíncrono, `yield* route.cacheKeyEffect({ params, url })` y `yield* Q.keyOfEffect(args)` obtienen
+    la clave que utiliza el Store.
   - `search`: la consulta de la URL, tipada con un `Schema.Struct` de codecs desde texto
     (`page: Schema.FiniteFromString`, `q: Schema.optional(Schema.String)`), como `validateSearch` de
     TanStack Router. Se decodifica el primer valor de cada nombre (los nombres que el schema no tiene se
@@ -341,9 +361,11 @@ El detalle:
   sobre el `KeyValueStore` que elige la Layer (`layerMemory`, `layerSessionStorage`,
   `layerLocalStorage`) guarda lo que la ruta declara en `persist`, con los plazos de su respuesta. Cada
   clave lleva una versión (un token por escritura, distinto entre pestañas) para descartar fotos viejas
-  del historial. Las claves son por entidad (la opción `key` de la ruta), así que dos rutas que muestran
+  del historial. La memoria comprueba cada cinco minutos qué entradas llevan cinco minutos sin uso.
+  Conserva las visibles y las que tienen cargas, escrituras o parches pendientes. Las claves son por entidad (la opción `key` de la ruta), así que dos rutas que muestran
   lo mismo comparten el valor. `set` y `update` toman una `CacheKey<A>`, que dice qué valor guarda:
-  la de una ruta es `route.cacheKey({ params, url })` (y en su vista, `props.dataKey`), y
+  la de una ruta es `route.cacheKey({ params, url })` o `yield* route.cacheKeyEffect({ params, url })`
+  con encoders asíncronos (en su vista, `props.dataKey`), y
   `Store.key<A>(nombre)` hace una para lo demás. Un string suelto no compila, y una escritura que no
   cumple el schema con que se lee la clave (el `persist` de la ruta) se rechaza como defecto
   (`InvalidCacheWrite`) sin escribir nada.

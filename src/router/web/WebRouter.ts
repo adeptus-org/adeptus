@@ -213,7 +213,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
       // the whole tree. Any other tree is a bug of the app's, a defect.
       const built = new Set(router.routes)
       const asked = flatten(routes)
-      if (asked.length !== built.size || asked.some((route) => !built.has(route))) {
+      if (asked.length !== built.size || new Set(asked).size !== built.size || asked.some((route) => !built.has(route))) {
         return Effect.die(new RoutesMismatch({ asked: asked.map((route) => route.id), built: router.routes.map((route) => route.id) }))
       }
       // The same routes: read typed by them.

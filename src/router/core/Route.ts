@@ -1,9 +1,10 @@
-import { Cause, Duration, Effect, Exit, Option, Result, Schema, SchemaIssue } from "effect"
+import { Cause, Duration, Effect, Exit, Option, Result, Schema, Scope } from "effect"
 import { Context as ContextModule } from "effect"
 import type { Context } from "effect"
 import { unsafeCoerce } from "./coerce"
+import { synchronousExit } from "./synchronous"
 import type { CacheKey } from "./Store"
-import { InvalidRouteParams, InvalidSearch, LoadError } from "./errors"
+import { AsyncQueryKey, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadError, HrefEncoderError, validationIssues } from "./errors"
 import * as Query from "./Query"
 import { isRouteQuery, query } from "./RouteQuery"
 import type { AnyRouteQuery, RouteQuery } from "./RouteQuery"
@@ -205,6 +206,12 @@ export const redirect = (href: string): Effect.Effect<never, Redirect> => Effect
 
 /** What a guard is handed: the address of the route it guards, decoded with its schemas. */
 export interface GuardContext {
+  /** Ends with this attempt's render, abandonment or interruption. For actions it
+   * ends with the run; on the server it lasts through the response body. */
+  readonly scope: Scope.Scope
+  /** Owns services supplied by this guard. Borrowed by dependent loads and actions
+   * and by the mounted branch. On the server this is the request scope. */
+  readonly branchScope: Scope.Scope
   readonly url: URL
   readonly params: Values
   readonly search: Values
@@ -259,19 +266,24 @@ export const runGuards = Effect.fnUntraced(function*(
   start: Context.Context<never>,
   reuse: (at: GuardedRoute) => Context.Context<never> | undefined = () => undefined,
   passed: (at: GuardedRoute, context: Context.Context<never>) => void = () => undefined,
-): Effect.fn.Return<GuardOutcome> {
+  scopeFor?: (at: GuardedRoute) => Scope.Scope | undefined,
+): Effect.fn.Return<GuardOutcome, never, Scope.Scope> {
+  const scope = yield* Effect.scope
   let context = start
   for (const at of branch) {
     const kept = reuse(at)
     if (kept) {
       context = kept
+      passed(at, context)
       continue
     }
+    const branchScope = scopeFor?.(at) ?? scope
     for (const one of at.route.guards) {
       // What it needs is in `context`: the app's services and what the guards before it
       // gave, which the route's types required of the app.
       const ran = unsafeCoerce<Effect.Effect<Context.Context<never>, unknown>>(
-        Effect.provide(one.run({ url, params: at.params, search: at.search }), context),
+        Effect.provide(one.run({ scope, branchScope, url, params: at.params, search: at.search }),
+          ContextModule.add(context, Scope.Scope, branchScope)),
       )
       const exit = yield* Effect.exit(ran)
       if (Exit.isSuccess(exit)) {
@@ -292,13 +304,14 @@ export const runGuards = Effect.fnUntraced(function*(
 
 type GuardOut<G> = G extends Guard<infer Out, any, any> ? Out : never
 type GuardError<G> = G extends Guard<any, infer E, any> ? E : never
-type GuardIn<G> = G extends Guard<any, any, infer In> ? In : never
+type GuardIn<G> = G extends Guard<any, any, infer In> ? Exclude<In, Scope.Scope> : never
 /** What the guards of a route need, in their order: each may use what those before it give. */
-type GuardsNeed<G extends Guards, Given = never> = G extends readonly [infer Head, ...infer Tail extends Guards]
+type GuardsNeed<G extends Guards, Given = never> = number extends G["length"] ? Exclude<GuardIn<G[number]>, Given>
+  : G extends readonly [infer Head, ...infer Tail extends Guards]
   ? Exclude<GuardIn<Head>, Given> | GuardsNeed<Tail, Given | GuardOut<Head>>
   : never
 /** What a route's guards give its branch. */
-type GuardsGive<G extends Guards> = GuardOut<G[number]>
+type GuardsGive<G extends Guards> = number extends G["length"] ? never : GuardOut<G[number]>
 
 // Options -----------------------------------------------------------------------
 
@@ -452,7 +465,7 @@ type Href<Params extends Values, Search extends Values, Out> = [keyof Params] ex
 
 /** Why an address could not be built: a param or a query field the route's schema
  * would not encode, or that makes no path segment. */
-export type HrefError = InvalidRouteParams | InvalidSearch
+export type HrefError = InvalidRouteParams | InvalidSearch | HrefEncoderError
 
 type Decoded<S extends ParamsSchema | undefined> = S extends ParamsSchema ? S["Type"] : {}
 type DecodedSearch<SS extends SearchSchema | undefined> = SS extends SearchSchema ? SS["Type"] : {}
@@ -477,9 +490,13 @@ export interface AnyRoute {
   readonly guards: Guards
   /** The query an address reads its data from, when the route's `load` returns one
    * (`Route.query`): asked of the load without running anything. Null otherwise. */
+  readonly prepareKey?: (params: Values, url: URL, search: Values) => Effect.Effect<void>
   readonly queryOf: (params: Values, url: URL, search: Values) => AnyRouteQuery | null
   readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, any>
 }
+
+type CacheKeyContext<P, S> = { readonly params: P; readonly url: URL } &
+  ([keyof S] extends [never] ? { readonly search?: {} } : { readonly search: S })
 
 export interface DefinedRoute<
   Path extends string,
@@ -507,15 +524,14 @@ export interface DefinedRoute<
    * throws that `HrefError`, the router's one throw. `link` says it in E instead. */
   readonly href: Href<Decoded<S>, DecodedSearch<SS>, string>
   /** The same address as an Effect, its failure typed: `HrefError`. */
-  readonly link: Href<Decoded<S>, DecodedSearch<SS>, Effect.Effect<string, HrefError>>
+  readonly link: Href<Decoded<S>, DecodedSearch<SS>, Effect.Effect<string, InvalidRouteParams | InvalidSearch>>
   /** The same as a Result, for code that is not an Effect and will not throw. */
   readonly hrefResult: Href<Decoded<S>, DecodedSearch<SS>, Result.Result<string, HrefError>>
-  /** The store key for this route's data at an address, typed by the data:
-   * what `store.set` and `store.update` take. */
-  readonly cacheKey: (
-    context: { readonly params: Decoded<S>; readonly url: URL } & ([keyof DecodedSearch<SS>] extends [never] ? { readonly search?: {} }
-      : { readonly search: DecodedSearch<SS> }),
-  ) => CacheKey<Data>
+  /** The key for this route's data, for synchronous codecs. Throws AsyncQueryKey if
+   * the query arguments require asynchronous encoding, or InvalidQueryArgs if invalid. */
+  readonly cacheKey: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => CacheKey<Data>
+  /** The canonical key for store reads and writes, including asynchronous codecs. */
+  readonly cacheKeyEffect: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<CacheKey<Data>, InvalidQueryArgs>
   /** Types only. */
   readonly "~types": {
     readonly params: Decoded<S>
@@ -659,15 +675,25 @@ function define(input: string | object, options?: object): unknown {
     byHref.set(url.href, found)
     return found
   }
+  // A match owns its descriptor and encoded key, including effectful argument codecs.
+  const resolved = new WeakMap<AnyRouteQuery, string | null>()
+  const prepareKey = (params: Values, url: URL, search: Values) => {
+    const query = queryAt(params, url, search)
+    return query && !resolved.has(query)
+      ? Effect.map(Effect.option(Query.entryKey(query.source.definition, query.args)), (key) => {
+        resolved.set(query, Option.getOrNull(key))
+      })
+      : Effect.void
+  }
   // A query's loader is its fetcher, handed what a loader is: the router reads it
   // through the store under the entry's key, with the query's timing.
   const loader = (context: LoadContext): Effect.Effect<unknown, unknown, unknown> => {
     if (!spec.query) return spec.load!(context)
-    const built = spec.query(context)
+    const built = queryAt(context.params, context.url, context.search) ?? spec.query(context)
     return Effect.gen(function*() {
       // Arguments that name no entry (a check the types could not make) are a bug of
       // the route's: a defect, never a read of another entry.
-      yield* Effect.orDie(Query.entryKey(built.source.definition, built.args))
+      if (resolved.get(built) == null) yield* Effect.orDie(Query.entryKey(built.source.definition, built.args))
       const fetcher = yield* built.source
       return yield* fetcher(built.args, {
         signal: context.signal,
@@ -680,60 +706,65 @@ function define(input: string | object, options?: object): unknown {
   // prefix, so its pages, and their queries, never change what it is.
   const keyOf = (params: Values, url: URL, search: Values = {}) => {
     const query = queryAt(params, url, search)
-    if (query) return Query.keyOf(query.source.definition, query.args) ?? `${spec.id}:${url.pathname}${url.search}`
+    if (query) return (resolved.has(query) ? resolved.get(query) : Query.keyOf(query.source.definition, query.args)) ?? `${spec.id}:${url.pathname}${url.search}`
     if (spec.key) return spec.key({ params, search, url })
     if (!spec.children?.length) return `${spec.id}:${url.pathname}${url.search}`
     const own = spec.path === "/" ? 1 : spec.path.split("/").length
     return `${spec.id}:${url.pathname.split("/").slice(0, own).join("/") || "/"}`
   }
 
-  // The address, from typed values: a Result, never a throw.
-  const refused = <E>(exit: Exit.Exit<unknown, Schema.SchemaError>, fields: Readonly<Record<string, unknown>>, make: (fields: ReadonlyArray<string>) => E) => {
-    const error = Exit.isFailure(exit) ? Cause.findError(exit.cause) : null
-    return make(error && Result.isSuccess(error) ? failedFields(error.success.issue, fields) : Object.keys(fields))
+  const cacheKeyEffect = Effect.fnUntraced(function*({ params, search = {}, url }: { params: Values; search?: Values; url: URL }) {
+    if (!spec.query) return keyOf(params, url, search)
+    const query = queryAt(params, url, search) ?? spec.query({ params, search, url, signal: never })
+    return resolved.get(query) ?? (yield* Query.entryKey(query.source.definition, query.args))
+  })
+  const cacheKey = (address: { params: Values; search?: Values; url: URL }) => {
+    const exit = synchronousExit(cacheKeyEffect(address))
+    if (Exit.isSuccess(exit)) return exit.value
+    const defect = Cause.findDefect(exit.cause)
+    if (Result.isSuccess(defect) && Cause.isAsyncFiberError(defect.success)) throw new AsyncQueryKey({ routeId: spec.id })
+    throw Cause.squash(exit.cause)
   }
-  const pathOf = (raw: unknown): Result.Result<string, InvalidRouteParams> => {
-    if (!spec.params) return Result.succeed(spec.path)
-    const schema = spec.params
-    const exit = Schema.encodeUnknownExit(schema)(raw ?? {})
-    if (Exit.isFailure(exit)) {
-      return Result.fail(refused(exit, schema.fields, (fields) => new InvalidRouteParams({ path: spec.path, fields })))
-    }
-    const parts: Array<string> = []
-    for (const part of spec.path.split("/")) {
-      if (!part.startsWith(":")) {
-        parts.push(part)
-        continue
+
+  const link = Effect.fnUntraced(function*(...args: ReadonlyArray<unknown>) {
+    let path = spec.path
+    if (spec.params) {
+      const schema = spec.params
+      const encoded = yield* Schema.encodeUnknownEffect(schema, { errors: "all" })(args[0] ?? {}).pipe(
+        Effect.mapError((error) => new InvalidRouteParams({ path: spec.path, ...addressIssues(error, schema.fields) })),
+      )
+      const parts: Array<string> = []
+      for (const part of spec.path.split("/")) {
+        if (!part.startsWith(":")) {
+          parts.push(part)
+          continue
+        }
+        const key = part.slice(1)
+        const value = encoded[key]
+        const segment = value && value !== "." && value !== ".." ? encodeSegment(value) : Option.none()
+        if (Option.isNone(segment)) return yield* new InvalidRouteParams({ path: spec.path, fields: [key] })
+        parts.push(segment.value)
       }
-      const key = part.slice(1)
-      const value = exit.value[key]
-      // A value that makes no segment: empty, a dot, or text that is not valid UTF-16
-      // (an unpaired surrogate), which encodeURIComponent throws on.
-      const segment = value && value !== "." && value !== ".." ? encodeSegment(value) : Option.none()
-      if (Option.isNone(segment)) return Result.fail(new InvalidRouteParams({ path: spec.path, fields: [key] }))
-      parts.push(segment.value)
+      path = parts.join("/")
     }
-    return Result.succeed(parts.join("/"))
-  }
-  const queryOf = (option: unknown): Result.Result<string, InvalidSearch> => {
-    const given = Option.getOrUndefined(Schema.decodeUnknownOption(SearchArgument)(option))?.search
-    if (!spec.search || given === undefined) return Result.succeed("")
-    const schema = spec.search
-    const exit = Schema.encodeUnknownExit(schema)(given)
-    if (Exit.isFailure(exit)) {
-      return Result.fail(refused(exit, schema.fields, (fields) => new InvalidSearch({ path: spec.path, fields })))
-    }
-    const query = new URLSearchParams()
-    for (const [name, value] of Object.entries(exit.value)) if (value !== undefined) query.set(name, value)
-    const text = query.toString()
-    return Result.succeed(text ? `?${text}` : "")
-  }
-  // With params, the arguments are (params, { search }); without, ({ search }).
-  const hrefResult = (...args: ReadonlyArray<unknown>): Result.Result<string, HrefError> =>
-    Result.flatMap(
-      pathOf(spec.params ? args[0] : undefined),
-      (path) => Result.map(queryOf(spec.params ? args[1] : args[0]), (query) => path + query),
+    const search = spec.search
+    const given = Option.getOrUndefined(Schema.decodeUnknownOption(SearchArgument)(args[spec.params ? 1 : 0]))?.search
+    if (!search || given === undefined) return path
+    const values = yield* Schema.encodeUnknownEffect(search, { errors: "all" })(given).pipe(
+      Effect.mapError((error) => new InvalidSearch({ path: spec.path, ...addressIssues(error, search.fields) })),
     )
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(values)) if (value !== undefined) query.set(key, value)
+    return query.size ? `${path}?${query}` : path
+  })
+  const hrefResult = (...args: ReadonlyArray<unknown>): Result.Result<string, HrefError> => {
+    const exit = synchronousExit(link(...args))
+    if (Exit.isSuccess(exit)) return Result.succeed(exit.value)
+    const failure = Cause.findError(exit.cause)
+    if (Result.isSuccess(failure)) return Result.fail(failure.success)
+    const defect = Cause.findDefect(exit.cause)
+    return Result.fail(new HrefEncoderError({ path: spec.path, asynchronous: Result.isSuccess(defect) && Cause.isAsyncFiberError(defect.success) }))
+  }
 
   return {
     ...spec,
@@ -744,12 +775,14 @@ function define(input: string | object, options?: object): unknown {
     commitWhen: spec.commit ?? "when-ready",
     // A query's data is kept with its own schema, unless the route names another.
     persistSpec: spec.persist,
+    prepareKey: spec.query ? prepareKey : undefined,
     queryOf: queryAt,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
     tagsOf: (params: Values, data: unknown, search: Values = {}) => spec.tags ? spec.tags({ params, search, data }) : [],
     actionsOf: spec.actions ? spec.actions({ action: (action) => action }) : {},
     keyOf,
-    cacheKey: ({ params, search, url }: { params: Values; search?: Values; url: URL }) => keyOf(params, url, search),
+    cacheKey,
+    cacheKeyEffect,
     resourcesOf: (context: { data: unknown; params: Values; search: Values }) => spec.resources ? spec.resources(context) : {},
     children: spec.children ?? [],
     guards: spec.guards ?? [],
@@ -758,7 +791,7 @@ function define(input: string | object, options?: object): unknown {
     [runLoader]: loader,
     hrefResult,
     // Worked out when the Effect runs, never as it is made.
-    link: (...args: ReadonlyArray<unknown>) => Effect.suspend(() => Effect.fromResult(hrefResult(...args))),
+    link,
     // The one throw of the router: a view draws a link synchronously, and an address
     // its types allowed that its schema still refused is a bug of the app's.
     href: (...args: ReadonlyArray<unknown>) => Result.getOrThrow(hrefResult(...args)),
@@ -829,8 +862,6 @@ export function flatten(routes: ReadonlyArray<AnyRoute>): ReadonlyArray<AnyRoute
   return routes.flatMap((route) => [route, ...flatten(route.children)])
 }
 
-const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
-
 const decodeSegment = Option.liftThrowable(decodeURIComponent)
 const encodeSegment = Option.liftThrowable(encodeURIComponent)
 
@@ -851,10 +882,10 @@ function rawParams({ parts }: Selected, actual: ReadonlyArray<string>) {
 }
 
 /** The fields a schema's failure names, or all of them when it names none. */
-const failedFields = (issue: SchemaIssue.Issue, fields: Readonly<Record<string, unknown>>) => {
-  const named = formatIssues(issue).issues.map((one) => one.path?.[0])
-  const keys = [...new Set(named.filter((field): field is string => typeof field === "string"))]
-  return keys.length ? keys : Object.keys(fields)
+const addressIssues = (error: Schema.SchemaError, fields: Readonly<Record<string, unknown>>) => {
+  const issues = validationIssues(error.issue)
+  const keys = [...new Set(issues.map((item) => item.path[0]).filter((key): key is string => typeof key === "string"))]
+  return { fields: keys.length ? keys : Object.keys(fields), issues }
 }
 
 /** The query as a search schema reads it: the first value of each name. */
@@ -877,15 +908,16 @@ const decodeAt = Effect.fnUntraced(function*(selected: Selected, actual: Readonl
     ? yield* Effect.result(Schema.decodeUnknownEffect(schema, { errors: "all" })(raw))
     : Result.succeed<Values>(raw)
   if (Result.isFailure(params)) {
-    return refused(new InvalidRouteParams({ path: route.path, fields: failedFields(params.failure.issue, schema!.fields) }))
+    return refused(new InvalidRouteParams({ path: route.path, ...addressIssues(params.failure, schema!.fields) }))
   }
   const searchSchema = route.search
   const search = searchSchema
     ? yield* Effect.result(Schema.decodeUnknownEffect(searchSchema, { errors: "all" })(rawSearch(url)))
     : Result.succeed<Values>({})
   if (Result.isFailure(search)) {
-    return refused(new InvalidSearch({ path: route.path, fields: failedFields(search.failure.issue, searchSchema!.fields) }))
+    return refused(new InvalidSearch({ path: route.path, ...addressIssues(search.failure, searchSchema!.fields) }))
   }
+  if (route.prepareKey) yield* route.prepareKey(params.success, url, search.success)
   return { route, params: params.success, search: search.success, invalid: null } satisfies Match
 })
 

@@ -4,6 +4,7 @@
 // Everything Node-specific is here: the router's handler takes a Request and gives a
 // Response, and would run as it is in a Worker.
 import { readFileSync } from "node:fs"
+import { pipeline } from "node:stream/promises"
 import { createServer as createHttpServer } from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { createServer } from "vite"
@@ -16,7 +17,8 @@ const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL
     if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value)
   }
   const controller = new AbortController()
-  outgoing.on("close", () => {
+  if (outgoing.destroyed) controller.abort()
+  else outgoing.once("close", () => {
     if (!outgoing.writableFinished) controller.abort()
   })
   return new Request(url, { method: incoming.method ?? "GET", headers, signal: controller.signal })
@@ -24,15 +26,11 @@ const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL
 
 /** Sends a standard response's body as it comes: a streamed page's chunks are written
  * as the server has them, not once it has all of them. */
-const send = async (response: Response, outgoing: ServerResponse) => {
+const send = async (response: Response, outgoing: ServerResponse, signal: AbortSignal) => {
   outgoing.statusCode = response.status
   response.headers.forEach((value, name) => outgoing.setHeader(name, value))
   if (!response.body) return outgoing.end()
-  const reader = response.body.getReader()
-  // The client went away: the body is cancelled, and the server's loads with it.
-  outgoing.on("close", () => void reader.cancel().catch(() => undefined))
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) outgoing.write(chunk.value)
-  outgoing.end()
+  await pipeline(response.body, outgoing, { signal })
 }
 
 /** Starts the server on a port; resolves once it listens, with what closes it. */
@@ -46,12 +44,16 @@ export const startSsr = async (port: number) => {
         outgoing.statusCode = 404
         return outgoing.end()
       }
+      const request = requestOf(incoming, outgoing, url)
       try {
         const template = await vite.transformIndexHtml(url.pathname, readFileSync("index.html", "utf8"))
         const { render } = await vite.ssrLoadModule("/src/entry-server.ts")
-        const response: Response = await render(requestOf(incoming, outgoing, url), template)
-        await send(response, outgoing)
+        if (request.signal.aborted) return
+        const response: Response = await render(request, template)
+        await send(response, outgoing, request.signal)
       } catch (error) {
+        // The browser left this document. Its request scope and body are already interrupted.
+        if (request.signal.aborted) return
         vite.ssrFixStacktrace(error as Error)
         console.error(error)
         if (!outgoing.headersSent) outgoing.statusCode = 500

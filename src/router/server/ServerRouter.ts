@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Fiber, Layer, Option, Result, Schema, Scope, Stream } from "effect"
+import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Result, Schema, Scope, Stream } from "effect"
 import { Router } from "../core/Router"
 import type { RouterState } from "../core/Router"
 import { matchChain, runGuards } from "../core/Route"
@@ -32,6 +32,8 @@ export interface ServerDom {
 
 export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>> {
   readonly routes: Routes
+  /** Response headers. Personalized documents are private and uncached by default. */
+  readonly headers?: (request: Request) => HeadersInit
   readonly pages: Pages & Page.Coverage<Routes[number], Pages[number]>
   /** The page's HTML, with the element the screens go in. */
   readonly template: string
@@ -97,46 +99,72 @@ const defaultStatus = (state: RouterState<AnyRoute>) => {
  * network), or whose views cannot run on the server, is left to the client: the
  * template goes with the payload alone.
  */
-export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
+export function handler<
+  const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>, Out, E, In,
+>(
+  options: HandlerOptions<Routes, Pages> & {
+    /** Acquired per request and released after the entire response body, including streamed queries. */
+    readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
+  },
+): (request: Request) => Effect.Effect<Response, never, Exclude<AppServices<Routes>, Out> | In>
+export function handler<const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
   options: HandlerOptions<Routes, Pages>,
-) =>
-(request: Request): Effect.Effect<Response, never, AppServices<Routes>> =>
-  Effect.gen(function*() {
-    // The request's scope: its history, its store and every load started for it. It
-    // lasts as long as the response's body, not only until the response is made.
+): (request: Request) => Effect.Effect<Response, never, AppServices<Routes>>
+export function handler<const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>, Out, E, In>(
+  options: HandlerOptions<Routes, Pages> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
+) {
+  return (request: Request) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
     const scope = yield* Scope.make()
-    const built = yield* Layer.buildWithScope(Layer.mergeAll(Navigation.layerMemory(request.url), Store.layerMemory), scope)
-    const reply = yield* respond(options, request).pipe(
-      Effect.provide(built),
-      Effect.provideService(Scope.Scope, scope),
-      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
-    )
-    if (reply._tag === "Done") {
-      yield* Scope.close(scope, Exit.void)
-      return reply.response
-    }
-    // Streamed: the first screen at once, each late entry as it is loaded, then the end.
-    const aborted = Effect.callback<void>((resume) => {
-      if (request.signal.aborted) return resume(Effect.void)
-      request.signal.addEventListener("abort", () => resume(Effect.void), { once: true })
-    })
-    const body = Stream.make(reply.first).pipe(
-      Stream.concat(reply.late),
-      Stream.concat(Stream.make(reply.last)),
-      Stream.interruptWhen(aborted),
-      Stream.encodeText,
-      Stream.ensuring(Scope.close(scope, Exit.void)),
-    )
-    const readable = yield* Stream.toReadableStreamEffect(body).pipe(Effect.provide(built))
-    return new Response(readable, { status: reply.status, headers: { "content-type": "text/html; charset=utf-8" } })
-  }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.as(
-        Effect.logError("The server could not render the page.", cause),
-        new Response("Internal Server Error", { status: 500, headers: { "content-type": "text/plain; charset=utf-8" } }),
+    const prepare = Effect.gen(function*() {
+      // A child MemoMap can reuse its parent's Store. Private layers need a new root.
+      const memo = yield* Layer.makeMemoMap
+      const privateLayers = Layer.mergeAll(Navigation.layerMemory(request.url), Store.layerMemory)
+      const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
+      const reply = respond(options, request)
+      if (!options.requestLayer) return yield* Effect.provide(reply, local)
+      const services = yield* Layer.buildWithMemoMap(options.requestLayer(request), memo, scope).pipe(Effect.provide(local))
+      return yield* Effect.provide(reply, Context.merge(services, local))
+    }).pipe(Effect.provideService(Scope.Scope, scope), Effect.provideService(CurrentRequest, request))
+
+    return yield* Effect.gen(function*() {
+      if (request.signal.aborted) return yield* Effect.interrupt
+      const reply = yield* restore(Effect.raceFirst(prepare, onAbort(request.signal)))
+      const headers = new Headers(options.headers?.(request))
+      if (!headers.has("cache-control")) headers.set("cache-control", "private, no-store")
+      if (reply._tag === "Done") {
+        headers.forEach((value, name) => reply.response.headers.set(name, value))
+        yield* Scope.close(scope, Exit.void)
+        return reply.response
+      }
+      if (!headers.has("content-type")) headers.set("content-type", "text/html; charset=utf-8")
+      const body = Stream.make(reply.first).pipe(
+        Stream.concat(reply.late),
+        Stream.concat(Stream.make(reply.last)),
+        Stream.encodeText,
+        Stream.onExit((exit) => Scope.close(scope, exit)),
       )
-    ),
+      const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), { signal: request.signal })
+      return new Response(readable, { status: reply.status, headers })
+    }).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))))
+  })).pipe(
+    Effect.catchCause((cause) => Cause.hasInterruptsOnly(cause)
+      ? Effect.interrupt
+      : Effect.as(
+        Effect.logError("The server could not render the page.", cause),
+        new Response("Internal Server Error", { status: 500, headers: { "cache-control": "private, no-store", "content-type": "text/plain; charset=utf-8" } }),
+      )),
   )
+}
+
+/** The current HTTP request, available to guards and loaders during server rendering. */
+export const CurrentRequest = Context.Reference<Request | undefined>("effect-router/ServerRequest", { defaultValue: () => undefined })
+
+const onAbort = (signal: AbortSignal) => Effect.callback<never>((resume) => {
+  const abort = () => resume(Effect.interrupt)
+  if (signal.aborted) return abort()
+  signal.addEventListener("abort", abort, { once: true })
+  return Effect.sync(() => signal.removeEventListener("abort", abort))
+})
 
 /** A response made whole, or a first screen whose late entries follow it. */
 type Reply =
@@ -147,7 +175,7 @@ type Reply =
     /** The document up to the end of its body. */
     readonly first: string
     /** Each late entry's scripts, as it is loaded. */
-    readonly late: Stream.Stream<string, never, any>
+    readonly late: Stream.Stream<string>
     /** The end of the queue, and of the document. */
     readonly last: string
   }
@@ -158,6 +186,7 @@ const done = (response: Response): Reply => ({ _tag: "Done", response })
 interface Pending {
   readonly key: string
   readonly query: AnyRouteQuery
+  readonly context: Context.Context<never>
 }
 
 /** The page for a request, run in the request's scope, with its history and its store. */
@@ -190,9 +219,10 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     const chain = yield* matchChain(options.routes, url)
     // The branch's guards, before the first byte and before anything loads: a redirect
     // is a 302; a refusal goes to the client, which shows it (403, or 500 for a defect).
+    const initialGuards = new Map<AnyRoute, Context.Context<never>>()
     if (chain && chain.page.invalid === null) {
       const app = yield* Effect.context<AppServices<Routes>>()
-      const guardedBy = yield* runGuards([...chain.layouts, chain.page], url, app)
+      const guardedBy = yield* runGuards([...chain.layouts, chain.page], url, app, undefined, (at, context) => initialGuards.set(at.route, context))
       if (guardedBy._tag === "Redirect") {
         return done(new Response(null, { status: 302, headers: { location: new URL(guardedBy.href, url).href } }))
       }
@@ -207,14 +237,10 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     }
     // Draws at once, once the views' code is here: a lazy view loads before the commit.
     const renderer: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
-    const router = yield* Router.make({ routes: options.routes, resources: false }).pipe(
+    const router = yield* Router.make({ routes: options.routes, resources: false, initialGuards }).pipe(
       Effect.provideService(Renderer.Renderer, renderer),
     )
     yield* router.firstScreen
-    // Led elsewhere by a guard as the router decided (they ran above too: a guard runs
-    // once more here, before the data it guards).
-    const redirected = router.redirected()
-    if (redirected !== null) return done(new Response(null, { status: 302, headers: { location: new URL(redirected, url).href } }))
     const state = router.snapshot()
     const screen = state.screen
     // The state the router keeps, read typed by the routes it was built with.
@@ -248,10 +274,12 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       for (const [i, at] of branch.entries()) {
         for (const resource of Object.values(at.route.resourcesOf({ data: dataOf(i), params: at.params, search: at.search }))) {
           if (!isRouteQuery(resource)) continue
-          const key = Query.keyOf(resource.source.definition, resource.args)
-          if (key === null || pending.some((one) => one.key === key) || entries.some((entry) => entry.key === key)) continue
+          const encodedKey = yield* Effect.option(Query.entryKey(resource.source.definition, resource.args))
+          if (Option.isNone(encodedKey)) continue
+          const key = encodedKey.value
+          if (pending.some((one) => one.key === key) || entries.some((entry) => entry.key === key)) continue
           if (router.store.peek(key, resource.source.definition.staleMillis)?.stale === false) yield* ship(key, resource)
-          else pending.push({ key, query: resource })
+          else pending.push({ key, query: resource, context: initialGuards.get(at.route)! })
         }
       }
     }
@@ -329,6 +357,8 @@ const lateEntry = (pending: Pending, render: string, identity: string, store: St
     const definition = query.source.definition
     const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>>>(query.source)
     const read = yield* Effect.exit(Query.read(definition, query.args, fetcher))
+    if (Exit.isSuccess(read) && !read.value.keep) return ""
+    if (Exit.isFailure(read) && !Cause.hasFails(read.cause)) return yield* Effect.failCause(read.cause)
     const failure = Exit.isFailure(read) ? Cause.findError(read.cause) : null
     const result: Effect.Effect<ShippedEntry["result"], unknown> = Exit.isSuccess(read)
       ? Effect.map(
@@ -348,7 +378,13 @@ const lateEntry = (pending: Pending, render: string, identity: string, store: St
     const entry: LateEntry = { render, identity, entry: { key, query: definition.name, lifetime, result: encoded.value } }
     return `<script type="application/json" data-router-late>${serializeLate(entry)}</script>` +
       `<script>self.${LATE_QUEUE}.take(document.currentScript)</script>`
-  }).pipe(Effect.provideService(Store.Store, store), Effect.catchCause(() => Effect.succeed("")))
+  }).pipe(
+    Effect.provide(pending.context),
+    Effect.provideService(Store.Store, store),
+    Effect.catchCause((cause) => Cause.hasInterruptsOnly(cause)
+      ? Effect.interrupt
+      : Effect.as(Effect.logWarning("A streamed query could not be shipped.", cause), "")),
+  )
 
 /** The template, with the payload in its script, as HTML. */
 const documentHtml = (dom: ServerDom, payload: ServerPayload) => {
@@ -364,4 +400,4 @@ const documentHtml = (dom: ServerDom, payload: ServerPayload) => {
 const documentOf = (dom: ServerDom, payload: ServerPayload, status = payload.status) =>
   new Response(documentHtml(dom, payload), { status, headers: { "content-type": "text/html; charset=utf-8" } })
 
-export const ServerRouter = { handler }
+export const ServerRouter = { handler, CurrentRequest }

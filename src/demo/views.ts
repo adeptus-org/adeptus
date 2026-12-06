@@ -58,7 +58,7 @@ export const dom = (document: Document) => {
   }
 
   /** A link that says how its navigation is going, under it. */
-  function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnchorElement) {
+  function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnchorElement, signal: AbortSignal) {
     const href = anchor.getAttribute("href")!
     const key = anchor.dataset.routerLink!
     const feedback = element("div", "card-feedback")
@@ -69,7 +69,7 @@ export const dom = (document: Document) => {
     anchor.setAttribute("aria-describedby", message.id)
     retry.type = "button"
     retry.style.visibility = "hidden"
-    retry.addEventListener("click", () => tools.navigate(href, { key }))
+    retry.addEventListener("click", () => tools.navigate(href, { key }), { signal })
     feedback.append(message, retry)
     container.append(feedback)
     tools.linkState(href, key, (state) => {
@@ -80,7 +80,7 @@ export const dom = (document: Document) => {
       feedback.toggleAttribute("data-idle", state.status === "idle")
       if (state.status !== "error" && document.activeElement === retry) anchor.focus({ preventScroll: true })
       retry.style.visibility = state.status === "error" ? "visible" : "hidden"
-    })
+    }, signal)
   }
 
   function section(title: string) {
@@ -149,32 +149,53 @@ export function catalogView(
   form.append(input, element("button", "", "Buscar"))
 
   const list = element("ul", "project-list")
-  const titles = new Map<string, HTMLElement>()
-  for (const card of props.data) {
+  const makeRow = (card: ProjectCard) => {
     const item = element("li", "project-card")
+    const lifetime = new AbortController()
     item.dataset.project = card.artwork
     const anchor = link(hrefOf(card.id), `catalogo-${card.artwork}`, "project-link")
     const copy = element("span", "project-copy")
     const title = element("strong", "project-title", card.title)
-    titles.set(card.id, title)
-    copy.append(title, element("span", "project-subtitle", card.discipline))
-    // The artwork travels into the project's page as it opens (data-router-flight),
-    // and the link says its phase on itself (data-navigation), for the CSS to animate.
+    const subtitle = element("span", "project-subtitle", card.discipline)
+    copy.append(title, subtitle)
     const art = projectArt(card.artwork)
     art.dataset.routerFlight = "project-art"
     anchor.append(art, copy, arrow())
     item.append(anchor)
-    withFeedback(props, item, anchor)
-    list.append(item)
+    withFeedback(props, item, anchor, lifetime.signal)
+    return { item, title, subtitle, lifetime }
   }
-  if (!props.data.length) list.append(element("li", "view-description", "Ningún proyecto coincide."))
-  // The list loaded again where it stands (a change made it old): the titles follow.
-  props.onUpdate((next) => {
-    for (const card of next.data) {
-      const title = titles.get(card.id)
-      if (title && title.textContent !== card.title) title.textContent = card.title
+  const rows = new Map<string, ReturnType<typeof makeRow>>()
+  const empty = element("li", "view-description", "Ningún proyecto coincide.")
+  const show = (cards: ReadonlyArray<ProjectCard>) => {
+    const ids = new Set<string>(cards.map((card) => card.id))
+    for (const [id, row] of rows) {
+      if (ids.has(id)) continue
+      row.lifetime.abort()
+      row.item.remove()
+      rows.delete(id)
     }
-  })
+    if (cards.length) empty.remove()
+    else if (!empty.parentNode) list.append(empty)
+    for (const [index, card] of cards.entries()) {
+      let row = rows.get(card.id)
+      if (!row || row.item.dataset.project !== card.artwork) {
+        row?.lifetime.abort()
+        row?.item.remove()
+        row = makeRow(card)
+        rows.set(card.id, row)
+      }
+      if (row.title.textContent !== card.title) row.title.textContent = card.title
+      if (row.subtitle.textContent !== card.discipline) row.subtitle.textContent = card.discipline
+      const at = list.children.item(index)
+      if (at !== row.item) list.insertBefore(row.item, at)
+    }
+  }
+  props.signal.addEventListener("abort", () => {
+    for (const row of rows.values()) row.lifetime.abort()
+  }, { once: true })
+  show(props.data)
+  props.onUpdate((next) => show(next.data))
 
   // Anchors: a jump within the page while a project loads must not stop the load.
   const anchors = element("nav", "anchors")

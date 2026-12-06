@@ -66,7 +66,8 @@ interface ActionWatch {
 /** What one drawn view listens to, dropped with it. */
 interface Listeners {
   updates: Array<Update>
-  links: Array<Link>
+  readonly lifetime: AbortController
+  links: Set<Link>
   pages: Array<PageListener>
   actions: Array<ActionWatch>
   sources: Array<SourceWatch>
@@ -82,7 +83,19 @@ interface Level extends Listeners {
   shown: LayoutScreen
 }
 
-const listeners = (): Listeners => ({ updates: [], links: [], pages: [], actions: [], sources: [] })
+const listeners = (): Listeners => ({ lifetime: new AbortController(), updates: [], links: new Set(), pages: [], actions: [], sources: [] })
+
+/** A view may subscribe before throwing while it draws. Its owner exists only
+ * after mounting completes, so unwind a failed mount here. */
+const mountWithListeners = <A>(mount: (own: Listeners) => A): A => {
+  const own = listeners()
+  try {
+    return mount(own)
+  } catch (error) {
+    own.lifetime.abort()
+    throw error
+  }
+}
 
 /**
  * Sends a form again as it was sent: with the same button (`form.requestSubmit(button)`),
@@ -133,7 +146,7 @@ export const mount = <Rt extends AnyRoute>(
     let page = listeners()
     let shown = -1
     /** The route's own frame around the page's state, kept while the state changes. */
-    let frame: { readonly routeId: string; readonly href: string; readonly node: Node; readonly slot: HTMLElement } | null = null
+    let frame: { readonly routeId: string; readonly href: string; readonly slot: HTMLElement; readonly listeners: Listeners } | null = null
 
     const tell = (link: Link, state: RouterState<Rt>) => {
       const found = router.link(state, link.href, link.key)
@@ -183,9 +196,12 @@ export const mount = <Rt extends AnyRoute>(
       },
       url: new URL(href, base()),
       document: doc,
-      linkState: (to, key, listener) => {
+      signal: own.lifetime.signal,
+      linkState: (to, key, listener, signal) => {
+        if (signal?.aborted) return
         const link: Link = { href: to, key, listener, last: null }
-        own.links.push(link)
+        own.links.add(link)
+        signal?.addEventListener("abort", () => own.links.delete(link), { once: true, signal: own.lifetime.signal })
         tell(link, router.snapshot())
       },
       navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
@@ -226,9 +242,8 @@ export const mount = <Rt extends AnyRoute>(
       return added
     }
 
-    const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Level => {
+    const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Level => mountWithListeners((own) => {
       const ready = views.of(layout.routeId)?.ready.now()
-      const own = listeners()
       if (!ready) warn(`The view of layout ${layout.routeId} is not loaded; its pages are drawn without it.`)
       const node = ready
         ? ready({
@@ -244,7 +259,7 @@ export const mount = <Rt extends AnyRoute>(
       const inner = outletIn(node, layout.routeId)
       into.replaceChildren(node)
       return { ...own, routeId: layout.routeId, key: layout.key, outlet: inner, standIn: !ready, shown: layout }
-    }
+    })
 
     const draw = (state: RouterState<Rt>) => {
       const screen = erased(state).screen
@@ -259,9 +274,10 @@ export const mount = <Rt extends AnyRoute>(
       while (kept < levels.length && kept < layouts.length && stays(levels[kept]!, layouts[kept]!)) kept++
       if (kept < levels.length || kept < layouts.length) {
         shown = -1
+        frame?.listeners.lifetime.abort()
         frame = null
       }
-      levels = levels.slice(0, kept)
+      for (const level of levels.splice(kept)) level.lifetime.abort()
       for (const [i, level] of levels.entries()) {
         const layout = layouts[i]!
         if (layout !== level.shown) {
@@ -286,6 +302,7 @@ export const mount = <Rt extends AnyRoute>(
         }
       } else {
         shown = screen.screenId
+        page.lifetime.abort()
         page = listeners()
         const drawn = views.of(screen.routeId)
         const base = tools(screen.href, page)
@@ -339,17 +356,20 @@ export const mount = <Rt extends AnyRoute>(
         const framing = screen._tag === "NotFound" || screen._tag === "Invalid" ? null : screen
         const framed = frameView && framing ? frameView : undefined
         if (!framed || !framing) {
+          frame?.listeners.lifetime.abort()
           frame = null
           target.replaceChildren(node)
         } else {
           const same = frame !== null && frame.routeId === screen.routeId && frame.href === screen.href &&
-            frame.node.parentNode === target
+            target.contains(frame.slot)
           if (!same) {
-            const made = framed({ ...tools(screen.href, page), params: framing.params, search: framing.search })
-            const slot = slotIn(made, screen.routeId!)
-            const node0 = made.nodeType === 11 && made.childNodes.length === 1 ? made.firstChild! : made
-            target.replaceChildren(made)
-            frame = { routeId: screen.routeId!, href: screen.href, node: node0, slot }
+            frame?.listeners.lifetime.abort()
+            frame = mountWithListeners((own) => {
+              const made = framed({ ...tools(screen.href, own), params: framing.params, search: framing.search })
+              const slot = slotIn(made, screen.routeId!)
+              target.replaceChildren(made)
+              return { routeId: screen.routeId!, href: screen.href, slot, listeners: own }
+            })
           }
           frame!.slot.replaceChildren(node)
         }
@@ -359,7 +379,7 @@ export const mount = <Rt extends AnyRoute>(
         }
         options.onScreen?.(outlet)
       }
-      for (const own of [...levels, page]) {
+      for (const own of frame ? [...levels, frame.listeners, page] : [...levels, page]) {
         for (const link of own.links) tell(link, state)
         for (const watch of own.actions) tellAction(watch, state)
         for (const watch of own.sources) tellSource(watch, state)
@@ -447,11 +467,13 @@ export const mount = <Rt extends AnyRoute>(
       mark(state)
       markActions(state)
     }
-    follow(router.snapshot())
-    const stop = router.subscribe(follow)
+    let stop: (() => void) | undefined
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        stop()
+        stop?.()
+        page.lifetime.abort()
+        frame?.listeners.lifetime.abort()
+        for (const level of levels) level.lifetime.abort()
         unmark()
         markActions({ ...router.snapshot(), runs: [] })
         // Unmounted: what it drew goes with it.
@@ -459,6 +481,8 @@ export const mount = <Rt extends AnyRoute>(
         delete outlet.dataset.route
       })
     )
+    follow(router.snapshot())
+    stop = router.subscribe(follow, { render: true })
   }).pipe(Effect.withSpan("Outlet.mount"))
 
 export const Outlet = { mount }

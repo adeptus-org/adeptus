@@ -1,6 +1,7 @@
-import { Context, Duration, Effect, Layer, Option, Predicate, Schema } from "effect"
+import { Context, Duration, Effect, Exit, Layer, Option, Predicate, Schema } from "effect"
 import type { Scope } from "effect"
 import { unsafeCoerce } from "./coerce"
+import { synchronousExit } from "./synchronous"
 import * as Freshness from "./Freshness"
 import type { FreshnessMode } from "./Route"
 import { InvalidQueryArgs } from "./errors"
@@ -86,8 +87,10 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
   /** Makes one entry old, or every entry of the query without arguments: what a
    * screen shows is loaded again at once, the rest before it is drawn next. */
   invalidate(args?: Args): Effect.Effect<void, InvalidQueryArgs, Store>
-  /** The store's key of one entry; null when the arguments name none. */
+  /** The store key if encoding succeeds synchronously. Use keyOfEffect to
+   * wait for an asynchronous encoder or inspect InvalidQueryArgs. */
   keyOf(args: Args): string | null
+  keyOfEffect(args: Args): Effect.Effect<string, InvalidQueryArgs>
 }
 
 /** Any query, its types erased: what a route holds. */
@@ -140,15 +143,12 @@ export const entryKey = (definition: Definition, args: unknown): Effect.Effect<s
     ),
   )
 
-/** The same, synchronously, for code that keys before it runs anything (a route's
- * key): null when the arguments name no entry. */
-export const keyOf = (definition: Definition, args: unknown): string | null =>
-  Option.getOrNull(Option.flatMap(
-    Schema.encodeUnknownOption(Schema.toCodecJson(definition.args))(args),
-    (encoded) => Option.map(canonical(encoded), (text) => `${tagOf(definition.name)}:${text}`),
-  ))
-
-const noAbort = new AbortController().signal
+/** The synchronous adapter returns null if the arguments are invalid or encoding
+ * suspends. entryKey exposes the full effectful contract. */
+export const keyOf = (definition: Definition, args: unknown): string | null => {
+  const exit = synchronousExit(entryKey(definition, args))
+  return Exit.isSuccess(exit) ? exit.value : null
+}
 
 /** Reads an entry through the store, with a fetcher and what a fetch is handed: what
  * `get` does, and the router for a route that reads a query. */
@@ -169,15 +169,16 @@ export const read = (
       schema: definition.success,
       freshness: http ? () => said : undefined,
       tags: () => [tagOf(definition.name), ...definition.tags(args)],
-      load: Effect.suspend(() =>
-        fetcher(args, {
-          signal: options.signal ?? noAbort,
+      load: Effect.suspend(() => {
+        const controller = new AbortController()
+        return fetcher(args, {
+          signal: options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal,
           cache: options.cache ?? (options.force || store.knows(key) ? "no-cache" : "default"),
           respond: (response) => {
             if (http) said = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
           },
-        })
-      ),
+        }).pipe(Effect.onInterrupt(() => Effect.sync(() => controller.abort())))
+      }),
     })
   })
 
@@ -191,7 +192,7 @@ export const read = (
 export const Service = <Self>() =>
 <
   const Name extends string,
-  const Args extends NoServices | Schema.Struct.Fields = {},
+  const Args extends NoServices | Readonly<Record<PropertyKey, NoServices>> = {},
   Success extends NoServices = never,
   Error extends NoServices = typeof Schema.Never,
 >(
@@ -252,6 +253,9 @@ export const Service = <Self>() =>
         const store = yield* Store
         yield* store.expire([value === undefined ? tagOf(name) : yield* entryKey(definition, value)])
       })
+    }
+    static keyOfEffect(value: unknown) {
+      return entryKey(definition, value)
     }
     static keyOf(value: unknown) {
       return keyOf(definition, value)

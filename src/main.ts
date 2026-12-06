@@ -1,4 +1,4 @@
-import { Effect, FiberSet, Layer, Option, Ref, Schema, SubscriptionRef } from "effect"
+import { Effect, Fiber, FiberSet, Layer, Option, Ref, Schema, SubscriptionRef } from "effect"
 import { Session } from "./router"
 import { WebRouter } from "./router/web"
 import { Navigation } from "./router/advanced"
@@ -81,19 +81,26 @@ const program = Effect.gen(function*() {
   // What the page's buttons start runs in the program's scope.
   const run = yield* FiberSet.makeRuntime<NextScenario>()
 
+  const controls = yield* Effect.acquireRelease(
+    Effect.sync(() => new AbortController()),
+    (controller) => Effect.sync(() => controller.abort()),
+  )
+  const listen = (control: HTMLElement, type: string, handler: () => void) =>
+    control.addEventListener(type, handler, { signal: controls.signal })
+
   // What the next project load does: a Ref the loader reads.
   const resetScenario = () => {
     document.querySelector<HTMLInputElement>('input[name="scenario"][value="success"]')!.checked = true
   }
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="scenario"]')) {
-    input.addEventListener("change", () => run(Ref.set(scenario, input.value as Scenario)))
+    listen(input, "change", () => run(Ref.set(scenario, input.value as Scenario)))
   }
 
   // The session -------------------------------------------------------------
   // Alice or Bob: the router follows the change at once, on the page it is on.
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="user"]')) {
     input.checked = input.value === firstUser
-    input.addEventListener("change", () => {
+    listen(input, "change", () => {
       const user = Schema.decodeUnknownOption(DemoUser)(input.value)
       if (Option.isNone(user)) return
       document.cookie = `demo-user=${user.value}; path=/; samesite=lax`
@@ -103,7 +110,7 @@ const program = Effect.gen(function*() {
   // While checked, Alice's inbox answers only when it is unchecked: her late answer,
   // after Bob signed in, is never shown.
   const hold = document.querySelector<HTMLInputElement>("#hold-alice")!
-  hold.addEventListener("change", () => run(SubscriptionRef.set(holdAlice, hold.checked)))
+  listen(hold, "change", () => run(SubscriptionRef.set(holdAlice, hold.checked)))
 
   // The commit mode -------------------------------------------------------
   const native = Navigation.hasNativePrecommit()
@@ -117,7 +124,7 @@ const program = Effect.gen(function*() {
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="commit"]')) {
     input.checked = input.value === preference
     if (input.value === "native" && !native) input.disabled = true
-    input.addEventListener("change", () => {
+    listen(input, "change", () => {
       localStorage.setItem(PREFERENCE_KEY, input.value)
       location.reload()
     })
@@ -126,12 +133,12 @@ const program = Effect.gen(function*() {
   // The cache's storage ------------------------------------------------------
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="storage"]')) {
     input.checked = input.value === storage
-    input.addEventListener("change", () => {
+    listen(input, "change", () => {
       localStorage.setItem(STORAGE_KEY, input.value)
       location.reload()
     })
   }
-  $("#clear-storage").addEventListener("click", () => {
+  listen($("#clear-storage"), "click", () => {
     for (const area of [sessionStorage, localStorage]) {
       for (const key of Object.keys(area)) if (key.startsWith("effect-router") && key !== STORAGE_KEY && key !== PREFERENCE_KEY) area.removeItem(key)
     }
@@ -140,16 +147,16 @@ const program = Effect.gen(function*() {
 
   // Other ways to navigate ------------------------------------------------
   const told = $("#navigate-result")
-  $("#via-navigation").addEventListener("click", () => {
+  listen($("#via-navigation"), "click", () => {
     // Not the router's API: the browser's own, which the router hears like any other.
     const move = window.navigation.navigate(project.href({ id: orbitaId }))
     move.committed?.catch(() => undefined)
     move.finished?.catch(() => undefined)
   })
-  $("#via-location").addEventListener("click", () => {
+  listen($("#via-location"), "click", () => {
     location.href = project.href({ id: prismaId })
   })
-  $("#via-router").addEventListener("click", () => {
+  listen($("#via-router"), "click", () => {
     told.textContent = "router.navigate(…) en curso"
     run(
       router.navigate(project.href({ id: atlasId })).pipe(
@@ -161,8 +168,8 @@ const program = Effect.gen(function*() {
       ),
     )
   })
-  $("#via-back").addEventListener("click", () => run(router.back))
-  $("#via-reload").addEventListener("click", () => run(router.reload))
+  listen($("#via-back"), "click", () => run(router.back))
+  listen($("#via-reload"), "click", () => run(router.reload))
 
   // The status bar ----------------------------------------------------------
   let shown = -1
@@ -188,13 +195,13 @@ const program = Effect.gen(function*() {
     actionsSeen = state.actions
   }
   status()
-  router.subscribe(status)
+  yield* Effect.acquireRelease(Effect.sync(() => router.subscribe(status)), (stop) => Effect.sync(stop))
   return yield* Effect.never
 })
 
 // Every failure of the start is typed in E: the browser has no Navigation API, the
 // pages are not one per route, or #view is not there.
-Effect.runFork(
+const rootFiber = Effect.runFork(
   program.pipe(
     Effect.provide(AppLive),
     Effect.scoped,
@@ -208,3 +215,8 @@ Effect.runFork(
     }),
   ),
 )
+
+if (import.meta.hot) {
+  import.meta.hot.accept()
+  import.meta.hot.dispose(() => Effect.runPromise(Fiber.interrupt(rootFiber)))
+}

@@ -1,4 +1,4 @@
-import { Deferred, Effect, Predicate, Schema } from "effect"
+import { Effect, Predicate, Schema } from "effect"
 import { unsafeCoerce } from "../core/coerce"
 import type { CacheKey } from "../core/Store"
 import { ViewUnavailable } from "../core/errors"
@@ -21,13 +21,15 @@ import type { Motion, MotionInput } from "./Motion"
 /** What every view is given besides its own data. */
 export interface ViewTools {
   readonly url: URL
+  /** Aborted when this page, frame or layout is unmounted. */
+  readonly signal: AbortSignal
   /** The document to draw with: the page's in a browser, the request's own on a
    * server. A view makes its nodes with it, never with the global `document`, so the
    * same view draws in either, and two requests drawn at once never share one. */
   readonly document: Document
   /** Calls `listener` now and whenever the state of a link changes, for as long
    * as the view is on screen. `key` tells apart two links to one address. */
-  readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void) => void
+  readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void, signal?: AbortSignal) => void
   /** `history: "replace"` takes the current entry's place: what a page's own state in
    * its query (`?open=notes`) wants, so Back does not walk through every change. */
   readonly navigate: (href: string, options?: { readonly key?: string; readonly history?: "push" | "replace" }) => void
@@ -142,33 +144,31 @@ const slotOf = (routeId: string, input: unknown): Slot | undefined => {
     return { now: () => view, load: Effect.succeed(view) }
   }
   const unavailable = (reason: string) => new ViewUnavailable({ routeId, reason })
-  // The module, as an Effect: the import's failure and a module that is no view are
-  // ViewUnavailable, in E.
-  const fetch = Effect.tryPromise({ try: () => input.load(), catch: (error) => unavailable(reasonOf(error)) }).pipe(
-    Effect.flatMap((view) =>
-      Predicate.isFunction(view)
-        ? Effect.succeed(asView(view))
-        : Effect.fail(unavailable(`the module gave ${typeof view}, not a view`))
-    ),
-  )
   let loaded: View<any> | undefined
-  let loading: Deferred.Deferred<View<any>, ViewUnavailable> | undefined
+  let pending: { readonly promise: Promise<unknown>; readers: number } | undefined
+  const acquire = Effect.try({
+    try: () => {
+      const attempt = pending ??= { promise: input.load(), readers: 0 }
+      attempt.readers++
+      return attempt
+    },
+    catch: (error) => unavailable(reasonOf(error)),
+  })
   return {
     now: () => loaded,
-    load: Effect.suspend(() => {
-      if (loaded) return Effect.succeed(loaded)
-      if (loading) return Deferred.await(loading)
-      const waited = (loading = Deferred.makeUnsafe<View<any>, ViewUnavailable>())
-      // Loaded once, in a fiber of its own: whoever stops waiting does not stop it,
-      // and what it loads is kept. A failure is asked again on the next try.
-      const once = fetch.pipe(
-        Effect.tap((view) => Effect.sync(() => (loaded = view))),
-        Effect.tapError(() => Effect.sync(() => (loading = undefined))),
-        Effect.exit,
-        Effect.flatMap((exit) => Deferred.done(waited, exit)),
-      )
-      return Effect.andThen(Effect.forkDetach(once), Deferred.await(waited))
-    }).pipe(Effect.withSpan("Views.load", { attributes: { routeId } })),
+    load: Effect.suspend(() => loaded ? Effect.succeed(loaded) : Effect.acquireUseRelease(
+      acquire,
+      ({ promise }) => Effect.tryPromise({ try: () => promise, catch: (error) => unavailable(reasonOf(error)) }).pipe(
+        Effect.flatMap((view) => Predicate.isFunction(view)
+          ? Effect.sync(() => (loaded = asView(view)))
+          : Effect.fail(unavailable(`the module gave ${typeof view}, not a view`))),
+      ),
+      (attempt) => Effect.sync(() => {
+        // An import itself cannot be aborted. Once nobody waits for it, no fiber
+        // holds the registry or installs a view there if the import later settles.
+        if (--attempt.readers === 0) pending = undefined
+      }),
+    )).pipe(Effect.withSpan("Views.load", { attributes: { routeId } })),
   }
 }
 

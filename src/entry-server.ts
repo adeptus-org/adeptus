@@ -15,6 +15,7 @@ import { dom } from "./demo/views"
  * project read on the server through the same query, and its entry shipped with it. */
 export const render = (request: Request, template: string): Promise<Response> => {
   const handle = ServerRouter.handler({
+    requestLayer: services,
     routes,
     pages,
     template,
@@ -31,16 +32,19 @@ export const render = (request: Request, template: string): Promise<Response> =>
         ? 404
         : undefined,
   })
+  return Effect.runPromise(handle(request))
+}
+
+const services = (request: Request) => {
   // The API the query reads, at the request's own origin: the server has no page to be relative to.
   // Who the request is for: the demo's cookie, as the client's session writes it. The
   // render carries that identity; a client of another session adopts none of it.
   const cookie = request.headers.get("cookie")?.match(/(?:^|; )demo-user=(\w+)/)?.[1]
   const user = Option.getOrElse(Schema.decodeUnknownOption(DemoUser)(cookie), () => "alice" as const)
-  const services = QueriesLive.pipe(
+  return QueriesLive.pipe(
     Layer.provideMerge(ProjectApiFake),
     Layer.provide(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(user), HoldAlice.layer)),
     Layer.provide(Layer.succeed(ApiOrigin, new URL(request.url).origin)),
     Layer.merge(Session.fixed(user)),
   )
-  return Effect.runPromise(handle(request).pipe(Effect.provide(services)))
 }
