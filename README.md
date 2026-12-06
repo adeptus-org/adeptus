@@ -215,7 +215,9 @@ del servidor que le da la app (`dom: (html) => parseHTML(html)`, linkedom en la 
 queries que lee (`entries`: clave, query y resultado codificado con el JSON de su `success`), escapado
 como `HtmlServer.serializeState` de effect/ui. Si las vistas no corren en el servidor, sale sin dibujar
 y la pinta el cliente. Status: `Failed` 500, `Ready` 200, o el que diga `status` (la demo da 404 a un
-proyecto que no existe). Los resources arrancan en el cliente.
+proyecto que no existe). Los resources que son queries arrancan también en el servidor, en
+cuanto están los datos de su ruta: los que llegan antes de dibujar van con la primera pantalla, y el
+resto, en streaming; los que son un Effect arrancan en el cliente.
 
 Una dependencia adquirida por petición, por ejemplo una conexión usada por un resource tardío, se
 declara en `requestLayer: (request) => layer`. El handler la libera al terminar o cancelar el body,
@@ -296,7 +298,8 @@ El detalle:
     `.`), construirla puede fallar con `HrefError` (`InvalidRouteParams | InvalidSearch`): `link` lo da en el
     canal E de un Effect, `hrefResult` como `Result`, y `href`, que una vista llama al dibujar y es
     síncrono, lanza ese mismo error: es el único `throw` del router.
-  - `resources`: datos no críticos que arrancan después del commit y llegan solos, cada uno con su
+  - `resources`: datos no críticos que no retienen el commit: arrancan en cuanto están los datos de
+    su ruta (al lado de un layout más lento, no después) y llegan solos, cada uno con su
     estado (`Loading`, `Ready`, `Failed`) y en el cache, así que Atrás los encuentra cargados.
   - `search`: la query de la dirección, con Schema. Es también donde vive el estado propio de una
     página (qué secciones están abiertas en la ficha: `?open=notes,members`): se comparte en un enlace,
