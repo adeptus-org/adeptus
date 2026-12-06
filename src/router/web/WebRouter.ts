@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, Layer, Schema, Scope } from "effect"
+import { Cause, Context, Effect, Exit, FiberSet, Layer, Schema, Scope } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import { NavigationUnsupported } from "../navigation/Navigation"
 import * as Renderer from "../core/Renderer"
@@ -177,6 +177,13 @@ export interface App<Rt extends AnyRoute> {
   readonly dispose: () => Promise<void>
 }
 
+/** The app was disposed: its router is gone, and what was asked of it is not done. */
+export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed", {}) {
+  override get message() {
+    return "La app ya se cerró: su router no atiende más."
+  }
+}
+
 /** Runs an effect as a Promise that rejects with its error itself, not a wrapper. */
 const promise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
   Effect.runPromiseExit(effect).then((exit) => Exit.isSuccess(exit) ? exit.value : Promise.reject(Cause.squash(exit.cause)))
@@ -206,18 +213,34 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
   )
   // Built from these routes: read typed by them.
   const router = unsafeCoerce<RouterService<TreeOf<Routes>>>(Context.get(context, WebRouter))
+  // What the app is asked runs in the app's scope: disposing it interrupts what is
+  // under way, and what is asked after rejects with AppDisposed.
+  const fork = Effect.runSync(FiberSet.makeRuntime<never>().pipe(Effect.provideService(Scope.Scope, scope)))
+  let disposed = false
+  const command = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+    new Promise<A>((resolve, reject) => {
+      if (disposed) return reject(new AppDisposed())
+      const fiber = fork(effect)
+      fiber.addObserver((exit) => {
+        if (Exit.isSuccess(exit)) resolve(exit.value)
+        else reject(disposed && Cause.hasInterruptsOnly(exit.cause) ? new AppDisposed() : Cause.squash(exit.cause))
+      })
+    })
   return {
     router,
     mode: router.mode,
-    navigate: (href, navigateOptions) => promise(router.navigate(href, navigateOptions)),
-    act: (route, intent, href, fields) => promise(router.act(route, intent, href, fields)),
-    back: () => promise(router.back),
-    forward: () => promise(router.forward),
-    reload: () => promise(router.reload),
+    navigate: (href, navigateOptions) => command(router.navigate(href, navigateOptions)),
+    act: (route, intent, href, fields) => command(router.act(route, intent, href, fields)),
+    back: () => command(router.back),
+    forward: () => command(router.forward),
+    reload: () => command(router.reload),
     subscribe: router.subscribe,
     actionState: (source) => router.actionOf(router.snapshot(), source),
     onAction: router.onAction,
     snapshot: router.snapshot,
-    dispose: () => promise(Scope.close(scope, Exit.void)),
+    dispose: () => {
+      disposed = true
+      return promise(Scope.close(scope, Exit.void))
+    },
   }
 }
