@@ -2,12 +2,12 @@ import { chromium } from "playwright"
 import { createServer } from "vite"
 import assert from "node:assert/strict"
 
-// Each tab runs the unchanged DataCache over its own real window.localStorage adapter.
+// Each tab runs the unchanged Store over its own real window.localStorage adapter.
 // Hold the first version read *after* the synchronous storage access and before
-// its return to DataCache, so both tabs are guaranteed to have read zero.
+// its return to Store, so both tabs are guaranteed to have read zero.
 const testModule = `
 import { Effect, Schema } from "effect"
-import { DataCache } from "/src/router"
+import { Store } from "/src/router/advanced"
 export const write = async (value) => {
   const original = Storage.prototype.getItem;
   let armed = true;
@@ -24,18 +24,18 @@ export const write = async (value) => {
   };
   try {
     return await Effect.runPromise(Effect.gen(function* () {
-      const cache = yield* DataCache.DataCache;
+      const cache = yield* Store.Store;
       yield* cache.read("shared", { staleMillis: 60_000, force: true, load: Effect.succeed(value), schema: Schema.String });
       return yield* cache.version("shared");
-    }).pipe(Effect.provide(DataCache.layerLocalStorage)));
+    }).pipe(Effect.provide(Store.layerLocalStorage)));
   } finally { Storage.prototype.getItem = original; }
 };
 export const current = (seen) => Effect.runPromise(Effect.gen(function* () {
-  const cache = yield* DataCache.DataCache;
+  const cache = yield* Store.Store;
   const current = [];
   for (const token of seen) current.push(yield* cache.isCurrent("shared", token));
   return { version: yield* cache.version("shared"), current };
-}).pipe(Effect.provide(DataCache.layerLocalStorage)));
+}).pipe(Effect.provide(Store.layerLocalStorage)));
 `
 const waiters = []
 const server = await createServer({logLevel: "error", server: { host: "127.0.0.1", port: 0 }, plugins: [{

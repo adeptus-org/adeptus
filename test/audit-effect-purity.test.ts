@@ -1,0 +1,275 @@
+// @vitest-environment happy-dom
+// From the second Effect audit (route-query c3f242d): time, logs and state changes
+// go through Effect, so a test owns them.
+import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope } from "effect"
+import { parseHTML } from "linkedom"
+import { TestClock } from "effect/testing"
+import { expect, it } from "vitest"
+import { Query, Route, Router } from "../src/router"
+import { Navigation, Store } from "../src/router/advanced"
+import * as KeyedLock from "../src/router/core/KeyedLock"
+import { ServerRouter } from "../src/router/server"
+import { Page, WebRouter } from "../src/router/web"
+import { valueQuery } from "./support/value-query"
+
+const text = (value: string) => document.createTextNode(value)
+
+/** The memory history, with every navigation started by `source`, as a click on it. */
+const fromSource = (initial: string, source: Element) =>
+  Layer.effect(
+    Navigation.Navigation,
+    Effect.map(Navigation.makeMemory(initial), ({ backend }) =>
+      Navigation.Navigation.of({
+        ...backend,
+        listen: (handler) => backend.listen({ ...handler, decide: (request) => handler.decide({ ...request, source }) }),
+      })),
+  )
+
+/** Lets every fiber the test started run as far as it can. */
+const drain = Effect.repeat(Effect.yieldNow, { times: 20 })
+
+it("an element says it is pending after `pendingAfter` on the app's clock, not the machine's", () =>
+  Effect.runPromise(
+    Effect.gen(function*() {
+      const gate = yield* Deferred.make<void>()
+      const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+      const slow = Route.define("/slow", { id: "slow", load: () => Effect.as(Deferred.await(gate), "slow") })
+      const host = document.createElement("main")
+      const link = document.createElement("a")
+      const scope = yield* Scope.make()
+      const built = yield* Layer.buildWithScope(
+        WebRouter.layer({
+          routes: [home, slow],
+          pages: [
+            Page.of(home, { views: { ready: (props) => text(props.data) } }),
+            Page.of(slow, { views: { ready: (props) => text(props.data) } }),
+          ],
+          root: host,
+          storage: "memory",
+          pendingAfter: 100,
+          navigation: fromSource("https://app.test/", link),
+        }),
+        scope,
+      )
+      const router = yield* WebRouter.typed([home, slow]).pipe(Effect.provide(built))
+      yield* drain
+      const going = yield* Effect.forkChild(router.navigate("/slow"))
+      yield* drain
+      expect(router.snapshot().origin?.phase).toBe("pending")
+      expect(link.getAttribute("data-navigation")).toBeNull()
+      yield* TestClock.adjust("99 millis")
+      yield* drain
+      expect(link.getAttribute("data-navigation")).toBeNull()
+      yield* TestClock.adjust("1 millis")
+      yield* drain
+      expect(link.getAttribute("data-navigation")).toBe("pending")
+      yield* Deferred.succeed(gate, undefined)
+      yield* Fiber.join(going)
+      yield* drain
+      expect(host.textContent).toBe("slow")
+      expect(link.getAttribute("data-navigation")).toBeNull()
+      yield* Scope.close(scope, Exit.void)
+    }).pipe(Effect.provide(TestClock.layer())),
+  ))
+
+it("a layout without its outlet warns through the app's Logger", () =>
+  Effect.runPromise(
+    Effect.gen(function*() {
+      const logged: Array<string> = []
+      const capture = Logger.make(({ message, logLevel }) => {
+        logged.push(`${logLevel}: ${String(message)}`)
+      })
+      const child = Route.define("/inside", { id: "inside", load: () => Effect.succeed("inside") })
+      const shell = Route.define("/", { id: "shell", load: () => Effect.succeed("shell"), children: [child] })
+      const host = document.createElement("main")
+      const scope = yield* Scope.make()
+      yield* Layer.buildWithScope(
+        WebRouter.layer({
+          routes: [shell],
+          pages: [
+            // No element marked data-router-outlet: the router adds one, and says so.
+            Page.of(shell, { views: { ready: () => document.createElement("section") } }),
+            Page.of(child, { views: { ready: (props) => text(props.data) } }),
+          ],
+          root: host,
+          storage: "memory",
+          navigation: Navigation.layerMemory("https://app.test/inside"),
+        }),
+        scope,
+      ).pipe(Effect.provide(Logger.layer([capture])))
+      yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("inside"))
+      expect(logged.some((line) => line.includes("has no element marked data-router-outlet"))).toBe(true)
+      yield* Scope.close(scope, Exit.void)
+    }),
+  ))
+
+it("a key's write lock lives only while a write holds it or waits for it", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const locks = yield* KeyedLock.make
+    const inside = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const order: Array<string> = []
+    const first = yield* Effect.forkChild(locks.withLock("a")(Effect.gen(function*() {
+      order.push("first in")
+      yield* Deferred.succeed(inside, undefined)
+      yield* Deferred.await(release)
+      order.push("first out")
+    })))
+    yield* Deferred.await(inside)
+    const second = yield* Effect.forkChild(locks.withLock("a")(Effect.sync(() => order.push("second"))))
+    yield* drain
+    expect(order).toEqual(["first in"])
+    expect(yield* locks.held).toEqual(["a"])
+    yield* Deferred.succeed(release, undefined)
+    yield* Fiber.join(first)
+    yield* Fiber.join(second)
+    expect(order).toEqual(["first in", "first out", "second"])
+    // A thousand keys written once each leave no lock behind.
+    yield* Effect.forEach(Array.from({ length: 1000 }, (_, i) => `k${i}`), (key) => locks.withLock(key)(Effect.void), {
+      concurrency: 16,
+      discard: true,
+    })
+    expect(yield* locks.held).toEqual([])
+  }))))
+
+it("the store's writes of many keys keep counting, one at a time per key", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const store = yield* Store.Store
+    const keys = Array.from({ length: 50 }, (_, i) => Store.key<number>(`n${i}`))
+    yield* Effect.forEach(keys, (key) => store.adopt(key, 0, { lifetime: { freshFor: 60_000, usableFor: null } }), { discard: true })
+    yield* Effect.forEach(keys.flatMap((key) => [key, key, key]), (key) => store.update(key, (n) => n + 1), {
+      concurrency: "unbounded",
+      discard: true,
+    })
+    expect(keys.map((key) => store.peek(key, Infinity)?.data)).toEqual(keys.map(() => 3))
+  }).pipe(Effect.provide(Store.layerMemory)))))
+
+it("a value held goes stale when the TestClock says so", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const store = yield* Store.Store
+    yield* store.read("k", { staleMillis: 1_000, force: false, load: Effect.succeed(1) })
+    expect(store.peek("k", 1_000)?.stale).toBe(false)
+    yield* TestClock.adjust("999 millis")
+    expect((yield* store.read("k", { staleMillis: 1_000, force: false, load: Effect.succeed(2) })).source).toBe("cache")
+    yield* TestClock.adjust("1 millis")
+    expect(store.peek("k", 1_000)?.stale).toBe(true)
+  }).pipe(Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))))
+
+it("two changes of one layout's resources at once both stay", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const a = yield* Deferred.make<string>()
+    const b = yield* Deferred.make<string>()
+    const page = Route.define("/p", { id: "p", load: () => Effect.succeed("p") })
+    const shell = Route.define("/", {
+      id: "shell",
+      load: () => Effect.succeed("shell"),
+      resources: () => ({ a: Route.query(A.query, {}), b: Route.query(B.query, {}) }),
+      children: [page],
+    })
+    const A = valueQuery("test/audit/a", Schema.String, Deferred.await(a))
+    const B = valueQuery("test/audit/b", Schema.String, Deferred.await(b))
+    const router = yield* Router.make({ routes: [shell] }).pipe(Effect.provide(Layer.mergeAll(A.layer, B.layer)))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    // Both answers at once: each change of the layout is worked out from the state it
+    // changes, in one step, so neither writes over the other.
+    yield* Effect.all([Deferred.succeed(a, "A"), Deferred.succeed(b, "B")])
+    yield* Effect.promise(() =>
+      expect.poll(() => {
+        const screen = router.snapshot().screen
+        return screen._tag === "Ready" ? screen.layouts[0]?.resources : null
+      }).toEqual({ a: { _tag: "Ready", value: "A" }, b: { _tag: "Ready", value: "B" } })
+    )
+  }).pipe(
+    Effect.provide(Store.layerMemory),
+    Effect.provide(Navigation.layerMemory("https://app.test/p")),
+  ))))
+
+it("a screen drawn on the server logs through the request's own Logger", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const logged: Array<string> = []
+    const capture = Logger.make(({ message }) => {
+      logged.push(String(message))
+    })
+    const Item = Schema.Struct({ id: Schema.String })
+    class ItemById extends Query.Service<ItemById>()("test/audit/ItemById", { args: { id: Schema.String }, success: Item }) {
+      static readonly layer = this.toLayer(({ id }) => Effect.succeed({ id }))
+    }
+    const params = Schema.Struct({ id: Schema.String })
+    const item = Route.define("/items/:id", { id: "item", params, load: ({ params }) => Route.query(ItemById, { id: params.id }) })
+    const shell = Route.define("/items/:id", {
+      id: "shell",
+      params,
+      load: ({ params }) => Route.query(ItemById, { id: params.id }),
+      children: [item],
+    })
+    const handle = ServerRouter.handler({
+      routes: [shell],
+      pages: [
+        // No element marked data-router-outlet: the outlet adds one, and warns.
+        Page.of(shell, { views: { ready: (props) => props.document.createElement("section") } }),
+        Page.of(item, { views: { ready: (props) => props.document.createTextNode(props.data.id) } }),
+      ],
+      template: `<!doctype html><html><body><main id="view"></main></body></html>`,
+      dom: (html) => parseHTML(html),
+    })
+    const response = yield* handle(new Request("https://app.test/items/7")).pipe(
+      Effect.provide(ItemById.layer),
+      Effect.provide(Logger.layer([capture])),
+    )
+    expect(yield* Effect.promise(() => response.text())).toMatch(/<section><div[^>]*data-router-outlet[^>]*>7<\/div><\/section>/)
+    expect(logged.some((line) => line.includes("has no element marked data-router-outlet"))).toBe(true)
+  })))
+
+it("a view is told of its action when that changes, and not of changes elsewhere", () =>
+  Effect.runPromise(
+    Effect.gen(function*() {
+      const release = yield* Deferred.make<void>()
+      const item = Route.define("/item", {
+        id: "item",
+        load: () => Effect.succeed("item"),
+        actions: ({ action }) => ({ rename: action({ run: () => Deferred.await(release) }) }),
+      })
+      const told: Array<unknown> = []
+      const host = document.createElement("main")
+      const scope = yield* Scope.make()
+      const built = yield* Layer.buildWithScope(
+        WebRouter.layer({
+          routes: [item],
+          pages: [Page.of(item, {
+            views: {
+              ready: (props) => {
+                props.actionState("rename", (state) => told.push(state))
+                return props.document.createTextNode(props.data)
+              },
+            },
+          })],
+          root: host,
+          storage: "memory",
+          navigation: Navigation.layerMemory("https://app.test/item"),
+        }),
+        scope,
+      )
+      const router = yield* WebRouter.typed([item]).pipe(Effect.provide(built))
+      yield* drain
+      while (router.snapshot().screen._tag !== "Ready") yield* Effect.yieldNow
+      yield* drain
+      const form = new FormData()
+      form.set("intent", "rename")
+      form.set("title", "Órbita")
+      const sending = yield* Effect.forkChild(router.submit("/item", form))
+      while (told.length < 2) yield* Effect.yieldNow
+      // Changes the view shows nothing of: it is told nothing.
+      yield* router.store.invalidate("elsewhere")
+      yield* router.store.set(Store.key<string>("other"), "changed")
+      yield* drain
+      yield* Deferred.succeed(release, undefined)
+      yield* Fiber.join(sending)
+      yield* drain
+      expect(told).toEqual([
+        { status: "idle", input: null, message: null },
+        { status: "pending", input: { title: "Órbita" }, message: null },
+        { status: "idle", input: null, message: null },
+      ])
+      yield* Scope.close(scope, Exit.void)
+    }).pipe(Effect.provide(TestClock.layer())),
+  ))

@@ -1,15 +1,15 @@
 import { Deferred, Effect, Fiber, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { DataCache } from "../../src/router"
+import { Store } from "../../src/router/advanced"
 
 const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
-const key = DataCache.key<string>("lesson")
+const key = Store.key<string>("lesson")
 const opts = { staleMillis: 5_000, force: false, schema: Schema.String }
 
 it("an invalidation during a no-store load cannot grant permission to persist that result", () => run(Effect.gen(function* () {
-  const cache = yield* DataCache.make
+  const cache = yield* Store.make
   const started = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   const read = yield* Effect.forkChild(cache.read(key, { ...opts, tags: () => ["catalog"],
@@ -31,7 +31,7 @@ it("an invalidation during a no-store load cannot grant permission to persist th
 })))
 
 it("a slow persistence read cannot restore data over a later cache.set", () => run(Effect.gen(function* () {
-  const previous = yield* DataCache.make
+  const previous = yield* Store.make
   yield* previous.read(key, { ...opts, load: Effect.succeed("disk v1") })
   const underlying = yield* Persistence.Persistence
   const captured = yield* Deferred.make<void>()
@@ -40,7 +40,7 @@ it("a slow persistence read cannot restore data over a later cache.set", () => r
     ...store,
     get: req => store.get(req).pipe(Effect.tap(() => Effect.andThen(Deferred.succeed(captured, undefined), Deferred.await(release)))),
   })) })
-  const cache = yield* DataCache.make.pipe(Effect.provideService(Persistence.Persistence, slow))
+  const cache = yield* Store.make.pipe(Effect.provideService(Persistence.Persistence, slow))
   const read = yield* Effect.forkChild(cache.read(key, { ...opts, load: Effect.succeed("network") }))
   yield* Deferred.await(captured)
   yield* cache.set(key, "edit v2")
@@ -61,7 +61,7 @@ it("interrupting a write cannot leave updated memory and an accepted obsolete sn
       return Effect.andThen(Deferred.succeed(started, undefined), Effect.never)
     })),
   })
-  const cache = yield* DataCache.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, slow))
+  const cache = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, slow))
   yield* cache.read(key, { ...opts, load: Effect.succeed("v1") })
   const old = yield* cache.version(key)
   armed = true

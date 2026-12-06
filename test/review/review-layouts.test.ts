@@ -1,10 +1,11 @@
 import { Context, Deferred, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { DataCache, NavigationBackend, Route, Router } from "../../src/router"
-import { matchChain, selectRoute } from "../../src/router/Route"
+import { Route, Router } from "../../src/router"
+import { Store, Navigation } from "../../src/router/advanced"
+import { matchChain, selectRoute } from "../../src/router/core/Route"
 
-const scope = <A,E>(program: Effect.Effect<A,E,DataCache.DataCache | NavigationBackend.NavigationBackend | import("effect/Scope").Scope>) =>
-  Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(DataCache.layerMemory), Effect.provide(NavigationBackend.layerMemory("https://app.test/"))))
+const scope = <A,E>(program: Effect.Effect<A,E,Store.Store | Navigation.Navigation | import("effect/Scope").Scope>) =>
+  Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerMemory("https://app.test/"))))
 
 const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
 const layoutKeys = (screen: { _tag: string; layouts?: ReadonlyArray<{ key: string }> }) =>
@@ -67,19 +68,19 @@ describe("regresiones del contrato de navegación", () => {
   })
 
   it("los servicios de descendientes forman parte del contrato estático de Router.make", async () => {
-    class Store extends Context.Service<Store, {read: () => string}>()("review/ChildStore") {}
-    const child = Route.define("/p/c",{id:"child",load:()=>Effect.map(Store, store => store.read())})
+    class ChildStore extends Context.Service<ChildStore, {read: () => string}>()("review/ChildStore") {}
+    const child = Route.define("/p/c",{id:"child",load:()=>Effect.map(ChildStore, store => store.read())})
     const layout = Route.define("/p",{id:"layout",children:[child],load:()=>Effect.succeed("layout")})
     const program = Effect.gen(function*() {
       const router = yield* Router.make({routes:[layout]})
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).not.toBe("Loading"))
       return router.snapshot().screen._tag
-    }).pipe(Effect.scoped, Effect.provide(NavigationBackend.layerMemory("https://app.test/p/c")), Effect.provide(DataCache.layerMemory))
-    // Adapted to the fix: the type now requires Store, so leaving it out does not compile.
-    // @ts-expect-error The child's Store is part of what Router.make needs.
+    }).pipe(Effect.scoped, Effect.provide(Navigation.layerMemory("https://app.test/p/c")), Effect.provide(Store.layerMemory))
+    // Adapted to the fix: the type now requires ChildStore, so leaving it out does not compile.
+    // @ts-expect-error The child's ChildStore is part of what Router.make needs.
     const unchecked: Effect.Effect<string, never, never> = program
     void unchecked
-    expect(await Effect.runPromise(program.pipe(Effect.provideService(Store, { read: () => "stored" })))).toBe("Ready")
+    expect(await Effect.runPromise(program.pipe(Effect.provideService(ChildStore, { read: () => "stored" })))).toBe("Ready")
   })
 
   it("un escape de porcentaje mal formado en un parámetro de hoja se rechaza", () => {

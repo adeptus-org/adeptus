@@ -2,9 +2,11 @@ import { Cause, Effect, Exit, Option, Schema } from "effect"
 import { EventEmitter } from "node:events"
 import { afterEach, expect, it, vi } from "vitest"
 import { projectsApi } from "../../server/projects"
-import { atlasId, NextScenario, Project, ProjectApi } from "../../src/demo/api"
-import { DataCache, NavigationBackend, Route, Router } from "../../src/router"
-import { LoadDefect, LoadFailed } from "../../src/router/errors"
+import { atlasId, Project, ProjectApi } from "../../src/demo/api"
+import { HoldAlice, NextScenario, ProjectApiFake, SignedIn } from "../../src/demo/api.fake"
+import { Query, Route, Router } from "../../src/router"
+import { Store, Navigation } from "../../src/router/advanced"
+import { LoadDefect, LoadFailed } from "../../src/router/core/errors"
 
 // From the review of a9f6224 (edge cases). Where the finding was a type that
 // promised more than it held, the case is now a type error, kept as one.
@@ -15,7 +17,12 @@ afterEach(() => {
 })
 const apiRun = <A, E>(read: (s: ProjectApi["Service"]) => Effect.Effect<A, E>) =>
   Effect.runPromise(
-    Effect.flatMap(ProjectApi, read).pipe(Effect.provide(ProjectApi.fake()), Effect.provide(NextScenario.layer)),
+    Effect.flatMap(ProjectApi, read).pipe(
+      Effect.provide(ProjectApiFake),
+      Effect.provide(NextScenario.layer),
+      Effect.provide(SignedIn.layerAs("alice")),
+      Effect.provide(HoldAlice.layer),
+    ),
   )
 
 it("find no debe producir Project con una respuesta sin el UUID ni el resto del proyecto", async () => {
@@ -56,7 +63,9 @@ it("una anotación genérica de LoadFailed conserva el contrato de la construcci
 })
 
 it("una escritura de caché incompatible no debe romper una ruta persistida", async () => {
-  const page = Route.define("/", { id: "r", key: () => "project", load: () => Effect.succeed(7), persist: { data: Schema.Number } })
+  class Count extends Query.Service<Count>()("review/Count", { success: Schema.Number, staleTime: "1 minute" }) {}
+  const page = Route.define("/", { id: "r", load: () => Route.query(Count, {}), persist: true })
+  const project = Count.keyOf({})!
   const observation = await Effect.runPromise(
     Effect.gen(function*() {
       const router = yield* Router.make({ routes: [page] })
@@ -64,12 +73,12 @@ it("una escritura de caché incompatible no debe romper una ruta persistida", as
       const typed = page.cacheKey({ params: {}, url: new URL("https://example.test/") })
       if (Math.random() > 2) {
         // @ts-expect-error A plain string is no key: it says nothing of the value.
-        yield* router.cache.set("project", "incompatible")
+        yield* router.store.set(project, "incompatible")
         // @ts-expect-error The route's key says its value is a number.
-        yield* router.cache.set(typed, "incompatible")
+        yield* router.store.set(typed, "incompatible")
       }
       // Past the types (a key made untyped on purpose): refused at run time.
-      const write = yield* Effect.exit(router.cache.set(DataCache.key<unknown>("project"), "incompatible"))
+      const write = yield* Effect.exit(router.store.set(Store.key<unknown>(project), "incompatible"))
       yield* Effect.yieldNow
       const screen = router.snapshot().screen
       if (screen._tag !== "Ready") return null
@@ -77,8 +86,9 @@ it("una escritura de caché incompatible no debe romper una ruta persistida", as
       return { refused: Exit.isFailure(write) && Cause.hasDies(write.cause), data: typeof staticallyNumber }
     }).pipe(
       Effect.scoped,
-      Effect.provide(DataCache.layerMemory),
-      Effect.provide(NavigationBackend.layerMemory("https://example.test/")),
+      Effect.provide(Count.toLayer(() => Effect.succeed(7))),
+      Effect.provide(Store.layerMemory),
+      Effect.provide(Navigation.layerMemory("https://example.test/")),
     ),
   )
   expect(observation).toEqual({ refused: true, data: "number" })

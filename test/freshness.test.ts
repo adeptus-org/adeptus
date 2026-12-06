@@ -1,7 +1,8 @@
 import { Effect, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { DataCache, Freshness, NavigationBackend, Route, Router } from "../src/router"
+import { Route, Router } from "../src/router"
+import { Store, Freshness, Navigation } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
 const headers = (cacheControl: string, age?: string) => {
@@ -36,7 +37,7 @@ describe("Freshness.fromHeaders", () => {
   })
 
   it("reads a qualified no-cache as no-cache, and a delta past 2^31 as 2^31", () => {
-    expect(Freshness.fromHeaders(headers('max-age=60, no-cache="Set-Cookie"'))).toEqual({ freshFor: 0, staleFor: 0, keep: true })
+    expect(Freshness.fromHeaders(headers('max-age=60, no-cache="Set-Cookie"'))).toEqual({ freshFor: 0, staleFor: Number.POSITIVE_INFINITY, keep: true })
     expect(Freshness.fromHeaders(headers("max-age=99999999999999999999"))?.freshFor).toBe(2147483648 * 1000)
   })
 
@@ -48,8 +49,9 @@ describe("Freshness.fromHeaders", () => {
     })
     expect(Freshness.fromHeaders(headers("public, max-age=60", "45"))).toEqual({ freshFor: 15_000, staleFor: 0, keep: true })
   })
-  it("no-cache is stale at once, no-store is kept by nobody, must-revalidate has no stale window", () => {
-    expect(Freshness.fromHeaders(headers("no-cache, stale-while-revalidate=30"))).toEqual({ freshFor: 0, staleFor: 0, keep: true })
+  it("no-cache is stale at once and drawn while it is validated, no-store is kept by nobody, must-revalidate has no stale window", () => {
+    expect(Freshness.fromHeaders(headers("no-cache, stale-while-revalidate=30"))).toEqual({ freshFor: 0, staleFor: Number.POSITIVE_INFINITY, keep: true })
+    expect(Freshness.fromHeaders(headers("no-cache, must-revalidate"))?.staleFor).toBe(0)
     expect(Freshness.fromHeaders(headers("no-store"))?.keep).toBe(false)
     expect(Freshness.fromHeaders(headers("max-age=10, must-revalidate, stale-while-revalidate=99"))?.staleFor).toBe(0)
   })
@@ -75,14 +77,14 @@ describe("a route with freshness: http", () => {
     })
     const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
     const program = Effect.gen(function*() {
-      const memory = yield* NavigationBackend.makeMemory("https://app.test/")
+      const memory = yield* Navigation.makeMemory("https://app.test/")
       const router = yield* Router.make({ routes: [home, feed] }).pipe(
-        Effect.provide(Layer.succeed(NavigationBackend.NavigationBackend, memory.backend)),
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* Effect.sleep("20 millis")
       return yield* body(router, modes)
     })
-    const services = DataCache.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+    const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
     return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, never, never>)
   }
 

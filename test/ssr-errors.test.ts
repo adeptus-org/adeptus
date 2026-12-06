@@ -1,0 +1,109 @@
+// A first screen that fails on a server: drawn there with its error view and the status
+// the app says, and shipped, so the client draws the same failure without loading again.
+// An error its query declares travels typed; a defect, as a bare marker.
+import { Effect, Layer, Schema } from "effect"
+import { parseHTML } from "linkedom"
+import { describe, expect, it } from "vitest"
+import { Query, Route, Router } from "../src/router"
+import { Navigation, Store } from "../src/router/advanced"
+import { ServerPayload, ServerRouter } from "../src/router/server"
+import { Page } from "../src/router/web"
+
+class NotFound extends Schema.TaggedError<NotFound>()("NotFound", { id: Schema.String, reason: Schema.String }) {}
+const fetches: Array<string> = []
+
+class ItemById extends Query.Service<ItemById>()("test/ssr-errors/ItemById", {
+  args: { id: Schema.String },
+  success: Schema.Struct({ id: Schema.String }),
+  error: NotFound,
+  staleTime: "1 minute",
+}) {
+  static readonly layer = this.toLayer(({ id }) =>
+    Effect.suspend(() => {
+      fetches.push(id)
+      if (id === "missing") return Effect.fail(new NotFound({ id, reason: "no such item" }))
+      if (id === "broken") return Effect.die(new Error("SECRET STACK DETAIL"))
+      return Effect.succeed({ id })
+    })
+  )
+}
+
+const item = Route.define("/items/:id", {
+  id: "item",
+  params: Schema.Struct({ id: Schema.String }),
+  load: ({ params }) => Route.query(ItemById, { id: params.id }),
+  onLoadError: () => "destination",
+})
+const routes = [item] as const
+const pages = [Page.of(item, { views: { ready: (props) => props.document.createTextNode(props.data.id) } })]
+const handle = ServerRouter.handler({
+  routes,
+  pages,
+  template: `<!doctype html><html><body><main id="view"></main></body></html>`,
+  dom: (html) => parseHTML(html),
+  errorView: (props) => {
+    const p = props.document.createElement("p")
+    p.className = "error"
+    p.textContent = props.error._tag === "LoadFailed" ? `not found: ${props.error.error.reason}` : "something broke"
+    return p
+  },
+  status: (state) => state.screen._tag === "Failed" && state.screen.error._tag === "LoadFailed" ? 404 : undefined,
+})
+
+const render = (path: string) =>
+  Effect.runPromise(Effect.gen(function*() {
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(ItemById.layer))
+    const html = yield* Effect.promise(() => response.text())
+    const raw = html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? ""
+    return { status: response.status, html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
+  }))
+
+const hydrate = (path: string, payload: ServerPayload) =>
+  Effect.runPromise(Effect.gen(function*() {
+    const memory = yield* Navigation.makeMemory(`https://app.test${path}`)
+    const router = yield* Router.make({ routes, hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+    )
+    yield* router.firstScreen
+    const first = router.snapshot().screen
+    const fetchesBefore = fetches.length
+    // Retry: loads it, as a reload would.
+    yield* Effect.exit(router.reload)
+    yield* Effect.sleep("20 millis")
+    return { first, fetchesBefore, fetchesAfterRetry: fetches.length }
+  }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ItemById.layer)), Effect.scoped))
+
+describe("a first screen that fails on the server", () => {
+  it("an error its query declares: drawn with its status, shipped typed, adopted without loading again", async () => {
+    fetches.length = 0
+    const { html, payload, status } = await render("/items/missing")
+    expect(status).toBe(404)
+    expect(html).toContain('<p class="error">not found: no such item</p>')
+    expect(payload).toMatchObject({ screen: "Failed", rendered: true })
+    expect(payload.entries).toEqual([{
+      key: ItemById.keyOf({ id: "missing" }),
+      query: "test/ssr-errors/ItemById",
+      lifetime: { freshFor: 0, usableFor: 0 },
+      result: { _tag: "Failure", error: { _tag: "NotFound", id: "missing", reason: "no such item" } },
+    }])
+    expect(fetches).toEqual(["missing"])
+    const client = await hydrate("/items/missing", payload)
+    expect(client.first).toMatchObject({ _tag: "Failed", error: { _tag: "LoadFailed", error: { _tag: "NotFound", reason: "no such item" } } })
+    // Drawn from what the server shipped: the client asked for nothing.
+    expect(client.fetchesBefore).toBe(1)
+    // A retry asks again.
+    expect(client.fetchesAfterRetry).toBe(2)
+  })
+
+  it("a defect: drawn as a failure, shipped as a bare marker with nothing of what happened", async () => {
+    fetches.length = 0
+    const { html, payload, status } = await render("/items/broken")
+    expect(status).toBe(500)
+    expect(html).toContain('<p class="error">something broke</p>')
+    expect(html).not.toContain("SECRET STACK DETAIL")
+    expect(payload.entries).toMatchObject([{ query: "test/ssr-errors/ItemById", result: { _tag: "Defect" } }])
+    const client = await hydrate("/items/broken", payload)
+    expect(client.first).toMatchObject({ _tag: "Failed", error: { _tag: "LoadDefect" } })
+    expect(client.fetchesBefore).toBe(1)
+  })
+})
