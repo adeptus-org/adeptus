@@ -25,6 +25,7 @@ import { CacheSource, SnapshotStamp, VersionToken } from "./Store"
 import type { CacheRead, Codec, StoreShape } from "./Store"
 import * as Query from "./Query"
 import { outputOf } from "./ServerPayload"
+import { holdsRedacted } from "./redacted"
 import type { LateEntry, ShippedEntry } from "./ServerPayload"
 import { SessionIdentity } from "./Session"
 import * as Freshness from "./Freshness"
@@ -933,7 +934,9 @@ export const make = <Rt extends AnyRoute>(
      * or what a server's render reserved; on a server (no `resources`), only queries. */
     const startResources = Effect.fnUntraced(function*(at: Found, url: URL, data: unknown, into: Started) {
       for (const [name, resource] of Object.entries(at.route.resourcesOf({ data, params: at.params, search: at.search }))) {
-        if (options.resources === false && !isRouteQuery(resource)) continue
+        // On a server, only what it may ship: a query, and none whose schemas hold a secret.
+        if (options.resources === false && (!isRouteQuery(resource) ||
+          [resource.source.definition.args, resource.source.definition.success, resource.source.definition.error].some(holdsRedacted))) continue
         const read = yield* resourceRead(at, url, name, resource)
         if (reserved.has(read.key) || into.has(read.key) || store.peek(read.key, Infinity)) continue
         const fiber = yield* Effect.forkIn(readKey(read.key, read.staleMillis, at, read.load, false, read.schema, read.freshness, read.tags), scope)

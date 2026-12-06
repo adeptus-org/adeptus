@@ -205,6 +205,10 @@ load: ({ params }) =>
   Una salida que no decodifica no se adopta: el cliente corre el `load`.
 - Un `load` que devuelve un Effect sin `Route.output` funciona igual en el cliente, pero el servidor no
   lo dibuja: queda para el cliente.
+- Lo que un Schema marca como secreto (`Schema.Redacted`, en los `args`, `success` o `error` de una
+  query o en la salida de `Route.output`) nunca sale del servidor: una pantalla cuyos datos lo
+  tienen la dibuja el cliente, y un resource que lo tiene no se manda, no se manda en streaming ni
+  se carga en el servidor: lo carga el cliente. El servidor lo avisa una vez por query o ruta.
 - `persist: { data }` ya no existe: el Schema de los datos es el de `Route.output`, o el `success` de la
   query si el `load` devuelve `Route.query`.
 

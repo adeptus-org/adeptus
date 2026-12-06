@@ -14,6 +14,7 @@ export { LateEntry, PAYLOAD_ID, ServerPayload, ShippedEntry }
 import { unsafeCoerce } from "../core/coerce"
 import type { LoadError } from "../core/errors"
 import { appServices } from "../core/services"
+import { holdsRedacted } from "../core/redacted"
 import * as Navigation from "../navigation/Navigation"
 import * as defaults from "../web/defaults"
 import { Outlet } from "../web/Outlet"
@@ -217,6 +218,12 @@ interface Pending {
 }
 
 /** The page for a request, run in the request's scope, with its history and its store. */
+/** What a handler already said holds a `Schema.Redacted`: said once each. */
+const warnedFor = new WeakMap<object, Set<string>>()
+const tellRedacted = (names: Array<string>) =>
+  Effect.forEach(names.splice(0), (what) =>
+    Effect.logWarning(`The ${what} holds a Schema.Redacted: it is never shipped from the server, and the client loads it.`), { discard: true })
+
 const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
   options: HandlerOptions<Routes, Pages>,
   request: Request,
@@ -259,10 +266,27 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     }
     // Drawn here only if each level's data can be shipped: a query's entry, or a load's
     // output with its schema (`Route.output`). Asking a load which it is runs nothing.
-    const byQuery = chain !== null &&
-      [...chain.layouts, chain.page].every((at) =>
-        at.route.queryOf(at.params, url, at.search) !== null || at.route.dataSchemaOf(at.params, url, at.search) !== undefined
-      )
+    // One whose schema holds a `Schema.Redacted` never leaves the server: the client
+    // draws that screen and loads it.
+    const redacted: Array<string> = []
+    const warnRedacted = (what: string) => {
+      const warned = warnedFor.get(options) ?? new Set<string>()
+      warnedFor.set(options, warned)
+      if (!warned.has(what)) redacted.push(what)
+      warned.add(what)
+    }
+    const shippable = (at: NonNullable<typeof chain>["page"]): boolean => {
+      const query = at.route.queryOf(at.params, url, at.search)
+      const schemas = query
+        ? [query.source.definition.args, query.source.definition.success, query.source.definition.error]
+        : [at.route.dataSchemaOf(at.params, url, at.search)]
+      if (schemas.some((schema) => schema === undefined)) return false
+      if (!schemas.some((schema) => schema !== undefined && holdsRedacted(schema))) return true
+      warnRedacted(query ? `query ${query.source.definition.name}` : `route ${at.route.id}`)
+      return false
+    }
+    const byQuery = chain !== null && [...chain.layouts, chain.page].every(shippable)
+    yield* tellRedacted(redacted)
     if (!chain || chain.page.invalid !== null || !byQuery) {
       const status = !chain ? 404 : chain.page.invalid !== null ? 400 : 200
       return clientOnly(status, !chain ? "NotFound" : chain.page.invalid !== null ? "Invalid" : "Loading", chain?.page.route.id ?? null)
@@ -335,6 +359,11 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       for (const [i, at] of branch.entries()) {
         for (const resource of Object.values(at.route.resourcesOf({ data: dataOf(i), params: at.params, search: at.search }))) {
           if (!isRouteQuery(resource)) continue
+          const definition = resource.source.definition
+          if ([definition.args, definition.success, definition.error].some(holdsRedacted)) {
+            warnRedacted(`query ${definition.name}`)
+            continue
+          }
           const encodedKey = yield* Effect.option(Query.entryKey(resource.source.definition, resource.args))
           if (Option.isNone(encodedKey)) continue
           const key = encodedKey.value
@@ -344,6 +373,8 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
         }
       }
     }
+
+    yield* tellRedacted(redacted)
 
     const payload = (rendered: boolean): ServerPayload => ({
       render,
