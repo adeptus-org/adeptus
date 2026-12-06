@@ -903,7 +903,11 @@ export const make = <Rt extends AnyRoute>(
         })
 
         if (!found) return commit({ screen: notFound(url) })
-        if (found.invalid) return commit({ screen: invalid(url, found) })
+        if (found.invalid) {
+          // Drawn by the route's error view: its code is got ready first, as any screen's.
+          yield* Effect.ignore(prepare({ routeIds: [found.route.id], state: "error" }))
+          return commit({ screen: invalid(url, found) })
+        }
 
         const route = found.route
         // A visit kept with data that something newer has replaced may point at what is
@@ -1043,7 +1047,17 @@ export const make = <Rt extends AnyRoute>(
             return { _tag: "Cancel" } as const
           })
         const preparing = yield* Effect.forkChild(prepare({ routeIds: readyIds, state: "ready" }))
-        const { failure, held, layoutResults, loaded } = yield* loadChain(force)
+        // A navigation that can still be held cannot commit without its views: if they
+        // fail first, it fails at its origin then, without waiting for its data, whose
+        // load goes on into the store. Whichever fails first is the one told.
+        const viewFailed = Fiber.join(preparing).pipe(
+          Effect.matchEffect({ onFailure: (error) => Effect.succeed(error), onSuccess: () => Effect.never }),
+        )
+        const first = request.deferred
+          ? yield* Effect.raceFirst(Effect.map(loadChain(force), Result.succeed), Effect.map(viewFailed, Result.fail))
+          : Result.succeed(yield* loadChain(force))
+        if (Result.isFailure(first)) return yield* failAtOrigin(first.failure)
+        const { failure, held, layoutResults, loaded } = first.success
         if (failure && Result.isFailure(failure.result)) {
           const error = failure.result.failure
           const placement = error._tag === "LoadFailed" ? failure.at.route.placementOf(error.error) : "destination"

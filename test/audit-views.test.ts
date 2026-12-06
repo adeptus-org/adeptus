@@ -1,0 +1,58 @@
+// @vitest-environment happy-dom
+// From the Effect audit of 454e357: what the views need, and when it is told.
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
+import { expect, it } from "vitest"
+import { Route, Router, ViewUnavailable } from "../src/router"
+import { Navigation, Renderer, Store } from "../src/router/advanced"
+import { Page, WebRouter } from "../src/router/web"
+
+it("fails a when-ready navigation at its origin as soon as its views fail, without waiting for its data", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const release = yield* Deferred.make<void>()
+    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const slow = Route.define("/slow", { id: "slow", load: () => Effect.as(Deferred.await(release), "slow") })
+    // A renderer whose views for /slow cannot be had.
+    const renderer = Renderer.layer({
+      show: (_, apply) => apply,
+      prepare: (target) =>
+        target.routeIds.includes("slow") ? Effect.fail(new ViewUnavailable({ routeId: "slow", reason: "offline" })) : Effect.void,
+    })
+    const router = yield* Router.make({ routes: [home, slow] }).pipe(Effect.provide(renderer))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const going = yield* Effect.forkChild(Effect.exit(router.navigate("/slow")))
+    const told = yield* Fiber.join(going).pipe(Effect.timeoutOption("200 millis"))
+    expect(told._tag).toBe("Some")
+    const exit = told._tag === "Some" ? told.value : null
+    expect(exit && Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" && exit.cause.reasons[0].error._tag)
+      .toBe("ViewUnavailable")
+    expect(router.link(router.snapshot(), "/slow").status).toBe("error")
+    yield* Deferred.succeed(release, undefined)
+  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerMemory("https://app.test/")))))
+
+it("loads a route's lazy error view before it draws the address that does not decode", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    let imports = 0
+    const item = Route.define("/items/:n", {
+      id: "item",
+      params: Schema.Struct({ n: Schema.FiniteFromString }),
+      load: () => Effect.succeed(1),
+    })
+    const pages = [Page.of(item, {
+      views: {
+        ready: () => document.createTextNode("item"),
+        error: Page.lazy(() => {
+          imports++
+          return Promise.resolve(() => document.createTextNode("the item's own error"))
+        }),
+      },
+    })]
+    const host = document.createElement("main")
+    const scope = yield* Scope.make()
+    yield* Layer.buildWithScope(
+      WebRouter.layer({ routes: [item], pages, root: host, storage: "memory", navigation: Navigation.layerMemory("https://app.test/items/x") }),
+      scope,
+    )
+    yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("the item's own error"))
+    expect(imports).toBe(1)
+    yield* Scope.close(scope, Exit.void)
+  })))
