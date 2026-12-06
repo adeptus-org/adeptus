@@ -418,3 +418,16 @@ export function checkRouteQuery() {
   Route.define("/q/:id", { id: "timed", params, query: ({ params }) => Route.query(ItemById, { id: params.id }), staleTime: "1 second" })
   return [data, error, services]
 }
+
+// Guards give their branch services: a child reads what its layout's guard gave, and
+// the app is not asked for it; a route outside the branch still is.
+class Viewer extends Context.Service<Viewer, string>()("types/Viewer") {}
+const giveViewer = Route.guard(Effect.succeed(Context.make(Viewer, "viewer")))
+const readsViewer = Route.define("/guarded/child", {
+  id: "reads-viewer",
+  load: () => Effect.gen(function*() { return yield* Viewer }),
+})
+const guardedLayout = Route.define("/guarded", { id: "guarded", load: () => Effect.void, guards: [giveViewer], children: [readsViewer] })
+const unguarded = Route.define("/alone", { id: "alone", load: () => Effect.gen(function*() { return yield* Viewer }) })
+export const branchGiven: [Viewer] extends [ServicesOf<typeof guardedLayout>] ? false : true = true
+export const siblingAsks: [Viewer] extends [ServicesOf<typeof unguarded>] ? true : false = true

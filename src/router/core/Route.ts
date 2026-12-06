@@ -1,4 +1,6 @@
 import { Cause, Duration, Effect, Exit, Option, Result, Schema, SchemaIssue } from "effect"
+import { Context as ContextModule } from "effect"
+import type { Context } from "effect"
 import { unsafeCoerce } from "./coerce"
 import type { CacheKey } from "./Store"
 import { InvalidRouteParams, InvalidSearch, LoadError } from "./errors"
@@ -182,6 +184,114 @@ export type ActionResultOf<Rt, K extends IntentOf<Rt>> = ActionsOf<Rt>[K] extend
 export type ActionFailureOf<Rt, K extends IntentOf<Rt>> = ActionsOf<Rt>[K] extends
   ActionSpec<any, any, any, any, infer E, any, any> ? E : never
 
+// Guards ------------------------------------------------------------------------
+
+/** A guard's way out to another address: `Route.redirect("/login")`. Not an error of
+ * the route's: the router follows it, never shows it. */
+export class Redirect extends Schema.TaggedError<Redirect>()("Redirect", { href: Schema.String }) {}
+
+/** Leads elsewhere instead of opening the route: a click ends at `href` with no
+ * entry of the guarded address in the history; Back or a reload replace it; a
+ * server answers 302. */
+export const redirect = (href: string): Effect.Effect<never, Redirect> => Effect.fail(new Redirect({ href }))
+
+/** What a guard is handed: the address of the route it guards, decoded with its schemas. */
+export interface GuardContext {
+  readonly url: URL
+  readonly params: Values
+  readonly search: Values
+}
+
+/**
+ * Runs before a route's branch loads anything: it lets it open, giving services to
+ * what comes after it (the next guards, the route's load, resources and actions, and
+ * its children's), fails with a typed error (shown as a load's, at its origin or its
+ * destination), or redirects (`Route.redirect`).
+ */
+export interface Guard<Out, E, In> {
+  readonly _tag: "Guard"
+  readonly run: (context: GuardContext) => Effect.Effect<Context.Context<Out>, E | Redirect, In>
+}
+export type AnyGuard = Guard<never, any, any>
+export type Guards = ReadonlyArray<AnyGuard>
+
+/** A guard from an Effect that gives the services it opens the branch with, or from a
+ * function of the address it guards. */
+export const guard = <Out, E, In>(
+  run: Effect.Effect<Context.Context<Out>, E, In> | ((context: GuardContext) => Effect.Effect<Context.Context<Out>, E, In>),
+): Guard<Out, Exclude<E, Redirect>, In> => ({
+  _tag: "Guard",
+  run: unsafeCoerce<Guard<Out, Exclude<E, Redirect>, In>["run"]>(Effect.isEffect(run) ? () => run : run),
+})
+
+/** How a branch's guards went: open, with the services they gave; led elsewhere; or
+ * refused, at the route whose guard refused, with its error (a defect is `Cause`). A
+ * union of Effects' outcomes, not data: it carries a context. */
+export type GuardOutcome =
+  | { readonly _tag: "Open"; readonly context: Context.Context<never> }
+  | { readonly _tag: "Redirect"; readonly href: string; readonly at: AnyRoute }
+  | { readonly _tag: "Refused"; readonly at: AnyRoute; readonly cause: Cause.Cause<unknown> }
+
+/** A route of a branch to guard, with its address decoded. */
+export interface GuardedRoute {
+  readonly route: AnyRoute
+  readonly params: Values
+  readonly search: Values
+}
+
+/**
+ * Runs the guards of a branch (its layouts, outermost first, then its page), each with
+ * what the ones before it gave over `start`. `reuse` gives what a route's guards gave
+ * before, when it may be kept (a layout that stays, for the same session): its guards
+ * do not run again. `passed` is told what each route's guards gave, for that reuse.
+ */
+export const runGuards = Effect.fnUntraced(function*(
+  branch: ReadonlyArray<GuardedRoute>,
+  url: URL,
+  start: Context.Context<never>,
+  reuse: (at: GuardedRoute) => Context.Context<never> | undefined = () => undefined,
+  passed: (at: GuardedRoute, context: Context.Context<never>) => void = () => undefined,
+): Effect.fn.Return<GuardOutcome> {
+  let context = start
+  for (const at of branch) {
+    const kept = reuse(at)
+    if (kept) {
+      context = kept
+      continue
+    }
+    for (const one of at.route.guards) {
+      // What it needs is in `context`: the app's services and what the guards before it
+      // gave, which the route's types required of the app.
+      const ran = unsafeCoerce<Effect.Effect<Context.Context<never>, unknown>>(
+        Effect.provide(one.run({ url, params: at.params, search: at.search }), context),
+      )
+      const exit = yield* Effect.exit(ran)
+      if (Exit.isSuccess(exit)) {
+        context = ContextModule.merge(context, exit.value)
+        continue
+      }
+      if (Cause.hasInterruptsOnly(exit.cause)) return yield* Effect.interrupt
+      const failure = Cause.findError(exit.cause)
+      if (Result.isSuccess(failure) && failure.success instanceof Redirect) {
+        return { _tag: "Redirect", href: failure.success.href, at: at.route }
+      }
+      return { _tag: "Refused", at: at.route, cause: exit.cause }
+    }
+    passed(at, context)
+  }
+  return { _tag: "Open", context }
+})
+
+type GuardOut<G> = G extends Guard<infer Out, any, any> ? Out : never
+type GuardError<G> = G extends Guard<any, infer E, any> ? E : never
+type GuardIn<G> = G extends Guard<any, any, infer In> ? In : never
+/** What the guards of a route need, in their order: each may use what those before it give. */
+type GuardsNeed<G extends Guards, Given = never> = G extends readonly [infer Head, ...infer Tail extends Guards]
+  ? Exclude<GuardIn<Head>, Given> | GuardsNeed<Tail, Given | GuardOut<Head>>
+  : never
+/** What a route's guards give its branch. */
+type GuardsGive<G extends Guards> = GuardOut<G[number]>
+
 // Options -----------------------------------------------------------------------
 
 /** How long a route's data is fresh: its `staleTime`, or what its response's
@@ -236,8 +346,13 @@ type RouteOptions<
   Res extends Resources,
   Acts extends Actions = {},
   Ch extends ReadonlyArray<AnyRoute> = [],
+  G extends Guards = [],
 > = DataSource<Params, Search, Data, E, R> & {
   readonly id: Id
+  /** Run in their order, before anything of the branch loads (its own data, its
+   * children's, its resources, an action sent to it): see `Route.guard`. A layout's
+   * guards stay passed while its children change, for one session and its params. */
+  readonly guards?: G
   /** What changes this route's page can send, by name. */
   readonly actions?: (builder: ActionBuilder<Params, Data, Search>) => Acts
   readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
@@ -290,8 +405,9 @@ type WithParams<
   Acts extends Actions,
   Ch extends ReadonlyArray<AnyRoute>,
   SS extends SearchSchema | undefined,
+  G extends Guards,
 > =
-  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, Ch>
+  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, Ch, G>
   & {
     readonly params: S & CheckKeys<NoInfer<Path>, NoInfer<S>>
     /** The query's fields, typed: what the loader, the key, the actions and the views
@@ -308,8 +424,9 @@ type WithoutParams<
   Acts extends Actions,
   Ch extends ReadonlyArray<AnyRoute>,
   SS extends SearchSchema | undefined,
+  G extends Guards,
 > =
-  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, Ch>
+  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, Ch, G>
   & { readonly params?: never; readonly search?: SS }
   & ([PathKeys<NoInfer<Path>>] extends [never] ? unknown : never)
 
@@ -348,6 +465,8 @@ export interface AnyRoute {
   readonly actionsOf: Actions
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
   readonly children: ReadonlyArray<AnyRoute>
+  /** What runs before the branch loads, in order. */
+  readonly guards: Guards
   /** The query an address reads its data from, when the route's `load` returns one
    * (`Route.query`): asked of the load without running anything. Null otherwise. */
   readonly queryOf: (params: Values, url: URL, search: Values) => AnyRouteQuery | null
@@ -365,6 +484,7 @@ export interface DefinedRoute<
   Acts extends Actions = {},
   Ch extends ReadonlyArray<AnyRoute> = [],
   SS extends SearchSchema | undefined = undefined,
+  G extends Guards = [],
 > extends AnyRoute {
   readonly id: Id
   readonly path: Path
@@ -393,8 +513,13 @@ export interface DefinedRoute<
     readonly params: Decoded<S>
     readonly search: DecodedSearch<SS>
     readonly data: Data
-    readonly error: E
-    readonly services: R | ResourceServices<Res> | ActionServices<Acts>
+    /** The load's errors and its guards'. */
+    readonly error: E | GuardError<G[number]>
+    /** What the branch needs from the app: its own and its children's, but what its
+     * guards give it, and what the guards themselves need. */
+    readonly services:
+      | Exclude<R | ResourceServices<Res> | ActionServices<Acts> | ServicesOf<Ch[number]>, GuardsGive<G>>
+      | GuardsNeed<G>
     readonly actions: Acts
     readonly children: Ch[number]
     readonly resources: ResourceStates<Res>
@@ -437,6 +562,7 @@ interface ErasedSpec {
   readonly staleTime?: Duration.Input
   readonly freshness?: FreshnessMode
   readonly children?: ReadonlyArray<AnyRoute>
+  readonly guards?: Guards
 }
 
 /** The `{ search }` an address is asked with, as it comes to the implementation. */
@@ -453,10 +579,11 @@ function define<
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
+  const G extends Guards = [],
 >(
   path: Path,
-  options: WithParams<Path, S, Id, Data, E, R, Res, Acts, Ch, SS>,
-): DefinedRoute<Path, S, Id, Data, E, R, Res, Acts, Ch, SS>
+  options: WithParams<Path, S, Id, Data, E, R, Res, Acts, Ch, SS, G>,
+): DefinedRoute<Path, S, Id, Data, E, R, Res, Acts, Ch, SS, G>
 function define<
   const Path extends string,
   const Id extends string,
@@ -467,10 +594,11 @@ function define<
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
+  const G extends Guards = [],
 >(
   path: Path,
-  options: WithoutParams<Path, Id, Data, E, R, Res, Acts, Ch, SS>,
-): DefinedRoute<Path, undefined, Id, Data, E, R, Res, Acts, Ch, SS>
+  options: WithoutParams<Path, Id, Data, E, R, Res, Acts, Ch, SS, G>,
+): DefinedRoute<Path, undefined, Id, Data, E, R, Res, Acts, Ch, SS, G>
 function define<
   const Path extends string,
   const S extends ParamsSchema,
@@ -482,9 +610,10 @@ function define<
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
+  const G extends Guards = [],
 >(
-  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, Acts, Ch, SS>,
-): DefinedRoute<Path, S, Id, Data, E, R, Res, Acts, Ch, SS>
+  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, Acts, Ch, SS, G>,
+): DefinedRoute<Path, S, Id, Data, E, R, Res, Acts, Ch, SS, G>
 function define<
   const Path extends string,
   const Id extends string,
@@ -495,9 +624,10 @@ function define<
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
+  const G extends Guards = [],
 >(
-  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, Acts, Ch, SS>,
-): DefinedRoute<Path, undefined, Id, Data, E, R, Res, Acts, Ch, SS>
+  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, Acts, Ch, SS, G>,
+): DefinedRoute<Path, undefined, Id, Data, E, R, Res, Acts, Ch, SS, G>
 function define(input: string | object, options?: object): unknown {
   // The overloads checked the options against the route's own types; from here on
   // they are read erased (see ErasedSpec).
@@ -614,6 +744,7 @@ function define(input: string | object, options?: object): unknown {
     cacheKey: ({ params, search, url }: { params: Values; search?: Values; url: URL }) => keyOf(params, url, search),
     resourcesOf: (context: { data: unknown; params: Values; search: Values }) => spec.resources ? spec.resources(context) : {},
     children: spec.children ?? [],
+    guards: spec.guards ?? [],
     // A query's loader is its `get`: what reads the cache, fetching when it must.
     load: loader,
     [runLoader]: loader,
@@ -626,7 +757,7 @@ function define(input: string | object, options?: object): unknown {
   }
 }
 
-export const Route = { define, query }
+export const Route = { define, query, guard, redirect }
 
 // Matching ------------------------------------------------------------------
 

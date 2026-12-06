@@ -34,6 +34,8 @@ export const RouterInfo = Schema.Struct({
   key: Schema.optional(Schema.NullOr(Schema.String)),
   /** Emulated mode: the second half of a navigation whose data is already loaded. */
   commit: Schema.optional(Schema.String),
+  /** How many redirects (a guard's) led here: a chain of them is cut, never looped. */
+  redirects: Schema.optional(Schema.Number),
 })
 export type RouterInfo = typeof RouterInfo.Type
 
@@ -374,7 +376,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
             kind,
             deferred,
             formData: event.formData,
-            info: { token: info.token, key: info.key },
+            info: { token: info.token, key: info.key, ...(info.redirects !== undefined ? { redirects: info.redirects } : {}) },
             key: info.key ?? sourceKey(event),
             source: event.sourceElement ?? null,
             entryState: event.destination.getState(),

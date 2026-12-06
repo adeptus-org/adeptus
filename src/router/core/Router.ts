@@ -1,5 +1,6 @@
 import {
   Cause,
+  Context,
   Deferred,
   Effect,
   Exit,
@@ -42,7 +43,7 @@ import { CommitMode, Navigation } from "../navigation/Navigation"
 import type { Decision, NavigationRequest } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
-import { flatten, FormFields, LinkStatus, match, matchChain, rank, ResourceState, runLoader, selectRoute } from "./Route"
+import { flatten, FormFields, LinkStatus, match, matchChain, rank, Redirect, ResourceState, runGuards, runLoader, selectRoute } from "./Route"
 
 /** A resource's state as the router keeps it: its value and error `unknown`. */
 const ResourceData = ResourceState(Schema.Unknown)
@@ -386,6 +387,9 @@ export interface Router<Rt extends AnyRoute> {
    * Invalid; a Loading one of an `immediate` commit counts too): what a server waits
    * for before it renders. */
   readonly firstScreen: Effect.Effect<void>
+  /** Where a guard led the document's first screen instead (`Route.redirect`), if one
+   * did: what a server answers with a 302. */
+  readonly redirected: () => string | null
   /** Runs an effect for the screen on display: it is interrupted when another takes its place. */
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
 }
@@ -402,6 +406,8 @@ type OriginErrorData = typeof OriginError.Type
 type ActionErrorData = typeof ActionError.Type
 
 const STATE_KEY = "effect-router"
+/** How many redirects in a row a navigation follows before it is a failure. */
+const MAX_REDIRECTS = 5
 
 const address = (url: URL) => url.pathname + url.search + url.hash
 const dataKeyOf = (found: Match, url: URL) => found.route.keyOf(found.params, url, found.search)
@@ -433,7 +439,7 @@ export const make = <Rt extends AnyRoute>(
   options: RouterOptions<Rt>,
   // The routes given and every one under them: their screens, and the services every
   // loader, resource and action of the whole tree needs.
-): Effect.Effect<Router<RoutesOf<Rt>>, never, Navigation | Store | Scope.Scope | ServicesOf<RoutesOf<Rt>>> =>
+): Effect.Effect<Router<RoutesOf<Rt>>, never, Navigation | Store | Scope.Scope | ServicesOf<Rt>> =>
   Effect.gen(function*() {
     const backend = yield* Navigation
     const store = yield* Store
@@ -442,7 +448,8 @@ export const make = <Rt extends AnyRoute>(
     const session = yield* SessionIdentity
     const identity = MutableRef.make(yield* session.current)
     if (MutableRef.get(identity) !== "") yield* store.rotate(MutableRef.get(identity))
-    const services = yield* Effect.context<ServicesOf<RoutesOf<Rt>>>()
+    // The app's services: what every route of the tree needs but what their guards give.
+    const services = yield* Effect.context<ServicesOf<Rt>>()
     const routes = rank(options.routes)
     // Every route, layouts and children included, to find one by its id.
     const allRoutes = flatten(options.routes)
@@ -524,12 +531,20 @@ export const make = <Rt extends AnyRoute>(
     })
 
     /** Tells `router.navigate` how its navigation went, by the token it sent. */
+    /** Tokens whose navigation a guard redirected: what ends the redirect's own tells
+     * them, not the abort of the one it replaced. */
+    const redirecting = new Set<string>()
+    const firstRedirect = MutableRef.make<string | null>(null)
     const settle = Effect.fn("Router.settle")(function*(
       token: string | undefined,
       outcome: Result.Result<Committed, NavigationAborted | OriginErrorData>,
     ) {
       const deferred = token ? Option.getOrUndefined(MutableHashMap.get(tokens, token)) : undefined
-      if (!deferred) return
+      if (!deferred || !token) return
+      if (redirecting.has(token)) {
+        if (Result.isFailure(outcome) && outcome.failure._tag === "NavigationAborted") return
+        redirecting.delete(token)
+      }
       yield* Result.isSuccess(outcome) ? Deferred.succeed(deferred, outcome.success) : Deferred.fail(deferred, outcome.failure)
     })
 
@@ -556,6 +571,8 @@ export const make = <Rt extends AnyRoute>(
       schema: Codec | undefined,
       freshness?: () => Freshness.Freshness | undefined,
       tags?: (data: unknown) => ReadonlyArray<string>,
+      // The services of the branch it is read for: the app's, and what its guards gave.
+      using: Context.Context<ServicesOf<Rt>> = services,
     ) =>
       store.read(key, {
         staleMillis,
@@ -568,7 +585,7 @@ export const make = <Rt extends AnyRoute>(
           return load(controller.signal).pipe(
             Effect.onInterrupt(() => Effect.sync(() => controller.abort())),
           )
-        }).pipe(Effect.provide(services)),
+        }).pipe(Effect.provide(using)),
       }).pipe(Effect.catchCause(asLoadError(routeId)))
 
     const read = (found: Found, url: URL, formData: FormData | null, force: boolean, schema?: Codec): Effect.Effect<CacheRead, LoadErrorData> => {
@@ -606,9 +623,39 @@ export const make = <Rt extends AnyRoute>(
         (data) => query
           ? [Query.tagOf(query.name), ...query.tags(queryAt(found, url)!.args)]
           : found.route.tagsOf(found.params, data, found.search),
+        servicesFor(found),
       ).pipe(Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }))
     }
 
+
+    // Guards ------------------------------------------------------------------
+
+    /** What each route's guards gave, by the route, its address and the session: what
+     * its data, its resources, its actions and its children's are read with. */
+    const guarded = new Map<string, Context.Context<ServicesOf<Rt>>>()
+    const guardKey = (at: { readonly route: AnyRoute; readonly params: unknown; readonly search: unknown }) =>
+      `${at.route.id}\u0000${JSON.stringify(at.params)}\u0000${JSON.stringify(at.search)}\u0000${MutableRef.get(identity)}`
+    /** The services a route of a branch reads with: what its guards (and its layouts')
+     * gave over the app's, once they passed. */
+    const servicesFor = (at: Found): Context.Context<ServicesOf<Rt>> => guarded.get(guardKey(at)) ?? services
+    /** Runs the guards of a branch. A layout on screen keeps what its guards gave, for
+     * the same address and session: moving between its children runs none of its
+     * guards again. A page's guards run on every navigation to it. */
+    const guardBranch = (branch: ReadonlyArray<Found>, url: URL) =>
+      runGuards(
+        branch,
+        url,
+        services,
+        (at) => {
+          const kept = guarded.get(guardKey(at))
+          const stays = layoutsOf(now().screen).some((layout) =>
+            layout.routeId === at.route.id && guardKey({ ...layout, route: at.route }) === guardKey(at)
+          )
+          return stays ? kept : undefined
+        },
+        // The app's services, with what the guards gave over them: all a branch reads with.
+        (at, context) => guarded.set(guardKey(at), unsafeCoerce<Context.Context<ServicesOf<Rt>>>(context)),
+      )
 
     /** The query an address of a route reads, if the route reads one. */
     const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
@@ -690,6 +737,9 @@ export const make = <Rt extends AnyRoute>(
           () => effect,
           force,
           found.route.persistSpec?.resources?.[name],
+          undefined,
+          undefined,
+          servicesFor(found),
         ))
         if (Result.isSuccess(result) && result.success.keep) yield* persistResource(found.route, href, key, name, result.success.data)
         yield* updateScreen(screenId, (shown) => ({
@@ -715,7 +765,17 @@ export const make = <Rt extends AnyRoute>(
       force: boolean,
     ): Effect.fn.Return<void> {
         const key = resourceKeyOf(dataKeyOf(layout, url), name)
-        const result = yield* Effect.result(readKey(key, layout.route.staleMillis, layout.route.id, () => effect, force, undefined))
+        const result = yield* Effect.result(readKey(
+          key,
+          layout.route.staleMillis,
+          layout.route.id,
+          () => effect,
+          force,
+          undefined,
+          undefined,
+          undefined,
+          servicesFor(layout),
+        ))
         if (Result.isSuccess(result)) {
           yield* updateLayout(dataKeyOf(layout, url), (shown) => ({
             resources: { ...shown.resources, [name]: { _tag: "Ready", value: result.success.data } },
@@ -1025,6 +1085,64 @@ export const make = <Rt extends AnyRoute>(
         }
 
         const route = found.route
+
+        // Guards first, outermost to the page: nothing of the branch is read before they
+        // let it open. A redirect leads elsewhere; a refusal is a failure of the route
+        // whose guard refused, at its origin or its destination as a load's would be.
+        const branch = [...(chain?.layouts ?? []), found]
+        const guardedBy = yield* guardBranch(branch, url)
+        if (guardedBy._tag === "Redirect") {
+          const redirects = (request.info.redirects ?? 0) + 1
+          const to = new URL(guardedBy.href, url)
+          if (redirects <= MAX_REDIRECTS && address(to) !== href) {
+            if (request.initial) MutableRef.set(firstRedirect, address(to))
+            // The navigation that asked is told once, when the redirect's is drawn.
+            if (token) redirecting.add(token)
+            // A link (the URL has not moved) goes on to the target, leaving no entry of the
+            // guarded address; Back, a reload or the first screen (it moved) replace it.
+            // Made once this decision has ended (cancelled), not inside it: the history
+            // starts the redirect's own decision, which would otherwise stop this one.
+            const history = request.deferred ? "push" as const : "replace" as const
+            yield* Effect.forkIn(
+              Effect.andThen(Effect.yieldNow, Effect.sync(() =>
+                backend.navigate(to.href, { history, info: { ...(token ? { token } : {}), key: request.key, redirects } })
+              )),
+              scope,
+            )
+            return { _tag: "Cancel" } as const
+          }
+        }
+        if (guardedBy._tag !== "Open") {
+          // Refused, or redirects that go round: the route's failure.
+          const at = guardedBy._tag === "Refused" ? branch.find((candidate) => candidate.route === guardedBy.at) ?? found : found
+          const cause = guardedBy._tag === "Refused"
+            ? guardedBy.cause
+            : Cause.die(new Error(`Redirect loop at ${href}`))
+          const failure = Cause.findError(cause)
+          const error: LoadErrorData = Result.isSuccess(failure)
+            ? new LoadFailed({ routeId: at.route.id, error: failure.success })
+            : new LoadDefect({ routeId: at.route.id, cause })
+          const placement = error._tag === "LoadFailed" ? at.route.placementOf(error.error) : "destination"
+          if (request.deferred && placement === "origin") {
+            yield* publish({ linkFailure: { href, key: request.key, error } })
+            yield* settle(token, Result.fail(error))
+            return { _tag: "Cancel" } as const
+          }
+          yield* Effect.ignore(prepare({ routeIds: [at.route.id], state: "error" }))
+          return commit({
+            screen: {
+              _tag: "Failed",
+              screenId: nextScreen(),
+              href,
+              routeId: at.route.id,
+              params: at.params,
+              search: at.search,
+              error,
+              layouts: [],
+            },
+          })
+        }
+
         // Back, Forward, a reload and the first screen of a document can draw what the
         // entry kept, and load it again behind it.
         const fromEntry = !request.deferred && (yield* seedFromEntry(found, url, request.entryState))
@@ -1417,6 +1535,28 @@ export const make = <Rt extends AnyRoute>(
 
         const sent = Effect.gen(function*() {
           yield* say("pending", null)
+          // The guards of its route's branch first, as a navigation to it would run them:
+          // an action sent straight to a guarded address is refused, or led elsewhere,
+          // before its input is read or its effect runs.
+          const chain = yield* matchChain(routes, url)
+          const branch = chain && chain.page.invalid === null ? [...chain.layouts, chain.page] : []
+          const upTo = branch.slice(0, branch.findIndex((candidate) => candidate.route === at.route) + 1)
+          const guardedBy = yield* guardBranch(upTo, url)
+          if (guardedBy._tag === "Redirect") {
+            yield* Effect.forkIn(
+              Effect.sync(() => backend.navigate(new URL(guardedBy.href, url).href, { history: "push", info: { redirects: 1 } })),
+              scope,
+            )
+            return yield* fail(new ActionFailed({ intent, error: new Redirect({ href: guardedBy.href }) }))
+          }
+          if (guardedBy._tag === "Refused") {
+            const failure = Cause.findError(guardedBy.cause)
+            return yield* fail(
+              Result.isSuccess(failure)
+                ? new ActionFailed({ intent, error: failure.success })
+                : new ActionDefect({ intent, cause: guardedBy.cause }),
+            )
+          }
           // The action's schema may be asynchronous, and needs no services.
           const input = action.input
             ? yield* Schema.decodeUnknownEffect(action.input)(fields).pipe(
@@ -1435,7 +1575,8 @@ export const make = <Rt extends AnyRoute>(
           const made: Effect.Effect<unknown, unknown, ServicesOf<Rt>> = Effect.suspend(() =>
             action.run({ input, params: at.params, search: at.search, formData })
           )
-          const exit = yield* Effect.exit(made.pipe(Effect.provide(services)))
+          // With what its branch's guards gave over the app's services.
+          const exit = yield* Effect.exit(made.pipe(Effect.provide(servicesFor(at))))
 
           if (exit._tag === "Failure") {
             // Interrupted from within (the action's own effect stopped itself): the same.
@@ -1552,6 +1693,8 @@ export const make = <Rt extends AnyRoute>(
     const onIdentity = Effect.fn("Router.onIdentity")(function*(next: string) {
       if (next === MutableRef.get(identity)) return
       MutableRef.set(identity, next)
+      // What guards let open was for the session before: they run again.
+      guarded.clear()
       yield* FiberSet.clear(screenFibers)
       yield* store.rotate(next)
       const url = backend.currentUrl()
@@ -1670,6 +1813,7 @@ export const make = <Rt extends AnyRoute>(
         }),
       store,
       firstScreen: Deferred.await(firstDrawn),
+      redirected: () => MutableRef.get(firstRedirect),
       forScreen: (effect) => FiberSet.run(screenFibers, effect),
     }
     return router

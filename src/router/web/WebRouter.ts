@@ -75,8 +75,9 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
 /** Every route of the tree under the ones given. */
 export type TreeOf<Routes extends ReadonlyArray<AnyRoute>> = RoutesOf<Routes[number]>
 
-/** What the app provides for its routes: their services (a query's Layer among them). */
-export type AppServices<Routes extends ReadonlyArray<AnyRoute>> = ServicesOf<TreeOf<Routes>>
+/** What the app provides for its routes: their services (a query's Layer among them),
+ * but what each branch's guards give it. */
+export type AppServices<Routes extends ReadonlyArray<AnyRoute>> = ServicesOf<Routes[number]>
 
 /** What building the router can fail with, before any screen is drawn. */
 export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages, RootNotFound])

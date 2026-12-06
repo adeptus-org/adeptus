@@ -18,11 +18,15 @@ export {
   FormFields,
   FreshnessMode,
   LinkStatus,
+  Redirect,
   ResourceState,
   Route,
   Values,
 } from "./core/Route"
 export type {
+  AnyGuard,
+  Guard,
+  GuardContext,
   ActionFailureOf,
   ActionResultOf,
   ActionsOf,

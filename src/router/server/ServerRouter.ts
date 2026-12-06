@@ -1,7 +1,7 @@
-import { Effect, Exit, Layer, Option, Schema } from "effect"
+import { Cause, Effect, Exit, Layer, Option, Schema } from "effect"
 import { Router } from "../core/Router"
 import type { RouterState } from "../core/Router"
-import { matchChain } from "../core/Route"
+import { matchChain, runGuards } from "../core/Route"
 import type { AnyRoute, ErrorOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
@@ -137,6 +137,27 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
     // loads none of it (a load here would be paid and thrown away), and the client
     // loads it once. Its address is decoded, which runs no loader, for its status.
     const chain = yield* matchChain(options.routes, url)
+    // The branch's guards, before the first byte and before anything loads: a redirect
+    // is a 302; a refusal goes to the client, which shows it (403, or 500 for a defect).
+    if (chain && chain.page.invalid === null) {
+      const app = yield* Effect.context<AppServices<Routes>>()
+      const guardedBy = yield* runGuards([...chain.layouts, chain.page], url, app)
+      if (guardedBy._tag === "Redirect") {
+        return new Response(null, { status: 302, headers: { location: new URL(guardedBy.href, url).href } })
+      }
+      if (guardedBy._tag === "Refused") {
+        return documentOf(options.dom(options.template), {
+          href: url.pathname + url.search,
+          status: Cause.hasFails(guardedBy.cause) ? 403 : 500,
+          screen: "Failed",
+          routeId: guardedBy.at.id,
+          rendered: false,
+          render,
+          identity,
+          entries: [],
+        })
+      }
+    }
     // Asking a load which query it reads builds a description, and runs nothing.
     const byQuery = chain !== null &&
       [...chain.layouts, chain.page].every((at) => at.route.queryOf(at.params, url, at.search) !== null)
@@ -159,6 +180,10 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
       Effect.provideService(Renderer.Renderer, renderer),
     )
     yield* router.firstScreen
+    // Led elsewhere by a guard as the router decided (they ran above too: a guard runs
+    // once more here, before the data it guards).
+    const redirected = router.redirected()
+    if (redirected !== null) return new Response(null, { status: 302, headers: { location: new URL(redirected, url).href } })
     const state = router.snapshot()
     const screen = state.screen
     // The state the router keeps, read typed by the routes it was built with.
