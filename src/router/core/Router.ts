@@ -41,6 +41,7 @@ import {
   InvalidRouteParams,
   LoadDefect,
   LoadFailed,
+  InvalidRoutes,
   NavigationAborted,
   RedirectLoop,
   RouteNotFound,
@@ -53,7 +54,7 @@ import { changesFragment, CommitMode, Navigation } from "../navigation/Navigatio
 import type { Decision, NavigationRequest, RouterInfo } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
-import { flatten, FormFields, LinkStatus, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, Values } from "./Route"
+import { flatten, FormFields, LinkStatus, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, sharedIntents, Values } from "./Route"
 import type { GuardedRoute, LoadContext, Resource } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 
@@ -481,8 +482,12 @@ export const make = <Rt extends AnyRoute>(
   options: RouterOptions<Rt>,
   // The routes given and every one under them: their screens, and the services every
   // loader, resource and action of the whole tree needs.
-): Effect.Effect<Router<RoutesOf<Rt>>, never, Navigation | Store | Scope.Scope | ServicesOf<Rt>> =>
+): Effect.Effect<Router<RoutesOf<Rt>>, InvalidRoutes, Navigation | Store | Scope.Scope | ServicesOf<Rt>> =>
   Effect.gen(function*() {
+    // An intent names one action on a branch: a form says no route, and an action's
+    // state is told by address and intent. Refused before anything starts.
+    const shared = sharedIntents(options.routes)
+    if (shared.length) return yield* new InvalidRoutes({ intents: shared })
     const backend = yield* Navigation
     const store = yield* Store
     // The clock of the app, taken once as the store takes its own: a snapshot's time is
@@ -1802,16 +1807,15 @@ export const make = <Rt extends AnyRoute>(
       return chain !== null && [chain.page, ...chain.layouts].some(({ route }) => intent in route.actionsOf)
     }
 
-    /** The route of the chain that has an action of this name, the page first, with
-     * its params decoded; only `of`, when one is named (`act`), whose action it is typed by. */
-    const actionAt = Effect.fnUntraced(function*(url: URL, intent: string, of?: AnyRoute) {
+    /** The route of the chain that has an action of this name, with its params decoded:
+     * the only one, since a branch declares an intent once (`InvalidRoutes`). */
+    const actionAt = Effect.fnUntraced(function*(url: URL, intent: string) {
       const chain = yield* matchChain(routes, url)
       const page = chain?.page
       if (!chain || !page || page.invalid !== null) return null
       const branch = [...chain.layouts, page]
       for (let index = branch.length - 1; index >= 0; index--) {
         const at = branch[index]!
-        if (of !== undefined && at.route !== of) continue
         const declared = at.route.actionsOf[intent]
         if (declared) return { at, action: runnable<ServicesOf<Rt>>(declared), branch: branch.slice(0, index + 1) }
       }
@@ -1911,9 +1915,9 @@ export const make = <Rt extends AnyRoute>(
       of?: AnyRoute,
       source: unknown = null,
     ) {
+        const found = yield* actionAt(url, intent)
         // Asked of one route: the address has to be that route's, or one under it.
-        const found = yield* actionAt(url, intent, of)
-        if (!found) return yield* new RouteNotFound({ href: address(url) })
+        if (!found || (of !== undefined && found.at.route !== of)) return yield* new RouteNotFound({ href: address(url) })
         const { action, at } = found
         const href = address(url)
         // By path: a form posts to its page's path, whatever query the page was opened with.
