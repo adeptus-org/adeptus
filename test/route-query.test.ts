@@ -71,6 +71,7 @@ const change = (id: string, apply: (project: Project) => Project) =>
 const detail = Route.define("/projects/:id", {
   id: "detail",
   params,
+  search: Schema.Struct({ open: Schema.optional(Schema.String) }),
   load: byId,
   onLoadError: (error) => error.presentation,
   resources: () => ({
@@ -259,6 +260,23 @@ describe("Route.query", () => {
       yield* router.back
       yield* settle(router)
       expect(screenOf(router)).toMatchObject({ routeId: "detail", data: { title: "Three" }, layout: { title: "Three" } })
+    })))
+
+  it("only the query changing updates the screen in place: no fetch, the same screen, its layout kept", () =>
+    run(Effect.gen(function*() {
+      const server = yield* Server
+      const { memory, router } = yield* open("/projects/1")
+      const before = router.snapshot().screen
+      yield* router.navigate("/projects/1?open=notes", { history: "replace" })
+      const after = router.snapshot().screen
+      expect(memory.backend.currentUrl().search).toBe("?open=notes")
+      expect(after.screenId).toBe(before.screenId)
+      expect(after._tag === "Ready" && after.search).toEqual({ open: "notes" })
+      expect(after._tag === "Ready" && before._tag === "Ready" && after.layouts[0]?.key).toBe(before._tag === "Ready" ? before.layouts[0]?.key : null)
+      expect(server.fetches).toEqual(["1"])
+      // Another project is another screen.
+      yield* router.navigate("/projects/2?open=notes")
+      expect(router.snapshot().screen.screenId).not.toBe(before.screenId)
     })))
 
   it("F5 draws the entry's snapshot at once and fetches behind it; one taken before a change is dropped", () =>

@@ -26,7 +26,7 @@ export interface OutletOptions {
   readonly pendingAfter?: number
 }
 
-type Update = (next: { data: unknown; resources: unknown }) => void
+type Update = (next: { data: unknown; resources: unknown; search: unknown }) => void
 type PageListener = (page: PageInfo) => void
 interface Link {
   readonly href: string
@@ -95,7 +95,7 @@ export const resubmit = (source: Element): boolean => {
  * its `data-router-outlet` is redrawn, so what the layout holds of its own (a field
  * being typed in, an open panel) stays. A layout whose data changes hears it through
  * `onUpdate`, and which page is under it through `onPage`. The same page updated in
- * place (a resource arriving, the data loaded again) is told
+ * place (a resource arriving, the data loaded again, its query changed) is told
  * through `onUpdate` too, and is not drawn again.
  */
 export const mount = <Rt extends AnyRoute>(
@@ -247,7 +247,7 @@ export const mount = <Rt extends AnyRoute>(
         if (layout !== level.shown) {
           level.shown = layout
           for (const listener of level.updates) {
-            listener({ data: layout.data, resources: layout.resources })
+            listener({ data: layout.data, resources: layout.resources, search: layout.search })
           }
         }
       }
@@ -262,7 +262,7 @@ export const mount = <Rt extends AnyRoute>(
       const target = levels.at(-1)?.outlet ?? outlet
       if (screen.screenId === shown) {
         if (screen._tag === "Ready") {
-          for (const listener of page.updates) listener({ data: screen.data, resources: screen.resources })
+          for (const listener of page.updates) listener({ data: screen.data, resources: screen.resources, search: screen.search })
         }
       } else {
         shown = screen.screenId

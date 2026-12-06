@@ -49,6 +49,9 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
 
       const show = Effect.fn("Transitions.show")(function*(change: Renderer.Change, apply: Effect.Effect<void>) {
           const { cause, from, to } = change
+          // The same screen updated in place (only its query changed): nothing comes or
+          // goes, and the focus stays where the reader has it.
+          if (from.screenId === to.screenId) return yield* apply
           if (cause === "arrived") {
             // The loading view goes, and the focus it held with it: it moves to the page.
             yield* apply

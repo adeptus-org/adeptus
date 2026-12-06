@@ -81,9 +81,10 @@ export interface ViewProps<in out Params, in out Data, in out Res, in out Search
   readonly search: Search
   readonly data: Data
   readonly resources: Res
-  /** Called when the same screen changes in place: a resource arrived, or the data
-   * was loaded again or changed. */
-  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res }) => void) => void
+  /** Called when the same screen changes in place: a resource arrived, the data was
+   * loaded again or changed, or only its query changed (`?open=notes`), which keeps
+   * the screen, its focus and its scroll. */
+  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly search: Search }) => void) => void
 }
 
 export interface ErrorViewProps<in out E> extends ViewTools {

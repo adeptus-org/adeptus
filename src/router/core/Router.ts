@@ -800,6 +800,8 @@ export const make = <Rt extends AnyRoute>(
       layouts: ReadonlyArray<LayoutScreen> = [],
       // False for a no-store response: nothing of it goes to the history entry.
       keep = true,
+      // The id of the screen it updates in place, if it does.
+      screenId: number = nextScreen(),
     ) {
         const key = dataKeyOf(found, url)
         const effects = found.route.resourcesOf({ data, params: found.params, search: found.search })
@@ -812,7 +814,7 @@ export const make = <Rt extends AnyRoute>(
         }
         const screen: ReadyData = {
           _tag: "Ready",
-          screenId: nextScreen(),
+          screenId,
           key,
           href: address(url),
           routeId: found.route.id,
@@ -1092,6 +1094,7 @@ export const make = <Rt extends AnyRoute>(
                 _tag: "Commit",
                 render: Effect.ensuring(decided.render, done),
                 abandon: Effect.andThen(done, decided.abandon ?? Effect.void),
+                ...(decided.inPlace ? { inPlace: true } : {}),
               }
               : decided
           ),
@@ -1148,8 +1151,9 @@ export const make = <Rt extends AnyRoute>(
         const chain = yield* matchChain(routes, url)
         const found = chain?.page ?? null
 
-        const commit = (patch: Partial<State>, after?: Effect.Effect<unknown>): Decision => ({
+        const commit = (patch: Partial<State>, after?: Effect.Effect<unknown>, inPlace = false): Decision => ({
           _tag: "Commit",
+          ...(inPlace ? { inPlace } : {}),
           render: Effect.gen(function*() {
             const newer = yield* Ref.modify(shown, (last) => id < last ? [true, last] as const : [false, id] as const)
             if (newer) {
@@ -1360,11 +1364,20 @@ export const make = <Rt extends AnyRoute>(
           : loaded.success.source
         const again = source === "stale-cache" || source === "persisted" || source === "stored" ||
           (request.kind === "reload" && source === "cache")
-        const ready = yield* readyScreen(found, url, data, held, loaded.success.keep)
+        // Only its query changed, on the same route, data and layouts: the screen on
+        // display is updated in place, as a change to its data would be. It keeps its
+        // id, so a renderer draws nothing anew, moves no focus and keeps the scroll.
+        const shownNow = now().screen
+        const inPlace = request.kind !== "reload" && shownNow._tag === "Ready" && shownNow.routeId === route.id &&
+          shownNow.key === dataKeyOf(found, url) && pathOf(shownNow.href) !== pathOf(href) &&
+          new URL(shownNow.href, url).pathname === url.pathname &&
+          shownNow.layouts.map((layout) => layout.key).join("\n") === held.map((layout) => layout.key).join("\n")
+        const ready = yield* readyScreen(found, url, data, held, loaded.success.keep, inPlace ? shownNow.screenId : undefined)
         return commit(
           { screen: ready.screen, source },
           // A query's entry is loaded again by the screen that follows it, not here.
           Effect.andThen(ready.start, again && !route.querySource ? revalidate(found, url, ready.screen.screenId) : Effect.void),
+          inPlace,
         )
       })
 

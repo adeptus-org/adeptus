@@ -76,6 +76,9 @@ export type Decision =
     /** Told instead of `render` when the browser never commits what was decided:
      * a navigation aborted between its resolved precommit handler and its commit. */
     readonly abandon?: Effect.Effect<void>
+    /** The screen on display is updated in place (only its query changed): the scroll
+     * and the focus stay where they are. */
+    readonly inPlace?: boolean
   }
   | typeof Cancel.Type
 
@@ -291,6 +294,8 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           Effect.gen(function*() {
             const chosen = decision()
             if (chosen?._tag === "Commit") yield* chosen.render
+            // The same screen, updated: the page stays where the reader left it.
+            if (chosen?._tag === "Commit" && chosen.inPlace) return
             const kept = event.navigationType === "traverse" ? positions.get(event.destination.key) : undefined
             if (kept === undefined) event.scroll()
             else window.scrollTo({ left: kept.left, top: kept.top, behavior: "instant" })
