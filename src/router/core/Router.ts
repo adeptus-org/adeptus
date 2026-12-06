@@ -40,6 +40,7 @@ import {
   LoadDefect,
   LoadFailed,
   NavigationAborted,
+  RedirectLoop,
   RouteNotFound,
   ViewUnavailable,
   InvalidSearch,
@@ -471,6 +472,9 @@ export const make = <Rt extends AnyRoute>(
   Effect.gen(function*() {
     const backend = yield* Navigation
     const store = yield* Store
+    // The clock of the app, taken once as the store takes its own: a snapshot's time is
+    // read against the clock that stamped it, whatever fiber asks.
+    const clock = yield* Clock.Clock
     const scope = yield* Scope.Scope
     // Whose data the store holds: the app's session says, the router follows it.
     const session = yield* SessionIdentity
@@ -1104,7 +1108,7 @@ export const make = <Rt extends AnyRoute>(
         if (!schema || !kept || kept.href !== address(url) || kept.key !== key) return null
         const query = queryAt(found, url)
         if (kept.usableUntil === undefined && (query?.source.definition.freshness ?? found.route.freshness) === "http") return null
-        if (kept.usableUntil != null && (yield* Clock.currentTimeMillis) >= kept.usableUntil) return null
+        if (kept.usableUntil != null && clock.currentTimeMillisUnsafe() >= kept.usableUntil) return null
         if (!(yield* store.isCurrent(key, kept.version))) return null
         const data = yield* decoded(schema, kept.value)
         if (Option.isNone(data)) return null
@@ -1408,7 +1412,7 @@ export const make = <Rt extends AnyRoute>(
           const at = guardedBy._tag === "Refused" ? branch.find((candidate) => candidate.route === guardedBy.at) ?? found : found
           const cause = guardedBy._tag === "Refused"
             ? guardedBy.cause
-            : Cause.die(new Error(`Redirect loop at ${href}`))
+            : Cause.die(new RedirectLoop({ href, redirects: (request.info.redirects ?? 0) + 1 }))
           const failure = Cause.findError(cause)
           const error: LoadErrorData = Result.isSuccess(failure)
             ? new LoadFailed({ routeId: at.route.id, error: failure.success })

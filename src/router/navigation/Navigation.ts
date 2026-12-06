@@ -305,7 +305,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
           const { request, kind } = attempt
           const envelope = wrapInfo(request.info)
           replay = { attempt, envelope }
-          resumeLater(Effect.andThen(Effect.sleep(0), Effect.sync(() => {
+          resumeLater(Effect.andThen(Effect.yieldNow, Effect.sync(() => {
             if (replay?.envelope !== envelope) return
             const result = navigation.navigate(request.url.href, { history: kind, state: request.entryState, info: envelope })
             result.committed?.catch(() => {
@@ -412,7 +412,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
                 const attempt = resumed ?? { request, kind, fiber: runner.start(request) }
                 // The abort precedes the replacing navigate event. Allow that event
                 // to take ownership if it is a local fragment or an intercepted action.
-                const abort = () => runner.fork(Effect.andThen(Effect.sleep(0), Effect.sync(() => {
+                const abort = () => runner.fork(Effect.andThen(Effect.yieldNow, Effect.sync(() => {
                   if (waiting !== owner || !owner) return
                   owner.detach()
                   discard(attempt)
@@ -533,6 +533,9 @@ export const MemoryEntry = Schema.Struct({
 })
 export type MemoryEntry = typeof MemoryEntry.Type
 
+// structuredClone throws a DataCloneError for a value it cannot copy: an Option.
+const cloneState = Option.liftThrowable((state: unknown): unknown => structuredClone(state))
+
 /** Entries in an array, for tests. A navigation to an address the router does not
  * claim is pushed as it is, as a document load would be. */
 export const makeMemory = (
@@ -562,8 +565,11 @@ export const makeMemory = (
       currentEntryId: () => entries[index],
       currentState: () => entries[index]!.state,
       activation: () => options.activation ?? "push",
+      // As the browser's: a value that cannot be cloned is not written, and the entry
+      // keeps what it had.
       setState: (state) => {
-        entries[index]!.state = structuredClone(state)
+        const kept = cloneState(state)
+        if (Option.isSome(kept)) entries[index]!.state = kept.value
       },
       listen: (h) =>
         Effect.gen(function*() {

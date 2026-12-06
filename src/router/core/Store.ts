@@ -129,7 +129,9 @@ export interface ReadOptions extends ReadTiming {
  */
 export class Store extends Context.Service<Store, {
   /** What is held, or loads it, once for all who ask at the same time. Fails with
-   * the load's own error; a defect stays a defect. */
+   * the load's own error; a defect stays a defect. Its error is `unknown` and not the
+   * `E` of the `load` given: a load is shared, so a reader may be handed the failure
+   * of the load another reader of the key started, which is typed by that reader's. */
   readonly read: (key: string, options: ReadOptions) => Effect.Effect<CacheRead, unknown>
   /** What memory holds and may be drawn, without loading or asking the store. */
   readonly peek: (key: string, staleMillis: number) => { readonly data: unknown; readonly stale: boolean } | null
@@ -657,7 +659,7 @@ export const make: Effect.Effect<
       adopt: (name, data, options) =>
         serially(name)(Effect.gen(function*() {
           if (options.ifVersion !== undefined && (yield* version(name)) !== options.ifVersion) return
-          const at = yield* Clock.currentTimeMillis
+          const at = now()
           const { freshFor, usableFor } = options.lifetime
           yield* write(name, data, at + freshFor, usableFor === null ? Number.POSITIVE_INFINITY : at + usableFor, (entry) => ({
             ...entry, schema: options.schema ?? entry.schema, tags: new Set(options.tags ?? entry.tags),
@@ -665,7 +667,7 @@ export const make: Effect.Effect<
         }).pipe(Effect.withSpan("Store.adopt", { attributes: { key: name } }))),
       lifetime: Effect.fn("Store.lifetime")(function*(name: string) {
         const held = (yield* entryNow(name)).held
-        const at = yield* Clock.currentTimeMillis
+        const at = now()
         if (!held || at >= held.usableUntil) return null
         return {
           freshFor: Math.max(0, held.freshUntil - at),

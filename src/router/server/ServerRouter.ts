@@ -363,19 +363,20 @@ const lateEntry = (pending: Pending, render: string, identity: string, store: St
     if (Exit.isSuccess(read) && !read.value.keep) return ""
     if (Exit.isFailure(read) && !Cause.hasFails(read.cause)) return yield* Effect.failCause(read.cause)
     const failure = Exit.isFailure(read) ? Cause.findError(read.cause) : null
-    const result: Effect.Effect<ShippedEntry["result"], unknown> = Exit.isSuccess(read)
-      ? Effect.map(
+    // None for what cannot be sent: a value its codec does not encode, a defect, or an
+    // interruption. The client loads it.
+    const result: Effect.Effect<Option.Option<ShippedEntry["result"]>> = Exit.isSuccess(read)
+      ? Effect.option(Effect.map(
         Schema.encodeUnknownEffect(Schema.toCodecJson(definition.success))(read.value.data),
         (value) => ({ _tag: "Success" as const, value }),
-      )
+      ))
       : failure !== null && Result.isSuccess(failure)
-      ? Effect.map(
+      ? Effect.option(Effect.map(
         Schema.encodeUnknownEffect(Schema.toCodecJson(definition.error))(failure.success),
         (error) => ({ _tag: "Failure" as const, error }),
-      )
-      // A defect, or an interruption: nothing is sent, and the client loads it.
-      : Effect.fail("not shipped")
-    const encoded = yield* Effect.option(result)
+      ))
+      : Effect.succeedNone
+    const encoded = yield* result
     if (Option.isNone(encoded)) return ""
     const lifetime = (yield* store.lifetime(key)) ?? { freshFor: 0, usableFor: 0 }
     const entry: LateEntry = { render, identity, entry: { key, query: definition.name, lifetime, result: encoded.value } }
