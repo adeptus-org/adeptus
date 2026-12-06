@@ -15,7 +15,7 @@
     "review": "for e in chromium webkit; do for m in native emulated; do ENGINE=$e MODE=$m node --test scripts/review/navigation.mjs scripts/review/browser.mjs || exit 1; done; ENGINE=$e node --test scripts/review/promises.mjs || exit 1; done && node scripts/review/cache-tabs.mjs && node --expose-gc --experimental-transform-types scripts/review/cache-retention.mjs"
   },
   "dependencies": {
-    "effect": "^4.2.0"
+    "effect": "4.2.0"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",
