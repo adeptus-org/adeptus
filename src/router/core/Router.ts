@@ -336,9 +336,13 @@ export type DocumentLoad = typeof DocumentLoad.Type
 
 export interface RouterOptions<Rt extends AnyRoute> {
   readonly routes: ReadonlyArray<Rt>
-  /** Whether a screen's resources start once it is drawn. Defaults to true; a server
-   * that renders the first screen leaves them to the client. */
+  /** Whether a screen's resources are delivered to it. Defaults to true; a server
+   * that renders the first screen leaves them to the client, and only starts those
+   * that are queries, into its store, as soon as their route's data is here. */
   readonly resources?: boolean
+  /** Told of each resource's load started before its screen commits, with its answer:
+   * a server ships that answer instead of loading it again. */
+  readonly onResourceStarted?: (key: string, answer: Effect.Effect<CacheRead, LoadErrorData>) => void
   /** Contexts already acquired by the server for this request's initial branch. */
   readonly initialGuards?: ReadonlyMap<AnyRoute, Context.Context<never>>
   /** Entries a server's render shipped (`ServerPayload.entries`): those the first
@@ -434,6 +438,9 @@ const MAX_REDIRECTS = 5
 const address = (url: URL) => url.pathname + url.search + url.hash
 const dataKeyOf = (found: Match, url: URL) => found.route.keyOf(found.params, url, found.search)
 const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
+
+/** The loads of a navigation's resources started before it commits, by key. */
+type Started = Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>
 
 /** What the router keeps in a history entry, under its own key. The entry's state
  * outlives the page and any code may write it: it is decoded as it is read. Each
@@ -849,6 +856,23 @@ export const make = <Rt extends AnyRoute>(
       }
     })
 
+    /** A route's resources, started as soon as its data is here: beside whatever
+     * else the commit waits for (a slow layout), not after it. Only into the store:
+     * the screen it commits reads them there, joining a load under way, and one the
+     * navigation never commits stays there for whoever reads it next. Not for what
+     * the store holds, what a server's render reserved, or an answer that may not be
+     * kept (by HTTP); on a server (no `resources`), only queries. */
+    const startResources = Effect.fnUntraced(function*(at: Found, url: URL, data: unknown, into: Started) {
+      for (const [name, resource] of Object.entries(at.route.resourcesOf({ data, params: at.params, search: at.search }))) {
+        if (options.resources === false && !isRouteQuery(resource)) continue
+        const read = yield* resourceRead(at, url, name, resource)
+        if (read.freshness !== undefined || reserved.has(read.key) || into.has(read.key) || store.peek(read.key, Infinity)) continue
+        const fiber = yield* Effect.forkIn(readKey(read.key, read.staleMillis, at, read.load, false, read.schema, undefined, read.tags), scope)
+        into.set(read.key, fiber)
+        options.onResourceStarted?.(read.key, Fiber.join(fiber))
+      }
+    })
+
     /** The screen of a route whose data is here. Resources the cache holds are
      * Ready at once, so Back finds them as they were; the rest are Loading. */
     const readyScreen = Effect.fn("Router.readyScreen")(function*(
@@ -860,6 +884,8 @@ export const make = <Rt extends AnyRoute>(
       keep = true,
       // The id of the screen it updates in place, if it does.
       screenId: number = nextScreen(),
+      // Its resources' loads, started as soon as its data was here.
+      early: Started = new Map(),
     ) {
         const key = dataKeyOf(found, url)
         const owner = mountOwner(found)
@@ -871,7 +897,7 @@ export const make = <Rt extends AnyRoute>(
           owner.resources.set(name, read.key)
           const held = store.peek(read.key, read.staleMillis)
           resources[name] = held ? { _tag: "Ready", value: held.data } : { _tag: "Loading" }
-          if (!held || held.stale) toLoad.push(loadResource(found, url, screenId, name, resource, read, held !== null))
+          if (!held || held.stale) toLoad.push(loadResource(found, url, screenId, name, resource, read, held !== null, early.get(read.key)))
         }
         const screen: ReadyData = {
           _tag: "Ready",
@@ -910,6 +936,8 @@ export const make = <Rt extends AnyRoute>(
     const loadResource = Effect.fn("Router.loadResource")(function*(
       found: Found, url: URL, pageScreenId: number | null, name: string,
       resource: Resource, read: Effect.Success<ReturnType<typeof resourceRead>>, force: boolean,
+      // Its load, if one was started before the screen committed: its answer is this one's.
+      early?: Fiber.Fiber<CacheRead, LoadErrorData>,
     ): Effect.fn.Return<void> {
       const deliver = (value: ResourceState<unknown, unknown>) => publishWith(({ screen }) => {
         if (mounted.get(found.params)?.resources.get(name) !== read.key) return undefined
@@ -927,7 +955,7 @@ export const make = <Rt extends AnyRoute>(
       })
       const shipped = yield* awaitShipped(read.key, resource, found.route.id)
       if (shipped !== "load" && shipped !== "adopted") return yield* deliver({ _tag: "Failed", error: shipped })
-      const result = yield* Effect.result(readKey(read.key, read.staleMillis, found, read.load, force,
+      const result = yield* Effect.result(early && !force ? Fiber.join(early) : readKey(read.key, read.staleMillis, found, read.load, force,
         read.schema, read.freshness, read.tags))
       if (Result.isFailure(result)) return yield* deliver({ _tag: "Failed", error: result.failure })
       const answer = result.success
@@ -1438,7 +1466,11 @@ export const make = <Rt extends AnyRoute>(
         const readyIds = [...layouts.map((layout) => layout.route.id), route.id]
         const prepareError = (at: Match, held: ReadonlyArray<LayoutScreen>) =>
           Effect.ignore(prepare({ routeIds: [...held.map((layout) => layout.routeId), at.route.id], state: "error" }))
+        // Each level's resources start as soon as its own data is here.
         const loadChain = Effect.fn("Router.loadChain")(function*(pageForce: boolean) {
+            const early: Started = new Map()
+            const thenResources = (at: Found) => (result: Result.Result<CacheRead, LoadErrorData>) =>
+              Result.isSuccess(result) ? startResources(at, url, result.success.data, early) : Effect.void
             const [layoutResults, loaded] = yield* Effect.all([
               Effect.forEach(
                 layouts,
@@ -1450,10 +1482,10 @@ export const make = <Rt extends AnyRoute>(
                     null,
                     request.kind === "reload" && !swr,
                     dataKeyOf(layout, url) === dataKeyOf(found, url) ? found.route.persistSpec?.data : undefined,
-                  )),
+                  )).pipe(Effect.tap(thenResources(layout))),
                 { concurrency: "unbounded" },
               ),
-              Effect.result(read(found, url, request.formData, pageForce)),
+              Effect.result(read(found, url, request.formData, pageForce)).pipe(Effect.tap(thenResources(found))),
             ], { concurrency: "unbounded" })
             const brokenAt = layoutResults.findIndex(Result.isFailure)
             const held: Array<LayoutScreen> = []
@@ -1471,7 +1503,7 @@ export const make = <Rt extends AnyRoute>(
                 const kept = store.peek(read.key, read.staleMillis)
                 resources[name] = kept ? { _tag: "Ready", value: kept.data } : { _tag: "Loading" }
                 if ((!kept || kept.stale) && options.resources !== false) {
-                  layoutJobs.push(loadResource(layout, url, null, name, effect, read, kept !== null))
+                  layoutJobs.push(loadResource(layout, url, null, name, effect, read, kept !== null, early.get(read.key)))
                 }
               }
               held.push({
@@ -1496,7 +1528,7 @@ export const make = <Rt extends AnyRoute>(
             // A no-store result has no cache notification to replay. Start each
             // resource only once its layout can receive the result.
             const startLayouts = Effect.forEach(layoutJobs, (job) => FiberSet.run(screenFibers, job), { discard: true })
-            return { layoutResults, loaded, held, failure, startLayouts }
+            return { layoutResults, loaded, held, failure, startLayouts, early }
           })
 
         // An immediate commit moves the URL now and loads in place, unless the
@@ -1510,7 +1542,7 @@ export const make = <Rt extends AnyRoute>(
           // Nothing is waited for: what the renderer does not have yet, it draws as it can.
           yield* Effect.forkIn(Effect.ignore(prepare({ routeIds: [route.id], state: "loading" })), scope)
           const loadInPlace = Effect.gen(function*() {
-            const [{ failure, held, loaded, startLayouts }] = yield* Effect.all([
+            const [{ failure, held, loaded, startLayouts, early }] = yield* Effect.all([
               loadChain(false),
               Effect.ignore(prepare({ routeIds: readyIds, state: "ready" })),
             ], { concurrency: "unbounded" })
@@ -1522,7 +1554,7 @@ export const make = <Rt extends AnyRoute>(
               return yield* startLayouts
             }
             if (Result.isFailure(loaded)) return
-            const ready = yield* readyScreen(found, url, loaded.success.data, held, loaded.success.keep)
+            const ready = yield* readyScreen(found, url, loaded.success.data, held, loaded.success.keep, undefined, early)
             // The loading view goes, and the focus it held with it: the renderer moves it to the page.
             yield* show("arrived", () => ({ screen: ready.screen, source: loaded.success.source }))
             yield* startLayouts
@@ -1560,7 +1592,7 @@ export const make = <Rt extends AnyRoute>(
           ? yield* Effect.raceFirst(Effect.map(Fiber.join(loadingData), Result.succeed), Effect.map(viewFailed, Result.fail))
           : Result.succeed(yield* Fiber.join(loadingData))
         if (Result.isFailure(first)) return yield* failAtOrigin(first.failure)
-        const { failure, held, layoutResults, loaded, startLayouts } = first.success
+        const { failure, held, layoutResults, loaded, startLayouts, early } = first.success
         if (failure && Result.isFailure(failure.result)) {
           const error = failure.result.failure
           const placement = error._tag === "LoadFailed" ? failure.at.route.placementOf(error.error) : "destination"
@@ -1597,7 +1629,7 @@ export const make = <Rt extends AnyRoute>(
           shownNow.key === dataKeyOf(found, url) && pathOf(shownNow.href) !== pathOf(href) &&
           new URL(shownNow.href, url).pathname === url.pathname &&
           shownNow.layouts.map((layout) => layout.key).join("\n") === held.map((layout) => layout.key).join("\n")
-        const ready = yield* readyScreen(found, url, data, held, loaded.success.keep, inPlace ? shownNow.screenId : undefined)
+        const ready = yield* readyScreen(found, url, data, held, loaded.success.keep, inPlace ? shownNow.screenId : undefined, early)
         return commit(
           { screen: ready.screen, source },
           Effect.andThen(startLayouts, Effect.andThen(ready.start, again ? revalidate(found, url, ready.screen.screenId) : Effect.void)),

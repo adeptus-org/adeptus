@@ -158,10 +158,14 @@ describe("streaming a first screen's resources", () => {
 
   it("c) a late entry that arrives once the page was left does not touch the new screen", async () => {
     const a = app()
+    const response = await Effect.runPromise(a.handle(new Request("https://app.test/p/3")).pipe(Effect.provide(a.services)))
+    const body = chunks(response)
+    let html = (await body.next())!
     Effect.runSync(Deferred.succeed(a.gate, undefined))
-    const html = await Effect.runPromise(Effect.flatMap(a.handle(new Request("https://app.test/p/3")), (r) => Effect.promise(() => r.text())).pipe(Effect.provide(a.services)))
+    for (let chunk = await body.next(); chunk !== null; chunk = await body.next()) html += chunk
     const payload = payloadIn(html)
     const [late] = lateIn(html)
+    expect(late).toBeDefined()
     await runClient(a, Effect.gen(function*() {
       const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
       const { router } = yield* client(a, payload, queue)
@@ -200,10 +204,15 @@ describe("streaming a first screen's resources", () => {
 
   it("a late entry of another render is not adopted", async () => {
     const a = app()
+    const response = await Effect.runPromise(a.handle(new Request("https://app.test/p/5")).pipe(Effect.provide(a.services)))
+    const body = chunks(response)
+    // Let go once the page went out: notes here before it would go with it, not late.
+    let html = (await body.next())!
     Effect.runSync(Deferred.succeed(a.gate, undefined))
-    const html = await Effect.runPromise(Effect.flatMap(a.handle(new Request("https://app.test/p/5")), (r) => Effect.promise(() => r.text())).pipe(Effect.provide(a.services)))
+    for (let chunk = await body.next(); chunk !== null; chunk = await body.next()) html += chunk
     const payload = payloadIn(html)
     const [late] = lateIn(html)
+    expect(late).toBeDefined()
     await runClient(a, Effect.gen(function*() {
       const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
       const { router } = yield* client(a, payload, queue)
