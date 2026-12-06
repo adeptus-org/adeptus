@@ -145,15 +145,33 @@ export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
     | undefined
 }
 
-/** What every action is. Its functions take `any`: an action whose `run` never
- * succeeds has `never` as its result, which no other type stands for. */
+/** What every action is. Its functions take `never`, which every action's context
+ * fits: nothing can call one as it is held here. The router reads it with `runnable`. */
 export interface AnyAction {
-  readonly input?: Schema.Codec<any, ActionFields> | undefined
-  readonly optimistic?: ((context: any) => unknown) | undefined
-  readonly run: (context: any) => Effect.Effect<any, any, any>
-  readonly invalidates?: ((context: any) => ReadonlyArray<string>) | undefined
+  readonly input?: Schema.Codec<unknown, ActionFields> | undefined
+  readonly optimistic?: ((context: never) => unknown) | undefined
+  readonly run: (context: never) => Effect.Effect<unknown, unknown, unknown>
+  readonly invalidates?: ((context: never) => ReadonlyArray<string>) | undefined
 }
 export type Actions = Readonly<Record<string, AnyAction>>
+
+/** An action as the router runs it: for any route, so with what any route's action is
+ * handed (decoded fields, params and query by name) and the services `R` of the tree. */
+export interface RunnableAction<R> {
+  readonly input: Schema.Codec<unknown, ActionFields> | undefined
+  readonly optimistic: ((context: { readonly input: unknown; readonly data: unknown }) => unknown) | undefined
+  readonly run: (
+    context: { readonly input: unknown; readonly params: Values; readonly search: Values; readonly formData: FormData },
+  ) => Effect.Effect<unknown, unknown, R>
+  readonly invalidates:
+    | ((context: { readonly input: unknown; readonly params: Values; readonly search: Values; readonly result: unknown }) => ReadonlyArray<string>)
+    | undefined
+}
+
+/** The router's one reading of an action as any route's: the route that declared it
+ * typed its context by its own schemas, which decode what the router hands it, and its
+ * services are the tree's. */
+export const runnable = <R>(action: AnyAction): RunnableAction<R> => unsafeCoerce<RunnableAction<R>>(action)
 
 /** What an action's `run` receives: what its schema decodes the form's fields to,
  * or, with no schema, the fields as they came, strings by name. Worked out from the
@@ -165,7 +183,7 @@ export const ActionFields = Schema.Record(Schema.String, Schema.UndefinedOr(Sche
 export type ActionFields = typeof ActionFields.Type
 
 export interface ActionBuilder<Params, Data, Search = {}> {
-  readonly action: <S extends Schema.Codec<any, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(
+  readonly action: <S extends Schema.Codec<unknown, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(
     spec: ActionSpec<Params, Data, ActionInput<S>, A, E, R, Search> & { readonly input?: S },
   ) => ActionSpec<Params, Data, ActionInput<S>, A, E, R, Search>
 }
@@ -221,7 +239,7 @@ export interface Guard<Out, E, In> {
   readonly _tag: "Guard"
   readonly run: (context: GuardContext) => Effect.Effect<Context.Context<Out>, E | Redirect, In>
 }
-export type AnyGuard = Guard<never, any, any>
+export type AnyGuard = Guard<never, unknown, unknown>
 export type Guards = ReadonlyArray<AnyGuard>
 
 /** A guard from an Effect that gives the services it opens the branch with, or from a
@@ -495,7 +513,7 @@ export interface AnyRoute {
    * (`Route.query`): asked of the load without running anything. Null otherwise. */
   readonly prepareKey?: (params: Values, url: URL, search: Values) => Effect.Effect<void>
   readonly queryOf: (params: Values, url: URL, search: Values) => AnyRouteQuery | null
-  readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, any>
+  readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
 }
 
 type CacheKeyContext<P, S> = { readonly params: P; readonly url: URL } &
@@ -875,6 +893,21 @@ export function selectRoute(routes: ReadonlyArray<AnyRoute>, pathname: string) {
 }
 
 /** Every route of the tree, layouts and children included. */
+/** The intents declared more than once on one branch (by a route and by one under
+ * it), each with the ids of the routes that declare it, outermost first. */
+export function sharedIntents(
+  routes: ReadonlyArray<AnyRoute>,
+  above: ReadonlyArray<AnyRoute> = [],
+): ReadonlyArray<{ readonly intent: string; readonly routeIds: ReadonlyArray<string> }> {
+  return routes.flatMap((route) => {
+    const own = Object.keys(route.actionsOf).flatMap((intent) => {
+      const declaring = above.filter((layout) => intent in layout.actionsOf)
+      return declaring.length ? [{ intent, routeIds: [...declaring, route].map((one) => one.id) }] : []
+    })
+    return [...own, ...sharedIntents(route.children, [...above, route])]
+  })
+}
+
 export function flatten(routes: ReadonlyArray<AnyRoute>): ReadonlyArray<AnyRoute> {
   return routes.flatMap((route) => [route, ...flatten(route.children)])
 }

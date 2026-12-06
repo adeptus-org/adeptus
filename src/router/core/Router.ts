@@ -40,6 +40,7 @@ import {
   InvalidRouteParams,
   LoadDefect,
   LoadFailed,
+  InvalidRoutes,
   NavigationAborted,
   RedirectLoop,
   RouteNotFound,
@@ -52,8 +53,8 @@ import { changesFragment, CommitMode, Navigation } from "../navigation/Navigatio
 import type { Decision, NavigationRequest, RouterInfo } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
-import { flatten, FormFields, LinkStatus, match, matchChain, rank, ResourceState, runGuards, runLoader, selectRoute } from "./Route"
-import type { GuardedRoute, Resource } from "./Route"
+import { flatten, FormFields, LinkStatus, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, sharedIntents, Values } from "./Route"
+import type { GuardedRoute, LoadContext, Resource } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 
 /** A resource's state as the router keeps it: its value and error `unknown`. */
@@ -78,10 +79,11 @@ import type {
 // What is on screen ---------------------------------------------------------
 //
 // Each piece of the router's state is a schema first, its type derived from it.
-// A schema of the router's cannot know the app's types (a route's params, data,
-// errors): there it holds `unknown`, which is what decoding it from outside gives,
-// and the type the app reads is the schema's type with those fields typed by the
-// routes (`Typed`).
+// A schema of the router's cannot know the app's types (a route's params, query,
+// data, errors): there it holds the data and errors as `unknown` and the params and
+// query as `Values` (decoded fields by name), which is what decoding it from outside
+// gives, and the type the app reads is the schema's type with those fields typed by
+// the routes (`Typed`).
 
 /** A schema's type with some of its fields typed more closely. */
 type Typed<S, T> = Omit<S, keyof T> & T
@@ -91,9 +93,9 @@ export const LayoutScreen = Schema.Struct({
   routeId: Schema.String,
   /** The store key for its data: a change to it reaches the layout. */
   key: Schema.String,
-  params: Schema.Unknown,
+  params: Values,
   /** Its query, decoded with its own `search` schema. */
-  search: Schema.Unknown,
+  search: Values,
   data: Schema.Unknown,
   /** Its resources, each with its own state, as a page's. */
   resources: Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
@@ -129,8 +131,8 @@ const screen = {
 export const LoadingScreen = Schema.TaggedStruct("Loading", {
   ...screen,
   routeId: Schema.String,
-  params: Schema.Unknown,
-  search: Schema.Unknown,
+  params: Values,
+  search: Values,
 })
 
 /** A route's screen with its data. */
@@ -139,9 +141,9 @@ export const ReadyScreen = Schema.TaggedStruct("Ready", {
   /** The store key for this screen's data: a change to it reaches the screen. */
   key: Schema.String,
   routeId: Schema.String,
-  params: Schema.Unknown,
+  params: Values,
   /** The query, decoded with the route's `search` schema. */
-  search: Schema.Unknown,
+  search: Values,
   data: Schema.Unknown,
   /** The layouts around the page, outermost first. */
   layouts: Schema.Array(LayoutScreen),
@@ -153,8 +155,8 @@ export const ReadyScreen = Schema.TaggedStruct("Ready", {
 export const FailedScreen = Schema.TaggedStruct("Failed", {
   ...screen,
   routeId: Schema.String,
-  params: Schema.Unknown,
-  search: Schema.Unknown,
+  params: Values,
+  search: Values,
   error: LoadError,
   /** The layouts that loaded: the error is drawn inside the innermost of them. */
   layouts: Schema.Array(LayoutScreen),
@@ -291,7 +293,7 @@ export type ActionRunOf<Rt> = Rt extends AnyRoute ? {
   : never
 
 /** The router's state, as a schema: what decodes it from outside (a devtool, a
- * test), the routes' own types `unknown`. */
+ * test), the routes' own types `unknown` (their params and query, `Values`). */
 export const RouterState = Schema.Struct({
   actions: Schema.Record(Schema.String, ActionRun),
   runs: Schema.Array(ActionRun),
@@ -476,8 +478,12 @@ export const make = <Rt extends AnyRoute>(
   options: RouterOptions<Rt>,
   // The routes given and every one under them: their screens, and the services every
   // loader, resource and action of the whole tree needs.
-): Effect.Effect<Router<RoutesOf<Rt>>, never, Navigation | Store | Scope.Scope | ServicesOf<Rt>> =>
+): Effect.Effect<Router<RoutesOf<Rt>>, InvalidRoutes, Navigation | Store | Scope.Scope | ServicesOf<Rt>> =>
   Effect.gen(function*() {
+    // An intent names one action on a branch: a form says no route, and an action's
+    // state is told by address and intent. Refused before anything starts.
+    const shared = sharedIntents(options.routes)
+    if (shared.length) return yield* new InvalidRoutes({ intents: shared })
     const backend = yield* Navigation
     const store = yield* Store
     // The clock of the app, taken once as the store takes its own: a snapshot's time is
@@ -721,7 +727,8 @@ export const make = <Rt extends AnyRoute>(
         query?.staleMillis ?? found.route.staleMillis,
         found,
         (signal) => {
-          const run = found.route[runLoader]({
+          // The route's own services, erased by `AnyRoute`: the tree's, which the app provides.
+          const run = unsafeCoerce<(context: LoadContext) => Effect.Effect<unknown, unknown, ServicesOf<Rt>>>(found.route[runLoader])({
             params: found.params,
             search: found.search,
             url,
@@ -775,7 +782,7 @@ export const make = <Rt extends AnyRoute>(
           // attempts for a fresh match get independent scopes.
           let own: Scope.Closeable | undefined
           for (const layout of layoutsOf(now().screen)) {
-            const owner = mounted.get(layout.params as object)
+            const owner = mounted.get(layout.params)
             if (owner?.generation !== generation || owner.found.route !== at.route ||
                 !Equal.equals(layout.params, at.params) || !Equal.equals(layout.search, at.search)) continue
             const prior = branchesOf(owner.found)
@@ -1031,7 +1038,7 @@ export const make = <Rt extends AnyRoute>(
     const reconcileResources = Effect.fn("Router.reconcileResources")(function*(
       part: LayoutScreen | ReadyData, url: URL, pageScreenId: number | null, force: boolean,
     ) {
-      const owner = mounted.get(part.params as object)
+      const owner = mounted.get(part.params)
       if (owner?.generation !== generation || options.resources === false) return
       const found = owner.found
       const effects = found.route.resourcesOf({ data: part.data, params: found.params, search: found.search })
@@ -1718,7 +1725,7 @@ export const make = <Rt extends AnyRoute>(
       if (!held) return
       const updates: Array<Effect.Effect<void>> = []
       const refresh = (part: LayoutScreen | ReadyData, url: URL, screenId: number | null) => {
-        const owner = mounted.get(part.params as object)
+        const owner = mounted.get(part.params)
         const resources = { ...part.resources }
         let changed = false
         for (const [name, entry] of owner?.resources ?? []) {
@@ -1754,7 +1761,7 @@ export const make = <Rt extends AnyRoute>(
     const catchUp = (screen: ScreenData) => {
       if (screen._tag !== "Ready" && screen._tag !== "Failed") return Effect.void
       const parts = [...(screen._tag === "Ready" ? [screen] : []), ...screen.layouts]
-      const keys = new Set(parts.flatMap((part) => [part.key, ...(mounted.get(part.params as object)?.resources.values() ?? [])]))
+      const keys = new Set(parts.flatMap((part) => [part.key, ...(mounted.get(part.params)?.resources.values() ?? [])]))
       return Effect.forEach(keys, (key) => onChange(key), { discard: true })
     }
     const changes = yield* store.changes
@@ -1765,7 +1772,7 @@ export const make = <Rt extends AnyRoute>(
       const screen = now().screen
       const parts = [...(screen._tag === "Ready" ? [screen] : []), ...layoutsOf(screen)]
       return parts.some((part) => part.key === key ||
-        Array.from(mounted.get(part.params as object)?.resources.values() ?? []).includes(key))
+        Array.from(mounted.get(part.params)?.resources.values() ?? []).includes(key))
     }
     yield* store.retainWhile(visibleKey)
     const expirations = yield* store.expirations
@@ -1791,8 +1798,8 @@ export const make = <Rt extends AnyRoute>(
       return chain !== null && [chain.page, ...chain.layouts].some(({ route }) => intent in route.actionsOf)
     }
 
-    /** The route of the chain that has an action of this name, the page first, with
-     * its params decoded. */
+    /** The route of the chain that has an action of this name, with its params decoded:
+     * the only one, since a branch declares an intent once (`InvalidRoutes`). */
     const actionAt = Effect.fnUntraced(function*(url: URL, intent: string) {
       const chain = yield* matchChain(routes, url)
       const page = chain?.page
@@ -1800,8 +1807,8 @@ export const make = <Rt extends AnyRoute>(
       const branch = [...chain.layouts, page]
       for (let index = branch.length - 1; index >= 0; index--) {
         const at = branch[index]!
-        const action = at.route.actionsOf[intent]
-        if (action) return { at, action, branch: branch.slice(0, index + 1) }
+        const declared = at.route.actionsOf[intent]
+        if (declared) return { at, action: runnable<ServicesOf<Rt>>(declared), branch: branch.slice(0, index + 1) }
       }
       return null
     })
@@ -1817,7 +1824,7 @@ export const make = <Rt extends AnyRoute>(
       const parts = [...screen.layouts, ...(screen._tag === "Ready" ? [screen] : [])]
       const byKey = new Map<string, Found>()
       for (const part of parts) {
-        const owner = mounted.get(part.params as object)
+        const owner = mounted.get(part.params)
         if (owner?.generation === generation) byKey.set(part.key, owner.found)
       }
       yield* Effect.forEach(

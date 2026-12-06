@@ -4,7 +4,7 @@ import { flatten } from "../core/Route"
 import { unsafeCoerce } from "../core/coerce"
 import { MotionInput } from "./Motion"
 import { fromEntries, lazy as lazyView } from "./View"
-import type { ErrorViewProps, FrameProps, Lazy as LazyOf, ReadyProps, RouteView, ViewInput, Views } from "./View"
+import type { AnyRouteView, ErrorViewProps, FrameProps, Lazy as LazyOf, ReadyProps, RouteView, ViewInput, Views } from "./View"
 
 /**
  * A page: how one route is drawn on the web, by its state, and how its screen comes
@@ -144,6 +144,6 @@ export const table = <Rt extends AnyRoute>(
     }
     return Effect.succeed(fromEntries<RoutesOf<Rt>>(
       // Each page's views, typed by its route by Page.of, held erased in the registry.
-      pages.map((page) => [page.route.id, { view: unsafeCoerce<RouteView<AnyRoute>>(page.views), ...page.transitions }] as const),
+      pages.map((page) => [page.route.id, { view: unsafeCoerce<AnyRouteView>(page.views), ...page.transitions }] as const),
     ))
   })

@@ -12,7 +12,7 @@ import { isRouteQuery } from "../core/RouteQuery"
 import type { AnyRouteQuery } from "../core/RouteQuery"
 export { LateEntry, PAYLOAD_ID, ServerPayload, ShippedEntry }
 import { unsafeCoerce } from "../core/coerce"
-import type { LoadError } from "../core/errors"
+import type { InvalidRoutes, LoadError } from "../core/errors"
 import { appServices } from "../core/services"
 import { holdsRedacted } from "../core/redacted"
 import * as Navigation from "../navigation/Navigation"
@@ -227,7 +227,7 @@ const tellRedacted = (names: Array<string>) =>
 const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
   options: HandlerOptions<Routes, Pages>,
   request: Request,
-): Effect.Effect<Reply, Page.InvalidPages, AppServices<Routes> | Store.Store | Navigation.Navigation | Scope.Scope> =>
+): Effect.Effect<Reply, Page.InvalidPages | InvalidRoutes, AppServices<Routes> | Store.Store | Navigation.Navigation | Scope.Scope> =>
   Effect.gen(function*() {
     const url = new URL(request.url)
     const render = crypto.randomUUID()

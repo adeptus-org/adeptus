@@ -55,7 +55,8 @@ export const pages = [
 Con Effect, el router es una `Layer` con scope: al construirse monta el outlet y escucha las
 navegaciones; al cerrarse el scope lo desmonta y para sus listeners y fibras. Necesita los servicios
 de los loaders, y falla tipado en `E`: `NavigationUnsupported` (el navegador no tiene la Navigation API),
-`InvalidPages` (las páginas no son una por ruta, o dos rutas del árbol comparten un id) o `RootNotFound`.
+`InvalidPages` (las páginas no son una por ruta, o dos rutas del árbol comparten un id), `InvalidRoutes`
+(un layout y una ruta bajo él declaran el mismo `intent`) o `RootNotFound`.
 
 ```ts
 // main.ts, con Effect
@@ -418,7 +419,7 @@ El detalle:
     pantalla con esa clave; si falla se deshace solo ese cambio), `run` (el Effect, con error tipado que
     llega a la vista por `actionState`) e `invalidates` (claves o `tags` que quedaron viejas: se recargan
     antes de dibujarse). Desde código, `router.act(ruta, "nombre", href, campos)` corre una acción tipada por
-    la ruta y su nombre: devuelve lo que da su `run` y falla con su error (en `start`, `app.act`). Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
+    la ruta y su nombre: devuelve lo que da su `run` y falla con su error (en `start`, `app.act`). Un `intent` lo declara una sola ruta de cada rama: un formulario no nombra ruta, y el estado de una acción se cuenta por dirección e intent, así que un layout y una ruta bajo él con el mismo `intent` no arrancan (`InvalidRoutes`, al construir el router); dos páginas hermanas sí pueden repetirlo. Al terminar, lo que está en pantalla se recarga detrás como red de seguridad. Una acción interrumpida no es un error: su cambio optimista se deshace y deja de estar pendiente, como si no se hubiera enviado.
   - El origen de cada acción: el router toma el `sourceElement` del evento `navigate` (el botón que
     envió el formulario, el botón predeterminado si fue con Enter, o el propio `<form>` si se envió con
     `form.requestSubmit()` sin botón) y lo guarda sin interpretarlo. `state.runs` tiene la última
