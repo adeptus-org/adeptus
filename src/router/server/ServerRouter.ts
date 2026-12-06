@@ -1,0 +1,198 @@
+import { Effect, Exit, Layer, Option, Schema } from "effect"
+import { Query } from "effect/ui"
+import { Router } from "../core/Router"
+import type { RouterState } from "../core/Router"
+import type { AnyRoute, ErrorOf } from "../core/Route"
+import * as Renderer from "../core/Renderer"
+import * as Store from "../core/Store"
+import { dehydrate } from "../core/QueryHydration"
+import { PAYLOAD_ID, ServerPayload } from "../core/ServerPayload"
+export { PAYLOAD_ID, ServerPayload }
+import { unsafeCoerce } from "../core/coerce"
+import * as Navigation from "../navigation/Navigation"
+import * as defaults from "../web/defaults"
+import { Outlet } from "../web/Outlet"
+import type { OutletOptions } from "../web/Outlet"
+import * as Page from "../web/Page"
+import type { ErrorViewProps, View } from "../web/View"
+import type { AppServices, TreeOf } from "../web/WebRouter"
+
+/**
+ * A document of the server's DOM (linkedom, happy-dom: the app chooses), parsed from
+ * the template: its `document` and the classes the views and the outlet name
+ * (`HTMLElement`, `DocumentFragment`…). The router brings none, so it runs wherever
+ * the app's DOM does, a Worker included.
+ */
+export interface ServerDom {
+  readonly document: Document
+}
+
+export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>> {
+  readonly routes: Routes
+  readonly pages: Pages & Page.Coverage<Routes[number], Pages[number]>
+  /** The page's HTML, with the element the screens go in. */
+  readonly template: string
+  /** That element, by selector. Defaults to `#view`. */
+  readonly root?: string
+  /** A document of the server's DOM, from the template's HTML. */
+  readonly dom: (html: string) => ServerDom
+  /** The HTTP status of a screen, typed by the routes (a failure's own error), or
+   * `undefined` for the default: 200, NotFound 404, Invalid 400, Failed 500. */
+  readonly status?: (state: RouterState<TreeOf<Routes>>) => number | undefined
+  readonly notFound?: OutletOptions["notFound"]
+  readonly errorView?: View<ErrorViewProps<ErrorOf<TreeOf<Routes>>>>
+  readonly loadingView?: OutletOptions["loadingView"]
+}
+
+/** What the views and the outlet read from the global scope: the server's DOM, while it draws. */
+const GLOBALS = [
+  "document",
+  "Node",
+  "Element",
+  "HTMLElement",
+  "HTMLFormElement",
+  "HTMLButtonElement",
+  "HTMLInputElement",
+  "DocumentFragment",
+  "Comment",
+  "Text",
+  "Event",
+  "CustomEvent",
+  "location",
+] as const
+
+/**
+ * Makes the global scope the server's DOM while `draw` runs, and puts it back: the
+ * views are the client's, and name `document` as the browser has it. Drawing is
+ * synchronous, so no other request's render sees them.
+ */
+const withGlobals = <A>(dom: ServerDom, url: URL, draw: () => A): A => {
+  const saved = GLOBALS.map((name) => [name, Reflect.getOwnPropertyDescriptor(globalThis, name)] as const)
+  for (const name of GLOBALS) {
+    Reflect.defineProperty(globalThis, name, {
+      value: name === "location" ? url : Reflect.get(dom, name),
+      configurable: true,
+      writable: true,
+    })
+  }
+  const restore = () => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Reflect.defineProperty(globalThis, name, descriptor)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+  const result = Option.liftThrowable(draw)()
+  restore()
+  return Option.getOrThrowWith(result, () => new Error("The screen could not be drawn on the server."))
+}
+
+/** JSON that can sit in a `<script>`: what `HtmlServer.serializeState` of effect/ui does. */
+export const serializePayload = (payload: ServerPayload): string =>
+  JSON.stringify(Schema.encodeSync(ServerPayload)(payload)).replace(
+    /[<\u2028\u2029]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  )
+
+const defaultStatus = (state: RouterState<AnyRoute>) => {
+  switch (state.screen._tag) {
+    case "NotFound":
+      return 404
+    case "Invalid":
+      return 400
+    case "Failed":
+      return 500
+    default:
+      return 200
+  }
+}
+
+/**
+ * A request handler that renders a route's first screen on the server: `(request) =>
+ * Effect<Response>`, over the standard `Request` and `Response` alone.
+ *
+ * Each request gets a router of its own: its history in memory at the request's URL,
+ * an empty store and query cache, and a renderer that draws at once. The first
+ * screen settles (its data and its views' code), and is drawn into the template
+ * with the same views the client has, over the server's DOM. Its resources are left
+ * to the client. The query cache's entries go with it, for the client to hydrate.
+ *
+ * A screen whose data is not all a query's (the client could not draw it without the
+ * network), or whose views cannot run on the server, is left to the client: the
+ * template goes with the payload alone.
+ */
+export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
+  options: HandlerOptions<Routes, Pages>,
+) =>
+(request: Request): Effect.Effect<Response, never, AppServices<Routes>> =>
+  Effect.gen(function*() {
+    const url = new URL(request.url)
+    const views = yield* Page.table(options.routes, options.pages)
+    // Draws at once, once the views' code is here: a lazy view loads before the commit.
+    const renderer: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
+    const router = yield* Router.make({ routes: options.routes, resources: false }).pipe(
+      Effect.provideService(Renderer.Renderer, renderer),
+    )
+    yield* router.firstScreen
+    const state = router.snapshot()
+    const screen = state.screen
+    // The state the router keeps, read typed by the routes it was built with.
+    const status = options.status?.(unsafeCoerce<RouterState<TreeOf<Routes>>>(state)) ?? defaultStatus(state)
+    // What the client can draw without the network: a screen of routes that read a query.
+    const chain = [
+      ...(screen._tag === "Ready" || screen._tag === "Failed" ? screen.layouts.map((layout) => layout.routeId) : []),
+      screen.routeId,
+    ]
+    const byQuery = chain.every((id) => router.routes.find((route) => route.id === id)?.querySource !== undefined)
+    const drawable = screen._tag === "Ready" && byQuery
+    const query = yield* dehydrate
+    const payload = (rendered: boolean): ServerPayload => ({
+      href: screen.href,
+      status,
+      screen: screen._tag,
+      routeId: screen.routeId,
+      rendered,
+      query,
+    })
+
+    const dom = options.dom(options.template)
+    const root = dom.document.querySelector<HTMLElement>(options.root ?? "#view")
+    const outletOptions: OutletOptions = {
+      notFound: options.notFound ?? defaults.notFound,
+      errorView: unsafeCoerce<OutletOptions["errorView"]>(options.errorView ?? defaults.errorView),
+      loadingView: options.loadingView ?? defaults.loadingView,
+    }
+    // Drawn and read in one go, the outlet mounted in a scope of its own: its unmount
+    // empties the element, so the HTML is read before. A view that throws is a defect,
+    // and the client draws that screen instead.
+    const draw = (into: HTMLElement) =>
+      Effect.sync(() =>
+        withGlobals(dom, url, () =>
+          Effect.runSync(Effect.scoped(Effect.map(Outlet.mount(router, into, views, outletOptions), () => into.innerHTML))))
+      )
+    const drawn = root && drawable ? yield* Effect.exit(draw(root)) : null
+    const rendered = drawn !== null && Exit.isSuccess(drawn)
+    if (root) root.innerHTML = rendered ? drawn.value : ""
+    if (drawn !== null && Exit.isFailure(drawn)) {
+      yield* Effect.logWarning("The screen could not be drawn on the server; the client draws it.", drawn.cause)
+    }
+    const script = dom.document.createElement("script")
+    script.type = "application/json"
+    script.id = PAYLOAD_ID
+    script.textContent = serializePayload(payload(rendered))
+    dom.document.body.append(script)
+    return new Response(`<!doctype html>\n${dom.document.documentElement.outerHTML}`, {
+      status,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    })
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(Navigation.layerMemory(request.url), Store.layerMemory, Query.layer())),
+    Effect.catchCause((cause) =>
+      Effect.as(
+        Effect.logError("The server could not render the page.", cause),
+        new Response("Internal Server Error", { status: 500, headers: { "content-type": "text/plain; charset=utf-8" } }),
+      )
+    ),
+  )
+
+export const ServerRouter = { handler }

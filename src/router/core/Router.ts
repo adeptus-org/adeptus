@@ -690,7 +690,7 @@ export const make = <Rt extends AnyRoute>(
         const data = yield* source.get(args)
         const after = yield* source.peek(args)
         const cached = !force && before._tag === "Success" && after._tag === "Success" && before.timestamp === after.timestamp
-        heard(key, data)
+        yield* hear(key, data)
         return { data: overlaid(key, data), source: cached ? "cache" as const : "network" as const, keep: true }
       }).pipe(
         Effect.provide(services),
@@ -699,12 +699,24 @@ export const make = <Rt extends AnyRoute>(
       )
     }
 
+    /** A value of an entry's server, from `get` or `changes`: what is new reaches every
+     * part of the screen that shows the entry, in place. One heard already says nothing. */
+    const hear = (key: string, value: unknown) =>
+      Effect.suspend(() => {
+        if (served.get(key) === value) return Effect.void
+        heard(key, value)
+        return Effect.andThen(deliver(key, overlaid(key, value)), followed(key))
+      })
+
     /** Whether a query's cache holds the entry of an address (hydrated from the
      * server's render, say), or the history entry kept it. */
     const queryHolds = (found: Found, url: URL) => {
       if (!found.route.querySource) return Effect.succeed(false)
-      const { args, key, query } = targetOf(found, url)
-      if (keptQueries.has(key)) return Effect.succeed(true)
+      return keptQueries.has(targetOf(found, url).key) ? Effect.succeed(true) : queryCached(found, url)
+    }
+    /** Whether the query's cache holds a value for the address's entry. */
+    const queryCached = (found: Found, url: URL) => {
+      const { args, query } = targetOf(found, url)
       const peeked: Effect.Effect<{ readonly _tag: string }, never, ServicesOf<Rt>> = query.source.peek(args)
       return Effect.map(Effect.provide(peeked, services), (result) => result._tag === "Success")
     }
@@ -716,12 +728,11 @@ export const make = <Rt extends AnyRoute>(
       const changes: Stream.Stream<{ readonly _tag: string; readonly value?: unknown; readonly waiting: boolean }, never, ServicesOf<Rt>> =
         target.query.source.changes(target.args)
       return Stream.runForEach(changes, (result) =>
-        result._tag === "Success" && !result.waiting
-          ? Effect.suspend(() => {
-            heard(key, result.value)
-            return Effect.andThen(deliver(key, overlaid(key, result.value)), followed(key))
-          })
-          : Effect.void).pipe(Effect.provide(services), Effect.ignoreCause)
+        // The value heard already (by `get`, as the screen was read) says nothing new.
+        result._tag === "Success" && !result.waiting ? hear(key, result.value) : Effect.void).pipe(
+          Effect.provide(services),
+          Effect.ignoreCause,
+        )
     }
 
     /** What the server said of the page's entry: the screen's data comes from the
@@ -1007,8 +1018,9 @@ export const make = <Rt extends AnyRoute>(
         const kept = yield* keptData(found, url, entryState)
         if (!kept) return false
         if (found.route.querySource) {
-          // Drawn until the query's cache has the entry, which it then fetches.
-          targetOf(found, url)
+          // Drawn until the query's cache has the entry, which it then fetches. A cache
+          // that has it (hydrated from a server's render) wins: it is the network's.
+          if (yield* queryCached(found, url)) return false
           keptQueries.set(kept.key, kept.data)
         } else if (!(yield* store.seed(kept.key, kept.data, kept.version))) return false
         const own = ownState(entryState)
@@ -1278,9 +1290,10 @@ export const make = <Rt extends AnyRoute>(
                   ? yield* decodeVisit(layout.route.visitSchema, raw)
                   : null,
               })
-              // Loaded again behind it when stale; the cache's change reaches the layout.
+              // Loaded again behind it when stale; the cache's change reaches the layout. A
+              // query's entry is loaded again by the screen that follows it.
               const source = result.success.source
-              if (source === "stale-cache" || source === "stored") {
+              if ((source === "stale-cache" || source === "stored") && !layout.route.querySource) {
                 yield* Effect.forkIn(Effect.ignore(read(layouts[i]!, url, null, true)), scope)
               }
             }

@@ -1,0 +1,117 @@
+// The first screen rendered on a server, and drawn by the client from what it shipped.
+import { Effect, Layer, Schema } from "effect"
+import { Query } from "effect/ui"
+import { parseHTML } from "linkedom"
+import { describe, expect, it } from "vitest"
+import { Route, Router } from "../src/router"
+import { Navigation, Store } from "../src/router/advanced"
+import * as QueryHydration from "../src/router/core/QueryHydration"
+import { ServerPayload, ServerRouter } from "../src/router/server"
+import { Page } from "../src/router/web"
+
+const Project = Schema.Struct({ id: Schema.String, title: Schema.String })
+class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
+
+const fetches: Array<string> = []
+class ProjectById extends Query.Service<ProjectById>()("test/server/ProjectById", {
+  args: { id: Schema.String },
+  success: Project,
+  error: Missing,
+  staleTime: "20 seconds",
+}) {
+  static readonly layer = this.toLayer(({ id }) =>
+    Effect.suspend(() => {
+      fetches.push(id)
+      return id === "404" ? Effect.fail(new Missing()) : Effect.succeed({ id, title: `Project ${id} <b>&</b>` })
+    })
+  )
+}
+
+const params = Schema.Struct({ id: Schema.String })
+const byId = Route.query(ProjectById, ({ params }: { readonly params: { readonly id: string } }) => ({ id: params.id }))
+const detail = Route.define("/projects/:id", { id: "detail", params, load: byId, onLoadError: () => "destination" })
+const layout = Route.define("/projects/:id", { id: "layout", params, load: byId, onLoadError: () => "destination", children: [detail] })
+const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+const routes = [home, layout] as const
+
+const element = (tag: string, text: string) => {
+  const made = document.createElement(tag)
+  made.textContent = text
+  return made
+}
+const pages = [
+  Page.of(home, { views: { ready: (props) => element("p", props.data) } }),
+  Page.of(layout, {
+    views: {
+      ready: (props) => {
+        const shell = element("header", props.data.title)
+        const outlet = document.createElement("section")
+        outlet.dataset.routerOutlet = ""
+        const fragment = document.createDocumentFragment()
+        fragment.append(shell, outlet)
+        return fragment
+      },
+    },
+  }),
+  Page.of(detail, { views: { ready: (props) => element("h1", props.data.title) } }),
+]
+
+const template = `<!doctype html><html><head><title>t</title></head><body><main id="view"></main></body></html>`
+const handle = ServerRouter.handler({ routes, pages, template, dom: (html) => parseHTML(html) })
+
+const render = (path: string) =>
+  Effect.runPromise(Effect.gen(function*() {
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(ProjectById.layer))
+    const html = yield* Effect.promise(() => response.text())
+    const raw = html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? ""
+    const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw)
+    return { status: response.status, html, view: html.slice(html.indexOf("<main"), html.indexOf("</main>")), payload }
+  }))
+
+describe("ServerRouter.handler", () => {
+  it("renders a screen read from queries into the template, with the cache's entries", async () => {
+    fetches.length = 0
+    const { payload, status, view } = await render("/projects/1")
+    expect(status).toBe(200)
+    // The layout and the page, drawn by the client's views, sharing one fetch.
+    expect(view).toContain("<header>Project 1 &lt;b&gt;&amp;&lt;/b&gt;</header>")
+    expect(view).toContain("<h1>Project 1 &lt;b&gt;&amp;&lt;/b&gt;</h1>")
+    expect(fetches).toEqual(["1"])
+    expect(payload).toMatchObject({ href: "/projects/1", screen: "Ready", routeId: "detail", rendered: true })
+    expect(Object.keys(payload.query)).toEqual(["test/server/ProjectById"])
+  })
+
+  it("keeps the payload safe inside its script", async () => {
+    const { html } = await render("/projects/x")
+    const script = html.slice(html.indexOf('<script id="router-state"'))
+    expect(script.slice(0, script.indexOf("</script>"))).not.toMatch(/<b>/)
+  })
+
+  it("leaves to the client a screen whose data is not a query's, and says each status", async () => {
+    const homePage = await render("/")
+    expect(homePage).toMatchObject({ status: 200, payload: { screen: "Ready", rendered: false } })
+    expect(homePage.view).toBe('<main id="view">')
+    expect((await render("/nowhere")).status).toBe(404)
+    expect(await render("/projects/404")).toMatchObject({ status: 500, payload: { screen: "Failed", rendered: false } })
+  })
+
+  it("the client hydrates the cache and draws the screen at once, without fetching", async () => {
+    const { payload } = await render("/projects/2")
+    fetches.length = 0
+    const screen = await Effect.runPromise(Effect.gen(function*() {
+      yield* QueryHydration.hydrate(payload.query)
+      const memory = yield* Navigation.makeMemory("https://app.test/projects/2")
+      const router = yield* Router.make({ routes }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      // Drawn as Router.make returns: nothing was waited for.
+      const first = router.snapshot()
+      yield* QueryHydration.closeWindow
+      return { first: first.screen, source: first.source }
+    }).pipe(
+      Effect.provide(Layer.mergeAll(Store.layerMemory, Layer.provideMerge(ProjectById.layer, Query.layer()))),
+      Effect.scoped,
+    ))
+    expect(screen.first).toMatchObject({ _tag: "Ready", routeId: "detail", data: { title: "Project 2 <b>&</b>" } })
+    expect(screen.source).toBe("cache")
+    expect(fetches).toEqual([])
+  })
+})
