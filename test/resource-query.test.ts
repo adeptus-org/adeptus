@@ -1,6 +1,7 @@
 // A resource that is a query's entry: shared by every route that reads it, whatever
 // each calls it, made old by the query, kept as the entry.
 import { Effect, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
@@ -39,6 +40,8 @@ const resourcesOf = (router: RouterService<AnyRoute>) => {
 
 const run = <A>(a: ReturnType<typeof app>, body: (router: RouterService<AnyRoute>) => Effect.Effect<A, unknown, Store.Store>) =>
   Effect.runPromise(Effect.gen(function*() {
+    // The test's clock, a millisecond a turn: every sleep ends in the order it says.
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     const memory = yield* Navigation.makeMemory("https://app.test/detail")
     const router = yield* Router.make({ routes: a.routes }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
@@ -46,7 +49,7 @@ const run = <A>(a: ReturnType<typeof app>, body: (router: RouterService<AnyRoute
     )
     yield* Effect.sleep("40 millis")
     return yield* body(router)
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory)))
+  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))
 
 describe("a resource read from a query", () => {
   it("two routes that name it apart share one entry and one fetch", () => {

@@ -74,6 +74,15 @@ export type CacheKey<A> = string & { readonly [CacheKeyType]: (a: A) => A }
 /** A key for a value of type `A`. */
 export const key = <A>(name: string): CacheKey<A> => unsafeCoerce<CacheKey<A>>(name)
 
+/** How much longer a value is fresh, and may be drawn at all (`null`: as long as
+ * nothing replaces it), in milliseconds from when it is told: relative, so two
+ * machines' clocks never have to agree. */
+export const Lifetime = Schema.Struct({
+  freshFor: Schema.Number,
+  usableFor: Schema.NullOr(Schema.Number),
+})
+export type Lifetime = typeof Lifetime.Type
+
 /** A value written to a key that does not fit the schema the key is read with: a
  * bug, since `CacheKey` keeps it from compiling. The write is refused, as a defect. */
 export class InvalidCacheWrite extends Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
@@ -122,7 +131,11 @@ export class Store extends Context.Service<Store, {
   /** Puts a value as an answer of the network (a server's render shipped it): fresh
    * for `staleMillis`, over whatever memory held, and kept in the storage when a
    * schema is given. */
-  readonly adopt: (key: string, data: unknown, options: { readonly staleMillis: number; readonly schema?: Codec | undefined }) => Effect.Effect<void>
+  readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly schema?: Codec | undefined }) => Effect.Effect<void>
+  /** How much longer the value held under the key is fresh, and may be drawn at all,
+   * from now: what a server's render ships with an entry, so the client keeps the
+   * response's own timing (`max-age`, `must-revalidate`), not a definition's. */
+  readonly lifetime: (key: string) => Effect.Effect<Lifetime | null>
   /** Whether a snapshot taken at `version` is still the latest value of the key. */
   readonly isCurrent: (key: string, version: string) => Effect.Effect<boolean>
   /** Writes a value, as a change made by the app would. A value that does not fit the
@@ -503,8 +516,19 @@ export const make: Effect.Effect<
     adopt: (name, data, options) =>
       serially(name)(Effect.gen(function*() {
         if (options.schema) yield* Ref.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, schema: options.schema })))
-        yield* write(name, data, now() + options.staleMillis, Number.POSITIVE_INFINITY)
+        const at = yield* Clock.currentTimeMillis
+        const { freshFor, usableFor } = options.lifetime
+        yield* write(name, data, at + freshFor, usableFor === null ? Number.POSITIVE_INFINITY : at + usableFor)
       }).pipe(Effect.withSpan("Store.adopt", { attributes: { key: name } }))),
+    lifetime: Effect.fn("Store.lifetime")(function*(name: string) {
+      const held = (yield* entryNow(name)).held
+      const at = yield* Clock.currentTimeMillis
+      if (!held || at >= held.usableUntil) return null
+      return {
+        freshFor: Math.max(0, held.freshUntil - at),
+        usableFor: Number.isFinite(held.usableUntil) ? held.usableUntil - at : null,
+      }
+    }),
     isCurrent: (name, snapshot) => Effect.map(version(name), (current) => current === "" || current === snapshot),
     set: (name, data) => serially(name)(setValue(name, data)),
     update: (name, change) =>

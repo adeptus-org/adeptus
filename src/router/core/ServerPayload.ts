@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { Lifetime } from "./Store"
 
 /**
  * One entry of a query, shipped from a server's render to the page it renders: the
@@ -13,6 +14,9 @@ import { Schema } from "effect"
 export const ShippedEntry = Schema.Struct({
   key: Schema.String,
   query: Schema.String,
+  /** How much longer it is fresh, and may be drawn at all, from when the server sent
+   * it: the response's own timing (an HTTP `max-age`, say), not the query's default. */
+  lifetime: Lifetime,
   result: Schema.Union([
     Schema.TaggedStruct("Success", { value: Schema.Unknown }),
     Schema.TaggedStruct("Failure", { error: Schema.Unknown }),

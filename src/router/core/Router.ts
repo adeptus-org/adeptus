@@ -1699,10 +1699,8 @@ export const make = <Rt extends AnyRoute>(
         if (entry?.result._tag !== "Success") continue
         const value = yield* decoded(Schema.toCodecJson(query.source.definition.success), entry.result.value)
         if (Option.isNone(value)) continue
-        yield* store.adopt(key, value.value, {
-          staleMillis: query.source.definition.staleMillis,
-          schema: query.source.definition.success,
-        })
+        // With the timing the server's answer had (an HTTP max-age, say), not the query's default.
+        yield* store.adopt(key, value.value, { lifetime: entry.lifetime, schema: query.source.definition.success })
       }
     }
 

@@ -155,10 +155,11 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
       const query = at.route.queryOf(at.params, url, at.search)
       const key = at.route.keyOf(at.params, url, at.search)
       const held = router.store.peek(key, Number.POSITIVE_INFINITY)
-      if (!query || !held || entries.some((entry) => entry.key === key)) continue
+      const lifetime = yield* router.store.lifetime(key)
+      if (!query || !held || !lifetime || entries.some((entry) => entry.key === key)) continue
       const value = yield* Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(held.data))
       if (Option.isSome(value)) {
-        entries.push({ key, query: query.source.definition.name, result: { _tag: "Success", value: value.value } })
+        entries.push({ key, query: query.source.definition.name, lifetime, result: { _tag: "Success", value: value.value } })
       }
     }
     const payload = (rendered: boolean): ServerPayload => ({

@@ -82,6 +82,8 @@ describe("ServerRouter.handler", () => {
     expect(payload.entries).toEqual([{
       key: 'query:test/server/ProjectById:{"id":"1"}',
       query: "test/server/ProjectById",
+      // Fresh for the query's 20 seconds, from the server's clock as it answered.
+      lifetime: { freshFor: expect.any(Number), usableFor: null },
       result: { _tag: "Success", value: { id: "1", title: "Project 1 <b>&</b>" } },
     }])
   })
