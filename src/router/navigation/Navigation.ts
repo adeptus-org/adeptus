@@ -192,7 +192,11 @@ const makeRunner = Effect.fnUntraced(function*(handler: NavigationHandler) {
 })
 
 /** A DOM event listener for as long as the scope lasts. */
-const listening = <T extends EventTarget>(target: T, type: string, listener: (event: any) => void) =>
+const listening = <K extends keyof NavigationEventMap>(
+  target: typeof globalThis.navigation,
+  type: K,
+  listener: (event: NavigationEventMap[K]) => void,
+) =>
   Effect.acquireRelease(
     Effect.sync(() => target.addEventListener(type, listener)),
     () => Effect.sync(() => target.removeEventListener(type, listener)),

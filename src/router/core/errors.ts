@@ -22,6 +22,20 @@ export class RouteNotFound extends Schema.TaggedError<RouteNotFound>()("RouteNot
   }
 }
 
+/** The routes cannot make a router: an intent declared by a route and by one under
+ * it. An action is found by its intent among the routes of an address (a form names
+ * no route), and its state is told by address and intent: two of one name on one
+ * branch would be one to both. */
+export class InvalidRoutes extends Schema.TaggedError<InvalidRoutes>()("InvalidRoutes", {
+  /** Each intent declared twice on one branch, with the ids of the routes that declare it. */
+  intents: Schema.Array(Schema.Struct({ intent: Schema.String, routeIds: Schema.Array(Schema.String) })),
+}) {
+  override get message() {
+    const said = this.intents.map(({ intent, routeIds }) => `"${intent}" (${routeIds.join(", ")})`)
+    return `Un intent solo puede declararlo una ruta de cada rama. Repetidos: ${said.join("; ")}.`
+  }
+}
+
 /** A query was asked with arguments its `args` schema does not encode (a check
  * its type cannot say, as a number out of range): they name no entry, so nothing
  * of the store is read, written or made old. */
