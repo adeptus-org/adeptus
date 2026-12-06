@@ -190,6 +190,9 @@ reemplazando el HTML del servidor, sin loading y sin red. La API pública de eff
 de mover un cache de query del servidor al cliente fuera de su árbol de componentes: eso, y solo eso,
 pasa por `Query.internals` (`dehydrate`, `hydrate`, `closeWindow`), en `core/QueryHydration.ts`.
 
+Lo provisional (linkedom, lo que usamos de `Query.internals`, los optimistas sin `Command`) está en
+[NOTES.md](NOTES.md), con lo que haría falta para cambiarlo.
+
 `npm run dev:ssr` corre `server.ts`: Vite en `middlewareMode`, que convierte cada petición en un
 `Request` estándar y carga `src/entry-server.ts` con `ssrLoadModule`.
 

@@ -635,6 +635,8 @@ export const make = <Rt extends AnyRoute>(
       /** When the action ended well: from then on it waits for the server's answer. */
       heldAt: number | null
     }
+    // Provisional: effect/ui keeps a patch only inside a Command's run, so the router
+    // lays its own (see NOTES.md, Query de effect/ui). A public `beginRun` would replace this.
     /** An action's changes over an entry, shown over the value it had when the first
      * began: while one runs, an answer the server gives (which may already carry the
      * change) is held back, so nothing counts twice. */

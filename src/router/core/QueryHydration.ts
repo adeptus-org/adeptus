@@ -19,6 +19,10 @@ export type Dehydrated = typeof Dehydrated.Type
  * API has no other way to move a cache from one to the other outside a component
  * tree (`HtmlServer.renderToHtml`, `HtmlHydrate.hydrate`). This is the one place
  * the router reaches for it, so that a change there is a change here alone.
+ *
+ * Provisional: see NOTES.md (Query de effect/ui). A change to `internals` or to
+ * `~query` breaks this with no type error; test/server-router.test.ts and the SSR e2e
+ * catch it.
  */
 interface CacheInternals {
   /** Every settled entry, as `~query`. Interrupts the fetches still in flight. */

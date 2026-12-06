@@ -18,6 +18,7 @@ export const render = (request: Request, template: string): Promise<Response> =>
     pages,
     template,
     // A document of linkedom's: its window has the document and the DOM's classes.
+    // Provisional: see NOTES.md (linkedom) for its limits and how to swap it.
     dom: (html) => parseHTML(html),
     notFound: () => errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
     errorView: (props) => errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
