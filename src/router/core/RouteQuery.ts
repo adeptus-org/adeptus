@@ -59,13 +59,44 @@ export const query = <Args, A, E, R, Params = any, Search = any>(
 export const isRouteQuery = (load: unknown): load is AnyRouteQuery =>
   Predicate.isObject(load) && Predicate.hasProperty(load, "_tag") && load._tag === "RouteQuery"
 
+/**
+ * JSON with its object keys sorted, `undefined` properties dropped and `-0` kept
+ * apart from `0`: what the query's cache keys an entry by, so `{ a, b }` and
+ * `{ b, a }` are one entry for the router too (its overlays, what it follows, what
+ * it ships). None for a value JSON cannot carry, which an args schema's JSON codec
+ * never gives.
+ */
+const canonical = (u: unknown): Option.Option<string> => {
+  if (u === null || typeof u === "boolean") return Option.some(String(u))
+  if (typeof u === "string") return Option.some(JSON.stringify(u))
+  if (typeof u === "number") {
+    if (!Number.isFinite(u)) return Option.none()
+    return Option.some(Object.is(u, -0) ? "-0" : String(u))
+  }
+  if (Array.isArray(u)) {
+    return Option.map(Option.all(Array.from(u, (item: unknown) => canonical(item))), (parts) => `[${parts.join(",")}]`)
+  }
+  if (Predicate.isObject(u)) {
+    const proto: unknown = Object.getPrototypeOf(u)
+    if (proto !== Object.prototype && proto !== null) return Option.none()
+    const fields = Object.entries(u).filter(([, value]) => value !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+    return Option.map(
+      Option.all(fields.map(([name, value]) => Option.map(canonical(value), (text) => `${JSON.stringify(name)}:${text}`))),
+      (parts) => `{${parts.join(",")}}`,
+    )
+  }
+  return Option.none()
+}
+
 /** An entry's key, as the router keys data: the query's name and its arguments,
- * encoded as JSON. Null when they do not encode, which their types already ruled out. */
+ * encoded with their JSON codec and written canonically, as the query's cache does.
+ * Internal: nothing outside the router reads it. Null when they do not encode,
+ * which their types already ruled out. */
 export const entryKey = (source: AnyRouteQuery["source"], args: unknown): string | null =>
-  Option.match(Schema.encodeUnknownOption(Schema.toCodecJson(source.args))(args), {
-    onNone: () => null,
-    onSome: (encoded) => `query:${source.key}:${JSON.stringify(encoded)}`,
-  })
+  Option.getOrNull(Option.flatMap(
+    Schema.encodeUnknownOption(Schema.toCodecJson(source.args))(args),
+    (encoded) => Option.map(canonical(encoded), (text) => `query:${source.key}:${text}`),
+  ))
 
 /** One optimistic change of an action, as a `Query.Patch` of the entry it shows over:
  * applied with `Query.applyPatches`, the function the query's cache calls itself. */

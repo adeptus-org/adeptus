@@ -21,15 +21,16 @@ class Server extends Context.Service<Server, {
 }
 
 class Count extends Query.Service<Count>()("test/edges/Count", {
-  args: { a: Schema.String, b: Schema.String },
+  // A filter of any fields: their order is the caller's.
+  args: { filter: Schema.Record(Schema.String, Schema.String) },
   success: Schema.Number,
   staleTime: "20 seconds",
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const server = yield* Server
-    return ({ a, b }) =>
+    return ({ filter }) =>
       Effect.gen(function*() {
-        server.fetches.push(`${a}${b}`)
+        server.fetches.push(Object.values(filter).sort().join(""))
         yield* Effect.sleep("10 millis")
         return server.count
       })
@@ -47,7 +48,7 @@ const increment = Effect.gen(function*() {
 
 const counter = Route.define("/count", {
   id: "counter",
-  load: Route.query(Count, () => ({ a: "x", b: "y" })),
+  load: Route.query(Count, () => ({ filter: { a: "x", b: "y" } })),
   actions: ({ action }) => ({
     add: action({ optimistic: ({ data }) => data + 1, run: () => increment }),
   }),
@@ -55,7 +56,7 @@ const counter = Route.define("/count", {
 // The same entry, its arguments given in another order.
 const reordered = Route.define("/again", {
   id: "reordered",
-  load: Route.query(Count, () => ({ b: "y", a: "x" })),
+  load: Route.query(Count, () => ({ filter: { b: "y", a: "x" } })),
 })
 const routes = [counter, reordered] as const
 
@@ -125,5 +126,21 @@ describe("Route.query: what a review found", () => {
         yield* Effect.sleep("40 millis")
         expect(server.count).toBe(1)
         expect(shown(router)).toBe(1)
+      })))
+
+  it("arguments given in another order are one entry: one fetch, one key, one overlay", () =>
+    run((router) =>
+      Effect.gen(function*() {
+        const server = yield* Server
+        const first = router.snapshot().screen
+        const acting = yield* Effect.forkChild(router.act(counter, "add", "/count"))
+        yield* Effect.sleep("5 millis")
+        yield* router.navigate("/again")
+        const again = router.snapshot().screen
+        expect(server.fetches).toEqual(["xy"])
+        expect(again._tag === "Ready" && first._tag === "Ready" && again.key === first.key).toBe(true)
+        // The change under way shows here too: it is laid over the same entry.
+        expect(shown(router)).toBe(1)
+        yield* Fiber.join(acting)
       })))
 })
