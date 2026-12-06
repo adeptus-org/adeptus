@@ -12,6 +12,7 @@ import {
   PubSub,
   Random,
   Schema,
+  Semaphore,
   Scope,
   SynchronizedRef,
 } from "effect"
@@ -366,6 +367,10 @@ export const make: Effect.Effect<
     if (options.schema) yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, schema: options.schema })))
     const at = now()
     const { held, loadedFrom } = peekEntry(name)
+    // A key is shared by routes, and held as one of them read it: what memory holds is
+    // this read's only if it is of this read's type. Another type is loaded again.
+    const fits = !held || !options.schema || Schema.is(Schema.toType(options.schema))(held.data)
+    if (!fits && !options.force) return yield* read(name, { ...options, force: true })
     if (!options.force && held && at <= held.usableUntil) {
       return { data: held.data, source: at > held.freshUntil ? "stale-cache" as const : "cache" as const, keep: true }
     }
@@ -411,6 +416,15 @@ export const make: Effect.Effect<
     )
   }
 
+  // One write of a key at a time: an update reads, works out and writes its value
+  // (the version, memory, the storage) as one step, so two at once both count.
+  const locks = new Map<string, Semaphore.Semaphore>()
+  const serially = (name: string) => {
+    let lock = locks.get(name)
+    if (!lock) locks.set(name, lock = Semaphore.makeUnsafe(1))
+    return lock.withPermits(1)
+  }
+
   const setValue = Effect.fn("Store.set")(function*(name: string, data: unknown) {
     yield* checked(name, data)
     const at = now()
@@ -442,15 +456,16 @@ export const make: Effect.Effect<
       return true
     }),
     isCurrent: (name, snapshot) => Effect.map(version(name), (current) => current === "" || current === snapshot),
-    set: setValue,
-    update: Effect.fn("Store.update")(function*(name: string, change: (data: never) => unknown) {
-      const held = peekEntry(name).held
-      if (!held) return
-      // `update<A>` takes the key's own type; the value held under it is of that type.
-      const next = change(unsafeCoerce<never>(held.base))
-      yield* checked(name, next)
-      yield* write(name, next, held.freshUntil, held.usableUntil)
-    }),
+    set: (name, data) => serially(name)(setValue(name, data)),
+    update: (name, change) =>
+      serially(name)(Effect.gen(function*() {
+        const held = peekEntry(name).held
+        if (!held) return
+        // `update<A>` takes the key's own type; the value held under it is of that type.
+        const next = change(unsafeCoerce<never>(held.base))
+        yield* checked(name, next)
+        yield* write(name, next, held.freshUntil, held.usableUntil)
+      }).pipe(Effect.withSpan("Store.update", { attributes: { key: name } }))),
     invalidate: (name) =>
       SynchronizedRef.update(state, (s) =>
         touching(
