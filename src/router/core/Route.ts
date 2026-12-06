@@ -179,8 +179,8 @@ export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
     | undefined
 }
 
-/** What every action is. Its functions take `any`: an action whose `run` never
- * succeeds has `never` as its result, which no other type stands for. */
+/** What every action is. Its functions take `never`, which every action's context
+ * fits: nothing can call one as it is held here. The router reads it with `runnable`. */
 export interface AnyAction {
   readonly input?: Schema.Codec<unknown, ActionFields> | undefined
   readonly optimistic?: ((context: never) => unknown) | undefined

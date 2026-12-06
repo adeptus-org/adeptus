@@ -132,7 +132,7 @@ export interface Slot<Props> {
 }
 
 /** What any route's `ready` view is given, as the outlet hands it: the router's state
- * holds every route's params, query, data and resources as `unknown`. */
+ * holds every route's data and resources as `unknown`, its params and query as `Values`. */
 export type AnyReadyProps = ViewProps<Values, unknown, unknown, Values>
 /** What any route's `loading` and `frame` views are given. */
 export type AnyFrameProps = ViewTools & { readonly params: Values; readonly search: Values }

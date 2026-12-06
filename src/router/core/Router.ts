@@ -79,10 +79,11 @@ import type {
 // What is on screen ---------------------------------------------------------
 //
 // Each piece of the router's state is a schema first, its type derived from it.
-// A schema of the router's cannot know the app's types (a route's params, data,
-// errors): there it holds `unknown`, which is what decoding it from outside gives,
-// and the type the app reads is the schema's type with those fields typed by the
-// routes (`Typed`).
+// A schema of the router's cannot know the app's types (a route's params, query,
+// data, errors): there it holds the data and errors as `unknown` and the params and
+// query as `Values` (decoded fields by name), which is what decoding it from outside
+// gives, and the type the app reads is the schema's type with those fields typed by
+// the routes (`Typed`).
 
 /** A schema's type with some of its fields typed more closely. */
 type Typed<S, T> = Omit<S, keyof T> & T
@@ -292,7 +293,7 @@ export type ActionRunOf<Rt> = Rt extends AnyRoute ? {
   : never
 
 /** The router's state, as a schema: what decodes it from outside (a devtool, a
- * test), the routes' own types `unknown`. */
+ * test), the routes' own types `unknown` (their params and query, `Values`). */
 export const RouterState = Schema.Struct({
   actions: Schema.Record(Schema.String, ActionRun),
   runs: Schema.Array(ActionRun),
@@ -805,7 +806,7 @@ export const make = <Rt extends AnyRoute>(
           // attempts for a fresh match get independent scopes.
           let own: Scope.Closeable | undefined
           for (const layout of layoutsOf(now().screen)) {
-            const owner = mounted.get(layout.params as object)
+            const owner = mounted.get(layout.params)
             if (owner?.generation !== generation || owner.found.route !== at.route ||
                 !Equal.equals(layout.params, at.params) || !Equal.equals(layout.search, at.search)) continue
             const prior = branchesOf(owner.found)
