@@ -14,18 +14,17 @@ import { Context, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect"
 export const Identity = Schema.String
 export type Identity = typeof Identity.Type
 
-/** The identity now, and every change of it. */
-export interface SessionIdentityShape {
+/** The identity now, and every change of it. Without a session it is one identity
+ * (""), which never changes: the default. */
+export const SessionIdentity = Context.Reference<{
   readonly current: Effect.Effect<Identity>
   readonly changes: Stream.Stream<Identity>
-}
-
-/** No sessions: one identity (""), which never changes. The default. */
-const anonymous: SessionIdentityShape = { current: Effect.succeed(""), changes: Stream.empty }
-
-export const SessionIdentity = Context.Reference<SessionIdentityShape>("effect-router/SessionIdentity", {
-  defaultValue: () => anonymous,
+}>("effect-router/SessionIdentity", {
+  defaultValue: () => ({ current: Effect.succeed(""), changes: Stream.empty }),
 })
+
+/** What a session's identity is: the reference's own shape, derived from it. */
+export type SessionIdentityShape = typeof SessionIdentity.Service
 
 /** The session's identity from a `SubscriptionRef` the app's session writes. */
 export const fromRef = (ref: SubscriptionRef.SubscriptionRef<Identity>): Layer.Layer<never> =>

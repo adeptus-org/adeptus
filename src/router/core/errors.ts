@@ -43,6 +43,30 @@ export class AsyncQueryKey extends Schema.TaggedError<AsyncQueryKey>()("AsyncQue
   }
 }
 
+/** A route's guards led round: one redirect after another, more than the router
+ * follows, or one to the address it guards. A bug of the app's guards, so it is the
+ * defect of a `LoadDefect`, where it can be told apart by its tag. */
+export class RedirectLoop extends Schema.TaggedError<RedirectLoop>()("RedirectLoop", {
+  href: Schema.String,
+  /** How many redirects in a row had been followed when it was given up. */
+  redirects: Schema.Number,
+}) {
+  override get message() {
+    return `Redirect loop at ${this.href}`
+  }
+}
+
+/** A query's key could not be worked out because its codec died: a bug of the app's
+ * schema, not arguments it refuses. The cause is kept whole. */
+export class QueryKeyDefect extends Schema.TaggedError<QueryKeyDefect>()("QueryKeyDefect", {
+  routeId: Schema.String,
+  cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
+}) {
+  override get message() {
+    return `The cache key for ${this.routeId} could not be worked out: its encoder died.`
+  }
+}
+
 const ValidationIssues = Schema.Array(Schema.Struct({
   path: Schema.Array(Schema.Union([Schema.String, Schema.Number])),
   message: Schema.String,

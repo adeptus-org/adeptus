@@ -1,0 +1,130 @@
+// From the third Effect audit (route-query c4ca881, effect 4.2.0): its low findings.
+import { Cause, Clock, Context, Effect, Exit, Layer, Result, Schema, SchemaGetter, Scope } from "effect"
+import { KeyValueStore, Persistence } from "effect/persistence"
+import { TestClock } from "effect/testing"
+import { expect, it } from "vitest"
+import { AsyncQueryKey, InvalidQueryArgs, Query, QueryKeyDefect, RedirectLoop, Route, Router } from "../src/router"
+import { Navigation, Store } from "../src/router/advanced"
+import * as KeyedLock from "../src/router/core/KeyedLock"
+
+const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
+
+it("a key's lock leaves the Scope of what it runs to its caller", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const locks = yield* KeyedLock.make
+    const events: Array<string> = []
+    const caller = yield* Scope.make()
+    yield* locks.withLock("a")(Effect.addFinalizer(() => Effect.sync(() => events.push("released")))).pipe(Scope.provide(caller))
+    // Before, the lock's own `Effect.scoped` took it: released as the lock was let go.
+    expect(events).toEqual([])
+    expect(yield* locks.held).toEqual([])
+    yield* Scope.close(caller, Exit.void)
+    expect(events).toEqual(["released"])
+  }).pipe(Effect.scoped)))
+
+it("the memory history keeps what it had when a state cannot be cloned, as the browser's does", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const { backend } = yield* Navigation.makeMemory("https://example.test/")
+    backend.setState({ kept: true })
+    expect(() => backend.setState({ fn: () => undefined })).not.toThrow()
+    expect(backend.currentState()).toEqual({ kept: true })
+  })))
+
+it("a route's key is a Result for code that will not throw: its three failures by their tag", () => {
+  const asyncText = Schema.String.pipe(Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((text) => text),
+    encode: SchemaGetter.transformEffect((text) => Effect.promise(async () => text.toUpperCase())),
+  }))
+  const dying = Schema.String.pipe(Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((text) => text),
+    encode: SchemaGetter.transform((): string => {
+      throw new Error("the encoder broke")
+    }),
+  }))
+  const short = Schema.String.check(Schema.isMaxLength(3))
+  class Async extends Query.Service<Async>()("audit3/Async", { args: { name: asyncText }, success: Schema.String }) {}
+  class Dying extends Query.Service<Dying>()("audit3/Dying", { args: { name: dying }, success: Schema.String }) {}
+  class Short extends Query.Service<Short>()("audit3/Short", { args: { name: short }, success: Schema.String }) {}
+  const params = Schema.Struct({ name: Schema.String })
+  const address = (name: string) => ({ params: { name }, url: new URL(`https://app.test/p/${name}`) })
+  const sync = Route.define("/p/:name", { id: "sync", params, load: ({ params }) => Route.query(Short, { name: params.name }) })
+  const asynchronous = Route.define("/a/:name", { id: "async", params, load: ({ params }) => Route.query(Async, { name: params.name }) })
+  const broken = Route.define("/b/:name", { id: "broken", params, load: ({ params }) => Route.query(Dying, { name: params.name }) })
+
+  const found = sync.cacheKeyResult(address("ada"))
+  expect(Result.isSuccess(found) && found.success).toBe(sync.cacheKey(address("ada")))
+
+  const refused = sync.cacheKeyResult(address("lovelace"))
+  expect(Result.isFailure(refused) && refused.failure).toBeInstanceOf(InvalidQueryArgs)
+  expect(() => sync.cacheKey(address("lovelace"))).toThrow(InvalidQueryArgs)
+
+  const suspended = asynchronous.cacheKeyResult(address("ada"))
+  expect(Result.isFailure(suspended) && suspended.failure).toBeInstanceOf(AsyncQueryKey)
+  expect(() => asynchronous.cacheKey(address("ada"))).toThrow(AsyncQueryKey)
+
+  const died = broken.cacheKeyResult(address("ada"))
+  expect(Result.isFailure(died) && died.failure).toBeInstanceOf(QueryKeyDefect)
+  expect(() => broken.cacheKey(address("ada"))).toThrow(QueryKeyDefect)
+})
+
+it("guards that lead round fail the route with a RedirectLoop, told apart by its tag", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const home = Route.define("/", { id: "home", load: () => Effect.void })
+    const a = Route.define("/a", { id: "a", load: () => Effect.void, guards: [Route.guard(Route.redirect("/b"))] })
+    const b = Route.define("/b", { id: "b", load: () => Effect.void, guards: [Route.guard(Route.redirect("/a"))] })
+    const router = yield* Router.make({ routes: [home, a, b] })
+    yield* router.firstScreen
+    yield* Effect.exit(router.navigate("/a"))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Failed"))
+    const screen = router.snapshot().screen
+    if (screen._tag !== "Failed" || screen.error._tag !== "LoadDefect") return expect.unreachable("a LoadDefect was expected")
+    const defect = Cause.findDefect(screen.error.cause)
+    expect(Result.isSuccess(defect) && defect.success).toBeInstanceOf(RedirectLoop)
+    expect(Result.isSuccess(defect) && defect.success).toMatchObject({ _tag: "RedirectLoop" })
+  }).pipe(Effect.scoped, Effect.provide(app))))
+
+it("the store reads one clock, its own, whatever clock the fiber that asks has", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const store = yield* Store.make
+    const own = yield* Clock.Clock
+    // Another clock, a day ahead, in the fiber that asks.
+    const ahead = Clock.Clock.of({
+      ...own,
+      currentTimeMillisUnsafe: () => own.currentTimeMillisUnsafe() + 86_400_000,
+      currentTimeMillis: Effect.sync(() => own.currentTimeMillisUnsafe() + 86_400_000),
+    })
+    const lifetime = { freshFor: 1_000, usableFor: 5_000 }
+    // Written by a fiber with the other clock, asked by one with the store's.
+    const first = Store.key<number>("first")
+    yield* store.adopt(first, 42, { lifetime }).pipe(Effect.provideService(Clock.Clock, ahead))
+    expect(yield* store.lifetime(first)).toEqual(lifetime)
+    // And the other way round: it has not expired a day early.
+    const second = Store.key<number>("second")
+    yield* store.adopt(second, 42, { lifetime })
+    expect(yield* store.lifetime(second).pipe(Effect.provideService(Clock.Clock, ahead))).toEqual(lifetime)
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
+  )))
+
+it("a context handed back by a guard never gives its Scope to the loads after it", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    class Token extends Context.Service<Token, string>()("audit3/Token") {}
+    const events: Array<string> = []
+    const page = Route.define("/page", {
+      id: "page",
+      // A guard that hands back everything it ran with: its Scope and its span too.
+      guards: [Route.guard(() => Effect.map(Effect.context<never>(), (context) => Context.add(context, Token, "t")))],
+      load: () => Effect.gen(function*() {
+        yield* Effect.addFinalizer(() => Effect.sync(() => events.push("released")))
+        return yield* Token
+      }),
+    })
+    const home = Route.define("/", { id: "home", load: () => Effect.void })
+    const router = yield* Router.make({ routes: [home, page] })
+    yield* router.firstScreen
+    yield* router.navigate("/page")
+    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "t" })
+    // With the load, not with the branch the guard's Scope belongs to.
+    expect(events).toEqual(["released"])
+  }).pipe(Effect.scoped, Effect.provide(app))))

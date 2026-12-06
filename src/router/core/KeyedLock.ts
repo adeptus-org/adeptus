@@ -16,7 +16,10 @@ export interface KeyedLock {
 export const make: Effect.Effect<KeyedLock, never, Scope.Scope> = Effect.gen(function*() {
   const locks = yield* RcMap.make({ lookup: (_: string) => Semaphore.make(1) })
   return {
-    withLock: (key) => (self) => Effect.scoped(Effect.flatMap(RcMap.get(locks, key), (lock) => lock.withPermits(1)(self))),
+    // The lock is borrowed in a scope of the lock's own, handed to the borrowing alone:
+    // `self` keeps the Scope of its caller, were it to ask for one.
+    withLock: (key) => (self) =>
+      Effect.scopedWith((scope) => Effect.flatMap(Scope.provide(RcMap.get(locks, key), scope), (lock) => lock.withPermits(1)(self))),
     held: Effect.map(RcMap.keys(locks), (keys) => [...keys]),
   }
 })

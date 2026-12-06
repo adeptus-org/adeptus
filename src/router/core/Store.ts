@@ -129,7 +129,9 @@ export interface ReadOptions extends ReadTiming {
  */
 export class Store extends Context.Service<Store, {
   /** What is held, or loads it, once for all who ask at the same time. Fails with
-   * the load's own error; a defect stays a defect. */
+   * the load's own error; a defect stays a defect. Its error is `unknown` and not the
+   * `E` of the `load` given: a load is shared, so a reader may be handed the failure
+   * of the load another reader of the key started, which is typed by that reader's. */
   readonly read: (key: string, options: ReadOptions) => Effect.Effect<CacheRead, unknown>
   /** What memory holds and may be drawn, without loading or asking the store. */
   readonly peek: (key: string, staleMillis: number) => { readonly data: unknown; readonly stale: boolean } | null
@@ -375,7 +377,11 @@ export const make: Effect.Effect<
       )
     const nextToken = (previous: string) => `${(Number.parseInt(previous, 10) || 0) + 1}.${random.nextIntUnsafe().toString(36)}`
     const nextVersion = (name: string) => Effect.map(version(name), nextToken)
-    const setVersion = (name: string, token: string) => Effect.ignore(versions.set(name, token))
+    // The storage may refuse a write (its quota, a private window): memory still holds
+    // the value, so the cache goes on, and the log says what was not kept.
+    const unkept = (message: string) => Effect.ignore({ log: "Warn", message })
+    const setVersion = (name: string, token: string) =>
+      versions.set(name, token).pipe(unkept("A key's version could not be written to the storage"))
 
     const dependencies = (name: string, tags: Iterable<string>) => {
       const names = new Set([name, ...tags])
@@ -403,9 +409,10 @@ export const make: Effect.Effect<
       return Option.some(saved)
     })
 
-    const unstore = (name: string) => Effect.ignore(store.remove(new StoreKey(name, Schema.Unknown)))
+    const unstore = (name: string) =>
+      store.remove(new StoreKey(name, Schema.Unknown)).pipe(unkept("A key could not be removed from the storage"))
 
-    const write = Effect.fnUntraced(function*(
+    const write = Effect.fn("Store.write")(function*(
       name: string, base: unknown, freshUntil: number, usableUntil: number,
       update: (entry: Entry) => Entry = (entry) => entry,
     ) {
@@ -429,10 +436,10 @@ export const make: Effect.Effect<
           [name],
         ))
         if (Option.isSome(encoded)) {
-          yield* Effect.ignore(store.set(new StoreKey(name, Schema.Unknown), Exit.succeed({
+          yield* store.set(new StoreKey(name, Schema.Unknown), Exit.succeed({
             value: encoded.value, freshUntil: finite(freshUntil), usableUntil: finite(usableUntil),
             version: token, epochs: stamps, tags: [...entry.tags],
-          })))
+          })).pipe(unkept("A key's value could not be written to the storage"))
         }
         yield* tell(name)
       }))
@@ -489,7 +496,7 @@ export const make: Effect.Effect<
       return { data: (yield* entryNow(name)).held!.data, keep: true }
     })
 
-    const load = Effect.fnUntraced(function*(name: string, options: ReadOptions, from: number): Effect.fn.Return<Loaded, unknown> {
+    const load = Effect.fn("Store.load")(function*(name: string, options: ReadOptions, from: number): Effect.fn.Return<Loaded, unknown> {
       for (let retries = 0; ; retries++) {
         const data = yield* options.load
         if (options.schema) yield* Schema.decodeUnknownEffect(Schema.toType(options.schema))(data).pipe(
@@ -662,7 +669,7 @@ export const make: Effect.Effect<
       adopt: (name, data, options) =>
         serially(name)(Effect.gen(function*() {
           if (options.ifVersion !== undefined && (yield* version(name)) !== options.ifVersion) return
-          const at = yield* Clock.currentTimeMillis
+          const at = now()
           const { freshFor, usableFor } = options.lifetime
           yield* write(name, data, at + freshFor, usableFor === null ? Number.POSITIVE_INFINITY : at + usableFor, (entry) => ({
             ...entry, schema: options.schema ?? entry.schema, tags: new Set(options.tags ?? entry.tags),
@@ -670,7 +677,7 @@ export const make: Effect.Effect<
         }).pipe(Effect.withSpan("Store.adopt", { attributes: { key: name } }))),
       lifetime: Effect.fn("Store.lifetime")(function*(name: string) {
         const held = (yield* entryNow(name)).held
-        const at = yield* Clock.currentTimeMillis
+        const at = now()
         if (!held || at >= held.usableUntil) return null
         return {
           freshFor: Math.max(0, held.freshUntil - at),
@@ -713,7 +720,9 @@ export const make: Effect.Effect<
         const markers = yield* Effect.forEach(wanted, (name) => Effect.map(epoch(name), (v) => [name, nextToken(v)] as const))
         const versions = yield* Effect.forEach(keys, (name) => Effect.map(nextVersion(name), (v) => [name, v] as const))
         return yield* Effect.uninterruptible(Effect.gen(function*() {
-          for (const [name, revision] of markers) yield* Effect.ignore(expiryVersions.set(name, revision))
+          for (const [name, revision] of markers) {
+            yield* expiryVersions.set(name, revision).pipe(unkept("A key's expiry could not be written to the storage"))
+          }
           for (const [name, revision] of versions) {
             yield* setVersion(name, revision)
             yield* unstore(name)

@@ -13,6 +13,7 @@ import type { AnyRouteQuery } from "../core/RouteQuery"
 export { LateEntry, PAYLOAD_ID, ServerPayload, ShippedEntry }
 import { unsafeCoerce } from "../core/coerce"
 import type { LoadError } from "../core/errors"
+import { appServices } from "../core/services"
 import * as Navigation from "../navigation/Navigation"
 import * as defaults from "../web/defaults"
 import { Outlet } from "../web/Outlet"
@@ -247,7 +248,9 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     // is a 302; a refusal goes to the client, which shows it (403, or 500 for a defect).
     const initialGuards = new Map<AnyRoute, Context.Context<never>>()
     if (chain && chain.page.invalid === null) {
-      const app = yield* Effect.context<AppServices<Routes>>()
+      // Without this fiber's Scope and span, as the router keeps them: a load they are
+      // provided to runs in its own scope, under its own span.
+      const app = appServices(yield* Effect.context<AppServices<Routes>>())
       const guardedBy = yield* runGuards([...chain.layouts, chain.page], url, app, undefined, (at, context) => initialGuards.set(at.route, context))
       if (guardedBy._tag === "Redirect") {
         return done(new Response(null, { status: 302, headers: { location: new URL(guardedBy.href, url).href } }))
@@ -435,19 +438,20 @@ const lateEntry = (pending: Pending, render: string, identity: string, store: St
     if (Exit.isSuccess(read) && !read.value.keep) return ""
     if (Exit.isFailure(read) && !Cause.hasFails(read.cause)) return yield* Effect.failCause(read.cause)
     const failure = Exit.isFailure(read) ? Cause.findError(read.cause) : null
-    const result: Effect.Effect<ShippedEntry["result"], unknown> = Exit.isSuccess(read)
-      ? Effect.map(
+    // None for what cannot be sent: a value its codec does not encode, a defect, or an
+    // interruption. The client loads it.
+    const result: Effect.Effect<Option.Option<ShippedEntry["result"]>> = Exit.isSuccess(read)
+      ? Effect.option(Effect.map(
         Schema.encodeUnknownEffect(Schema.toCodecJson(definition.success))(read.value.data),
         (value) => ({ _tag: "Success" as const, value }),
-      )
+      ))
       : failure !== null && Result.isSuccess(failure)
-      ? Effect.map(
+      ? Effect.option(Effect.map(
         Schema.encodeUnknownEffect(Schema.toCodecJson(definition.error))(failure.success),
         (error) => ({ _tag: "Failure" as const, error }),
-      )
-      // A defect, or an interruption: nothing is sent, and the client loads it.
-      : Effect.fail("not shipped")
-    const encoded = yield* Effect.option(result)
+      ))
+      : Effect.succeedNone
+    const encoded = yield* result
     if (Option.isNone(encoded)) return ""
     const lifetime = (yield* store.lifetime(key)) ?? { freshFor: 0, usableFor: 0 }
     const entry: LateEntry = { render, identity, entry: { key, query: definition.name, lifetime, result: encoded.value } }

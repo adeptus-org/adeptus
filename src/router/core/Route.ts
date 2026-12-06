@@ -2,9 +2,10 @@ import { Cause, Duration, Effect, Exit, Option, Predicate, Result, Schema, Scope
 import { Context as ContextModule } from "effect"
 import type { Context } from "effect"
 import { unsafeCoerce } from "./coerce"
+import { appServices } from "./services"
 import { synchronousExit } from "./synchronous"
 import type { CacheKey } from "./Store"
-import { AsyncQueryKey, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadError, HrefEncoderError, validationIssues } from "./errors"
+import { AsyncQueryKey, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadError, HrefEncoderError, QueryKeyDefect, validationIssues } from "./errors"
 import * as Query from "./Query"
 import { isRouteQuery, query } from "./RouteQuery"
 import type { AnyRouteQuery, RouteQuery } from "./RouteQuery"
@@ -18,9 +19,11 @@ export interface LoadContext<Params extends Values = Values, Search extends Valu
   /** The query, decoded with the route's `search` schema: `{}` without one. */
   readonly search: Search
   readonly url: URL
-  /** Aborted when the router stops. A load is shared by every navigation that
+  /** The load's own: aborted when the load ends, and when it is interrupted (the
+   * router stops, the session changes). A load is shared by every navigation that
    * asks for the same route and params, so a navigation that is replaced does
-   * not abort it: the result still goes to the cache. */
+   * not abort it: the result still goes to the cache. The load also runs in a Scope
+   * of its own, closed when it ends: what it acquires is released then. */
   readonly signal: AbortSignal
   /** The body of a submitted form (POST). A GET form puts its fields in `url`. */
   readonly formData?: FormData | null
@@ -285,7 +288,7 @@ export interface GuardedRoute {
  * before, when it may be kept (a layout that stays, for the same session): its guards
  * do not run again. `passed` is told what each route's guards gave, for that reuse.
  */
-export const runGuards = Effect.fnUntraced(function*(
+export const runGuards = Effect.fn("Route.runGuards")(function*(
   branch: ReadonlyArray<GuardedRoute>,
   url: URL,
   start: Context.Context<never>,
@@ -312,7 +315,9 @@ export const runGuards = Effect.fnUntraced(function*(
       )
       const exit = yield* Effect.exit(ran)
       if (Exit.isSuccess(exit)) {
-        context = ContextModule.merge(context, exit.value)
+        // What the guard gives, never the Scope or the span it ran with: a guard that
+        // hands back its whole context would give them to every load after it.
+        context = ContextModule.merge(context, appServices(exit.value))
         continue
       }
       if (Cause.hasInterruptsOnly(exit.cause)) return yield* Effect.interrupt
@@ -495,6 +500,8 @@ type Href<Params extends Values, Search extends Values, Out> = [keyof Params] ex
 /** Why an address could not be built: a param or a query field the route's schema
  * would not encode, or that makes no path segment. */
 export type HrefError = InvalidRouteParams | InvalidSearch | HrefEncoderError
+/** Why a route's key could not be worked out synchronously. */
+export type CacheKeyError = InvalidQueryArgs | AsyncQueryKey | QueryKeyDefect
 
 type Decoded<S extends ParamsSchema | undefined> = S extends ParamsSchema ? S["Type"] : {}
 type DecodedSearch<SS extends SearchSchema | undefined> = SS extends SearchSchema ? SS["Type"] : {}
@@ -553,15 +560,19 @@ export interface DefinedRoute<
    * Synchronous, since a view calls it as it draws. Built from values the route's
    * types already checked, it cannot fail but where a schema refuses to encode (a
    * check on its encoded side) or a param encodes to no segment (`""`, `.`): then it
-   * throws that `HrefError`, the router's one throw. `link` says it in E instead. */
+   * throws that `HrefError`: with `cacheKey`, the router's only throws. `link` says it
+   * in E instead. */
   readonly href: Href<Decoded<S>, DecodedSearch<SS>, string>
   /** The same address as an Effect, its failure typed: `HrefError`. */
   readonly link: Href<Decoded<S>, DecodedSearch<SS>, Effect.Effect<string, InvalidRouteParams | InvalidSearch>>
   /** The same as a Result, for code that is not an Effect and will not throw. */
   readonly hrefResult: Href<Decoded<S>, DecodedSearch<SS>, Result.Result<string, HrefError>>
-  /** The key for this route's data, for synchronous codecs. Throws AsyncQueryKey if
-   * the query arguments require asynchronous encoding, or InvalidQueryArgs if invalid. */
+  /** The key for this route's data, for synchronous codecs. Throws what
+   * `cacheKeyResult` says: AsyncQueryKey if the query arguments require asynchronous
+   * encoding, InvalidQueryArgs if they are invalid, QueryKeyDefect if their codec died. */
   readonly cacheKey: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => CacheKey<Data>
+  /** The same as a Result, for code that is not an Effect and will not throw. */
+  readonly cacheKeyResult: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Result.Result<CacheKey<Data>, CacheKeyError>
   /** The canonical key for store reads and writes, including asynchronous codecs. */
   readonly cacheKeyEffect: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<CacheKey<Data>, InvalidQueryArgs>
   /** Types only. */
@@ -756,12 +767,17 @@ function define(input: string | object, options?: object): unknown {
     if (!query) return keyOf(params, url, search)
     return resolved.get(query) ?? (yield* Query.entryKey(query.source.definition, query.args))
   })
-  const cacheKey = (address: { params: Values; search?: Values; url: URL }) => {
+  const cacheKeyResult = (address: { params: Values; search?: Values; url: URL }): Result.Result<string, CacheKeyError> => {
     const exit = synchronousExit(cacheKeyEffect(address))
-    if (Exit.isSuccess(exit)) return exit.value
+    if (Exit.isSuccess(exit)) return Result.succeed(exit.value)
+    const failure = Cause.findError(exit.cause)
+    if (Result.isSuccess(failure)) return Result.fail(failure.success)
     const defect = Cause.findDefect(exit.cause)
-    if (Result.isSuccess(defect) && Cause.isAsyncFiberError(defect.success)) throw new AsyncQueryKey({ routeId: spec.id })
-    throw Cause.squash(exit.cause)
+    return Result.fail(
+      Result.isSuccess(defect) && Cause.isAsyncFiberError(defect.success)
+        ? new AsyncQueryKey({ routeId: spec.id })
+        : new QueryKeyDefect({ routeId: spec.id, cause: exit.cause }),
+    )
   }
 
   const link = Effect.fnUntraced(function*(...args: ReadonlyArray<unknown>) {
@@ -823,7 +839,9 @@ function define(input: string | object, options?: object): unknown {
     tagsOf: (params: Values, data: unknown, search: Values = {}) => spec.tags ? spec.tags({ params, search, data }) : [],
     actionsOf: spec.actions ? spec.actions({ action: (action) => action }) : {},
     keyOf,
-    cacheKey,
+    cacheKeyResult,
+    // The synchronous facade, as `href` is: it throws what the Result says.
+    cacheKey: (address: { params: Values; search?: Values; url: URL }) => Result.getOrThrow(cacheKeyResult(address)),
     cacheKeyEffect,
     resourcesOf: (context: { data: unknown; params: Values; search: Values }) => spec.resources ? spec.resources(context) : {},
     children: spec.children ?? [],
@@ -834,8 +852,9 @@ function define(input: string | object, options?: object): unknown {
     hrefResult,
     // Worked out when the Effect runs, never as it is made.
     link,
-    // The one throw of the router: a view draws a link synchronously, and an address
-    // its types allowed that its schema still refused is a bug of the app's.
+    // The router throws here and in `cacheKey`, its two synchronous facades, and nowhere
+    // else: a view draws a link synchronously, and an address its types allowed that its
+    // schema still refused is a bug of the app's.
     href: (...args: ReadonlyArray<unknown>) => Result.getOrThrow(hrefResult(...args)),
   }
 }
