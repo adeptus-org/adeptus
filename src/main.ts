@@ -25,7 +25,7 @@ const storage: Storage = storedChoice === "memory" || storedChoice === "local" ?
 
 // The router, built and drawn: a scoped Layer. The routes' services come from the
 // project's query over the fake API, which reads the scenario the panel sets. The
-// query's cache is the router's own.
+// query's entries are kept in the router's store.
 const AppLive = WebRouter.layer({
   routes,
   pages,
@@ -33,7 +33,7 @@ const AppLive = WebRouter.layer({
   storage,
   navigationMode: preference,
   // Under `npm run dev:ssr` the server drew the first screen and left its payload in
-  // the page: the query's cache starts from it, and the screen is drawn at once.
+  // the page: the store adopts the entries it shipped, and the screen is drawn at once.
   hydrate: true,
   notFound: () => errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
   errorView: (props) => errorScreen("No se pudo abrir esta página", props.error.message, props.retry),

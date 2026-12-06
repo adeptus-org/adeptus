@@ -3,9 +3,8 @@ import { Context, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { Query } from "effect/ui"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
@@ -76,7 +75,7 @@ const run = <A>(body: (router: RouterService<typeof counter | typeof reordered>)
     Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const memory = yield* Navigation.makeMemory("https://app.test/count")
-      const cache = yield* Layer.build(Layer.provideMerge(Count.layer, Query.layer()))
+      const cache = yield* Layer.build(Count.layer)
       const router = yield* Router.make({ routes }).pipe(
         Effect.provide(cache),
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
@@ -144,8 +143,8 @@ describe("Route.query: what a review found", () => {
         yield* Fiber.join(acting)
       })))
 
-  // Pending (NOTES.md, "Cache de Query por sesión"): the query's cache is the app's
-  // for as long as the router lives, whoever is signed in. An entry fetched for
+  // Pending (NOTES.md, "Cache de Query por sesión"): the store is the app's for as
+  // long as the router lives, whoever is signed in. An entry fetched for
   // one user is fresh for the next one, until it goes stale or is invalidated. The
   // test says what should happen, and fails today: it passes once the cache, its
   // overlays and what the router follows rotate with the identity.
@@ -161,7 +160,7 @@ describe("Route.query: what a review found", () => {
         const inbox = Route.define("/inbox", { id: "inbox", query: () => Route.query(Mine, {}) })
         const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
         const memory = yield* Navigation.makeMemory("https://app.test/inbox")
-        const cache = yield* Layer.build(Layer.provideMerge(Mine.layer, Query.layer()))
+        const cache = yield* Layer.build(Mine.layer)
         const router = yield* Router.make({ routes: [inbox, home] }).pipe(
           Effect.provide(cache),
           Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),

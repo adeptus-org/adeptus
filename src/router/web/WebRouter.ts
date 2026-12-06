@@ -16,8 +16,6 @@ import type { ErrorViewProps, View } from "./View"
 import * as Page from "./Page"
 import * as Transitions from "./Transitions"
 import { unsafeCoerce } from "../core/coerce"
-import { Query } from "effect/ui"
-import * as QueryHydration from "../core/QueryHydration"
 import { PAYLOAD_ID, ServerPayload } from "../core/ServerPayload"
 
 /** `WebRouter.typed` was asked for routes the router was not built with. */
@@ -67,8 +65,8 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
    * a test. When given, `navigationMode` says nothing. */
   readonly navigation?: Layer.Layer<Navigation.Navigation, never, never>
   /** The page was rendered by a server (`ServerRouter.handler`): its payload is read
-   * from the script with this id (`true`: the default, `router-state`), the query
-   * cache hydrated with its entries as answers of the network, and the first screen
+   * from the script with this id (`true`: the default, `router-state`), the entries
+   * of the queries it shipped put in the store as answers of the network, and the first screen
    * drawn at once from them, in place of the server's HTML, without the network. A
    * payload that is missing, does not decode, or is of another address is ignored. */
   readonly hydrate?: boolean | string
@@ -77,9 +75,8 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
 /** Every route of the tree under the ones given. */
 export type TreeOf<Routes extends ReadonlyArray<AnyRoute>> = RoutesOf<Routes[number]>
 
-/** What the app provides for its routes: their services, but the query cache, which
- * the router brings (`Query.layer()`) for the routes that read a query. */
-export type AppServices<Routes extends ReadonlyArray<AnyRoute>> = Exclude<ServicesOf<TreeOf<Routes>>, Query.Cache>
+/** What the app provides for its routes: their services (a query's Layer among them). */
+export type AppServices<Routes extends ReadonlyArray<AnyRoute>> = ServicesOf<TreeOf<Routes>>
 
 /** What building the router can fail with, before any screen is drawn. */
 export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages, RootNotFound])
@@ -136,10 +133,12 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         const views = yield* Page.table(options.routes, options.pages)
         const root = yield* rootOf(options.root)
         const renderer = yield* Transitions.make(views, options.focus ? { focus: options.focus } : {})
-        // A server's render: its query entries go in the cache before the first screen is decided.
+        // A server's render: the entries it shipped go in the store before the first screen is decided.
         const payload = options.hydrate ? payloadIn(options.hydrate === true ? PAYLOAD_ID : options.hydrate) : Option.none()
-        if (Option.isSome(payload)) yield* QueryHydration.hydrate(payload.value.query)
-        const router = yield* Router.make({ routes: options.routes }).pipe(
+        const router = yield* Router.make({
+          routes: options.routes,
+          ...(Option.isSome(payload) ? { hydrate: payload.value.entries } : {}),
+        }).pipe(
           Effect.provideService(Renderer.Renderer, renderer),
         )
         yield* Outlet.mount(router, root, views, {
@@ -151,14 +150,10 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
           ...(options.onScreen ? { onScreen: options.onScreen } : {}),
           ...(options.pendingAfter !== undefined ? { pendingAfter: options.pendingAfter } : {}),
         })
-        // Drawn: the hydrated entries age, and refetch, as any other from now on.
-        if (Option.isSome(payload)) {
-          yield* Effect.forkScoped(Effect.andThen(router.firstScreen, QueryHydration.closeWindow))
-        }
         // Held erased by the service; `WebRouter.typed(routes)` reads it typed again.
         return unsafeCoerce<RouterService<AnyRoute>>(router)
       }).pipe(Effect.withSpan("WebRouter.build")),
-    ).pipe(Layer.provide(Layer.mergeAll(history, storages[options.storage ?? "session"], Query.layer())))
+    ).pipe(Layer.provide(Layer.mergeAll(history, storages[options.storage ?? "session"])))
   }
 
   /** The service, typed by the routes it was built with: `yield* WebRouter.typed(routes)`. */

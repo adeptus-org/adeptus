@@ -1,12 +1,11 @@
-// Routes that read a query of effect/ui (`Route.query`): the data is the query's
-// cache's alone, and the router keeps pending, errors, actions and the screen.
+// Routes that read a query (`Route.query`): its entries are the store's, keyed by the
+// query and its arguments, and the router keeps pending, errors, actions and the screen.
 import { Context, Effect, Fiber, Layer, Schema } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { Query } from "effect/ui"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
@@ -119,11 +118,12 @@ const screenOf = (router: RouterService<R>) => {
   }
 }
 
-/** A document: its history and its query cache, over the store and the server the test shares. */
+/** A document: its history and its store's memory, over the storage (sessionStorage,
+ * say) and the server the test shares. */
 const open = (start: string, state?: unknown) =>
   Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`, state === undefined ? {} : { state, activation: "reload" })
-    const cache = yield* Layer.build(Layer.provideMerge(ProjectById.layer, Query.layer()))
+    const cache = yield* Layer.build(Layer.merge(ProjectById.layer, Store.layer))
     const router = yield* Router.make({ routes }).pipe(
       Effect.provide(cache),
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
@@ -134,7 +134,7 @@ const open = (start: string, state?: unknown) =>
     return { router, memory, cache, first }
   })
 
-const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Server | Store.Store>) =>
+const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Server | KeyValueStore.KeyValueStore>) =>
   Effect.runPromise(
     Effect.gen(function*() {
       // The test's clock moves a millisecond a turn: every sleep ends in the order its durations say.
@@ -142,7 +142,7 @@ const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Server | Store.Sto
       return yield* body
     }).pipe(
       Effect.scoped,
-      Effect.provide(Layer.mergeAll(Store.layer, Server.layer).pipe(
+      Effect.provide(Server.layer.pipe(
         Layer.provideMerge(KeyValueStore.layerMemory),
         Layer.provideMerge(TestClock.layer()),
       )),
@@ -292,10 +292,12 @@ describe("Route.query", () => {
       yield* Effect.sleep("40 millis")
       expect(reloaded.router.snapshot().source).toBe("network")
       expect(screenOf(reloaded.router)).toMatchObject({ data: { title: "Uno" }, layout: { title: "Uno" } })
-      // A change made after the snapshot: the snapshot is no longer current.
+      // A change made after the snapshot: the snapshot is no longer current. What the
+      // tab's storage holds (written by the change) is drawn instead, never the snapshot.
       yield* first.router.act(detail, "favorite", "/projects/1")
       const after = yield* open("/projects/1", kept)
-      expect(after.first.tag).toBe("Loading")
+      expect(after.first.source).not.toBe("persisted")
+      expect(screenOf(after.router).data).toMatchObject({ favorite: true })
       yield* Effect.sleep("40 millis")
       expect(after.router.snapshot().source).toBe("network")
       expect(screenOf(after.router).data).toMatchObject({ favorite: true })

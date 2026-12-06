@@ -23,7 +23,7 @@ export const project = Route.define("/projects/:id", {
   params: projectParams,
   search: Schema.Struct({ open: Schema.optional(OpenSections) }),
 
-  // The project of the address, read from the query's cache: the detail, the editor
+  // The project of the address, read from the query (its entry in the store): the detail, the editor
   // and their layout ask the same entry, so they share one fetch. `params` is typed
   // by the route's schema and `{ id }` by the query's `args`; the router infers
   // Project and ProjectFailure from the query. No key, no staleTime and no tags here:

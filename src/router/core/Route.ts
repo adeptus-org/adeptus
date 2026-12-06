@@ -2,7 +2,8 @@ import { Cause, Duration, Effect, Exit, Option, Result, Schema, SchemaIssue } fr
 import { unsafeCoerce } from "./coerce"
 import type { CacheKey } from "./Store"
 import { InvalidRouteParams, InvalidSearch, LoadError } from "./errors"
-import { entryKey, isRouteQuery, query } from "./RouteQuery"
+import * as Query from "./Query"
+import { isRouteQuery, query } from "./RouteQuery"
 import type { AnyRouteQuery, RouteQuery } from "./RouteQuery"
 
 /** Values by name: what params and a query decode to before a route types them. */
@@ -213,7 +214,7 @@ type DataSource<Params extends Values, Search extends Values, Data, E, R> =
     readonly freshness?: FreshnessMode
   }
   | {
-    /** The data, read from a query's cache: `({ params }) => Route.query(ProjectById, { id: params.id })`,
+    /** The data, read from a query (its entry in the store): `({ params }) => Route.query(ProjectById, { id: params.id })`,
      * a description of which entry an address reads. The router asks it before any
      * load (to key the data, share one fetch, ship it from a server), so it runs
      * nothing: `Route.query` only builds the pair. */
@@ -520,17 +521,25 @@ function define(input: string | object, options?: object): unknown {
     byHref.set(url.href, found)
     return found
   }
-  // A query's loader is its `get`: what reads the cache, fetching when it must.
+  // A query's loader is its fetcher, handed what a loader is: the router reads it
+  // through the store under the entry's key, with the query's timing.
   const loader = (context: LoadContext): Effect.Effect<unknown, unknown, unknown> => {
     if (!spec.query) return spec.load!(context)
     const built = spec.query(context)
-    return built.source.get(built.args)
+    return Effect.gen(function*() {
+      const fetcher = yield* built.source
+      return yield* fetcher(built.args, {
+        signal: context.signal,
+        cache: context.cache ?? "default",
+        respond: context.respond ?? (() => undefined),
+      })
+    })
   }
   // Without a key: the address the route itself matched. A layout matches only its
   // prefix, so its pages, and their queries, never change what it is.
   const keyOf = (params: Values, url: URL, search: Values = {}) => {
     const query = queryAt(params, url, search)
-    if (query) return entryKey(query.source, query.args) ?? `${spec.id}:${url.pathname}${url.search}`
+    if (query) return Query.keyOf(query.source.definition, query.args) ?? `${spec.id}:${url.pathname}${url.search}`
     if (spec.key) return spec.key({ params, search, url })
     if (!spec.children?.length) return `${spec.id}:${url.pathname}${url.search}`
     const own = spec.path === "/" ? 1 : spec.path.split("/").length

@@ -391,7 +391,7 @@ export function checkLinks(id: ProjectId) {
 
 // A route that reads a query: its data, error and services are the query's, and it
 // names no key, freshness or tags of its own, which are the query's too.
-import { Query } from "effect/ui"
+import { Query } from "./router"
 class QueryMissing extends Schema.TaggedError<QueryMissing>()("QueryMissing", {}) {}
 const Item = Schema.Struct({ id: ProjectId, title: Schema.String })
 class ItemById extends Query.Service<ItemById>()("types/ItemById", {
@@ -405,7 +405,7 @@ export function checkRouteQuery() {
   const read = Route.define("/q/:id", { id: "read", params, query: ({ params }) => Route.query(ItemById, { id: params.id }) })
   const data: [DataOf<typeof read>] extends [typeof Item.Type] ? true : false = true
   const error: [ErrorOf<typeof read>] extends [QueryMissing] ? true : false = true
-  const services: [ServicesOf<typeof read>] extends [ItemById | Query.Cache] ? true : false = true
+  const services: [ServicesOf<typeof read>] extends [ItemById] ? true : false = true
   // @ts-expect-error The route's params have no `misspelled`.
   Route.define("/q/:id", { id: "misspelled", params, query: ({ params }) => Route.query(ItemById, { id: params.misspelled }) })
   // @ts-expect-error The query's args want a ProjectId, not any string.
