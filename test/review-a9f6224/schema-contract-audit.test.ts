@@ -130,25 +130,6 @@ export function rejectsContext() {
   Route.define("/:id", { id: "services", params: Schema.Struct({ id: servicesNeeded }), load: () => Effect.void })
 }
 
-it("setVisit encodes an asynchronous service-free schema without dying", async () => {
-  const visit = Schema.String.pipe(Schema.decodeTo(Schema.String, {
-    decode: SchemaGetter.transform((s) => s),
-    encode: SchemaGetter.transformEffect((s) => Effect.as(Effect.sleep("1 millis"), s)),
-  }))
-  const page = Route.define("/", { id: "p", visit, load: () => Effect.succeed("loaded") })
-  const program = Effect.gen(function*() {
-    const backend = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: [page] }).pipe(
-      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
-    )
-    yield* Effect.sleep("10 millis")
-    yield* router.setVisit(page, "scroll")
-    const screen = router.snapshot().screen
-    return screen._tag === "Ready" && screen.visit
-  })
-  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Store.layerMemory)))).toBe("scroll")
-})
-
 it("decoding the exported error schema gives an unknown payload, not any", () => {
   const parsed = Schema.decodeUnknownSync(LoadFailed)({ _tag: "LoadFailed", routeId: "a", error: 42 })
   expectTypeOf(parsed.error).toBeUnknown()

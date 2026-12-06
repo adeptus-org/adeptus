@@ -26,7 +26,7 @@ export interface OutletOptions {
   readonly pendingAfter?: number
 }
 
-type Update = (next: { data: unknown; resources: unknown; visit: unknown }) => void
+type Update = (next: { data: unknown; resources: unknown }) => void
 type PageListener = (page: PageInfo) => void
 interface Link {
   readonly href: string
@@ -95,7 +95,7 @@ export const resubmit = (source: Element): boolean => {
  * its `data-router-outlet` is redrawn, so what the layout holds of its own (a field
  * being typed in, an open panel) stays. A layout whose data changes hears it through
  * `onUpdate`, and which page is under it through `onPage`. The same page updated in
- * place (a resource arriving, the data loaded again, the visit written) is told
+ * place (a resource arriving, the data loaded again) is told
  * through `onUpdate` too, and is not drawn again.
  */
 export const mount = <Rt extends AnyRoute>(
@@ -105,7 +105,7 @@ export const mount = <Rt extends AnyRoute>(
   options: OutletOptions,
 ): Effect.Effect<void, never, Scope.Scope> =>
   Effect.gen(function*() {
-    // What a view asks for (a navigation, a visit, a change to the cache) runs in this
+    // What a view asks for (a navigation, a change to the cache) runs in this
     // scope, and ends with it.
     const run = yield* FiberSet.makeRuntime<never>()
     let levels: Array<Level> = []
@@ -207,7 +207,6 @@ export const mount = <Rt extends AnyRoute>(
     }
 
     const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Level => {
-      const route = router.routes.find((candidate) => candidate.id === layout.routeId)
       const ready = views.of(layout.routeId)?.ready.now()
       const own = listeners()
       if (!ready) console.warn(`The view of layout ${layout.routeId} is not loaded; its pages are drawn without it.`)
@@ -219,8 +218,6 @@ export const mount = <Rt extends AnyRoute>(
           search: layout.search,
           data: layout.data,
           resources: layout.resources,
-          visit: layout.visit,
-          setVisit: (visit: never) => route && run(router.setVisit(route, visit)),
           onUpdate: (listener: Update) => own.updates.push(listener),
         })
         : document.createDocumentFragment()
@@ -250,7 +247,7 @@ export const mount = <Rt extends AnyRoute>(
         if (layout !== level.shown) {
           level.shown = layout
           for (const listener of level.updates) {
-            listener({ data: layout.data, resources: layout.resources, visit: layout.visit })
+            listener({ data: layout.data, resources: layout.resources })
           }
         }
       }
@@ -265,12 +262,11 @@ export const mount = <Rt extends AnyRoute>(
       const target = levels.at(-1)?.outlet ?? outlet
       if (screen.screenId === shown) {
         if (screen._tag === "Ready") {
-          for (const listener of page.updates) listener({ data: screen.data, resources: screen.resources, visit: screen.visit })
+          for (const listener of page.updates) listener({ data: screen.data, resources: screen.resources })
         }
       } else {
         shown = screen.screenId
         page = listeners()
-        const route = router.routes.find((candidate) => candidate.id === screen.routeId)
         const drawn = views.of(screen.routeId)
         const base = tools(screen.href, page)
         // A lazy view whose module is not here (it failed to load, or a screen that
@@ -307,8 +303,6 @@ export const mount = <Rt extends AnyRoute>(
                 search: screen.search,
                 data: screen.data,
                 resources: screen.resources,
-                visit: screen.visit,
-                setVisit: (visit: never) => route && run(router.setVisit(route, visit)),
                 onUpdate: (listener: Update) => page.updates.push(listener),
               })
               : options.errorView({

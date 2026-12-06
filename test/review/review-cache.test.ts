@@ -147,22 +147,6 @@ it("on a cold reload, a resource found only in durable storage is also revalidat
     .toEqual({ resourceRequests: 1, resource: { _tag: "Ready", value: "new resource" } })
 })))
 
-it("an entry's visit metadata with an obsolete data version is discarded on F5 when required", () => run(Effect.gen(function* () {
-  const cache = yield* Store.make
-  yield* cache.set(key, "new")
-  const page = Route.define("/edit", { id: "edit", key: () => key, visit: Schema.Struct({ selected: Schema.String }),
-    persist: { data: Schema.String }, load: () => Effect.succeed("new") })
-  const memory = yield* Navigation.makeMemory("https://app.test/edit", { activation: "reload", state: {
-    "effect-router": { data: { href: "/edit", key, version: 0, value: "old" }, visit: { selected: "deleted row" } },
-  }})
-  const router = yield* Router.make({ routes: [page] }).pipe(
-    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache))
-  yield* Effect.sleep("10 millis")
-  const screen = router.snapshot().screen
-  expect(screen._tag === "Ready" && screen.data).toBe("new")
-  expect(screen._tag === "Ready" && screen.visit).toBe(null)
-})))
-
 it.each([
   ["HTTP window exhausted", "max-age=0", "exhausted"],
   ["key explicitly expired", "max-age=3600", "expire"],

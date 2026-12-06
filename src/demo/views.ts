@@ -78,7 +78,7 @@ function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnch
 // The catalog -----------------------------------------------------------------
 
 export function catalogView(
-  props: ViewProps<{}, ReadonlyArray<ProjectCard>, {}, never, { readonly q?: string | undefined }>,
+  props: ViewProps<{}, ReadonlyArray<ProjectCard>, {}, { readonly q?: string | undefined }>,
   hrefOf: (id: ProjectId) => string,
 ) {
   const intro = element("header", "view-heading")
@@ -138,9 +138,6 @@ export function catalogView(
 // A project -------------------------------------------------------------------
 
 export type ProjectSection = "notes" | "members"
-export interface ProjectVisit {
-  readonly open: ReadonlyArray<ProjectSection>
-}
 export type ProjectResources = {
   readonly notes: ResourceState<ReadonlyArray<string>, never>
   readonly members: ResourceState<ReadonlyArray<string>, never>
@@ -151,7 +148,7 @@ export type ProjectResources = {
  * outlet its pages are drawn in. It is drawn once per project: moving between its
  * tabs leaves it as it is, the draft included, and only its outlet changes.
  */
-export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, Project, {}, never>) {
+export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, Project, {}>) {
   const hero = element("div", "detail-hero")
   const intro = element("header", "view-heading")
   const title = element("h1", "view-title", props.data.title)
@@ -191,7 +188,7 @@ export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, P
 }
 
 /** "Detalles", under the project's layout. */
-export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project, ProjectResources, ProjectVisit>) {
+export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project, ProjectResources>) {
   const data = props.data
   const body = element("div", "detail-body")
   const meta = element("dl", "detail-meta")
@@ -253,20 +250,13 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   summaryHeading.dataset.routerFocus = ""
   body.append(summaryHeading, element("p", "detail-summary", data.summary), meta, form)
 
-  // Resources: drawn as they arrive. Visit: which sections are open, kept in the
-  // history entry, so Back and Forward find them as the user left them.
+  // Resources: drawn as they arrive.
   const sections: Record<ProjectSection, { details: HTMLDetailsElement; content: HTMLElement }> = {
     notes: section("Notas del proyecto"),
     members: section("Equipo"),
   }
-  const open = new Set(props.visit?.open ?? [])
   for (const [name, { details }] of Object.entries(sections) as Array<[ProjectSection, { details: HTMLDetailsElement }]>) {
     details.dataset.section = name
-    details.open = open.has(name)
-    details.addEventListener("toggle", () => {
-      const now = (Object.keys(sections) as Array<ProjectSection>).filter((key) => sections[key].details.open)
-      props.setVisit({ open: now })
-    })
   }
 
   const showResources = (resources: ProjectResources) => {

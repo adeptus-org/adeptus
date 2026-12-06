@@ -93,15 +93,14 @@ export function readScreen(screen: Screen<typeof typed | typeof page>) {
   return []
 }
 
-// Resources, visit and views take their types from the route.
-import type { ResourcesOf, RouterService, VisitTypeOf } from "./router"
+// Resources and views take their types from the route.
+import type { ResourcesOf, RouterService } from "./router"
 
 const withExtras = Route.define("/extras/:id", {
   id: "extras",
   params,
   load: ({ params }) => Effect.succeed({ title: String(params.id) }),
   resources: ({ data }) => ({ length: Effect.succeed(data.title.length), owner: Effect.fail(new NotThere({ where: "destination" })) }),
-  visit: Schema.Struct({ tab: Schema.Literals(["a", "b"]) }),
 })
 
 // The web views of a route are typed by it too, in the table that holds them.
@@ -109,12 +108,9 @@ export const extrasViews = Views.make<typeof withExtras>({
   extras: {
     view: { ready: (props) => {
       const title: string = props.data.title
-      const tab: "a" | "b" | undefined = props.visit?.tab
-      // @ts-expect-error The visit is decoded with its schema: "c" is not a tab.
-      props.setVisit({ tab: "c" })
       if (props.resources.length._tag === "Ready") {
         const length: number = props.resources.length.value
-        return document.createTextNode(`${title} ${tab} ${length}`)
+        return document.createTextNode(`${title} ${length}`)
       }
       if (props.resources.owner._tag === "Failed" && props.resources.owner.error._tag === "LoadFailed") {
         const where: "origin" | "destination" = props.resources.owner.error.error.where
@@ -125,14 +121,7 @@ export const extrasViews = Views.make<typeof withExtras>({
     } },
   },
 })
-export const extrasVisit: VisitTypeOf<typeof withExtras> = { tab: "a" }
 export const extrasResources: ResourcesOf<typeof withExtras>["length"]["_tag"] = "Loading"
-
-export function writeVisit(router: RouterService<typeof withExtras | typeof page>) {
-  router.setVisit(withExtras, { tab: "b" })
-  // @ts-expect-error The page route has no visit schema.
-  router.setVisit(page, { tab: "b" })
-}
 
 // persist: the schemas must describe the loader's data and the resources' values.
 Route.define("/persisted/:id", {
@@ -330,15 +319,15 @@ export const typedErrorView = WebRouter.layer({
 // A view that asks for a resource its route does not declare is refused.
 import type { ResourceState } from "./router"
 import type { ViewProps as Props } from "./router/web"
-const wantsOwner = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, { readonly owner: ResourceState<string, never> }, { readonly tab: "a" | "b" }>) =>
+const wantsOwner = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, { readonly owner: ResourceState<string, never> }>) =>
   document.createTextNode(props.resources.owner._tag)
 // @ts-expect-error `extras` declares `length` and `owner` (which can fail), not an `owner` that cannot.
 Page.of(withExtras, { views: { ready: wantsOwner } })
-const wantsExtra = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras> & { readonly extra: ResourceState<number, never> }, { readonly tab: "a" | "b" }>) =>
+const wantsExtra = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras> & { readonly extra: ResourceState<number, never> }>) =>
   document.createTextNode(props.resources.extra._tag)
 // @ts-expect-error No resource is named `extra`.
 Page.of(withExtras, { views: { ready: wantsExtra } })
-const exact = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras>, { readonly tab: "a" | "b" }>) =>
+const exact = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras>>) =>
   document.createTextNode(props.data.title)
 Page.of(withExtras, { views: { ready: exact } })
 

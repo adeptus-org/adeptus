@@ -61,7 +61,6 @@ import type {
   SearchOf,
   ServicesOf,
   RoutesOf,
-  VisitTypeOf,
 } from "./Route"
 
 // What is on screen ---------------------------------------------------------
@@ -86,20 +85,17 @@ export const LayoutScreen = Schema.Struct({
   data: Schema.Unknown,
   /** Its resources, each with its own state, as a page's. */
   resources: Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
-  /** Its visit, decoded with its own schema, kept in the entry beside the page's. */
-  visit: Schema.Unknown,
 })
 export type LayoutScreen = typeof LayoutScreen.Type
 
 /** A layout around the page, typed by its route: narrowing on `routeId` gives its
- * own params, query, data, resources and visit. */
+ * own params, query, data and resources. */
 export type LayoutScreenOf<R> = R extends AnyRoute ? Typed<LayoutScreen, {
     readonly routeId: R["id"]
     readonly params: ParamsOf<R>
     readonly search: SearchOf<R>
     readonly data: DataOf<R>
     readonly resources: ResourcesOf<R>
-    readonly visit: VisitTypeOf<R> | null
   }>
   : never
 
@@ -139,8 +135,6 @@ export const ReadyScreen = Schema.TaggedStruct("Ready", {
   layouts: Schema.Array(LayoutScreen),
   /** Each resource's own state: they arrive after the screen is drawn. */
   resources: Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
-  /** This visit's state, decoded from the history entry with the route's schema. */
-  visit: Schema.Unknown,
 })
 
 /** A route's screen whose load failed at the destination. */
@@ -184,7 +178,6 @@ type ScreenOf<Rt, All> = Rt extends AnyRoute ?
       readonly data: DataOf<Rt>
       readonly layouts: ReadonlyArray<LayoutEntry<All>>
       readonly resources: ResourcesOf<Rt>
-      readonly visit: VisitTypeOf<Rt> | null
     }>
     | Typed<typeof FailedScreen.Type, {
       readonly routeId: Rt["id"]
@@ -197,7 +190,7 @@ type ScreenOf<Rt, All> = Rt extends AnyRoute ?
   : never
 
 /** A screen per route: the schema's type, narrowing on `_tag` and `routeId` to the
- * route's own params, data, resources, visit and errors, with no cast. */
+ * route's own params, data, resources and errors, with no cast. */
 export type Screen<Rt extends AnyRoute> = ScreenOf<Rt, Rt> | typeof NotFoundScreen.Type
 
 export const Pending = Schema.Struct({
@@ -358,9 +351,6 @@ export interface Router<Rt extends AnyRoute> {
   /** Loads the screen again from the network. */
   readonly reload: Effect.Effect<void>
   readonly link: (state: RouterState<Rt>, href: string, key?: string) => LinkState<ErrorOf<Rt>>
-  /** Writes this visit's state into the current history entry, encoded with the
-   * route's `visit` schema. Does nothing unless that route's screen is on display. */
-  readonly setVisit: <R extends Rt>(route: R, visit: VisitTypeOf<R>) => Effect.Effect<void>
   /** Runs the action a form would: what a posted `<form>` does, for code and tests.
    * Fails with the action's typed error; the URL and the history stay as they are. */
   readonly submit: (
@@ -418,9 +408,6 @@ const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
  * value in it is encoded with its own route's schema, and decoded with it in turn. */
 const Snapshot = Schema.Struct({ version: VersionToken, value: Schema.Unknown })
 const OwnState = Schema.Struct({
-  visit: Schema.optional(Schema.Unknown),
-  /** The visits of the layouts around the page, by route id. */
-  layoutVisits: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   /** The loader's data: a snapshot of its cache key at `version`. */
   data: Schema.optional(Schema.Struct({ href: Schema.String, key: Schema.String, ...Snapshot.fields })),
   resources: Schema.optional(Schema.Record(Schema.String, Snapshot)),
@@ -433,8 +420,6 @@ const ownState = (entryState: unknown): OwnState =>
     onNone: () => ({}),
     onSome: (state) => state[STATE_KEY],
   })
-
-const storedVisit = (entryState: unknown): unknown => ownState(entryState).visit
 
 type Found = Match & { invalid: null }
 
@@ -812,7 +797,6 @@ export const make = <Rt extends AnyRoute>(
       found: Found,
       url: URL,
       data: unknown,
-      visit: unknown,
       layouts: ReadonlyArray<LayoutScreen> = [],
       // False for a no-store response: nothing of it goes to the history entry.
       keep = true,
@@ -837,7 +821,6 @@ export const make = <Rt extends AnyRoute>(
           data,
           layouts,
           resources,
-          visit,
         }
         // Started once the screen is drawn, for that screen only: another screen
         // interrupts the waiting, never the load, whose result stays in the cache.
@@ -958,15 +941,10 @@ export const make = <Rt extends AnyRoute>(
         Effect.forkIn(scope),
       )
 
-    // Visit -----------------------------------------------------------------
-
-    // The app's schemas (a visit's, what a route persists) may be asynchronous: they
+    // The app's schemas (what a route persists) may be asynchronous: they
     // are run as Effects. One that fails is a value that is not there.
     const decoded = (schema: Codec, raw: unknown) => Effect.option(Schema.decodeUnknownEffect(schema)(raw))
     const encoded = (schema: Codec, value: unknown) => Effect.option(Schema.encodeUnknownEffect(schema)(value))
-
-    const decodeVisit = (schema: Codec | undefined, raw: unknown) =>
-      !schema || raw === undefined ? Effect.succeed(null) : Effect.map(decoded(schema, raw), Option.getOrNull)
 
     // Persist ---------------------------------------------------------------
 
@@ -1215,13 +1193,6 @@ export const make = <Rt extends AnyRoute>(
         }
 
         const route = found.route
-        // A visit kept with data that something newer has replaced may point at what is
-        // no longer there (a row since deleted): it goes with its data.
-        const keptOwn = ownState(request.entryState).data
-        const visitCurrent = !keptOwn || (yield* store.isCurrent(keptOwn.key, keptOwn.version))
-        const visit = (request.kind === "traverse" || request.kind === "reload") && visitCurrent
-          ? yield* decodeVisit(route.visitSchema, storedVisit(request.entryState))
-          : null
         // Back, Forward, a reload and the first screen of a document can draw what the
         // entry kept, and load it again behind it.
         const fromEntry = !request.deferred && (yield* seedFromEntry(found, url, request.entryState))
@@ -1280,7 +1251,6 @@ export const make = <Rt extends AnyRoute>(
                 // reaches the layout through the cache's change.
                 if ((!kept || kept.stale) && options.resources !== false) yield* Effect.forkIn(loadLayoutResource(layout, url, name, effect, kept !== null), scope)
               }
-              const raw = ownState(request.entryState).layoutVisits?.[layout.route.id]
               held.push({
                 routeId: layout.route.id,
                 key: layoutKey,
@@ -1288,9 +1258,6 @@ export const make = <Rt extends AnyRoute>(
                 search: layout.search,
                 data: result.success.data,
                 resources,
-                visit: request.kind === "traverse" || request.kind === "reload"
-                  ? yield* decodeVisit(layout.route.visitSchema, raw)
-                  : null,
               })
               // Loaded again behind it when stale; the cache's change reaches the layout. A
               // query's entry is loaded again by the screen that follows it.
@@ -1329,7 +1296,7 @@ export const make = <Rt extends AnyRoute>(
               return yield* publish({ screen: failed(failure.result.failure, failure.at, held) })
             }
             if (Result.isFailure(loaded)) return
-            const ready = yield* readyScreen(found, url, loaded.success.data, visit, held, loaded.success.keep)
+            const ready = yield* readyScreen(found, url, loaded.success.data, held, loaded.success.keep)
             // The loading view goes, and the focus it held with it: the renderer moves it to the page.
             yield* show("arrived", () => ({ screen: ready.screen, source: loaded.success.source }))
             yield* ready.start
@@ -1393,7 +1360,7 @@ export const make = <Rt extends AnyRoute>(
           : loaded.success.source
         const again = source === "stale-cache" || source === "persisted" || source === "stored" ||
           (request.kind === "reload" && source === "cache")
-        const ready = yield* readyScreen(found, url, data, visit, held, loaded.success.keep)
+        const ready = yield* readyScreen(found, url, data, held, loaded.success.keep)
         return commit(
           { screen: ready.screen, source },
           // A query's entry is loaded again by the screen that follows it, not here.
@@ -1780,32 +1747,6 @@ export const make = <Rt extends AnyRoute>(
         const error = same(state.linkFailure) ? state.linkFailure!.error : null
         return { href, status: same(state.pending) ? "loading" : error ? "error" : "idle", error }
       },
-      setVisit: (route, visit) =>
-        Effect.gen(function*() {
-          const schema = route.visitSchema
-          if (!schema) return
-          // The visit it is set on, taken before the encoding, which may wait: the page
-          // by its screen (another address of the same route is another visit), a layout
-          // by its key and the entry it is on (it stays while its pages change, and each
-          // entry keeps its own).
-          const before = now().screen
-          const layoutBefore = layoutsOf(before).find((candidate) => candidate.routeId === route.id)
-          const pageBefore = before._tag === "Ready" && before.routeId === route.id ? before.screenId : null
-          if (!layoutBefore && pageBefore === null) return
-          const value = yield* encoded(schema, visit)
-          if (Option.isNone(value)) return
-          // Written only if that visit is still the one on display; otherwise it is dropped.
-          const screen = now().screen
-          if (layoutBefore) {
-            const layout = layoutsOf(screen).find((candidate) => candidate.routeId === route.id)
-            if (!layout || layout.key !== layoutBefore.key || screen.href !== before.href) return
-            writeOwn(screen.href, (own) => ({ ...own, layoutVisits: { ...own.layoutVisits, [route.id]: value.value } }))
-            return yield* updateLayout(layout.key, () => ({ visit }))
-          }
-          if (screen.screenId !== pageBefore) return
-          writeOwn(screen.href, (own) => ({ ...own, visit: value.value }))
-          yield* updateScreen(screen.screenId, () => ({ visit }))
-        }),
       submit: (raw, formData, source = null) =>
         Effect.suspend(() => {
           const intent = formData.get("intent")

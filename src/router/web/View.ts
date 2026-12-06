@@ -14,7 +14,6 @@ import type {
   ParamsOf,
   ResourcesOf,
   SearchOf,
-  VisitTypeOf,
 } from "../core/Route"
 import { motionOf } from "./Motion"
 import type { Motion, MotionInput } from "./Motion"
@@ -74,7 +73,7 @@ export interface SubmitStatus extends SubmitState {
 /** Invariant in each of its types: only invariance keeps a view from asking for
  * more than its route gives it, whether it is written in the table or passed by
  * name. */
-export interface ViewProps<in out Params, in out Data, in out Res, in out Visit, in out Search = {}> extends ViewTools {
+export interface ViewProps<in out Params, in out Data, in out Res, in out Search = {}> extends ViewTools {
   /** The store key for `data` (the route's `key`), typed by it. */
   readonly dataKey: CacheKey<Data>
   readonly params: Params
@@ -82,11 +81,9 @@ export interface ViewProps<in out Params, in out Data, in out Res, in out Visit,
   readonly search: Search
   readonly data: Data
   readonly resources: Res
-  readonly visit: Visit | null
-  readonly setVisit: (visit: Visit) => void
-  /** Called when the same visit changes: a resource arrived, the data was
-   * loaded again behind a stale copy, or the visit was written. */
-  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly visit: Visit | null }) => void) => void
+  /** Called when the same screen changes in place: a resource arrived, or the data
+   * was loaded again or changed. */
+  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res }) => void) => void
 }
 
 export interface ErrorViewProps<in out E> extends ViewTools {
@@ -198,7 +195,7 @@ export interface RouteView<R extends AnyRoute> {
 }
 
 /** What a route's `ready` view is given. */
-export type ReadyProps<R extends AnyRoute> = ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, VisitTypeOf<R>, SearchOf<R>>
+export type ReadyProps<R extends AnyRoute> = ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, SearchOf<R>>
 /** What its `loading` and `frame` views are given: its params and query, before any data. */
 export type FrameProps<R extends AnyRoute> = ViewTools & { readonly params: ParamsOf<R>; readonly search: SearchOf<R> }
 

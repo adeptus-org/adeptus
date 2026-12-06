@@ -22,14 +22,14 @@ export function viewAsksForMore() {
     p: {
       view: {
         // @ts-expect-error The view asks for `name`, which the loader does not return.
-        ready: (props: ViewProps<{}, { id: string; name: string }, {}, never>) =>
+        ready: (props: ViewProps<{}, { id: string; name: string }, {}>) =>
           document.createTextNode(props.data.name.toUpperCase()),
       },
     },
   })
 }
 
-const named = (props: ViewProps<{}, { id: string; name: string }, {}, never>) =>
+const named = (props: ViewProps<{}, { id: string; name: string }, {}>) =>
   document.createTextNode(props.data.name.toUpperCase())
 
 export function namedViewAsksForMore() {

@@ -38,7 +38,6 @@ export type {
   RoutesOf,
   SearchOf,
   ServicesOf,
-  VisitTypeOf,
 } from "./core/Route"
 export {
   ActionRun,

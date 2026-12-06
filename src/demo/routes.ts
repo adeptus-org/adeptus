@@ -36,9 +36,6 @@ export const project = Route.define("/projects/:id", {
     members: Effect.flatMap(ProjectApi, (api) => api.members(data.artwork)),
   }),
 
-  // This visit's state, in the history entry: which sections are open.
-  visit: Schema.Struct({ open: Schema.Array(Schema.Literals(["notes", "members"])) }),
-
   // The data (with the query's own schema) and both resources are kept in the history
   // entry too: after F5 they are drawn at once from there, and loaded again behind them.
   persist: {

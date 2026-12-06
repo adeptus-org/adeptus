@@ -31,7 +31,6 @@ function fixture() {
       details: Effect.as(Effect.sleep("40 millis"), `details ${params.n}`).pipe(Effect.tap(Effect.sync(() => loads.push(`details ${params.n}`)))),
       broken: params.n === 13 ? Effect.fail(new Missing({ where: "destination" })) : Effect.succeed("ok"),
     }),
-    visit: Schema.Struct({ open: Schema.Boolean }),
     persist: { data: Schema.String, resources: { details: Schema.String } },
     onLoadError: (error) => error.where,
     staleTime: "50 millis",
@@ -167,31 +166,6 @@ describe("Router over the memory backend", () => {
         yield* Effect.sleep("40 millis")
         expect(router.snapshot().source).toBe("network")
         expect(f.loads.filter((label) => label === "item 7")).toHaveLength(2)
-      })))
-
-  it("a reload loads again, and keeps only the visit, decoded with the route's schema", () =>
-    withRouter("/", (router, memory, f) =>
-      Effect.gen(function*() {
-        const [, item] = f.routes
-        yield* router.navigate("/items/8")
-        yield* router.setVisit(item, { open: true })
-        expect(memory.state()).toEqual({ "effect-router": { visit: { open: true } } })
-        yield* router.reload
-        yield* settle(router)
-        expect(f.loads.filter((label) => label === "item 8")).toHaveLength(2)
-        const screen = router.snapshot().screen
-        expect(screen._tag === "Ready" && screen.routeId === "item" && screen.visit).toEqual({ open: true })
-      })))
-
-  it("a visit that no longer fits its schema is dropped", () =>
-    withRouter("/", (router, memory) =>
-      Effect.gen(function*() {
-        yield* router.navigate("/items/10")
-        memory.setState({ "effect-router": { visit: { open: "yes" } } })
-        yield* router.reload
-        yield* settle(router)
-        const screen = router.snapshot().screen
-        expect(screen._tag === "Ready" && screen.visit).toBe(null)
       })))
 
   it("resources arrive after the commit, each with its own state, and Back finds them in the cache", () =>

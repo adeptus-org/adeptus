@@ -71,15 +71,6 @@ export type ResourceStates<Res> = {
 type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.Effect<any, any, infer R> ? R : never
   : never
 
-// Visit -----------------------------------------------------------------------
-
-/** The state of one visit, kept in the history entry (the Navigation API's
- * `updateCurrentEntry({ state })`), so Back and Forward find it as it was left.
- * It is encoded with the schema as it is written and decoded as it is read: a
- * value that no longer fits the schema is dropped, never handed to the view. */
-export type VisitSchema = Schema.Codec<any, unknown>
-export type VisitOf<VS> = VS extends VisitSchema ? VS["Type"] : never
-
 // Persist ---------------------------------------------------------------------
 
 type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : never
@@ -89,7 +80,7 @@ type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : never
  * document, then draws what the entry holds at once and loads it again behind it
  * (stale-while-revalidate); the new data replaces it as it arrives. A value that
  * cannot be encoded, does not fit the browser's limit, or no longer decodes is
- * dropped, and the page loads as it would without it. The entry is this visit's:
+ * dropped, and the page loads as it would without it. The entry is this one's:
  * another tab, or a link to the same address, starts from the network. */
 export interface Persist<Data, Res> {
   /** Required unless the route reads a query (`Route.query`): then its `success`
@@ -237,7 +228,6 @@ type RouteOptions<
   E,
   R,
   Res extends Resources,
-  VS,
   Acts extends Actions = {},
   Ch extends ReadonlyArray<AnyRoute> = [],
 > = DataSource<Params, Search, Data, E, R> & {
@@ -245,7 +235,6 @@ type RouteOptions<
   /** What changes this route's page can send, by name. */
   readonly actions?: (builder: ActionBuilder<Params, Data, Search>) => Acts
   readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
-  readonly visit?: VS
   readonly persist?: NoInfer<Persist<Data, Res>>
   /** Defaults to `when-ready`. */
   readonly commit?: CommitWhen
@@ -292,12 +281,11 @@ type WithParams<
   E,
   R,
   Res extends Resources,
-  VS,
   Acts extends Actions,
   Ch extends ReadonlyArray<AnyRoute>,
   SS extends SearchSchema | undefined,
 > =
-  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, VS, Acts, Ch>
+  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, Ch>
   & {
     readonly params: S & CheckKeys<NoInfer<Path>, NoInfer<S>>
     /** The query's fields, typed: what the loader, the key, the actions and the views
@@ -311,12 +299,11 @@ type WithoutParams<
   E,
   R,
   Res extends Resources,
-  VS,
   Acts extends Actions,
   Ch extends ReadonlyArray<AnyRoute>,
   SS extends SearchSchema | undefined,
 > =
-  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, VS, Acts, Ch>
+  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, Ch>
   & { readonly params?: never; readonly search?: SS }
   & ([PathKeys<NoInfer<Path>>] extends [never] ? unknown : never)
 
@@ -348,7 +335,6 @@ export interface AnyRoute {
   readonly staleMillis: number
   readonly freshness: FreshnessMode
   readonly commitWhen: CommitWhen
-  readonly visitSchema: VisitSchema | undefined
   readonly persistSpec: Persist<unknown, Resources> | undefined
   readonly placementOf: (error: unknown) => ErrorPlacement
   readonly keyOf: (params: Values, url: URL, search: Values) => string
@@ -369,7 +355,6 @@ export interface DefinedRoute<
   E,
   R,
   Res extends Resources = {},
-  VS = undefined,
   Acts extends Actions = {},
   Ch extends ReadonlyArray<AnyRoute> = [],
   SS extends SearchSchema | undefined = undefined,
@@ -406,7 +391,6 @@ export interface DefinedRoute<
     readonly actions: Acts
     readonly children: Ch[number]
     readonly resources: ResourceStates<Res>
-    readonly visit: VisitOf<VS>
   }
 }
 
@@ -424,8 +408,6 @@ export type TreeOf<Rt> = Rt | (Rt extends { readonly "~types": { readonly childr
 /** Every route of the tree under the ones given, as routes. */
 export type RoutesOf<Rt> = Extract<TreeOf<Rt>, AnyRoute>
 
-export type VisitTypeOf<Rt> = Rt extends { readonly "~types": { readonly visit: infer V } } ? V : never
-
 const DEFAULT_STALE = Duration.seconds(30)
 
 /** The options of any route, its own types erased: what `define` reads once the
@@ -441,7 +423,6 @@ interface ErasedSpec {
   readonly actions?: (builder: ActionBuilder<Values, unknown, Values>) => Actions
   readonly tags?: (context: { readonly params: Values; readonly search: Values; readonly data: unknown }) => ReadonlyArray<string>
   readonly resources?: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
-  readonly visit?: VisitSchema
   readonly persist?: Persist<unknown, Resources>
   readonly commit?: CommitWhen
   readonly onLoadError?: ErrorPlacement | ((error: unknown) => ErrorPlacement)
@@ -461,14 +442,13 @@ function define<
   E = never,
   R = never,
   Res extends Resources = {},
-  VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
 >(
   path: Path,
-  options: WithParams<Path, S, Id, Data, E, R, Res, VS, Acts, Ch, SS>,
-): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts, Ch, SS>
+  options: WithParams<Path, S, Id, Data, E, R, Res, Acts, Ch, SS>,
+): DefinedRoute<Path, S, Id, Data, E, R, Res, Acts, Ch, SS>
 function define<
   const Path extends string,
   const Id extends string,
@@ -476,14 +456,13 @@ function define<
   E = never,
   R = never,
   Res extends Resources = {},
-  VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
 >(
   path: Path,
-  options: WithoutParams<Path, Id, Data, E, R, Res, VS, Acts, Ch, SS>,
-): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts, Ch, SS>
+  options: WithoutParams<Path, Id, Data, E, R, Res, Acts, Ch, SS>,
+): DefinedRoute<Path, undefined, Id, Data, E, R, Res, Acts, Ch, SS>
 function define<
   const Path extends string,
   const S extends ParamsSchema,
@@ -492,13 +471,12 @@ function define<
   E = never,
   R = never,
   Res extends Resources = {},
-  VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
 >(
-  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, VS, Acts, Ch, SS>,
-): DefinedRoute<Path, S, Id, Data, E, R, Res, VS, Acts, Ch, SS>
+  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, Acts, Ch, SS>,
+): DefinedRoute<Path, S, Id, Data, E, R, Res, Acts, Ch, SS>
 function define<
   const Path extends string,
   const Id extends string,
@@ -506,13 +484,12 @@ function define<
   E = never,
   R = never,
   Res extends Resources = {},
-  VS extends VisitSchema | undefined = undefined,
   Acts extends Actions = {},
   const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
 >(
-  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, VS, Acts, Ch, SS>,
-): DefinedRoute<Path, undefined, Id, Data, E, R, Res, VS, Acts, Ch, SS>
+  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, Acts, Ch, SS>,
+): DefinedRoute<Path, undefined, Id, Data, E, R, Res, Acts, Ch, SS>
 function define(input: string | object, options?: object): unknown {
   // The overloads checked the options against the route's own types; from here on
   // they are read erased (see ErasedSpec).
@@ -591,7 +568,6 @@ function define(input: string | object, options?: object): unknown {
     staleMillis: Duration.toMillis(spec.staleTime ?? DEFAULT_STALE),
     freshness: spec.freshness ?? "staleTime",
     commitWhen: spec.commit ?? "when-ready",
-    visitSchema: spec.visit,
     // A query's data is kept with its own schema, unless the route names another.
     persistSpec: spec.persist && source ? { ...spec.persist, data: spec.persist.data ?? source.source.success } : spec.persist,
     querySource: source,
