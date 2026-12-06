@@ -3,6 +3,7 @@ import type { Scope } from "effect"
 import { unsafeCoerce } from "./coerce"
 import * as Freshness from "./Freshness"
 import type { FreshnessMode } from "./Route"
+import { InvalidQueryArgs } from "./errors"
 import { Store } from "./Store"
 
 /**
@@ -79,13 +80,14 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
   toLayer<R = never, LE = never, LR = never>(
     build: Fetcher<Args, A, E> | ((args: Args, fetch: Fetch) => Effect.Effect<A, E, R>) | Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, LE, LR>,
   ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | R>
-  /** What the store holds under one entry, fresh, or loads it, once for every reader. */
-  get(args: Args): Effect.Effect<A, E, Self | Store>
+  /** What the store holds under one entry if it is fresh, or the load of it, once for
+   * every reader: never a value past its time. */
+  get(args: Args): Effect.Effect<A, E | InvalidQueryArgs, Self | Store>
   /** Makes one entry old, or every entry of the query without arguments: what a
    * screen shows is loaded again at once, the rest before it is drawn next. */
-  invalidate(args?: Args): Effect.Effect<void, never, Store>
-  /** The store's key of one entry. */
-  keyOf(args: Args): string
+  invalidate(args?: Args): Effect.Effect<void, InvalidQueryArgs, Store>
+  /** The store's key of one entry; null when the arguments name none. */
+  keyOf(args: Args): string | null
 }
 
 /** Any query, its types erased: what a route holds. */
@@ -124,7 +126,22 @@ const canonical = (u: unknown): Option.Option<string> => {
 export const tagOf = (name: string) => `query:${name}`
 
 /** An entry's key: the query's name and its arguments, encoded with their JSON codec
- * and written canonically. Null when they do not encode, which their types rule out. */
+ * and written canonically. What every reader of an entry uses, a route or `get`. Fails
+ * with `InvalidQueryArgs` when they do not encode: they name no entry, and nothing
+ * may fall back to another (the query's own tag would be every entry of it). */
+export const entryKey = (definition: Definition, args: unknown): Effect.Effect<string, InvalidQueryArgs> =>
+  Schema.encodeUnknownEffect(Schema.toCodecJson(definition.args))(args).pipe(
+    Effect.mapError((error) => new InvalidQueryArgs({ query: definition.name, issue: error.message })),
+    Effect.flatMap((encoded) =>
+      Option.match(canonical(encoded), {
+        onNone: () => Effect.fail(new InvalidQueryArgs({ query: definition.name, issue: "not JSON" })),
+        onSome: (text) => Effect.succeed(`${tagOf(definition.name)}:${text}`),
+      })
+    ),
+  )
+
+/** The same, synchronously, for code that keys before it runs anything (a route's
+ * key): null when the arguments name no entry. */
 export const keyOf = (definition: Definition, args: unknown): string | null =>
   Option.getOrNull(Option.flatMap(
     Schema.encodeUnknownOption(Schema.toCodecJson(definition.args))(args),
@@ -143,7 +160,7 @@ export const read = (
 ) =>
   Effect.gen(function*() {
     const store = yield* Store
-    const key = keyOf(definition, args) ?? tagOf(definition.name)
+    const key = yield* entryKey(definition, args)
     let said: Freshness.Freshness | undefined
     const http = definition.freshness === "http"
     return yield* store.read(key, {
@@ -223,17 +240,21 @@ export const Service = <Self>() =>
     static get(value: unknown) {
       return Effect.gen(function*() {
         const fetcher = yield* Base
-        return (yield* read(definition, value, fetcher)).data
+        const got = yield* read(definition, value, fetcher)
+        // Held past its time (or from the storage): a screen draws it and loads behind
+        // it, but `get` answers what is fresh, so it waits for that load.
+        if (got.source === "network" || got.source === "cache") return got.data
+        return (yield* read(definition, value, fetcher, { force: true })).data
       })
     }
     static invalidate(value?: unknown) {
       return Effect.gen(function*() {
         const store = yield* Store
-        yield* store.expire([value === undefined ? tagOf(name) : keyOf(definition, value) ?? tagOf(name)])
+        yield* store.expire([value === undefined ? tagOf(name) : yield* entryKey(definition, value)])
       })
     }
     static keyOf(value: unknown) {
-      return keyOf(definition, value) ?? tagOf(name)
+      return keyOf(definition, value)
     }
   }
   // The class made from the definition, typed by it.

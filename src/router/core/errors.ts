@@ -22,6 +22,18 @@ export class RouteNotFound extends Schema.TaggedError<RouteNotFound>()("RouteNot
   }
 }
 
+/** A query was asked with arguments its `args` schema does not encode (a check
+ * its type cannot say, as a number out of range): they name no entry, so nothing
+ * of the store is read, written or made old. */
+export class InvalidQueryArgs extends Schema.TaggedError<InvalidQueryArgs>()("InvalidQueryArgs", {
+  query: Schema.String,
+  issue: Schema.String,
+}) {
+  override get message() {
+    return `Los argumentos de ${this.query} no son válidos: ${this.issue}`
+  }
+}
+
 /** A route matched, but its params schema refused the segments. */
 export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()("InvalidRouteParams", {
   path: Schema.String,

@@ -527,6 +527,9 @@ function define(input: string | object, options?: object): unknown {
     if (!spec.query) return spec.load!(context)
     const built = spec.query(context)
     return Effect.gen(function*() {
+      // Arguments that name no entry (a check the types could not make) are a bug of
+      // the route's: a defect, never a read of another entry.
+      yield* Effect.orDie(Query.entryKey(built.source.definition, built.args))
       const fetcher = yield* built.source
       return yield* fetcher(built.args, {
         signal: context.signal,
