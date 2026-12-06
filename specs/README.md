@@ -7,41 +7,21 @@ can come in (`npm install -g everystate`). What it finds is the shortest order t
 breaks a promise. Each module says at its head what it stands for, what it leaves
 out, and the commit it was read against: passing says nothing of code changed since.
 
-The `.cfg` of a model's own name is the code as it is; each other one beside it
-changes one thing, said at its head.
+The `.cfg` of a model's own name is the code as it is; each `_before` one is the code
+before a fix, kept to see the check fail.
 
-| Model | Promise | Config | Result |
+| Model | Promise | Code as it is | Before the fix |
 |---|---|---|---|
-| `DataCache` | what is shown never counts a change twice | `DataCache.cfg` | fails |
-| | an expired key is loaded again before it is drawn | `DataCache_expire.cfg` | fails |
-| | a late answer never takes the value back | `DataCache_goesback.cfg` | fails |
-| | the three, with the two fixes proposed | `DataCache_fixed.cfg` | passes |
-| `ActionRuns` | the page's summary of an intent tells its latest run not interrupted | `ActionRuns.cfg` | fails |
-| `Navigations` | at rest: no pending left, every `navigate` answered, the screen is the URL's | `Navigations.cfg` (with Back and Stop) | fails |
-| | the same, links and `navigate` only | `Navigations_pushes.cfg` | passes |
-| | the same, with the gap between a resolved precommit and the commit | `Navigations_precommit.cfg` | fails |
-| | the same, with the gap between the `shown` check and the publish | `Navigations_claim.cfg` | fails |
+| `DataCache` | what is shown never counts a change twice; an expired key is loaded again before it is drawn; a late answer never takes the value back | passes | `DataCache_before*.cfg` fail |
+| `ActionRuns` | the page's summary of an intent, and a button's state, tell the latest run not interrupted | passes | `ActionRuns_before.cfg` fails |
+| `Navigations` | at rest: no pending left, every `navigate` answered, the screen is the URL's (with Back, Stop, and both timing gaps) | passes | `Navigations_before*.cfg` fail, but `_before_pushes` |
 
 ```sh
-everystate specs/DataCache.tla
-everystate -config specs/DataCache_expire.cfg specs/DataCache.tla
-everystate -config specs/DataCache_goesback.cfg specs/DataCache.tla
-everystate -config specs/DataCache_fixed.cfg specs/DataCache.tla
-everystate specs/ActionRuns.tla
-everystate specs/Navigations.tla
-everystate -config specs/Navigations_pushes.cfg specs/Navigations.tla
-everystate -config specs/Navigations_precommit.cfg specs/Navigations.tla
-everystate -config specs/Navigations_claim.cfg specs/Navigations.tla
+for m in DataCache ActionRuns Navigations; do
+  for c in specs/$m*.cfg; do echo "$c"; everystate -config "$c" specs/$m.tla > /dev/null; echo "  exit $?"; done
+done
 ```
 
-`confirm/findings.test.ts` replays each counterexample of the code as it is on the
-code itself, and expects what the code does today (it passes while the bug is
-there; a fix turns it red, and it then becomes a test of the fix):
-
-```sh
-npx vitest run --config specs/vitest.config.ts
-```
-
-The two gaps of `Navigations` are not replayed: they need the browser's own timing
-(a navigation started in the microtasks between a resolved precommit handler and its
-commit; a newer navigation drawn while an older one awaits `FiberSet.clear`).
+Exit 0 is a pass, 12 an invariant broken, 13 a property broken. Each counterexample
+of the code before its fix is replayed on the code by `test/formal-findings.test.ts`,
+in the suite.

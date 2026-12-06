@@ -834,17 +834,27 @@ export const make = <Rt extends AnyRoute>(
       makePatch: () => Partial<State>,
       drawnByBrowser = false,
       source: unknown = null,
+      /** Whether this screen may still be published, asked as it is. */
+      mine: () => boolean = () => true,
     ) {
       const to = makePatch().screen ?? now().screen
       yield* renderer.show(
         { cause, from: now().screen, to, drawnByBrowser, source },
-        Effect.suspend(() => publish(makePatch())),
+        Effect.suspend(() => mine() ? publish(makePatch()) : Effect.void),
       )
     })
 
-    const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<State>, request: NavigationRequest) {
+    /** Draws a navigation's screen. Its `publish` comes after awaits (the screen's
+     * fibers interrupted, the renderer's transition), during which a newer
+     * navigation may have taken the screen: then it publishes nothing, and says so. */
+    const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<State>, request: NavigationRequest, id: number) {
       yield* FiberSet.clear(screenFibers)
-      yield* show(request.initial ? "first" : "navigation", makePatch, request.drawnByBrowser, request.source ?? null)
+      let published = false
+      yield* show(request.initial ? "first" : "navigation", makePatch, request.drawnByBrowser, request.source ?? null, () => {
+        published = Ref.getUnsafe(shown) === id
+        return published
+      })
+      return published
     })
 
     // A navigation ----------------------------------------------------------
@@ -854,20 +864,87 @@ export const make = <Rt extends AnyRoute>(
     const started = MutableRef.make(0)
     const shown = yield* Ref.make(0)
 
+    /** A navigation that will never be drawn lets go of its pending and its origin. */
+    const release = (id: number) =>
+      Effect.suspend(() =>
+        now().pending?.id === id || now().origin?.id === id
+          ? publish({
+            pending: now().pending?.id === id ? null : now().pending,
+            origin: now().origin?.id === id ? null : now().origin,
+          })
+          : Effect.void
+      )
+
+    // Navigations under way, from their decision until they are drawn, abandoned
+    // or given up: the router's own included, the first screen not.
+    const undrawn = MutableRef.make(0)
+    /** Counts a navigation under way until `done` is called, once. */
+    const underWay = () => {
+      MutableRef.incrementAndGet(undrawn)
+      let over = false
+      return Effect.sync(() => {
+        if (over) return
+        over = true
+        MutableRef.decrementAndGet(undrawn)
+      })
+    }
+    /** A decision, counted as under way until what it decided is drawn or abandoned. */
+    const counted = (decision: Effect.Effect<Decision>): Effect.Effect<Decision> =>
+      Effect.suspend(() => {
+        const done = underWay()
+        return decision.pipe(
+          Effect.map((decided): Decision =>
+            decided._tag === "Commit"
+              ? {
+                _tag: "Commit",
+                render: Effect.ensuring(decided.render, done),
+                abandon: Effect.andThen(done, decided.abandon ?? Effect.void),
+              }
+              : decided
+          ),
+          Effect.tap((decided) => decided._tag === "Cancel" ? done : Effect.void),
+          Effect.onInterrupt(() => done),
+        )
+      })
+
+    /** The address in the URL bar without its fragment, as screens are told apart. */
+    const urlPath = () => {
+      const url = backend.currentUrl()
+      return url.pathname + url.search
+    }
+    const pathOf = (href: string) => href.split("#")[0]!
+
+    /**
+     * Once nothing is being decided, the screen is the one of the address in the URL
+     * bar. A navigation that ends without drawing (interrupted, cancelled at its
+     * origin, never committed) usually leaves both where they were; but Back, Forward
+     * and a reload move the URL before they decide, and one of them stopped (Esc, a
+     * link that then fails at its origin) left the URL without its screen. The router
+     * then draws the URL's screen itself, as Back would have, numbered as the newest:
+     * a navigation started after it still comes after it.
+     */
+    const resync: Effect.Effect<void> = Effect.suspend(() => {
+      if (MutableRef.get(undrawn) > 0 || pathOf(now().screen.href) === urlPath()) return Effect.void
+      const id = MutableRef.incrementAndGet(started)
+      return counted(decideAs({
+        url: backend.currentUrl(),
+        kind: "traverse",
+        deferred: false,
+        formData: null,
+        info: {},
+        key: null,
+        entryState: backend.currentState(),
+        drawnByBrowser: false,
+      }, id)).pipe(Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void))
+    }).pipe(Effect.withSpan("Router.resync"))
+    const resyncLater = Effect.suspend(() => Effect.forkIn(Effect.andThen(Effect.yieldNow, resync), scope)).pipe(Effect.asVoid)
+
     const decide = (request: NavigationRequest): Effect.Effect<Decision> =>
       Effect.suspend(() => {
         const id = MutableRef.incrementAndGet(started)
-        return decideAs(request, id).pipe(
-          Effect.onInterrupt(() =>
-            Effect.suspend(() =>
-              now().pending?.id === id || now().origin?.id === id
-                ? publish({
-                  pending: now().pending?.id === id ? null : now().pending,
-                  origin: now().origin?.id === id ? null : now().origin,
-                })
-                : Effect.void
-            )
-          ),
+        return counted(decideAs(request, id)).pipe(
+          Effect.onInterrupt(() => Effect.andThen(release(id), resyncLater)),
+          Effect.tap((decided) => decided._tag === "Cancel" ? resyncLater : Effect.void),
         )
       })
 
@@ -883,22 +960,35 @@ export const make = <Rt extends AnyRoute>(
           render: Effect.gen(function*() {
             const newer = yield* Ref.modify(shown, (last) => id < last ? [true, last] as const : [false, id] as const)
             if (newer) {
+              yield* release(id)
               yield* settle(token, Result.fail(new NavigationAborted({ href })))
               return
             }
             if (now().origin?.id === id) yield* publish({ origin: { ...now().origin!, phase: "committing" } })
-            yield* draw(() => ({
+            const drawn = yield* draw(() => ({
               linkFailure: null,
               source: "network",
-              // What the buttons of the screen left said goes with it; what still runs stays.
-              runs: now().runs.filter((run) => run.status === "pending"),
+              runs: keepPendingRuns(),
               ...patch,
               pending: ((pending) => pending && pending.id !== id ? pending : null)(now().pending),
               // Drawn: it settled. A newer one under way stays.
               origin: ((origin) => origin && origin.id !== id ? origin : null)(now().origin),
-            }), request)
+            }), request, id)
+            if (!drawn) {
+              // A newer navigation took the screen while this one was being drawn.
+              yield* release(id)
+              yield* settle(token, Result.fail(new NavigationAborted({ href })))
+              return
+            }
             yield* settle(token, Result.succeed({ _tag: "Committed", href }))
             if (after) yield* after
+          }),
+          // The browser never commits it (aborted once its precommit handler had
+          // resolved): its render never runs, and it is told here instead.
+          abandon: Effect.gen(function*() {
+            yield* release(id)
+            yield* settle(token, Result.fail(new NavigationAborted({ href })))
+            yield* resyncLater
           }),
         })
 
@@ -1183,24 +1273,60 @@ export const make = <Rt extends AnyRoute>(
       yield* refreshResources()
     })
 
-    // The latest submission of each intent on each page: an older one settling never
-    // speaks for a newer one still running.
-    const latestRun = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
+    // The runs that may still be told, of each intent on each page (by its runId)
+    // and of each source: the latest one not interrupted is the one shown. An older
+    // one settling never speaks for a newer one still running; a newer one
+    // interrupted gives the word back to the one before it. A run that settles lets
+    // go of those before it, which nothing can bring back any more.
+    type Told = Map<number, ActionRunData>
+    const byIntent = new Map<string, Told>()
+    const bySource = new Map<unknown, Told>()
+    const latestOf = (runs: Told | undefined): ActionRunData | null => {
+      let latest: ActionRunData | null = null
+      for (const run of runs?.values() ?? []) if (!latest || run.id > latest.id) latest = run
+      return latest
+    }
+    const tellIn = <K>(groups: Map<K, Told>, group: K, run: ActionRunData) => {
+      const runs = groups.get(group) ?? new Map<number, ActionRunData>()
+      runs.set(run.id, run)
+      if (run.status !== "pending") for (const id of runs.keys()) if (id < run.id) runs.delete(id)
+      groups.set(group, runs)
+      return latestOf(runs)
+    }
+    const untellIn = <K>(groups: Map<K, Told>, group: K, id: number) => {
+      const runs = groups.get(group)
+      runs?.delete(id)
+      if (runs?.size === 0) groups.delete(group)
+      return latestOf(runs)
+    }
 
-    /** Writes a source's run, unless a later one of that source is there already. */
+    /** What the buttons of the screen left said goes with it; what still runs stays. */
+    const keepPendingRuns = () => {
+      for (const [source, runs] of bySource) {
+        for (const [id, run] of runs) if (run.status !== "pending") runs.delete(id)
+        if (runs.size === 0) bySource.delete(source)
+      }
+      return now().runs.filter((run) => run.status === "pending")
+    }
+
+    /** The summary of an intent on a page: its latest run that may be told, or none. */
+    const showIntent = (runId: string, run: ActionRunData | null) => {
+      if (run) return setRun(runId, { ...run, source: null })
+      if (!(runId in now().actions)) return Effect.void
+      const { [runId]: _, ...rest } = now().actions
+      return publish({ actions: rest })
+    }
+    /** A source's run in `runs`: its latest that may be told, or none. */
     // A run is stored as the schema has it; the state reads it typed by the routes.
-    const setSourceRun = Effect.fn("Router.setSourceRun")(function*(run: ActionRunData) {
-      if (run.source === null || run.source === undefined) return
+    const showSource = Effect.fn("Router.showSource")(function*(source: unknown, run: ActionRunData | null) {
       const runs: ReadonlyArray<ActionRun<unknown>> = now().runs
-      const at = runs.findIndex((other) => other.source === run.source)
-      if (at >= 0 && runs[at]!.id > run.id) return
-      const next = at >= 0 ? runs.map((other, i) => i === at ? run : other) : [...runs, run]
-      yield* publish({ runs: next })
-    })
-    const dropSourceRun = Effect.fn("Router.dropSourceRun")(function*(id: number) {
-      const runs: ReadonlyArray<ActionRun<unknown>> = now().runs
-      if (!runs.some((run) => run.id === id)) return
-      yield* publish({ runs: runs.filter((run) => run.id !== id) })
+      const at = runs.findIndex((other) => other.source === source)
+      if (run === null) {
+        if (at >= 0) yield* publish({ runs: runs.filter((_, i) => i !== at) })
+        return
+      }
+      if (at >= 0 && runs[at] === run) return
+      yield* publish({ runs: at >= 0 ? runs.map((other, i) => i === at ? run : other) : [...runs, run] })
     })
 
     const runAction = Effect.fn("Router.runAction")(function*(
@@ -1218,19 +1344,17 @@ export const make = <Rt extends AnyRoute>(
         // By path: a form posts to its page's path, whatever query the page was opened with.
         const runId = `${url.pathname}#${intent}`
         const id = yield* Ref.updateAndGet(mutations, (n) => n + 1)
-        yield* Ref.update(latestRun, (runs) => new Map(runs).set(runId, id))
-        const latest = Effect.map(Ref.get(latestRun), (runs) => runs.get(runId) === id)
         // The form's text fields, but the intent: what the action's own schema decodes.
         const fields: FormFieldsType = Schema.decodeUnknownSync(FormFields)(
           Object.fromEntries([...formData].filter(([name, value]) => name !== "intent" && typeof value === "string")),
         )
         const say = (status: ActionRunData["status"], error: ActionErrorData | null) => {
-          const run = { id, routeId: at.route.id, source, intent, href, status, input: fields, error }
+          const run: ActionRunData = { id, routeId: at.route.id, source, intent, href, status, input: fields, error }
           return Effect.andThen(
             // The page's summary of the intent holds no element: only `runs` does, and
             // lets it go with its screen.
-            Effect.flatMap(latest, (mine) => mine ? setRun(runId, { ...run, source: null }) : Effect.void),
-            setSourceRun(run),
+            Effect.suspend(() => showIntent(runId, tellIn(byIntent, runId, run))),
+            Effect.suspend(() => source === null || source === undefined ? Effect.void : showSource(source, tellIn(bySource, source, run))),
           )
         }
         const fail = (error: ActionErrorData) => Effect.andThen(say("error", error), Effect.fail(error))
@@ -1242,16 +1366,8 @@ export const make = <Rt extends AnyRoute>(
         // whole life of the run from its pending on, its input's decoding included.
         const forget = Effect.gen(function*() {
           if (patched) yield* store.unpatch(key, id)
-          yield* dropSourceRun(id)
-          if (yield* latest) {
-            yield* Ref.update(latestRun, (runs) => {
-              const rest = new Map(runs)
-              rest.delete(runId)
-              return rest
-            })
-            const { [runId]: _, ...rest } = now().actions
-            yield* publish({ actions: rest })
-          }
+          if (source !== null && source !== undefined) yield* showSource(source, untellIn(bySource, source, id))
+          yield* showIntent(runId, untellIn(byIntent, runId, id))
         })
 
         const sent = Effect.gen(function*() {

@@ -70,7 +70,13 @@ export type NavigationRequest = typeof NavigationRequest.Type
  * the screen, which no schema describes, so the union stays a type. */
 export const Cancel = Schema.TaggedStruct("Cancel", {})
 export type Decision =
-  | { readonly _tag: "Commit"; readonly render: Effect.Effect<void> }
+  | {
+    readonly _tag: "Commit"
+    readonly render: Effect.Effect<void>
+    /** Told instead of `render` when the browser never commits what was decided:
+     * a navigation aborted between its resolved precommit handler and its commit. */
+    readonly abandon?: Effect.Effect<void>
+  }
   | typeof Cancel.Type
 
 export interface NavigationHandler {
@@ -395,6 +401,12 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
 
           if (mode === "native" && !resubmits) {
             let decided: Decision | undefined
+            let committed = false
+            // Aborted after its precommit handler resolved and before the browser
+            // committed it: its handler never runs, so the decision is abandoned.
+            event.signal.addEventListener("abort", () => {
+              if (!committed && decided?._tag === "Commit" && decided.abandon) runner.fork(decided.abandon)
+            }, { once: true })
             event.intercept({
               focusReset: "manual",
               scroll: "manual",
@@ -423,7 +435,10 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
                 }),
                 event.signal,
               ),
-              handler: commitHandler(() => decided, event),
+              handler: () => {
+                committed = true
+                return commitHandler(() => decided, event)()
+              },
             })
             return
           }

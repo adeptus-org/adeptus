@@ -39,11 +39,16 @@
      than the server's at that expire.
    - BaseNeverGoesBack (a property): a late answer never overwrites a later one.
 
-   Run:  everystate specs/DataCache.tla                          (the code as it is: fails ShownNotAhead)
-         everystate -config specs/DataCache_expire.cfg specs/DataCache.tla  (the code as it is, only ExpiredIsLoadedAgain: fails)
-         everystate -config specs/DataCache_goesback.cfg specs/DataCache.tla (the code as it is, only BaseNeverGoesBack: fails)
-         everystate -config specs/DataCache_fixed.cfg specs/DataCache.tla   (both fixes proposed: passes)
-   Read against effect-router at f70e42d (branch three-layers). *)
+   HoldsWhilePatched and ReloadsAfterExpire are the two fixes of 2026-12-06,
+   in the code now (`load` in Store.ts). The code also makes what is shown
+   stale when it holds an answer back, and starts a load made old in flight
+   again at most MAX_RELOADS (3) times; here the clock bounds it.
+
+   Run:  everystate specs/DataCache.tla                                         (the code as it is: passes)
+         everystate -config specs/DataCache_before.cfg specs/DataCache.tla          (before the fixes: fails ShownNotAhead)
+         everystate -config specs/DataCache_before_expire.cfg specs/DataCache.tla   (before, only ExpiredIsLoadedAgain: fails)
+         everystate -config specs/DataCache_before_goesback.cfg specs/DataCache.tla (before, only BaseNeverGoesBack: fails)
+   Read against effect-router at f70e42d, and the fixes in the commit after b5fa23f. *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS

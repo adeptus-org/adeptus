@@ -236,6 +236,9 @@ class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {
   }
 }
 
+/** How many times a load made old in flight starts again before it settles for its answer. */
+const MAX_RELOADS = 3
+
 const finite = (n: number) => Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER
 
 const Loaded = CacheRead.mapFields(({ data, keep }) => ({ data, keep }))
@@ -316,7 +319,7 @@ export const make: Effect.Effect<
 
   /** One load of a key, in the cache's own `FiberMap`: it outlives its readers. What
    * it brings is written only if its key and its tags were left alone meanwhile. */
-  const load = Effect.fnUntraced(function*(name: string, options: ReadOptions, from: number) {
+  const load = Effect.fnUntraced(function*(name: string, options: ReadOptions, from: number, retries = 0): Effect.fn.Return<Loaded, unknown> {
     const data = yield* options.load
     const at = now()
     const said = options.freshness?.()
@@ -342,8 +345,25 @@ export const make: Effect.Effect<
       const held = entryOf(current, name).held
       // Written since: that write is the latest word, and this answer is dropped.
       if (held && writtenSince && held.usableUntil > at) return { data: held.data, keep: true }
-      // Made old while in flight: drawn for who waited, never kept as fresh.
+      // Made old while in flight (an `expire`): the server changed after this load
+      // asked, so its answer may not have the change. Whoever waits gets a load
+      // that starts now; only a key made old again and again settles for the answer
+      // it has, and then never as fresh.
+      if (retries < MAX_RELOADS) {
+        const again = SynchronizedRef.getUnsafe(state).clock
+        yield* SynchronizedRef.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, loadedFrom: again })))
+        return yield* load(name, options, again, retries + 1)
+      }
       yield* write(name, data, 0, 0)
+      return { data: peekEntry(name).held!.data, keep: true }
+    }
+    if (entryOf(current, name).patches.length > 0 && entryOf(current, name).held) {
+      // A change of the app's is pending over the key: the server may have made it
+      // already, and this answer would then carry it under the patch that shows it,
+      // counting it twice. The answer is not written; the value shown stays, made
+      // stale, and the action's own refresh loads it once the change is kept.
+      yield* SynchronizedRef.update(state, (s) =>
+        withEntry(s, name, (entry) => ({ ...entry, held: entry.held && { ...entry.held, freshUntil: 0 } })))
       return { data: peekEntry(name).held!.data, keep: true }
     }
     const freshUntil = at + (said?.freshFor ?? options.staleMillis)
