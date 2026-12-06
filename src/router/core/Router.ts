@@ -565,27 +565,39 @@ export const make = <Rt extends AnyRoute>(
       }
     }
 
+    // The state the drawers were last called with: a state is drawn once.
+    let lastDrawn: State | undefined
+    /** Calls every drawer with the state as it is now, in one synchronous step, and
+     * says what failed. A fiber may yield between its change and its drawing, and
+     * another change be made and drawn meanwhile: drawn from the state there is, never
+     * from the one it made, an older screen is never drawn over a newer one. */
+    const drawNow = Effect.sync(() => {
+      const state = now()
+      const failed: { render: Cause.Cause<never> | undefined; readonly observers: Array<unknown> } = { render: undefined, observers: [] }
+      if (state === lastDrawn) return failed
+      lastDrawn = state
+      for (const [drawer, renders] of drawers) {
+        const drawn = Result.try(() => drawer(state))
+        if (Result.isSuccess(drawn)) continue
+        if (renders) failed.render ??= Cause.die(drawn.failure)
+        else failed.observers.push(drawn.failure)
+      }
+      return failed
+    })
+
     /** Changes the state in one step, the change worked out from the state it
      * changes (`undefined`: none), and draws what it made. Read and written apart, two
      * changes at once could each write over the other's. */
     const publishWith = Effect.fnUntraced(function*(change: (state: State) => Partial<State> | undefined) {
-      const next = yield* SubscriptionRef.modifySome(ref, (state) => {
+      const changed = yield* SubscriptionRef.modifySome(ref, (state) => {
         const patch = change(state)
-        if (patch === undefined) return [Option.none<State>(), Option.none<State>()] as const
-        const made: State = { ...state, ...patch }
-        return [Option.some(made), Option.some(made)] as const
+        if (patch === undefined) return [false, Option.none<State>()] as const
+        return [true, Option.some<State>({ ...state, ...patch })] as const
       })
-      if (Option.isNone(next)) return
-      let renderFailure: Cause.Cause<never> | undefined
-      for (const [drawer, renders] of drawers) {
-        try {
-          drawer(next.value)
-        } catch (error) {
-          if (renders) renderFailure ??= Cause.die(error)
-          else yield* Effect.logError("Router observer failed", error)
-        }
-      }
-      if (renderFailure) return yield* Effect.failCause(renderFailure)
+      if (!changed) return
+      const failed = yield* drawNow
+      yield* Effect.forEach(failed.observers, (error) => Effect.logError("Router observer failed", error), { discard: true })
+      if (failed.render) return yield* Effect.failCause(failed.render)
     })
     const publish = (patch: Partial<State>) => publishWith(() => patch)
     // Background listeners must remain subscribed after a failed DOM update. A
