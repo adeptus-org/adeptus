@@ -2,7 +2,7 @@ import { Effect, Schema, SchemaGetter } from "effect"
 import { Route } from "../router"
 import type { RoutesOf } from "../router"
 import { ProjectApi, ProjectId } from "./api"
-import { ProjectById } from "./queries"
+import { InboxOf, MembersOf, NotesOf, ProjectById } from "./queries"
 
 const projectParams = Schema.Struct({ id: ProjectId })
 
@@ -41,10 +41,11 @@ export const project = Route.define("/projects/:id", {
   }),
 
   // Not needed to draw the screen: each starts once it is committed and arrives
-  // by itself. Kept in the cache, so Back finds them loaded.
+  // by itself. Each is an entry of its query, shared by any route that reads the same
+  // notes, so Back finds them loaded.
   resources: ({ data }) => ({
-    notes: Effect.flatMap(ProjectApi, (api) => api.notes(data.artwork)),
-    members: Effect.flatMap(ProjectApi, (api) => api.members(data.artwork)),
+    notes: Route.query(NotesOf, { artwork: data.artwork }),
+    members: Route.query(MembersOf, { artwork: data.artwork }),
   }),
 
   // The data (with the query's own schema) and both resources are kept in the history
@@ -113,6 +114,14 @@ export const activity = Route.define("/activity", {
   commit: "immediate",
 })
 
-export const routes = [catalog, projectLayout, activity] as const
+/** The inbox of whoever is signed in (the panel switches Alice and Bob). Its query's
+ * arguments say nothing of who: the router keeps each session's entries apart. */
+export const inbox = Route.define("/inbox", {
+  id: "inbox",
+  query: () => Route.query(InboxOf, {}),
+  commit: "immediate",
+})
+
+export const routes = [catalog, projectLayout, activity, inbox] as const
 /** Every route, the layout's children included: what the router's screens are typed by. */
 export type AppRoute = RoutesOf<(typeof routes)[number]>

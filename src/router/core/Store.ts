@@ -275,11 +275,12 @@ export const make: Effect.Effect<
   // Without an identity (""), the prefixes of a router with no sessions.
   const opened = (identity: string) =>
     persistence.make({
-      storeId: identity === "" ? "effect-router" : `effect-router:${identity}`,
+      // A colon would be escaped in the storage's key: a dot keeps it readable.
+      storeId: identity === "" ? "effect-router" : `effect-router.${identity}`,
       timeToLive: () => STORED_FOR_MILLIS,
     }).pipe(Effect.provideService(Scope.Scope, scope))
   const prefixed = (identity: string) =>
-    KeyValueStore.prefix(kvs, identity === "" ? "effect-router:version:" : `effect-router:${identity}:version:`)
+    KeyValueStore.prefix(kvs, identity === "" ? "effect-router:version:" : `effect-router.${identity}:version:`)
   let versions = prefixed("")
   let store = yield* opened("")
   const changed = yield* PubSub.unbounded<string>()

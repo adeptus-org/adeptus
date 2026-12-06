@@ -1,8 +1,10 @@
 import { Motion, Page } from "../router/web"
-import { activity, catalog, project, projectEdit, projectLayout } from "./routes"
+import { activity, catalog, inbox, project, projectEdit, projectLayout } from "./routes"
 import {
   activityLoadingView,
   catalogView,
+  inboxLoadingView,
+  inboxView,
   projectErrorView,
   projectLayoutView,
   projectLoadingView,
@@ -46,5 +48,9 @@ export const pages = [
     // Committed at once: the skeleton is drawn while the data and the module load.
     views: { ready: Page.lazy(() => import("./activity.page").then((module) => module.activityView)), loading: activityLoadingView },
     transitions: { enter: Motion.slideIn({ from: "bottom", distance: "1rem" }), exit: Motion.fadeOut({ duration: 160 }) },
+  }),
+  Page.of(inbox, {
+    // Committed at once: its skeleton, also while it is loaded again for another user.
+    views: { ready: inboxView, loading: inboxLoadingView },
   }),
 ]

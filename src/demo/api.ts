@@ -70,6 +70,9 @@ export class ProjectApi extends Context.Service<ProjectApi, {
   readonly rename: (id: ProjectId, title: string) => Effect.Effect<Project, ChangeRefused>
   readonly notes: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
   readonly members: (artwork: Artwork) => Effect.Effect<ReadonlyArray<string>>
+  /** The inbox of whoever is signed in: nothing in the call says who, as an API that
+   * reads its session cookie would. */
+  readonly inbox: () => Effect.Effect<ReadonlyArray<string>>
   /** From a real HTTP endpoint, which says in its headers how long it is fresh. */
   readonly activity: (request: {
     readonly cache?: RequestCache | undefined

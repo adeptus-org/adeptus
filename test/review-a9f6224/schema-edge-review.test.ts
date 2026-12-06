@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events"
 import { afterEach, expect, it, vi } from "vitest"
 import { projectsApi } from "../../server/projects"
 import { atlasId, Project, ProjectApi } from "../../src/demo/api"
-import { NextScenario, ProjectApiFake } from "../../src/demo/api.fake"
+import { HoldAlice, NextScenario, ProjectApiFake, SignedIn } from "../../src/demo/api.fake"
 import { Route, Router } from "../../src/router"
 import { Store, Navigation } from "../../src/router/advanced"
 import { LoadDefect, LoadFailed } from "../../src/router/core/errors"
@@ -17,7 +17,12 @@ afterEach(() => {
 })
 const apiRun = <A, E>(read: (s: ProjectApi["Service"]) => Effect.Effect<A, E>) =>
   Effect.runPromise(
-    Effect.flatMap(ProjectApi, read).pipe(Effect.provide(ProjectApiFake), Effect.provide(NextScenario.layer)),
+    Effect.flatMap(ProjectApi, read).pipe(
+      Effect.provide(ProjectApiFake),
+      Effect.provide(NextScenario.layer),
+      Effect.provide(SignedIn.layerAs("alice")),
+      Effect.provide(HoldAlice.layer),
+    ),
   )
 
 it("find no debe producir Project con una respuesta sin el UUID ni el resto del proyecto", async () => {

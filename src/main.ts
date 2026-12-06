@@ -1,11 +1,12 @@
-import { Effect, FiberSet, Layer, Ref, Schema } from "effect"
+import { Effect, FiberSet, Layer, Option, Ref, Schema, SubscriptionRef } from "effect"
+import { Session } from "./router"
 import { WebRouter } from "./router/web"
 import { Navigation } from "./router/advanced"
 import { atlasId, ProjectId } from "./demo/api"
-import { NextScenario, ProjectApiFake } from "./demo/api.fake"
+import { DemoUser, HoldAlice, NextScenario, ProjectApiFake, SignedIn } from "./demo/api.fake"
 import type { Scenario } from "./demo/api.fake"
 import { pages } from "./demo/pages"
-import { ProjectById } from "./demo/queries"
+import { QueriesLive } from "./demo/queries"
 import { project, routes } from "./demo/routes"
 import { element, errorScreen, heading, loadingScreen } from "./demo/views"
 
@@ -16,6 +17,16 @@ type Preference = "auto" | "native" | "emulated"
 const PREFERENCE_KEY = "effect-router:commit"
 const stored = localStorage.getItem(PREFERENCE_KEY)
 const preference: Preference = stored === "native" || stored === "emulated" ? stored : "auto"
+
+// Who is signed in: Alice or Bob, in a cookie the server reads too (npm run dev:ssr).
+const cookieUser = Schema.decodeUnknownOption(DemoUser)(document.cookie.match(/(?:^|; )demo-user=(\w+)/)?.[1])
+const firstUser: DemoUser = Option.getOrElse(cookieUser, () => "alice" as const)
+
+// The app's session, which the router follows: its identity is who is signed in.
+const SessionLive = Layer.effect(
+  Session.SessionIdentity,
+  Effect.map(SignedIn, (signedIn) => ({ current: SubscriptionRef.get(signedIn), changes: SubscriptionRef.changes(signedIn) })),
+)
 
 // Where the store keeps what it holds besides memory.
 type Storage = "memory" | "session" | "local"
@@ -42,7 +53,12 @@ const AppLive = WebRouter.layer({
     const title = view.querySelector("h1")
     if (title) document.title = `${title.textContent} · Effect Router`
   },
-}).pipe(Layer.provide(ProjectById.layer), Layer.provide(ProjectApiFake), Layer.provideMerge(NextScenario.layer))
+}).pipe(
+  Layer.provide(QueriesLive),
+  Layer.provide(ProjectApiFake),
+  Layer.provide(SessionLive),
+  Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer)),
+)
 
 /** The router service, typed by the demo's routes. */
 const AppRouter = WebRouter.typed(routes)
@@ -58,6 +74,8 @@ const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
 const program = Effect.gen(function*() {
   const router = yield* AppRouter
   const scenario = yield* NextScenario
+  const signedIn = yield* SignedIn
+  const holdAlice = yield* HoldAlice
   // What the page's buttons start runs in the program's scope.
   const run = yield* FiberSet.makeRuntime<NextScenario>()
 
@@ -68,6 +86,22 @@ const program = Effect.gen(function*() {
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="scenario"]')) {
     input.addEventListener("change", () => run(Ref.set(scenario, input.value as Scenario)))
   }
+
+  // The session -------------------------------------------------------------
+  // Alice or Bob: the router follows the change at once, on the page it is on.
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="user"]')) {
+    input.checked = input.value === firstUser
+    input.addEventListener("change", () => {
+      const user = Schema.decodeUnknownOption(DemoUser)(input.value)
+      if (Option.isNone(user)) return
+      document.cookie = `demo-user=${user.value}; path=/; samesite=lax`
+      run(SubscriptionRef.set(signedIn, user.value))
+    })
+  }
+  // While checked, Alice's inbox answers only when it is unchecked: her late answer,
+  // after Bob signed in, is never shown.
+  const hold = document.querySelector<HTMLInputElement>("#hold-alice")!
+  hold.addEventListener("change", () => run(SubscriptionRef.set(holdAlice, hold.checked)))
 
   // The commit mode -------------------------------------------------------
   const native = Navigation.hasNativePrecommit()
@@ -97,7 +131,7 @@ const program = Effect.gen(function*() {
   }
   $("#clear-storage").addEventListener("click", () => {
     for (const area of [sessionStorage, localStorage]) {
-      for (const key of Object.keys(area)) if (key.startsWith("effect-router:") && key !== STORAGE_KEY && key !== PREFERENCE_KEY) area.removeItem(key)
+      for (const key of Object.keys(area)) if (key.startsWith("effect-router") && key !== STORAGE_KEY && key !== PREFERENCE_KEY) area.removeItem(key)
     }
     location.reload()
   })

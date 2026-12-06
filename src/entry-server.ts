@@ -1,9 +1,10 @@
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option, Schema } from "effect"
 import { parseHTML } from "linkedom"
+import { Session } from "./router"
 import { ServerRouter } from "./router/server"
-import { ApiOrigin, NextScenario, ProjectApiFake } from "./demo/api.fake"
+import { ApiOrigin, DemoUser, HoldAlice, NextScenario, ProjectApiFake, SignedIn } from "./demo/api.fake"
 import { pages } from "./demo/pages"
-import { ProjectById } from "./demo/queries"
+import { QueriesLive } from "./demo/queries"
 import { routes } from "./demo/routes"
 import { errorScreen, loadingScreen } from "./demo/views"
 
@@ -31,10 +32,15 @@ export const render = (request: Request, template: string): Promise<Response> =>
         : undefined,
   })
   // The API the query reads, at the request's own origin: the server has no page to be relative to.
-  const services = ProjectById.layer.pipe(
+  // Who the request is for: the demo's cookie, as the client's session writes it. The
+  // render carries that identity; a client of another session adopts none of it.
+  const cookie = request.headers.get("cookie")?.match(/(?:^|; )demo-user=(\w+)/)?.[1]
+  const user = Option.getOrElse(Schema.decodeUnknownOption(DemoUser)(cookie), () => "alice" as const)
+  const services = QueriesLive.pipe(
     Layer.provideMerge(ProjectApiFake),
-    Layer.provide(NextScenario.layer),
+    Layer.provide(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(user), HoldAlice.layer)),
     Layer.provide(Layer.succeed(ApiOrigin, new URL(request.url).origin)),
+    Layer.merge(Session.fixed(user)),
   )
   return Effect.runPromise(handle(request).pipe(Effect.provide(services)))
 }

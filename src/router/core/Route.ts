@@ -78,13 +78,13 @@ export type ResourceStates<Res> = {
 }
 
 type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.Effect<any, any, infer R> ? R
-  : T extends RouteQuery<any, any, infer R> ? R
+  : T extends RouteQuery<infer _A, infer _E, infer R> ? R
   : never
   : never
 
 // Persist ---------------------------------------------------------------------
 
-type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : T extends RouteQuery<infer A, any, any> ? A : never
+type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : T extends RouteQuery<infer A, infer _E, infer _R> ? A : never
 
 /** Keeps the loader's data, and any resources named, in the history entry too,
  * encoded with these schemas. A reload of the page, or a traversal into a fresh

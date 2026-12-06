@@ -4,9 +4,11 @@ import { chromium, webkit } from "playwright"
 import { createServer } from "vite"
 import { startSsr } from "../server.ts"
 
-const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: "error" })
+// Ports of its own, unless E2E_PORT says others (another checkout running its e2e at once).
+const PORT = Number(process.env.E2E_PORT ?? 5199)
+const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: "error" })
 await server.listen()
-const BASE = "http://localhost:5199"
+const BASE = `http://localhost:${PORT}`
 const ORBITA = "/projects/732215c3-80d5-42c1-b515-10842e90b860"
 const PRISMA = "/projects/62f6c459-e617-40b8-8506-e77225feae2b"
 const ATLAS = "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d"
@@ -308,7 +310,8 @@ async function scenario(type, mode) {
   // 9. Entered by its address with nothing kept: the route's skeleton, then the data.
   // (The tab's sessionStorage, where the store keeps what it holds, is emptied first.)
   await page.evaluate(() => {
-    for (const key of Object.keys(sessionStorage)) if (key.startsWith("effect-router:")) sessionStorage.removeItem(key)
+    // The store's, any session's (effect-router:…, effect-router.alice:…).
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith("effect-router")) sessionStorage.removeItem(key)
   })
   await page.request.post(BASE + "/api/reset")
   await page.goto(BASE + ATLAS, { waitUntil: "commit" })
@@ -416,10 +419,46 @@ async function httpFreshness(type) {
   await browser.close()
 }
 
+// The session: Alice's inbox, Bob signs in on the same page while her answer is held,
+// her answer is let go after: Bob's is what shows, then Back and F5 keep it his.
+async function sessionSwitch(type) {
+  const browser = await type.launch()
+  const page = await browser.newPage()
+  await page.goto(BASE + "/")
+  await settled(page, "Proyectos")
+  console.log(`${type.name()}, sesión Alice → Bob`)
+  const inboxItems = () => page.evaluate(() => [...document.querySelectorAll(".inbox-item")].map((item) => item.textContent))
+  // Alice's answer is held: her inbox is still loading when Bob signs in.
+  await press(page, "#hold-alice")
+  await press(page, "a[href='/inbox']")
+  await until(page, () => location.pathname === "/inbox")
+  await page.waitForTimeout(300)
+  await press(page, "input[name=user][value=bob]")
+  await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
+  const shown = await inboxItems()
+  check("cambio de sesión en la misma página: se ve la bandeja de Bob", shown.every((item) => item.startsWith("Bob:")), shown)
+  // Alice's answer arrives now.
+  await press(page, "#hold-alice")
+  await page.waitForTimeout(1200)
+  const after = await inboxItems()
+  check("la respuesta tardía de Alice no aparece", after.every((item) => item.startsWith("Bob:")), after)
+  await press(page, ".brand")
+  await settled(page, "Proyectos")
+  await goBack(page)
+  await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
+  const back = await inboxItems()
+  check("Atrás a la bandeja: la de Bob", back.every((item) => item.startsWith("Bob:")), back)
+  await page.reload()
+  await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
+  const reloaded = await inboxItems()
+  check("F5 en la bandeja: la de Bob", reloaded.every((item) => item.startsWith("Bob:")), reloaded)
+  await browser.close()
+}
+
 // The first screen rendered on the server (npm run dev:ssr): the HTML has the project
 // drawn and the payload with the query's entry; the client hydrates the cache with it
 // and draws the same screen without asking the API for the project again.
-const SSR = "http://localhost:5198"
+const SSR = `http://localhost:${PORT - 1}`
 async function serverRendered(type) {
   const browser = await type.launch()
   const page = await browser.newPage()
@@ -467,13 +506,14 @@ async function serverRendered(type) {
   await browser.close()
 }
 
-const ssr = await startSsr(5198)
+const ssr = await startSsr(PORT - 1)
 
 try {
   for (const type of [chromium, webkit]) await serverRendered(type)
   for (const type of [chromium, webkit]) {
     for (const mode of ["native", "emulated"]) await scenario(type, mode)
     await anotherTab(type)
+    await sessionSwitch(type)
     await httpFreshness(type)
   }
 } finally {
