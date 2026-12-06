@@ -1,4 +1,4 @@
-import { Effect, FiberSet, Scope } from "effect"
+import { Duration, Effect, FiberHandle, FiberSet, Scope } from "effect"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
@@ -108,6 +108,8 @@ export const mount = <Rt extends AnyRoute>(
     // What a view asks for (a navigation, a change to the cache) runs in this
     // scope, and ends with it.
     const run = yield* FiberSet.makeRuntime<never>()
+    /** A warning for the app's developer, through the app's `Logger`. */
+    const warn = (message: string) => void run(Effect.logWarning(message))
     let levels: Array<Level> = []
     let page = listeners()
     let shown = -1
@@ -186,7 +188,7 @@ export const mount = <Rt extends AnyRoute>(
         ? node.querySelector<HTMLElement>("[data-router-slot]")
         : null
       if (marked) return marked
-      console.warn(`The layout of ${routeId} has no element marked data-router-slot; its state goes at its end.`)
+      warn(`The layout of ${routeId} has no element marked data-router-slot; its state goes at its end.`)
       const added = document.createElement("div")
       added.dataset.routerSlot = ""
       node.appendChild(added)
@@ -199,7 +201,7 @@ export const mount = <Rt extends AnyRoute>(
         ? node.querySelector<HTMLElement>("[data-router-outlet]")
         : null
       if (marked) return marked
-      console.warn(`Layout ${routeId} has no element marked data-router-outlet; its pages go at its end.`)
+      warn(`Layout ${routeId} has no element marked data-router-outlet; its pages go at its end.`)
       const added = document.createElement("div")
       added.dataset.routerOutlet = ""
       node.appendChild(added)
@@ -209,7 +211,7 @@ export const mount = <Rt extends AnyRoute>(
     const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Level => {
       const ready = views.of(layout.routeId)?.ready.now()
       const own = listeners()
-      if (!ready) console.warn(`The view of layout ${layout.routeId} is not loaded; its pages are drawn without it.`)
+      if (!ready) warn(`The view of layout ${layout.routeId} is not loaded; its pages are drawn without it.`)
       const node = ready
         ? ready({
           ...tools(href, own),
@@ -350,10 +352,19 @@ export const mount = <Rt extends AnyRoute>(
     // `data-navigation` ("pending", "committing", "failed"), for its own animation:
     // CSS reads it, and a view that needs more listens with `linkState`.
     let marked: { readonly element: Element; readonly id: number } | null = null
-    let waiting: ReturnType<typeof setTimeout> | undefined
-    const pendingAfter = options.pendingAfter ?? 100
+    // The wait before an element says "pending": a fiber of the outlet's scope, on the
+    // app's clock (a `TestClock` in tests), and stopped with the outlet.
+    const timer = yield* FiberHandle.make<void, never>()
+    const later = yield* FiberHandle.runtime(timer)<never>()
+    let waiting = false
+    const stopWaiting = () => {
+      if (!waiting) return
+      waiting = false
+      run(FiberHandle.clear(timer))
+    }
+    const pendingAfter = Duration.millis(options.pendingAfter ?? 100)
     const unmark = () => {
-      clearTimeout(waiting)
+      stopWaiting()
       marked?.element.removeAttribute("data-navigation")
       marked = null
     }
@@ -365,23 +376,25 @@ export const mount = <Rt extends AnyRoute>(
       if (!marked) marked = { element, id: origin.id }
       switch (origin.phase) {
         case "pending":
-          if (element.getAttribute("data-navigation") === "pending" || waiting !== undefined) return
-          waiting = setTimeout(() => {
-            waiting = undefined
-            if (marked?.id === origin.id && router.snapshot().origin?.phase === "pending") {
-              element.setAttribute("data-navigation", "pending")
-            }
-          }, pendingAfter)
+          if (element.getAttribute("data-navigation") === "pending" || waiting) return
+          waiting = true
+          later(Effect.andThen(
+            Effect.sleep(pendingAfter),
+            Effect.sync(() => {
+              waiting = false
+              if (marked?.id === origin.id && router.snapshot().origin?.phase === "pending") {
+                element.setAttribute("data-navigation", "pending")
+              }
+            }),
+          ))
           return
         case "committing":
           // Only where it was seen pending: a navigation that was quick never says so.
-          clearTimeout(waiting)
-          waiting = undefined
+          stopWaiting()
           if (element.getAttribute("data-navigation") === "pending") element.setAttribute("data-navigation", "committing")
           return
         case "failed":
-          clearTimeout(waiting)
-          waiting = undefined
+          stopWaiting()
           element.setAttribute("data-navigation", "failed")
       }
     }
