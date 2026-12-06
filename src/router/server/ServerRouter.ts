@@ -5,7 +5,7 @@ import { matchChain, runGuards } from "../core/Route"
 import type { AnyRoute, ErrorOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
-import { LATE_QUEUE, LateEntry, lateQueueScript, PAYLOAD_ID, ServerPayload, ShippedEntry } from "../core/ServerPayload"
+import { LATE_QUEUE, LateEntry, lateQueueScript, outputOf, PAYLOAD_ID, ServerPayload, shorter, ShippedEntry } from "../core/ServerPayload"
 import { SessionIdentity } from "../core/Session"
 import * as Query from "../core/Query"
 import { isRouteQuery } from "../core/RouteQuery"
@@ -232,9 +232,12 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       }
       if (guardedBy._tag === "Refused") return clientOnly(Cause.hasFails(guardedBy.cause) ? 403 : 500, "Failed", guardedBy.at.id)
     }
-    // Asking a load which query it reads builds a description, and runs nothing.
+    // Drawn here only if each level's data can be shipped: a query's entry, or a load's
+    // output with its schema (`Route.output`). Asking a load which it is runs nothing.
     const byQuery = chain !== null &&
-      [...chain.layouts, chain.page].every((at) => at.route.queryOf(at.params, url, at.search) !== null)
+      [...chain.layouts, chain.page].every((at) =>
+        at.route.queryOf(at.params, url, at.search) !== null || at.route.dataSchemaOf(at.params, url, at.search) !== undefined
+      )
     if (!chain || chain.page.invalid !== null || !byQuery) {
       const status = !chain ? 404 : chain.page.invalid !== null ? 400 : 200
       return clientOnly(status, !chain ? "NotFound" : chain.page.invalid !== null ? "Invalid" : "Loading", chain?.page.route.id ?? null)
@@ -244,11 +247,14 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     // The resources that are queries start as soon as their route's data is here,
     // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
     const started = new Map<string, Effect.Effect<Store.CacheRead, typeof LoadError.Type>>()
+    // What each load that says its output's schema read: its output lasts no longer.
+    const reads = new Map<string, ReadonlySet<string>>()
     const router = yield* Router.make({
       routes: options.routes,
       resources: false,
       initialGuards,
       onResourceStarted: (key, answer) => started.set(key, answer),
+      onDataRead: (key, keys) => reads.set(key, keys),
     }).pipe(
       Effect.provideService(Renderer.Renderer, renderer),
     )
@@ -273,9 +279,27 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
         entries.push({ key, query: query.source.definition.name, lifetime, result: { _tag: "Success", value: value.value } })
       }
     })
+    // A load's output: only it, encoded with its own schema (never what it read on the
+    // way), for no longer than the shortest-lived of the queries it read.
+    const shipOutput = Effect.fnUntraced(function*(key: string, routeId: string, schema: Schema.Codec<unknown, unknown>) {
+      const held = router.store.peek(key, Number.POSITIVE_INFINITY)
+      const own = yield* router.store.lifetime(key)
+      if (!held || !own || entries.some((entry) => entry.key === key)) return
+      let lifetime = own
+      for (const read of reads.get(key) ?? []) {
+        const theirs = yield* router.store.lifetime(read)
+        if (theirs) lifetime = shorter(lifetime, theirs)
+      }
+      const value = yield* Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(held.data))
+      if (Option.isSome(value)) {
+        entries.push({ key, query: outputOf(routeId), lifetime, result: { _tag: "Success", value: value.value } })
+      }
+    })
     for (const at of branch) {
       const query = at.route.queryOf(at.params, url, at.search)
       if (query) yield* ship(at.route.keyOf(at.params, url, at.search), query)
+      const schema = at.route.dataSchemaOf(at.params, url, at.search)
+      if (schema) yield* shipOutput(at.route.keyOf(at.params, url, at.search), at.route.id, schema)
     }
 
     // Its resources that are queries: shipped now if the store holds them fresh, or

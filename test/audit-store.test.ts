@@ -40,14 +40,14 @@ it("a key shared by routes with other schemas never hands one route the other's 
     const count = Route.define("/count", {
       id: "count",
       key: () => "shared",
-      load: () => Effect.succeed(123),
-      persist: { data: Schema.Number },
+      load: () => Route.output(Schema.Number, Effect.succeed(123)),
+      persist: {},
     })
     const label = Route.define("/label", {
       id: "label",
       key: () => "shared",
-      load: () => Effect.succeed("one two three"),
-      persist: { data: Schema.String },
+      load: () => Route.output(Schema.String, Effect.succeed("one two three")),
+      persist: {},
     })
     const router = yield* Router.make({ routes: [count, label] })
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))

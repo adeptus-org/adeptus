@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Exit, Layer, Option, Predicate, Schema } from "effect"
+import { Context, Duration, Effect, Exit, Layer, Option, Predicate, Ref, Schema } from "effect"
 import type { Scope } from "effect"
 import { unsafeCoerce } from "./coerce"
 import { synchronousExit } from "./synchronous"
@@ -150,6 +150,12 @@ export const keyOf = (definition: Definition, args: unknown): string | null => {
   return Exit.isSuccess(exit) ? exit.value : null
 }
 
+/** Where the entries a load reads are told, when someone listens: a server's render
+ * ships a load's output for no longer than the shortest of what it read. */
+export const Reads = Context.Reference<Ref.Ref<ReadonlySet<string>> | null>("effect-router/QueryReads", {
+  defaultValue: () => null,
+})
+
 /** Reads an entry through the store, with a fetcher and what a fetch is handed: what
  * `get` does, and the router for a route that reads a query. */
 export const read = (
@@ -161,6 +167,8 @@ export const read = (
   Effect.gen(function*() {
     const store = yield* Store
     const key = yield* entryKey(definition, args)
+    const reads = yield* Reads
+    if (reads) yield* Ref.update(reads, (keys) => new Set([...keys, key]))
     let said: Freshness.Freshness | undefined
     const http = definition.freshness === "http"
     return yield* store.read(key, {

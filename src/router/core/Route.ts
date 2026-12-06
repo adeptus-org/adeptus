@@ -1,4 +1,4 @@
-import { Cause, Duration, Effect, Exit, Option, Result, Schema, Scope } from "effect"
+import { Cause, Duration, Effect, Exit, Option, Predicate, Result, Schema, Scope } from "effect"
 import { Context as ContextModule } from "effect"
 import type { Context } from "effect"
 import { unsafeCoerce } from "./coerce"
@@ -88,18 +88,43 @@ type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends Effect.E
 type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : T extends RouteQuery<infer A, infer _E, infer _R> ? A : never
 
 /** Keeps the loader's data, and any resources named, in the history entry too,
- * encoded with these schemas. A reload of the page, or a traversal into a fresh
+ * encoded with their schemas: the data's is its load's (`Route.output(schema, …)`) or
+ * its query's `success`; a load with no schema keeps only its resources. A reload of the page, or a traversal into a fresh
  * document, then draws what the entry holds at once and loads it again behind it
  * (stale-while-revalidate); the new data replaces it as it arrives. A value that
  * cannot be encoded, does not fit the browser's limit, or no longer decodes is
  * dropped, and the page loads as it would without it. The entry is this one's:
  * another tab, or a link to the same address, starts from the network. */
-export interface Persist<Data, Res> {
-  /** Required unless the route reads a query (`Route.query`): then its `success`
-   * schema is the one, and may be left out. */
-  readonly data?: Schema.Codec<Data, unknown>
+export interface Persist<_Data, Res> {
   readonly resources?: { readonly [K in keyof Res]?: Schema.Codec<SuccessOf<Res[K]>, unknown> }
 }
+
+// A load's output ---------------------------------------------------------------
+
+/** What a route's load returns when it says the schema of its data:
+ * `Route.output(schema, effect)`. */
+export interface RouteOutput<A, E, R> {
+  readonly _tag: "RouteOutput"
+  readonly schema: Schema.Codec<A, unknown>
+  readonly effect: Effect.Effect<A, E, R>
+}
+type AnyRouteOutput = RouteOutput<unknown, unknown, any>
+
+/**
+ * A load's data with its schema:
+ * `load: ({ params }) => Route.output(ProjectDetail, Effect.gen(...))`. What the
+ * Effect gives must be the schema's type. The schema says what the route's data is
+ * outside this process: a server renders the route and ships only that output,
+ * encoded with it (never what the load read on the way), and the client decodes it
+ * with its own copy and draws it without running the load. It is also what the
+ * history entry keeps (`persist`). A load that says no schema is drawn by the client
+ * only. Building it runs nothing.
+ */
+const output = <A, E, R>(schema: Schema.Codec<A, unknown>, effect: Effect.Effect<NoInfer<A>, E, R>): RouteOutput<A, E, R> =>
+  ({ _tag: "RouteOutput", schema, effect })
+
+const isRouteOutput = (value: unknown): value is AnyRouteOutput =>
+  Predicate.isObject(value) && Predicate.hasProperty(value, "_tag") && value._tag === "RouteOutput"
 
 // Forms and links -------------------------------------------------------------
 
@@ -331,7 +356,7 @@ export type FreshnessMode = typeof FreshnessMode.Type
  * `Effect.gen`), never in its body. */
 type DataSource<Params extends Values, Search extends Values, Data, E, R> =
   | {
-    readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
+    readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R> | RouteOutput<Data, E, R>
     /** What the data is, as a key of the store: the thing it is, not the
      * address it was loaded at (`project:42`). Routes that give one key share one
      * value, so a change seen on one is what Back finds on the other. Defaults to
@@ -484,6 +509,9 @@ export interface AnyRoute {
   readonly freshness: FreshnessMode
   readonly commitWhen: CommitWhen
   readonly persistSpec: Persist<unknown, Resources> | undefined
+  /** The schema an address's load says its data has (`Route.output`), if it says one:
+   * what the data is kept and shipped with. Asked of the load without running anything. */
+  readonly dataSchemaOf: (params: Values, url: URL, search: Values) => Schema.Codec<unknown, unknown> | undefined
   readonly placementOf: (error: unknown) => ErrorPlacement
   readonly keyOf: (params: Values, url: URL, search: Values) => string
   readonly tagsOf: (params: Values, data: unknown, search: Values) => ReadonlyArray<string>
@@ -578,7 +606,7 @@ interface ErasedSpec {
   readonly id: string
   readonly params?: ParamsSchema
   readonly search?: SearchSchema
-  readonly load?: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown> | AnyRouteQuery
+  readonly load?: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown> | AnyRouteQuery | AnyRouteOutput
   readonly key?: (context: { readonly params: Values; readonly search: Values; readonly url: URL }) => string
   readonly actions?: (builder: ActionBuilder<Values, unknown, Values>) => Actions
   readonly tags?: (context: { readonly params: Values; readonly search: Values; readonly data: unknown }) => ReadonlyArray<string>
@@ -665,18 +693,22 @@ function define(input: string | object, options?: object): unknown {
   // (its decoded params, which a navigation keeps). An Effect it returns instead is
   // let go unrun: it runs only to load.
   const never = new AbortController().signal
-  const asked = new WeakMap<object, Map<string, AnyRouteQuery | null>>()
-  const queryAt = (params: Values, url: URL, search: Values = {}): AnyRouteQuery | null => {
-    const byHref = asked.get(params) ?? new Map<string, AnyRouteQuery | null>()
+  const asked = new WeakMap<object, Map<string, AnyRouteQuery | AnyRouteOutput | null>>()
+  const describedAt = (params: Values, url: URL, search: Values = {}): AnyRouteQuery | AnyRouteOutput | null => {
+    const byHref = asked.get(params) ?? new Map<string, AnyRouteQuery | AnyRouteOutput | null>()
     asked.set(params, byHref)
     const known = byHref.get(url.href)
     if (known !== undefined) return known
     if (!spec.load) return null
     // A description that throws as it is built says nothing here: run, it is a defect.
     const built = Option.liftThrowable(spec.load)({ params, search, url, signal: never })
-    const found = Option.isSome(built) && isRouteQuery(built.value) ? built.value : null
+    const found = Option.isSome(built) && (isRouteQuery(built.value) || isRouteOutput(built.value)) ? built.value : null
     byHref.set(url.href, found)
     return found
+  }
+  const queryAt = (params: Values, url: URL, search: Values = {}): AnyRouteQuery | null => {
+    const said = describedAt(params, url, search)
+    return isRouteQuery(said) ? said : null
   }
   // A match owns its descriptor and encoded key, including effectful argument codecs.
   const resolved = new WeakMap<AnyRouteQuery, string | null>()
@@ -693,6 +725,7 @@ function define(input: string | object, options?: object): unknown {
   const loader = (context: LoadContext): Effect.Effect<unknown, unknown, unknown> => {
     const asked = queryAt(context.params, context.url, context.search)
     const made = asked ?? spec.load!(context)
+    if (isRouteOutput(made)) return made.effect
     if (!isRouteQuery(made)) return made
     const built = made
     return Effect.gen(function*() {
@@ -780,6 +813,10 @@ function define(input: string | object, options?: object): unknown {
     commitWhen: spec.commit ?? "when-ready",
     // A query's data is kept with its own schema, unless the route names another.
     persistSpec: spec.persist,
+    dataSchemaOf: (params: Values, url: URL, search: Values = {}) => {
+      const said = describedAt(params, url, search)
+      return isRouteOutput(said) ? said.schema : undefined
+    },
     prepareKey,
     queryOf: queryAt,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
@@ -803,7 +840,7 @@ function define(input: string | object, options?: object): unknown {
   }
 }
 
-export const Route = { define, query, guard, redirect }
+export const Route = { define, output, query, guard, redirect }
 
 // Matching ------------------------------------------------------------------
 
