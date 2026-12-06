@@ -139,6 +139,9 @@ export class Store extends Context.Service<Store, {
   /** Makes old every key named, or tagged with a name given, including a load of
    * one still in flight: each is loaded again before it is drawn next. */
   readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
+  /** Gives each key a new version, for a value it names that is kept elsewhere (a
+   * query's entry): a snapshot taken before is no longer current. */
+  readonly touch: (names: ReadonlyArray<string>) => Effect.Effect<void>
   /** The keys whose value changes from now on, for as long as the scope lasts. */
   readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
 }>()("effect-router/Store") {}
@@ -541,6 +544,7 @@ export const make: Effect.Effect<
       }
       return hit
     }),
+    touch: (names) => Effect.forEach(names, (name) => serially(name)(bump(name)), { discard: true }),
     changes: PubSub.subscribe(changed),
   } satisfies StoreShape
 })

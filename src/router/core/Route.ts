@@ -2,6 +2,8 @@ import { Cause, Duration, Effect, Exit, Option, Result, Schema, SchemaIssue } fr
 import { unsafeCoerce } from "./coerce"
 import type { CacheKey } from "./Store"
 import { InvalidRouteParams, InvalidSearch, LoadError } from "./errors"
+import { entryKey, isRouteQuery, query } from "./RouteQuery"
+import type { AnyRouteQuery, RouteQuery } from "./RouteQuery"
 
 /** Values by name: what params and a query decode to before a route types them. */
 export const Values = Schema.Record(Schema.String, Schema.Unknown)
@@ -90,7 +92,9 @@ type SuccessOf<T> = T extends Effect.Effect<infer A, any, any> ? A : never
  * dropped, and the page loads as it would without it. The entry is this visit's:
  * another tab, or a link to the same address, starts from the network. */
 export interface Persist<Data, Res> {
-  readonly data: Schema.Codec<Data, unknown>
+  /** Required unless the route reads a query (`Route.query`): then its `success`
+   * schema is the one, and may be left out. */
+  readonly data?: Schema.Codec<Data, unknown>
   readonly resources?: { readonly [K in keyof Res]?: Schema.Codec<SuccessOf<Res[K]>, unknown> }
 }
 
@@ -193,7 +197,39 @@ export type ActionFailureOf<Rt, K extends IntentOf<Rt>> = ActionsOf<Rt>[K] exten
 export const FreshnessMode = Schema.Literals(["staleTime", "http"])
 export type FreshnessMode = typeof FreshnessMode.Type
 
-interface RouteOptions<
+/** Where a route's data comes from, and what says what it is and how long it is
+ * fresh: a loader of the route's own, with its key, tags and timing; or a query
+ * (`Route.query`), whose cache says all three, so the route says none of them. */
+type DataSource<Params extends Values, Search extends Values, Data, E, R> =
+  | {
+    readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
+    /** What the data is, as a key of the store: the thing it is, not the
+     * address it was loaded at (`project:42`). Routes that give one key share one
+     * value, so a change seen on one is what Back finds on the other. Defaults to
+     * the route's id with the path and the query. Each resource is kept under this
+     * key and its own name. */
+    readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
+    /** Names this data answers to, besides its key, for an action's `invalidates`
+     * (a list of projects: `projects`). */
+    readonly tags?: (context: { readonly params: Params; readonly search: Search; readonly data: Data }) => ReadonlyArray<string>
+    /** How long a loaded result (and each resource) is fresh. A stale one is shown at
+     * once and loaded again behind it. Defaults to 30 seconds. */
+    readonly staleTime?: Duration.Input
+    /** `staleTime` (the default) or `http`: how long the data is fresh, and how long it
+     * may then be drawn while it loads again, are what the response's `Cache-Control`
+     * says (handed to `respond`). A response that says nothing falls back to `staleTime`. */
+    readonly freshness?: FreshnessMode
+  }
+  | {
+    /** The data, read from a query's cache: `Route.query(ProjectById, ({ params }) => ({ id: params.id }))`. */
+    readonly load: RouteQuery<Params, Search, Data, E, R>
+    readonly key?: never
+    readonly tags?: never
+    readonly staleTime?: never
+    readonly freshness?: never
+  }
+
+type RouteOptions<
   Id extends string,
   Params extends Values,
   Search extends Values,
@@ -204,20 +240,10 @@ interface RouteOptions<
   VS,
   Acts extends Actions = {},
   Ch extends ReadonlyArray<AnyRoute> = [],
-> {
+> = DataSource<Params, Search, Data, E, R> & {
   readonly id: Id
-  readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
-  /** What the data is, as a key of the store: the thing it is, not the
-   * address it was loaded at (`project:42`). Routes that give one key share one
-   * value, so a change seen on one is what Back finds on the other. Defaults to
-   * the route's id with the path and the query. Each resource is kept under this
-   * key and its own name. */
-  readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
   /** What changes this route's page can send, by name. */
   readonly actions?: (builder: ActionBuilder<Params, Data, Search>) => Acts
-  /** Names this data answers to, besides its key, for an action's `invalidates`
-   * (a list of projects: `projects`). */
-  readonly tags?: (context: { readonly params: Params; readonly search: Search; readonly data: Data }) => ReadonlyArray<string>
   readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
   readonly visit?: VS
   readonly persist?: NoInfer<Persist<Data, Res>>
@@ -226,13 +252,6 @@ interface RouteOptions<
   /** Only a `when-ready` navigation whose URL has not moved can show the error
    * at its origin; every other one shows it at the destination. Defaults to `origin`. */
   readonly onLoadError?: ErrorPlacement | ((error: E) => ErrorPlacement)
-  /** How long a loaded result (and each resource) is fresh. A stale one is shown at
-   * once and loaded again behind it. Defaults to 30 seconds. */
-  readonly staleTime?: Duration.Input
-  /** `staleTime` (the default) or `http`: how long the data is fresh, and how long it
-   * may then be drawn while it loads again, are what the response's `Cache-Control`
-   * says (handed to `respond`). A response that says nothing falls back to `staleTime`. */
-  readonly freshness?: FreshnessMode
   /** Routes nested in this one, which is then their layout: its data loads beside
    * theirs and stays while they change, and a renderer draws the child inside it. A
    * layout is not a page by itself; a child at its own path is its index. Children
@@ -337,6 +356,8 @@ export interface AnyRoute {
   readonly actionsOf: Actions
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
   readonly children: ReadonlyArray<AnyRoute>
+  /** The query the route reads its data from (`Route.query`), or none. */
+  readonly querySource: AnyRouteQuery | undefined
   readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, any>
 }
 
@@ -357,6 +378,7 @@ export interface DefinedRoute<
   readonly path: Path
   readonly params: S
   readonly search: SS
+  /** Loads the data: the route's loader, or its query's `get`. */
   readonly load: (context: LoadContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<Data, E, R>
   /** The route's address: its params encoded into the path, its query into `?…`.
    * Synchronous, since a view calls it as it draws. Built from values the route's
@@ -414,7 +436,7 @@ interface ErasedSpec {
   readonly id: string
   readonly params?: ParamsSchema
   readonly search?: SearchSchema
-  readonly load: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
+  readonly load: ((context: LoadContext) => Effect.Effect<unknown, unknown, unknown>) | AnyRouteQuery
   readonly key?: (context: { readonly params: Values; readonly search: Values; readonly url: URL }) => string
   readonly actions?: (builder: ActionBuilder<Values, unknown, Values>) => Actions
   readonly tags?: (context: { readonly params: Values; readonly search: Values; readonly data: unknown }) => ReadonlyArray<string>
@@ -496,9 +518,18 @@ function define(input: string | object, options?: object): unknown {
   // they are read erased (see ErasedSpec).
   const spec = unsafeCoerce<ErasedSpec>(typeof input === "string" ? { ...options, path: input } : input)
   const placement = spec.onLoadError ?? "origin"
+  const load = spec.load
+  const source = isRouteQuery(load) ? load : undefined
+  // With a query: the entry the address asks it for. Arguments that do not encode
+  // (the types allow none) fall back to the address, as a route without a key.
+  const queryKeyOf = (query: AnyRouteQuery, params: Values, url: URL, search: Values) =>
+    entryKey(query.source, query.args({ params, search, url })) ?? `${spec.id}:${url.pathname}${url.search}`
+  // A query's loader is its `get`: what reads the cache, fetching when it must.
+  const loader = isRouteQuery(load) ? (context: LoadContext) => load.source.get(load.args(context)) : load
   // Without a key: the address the route itself matched. A layout matches only its
   // prefix, so its pages, and their queries, never change what it is.
   const keyOf = (params: Values, url: URL, search: Values = {}) => {
+    if (source) return queryKeyOf(source, params, url, search)
     if (spec.key) return spec.key({ params, search, url })
     if (!spec.children?.length) return `${spec.id}:${url.pathname}${url.search}`
     const own = spec.path === "/" ? 1 : spec.path.split("/").length
@@ -561,15 +592,19 @@ function define(input: string | object, options?: object): unknown {
     freshness: spec.freshness ?? "staleTime",
     commitWhen: spec.commit ?? "when-ready",
     visitSchema: spec.visit,
-    persistSpec: spec.persist,
+    // A query's data is kept with its own schema, unless the route names another.
+    persistSpec: spec.persist && source ? { ...spec.persist, data: spec.persist.data ?? source.source.success } : spec.persist,
+    querySource: source,
     placementOf: (error: unknown) => typeof placement === "function" ? placement(error) : placement,
-    tagsOf: (params: Values, data: unknown, search: Values = {}) => spec.tags ? spec.tags({ params, search, data }) : [],
+    tagsOf: (params: Values, data: unknown, search: Values = {}) => !source && spec.tags ? spec.tags({ params, search, data }) : [],
     actionsOf: spec.actions ? spec.actions({ action: (action) => action }) : {},
     keyOf,
     cacheKey: ({ params, search, url }: { params: Values; search?: Values; url: URL }) => keyOf(params, url, search),
     resourcesOf: (context: { data: unknown; params: Values; search: Values }) => spec.resources ? spec.resources(context) : {},
     children: spec.children ?? [],
-    [runLoader]: (context: LoadContext) => spec.load(context),
+    // A query's loader is its `get`: what reads the cache, fetching when it must.
+    load: loader,
+    [runLoader]: loader,
     hrefResult,
     // Worked out when the Effect runs, never as it is made.
     link: (...args: ReadonlyArray<unknown>) => Effect.suspend(() => Effect.fromResult(hrefResult(...args))),
@@ -579,7 +614,7 @@ function define(input: string | object, options?: object): unknown {
   }
 }
 
-export const Route = { define }
+export const Route = { define, query }
 
 // Matching ------------------------------------------------------------------
 

@@ -2,6 +2,7 @@ import {
   Cause,
   Deferred,
   Effect,
+  Exit,
   Fiber,
   FiberSet,
   MutableHashMap,
@@ -15,9 +16,12 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
+import type { Query } from "effect/ui"
 import { Store } from "./Store"
 import { CacheSource, VersionToken } from "./Store"
-import type { Codec, StoreShape } from "./Store"
+import type { CacheRead, Codec, StoreShape } from "./Store"
+import { applyPatch } from "./RouteQuery"
+import type { AnyRouteQuery } from "./RouteQuery"
 import * as Freshness from "./Freshness"
 import { unsafeCoerce } from "./coerce"
 import {
@@ -330,6 +334,9 @@ export type DocumentLoad = typeof DocumentLoad.Type
 
 export interface RouterOptions<Rt extends AnyRoute> {
   readonly routes: ReadonlyArray<Rt>
+  /** Whether a screen's resources start once it is drawn. Defaults to true; a server
+   * that renders the first screen leaves them to the client. */
+  readonly resources?: boolean
 }
 
 export interface Router<Rt extends AnyRoute> {
@@ -381,6 +388,10 @@ export interface Router<Rt extends AnyRoute> {
   /** The store the router reads through: the current value of each thing,
    * shared by every route. A value written here reaches every screen showing it. */
   readonly store: StoreShape
+  /** Done once the document's first screen is drawn (Ready, Failed, NotFound or
+   * Invalid; a Loading one of an `immediate` commit counts too): what a server waits
+   * for before it renders. */
+  readonly firstScreen: Effect.Effect<void>
   /** Runs an effect for the screen on display: it is interrupted when another takes its place. */
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
 }
@@ -505,6 +516,7 @@ export const make = <Rt extends AnyRoute>(
     const publish = Effect.fnUntraced(function*(patch: Partial<State>) {
         const next = yield* SubscriptionRef.updateAndGet(ref, (state) => ({ ...state, ...patch }))
         for (const drawer of drawers) drawer(next)
+        if (patch.screen) yield* followQueries
       })
 
     /** Changes the screen on display in place, if it is still the one given. */
@@ -565,7 +577,8 @@ export const make = <Rt extends AnyRoute>(
         }).pipe(Effect.provide(services)),
       }).pipe(Effect.catchCause(asLoadError(routeId)))
 
-    const read = (found: Found, url: URL, formData: FormData | null, force: boolean, schema?: Codec) => {
+    const read = (found: Found, url: URL, formData: FormData | null, force: boolean, schema?: Codec): Effect.Effect<CacheRead, LoadErrorData> => {
+      if (found.route.querySource) return readQuery(found, url, force)
       // What the response said of its timing, for a route that goes by HTTP.
       let said: Freshness.Freshness | undefined
       const http = found.route.freshness === "http"
@@ -596,6 +609,177 @@ export const make = <Rt extends AnyRoute>(
         (data) => found.route.tagsOf(found.params, data, found.search),
       ).pipe(Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }))
     }
+
+
+    // Queries ----------------------------------------------------------------
+    //
+    // A route that reads a query (`Route.query`) has its data in the query's cache, and
+    // nowhere else: the router asks it with `get`, which says what is fresh and shares
+    // one fetch among every reader, and follows its entry with `changes` while the
+    // screen shows it. What the router keeps of it is only what it lays over it: an
+    // action's optimistic change, and the snapshot a history entry kept, drawn until
+    // the cache has the entry.
+
+    /** The entries of queries the router has read, by key: the query and its arguments. */
+    const queryTargets = new Map<string, { readonly query: AnyRouteQuery; readonly args: unknown }>()
+    /** The last value each entry's server answered with, as `get` or `changes` gave it. */
+    const served = new Map<string, unknown>()
+    /** What a history entry kept of an entry the cache does not hold: drawn until it does. */
+    const keptQueries = new Map<string, unknown>()
+    /** The order things were heard in: a held change goes once an answer came after it. */
+    const heardCount = MutableRef.make(0)
+    const heardAt = new Map<string, number>()
+    interface QueryPatch {
+      readonly id: number
+      readonly patch: Query.Patch
+      /** When the action ended well: from then on it waits for the server's answer. */
+      heldAt: number | null
+    }
+    /** An action's changes over an entry, shown over the value it had when the first
+     * began: while one runs, an answer the server gives (which may already carry the
+     * change) is held back, so nothing counts twice. */
+    const overlays = new Map<string, { readonly base: unknown; readonly patches: Array<QueryPatch> }>()
+
+    const targetOf = (found: Found, url: URL) => {
+      const key = dataKeyOf(found, url)
+      const known = queryTargets.get(key)
+      if (known) return { key, ...known }
+      const query = found.route.querySource!
+      const target = { query, args: query.args({ params: found.params, search: found.search, url }) }
+      queryTargets.set(key, target)
+      return { key, ...target }
+    }
+
+    /** The value to show of an entry: its server's, with the changes still laid over it. */
+    const overlaid = (key: string, server: unknown) => {
+      const overlay = overlays.get(key)
+      const target = queryTargets.get(key)
+      if (!overlay || !target) return server
+      return overlay.patches.reduce(
+        (value, { patch }) => applyPatch(target.query.source, target.args, patch, value),
+        overlay.base,
+      )
+    }
+
+    /** A change nothing runs any more is let go once the server answered after it. */
+    const settleOverlay = (key: string) => {
+      const overlay = overlays.get(key)
+      if (!overlay || overlay.patches.some((patch) => patch.heldAt === null)) return
+      const last = heardAt.get(key) ?? 0
+      if (overlay.patches.every((patch) => patch.heldAt! < last)) overlays.delete(key)
+    }
+
+    /** The server's answer for an entry, from `get` or `changes`. */
+    const heard = (key: string, value: unknown) => {
+      served.set(key, value)
+      keptQueries.delete(key)
+      heardAt.set(key, MutableRef.incrementAndGet(heardCount))
+      settleOverlay(key)
+    }
+
+    const readQuery = (found: Found, url: URL, force: boolean): Effect.Effect<CacheRead, LoadErrorData> => {
+      const { args, key, query } = targetOf(found, url)
+      const source = query.source
+      return Effect.gen(function*() {
+        const before = yield* source.peek(args)
+        // What the entry kept, while the cache holds nothing: drawn, and loaded behind it.
+        if (!force && before._tag === "Initial" && keptQueries.has(key)) {
+          return { data: overlaid(key, keptQueries.get(key)), source: "stored" as const, keep: true }
+        }
+        if (force) yield* source.invalidate(args)
+        const data = yield* source.get(args)
+        const after = yield* source.peek(args)
+        const cached = !force && before._tag === "Success" && after._tag === "Success" && before.timestamp === after.timestamp
+        heard(key, data)
+        return { data: overlaid(key, data), source: cached ? "cache" as const : "network" as const, keep: true }
+      }).pipe(
+        Effect.provide(services),
+        Effect.catchCause(asLoadError(found.route.id)),
+        Effect.withSpan("Router.query", { attributes: { route: found.route.id, key, force } }),
+      )
+    }
+
+    /** Follows an entry while the screen shows it: what its server says reaches the
+     * screen in place. Watched, a stale entry is fetched, and an invalidated one at once. */
+    const followQuery = (key: string, target: { readonly query: AnyRouteQuery; readonly args: unknown }) => {
+      // The query's services are the route's, among the router's.
+      const changes: Stream.Stream<{ readonly _tag: string; readonly value?: unknown; readonly waiting: boolean }, never, ServicesOf<Rt>> =
+        target.query.source.changes(target.args)
+      return Stream.runForEach(changes, (result) =>
+        result._tag === "Success" && !result.waiting
+          ? Effect.suspend(() => {
+            heard(key, result.value)
+            return Effect.andThen(deliver(key, overlaid(key, result.value)), followed(key))
+          })
+          : Effect.void).pipe(Effect.provide(services), Effect.ignoreCause)
+    }
+
+    /** What the server said of the page's entry: the screen's data comes from the
+     * network now, and the history entry keeps it. */
+    const followed = (key: string) =>
+      Effect.suspend(() => {
+        const screen = now().screen
+        if (screen._tag !== "Ready" || screen.key !== key) return Effect.void
+        const route = allRoutes.find((candidate) => candidate.id === screen.routeId)
+        return Effect.andThen(
+          route ? persistData(route, screen.href, key, screen.data) : Effect.void,
+          now().source === "network" ? Effect.void : publish({ source: "network" }),
+        )
+      })
+
+    const following = new Map<string, Fiber.Fiber<void> | null>()
+    /** The entries the screen shows are followed; the rest are let go. */
+    const followQueries: Effect.Effect<void> = Effect.suspend(() => {
+      const screen = now().screen
+      const wanted = new Set(layoutsOf(screen).map((layout) => layout.key))
+      if (screen._tag === "Ready") wanted.add(screen.key)
+      const stop: Array<Fiber.Fiber<void>> = []
+      for (const [key, fiber] of following) {
+        if (wanted.has(key)) continue
+        following.delete(key)
+        if (fiber) stop.push(fiber)
+      }
+      const start = [...wanted].filter((key) => queryTargets.has(key) && !following.has(key))
+      for (const key of start) following.set(key, null)
+      return Effect.andThen(
+        Effect.forEach(stop, (fiber) => Effect.forkIn(Fiber.interrupt(fiber), scope), { discard: true }),
+        Effect.forEach(start, (key) =>
+          Effect.flatMap(Effect.forkIn(followQuery(key, queryTargets.get(key)!), scope), (fiber) =>
+            Effect.sync(() => {
+              if (following.get(key) === null) following.set(key, fiber)
+              else fiber.interruptUnsafe()
+            })), { discard: true }),
+      )
+    })
+
+    /** An action's change, over an entry the router has heard: shown at once. */
+    const patchQuery = (key: string, id: number, change: (data: unknown) => unknown) =>
+      Effect.suspend(() => {
+        const target = queryTargets.get(key)
+        if (!target || !served.has(key)) return Effect.succeed(false)
+        const overlay = overlays.get(key) ?? { base: served.get(key), patches: [] }
+        overlay.patches.push({ id, patch: target.query.source.patch(target.args, change), heldAt: null })
+        overlays.set(key, overlay)
+        return Effect.as(deliver(key, overlaid(key, served.get(key))), true)
+      })
+    /** Taken back: it failed, or was interrupted. */
+    const unpatchQuery = (key: string, id: number) =>
+      Effect.suspend(() => {
+        const overlay = overlays.get(key)
+        if (!overlay) return Effect.void
+        overlay.patches.splice(overlay.patches.findIndex((patch) => patch.id === id), 1)
+        if (overlay.patches.length === 0) overlays.delete(key)
+        else settleOverlay(key)
+        return deliver(key, overlaid(key, served.get(key)))
+      })
+    /** Made: it stays until the server answers after it, which the action's refresh asks for. */
+    const keepQuery = (key: string, id: number) =>
+      Effect.suspend(() => {
+        const patch = overlays.get(key)?.patches.find((candidate) => candidate.id === id)
+        if (patch) patch.heldAt = MutableRef.incrementAndGet(heardCount)
+        // A new version: a snapshot of the entry taken before the change is no longer current.
+        return store.touch([key])
+      })
 
     // Resources -------------------------------------------------------------
 
@@ -643,7 +827,7 @@ export const make = <Rt extends AnyRoute>(
             { discard: true },
           ),
         )
-        const load = Effect.forEach(
+        const load = options.resources === false ? Effect.void : Effect.forEach(
           toLoad,
           ({ force, name }) =>
             FiberSet.run(screenFibers, loadResource(found, url, screen.screenId, name, effects[name]!, force)),
@@ -777,6 +961,8 @@ export const make = <Rt extends AnyRoute>(
     const persistData = Effect.fn("Router.persistData")(function*(route: AnyRoute, href: string, key: string, data: unknown) {
         const schema = route.persistSpec?.data
         if (!schema) return
+        // Never a value with a change the server has not made yet.
+        if (overlays.get(key)?.patches.some((patch) => patch.heldAt === null)) return
         const value = yield* encoded(schema, data)
         if (Option.isNone(value)) return
         const version = yield* store.version(key)
@@ -798,9 +984,9 @@ export const make = <Rt extends AnyRoute>(
         const spec = found.route.persistSpec
         const kept = ownState(entryState).data
         const key = dataKeyOf(found, url)
-        if (!spec || !kept || kept.href !== address(url) || kept.key !== key) return null
+        if (!spec?.data || !kept || kept.href !== address(url) || kept.key !== key) return null
         if (!(yield* store.isCurrent(key, kept.version))) return null
-        const data = yield* decoded(spec.data, kept.value)
+        const data = yield* decoded(spec.data!, kept.value)
         return Option.isSome(data) ? { key, version: kept.version, data: data.value } : null
       })
 
@@ -809,7 +995,12 @@ export const make = <Rt extends AnyRoute>(
      * is not older than what has been written since. */
     const seedFromEntry = Effect.fn("Router.seedFromEntry")(function*(found: Found, url: URL, entryState: unknown) {
         const kept = yield* keptData(found, url, entryState)
-        if (!kept || !(yield* store.seed(kept.key, kept.data, kept.version))) return false
+        if (!kept) return false
+        if (found.route.querySource) {
+          // Drawn until the query's cache has the entry, which it then fetches.
+          targetOf(found, url)
+          keptQueries.set(kept.key, kept.data)
+        } else if (!(yield* store.seed(kept.key, kept.data, kept.version))) return false
         const own = ownState(entryState)
         for (const [name, schema] of Object.entries(found.route.persistSpec?.resources ?? {})) {
           const raw = own.resources?.[name]
@@ -1062,7 +1253,7 @@ export const make = <Rt extends AnyRoute>(
                 resources[name] = kept ? { _tag: "Ready", value: kept.data } : { _tag: "Loading" }
                 // Loaded in the cache's own time: it outlives the page, and its value
                 // reaches the layout through the cache's change.
-                if (!kept || kept.stale) yield* Effect.forkIn(loadLayoutResource(layout, url, name, effect, kept !== null), scope)
+                if ((!kept || kept.stale) && options.resources !== false) yield* Effect.forkIn(loadLayoutResource(layout, url, name, effect, kept !== null), scope)
               }
               const raw = ownState(request.entryState).layoutVisits?.[layout.route.id]
               held.push({
@@ -1179,18 +1370,30 @@ export const make = <Rt extends AnyRoute>(
         const ready = yield* readyScreen(found, url, data, visit, held, loaded.success.keep)
         return commit(
           { screen: ready.screen, source },
-          Effect.andThen(ready.start, again ? revalidate(found, url, ready.screen.screenId) : Effect.void),
+          // A query's entry is loaded again by the screen that follows it, not here.
+          Effect.andThen(ready.start, again && !route.querySource ? revalidate(found, url, ready.screen.screenId) : Effect.void),
         )
       })
 
     // A key written anywhere (a load, a revalidation, a change the app made) reaches
     // the screen that shows it, in place.
     const onChange = Effect.fn("Router.onChange")(function*(key: string) {
-      const screen = now().screen
       const held = store.peek(key, Infinity)
-      if (!held) return
+      if (held) yield* deliver(key, held.data)
+    })
+    /** A key's value, from the store or a query's entry, to every part of the screen showing it. */
+    const deliver = Effect.fn("Router.deliver")(function*(key: string, data: unknown) {
+      const screen = now().screen
+      const held = { data }
       // A layout showing the key changes in place, whatever the page under it is.
       const layouts = layoutsOf(screen)
+      // Shown already as it is (a query's entry heard by `get`, then by `changes`): nothing to draw.
+      const pageShows = screen._tag === "Ready" && screen.key === key
+      if (
+        (pageShows || layouts.some((layout) => layout.key === key)) &&
+        (!pageShows || (screen._tag === "Ready" && screen.data === data)) &&
+        layouts.every((layout) => layout.key !== key || layout.data === data)
+      ) return
       const ofLayout = layouts.find((layout) => key.startsWith(`${layout.key}#`))
       if (ofLayout) {
         const name = key.slice(ofLayout.key.length + 1)
@@ -1359,13 +1562,16 @@ export const make = <Rt extends AnyRoute>(
         }
         const fail = (error: ActionErrorData) => Effect.andThen(say("error", error), Effect.fail(error))
         const key = dataKeyOf(at, url)
+        // A route that reads a query lays the change over its entry; any other, over the store's key.
+        const query = at.route.querySource !== undefined
+        if (query) targetOf(at, url)
         // The optimistic change, once it is shown: what an interruption takes back.
         let patched = false
         // An interrupted action is no failure of the app's: this run's change is taken
         // back, and it is no longer pending, as if it had never been sent. It covers the
         // whole life of the run from its pending on, its input's decoding included.
         const forget = Effect.gen(function*() {
-          if (patched) yield* store.unpatch(key, id)
+          if (patched) yield* (query ? unpatchQuery(key, id) : store.unpatch(key, id))
           if (source !== null && source !== undefined) yield* showSource(source, untellIn(bySource, source, id))
           yield* showIntent(runId, untellIn(byIntent, runId, id))
         })
@@ -1382,7 +1588,10 @@ export const make = <Rt extends AnyRoute>(
           // Shown at once, on every screen with this key, and taken back alone if it fails
           // or is interrupted. Only over a value memory holds: a relative change applied
           // to a value not loaded yet could count twice once the load brings it.
-          if (action.optimistic) patched = yield* store.patch(key, id, (data) => action.optimistic!({ input, data }))
+          if (action.optimistic) {
+            const change = (data: unknown) => action.optimistic!({ input, data })
+            patched = query ? yield* patchQuery(key, id, change) : yield* store.patch(key, id, change)
+          }
           // The action's own effect, with what it needs: the services of the routes.
           const made: Effect.Effect<unknown, unknown, ServicesOf<Rt>> = Effect.suspend(() =>
             action.run({ input, params: at.params, search: at.search, formData })
@@ -1394,7 +1603,7 @@ export const make = <Rt extends AnyRoute>(
             if (Cause.hasInterruptsOnly(exit.cause)) return yield* Effect.interrupt
             if (patched) {
               patched = false
-              yield* store.unpatch(key, id)
+              yield* (query ? unpatchQuery(key, id) : store.unpatch(key, id))
             }
             const failure = Cause.findError(exit.cause)
             return yield* fail(
@@ -1409,13 +1618,20 @@ export const make = <Rt extends AnyRoute>(
           // on screen loads again now, behind it, as the safety net for what nobody named.
           if (patched) {
             patched = false
-            yield* store.keep(key, id)
-          }
+            yield* (query ? keepQuery(key, id) : store.keep(key, id))
+          } else if (query) yield* store.touch([key])
           const named = action.invalidates?.({ input, params: at.params, search: at.search, result: exit.value }) ?? []
           const shownNow = now().screen
           const onScreen = new Set(layoutsOf(shownNow).map((layout) => layout.key))
           if (shownNow._tag === "Ready") onScreen.add(shownNow.key)
           yield* store.expire(named.filter((name) => !onScreen.has(name)))
+          // A name that is a query's entry is invalidated in its cache: its policy, not the store's.
+          yield* Effect.forEach(named, (name) => {
+            const target = queryTargets.get(name)
+            if (!target) return Effect.void
+            const invalidate: Effect.Effect<void, never, ServicesOf<Rt>> = target.query.source.invalidate(target.args)
+            return Effect.provide(invalidate, services)
+          }, { discard: true })
           yield* say("done", null)
           yield* Effect.forkIn(refreshScreen(), scope)
           return exit.value
@@ -1447,6 +1663,13 @@ export const make = <Rt extends AnyRoute>(
     // loadingView, and the data replaces it when it comes.
     // Numbered now, before anything else can start: whatever comes after it is newer.
     const firstId = MutableRef.incrementAndGet(started)
+    const firstDrawn = yield* Deferred.make<void>()
+    const queryHolds = (found: Found, url: URL) => {
+      if (!found.route.querySource) return Effect.succeed(false)
+      const { args, query } = targetOf(found, url)
+      const peeked: Effect.Effect<{ readonly _tag: string }, never, ServicesOf<Rt>> = query.source.peek(args)
+      return Effect.map(Effect.provide(peeked, services), (result) => result._tag === "Success")
+    }
     const first = decideAs({
       url: initialUrl,
       kind: backend.activation(),
@@ -1457,12 +1680,17 @@ export const make = <Rt extends AnyRoute>(
       entryState: backend.currentState(),
       drawnByBrowser: false,
       initial: true,
-    }, firstId).pipe(Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void))
+    }, firstId).pipe(
+      Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void),
+      Effect.ensuring(Deferred.done(firstDrawn, Exit.void)),
+    )
     const firstFound = yield* match(routes, initialUrl)
     // Kept: in the entry, or in the store's storage (a reload over sessionStorage
     // or localStorage). Either is drawn without the network, so it is waited for.
     const kept = firstFound !== null && firstFound.invalid === null && (
       (yield* keptData(firstFound, initialUrl, backend.currentState())) !== null ||
+      // A query's entry the cache holds already (hydrated from the server's render).
+      (yield* queryHolds(firstFound, initialUrl)) ||
       (firstFound.route.persistSpec !== undefined &&
         (yield* store.holds(dataKeyOf(firstFound, initialUrl), firstFound.route.persistSpec.data)))
     )
@@ -1590,6 +1818,7 @@ export const make = <Rt extends AnyRoute>(
           )
         }),
       store,
+      firstScreen: Deferred.await(firstDrawn),
       forScreen: (effect) => FiberSet.run(screenFibers, effect),
     }
     return router
