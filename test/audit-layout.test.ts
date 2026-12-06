@@ -1,0 +1,41 @@
+// @vitest-environment happy-dom
+// From the Effect audit of 454e357: a layout drawn without its view is replaced.
+import { Effect, Layer, Scope, Exit } from "effect"
+import { expect, it } from "vitest"
+import { Route } from "../src/router"
+import { Navigation } from "../src/router/advanced"
+import { Page, WebRouter } from "../src/router/web"
+import type { View } from "../src/router/web"
+
+it("draws a layout's view on a reload once its module loads, though route and key are the same", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const child = Route.define("/team/members", { id: "members", load: () => Effect.succeed("members") })
+    const team = Route.define("/team", { id: "team", load: () => Effect.succeed("team"), children: [child] })
+    let works = false
+    const frame: View<Page.Props<typeof team, "ready">> = (props) => {
+      const element = document.createElement("section")
+      element.className = "team"
+      element.textContent = props.data
+      const outlet = document.createElement("div")
+      outlet.dataset.routerOutlet = ""
+      element.append(outlet)
+      return element
+    }
+    const pages = [
+      Page.of(team, { views: { ready: Page.lazy(() => works ? Promise.resolve(frame) : Promise.reject(new Error("offline"))) } }),
+      Page.of(child, { views: { ready: (props) => document.createTextNode(props.data) } }),
+    ]
+    const host = document.createElement("main")
+    const scope = yield* Scope.make()
+    const context = yield* Layer.buildWithScope(
+      WebRouter.layer({ routes: [team], pages, root: host, storage: "memory", navigation: Navigation.layerMemory("https://app.test/team/members") }),
+      scope,
+    )
+    const router = yield* Effect.provide(WebRouter.typed([team]), context)
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    expect(host.querySelector(".team")).toBeNull()
+    works = true
+    yield* router.reload
+    yield* Effect.promise(() => expect.poll(() => host.querySelector(".team")?.textContent).toBe("teammembers"))
+    yield* Scope.close(scope, Exit.void)
+  })))

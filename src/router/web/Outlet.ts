@@ -62,6 +62,8 @@ interface Level extends Listeners {
   readonly routeId: string
   readonly key: string
   readonly outlet: HTMLElement
+  /** Drawn without its view, whose module was not there: a stand-in, to be replaced. */
+  readonly standIn: boolean
   shown: LayoutScreen
 }
 
@@ -224,19 +226,20 @@ export const mount = <Rt extends AnyRoute>(
         : document.createDocumentFragment()
       const inner = outletIn(node, layout.routeId)
       into.replaceChildren(node)
-      return { ...own, routeId: layout.routeId, key: layout.key, outlet: inner, shown: layout }
+      return { ...own, routeId: layout.routeId, key: layout.key, outlet: inner, standIn: !ready, shown: layout }
     }
 
     const draw = (state: RouterState<Rt>) => {
       const screen = erased(state).screen
       const layouts = screen._tag === "Ready" || screen._tag === "Failed" ? screen.layouts : []
 
-      // The layouts both screens share stay as they are; the rest are drawn anew.
+      // The layouts both screens share stay as they are; the rest are drawn anew. A
+      // stand-in stays only while its view is still not there.
+      const stays = (level: Level, layout: LayoutScreen) =>
+        level.routeId === layout.routeId && level.key === layout.key &&
+        !(level.standIn && views.of(level.routeId)?.ready.now() !== undefined)
       let kept = 0
-      while (
-        kept < levels.length && kept < layouts.length &&
-        levels[kept]!.routeId === layouts[kept]!.routeId && levels[kept]!.key === layouts[kept]!.key
-      ) kept++
+      while (kept < levels.length && kept < layouts.length && stays(levels[kept]!, layouts[kept]!)) kept++
       if (kept < levels.length || kept < layouts.length) {
         shown = -1
         frame = null
