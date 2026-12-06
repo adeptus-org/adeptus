@@ -16,6 +16,7 @@ import type { ErrorViewProps, View } from "./View"
 import * as Page from "./Page"
 import * as Transitions from "./Transitions"
 import { unsafeCoerce } from "../core/coerce"
+import { Query } from "effect/ui"
 
 /** `WebRouter.typed` was asked for routes the router was not built with. */
 export class RoutesMismatch extends Schema.TaggedError<RoutesMismatch>()("RoutesMismatch", {
@@ -68,6 +69,10 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
 /** Every route of the tree under the ones given. */
 export type TreeOf<Routes extends ReadonlyArray<AnyRoute>> = RoutesOf<Routes[number]>
 
+/** What the app provides for its routes: their services, but the query cache, which
+ * the router brings (`Query.layer()`) for the routes that read a query. */
+export type AppServices<Routes extends ReadonlyArray<AnyRoute>> = Exclude<ServicesOf<TreeOf<Routes>>, Query.Cache>
+
 /** What building the router can fail with, before any screen is drawn. */
 export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages, RootNotFound])
 export type StartError = typeof StartError.Type
@@ -105,7 +110,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
    */
   static readonly layer = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
     options: Options<Routes, Pages>,
-  ): Layer.Layer<WebRouter, StartError, ServicesOf<TreeOf<Routes>>> => {
+  ): Layer.Layer<WebRouter, StartError, AppServices<Routes>> => {
     const mode = options.navigationMode ?? "auto"
     const history = options.navigation ?? Navigation.layerBrowser(mode === "auto" ? undefined : mode)
     return Layer.effect(
@@ -129,7 +134,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         // Held erased by the service; `WebRouter.typed(routes)` reads it typed again.
         return unsafeCoerce<RouterService<AnyRoute>>(router)
       }).pipe(Effect.withSpan("WebRouter.build")),
-    ).pipe(Layer.provide(Layer.mergeAll(history, storages[options.storage ?? "session"])))
+    ).pipe(Layer.provide(Layer.mergeAll(history, storages[options.storage ?? "session"], Query.layer())))
   }
 
   /** The service, typed by the routes it was built with: `yield* WebRouter.typed(routes)`. */
@@ -162,7 +167,7 @@ type Provide<S> = [S] extends [never] ? { readonly provide?: Layer.Layer<never, 
 
 export type StartOptions<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>> =
   & Options<Routes, Pages>
-  & Provide<ServicesOf<TreeOf<Routes>>>
+  & Provide<AppServices<Routes>>
 
 /** What `navigate` rejects with: the navigation was replaced, or failed at its origin. */
 export type NavigateError<Rt extends AnyRoute> = NavigationAborted | OriginError<ErrorOf<Rt>>
@@ -226,7 +231,7 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
   options: StartOptions<Routes, Pages>,
 ): Promise<App<TreeOf<Routes>>> => {
   // `Provide` made it required when the routes need services; Layer.empty when they need none.
-  const services = unsafeCoerce<Layer.Layer<ServicesOf<TreeOf<Routes>>, unknown, never>>(options.provide ?? Layer.empty)
+  const services = unsafeCoerce<Layer.Layer<AppServices<Routes>, unknown, never>>(options.provide ?? Layer.empty)
   const scope = Effect.runSync(Scope.make())
   const context = await promise(
     Layer.buildWithScope(WebRouter.layer<Routes, Pages>(options).pipe(Layer.provide(services)), scope).pipe(

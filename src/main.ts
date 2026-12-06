@@ -5,6 +5,7 @@ import { atlasId, ProjectId } from "./demo/api"
 import { NextScenario, ProjectApiFake } from "./demo/api.fake"
 import type { Scenario } from "./demo/api.fake"
 import { pages } from "./demo/pages"
+import { ProjectById } from "./demo/queries"
 import { project, routes } from "./demo/routes"
 import { element, errorScreen, heading, loadingScreen } from "./demo/views"
 
@@ -23,7 +24,8 @@ const storedChoice = localStorage.getItem(STORAGE_KEY)
 const storage: Storage = storedChoice === "memory" || storedChoice === "local" ? storedChoice : "session"
 
 // The router, built and drawn: a scoped Layer. The routes' services come from the
-// fake API, which reads the scenario the panel sets.
+// project's query over the fake API, which reads the scenario the panel sets. The
+// query's cache is the router's own.
 const AppLive = WebRouter.layer({
   routes,
   pages,
@@ -37,7 +39,7 @@ const AppLive = WebRouter.layer({
     const title = view.querySelector("h1")
     if (title) document.title = `${title.textContent} · Effect Router`
   },
-}).pipe(Layer.provide(ProjectApiFake), Layer.provideMerge(NextScenario.layer))
+}).pipe(Layer.provide(ProjectById.layer), Layer.provide(ProjectApiFake), Layer.provideMerge(NextScenario.layer))
 
 /** The router service, typed by the demo's routes. */
 const AppRouter = WebRouter.typed(routes)

@@ -1,23 +1,23 @@
 import { Effect, Schema } from "effect"
 import { Route } from "../router"
 import type { RoutesOf } from "../router"
-import { Project, ProjectApi, ProjectId } from "./api"
+import { ProjectApi, ProjectId } from "./api"
+import { ProjectById } from "./queries"
 
 const projectParams = Schema.Struct({ id: ProjectId })
-const findProject = ({ params }: { readonly params: { readonly id: ProjectId } }) =>
-  Effect.flatMap(ProjectApi, (api) => api.find(params.id))
+/** The project of the address, read from the query's cache: the detail, the editor
+ * and their layout ask it the same thing, so they share one entry and one fetch, and
+ * its freshness is the query's (20 seconds), not theirs. */
+const projectQuery = Route.query(ProjectById, ({ params }: { readonly params: { readonly id: ProjectId } }) => ({ id: params.id }))
 
 /** The project's page under its layout: what "Detalles" shows. */
 export const project = Route.define("/projects/:id", {
   id: "project",
   params: projectParams,
 
-  // The thing, not the address: the layout and the edit page show the same project
-  // under the same key, so they share one value and one load.
-  key: ({ params }) => `project:${params.id}`,
-
-  // The router infers Effect<Project, ProjectFailure, ProjectApi>.
-  load: findProject,
+  // The router infers Project and ProjectFailure from the query: no key, no
+  // staleTime and no tags here, they are the query's.
+  load: projectQuery,
 
   // What the page's forms send. <form method="post"> with <button name="intent"
   // value="favorite">: the router runs this instead of navigating.
@@ -39,28 +39,24 @@ export const project = Route.define("/projects/:id", {
   // This visit's state, in the history entry: which sections are open.
   visit: Schema.Struct({ open: Schema.Array(Schema.Literals(["notes", "members"])) }),
 
-  // The data and both resources are kept in the history entry too: after F5 they
-  // are drawn at once from there, and loaded again behind them.
+  // The data (with the query's own schema) and both resources are kept in the history
+  // entry too: after F5 they are drawn at once from there, and loaded again behind them.
   persist: {
-    data: Project,
     resources: { notes: Schema.Array(Schema.String), members: Schema.Array(Schema.String) },
   },
 
   commit: "when-ready",
   // Typed: `error` is a ProjectFailure.
   onLoadError: (error) => error.presentation,
-  staleTime: "20 seconds",
 })
 
-/** The edit page under the same layout, sharing the project by key. */
+/** The edit page under the same layout, reading the same entry of the query. */
 export const projectEdit = Route.define("/projects/:id/editar", {
   id: "project-edit",
   params: projectParams,
-  key: ({ params }) => `project:${params.id}`,
-  load: findProject,
-  persist: { data: Project },
+  load: projectQuery,
+  persist: {},
   onLoadError: (error) => error.presentation,
-  staleTime: "20 seconds",
   actions: ({ action }) => ({
     rename: action({
       // The form's fields, decoded: a title that is empty never reaches the server.
@@ -75,17 +71,15 @@ export const projectEdit = Route.define("/projects/:id/editar", {
 
 /**
  * The project's layout: its head and its tabs, drawn once and kept while the pages
- * under it change. Its data is the project under the same key, loaded alongside the
- * page (one load for both), and a change to it (the title, on the edit page) reaches
+ * under it change. Its data is the project's entry of the query, loaded alongside the
+ * page (one fetch for both), and a change to it (the title, on the edit page) reaches
  * the head in place.
  */
 export const projectLayout = Route.define("/projects/:id", {
   id: "project-layout",
   params: projectParams,
-  key: ({ params }) => `project:${params.id}`,
-  load: findProject,
+  load: projectQuery,
   onLoadError: (error) => error.presentation,
-  staleTime: "20 seconds",
   children: [project, projectEdit],
 })
 

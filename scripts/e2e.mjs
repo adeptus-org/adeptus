@@ -319,8 +319,11 @@ async function scenario(type, mode) {
   await browser.close()
 }
 
-// With the store over localStorage, another tab draws what the first one loaded
-// at once, and loads it again behind it.
+// With the store over localStorage, another tab finds there what the store keeps:
+// a project's notes and members. The project itself is the query's (ProjectById),
+// whose cache is the tab's memory and whose snapshot is the history entry's: the
+// other tab, a new entry, loads it from the network, and then draws the notes and
+// members the first tab kept, without waiting for them.
 async function anotherTab(type) {
   const browser = await type.launch()
   const context = await browser.newContext()
@@ -328,17 +331,19 @@ async function anotherTab(type) {
   const first = await context.newPage()
   await first.goto(BASE + PRISMA)
   await settled(first, "Prisma")
+  await until(first, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
   const second = await context.newPage()
   await second.goto(BASE + PRISMA, { waitUntil: "commit" })
   await until(second, () => document.querySelector("#view h1") !== null || document.querySelector("#view .skeleton") !== null)
-  const seen = await second.evaluate(() => ({
-    skeleton: document.querySelector("#view .skeleton") !== null,
-    h1: document.querySelector("#view h1")?.textContent,
+  const seen = await second.evaluate(() => ({ skeleton: document.querySelector("#view .skeleton") !== null }))
+  await settled(second, "Prisma")
+  const drawn = await second.evaluate(() => ({
+    members: document.querySelector("[data-section=members] .notes-content")?.dataset.state,
     source: document.querySelector("#source").textContent,
   }))
   console.log(`${type.name()}, otra pestaña con localStorage`)
-  check("otra pestaña dibuja lo que guardó la primera, sin skeleton, y revalida", !seen.skeleton && seen.h1 === "Prisma" && seen.source.includes("localStorage"), seen)
-  await until(second, () => document.querySelector("#source").textContent === "red")
+  check("otra pestaña: el proyecto es de la query, viene de la red (skeleton)", seen.skeleton && drawn.source === "red", { seen, drawn })
+  check("otra pestaña: notas y miembros guardados por la primera, sin esperarlos", drawn.members === "Ready", drawn)
   await browser.close()
 }
 
