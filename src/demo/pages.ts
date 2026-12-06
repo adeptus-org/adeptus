@@ -22,7 +22,8 @@ export const pages = [
   Page.of(projectLayout, { views: { ready: projectLayoutView, error: projectErrorView } }),
   Page.of(project, {
     views: {
-      ready: projectView,
+      ready: (props) =>
+        projectView(props, (open) => project.href({ id: props.params.id }, { search: { open: open.length ? open : undefined } })),
       error: projectErrorView,
       // Entered by its address with nothing kept in the entry: the skeleton. With
       // something kept (F5, Back into a fresh document), that is drawn instead.

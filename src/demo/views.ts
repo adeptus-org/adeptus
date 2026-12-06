@@ -1,4 +1,5 @@
 import { Cause } from "effect"
+import type { ProjectSection } from "./routes"
 import type { ResourceState } from "../router"
 import type { ErrorViewProps, ViewProps, ViewTools } from "../router/web"
 import type { Project, ProjectCard, ProjectFailure, ProjectId } from "./api"
@@ -137,7 +138,6 @@ export function catalogView(
 
 // A project -------------------------------------------------------------------
 
-export type ProjectSection = "notes" | "members"
 export type ProjectResources = {
   readonly notes: ResourceState<ReadonlyArray<string>, never>
   readonly members: ResourceState<ReadonlyArray<string>, never>
@@ -188,7 +188,11 @@ export function projectLayoutView(props: ViewProps<{ readonly id: ProjectId }, P
 }
 
 /** "Detalles", under the project's layout. */
-export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project, ProjectResources>) {
+export function projectView(
+  props: ViewProps<{ readonly id: ProjectId }, Project, ProjectResources, { readonly open?: ReadonlyArray<ProjectSection> | undefined }>,
+  /** The page's address with these sections open. */
+  hrefWith: (open: ReadonlyArray<ProjectSection>) => string,
+) {
   const data = props.data
   const body = element("div", "detail-body")
   const meta = element("dl", "detail-meta")
@@ -250,14 +254,30 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
   summaryHeading.dataset.routerFocus = ""
   body.append(summaryHeading, element("p", "detail-summary", data.summary), meta, form)
 
-  // Resources: drawn as they arrive.
+  // Resources: drawn as they arrive. Which sections are open is the page's query
+  // (?open=notes,members): a toggle replaces the entry's address, which updates this
+  // screen in place, so a link, F5, Back and Forward and the server all find them open.
   const sections: Record<ProjectSection, { details: HTMLDetailsElement; content: HTMLElement }> = {
     notes: section("Notas del proyecto"),
     members: section("Equipo"),
   }
-  for (const [name, { details }] of Object.entries(sections) as Array<[ProjectSection, { details: HTMLDetailsElement }]>) {
-    details.dataset.section = name
+  const names = Object.keys(sections) as Array<ProjectSection>
+  let open = new Set(props.search.open ?? [])
+  const showOpen = () => {
+    // As an attribute too, so the server's HTML draws them open.
+    for (const name of names) sections[name].details.toggleAttribute("open", open.has(name))
   }
+  for (const name of names) {
+    const { details } = sections[name]
+    details.dataset.section = name
+    details.addEventListener("toggle", () => {
+      const now = names.filter((key) => sections[key].details.open)
+      if (now.length === open.size && now.every((key) => open.has(key))) return
+      open = new Set(now)
+      props.navigate(hrefWith(now), { history: "replace" })
+    })
+  }
+  showOpen()
 
   const showResources = (resources: ProjectResources) => {
     showList(sections.notes.content, resources.notes, "Cargando notas…")
@@ -271,6 +291,9 @@ export function projectView(props: ViewProps<{ readonly id: ProjectId }, Project
     toggle.textContent = next.data.favorite ? "Quitar de favoritos" : "Marcar como favorito"
     heart.textContent = next.data.favorite ? "♥" : "♡"
     showResources(next.resources)
+    // Its query changed (Back or Forward, or another link to it): the sections follow.
+    open = new Set(next.search.open ?? [])
+    showOpen()
   })
 
   return fragment(body, sections.notes.details, sections.members.details)

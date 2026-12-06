@@ -24,7 +24,9 @@ export interface ViewTools {
   /** Calls `listener` now and whenever the state of a link changes, for as long
    * as the view is on screen. `key` tells apart two links to one address. */
   readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void) => void
-  readonly navigate: (href: string, options?: { readonly key?: string }) => void
+  /** `history: "replace"` takes the current entry's place: what a page's own state in
+   * its query (`?open=notes`) wants, so Back does not walk through every change. */
+  readonly navigate: (href: string, options?: { readonly key?: string; readonly history?: "push" | "replace" }) => void
   /** Calls `listener` now and whenever the latest run of an intent on this page
    * changes, whatever sent it: pending while it runs (with what was sent), its error
    * if it failed. For what one button shows, `submitState`: with two buttons of one

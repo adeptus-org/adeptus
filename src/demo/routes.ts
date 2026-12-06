@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Schema, SchemaGetter } from "effect"
 import { Route } from "../router"
 import type { RoutesOf } from "../router"
 import { ProjectApi, ProjectId } from "./api"
@@ -10,10 +10,22 @@ const projectParams = Schema.Struct({ id: ProjectId })
  * its freshness is the query's (20 seconds), not theirs. */
 const projectQuery = Route.query(ProjectById, ({ params }: { readonly params: { readonly id: ProjectId } }) => ({ id: params.id }))
 
+/** A section of the project's page that can be open. */
+export const ProjectSection = Schema.Literals(["notes", "members"])
+export type ProjectSection = typeof ProjectSection.Type
+
+/** Which sections are open, in the URL as `?open=notes,members`: a link keeps them,
+ * the server draws them open, and Back and Forward find them as they were left. */
+const OpenSections = Schema.String.pipe(
+  Schema.decodeTo(Schema.Array(Schema.String), { decode: SchemaGetter.split(), encode: SchemaGetter.transform((open) => open.join(",")) }),
+  Schema.decodeTo(Schema.Array(ProjectSection)),
+)
+
 /** The project's page under its layout: what "Detalles" shows. */
 export const project = Route.define("/projects/:id", {
   id: "project",
   params: projectParams,
+  search: Schema.Struct({ open: Schema.optional(OpenSections) }),
 
   // The router infers Project and ProjectFailure from the query: no key, no
   // staleTime and no tags here, they are the query's.

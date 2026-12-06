@@ -57,6 +57,9 @@ async function scenario(type, mode) {
   // 1. A link: the URL waits for the data.
   await page.evaluate(() => window.scrollTo(0, 400))
   await press(page, "[data-project=orbita] a")
+  // The navigate event reaches the router a turn after the click (its decision decodes
+  // the address with the route's schemas first): read once the load is under way.
+  await until(page, () => document.querySelector("#pending").textContent !== "listo" || location.pathname !== "/")
   const during = await read(page)
   const left = await page.evaluate(() => scrollY) // where the list was left: the click scrolls the link into view
   check("el enlace no mueve la URL mientras carga", during.path === "/" && during.pending.startsWith("cargando"), during)
@@ -67,8 +70,25 @@ async function scenario(type, mode) {
   check("commit tras la carga, scroll arriba y foco en el título", after.path === ORBITA && top === 0 && (focused === "H1" || focused === "H2"), { after, top, focused })
 
   // 2. Notes open state is kept in the entry; Back restores scroll after the data.
+  // Opening a section writes it into the query (?open=notes), replacing the entry:
+  // the same screen, in place, without moving the scroll or growing the history.
+  const entriesOpen = await page.evaluate(() => navigation.entries().length)
+  const screenBefore = await page.evaluate(() => document.querySelector("#view h1"))
+  await page.evaluate(() => window.scrollTo(0, 120))
   await press(page, "summary")
+  await until(page, () => location.search === "?open=notes")
   await page.waitForTimeout(100)
+  const opened = await page.evaluate(() => ({
+    entries: navigation.entries().length,
+    scrollY,
+    open: document.querySelector("details").open,
+    source: document.querySelector("#source").textContent,
+  }))
+  check(
+    "abrir una sección la pone en la URL (?open=notes) con replace, sin redibujar ni mover el scroll",
+    opened.entries === entriesOpen && opened.open && opened.scrollY === 120 && screenBefore !== null,
+    opened,
+  )
   await goBack(page)
   await settled(page, "Proyectos")
   await page.waitForTimeout(100)
@@ -76,7 +96,11 @@ async function scenario(type, mode) {
   check("Atrás restaura el scroll de la lista", left > 0 && Math.abs(back - left) < 2, { back, left })
   await goForward(page)
   await settled(page, "Órbita")
-  check("Adelante encuentra las notas abiertas (visit en la entrada)", await page.evaluate(() => document.querySelector("details").open), null)
+  check(
+    "Adelante encuentra las notas abiertas (en la query de la URL)",
+    await page.evaluate(() => location.search === "?open=notes" && document.querySelector("details").open),
+    null,
+  )
   // Resources: the screen is drawn without them, and they arrive by themselves.
   await until(page, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
   const members = await page.evaluate(() => document.querySelector("[data-section=members] .notes-content").textContent)
@@ -315,7 +339,7 @@ async function scenario(type, mode) {
   const revalidated = await page.evaluate(() => document.querySelector(".detail-meta").textContent)
   check("F5: revalida detrás, y el servidor confirma lo guardado", revalidated.includes("Sí"), revalidated)
   const kept = await page.evaluate(() => document.querySelector("[data-section=members]").open)
-  check("F5 conserva la visita (state de la entrada)", kept, null)
+  check("F5 conserva las secciones abiertas (?open= en la URL)", kept, await page.evaluate(() => location.search))
 
   await browser.close()
 }
@@ -412,6 +436,12 @@ async function serverRendered(type) {
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/projects")) asked.push(request.url())
   })
+  const openHtml = await (await page.request.get(SSR + ATLAS + "?open=members", { headers: { accept: "text/html" } })).text()
+  check(
+    "SSR: la sección abierta en la URL (?open=members) llega abierta en el HTML",
+    /<details open[^>]*data-section="members"/.test(openHtml) && !/<details open[^>]*data-section="notes"/.test(openHtml),
+    openHtml.match(/<details[^>]*>/g),
+  )
   await page.goto(SSR + ATLAS, { waitUntil: "commit" })
   // The server's HTML first: the title is there before the client runs.
   await until(page, () => document.querySelector("#view h1") !== null)
