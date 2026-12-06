@@ -6,6 +6,7 @@ import type { AnyRoute, ErrorOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { PAYLOAD_ID, ServerPayload, ShippedEntry } from "../core/ServerPayload"
+import { SessionIdentity } from "../core/Session"
 export { PAYLOAD_ID, ServerPayload, ShippedEntry }
 import { unsafeCoerce } from "../core/coerce"
 import * as Navigation from "../navigation/Navigation"
@@ -128,6 +129,8 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
   Effect.gen(function*() {
     const url = new URL(request.url)
     const render = crypto.randomUUID()
+    // The session the request is for, as the app provides it (SessionIdentity.fixed, say).
+    const identity = yield* (yield* SessionIdentity).current
     const views = yield* Page.table(options.routes, options.pages)
     // Decided from the routes before anything loads: a screen whose data is not all a
     // query's could not be drawn by the client without the network, so the server
@@ -146,6 +149,7 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
         routeId: chain?.page.route.id ?? null,
         rendered: false,
         render,
+        identity,
         entries: [],
       })
     }
@@ -176,6 +180,7 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
     }
     const payload = (rendered: boolean): ServerPayload => ({
       render,
+      identity,
       href: screen.href,
       status,
       screen: screen._tag,

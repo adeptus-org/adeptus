@@ -151,6 +151,10 @@ export class Store extends Context.Service<Store, {
   readonly expirations: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
   /** The keys whose value changes from now on, for as long as the scope lasts. */
   readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
+  /** Moves the store to another session: every load under way is interrupted (its
+   * answer, however late, is never written), memory is emptied, its changes and its
+   * patches dropped, and its storage and versions become the session's own. */
+  readonly rotate: (identity: string) => Effect.Effect<void>
 }>()("effect-router/Store") {}
 
 /** What the store does: the service's own shape, derived from its tag. */
@@ -263,11 +267,21 @@ export const make: Effect.Effect<
 > = Effect.gen(function*() {
   const clock = yield* Clock.Clock
   const random = yield* Random.Random
-  const versions = KeyValueStore.prefix(yield* KeyValueStore.KeyValueStore, "effect-router:version:")
-  const store = yield* (yield* Persistence.Persistence).make({
-    storeId: "effect-router",
-    timeToLive: () => STORED_FOR_MILLIS,
-  })
+  const scope = yield* Scope.Scope
+  const kvs = yield* KeyValueStore.KeyValueStore
+  const persistence = yield* Persistence.Persistence
+  // What the store keeps besides memory is the session's: its versions and values live
+  // under the identity's own prefix, so another session's are never read as its own.
+  // Without an identity (""), the prefixes of a router with no sessions.
+  const opened = (identity: string) =>
+    persistence.make({
+      storeId: identity === "" ? "effect-router" : `effect-router:${identity}`,
+      timeToLive: () => STORED_FOR_MILLIS,
+    }).pipe(Effect.provideService(Scope.Scope, scope))
+  const prefixed = (identity: string) =>
+    KeyValueStore.prefix(kvs, identity === "" ? "effect-router:version:" : `effect-router:${identity}:version:`)
+  let versions = prefixed("")
+  let store = yield* opened("")
   const changed = yield* PubSub.unbounded<string>()
   const expired = yield* PubSub.unbounded<string>()
   const loads = yield* FiberMap.make<string, Loaded, unknown>()
@@ -559,6 +573,13 @@ export const make: Effect.Effect<
       return hit
     }),
     touch: (names) => Effect.forEach(names, (name) => serially(name)(bump(name)), { discard: true }),
+    rotate: Effect.fn("Store.rotate")(function*(identity: string) {
+      yield* FiberMap.clear(loads)
+      versions = prefixed(identity)
+      store = yield* opened(identity)
+      // The clock goes on: anything that compares against it later sees a newer world.
+      yield* SynchronizedRef.update(state, (s) => ({ clock: s.clock + 1, entries: new Map(), touched: new Map() }))
+    }),
     expirations: PubSub.subscribe(expired),
     changes: PubSub.subscribe(changed),
   } satisfies StoreShape

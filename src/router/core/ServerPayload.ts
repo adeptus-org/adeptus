@@ -29,6 +29,9 @@ export type ShippedEntry = typeof ShippedEntry.Type
 export const ServerPayload = Schema.Struct({
   /** This render, told apart from any other: what a later entry would name. */
   render: Schema.String,
+  /** The session it was rendered for (`SessionIdentity`): a client of another session
+   * adopts none of its entries. */
+  identity: Schema.String,
   /** The address rendered: the client hydrates only if it is still there. */
   href: Schema.String,
   status: Schema.Number,

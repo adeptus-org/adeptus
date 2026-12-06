@@ -137,7 +137,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         const payload = options.hydrate ? payloadIn(options.hydrate === true ? PAYLOAD_ID : options.hydrate) : Option.none()
         const router = yield* Router.make({
           routes: options.routes,
-          ...(Option.isSome(payload) ? { hydrate: payload.value.entries } : {}),
+          ...(Option.isSome(payload) ? { hydrate: { identity: payload.value.identity, entries: payload.value.entries } } : {}),
         }).pipe(
           Effect.provideService(Renderer.Renderer, renderer),
         )

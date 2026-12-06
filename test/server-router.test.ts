@@ -117,7 +117,7 @@ describe("ServerRouter.handler", () => {
     fetches.length = 0
     const screen = await Effect.runPromise(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/projects/2")
-      const router = yield* Router.make({ routes, hydrate: payload.entries }).pipe(
+      const router = yield* Router.make({ routes, hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       // Drawn as Router.make returns: nothing was waited for.
@@ -130,5 +130,18 @@ describe("ServerRouter.handler", () => {
     expect(screen.first).toMatchObject({ _tag: "Ready", routeId: "detail", data: { title: "Project 2 <b>&</b>" } })
     expect(screen.source).toBe("cache")
     expect(fetches).toEqual([])
+  })
+
+  it("a render shipped for another session is not adopted: the client loads its own", async () => {
+    const { payload } = await render("/projects/3")
+    fetches.length = 0
+    await Effect.runPromise(Effect.gen(function*() {
+      const memory = yield* Navigation.makeMemory("https://app.test/projects/3")
+      const router = yield* Router.make({ routes, hydrate: { identity: "someone else", entries: payload.entries } }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      )
+      yield* router.firstScreen
+    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped))
+    expect(fetches).toEqual(["3"])
   })
 })

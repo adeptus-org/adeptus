@@ -21,6 +21,7 @@ import { CacheSource, VersionToken } from "./Store"
 import type { CacheRead, Codec, StoreShape } from "./Store"
 import * as Query from "./Query"
 import type { ShippedEntry } from "./ServerPayload"
+import { SessionIdentity } from "./Session"
 import * as Freshness from "./Freshness"
 import { unsafeCoerce } from "./coerce"
 import {
@@ -332,7 +333,7 @@ export interface RouterOptions<Rt extends AnyRoute> {
   /** Entries a server's render shipped (`ServerPayload.entries`): those the first
    * screen reads are put in the store as answers of the network, before it is
    * decided, so it is drawn from them at once. */
-  readonly hydrate?: ReadonlyArray<ShippedEntry>
+  readonly hydrate?: { readonly identity: string; readonly entries: ReadonlyArray<ShippedEntry> }
 }
 
 export interface Router<Rt extends AnyRoute> {
@@ -411,6 +412,8 @@ const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
  * value in it is encoded with its own route's schema, and decoded with it in turn. */
 const Snapshot = Schema.Struct({ version: VersionToken, value: Schema.Unknown })
 const OwnState = Schema.Struct({
+  /** The session it was written for: another session's is not read as its own. */
+  identity: Schema.optional(Schema.String),
   /** The loader's data: a snapshot of its cache key at `version`. */
   data: Schema.optional(Schema.Struct({ href: Schema.String, key: Schema.String, ...Snapshot.fields })),
   resources: Schema.optional(Schema.Record(Schema.String, Snapshot)),
@@ -435,6 +438,10 @@ export const make = <Rt extends AnyRoute>(
     const backend = yield* Navigation
     const store = yield* Store
     const scope = yield* Scope.Scope
+    // Whose data the store holds: the app's session says, the router follows it.
+    const session = yield* SessionIdentity
+    const identity = MutableRef.make(yield* session.current)
+    if (MutableRef.get(identity) !== "") yield* store.rotate(MutableRef.get(identity))
     const services = yield* Effect.context<ServicesOf<RoutesOf<Rt>>>()
     const routes = rank(options.routes)
     // Every route, layouts and children included, to find one by its id.
@@ -776,7 +783,10 @@ export const make = <Rt extends AnyRoute>(
       if (address(backend.currentUrl()) !== href) return
       const entry = backend.currentState()
       const base = typeof entry === "object" && entry !== null ? entry : {}
-      backend.setState({ ...base, [STATE_KEY]: patch(ownState(entry)) })
+      // Another session's part of the entry is not this one's to build on.
+      const own = ownState(entry)
+      const mine = (own.identity ?? "") === MutableRef.get(identity) ? own : {}
+      backend.setState({ ...base, [STATE_KEY]: { ...patch(mine), identity: MutableRef.get(identity) } })
     }
 
     // Each snapshot carries the version its key had when it was taken: one taken
@@ -804,7 +814,10 @@ export const make = <Rt extends AnyRoute>(
      * written to its key since the snapshot was taken. */
     const keptData = Effect.fn("Router.keptData")(function*(found: Found, url: URL, entryState: unknown) {
         const spec = found.route.persistSpec
-        const kept = ownState(entryState).data
+        const own = ownState(entryState)
+        // Taken for another session: never drawn for this one.
+        if ((own.identity ?? "") !== MutableRef.get(identity)) return null
+        const kept = own.data
         const key = dataKeyOf(found, url)
         const schema = spec && dataCodecOf(found, url)
         if (!schema || !kept || kept.href !== address(url) || kept.key !== key) return null
@@ -1484,14 +1497,15 @@ export const make = <Rt extends AnyRoute>(
     // What a server's render shipped for the first screen: each entry its layouts and
     // page read, decoded with its own query, goes in the store as the network's answer.
     // One of another key, query or shape is left out, and loaded as it would be.
-    if (options.hydrate?.length) {
+    // Shipped for another session (the page was rendered for Alice, Bob is here now): left out.
+    if (options.hydrate?.entries.length && options.hydrate.identity === MutableRef.get(identity)) {
       const chain = yield* matchChain(routes, initialUrl)
       const reads = chain && chain.page.invalid === null ? [...chain.layouts, chain.page] : []
       for (const at of reads) {
         const query = queryAt(at, initialUrl)
         if (!query) continue
         const key = dataKeyOf(at, initialUrl)
-        const entry = options.hydrate.find((shipped) => shipped.key === key && shipped.query === query.source.definition.name)
+        const entry = options.hydrate.entries.find((shipped) => shipped.key === key && shipped.query === query.source.definition.name)
         if (entry?.result._tag !== "Success") continue
         const value = yield* decoded(Schema.toCodecJson(query.source.definition.success), entry.result.value)
         if (Option.isNone(value)) continue
@@ -1530,6 +1544,35 @@ export const make = <Rt extends AnyRoute>(
     )
     if (kept) yield* first
     else yield* Effect.forkIn(first, scope)
+
+    // Another session (Bob where Alice was, without a navigation): nothing of Alice's is
+    // shown a moment longer. The store moves to Bob's (her loads under way interrupted,
+    // so a late answer is never written), the screen of the address goes to its loading
+    // state at once, and is decided again for Bob, as a reload would.
+    const onIdentity = Effect.fn("Router.onIdentity")(function*(next: string) {
+      if (next === MutableRef.get(identity)) return
+      MutableRef.set(identity, next)
+      yield* FiberSet.clear(screenFibers)
+      yield* store.rotate(next)
+      const url = backend.currentUrl()
+      const found = yield* match(routes, url)
+      const id = MutableRef.incrementAndGet(started)
+      if (found && found.invalid === null) {
+        yield* publish({ screen: loading(url, found), pending: null, origin: null, linkFailure: null })
+      }
+      const decided = yield* counted(decideAs({
+        url,
+        kind: "reload",
+        deferred: false,
+        formData: null,
+        info: {},
+        key: null,
+        entryState: backend.currentState(),
+        drawnByBrowser: false,
+      }, id))
+      if (decided._tag === "Commit") yield* decided.render
+    })
+    yield* Effect.forkIn(Stream.runForEach(session.changes, (next) => Effect.forkIn(onIdentity(next), scope)), scope)
 
     // Every route of the tree, the one the router's state and errors are typed by.
     type Tree = RoutesOf<Rt>
