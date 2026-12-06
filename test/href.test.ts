@@ -30,3 +30,15 @@ it("builds an address as a Result and an Effect, its failure typed; href throws 
     // href, which a view calls as it draws, throws that same error.
     expect(() => plain.href({ slug: "." })).toThrow(InvalidRouteParams)
   })))
+
+// From the Effect audit of 454e357: text that makes no segment is a typed failure.
+it("refuses an unpaired surrogate as InvalidRouteParams, in the Result and in the Effect", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const text = Route.define("/t/:value", { id: "text", params: Schema.Struct({ value: Schema.String }), load: () => Effect.succeed(1) })
+    const lone = String.fromCharCode(0xd800)
+    const result = text.hrefResult({ value: lone })
+    expect(Result.isFailure(result) && result.failure).toBeInstanceOf(InvalidRouteParams)
+    const linked = text.link({ value: lone })
+    const exit = yield* Effect.exit(linked)
+    expect(Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" && exit.cause.reasons[0].error).toBeInstanceOf(InvalidRouteParams)
+  })))

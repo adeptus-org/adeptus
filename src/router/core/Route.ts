@@ -525,8 +525,11 @@ function define(input: string | object, options?: object): unknown {
       }
       const key = part.slice(1)
       const value = exit.value[key]
-      if (!value || value === "." || value === "..") return Result.fail(new InvalidRouteParams({ path: spec.path, fields: [key] }))
-      parts.push(encodeURIComponent(value))
+      // A value that makes no segment: empty, a dot, or text that is not valid UTF-16
+      // (an unpaired surrogate), which encodeURIComponent throws on.
+      const segment = value && value !== "." && value !== ".." ? encodeSegment(value) : Option.none()
+      if (Option.isNone(segment)) return Result.fail(new InvalidRouteParams({ path: spec.path, fields: [key] }))
+      parts.push(segment.value)
     }
     return Result.succeed(parts.join("/"))
   }
@@ -568,7 +571,8 @@ function define(input: string | object, options?: object): unknown {
     children: spec.children ?? [],
     [runLoader]: (context: LoadContext) => spec.load(context),
     hrefResult,
-    link: (...args: ReadonlyArray<unknown>) => Effect.fromResult(hrefResult(...args)),
+    // Worked out when the Effect runs, never as it is made.
+    link: (...args: ReadonlyArray<unknown>) => Effect.suspend(() => Effect.fromResult(hrefResult(...args))),
     // The one throw of the router: a view draws a link synchronously, and an address
     // its types allowed that its schema still refused is a bug of the app's.
     href: (...args: ReadonlyArray<unknown>) => Result.getOrThrow(hrefResult(...args)),
@@ -642,6 +646,7 @@ export function flatten(routes: ReadonlyArray<AnyRoute>): ReadonlyArray<AnyRoute
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
 const decodeSegment = Option.liftThrowable(decodeURIComponent)
+const encodeSegment = Option.liftThrowable(encodeURIComponent)
 
 /** The address's raw segments for a route's params: undecodable or empty ones are
  * named, since no schema can say anything of them. */

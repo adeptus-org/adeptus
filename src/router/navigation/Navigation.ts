@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Fiber, FiberHandle, FiberSet, Layer, Option, Ref, Schema, Scope } from "effect"
+import { Cause, Context, Effect, Exit, Fiber, FiberHandle, FiberSet, Layer, Option, Ref, Result, Schema, Scope } from "effect"
 
 /**
  * How a navigation is held until its data is ready, before the URL moves.
@@ -119,24 +119,28 @@ export class NavigationCancelled extends Schema.TaggedError<NavigationCancelled>
 /**
  * The one place an Effect becomes the Promise the Navigation API asks a handler
  * (`precommitHandler`, `handler`) for. The Effect runs in a fiber of the router's
- * scope. Its success lets the navigation go on; its failure (`NavigationCancelled`),
- * or its interruption, rejects with an `AbortError`, which is how a handler tells the
- * browser to cancel. The event's `signal` aborted (the user pressed Stop, another
- * navigation started) interrupts the fiber. Nothing else in the router throws or
- * rejects to speak to the browser.
+ * scope. Its success lets the navigation go on. Its expected failure
+ * (`NavigationCancelled`), or its interruption, rejects with an `AbortError`: how a
+ * handler tells the browser to cancel. A defect rejects with the defect itself, so
+ * the browser reports it as it is. The event's `signal` aborted (the user pressed
+ * Stop, another navigation started) interrupts the fiber; aborted already, the
+ * Effect never starts. Nothing else in the router rejects to speak to the browser.
  */
 export const handlerOf = (fork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>) =>
 (effect: Effect.Effect<void, NavigationCancelled>, signal?: AbortSignal) =>
 (): Promise<void> =>
   new Promise<void>((resolve, reject) => {
+    const cancelled = () => new DOMException("The navigation was cancelled", "AbortError")
+    if (signal?.aborted) return reject(cancelled())
     const fiber = fork(effect)
     const stop = () => void fork(Fiber.interrupt(fiber))
-    if (signal?.aborted) stop()
-    else signal?.addEventListener("abort", stop, { once: true })
+    signal?.addEventListener("abort", stop, { once: true })
     fiber.addObserver((exit) => {
       signal?.removeEventListener("abort", stop)
-      if (Exit.isSuccess(exit)) resolve()
-      else reject(new DOMException("The navigation was cancelled", "AbortError"))
+      if (Exit.isSuccess(exit)) return resolve()
+      const failure = Cause.findError(exit.cause)
+      const cancel = Cause.hasInterruptsOnly(exit.cause) || Result.isSuccess(failure)
+      reject(cancel ? cancelled() : Cause.squash(exit.cause))
     })
   })
 

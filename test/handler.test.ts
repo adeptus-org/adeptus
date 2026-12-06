@@ -76,3 +76,19 @@ it("stops the decision of a replaced navigation, and keeps its load going into t
     yield* router.navigate("/slow")
     expect(loads).toBe(1)
   }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerMemory("https://app.test/")))))
+
+// From the Effect audit of 454e357: what reaches the browser is what happened.
+it("never starts an Effect whose signal was aborted before, not even a synchronous one", async () => {
+  const controller = new AbortController()
+  controller.abort()
+  let ran = false
+  const rejected = await handle(Effect.sync(() => void (ran = true)), controller.signal)().catch((error) => error)
+  expect(rejected.name).toBe("AbortError")
+  expect(ran).toBe(false)
+})
+
+it("rejects with a defect itself, not as a cancellation", async () => {
+  const bug = new Error("the renderer broke")
+  const rejected = await handle(Effect.die(bug))().catch((error) => error)
+  expect(rejected).toBe(bug)
+})
