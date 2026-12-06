@@ -1,6 +1,7 @@
 import { Context, Duration, Effect, Exit, Layer, Option, Predicate, Schema } from "effect"
 import type { Scope } from "effect"
 import { unsafeCoerce } from "./coerce"
+import { appServices } from "./services"
 import { synchronousExit } from "./synchronous"
 import * as Freshness from "./Freshness"
 import type { FreshnessMode } from "./Route"
@@ -169,16 +170,15 @@ export const read = (
       schema: definition.success,
       freshness: http ? () => said : undefined,
       tags: () => [tagOf(definition.name), ...definition.tags(args)],
-      load: Effect.suspend(() => {
-        const controller = new AbortController()
-        return fetcher(args, {
-          signal: options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal,
+      // The fetch's own signal, aborted when the fetch ends or is interrupted.
+      load: Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
+        fetcher(args, {
+          signal: options.signal ? AbortSignal.any([own, options.signal]) : own,
           cache: options.cache ?? (options.force || store.knows(key) ? "no-cache" : "default"),
           respond: (response) => {
             if (http) said = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
           },
-        }).pipe(Effect.onInterrupt(() => Effect.sync(() => controller.abort())))
-      }),
+        }))),
     })
   })
 
@@ -232,7 +232,9 @@ export const Service = <Self>() =>
         Base,
         Effect.gen(function*() {
           // The services the fetcher needs, captured as the Layer is built.
-          const captured = yield* Effect.context<never>()
+          // Without the Scope and the span of the Layer's build: a fetch runs in its
+          // caller's.
+          const captured = appServices(yield* Effect.context<never>())
           const made = Effect.isEffect(build) ? yield* unsafeCoerce<Effect.Effect<Fetcher<unknown, unknown, unknown>>>(build) : unsafeCoerce<Fetcher<unknown, unknown, unknown>>(build)
           return (args: unknown, fetch: Fetch) => Effect.provide(made(args, fetch), captured)
         }),

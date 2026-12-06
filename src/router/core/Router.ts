@@ -28,6 +28,7 @@ import type { LateEntry, ShippedEntry } from "./ServerPayload"
 import { SessionIdentity } from "./Session"
 import * as Freshness from "./Freshness"
 import { unsafeCoerce } from "./coerce"
+import { appServices, detached } from "./services"
 import {
   ActionDefect,
   ActionFailed,
@@ -490,7 +491,8 @@ export const make = <Rt extends AnyRoute>(
       Effect.acquireUseRelease(Effect.forkIn(task, owner, { startImmediately: true }), Fiber.join, Fiber.interrupt)
     if (MutableRef.get(identity) !== "") yield* store.rotate(MutableRef.get(identity))
     // The app's services: what every route of the tree needs but what their guards give.
-    const services = yield* Effect.context<ServicesOf<Rt>>()
+    // Without this fiber's Scope and span: a load, a guard or an action runs with its own.
+    const services = appServices(yield* Effect.context<ServicesOf<Rt>>())
     const routes = rank(options.routes)
     // Every route, layouts and children included, to find one by its id.
     const allRoutes = flatten(options.routes)
@@ -506,8 +508,8 @@ export const make = <Rt extends AnyRoute>(
     const tokenCount = MutableRef.make(0)
     const screenFibers = yield* FiberSet.make<unknown, unknown>()
     // Runs what the browser or the DOM starts (a dropped request, a view transition's
-    // update) in this scope, and ends with it.
-    const fork = yield* FiberSet.makeRuntime<never>()
+    // update) in this scope, and ends with it. Detached: each starts its own trace.
+    const fork = yield* detached(FiberSet.makeRuntime<never>())
     const renderer = yield* Renderer
     /** What the renderer needs to draw a screen, got ready before it is committed. */
     const prepare = (target: Target): Effect.Effect<void, ViewUnavailable> =>
@@ -654,12 +656,11 @@ export const make = <Rt extends AnyRoute>(
     ) => {
       const owner = generation
       const leases = branchesOf(found)
-      const task = Effect.suspend(() => {
-        const controller = new AbortController()
-        return load(controller.signal).pipe(
-          Effect.onInterrupt(() => Effect.sync(() => controller.abort())),
-        )
-      }).pipe(Effect.provide(servicesFor(found)))
+      // In a scope of its own, closed when the load ends: what the loader acquires is
+      // released then, not when the router stops, and its signal is aborted with it.
+      const task = Effect.scoped(
+        Effect.flatMap(Effect.abortSignal, load).pipe(Effect.provide(servicesFor(found))),
+      )
       return store.read(key, {
         staleMillis,
         force,
@@ -1271,7 +1272,7 @@ export const make = <Rt extends AnyRoute>(
         }
       }))
 
-    const decideAttempt = Effect.fn("Router.decideAs")(function*(request: NavigationRequest, id: number, attempt: Scope.Scope): Effect.fn.Return<Decision> {
+    const decideAttempt = Effect.fn("Router.decideAttempt")(function*(request: NavigationRequest, id: number, attempt: Scope.Scope): Effect.fn.Return<Decision> {
         const { url } = request
         const href = address(url)
         const token = request.info.token
@@ -1644,7 +1645,7 @@ export const make = <Rt extends AnyRoute>(
       yield* Effect.forEach(updates, (job) => FiberSet.run(screenFibers, job), { discard: true })
     })
     const changes = yield* store.changes
-    yield* Effect.forkIn(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => onChange(key).pipe(Effect.catchCause(reportDrawFailure)))), scope)
+    yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => onChange(key).pipe(Effect.catchCause(reportDrawFailure))))), scope)
     // A key made old by anyone (a query's `invalidate`): what the screen shows of it
     // loads again now, behind it, and its change reaches the screen in place.
     const visibleKey = (key: string) => {
@@ -1656,8 +1657,8 @@ export const make = <Rt extends AnyRoute>(
     yield* store.retainWhile(visibleKey)
     const expirations = yield* store.expirations
     yield* Effect.forkIn(
-      Effect.forever(Effect.flatMap(PubSub.take(expirations), (key) =>
-        visibleKey(key) ? Effect.asVoid(Effect.forkIn(refreshScreen(), generation.scope)) : Effect.void)),
+      detached(Effect.forever(Effect.flatMap(PubSub.take(expirations), (key) =>
+        visibleKey(key) ? Effect.asVoid(Effect.forkIn(refreshScreen(), generation.scope)) : Effect.void))),
       scope,
     )
 
@@ -1665,7 +1666,7 @@ export const make = <Rt extends AnyRoute>(
 
     const mutations = yield* Ref.make(0)
     const actionFibers = yield* FiberSet.make<unknown, unknown>()
-    const runAction_ = yield* FiberSet.runtime(actionFibers)<never>()
+    const runAction_ = yield* detached(FiberSet.runtime(actionFibers)<never>())
 
     /** Whether a route of the address's chain has an action of this name: what the
      * browser's form is claimed by, before any params are decoded. */
@@ -1772,7 +1773,7 @@ export const make = <Rt extends AnyRoute>(
         return { runs: at >= 0 ? runs.map((other, i) => i === at ? run : other) : [...runs, run] }
       }).pipe(Effect.withSpan("Router.showSource"))
 
-    const performAction = Effect.fn("Router.runAction")(function*(
+    const performAction = Effect.fn("Router.performAction")(function*(
       actionScope: Scope.Scope,
       url: URL,
       intent: string,
@@ -1856,8 +1857,11 @@ export const make = <Rt extends AnyRoute>(
           const made: Effect.Effect<unknown, unknown, ServicesOf<Rt>> = Effect.suspend(() =>
             action.run({ input, params: at.params, search: at.search, formData })
           )
-          // With what its branch's guards gave over the app's services.
-          const exit = yield* Effect.exit(made.pipe(Effect.provide(unsafeCoerce<Context.Context<ServicesOf<Rt>>>(guardedBy.context))))
+          // With what its branch's guards gave over the app's services, in a scope of its
+          // own: what the action acquires is released when it ends.
+          const exit = yield* Effect.exit(Effect.scoped(
+            made.pipe(Effect.provide(unsafeCoerce<Context.Context<ServicesOf<Rt>>>(guardedBy.context))),
+          ))
 
           if (exit._tag === "Failure") {
             // Interrupted from within (the action's own effect stopped itself): the same.
@@ -1970,7 +1974,7 @@ export const make = <Rt extends AnyRoute>(
       // was for), what never came is released, and loaded as any other.
       const release = Effect.forEach(reserved.values(), (reservation) => Deferred.succeed(reservation.arrived, null), { discard: true })
       yield* Effect.forkIn(
-        Stream.runForEach(options.hydrate.late ?? Stream.empty, take).pipe(Effect.ignoreCause, Effect.ensuring(release)),
+        detached(Stream.runForEach(options.hydrate.late ?? Stream.empty, take).pipe(Effect.ignoreCause, Effect.ensuring(release))),
         scope,
       )
     }
@@ -2003,7 +2007,8 @@ export const make = <Rt extends AnyRoute>(
         (yield* store.holds(dataKeyOf(firstFound, initialUrl), dataCodecOf(firstFound, initialUrl)))
     )
     if (kept) yield* first
-    else yield* Effect.forkIn(first, scope)
+    // Not waited for: it outlives the span the router is made under.
+    else yield* Effect.forkIn(detached(first), scope)
 
     // Another session (Bob where Alice was, without a navigation): nothing of Alice's is
     // shown a moment longer. The store moves to Bob's (her loads under way interrupted,

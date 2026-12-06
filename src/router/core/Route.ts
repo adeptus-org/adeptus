@@ -2,6 +2,7 @@ import { Cause, Duration, Effect, Exit, Option, Result, Schema, Scope } from "ef
 import { Context as ContextModule } from "effect"
 import type { Context } from "effect"
 import { unsafeCoerce } from "./coerce"
+import { appServices } from "./services"
 import { synchronousExit } from "./synchronous"
 import type { CacheKey } from "./Store"
 import { AsyncQueryKey, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadError, HrefEncoderError, validationIssues } from "./errors"
@@ -260,7 +261,7 @@ export interface GuardedRoute {
  * before, when it may be kept (a layout that stays, for the same session): its guards
  * do not run again. `passed` is told what each route's guards gave, for that reuse.
  */
-export const runGuards = Effect.fnUntraced(function*(
+export const runGuards = Effect.fn("Route.runGuards")(function*(
   branch: ReadonlyArray<GuardedRoute>,
   url: URL,
   start: Context.Context<never>,
@@ -287,7 +288,9 @@ export const runGuards = Effect.fnUntraced(function*(
       )
       const exit = yield* Effect.exit(ran)
       if (Exit.isSuccess(exit)) {
-        context = ContextModule.merge(context, exit.value)
+        // What the guard gives, never the Scope or the span it ran with: a guard that
+        // hands back its whole context would give them to every load after it.
+        context = ContextModule.merge(context, appServices(exit.value))
         continue
       }
       if (Cause.hasInterruptsOnly(exit.cause)) return yield* Effect.interrupt

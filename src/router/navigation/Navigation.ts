@@ -1,4 +1,5 @@
 import { Cause, Context, Effect, Exit, Fiber, FiberHandle, FiberSet, Layer, Option, Result, Schema, Scope } from "effect"
+import { detached } from "../core/services"
 
 /**
  * How a navigation is held until its data is ready, before the URL moves.
@@ -167,8 +168,9 @@ export const handlerOf = (fork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fib
  */
 const makeRunner = Effect.fnUntraced(function*(handler: NavigationHandler) {
   const handle = yield* FiberHandle.make<Decision, never>()
-  const decide = yield* FiberHandle.runtime(handle)<never>()
-  const fork = yield* FiberSet.makeRuntime<never>()
+  // Detached from the span they are made under: each navigation starts its own trace.
+  const decide = yield* detached(FiberHandle.runtime(handle)<never>())
+  const fork = yield* detached(FiberSet.makeRuntime<never>())
   // Install the fiber in the handle before a guard can synchronously start its successor.
   const start = (request: NavigationRequest): Fiber.Fiber<Decision> =>
     decide(Effect.andThen(Effect.yieldNow, () => handler.decide(request)).pipe(

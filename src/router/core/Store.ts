@@ -401,7 +401,7 @@ export const make: Effect.Effect<
 
     const unstore = (name: string) => Effect.ignore(store.remove(new StoreKey(name, Schema.Unknown)))
 
-    const write = Effect.fnUntraced(function*(
+    const write = Effect.fn("Store.write")(function*(
       name: string, base: unknown, freshUntil: number, usableUntil: number,
       update: (entry: Entry) => Entry = (entry) => entry,
     ) {
@@ -479,7 +479,7 @@ export const make: Effect.Effect<
       return { data: (yield* entryNow(name)).held!.data, keep: true }
     })
 
-    const load = Effect.fnUntraced(function*(name: string, options: ReadOptions, from: number): Effect.fn.Return<Loaded, unknown> {
+    const load = Effect.fn("Store.load")(function*(name: string, options: ReadOptions, from: number): Effect.fn.Return<Loaded, unknown> {
       for (let retries = 0; ; retries++) {
         const data = yield* options.load
         if (options.schema) yield* Schema.decodeUnknownEffect(Schema.toType(options.schema))(data).pipe(

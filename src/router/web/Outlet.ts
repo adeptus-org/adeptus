@@ -5,6 +5,7 @@ import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
 import type { ErrorViewProps, PageInfo, SubmitStatus, View, Views, ViewTools } from "./View"
 import type { LayoutScreen, Router, RouterState } from "../core/Router"
 import { unsafeCoerce } from "../core/coerce"
+import { detached } from "../core/services"
 
 /** The outlet draws any routes: it reads the state as the router's schema has it,
  * which is the value the router keeps, before the routes type it. */
@@ -135,7 +136,7 @@ export const mount = <Rt extends AnyRoute>(
   Effect.gen(function*() {
     // What a view asks for (a navigation, a change to the cache) runs in this
     // scope, and ends with it.
-    const run = yield* FiberSet.makeRuntime<never>()
+    const run = yield* detached(FiberSet.makeRuntime<never>())
     // The document it draws with, and what addresses are resolved against: given, or
     // the page's (read only when none is given).
     const doc = options.document ?? document

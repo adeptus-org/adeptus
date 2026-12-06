@@ -1,5 +1,6 @@
 import { Effect, FiberSet, Layer } from "effect"
 import * as Renderer from "../core/Renderer"
+import { detached } from "../core/services"
 import type { AnyRoute } from "../core/Route"
 import type { LayoutScreen, Screen } from "../core/Router"
 import { install } from "./Motion"
@@ -42,7 +43,7 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
     Effect.gen(function*() {
       // A view transition's update is a callback of the document's: it runs the
       // publishing in this scope, and ends with it.
-      const promise = yield* FiberSet.makeRuntimePromise<never>()
+      const promise = yield* detached(FiberSet.makeRuntimePromise<never>())
       const focusTarget = options.focus ??
         (() => typeof document === "undefined" ? null : document.querySelector<HTMLElement>("[data-router-focus]"))
       const focus = () => focusTarget()?.focus({ preventScroll: true })

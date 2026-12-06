@@ -12,6 +12,7 @@ import { isRouteQuery } from "../core/RouteQuery"
 import type { AnyRouteQuery } from "../core/RouteQuery"
 export { LateEntry, PAYLOAD_ID, ServerPayload, ShippedEntry }
 import { unsafeCoerce } from "../core/coerce"
+import { appServices } from "../core/services"
 import * as Navigation from "../navigation/Navigation"
 import * as defaults from "../web/defaults"
 import { Outlet } from "../web/Outlet"
@@ -221,7 +222,9 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     // is a 302; a refusal goes to the client, which shows it (403, or 500 for a defect).
     const initialGuards = new Map<AnyRoute, Context.Context<never>>()
     if (chain && chain.page.invalid === null) {
-      const app = yield* Effect.context<AppServices<Routes>>()
+      // Without this fiber's Scope and span, as the router keeps them: a load they are
+      // provided to runs in its own scope, under its own span.
+      const app = appServices(yield* Effect.context<AppServices<Routes>>())
       const guardedBy = yield* runGuards([...chain.layouts, chain.page], url, app, undefined, (at, context) => initialGuards.set(at.route, context))
       if (guardedBy._tag === "Redirect") {
         return done(new Response(null, { status: 302, headers: { location: new URL(guardedBy.href, url).href } }))
