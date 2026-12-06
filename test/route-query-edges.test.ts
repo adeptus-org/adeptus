@@ -143,4 +143,35 @@ describe("Route.query: what a review found", () => {
         expect(shown(router)).toBe(1)
         yield* Fiber.join(acting)
       })))
+
+  // Pending (NOTES.md, "Cache de Query por sesión"): the query's cache is the app's
+  // for as long as the router lives, whoever is signed in. An entry fetched for
+  // one user is fresh for the next one, until it goes stale or is invalidated. The
+  // test says what should happen, and fails today: it passes once the cache, its
+  // overlays and what the router follows rotate with the identity.
+  it.fails("another user signed in on the same tab does not see the entry fetched for the first", () =>
+    Effect.runPromise(
+      Effect.gen(function*() {
+        yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+        const session = { user: "alice" }
+        class Mine extends Query.Service<Mine>()("test/edges/Mine", { success: Schema.String, staleTime: "1 minute" }) {
+          // Reads who is signed in as it fetches: nothing in its arguments says who.
+          static readonly layer = this.toLayer(() => Effect.sync(() => `inbox of ${session.user}`))
+        }
+        const inbox = Route.define("/inbox", { id: "inbox", query: () => Route.query(Mine, {}) })
+        const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+        const memory = yield* Navigation.makeMemory("https://app.test/inbox")
+        const cache = yield* Layer.build(Layer.provideMerge(Mine.layer, Query.layer()))
+        const router = yield* Router.make({ routes: [inbox, home] }).pipe(
+          Effect.provide(cache),
+          Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+        )
+        yield* settle(router)
+        expect(shown(router)).toBe("inbox of alice")
+        yield* router.navigate("/")
+        session.user = "bob"
+        yield* router.navigate("/inbox")
+        expect(shown(router)).toBe("inbox of bob")
+      }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())),
+    ))
 })
