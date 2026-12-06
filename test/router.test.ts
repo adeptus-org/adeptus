@@ -1,4 +1,5 @@
 import { Data, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { Route, Router } from "../src/router"
@@ -64,6 +65,10 @@ async function withRouter<A>(
 ) {
   const f = fixture()
   const program = Effect.gen(function*() {
+    // Time is the test's, not the machine's: a fiber moves the TestClock a millisecond
+    // a turn, so every sleep (a loader's, the test's own) ends in the order its
+    // durations say, however busy the machine is.
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     if (entry.before) yield* entry.before
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`, entry)
     const router = yield* Router.make({ routes: f.routes }).pipe(
@@ -72,8 +77,8 @@ async function withRouter<A>(
     if (entry.wait !== false) yield* settle(router)
     return yield* body(router, memory, f)
   })
-  // The cache over a store the test can see: KeyValueStore in memory.
-  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+  // The cache over a store the test can see: KeyValueStore in memory, on the test's clock.
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 
