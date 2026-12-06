@@ -159,6 +159,37 @@ se ve 2). Los optimistas de las acciones son los del `Store` (`patch`/`keep`), s
 entrada. F5 y Atrás usan el snapshot de la entrada del historial (`persist`), con la versión de su
 clave. La decisión de dejar las queries de effect/ui está en [NOTES.md](NOTES.md).
 
+### Guards y sesión
+
+Un guard corre antes de que su rama lea nada (sus datos, los de sus hijas, sus resources, una acción
+enviada a ella), padre → hijo y en orden. Deja pasar dando servicios a la rama, falla con un error
+tipado (en el origen o el destino, como una carga) o redirige:
+
+```ts
+const requireUser = Route.guard(Effect.gen(function*() {
+  const user = yield* (yield* Session).current           // la sesión de la app
+  if (!user) return yield* Route.redirect("/login")
+  return Context.make(CurrentUser, user)                  // lo que da a la rama
+}))
+
+Route.define("/projects/:id", { id: "project-layout", guards: [requireUser, requireMember], … })
+```
+
+Lo que da un guard lo usan los siguientes y toda la rama, y la app ya no tiene que darlo (no
+compila al revés: una ruta fuera de la rama sí lo pide). Un redirect en un clic termina en el destino
+sin dejar la dirección protegida en el historial y resuelve `router.navigate` una vez; en Atrás, una
+recarga o la primera pantalla la reemplaza; en el servidor es un 302. Entre hijas de un mismo layout
+sus guards no se repiten.
+
+Quién es la sesión lo dice la app, no un guard: `Session.SessionIdentity` (con `Session.fromRef` sobre
+el `SubscriptionRef` de la sesión, o `Session.fixed` por petición en un servidor). Cuando cambia, sin
+navegar, el router no muestra nada más de la sesión anterior: rota su Store (memoria, cargas en vuelo,
+storage y versiones), descarta los snapshots y los renders de otra identidad, y vuelve a decidir la
+pantalla. En la demo, el panel cambia entre Alice y Bob, y puede retener la respuesta de Alice.
+
+Un resource también puede ser una query (`notes: Route.query(NotesOf, { artwork: data.artwork })`):
+se guarda como la entrada de la query, compartida por cualquier ruta que la lea con cualquier nombre.
+
 ### Primera pantalla en el servidor
 
 `ServerRouter.handler({ routes, pages, template, dom })` (en `src/router/server`) es
@@ -187,8 +218,8 @@ falta para cambiarlo.
 `npm run dev:ssr` corre `server.ts`: Vite en `middlewareMode`, que convierte cada petición en un
 `Request` estándar y carga `src/entry-server.ts` con `ssrLoadModule`.
 
-Pendiente: streaming, guards por rama (middleware) con redirect, queries en `resources`, acciones
-tipadas en las vistas, dibujar en el servidor las pantallas de error. linkedom no refleja algunas
+Pendiente: streaming, acciones tipadas en las vistas, dibujar en el servidor las pantallas de error
+(ver [NOTES.md](NOTES.md)). linkedom no refleja algunas
 propiedades como atributos (`form.method`): el HTML del servidor es para verse, el cliente lo
 reemplaza al arrancar.
 
