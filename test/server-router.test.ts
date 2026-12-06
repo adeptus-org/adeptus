@@ -1,11 +1,9 @@
 // The first screen rendered on a server, and drawn by the client from what it shipped.
 import { Effect, Layer, Schema } from "effect"
-import { Query } from "effect/ui"
 import { parseHTML } from "linkedom"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
-import * as QueryHydration from "../src/router/core/QueryHydration"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { Page } from "../src/router/web"
 
@@ -79,7 +77,12 @@ describe("ServerRouter.handler", () => {
     expect(view).toContain("<h1>Project 1 &lt;b&gt;&amp;&lt;/b&gt;</h1>")
     expect(fetches).toEqual(["1"])
     expect(payload).toMatchObject({ href: "/projects/1", screen: "Ready", routeId: "detail", rendered: true })
-    expect(Object.keys(payload.query)).toEqual(["test/server/ProjectById"])
+    // Only what the screen reads: the layout and the page share one entry.
+    expect(payload.entries).toEqual([{
+      key: 'query:test/server/ProjectById:{"id":"1"}',
+      query: "test/server/ProjectById",
+      result: { _tag: "Success", value: { id: "1", title: "Project 1 <b>&</b>" } },
+    }])
   })
 
   it("keeps the payload safe inside its script", async () => {
@@ -99,29 +102,29 @@ describe("ServerRouter.handler", () => {
   it("a loader that is not a query's runs on the client only: the server loads none of its screen", async () => {
     homeLoads = 0
     const served = await render("/")
-    expect(served.payload).toMatchObject({ screen: "Loading", rendered: false, query: {} })
+    expect(served.payload).toMatchObject({ screen: "Loading", rendered: false, entries: [] })
     expect(homeLoads).toBe(0)
     await Effect.runPromise(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/")
       const router = yield* Router.make({ routes }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
-    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, Layer.provideMerge(ProjectById.layer, Query.layer()))), Effect.scoped))
+    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped))
     expect(homeLoads).toBe(1)
   })
 
-  it("the client hydrates the cache and draws the screen at once, without fetching", async () => {
+  it("the client adopts the shipped entries and draws the screen at once, without fetching", async () => {
     const { payload } = await render("/projects/2")
     fetches.length = 0
     const screen = await Effect.runPromise(Effect.gen(function*() {
-      yield* QueryHydration.hydrate(payload.query)
       const memory = yield* Navigation.makeMemory("https://app.test/projects/2")
-      const router = yield* Router.make({ routes }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      const router = yield* Router.make({ routes, hydrate: payload.entries }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      )
       // Drawn as Router.make returns: nothing was waited for.
       const first = router.snapshot()
-      yield* QueryHydration.closeWindow
       return { first: first.screen, source: first.source }
     }).pipe(
-      Effect.provide(Layer.mergeAll(Store.layerMemory, Layer.provideMerge(ProjectById.layer, Query.layer()))),
+      Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)),
       Effect.scoped,
     ))
     expect(screen.first).toMatchObject({ _tag: "Ready", routeId: "detail", data: { title: "Project 2 <b>&</b>" } })

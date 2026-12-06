@@ -1,14 +1,12 @@
 import { Effect, Exit, Layer, Option, Schema } from "effect"
-import { Query } from "effect/ui"
 import { Router } from "../core/Router"
 import type { RouterState } from "../core/Router"
 import { matchChain } from "../core/Route"
 import type { AnyRoute, ErrorOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
-import { dehydrate } from "../core/QueryHydration"
-import { PAYLOAD_ID, ServerPayload } from "../core/ServerPayload"
-export { PAYLOAD_ID, ServerPayload }
+import { PAYLOAD_ID, ServerPayload, ShippedEntry } from "../core/ServerPayload"
+export { PAYLOAD_ID, ServerPayload, ShippedEntry }
 import { unsafeCoerce } from "../core/coerce"
 import * as Navigation from "../navigation/Navigation"
 import * as defaults from "../web/defaults"
@@ -114,10 +112,10 @@ const defaultStatus = (state: RouterState<AnyRoute>) => {
  * Effect<Response>`, over the standard `Request` and `Response` alone.
  *
  * Each request gets a router of its own: its history in memory at the request's URL,
- * an empty store and query cache, and a renderer that draws at once. The first
+ * an empty store, and a renderer that draws at once. The first
  * screen settles (its data and its views' code), and is drawn into the template
  * with the same views the client has, over the server's DOM. Its resources are left
- * to the client. The query cache's entries go with it, for the client to hydrate.
+ * to the client. The entries of the queries it read go with it, for the client to adopt.
  *
  * A screen whose data is not all a query's (the client could not draw it without the
  * network), or whose views cannot run on the server, is left to the client: the
@@ -129,6 +127,7 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
 (request: Request): Effect.Effect<Response, never, AppServices<Routes>> =>
   Effect.gen(function*() {
     const url = new URL(request.url)
+    const render = crypto.randomUUID()
     const views = yield* Page.table(options.routes, options.pages)
     // Decided from the routes before anything loads: a screen whose data is not all a
     // query's could not be drawn by the client without the network, so the server
@@ -146,7 +145,8 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
         screen: !chain ? "NotFound" : chain.page.invalid !== null ? "Invalid" : "Loading",
         routeId: chain?.page.route.id ?? null,
         rendered: false,
-        query: {},
+        render,
+        entries: [],
       })
     }
     // Draws at once, once the views' code is here: a lazy view loads before the commit.
@@ -161,14 +161,27 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
     const status = options.status?.(unsafeCoerce<RouterState<TreeOf<Routes>>>(state)) ?? defaultStatus(state)
     // Every route of the screen reads a query (decided above): drawn if it is Ready.
     const drawable = screen._tag === "Ready"
-    const query = yield* dehydrate
+    // Only the entries this screen reads, each encoded with its own query's JSON codec:
+    // nothing else the store holds goes to the page.
+    const entries: Array<ShippedEntry> = []
+    for (const at of [...chain.layouts, chain.page]) {
+      const query = at.route.queryOf(at.params, url, at.search)
+      const key = at.route.keyOf(at.params, url, at.search)
+      const held = router.store.peek(key, Number.POSITIVE_INFINITY)
+      if (!query || !held || entries.some((entry) => entry.key === key)) continue
+      const value = yield* Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(held.data))
+      if (Option.isSome(value)) {
+        entries.push({ key, query: query.source.definition.name, result: { _tag: "Success", value: value.value } })
+      }
+    }
     const payload = (rendered: boolean): ServerPayload => ({
+      render,
       href: screen.href,
       status,
       screen: screen._tag,
       routeId: screen.routeId,
       rendered,
-      query,
+      entries,
     })
 
     // The app's server DOM (linkedom in the demo): provisional, see NOTES.md (linkedom).
@@ -196,7 +209,7 @@ export const handler = <const Routes extends ReadonlyArray<AnyRoute>, const Page
     return documentOf(dom, payload(rendered))
   }).pipe(
     Effect.scoped,
-    Effect.provide(Layer.mergeAll(Navigation.layerMemory(request.url), Store.layerMemory, Query.layer())),
+    Effect.provide(Layer.mergeAll(Navigation.layerMemory(request.url), Store.layerMemory)),
     Effect.catchCause((cause) =>
       Effect.as(
         Effect.logError("The server could not render the page.", cause),

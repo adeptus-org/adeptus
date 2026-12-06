@@ -344,11 +344,9 @@ async function scenario(type, mode) {
   await browser.close()
 }
 
-// With the store over localStorage, another tab finds there what the store keeps:
-// a project's notes and members. The project itself is the query's (ProjectById),
-// whose cache is the tab's memory and whose snapshot is the history entry's: the
-// other tab, a new entry, loads it from the network, and then draws the notes and
-// members the first tab kept, without waiting for them.
+// With the store over localStorage, another tab draws what the first one loaded at
+// once (the project's query entry and its notes and members, all in the store), and
+// loads it again behind it.
 async function anotherTab(type) {
   const browser = await type.launch()
   const context = await browser.newContext()
@@ -360,15 +358,19 @@ async function anotherTab(type) {
   const second = await context.newPage()
   await second.goto(BASE + PRISMA, { waitUntil: "commit" })
   await until(second, () => document.querySelector("#view h1") !== null || document.querySelector("#view .skeleton") !== null)
-  const seen = await second.evaluate(() => ({ skeleton: document.querySelector("#view .skeleton") !== null }))
-  await settled(second, "Prisma")
-  const drawn = await second.evaluate(() => ({
-    members: document.querySelector("[data-section=members] .notes-content")?.dataset.state,
+  const seen = await second.evaluate(() => ({
+    skeleton: document.querySelector("#view .skeleton") !== null,
+    h1: document.querySelector("#view h1")?.textContent,
     source: document.querySelector("#source").textContent,
+    members: document.querySelector("[data-section=members] .notes-content")?.dataset.state,
   }))
   console.log(`${type.name()}, otra pestaña con localStorage`)
-  check("otra pestaña: el proyecto es de la query, viene de la red (skeleton)", seen.skeleton && drawn.source === "red", { seen, drawn })
-  check("otra pestaña: notas y miembros guardados por la primera, sin esperarlos", drawn.members === "Ready", drawn)
+  check(
+    "otra pestaña dibuja lo que guardó la primera (la entrada de la query y sus resources), sin skeleton, y revalida",
+    !seen.skeleton && seen.h1 === "Prisma" && seen.source.includes("localStorage") && seen.members === "Ready",
+    seen,
+  )
+  await until(second, () => document.querySelector("#source").textContent === "red")
   await browser.close()
 }
 
@@ -429,8 +431,9 @@ async function serverRendered(type) {
   check(
     "SSR: el HTML trae la ficha pintada y el payload con la entrada de la query",
     view.includes('<h1 class="view-title">Atlas</h1>') && view.includes("Diseño editorial") && payload?.rendered === true &&
-      payload?.status === 200 && payload?.query?.["demo/ProjectById"]?.length === 1,
-    { view: view.slice(0, 200), payload: payload && { ...payload, query: Object.keys(payload.query) } },
+      payload?.status === 200 && payload?.entries?.length === 1 && payload.entries[0].query === "demo/ProjectById" &&
+      payload.entries[0].result._tag === "Success",
+    { view: view.slice(0, 200), payload: payload && { ...payload, entries: payload.entries?.map((entry) => entry.key) } },
   )
   const asked = []
   page.on("request", (request) => {
@@ -458,8 +461,9 @@ async function serverRendered(type) {
   // And from there it is the client's router: an action goes to the API as always.
   await press(page, ".favorite-heart")
   await until(page, () => document.querySelector(".detail-meta")?.textContent.includes("Sí"))
-  await until(page, () => document.querySelector("#source").textContent === "red")
-  check("SSR: después, la acción y su revalidación van a la API", asked.length >= 1, asked)
+  // The change (a POST) and the screen's refresh after it (a GET of the project).
+  for (let i = 0; i < 100 && asked.length < 2; i++) await page.waitForTimeout(50)
+  check("SSR: después, la acción y su revalidación van a la API", asked.length === 2 && asked[1].endsWith(ATLAS.slice("/projects".length)), asked)
   await browser.close()
 }
 
