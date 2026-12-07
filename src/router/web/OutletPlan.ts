@@ -1,9 +1,8 @@
 import { Array as Arr, Boolean as Bool, Option, Predicate, Schema } from "effect"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
-import { Values } from "../core/Route"
-import { LayoutScreen, layoutsOf, Screen } from "../core/Router"
-import type { ReadyScreen } from "../core/Router"
+import type { RouteId } from "../core/Ids"
+import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../core/Router"
 import { key as storeKey } from "../core/Store"
 import type { AnyFrameProps, AnyReadyProps, DrawnRoute, ErrorViewProps, Slot, View, ViewTools } from "./View"
 
@@ -13,8 +12,10 @@ import type { AnyFrameProps, AnyReadyProps, DrawnRoute, ErrorViewProps, Slot, Vi
  * to tell come out. No DOM is read or written here, so each rule is tested by itself,
  * and the outlet's `apply` only does what a plan says.
  *
- * Its data are schemas first, each type derived from its schema. What draws a view is
- * a function, which a schema can only say is one: its type says the rest.
+ * Its data are schemas first, each type derived from its schema, and what names a
+ * route, a screen or an address is the core's own field, never said again here: what
+ * the core says an id is, the plan says too. What draws a view is a function, which a
+ * schema can only say is one: its type says the rest.
  */
 
 type ScreenData = typeof Screen.Type
@@ -24,9 +25,10 @@ type ReadyData = typeof ReadyScreen.Type
 
 /** What a view on screen shows of its route, and is told of when it changes. */
 export const Content = Schema.Struct({
-  data: Schema.Unknown,
+  data: ReadyScreen.fields.data,
+  /** A page's or a layout's, each with its own states: compared, never read. */
   resources: Schema.Unknown,
-  search: Values,
+  search: ReadyScreen.fields.search,
 })
 export type Content = typeof Content.Type
 
@@ -46,8 +48,8 @@ export const told = (shown: Content, next: Content): Option.Option<Content> =>
 
 /** A layout on screen, as the decision reads it. */
 export const MountedLayout = Schema.Struct({
-  routeId: Schema.String,
-  key: Schema.String,
+  routeId: LayoutScreen.fields.routeId,
+  key: LayoutScreen.fields.key,
   /** Drawn without its view, whose module was not there: to be replaced once it is. */
   standIn: Schema.Boolean,
 })
@@ -55,15 +57,15 @@ export type MountedLayout = typeof MountedLayout.Type
 
 /** A route's frame on screen. */
 export const MountedFrame = Schema.Struct({
-  routeId: Schema.String,
-  href: Schema.String,
+  routeId: ReadyScreen.fields.routeId,
+  href: ReadyScreen.fields.href,
 })
 export type MountedFrame = typeof MountedFrame.Type
 
 /** The page on screen: the screen it is of, by its id, and what it shows of its route
  * (only a ready one shows any). */
 export const MountedPage = Schema.Struct({
-  screenId: Schema.Number,
+  screenId: ReadyScreen.fields.screenId,
   content: Schema.Option(Content),
 })
 export type MountedPage = typeof MountedPage.Type
@@ -80,7 +82,7 @@ export const Mounted = Schema.Struct({
 export type Mounted = typeof Mounted.Type
 
 /** The views of the routes, as the decision reads them. */
-export type Lookup = (routeId: string | null) => DrawnRoute | undefined
+export type Lookup = (routeId: RouteId | null) => DrawnRoute | undefined
 
 /** The view of a slot, if its code is here now. */
 const here = <Props>(slot: Slot<Props> | undefined): Option.Option<View<Props>> => Option.fromNullishOr(slot?.now())
@@ -185,8 +187,7 @@ export const FramePlan = Schema.Union([
   Schema.TaggedStruct("Keep", {}),
   /** The route's frame is drawn, and the page in its slot. */
   Schema.TaggedStruct("Mount", {
-    routeId: Schema.String,
-    href: Schema.String,
+    ...MountedFrame.fields,
     draw: FrameDraw,
   }),
 ]).pipe(Schema.toTaggedUnion("_tag"))

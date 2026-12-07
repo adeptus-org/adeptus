@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { RouteId } from "./Ids"
 import { Lifetime } from "./Store"
 
 /**
@@ -48,7 +49,7 @@ export const ServerPayload = Schema.Struct({
   href: Schema.String,
   status: Schema.Number,
   screen: Schema.Literals(["Loading", "Ready", "Failed", "Invalid", "NotFound"]),
-  routeId: Schema.NullOr(Schema.String),
+  routeId: Schema.NullOr(RouteId),
   /** Whether the HTML has the screen drawn, or only the page around it (the client draws it). */
   rendered: Schema.Boolean,
   entries: Schema.Array(ShippedEntry),

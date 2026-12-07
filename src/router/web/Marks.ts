@@ -1,5 +1,6 @@
 import { Duration, Effect, FiberHandle, Option } from "effect"
 import type { Scope } from "effect"
+import type { NavigationId } from "../core/Ids"
 import type { AnyRoute } from "../core/Route"
 import type { ActionRun, ActionRunStatus, OriginPhase, Router, RouterState } from "../core/Router"
 import { RouterState as RouterStateSchema } from "../core/Router"
@@ -51,7 +52,7 @@ export const make = <Rt extends AnyRoute>(
     // The element that started the navigation under way says its phase, as
     // `data-navigation` ("pending", "committing", "failed"), for its own animation:
     // CSS reads it, and a view that needs more listens with `linkState`.
-    let marked = Option.none<{ readonly element: Element; readonly id: number }>()
+    let marked = Option.none<{ readonly element: Element; readonly id: NavigationId }>()
     // The wait before an element says "pending": a fiber of the outlet's scope, on the
     // app's clock (a `TestClock` in tests), and stopped with the outlet.
     const timer = yield* FiberHandle.make<void, never>()
@@ -69,7 +70,7 @@ export const make = <Rt extends AnyRoute>(
     }
 
     /** What an element says in each phase of the navigation it started. */
-    const sayPhase: { readonly [P in OriginPhase]: (element: Element, id: number) => void } = {
+    const sayPhase: { readonly [P in OriginPhase]: (element: Element, id: NavigationId) => void } = {
       pending: (element, id) => {
         if (element.getAttribute("data-navigation") === "pending" || waiting) return
         waiting = true

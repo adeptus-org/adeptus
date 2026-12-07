@@ -1,6 +1,7 @@
 import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Result, Schema, Scope, Stream } from "effect"
 import { Router } from "../core/Router"
 import type { RouterState } from "../core/Router"
+import type { RouteId } from "../core/Ids"
 import { matchChain, runGuards } from "../core/Route"
 import type { AnyRoute, ErrorOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
@@ -235,7 +236,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     // The session the request is for, as the app provides it (SessionIdentity.fixed, say).
     const identity = yield* (yield* SessionIdentity).current
     const views = yield* Page.table(options.routes, options.pages)
-    const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: string | null) =>
+    const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: RouteId | null) =>
       done(documentOf(options.dom(options.template), {
         href: url.pathname + url.search,
         status,

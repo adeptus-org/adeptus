@@ -2,6 +2,7 @@ import { Cause, Duration, Effect, Exit, Option, Result, Schema, Scope } from "ef
 import { Context as ContextModule } from "effect"
 import type { Context } from "effect"
 import { unsafeCoerce } from "./coerce"
+import type { RouteId } from "./Ids"
 import { appServices } from "./services"
 import { synchronousExit } from "./synchronous"
 import type { CacheKey, Store } from "./Store"
@@ -492,7 +493,7 @@ type DecodedSearch<SS extends SearchSchema | undefined> = SS extends SearchSchem
 
 /** What every route has, whatever its params, data and errors. */
 export interface AnyRoute {
-  readonly id: string
+  readonly id: RouteId
   readonly path: string
   readonly params: ParamsSchema | undefined
   readonly search: SearchSchema | undefined
@@ -597,7 +598,7 @@ const DEFAULT_STALE = Duration.seconds(30)
  * route's own schemas, which is what they were typed for. */
 interface ErasedSpec {
   readonly path: string
-  readonly id: string
+  readonly id: RouteId
   readonly params?: ParamsSchema
   readonly search?: SearchSchema
   readonly load?: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown> | AnyRouteQuery

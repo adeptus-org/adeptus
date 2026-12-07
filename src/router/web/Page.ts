@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 import type { AnyRoute, ErrorOf, RoutesOf } from "../core/Route"
 import { flatten } from "../core/Route"
+import type { RouteId } from "../core/Ids"
 import { unsafeCoerce } from "../core/coerce"
 import { MotionInput } from "./Motion"
 import { fromEntries, lazy as lazyView } from "./View"
@@ -128,7 +129,7 @@ export const table = <Rt extends AnyRoute>(
   Effect.suspend(() => {
     const tree = flatten(routes)
     // An id is what the router's state and the pages are keyed by: one route each.
-    const byId = new Map<string, Set<AnyRoute>>()
+    const byId = new Map<RouteId, Set<AnyRoute>>()
     for (const route of tree) byId.set(route.id, (byId.get(route.id) ?? new Set()).add(route))
     const shared = [...byId].filter(([, all]) => all.size > 1).map(([id]) => id)
     const seen = new Map<AnyRoute, number>()

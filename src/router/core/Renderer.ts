@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import type { ViewUnavailable } from "./errors"
+import { RouteId } from "./Ids"
 import type { Screen } from "./Router"
 
 /**
@@ -51,7 +52,7 @@ export type TargetState = typeof TargetState.Type
 /** What a screen about to be drawn needs: its routes, the layouts outermost first and
  * the page last, and the state the page is drawn in. */
 export const Target = Schema.Struct({
-  routeIds: Schema.Array(Schema.String),
+  routeIds: Schema.Array(RouteId),
   state: TargetState,
 })
 export type Target = typeof Target.Type

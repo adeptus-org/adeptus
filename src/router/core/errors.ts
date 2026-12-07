@@ -1,5 +1,6 @@
 import { Schema, SchemaIssue } from "effect"
 import { unsafeCoerce } from "./coerce"
+import { RouteId } from "./Ids"
 
 /**
  * The router's errors, as schemas: each is a `Schema.TaggedError`, so it can be
@@ -28,7 +29,7 @@ export class RouteNotFound extends Schema.TaggedError<RouteNotFound>()("RouteNot
  * branch would be one to both. */
 export class InvalidRoutes extends Schema.TaggedError<InvalidRoutes>()("InvalidRoutes", {
   /** Each intent declared twice on one branch, with the ids of the routes that declare it. */
-  intents: Schema.Array(Schema.Struct({ intent: Schema.String, routeIds: Schema.Array(Schema.String) })),
+  intents: Schema.Array(Schema.Struct({ intent: Schema.String, routeIds: Schema.Array(RouteId) })),
 }) {
   override get message() {
     const said = this.intents.map(({ intent, routeIds }) => `"${intent}" (${routeIds.join(", ")})`)
@@ -50,7 +51,7 @@ export class InvalidQueryArgs extends Schema.TaggedError<InvalidQueryArgs>()("In
 
 /** A synchronous cache-key lookup encountered an asynchronous query encoder. */
 export class AsyncQueryKey extends Schema.TaggedError<AsyncQueryKey>()("AsyncQueryKey", {
-  routeId: Schema.String,
+  routeId: RouteId,
 }) {
   override get message() {
     return `The cache key for ${this.routeId} needs an asynchronous encoder. Use route.cacheKeyEffect().`
@@ -73,7 +74,7 @@ export class RedirectLoop extends Schema.TaggedError<RedirectLoop>()("RedirectLo
 /** A query's key could not be worked out because its codec died: a bug of the app's
  * schema, not arguments it refuses. The cause is kept whole. */
 export class QueryKeyDefect extends Schema.TaggedError<QueryKeyDefect>()("QueryKeyDefect", {
-  routeId: Schema.String,
+  routeId: RouteId,
   cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
 }) {
   override get message() {
@@ -136,7 +137,7 @@ const messageOf = (error: unknown) =>
 
 /** The schema of `LoadFailed`, whose payload is `unknown`: what decoding gives. */
 export class LoadFailedSchema extends Schema.TaggedError<LoadFailedSchema>()("LoadFailed", {
-  routeId: Schema.String,
+  routeId: RouteId,
   error: Schema.Unknown,
 }) {
   override get message() {
@@ -149,7 +150,7 @@ export interface LoadFailed<E = unknown> extends LoadFailedSchema {
   readonly error: E
 }
 
-type LoadFailedClass = (new<E>(props: { readonly routeId: string; readonly error: E }) => LoadFailed<E>) & typeof LoadFailedSchema
+type LoadFailedClass = (new<E>(props: { readonly routeId: RouteId; readonly error: E }) => LoadFailed<E>) & typeof LoadFailedSchema
 
 /** Built with the error it carries, whose type it then has; the schema besides. The
  * class keeps what it is given, so the generic constructor says what it does. */
@@ -158,7 +159,7 @@ export const LoadFailed = unsafeCoerce<LoadFailedClass>(LoadFailedSchema)
 /** The loader died: a bug, not an expected failure. The cause is kept whole, and only
  * a real `Cause` decodes as one. */
 export class LoadDefect extends Schema.TaggedError<LoadDefect>()("LoadDefect", {
-  routeId: Schema.String,
+  routeId: RouteId,
   cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
 }) {
   override get message() {
@@ -176,7 +177,7 @@ export type LoadError<E> = LoadFailed<E> | LoadDefect
  * did not load). Kept at the origin like a load error: the URL does not move, and a
  * retry finds whatever data is still fresh. */
 export class ViewUnavailable extends Schema.TaggedError<ViewUnavailable>()("ViewUnavailable", {
-  routeId: Schema.String,
+  routeId: RouteId,
   /** Why, as the renderer said it. */
   reason: Schema.String,
 }) {
@@ -218,7 +219,7 @@ export const ActionFailed = unsafeCoerce<ActionFailedClass>(ActionFailedSchema)
 /** A guard of the action or an enclosing layout refused the submitted operation. */
 export class ActionGuardFailed extends Schema.TaggedError<ActionGuardFailed>()("ActionGuardFailed", {
   intent: Schema.String,
-  routeId: Schema.String,
+  routeId: RouteId,
   error: Schema.Unknown,
 }) {
   override get message() { return messageOf(this.error) }
