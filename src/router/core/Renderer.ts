@@ -72,15 +72,16 @@ export const Renderer = Context.Reference<{
    * with `ViewUnavailable`, and the URL does not move. What cannot wait (Back, a
    * reload, an `immediate` commit) takes the screen as a `Failed` one with that
    * error when its page's view cannot be had, and is drawn without a layout's that
-   * cannot. A `Ready` screen has its views. Left out, there is nothing to get ready.
+   * cannot. A `Ready` screen has its views. A renderer with nothing to get ready
+   * succeeds at once.
    */
-  readonly prepare?: (target: Target) => Effect.Effect<void, ViewUnavailable>
-}>("effect-router/Renderer", { defaultValue: () => ({ show: (_, apply) => apply }) })
+  readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
+}>("effect-router/Renderer", { defaultValue: () => ({ show: (_, apply) => apply, prepare: () => Effect.void }) })
 
 /** What a renderer does: the reference's own shape, derived from it. */
 export type RendererShape = typeof Renderer.Service
 
-/** The default: publishes at once and does nothing else. */
-export const immediate: RendererShape = { show: (_, apply) => apply }
+/** The default: publishes at once, has nothing to get ready, and does nothing else. */
+export const immediate: RendererShape = Renderer.defaultValue()
 
 export const layer = (renderer: RendererShape): Layer.Layer<never> => Layer.succeed(Renderer, renderer)
