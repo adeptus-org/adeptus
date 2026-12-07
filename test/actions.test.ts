@@ -1,5 +1,6 @@
 import { Data, Effect, Fiber, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
+import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Route, Router } from "../src/router"
 import { Store, Navigation } from "../src/router/advanced"
@@ -56,6 +57,10 @@ type R = F["routes"][number]
 const run = <A>(body: (router: RouterService<R>, f: F, entries: () => Array<string>) => Effect.Effect<A, unknown>) => {
   const f = fixture()
   const program = Effect.gen(function*() {
+    // Time is the test's, not the machine's: a fiber moves the TestClock a millisecond
+    // a turn, so every sleep (an action's, a loader's, the test's own) ends in the order
+    // its durations say, however busy the machine is.
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make<R>({ routes: f.routes }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
@@ -63,7 +68,7 @@ const run = <A>(body: (router: RouterService<R>, f: F, entries: () => Array<stri
     yield* Effect.sleep("10 millis")
     return yield* body(router, f, memory.entries)
   })
-  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 
