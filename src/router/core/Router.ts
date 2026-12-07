@@ -2677,12 +2677,17 @@ export const make = <Rt extends AnyRoute>(
           bySource.clear()
           yield* publish({ screen: cleared(now().screen), actions: {}, runs: [], pending: null, origin: null, linkFailure: null })
             .pipe(Effect.catchCause(reportDrawFailure))
-          yield* Scope.close(previous.scope, Exit.interrupt())
-          yield* releaseReserved
-          yield* FiberSet.clear(screenFibers)
-          reserved.clear()
-          yield* store.rotate(next)
-          yield* Deferred.succeed(nextGeneration.ready, undefined)
+          // The new session is ready only once its store is its own; what waits for it is
+          // told how that ended, a failure too. A cleanup of the session before that fails
+          // is logged: it does not keep the new one from starting.
+          yield* Effect.gen(function*() {
+            yield* Scope.close(previous.scope, Exit.interrupt())
+              .pipe(Effect.catchCause(reportBackground("The session before could not be cleaned up")))
+            yield* releaseReserved
+            yield* FiberSet.clear(screenFibers)
+            reserved.clear()
+            yield* store.rotate(next)
+          }).pipe(Effect.onExit((exit) => Deferred.done(nextGeneration.ready, exit)))
           const request = ownRequest("reload")
           const id = nextNavigation()
           yield* Effect.forkIn(Effect.flatMap(counted(decideAs(request, id)), rendering), nextGeneration.scope)
