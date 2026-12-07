@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Duration, Effect, Exit, Layer, Match, MutableRef, Option, Order, Predicate, Ref, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Duration, Effect, Exit, Fiber, FiberSet, Layer, Match, MutableRef, Option, Order, Predicate, Ref, Schema } from "effect"
 import type { Scope } from "effect"
 import { unsafeCoerce } from "./coerce"
 import { appServices } from "./services"
@@ -389,11 +389,28 @@ export const Service = <Self>() =>
             Match.when(Effect.isEffect, (building) => building),
             Match.orElse((fetcher) => Effect.succeed(fetcher)),
           )
-          // A fetch runs with the services of the fiber that runs it before those
-          // captured: a branch that gives its own (a region, a language) is read as
-          // the branch says. What the fetcher took as it was built stays its own.
-          return (args: unknown, fetch: Fetch) =>
-            Effect.updateContext(made(args, fetch), (running: Context.Context<never>) => Context.merge(captured, running))
+          // The fetches of this Layer's fetcher, held after what it acquired so that
+          // they close first: a Layer that closes interrupts and awaits those in
+          // flight before it releases what they use. A reader that leaves while the
+          // Layer lives does not: the store's load goes on for the others. A fetcher
+          // used once its Layer has closed (one given to `Router.make` alone, which
+          // keeps what it was given) runs as it did before, owned by its caller.
+          const running = yield* FiberSet.make<unknown, unknown>()
+          return (args: unknown, fetch: Fetch) => {
+            // A fetch runs with the services of the fiber that runs it before those
+            // captured: a branch that gives its own (a region, a language) is read as
+            // the branch says. What the fetcher took as it was built stays its own.
+            const fetching = Effect.updateContext(made(args, fetch), (own: Context.Context<never>) => Context.merge(captured, own))
+            return Effect.suspend(() =>
+              Match.value(running.state).pipe(
+                Match.tag("Open", () =>
+                  Effect.flatMap(FiberSet.run(running, fetching), (fiber) =>
+                    Effect.onInterrupt(Fiber.join(fiber), () => Fiber.interrupt(fiber)))),
+                Match.tag("Closed", () => fetching),
+                Match.exhaustive,
+              )
+            )
+          }
         }),
       )
     }

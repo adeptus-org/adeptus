@@ -87,11 +87,12 @@ async function withRouter<A>(
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`, entry)
     const router = yield* Router.make({ routes: f.routes }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      Effect.provide(f.queries),
     )
     if (entry.wait !== false) yield* settle(router)
     return yield* body(router, memory, f)
-  })
+    // The queries live as long as the router: a load still running as it starts
+    // goes on with them.
+  }).pipe(Effect.provide(f.queries))
   // The cache over a store the test can see: KeyValueStore in memory, on the test's clock.
   const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)

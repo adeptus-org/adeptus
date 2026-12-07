@@ -102,8 +102,10 @@ describe("a streamed resource that is interrupted on its own", () => {
       pages: [Page.of(page, { views: { ready: (props) => props.document.createTextNode(props.data) } })],
       template: `<!doctype html><html><body><main id="view"></main></body></html>`,
       dom: (html) => parseHTML(html),
+      // Held until the body ends: a late resource's fetch outlives the handler's Effect.
+      requestLayer: () => Layer.mergeAll(Shell.layer, Broken.layer, Sound.layer),
     })
-    const response = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(Layer.mergeAll(Shell.layer, Broken.layer, Sound.layer))))
+    const response = await Effect.runPromise(handle(new Request("https://app.test/")))
     const reader = response.body!.getReader()
     const decoder = new TextDecoder()
     const first = await reader.read()
