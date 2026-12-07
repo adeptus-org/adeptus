@@ -586,9 +586,6 @@ const loadedAgain: { readonly [S in Source]: boolean } = {
   persisted: true,
 }
 
-/** How a load asks the browser's HTTP cache: a load of data memory has held is a
- * revalidation, which asks it to check with the server, not to answer with its copy. */
-const cacheMode = (again: boolean): RequestCache => Bool.match(again, { onTrue: () => "no-cache" as const, onFalse: () => "default" as const })
 
 /** A load's failure as its route's typed load error: the error its loader failed
  * with, or the defect it died of. */
@@ -1043,7 +1040,7 @@ export const make = <Rt extends AnyRoute>(
       const heard = Query.hearing(Option.match(query, { onNone: () => found.route.freshness, onSome: (query) => query.freshness }))
       const key = dataKeyOf(found, url)
       // A load of data memory has held is a revalidation.
-      const cache = cacheMode(force || store.knows(key))
+      const cache = Query.revalidating(force || store.knows(key))
       return readKey(found, {
         key,
         staleMillis: Option.match(query, { onNone: () => found.route.staleMillis, onSome: (query) => query.staleMillis }),
@@ -1201,7 +1198,7 @@ export const make = <Rt extends AnyRoute>(
             // A query built from others: told when they change, as any read of it is.
             const tracked = yield* Query.tracking(store, key, Query.ownMillisOf(query), fetcher(asked.args, {
               signal,
-              cache: cacheMode(store.knows(key)),
+              cache: Query.revalidating(store.knows(key)),
               respond: heard.respond,
             }))
             heard.bind(tracked.bound)
