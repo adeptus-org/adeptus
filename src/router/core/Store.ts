@@ -150,9 +150,11 @@ export class Store extends Context.Service<Store, {
   /** Restores a usable snapshot only when its version and expiry tags are still current. */
   readonly seed: (key: string, data: unknown, version: string, stamp?: Partial<SnapshotStamp>, tags?: ReadonlyArray<string>) => Effect.Effect<boolean>
   /** Puts a value as an answer of the network (a server's render shipped it): fresh
-   * for `staleMillis`, over whatever memory held, and kept in the storage when a
-   * schema is given. */
-  readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly schema?: Codec | undefined; readonly tags?: ReadonlyArray<string>; readonly ifVersion?: string }) => Effect.Effect<void>
+   * and usable for its `lifetime`, over whatever memory held, and kept in the storage
+   * when a schema is given. The lifetime counts from `receivedAt`, by this store's
+   * clock (when the page received it): what has passed since is taken off it. From
+   * now without one, or for one ahead of now. */
+  readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly receivedAt?: number | undefined; readonly schema?: Codec | undefined; readonly tags?: ReadonlyArray<string>; readonly ifVersion?: string }) => Effect.Effect<void>
   /** How much longer the value held under the key is fresh, and may be drawn at all,
    * from now: what a server's render ships with an entry, so the client keeps the
    * response's own timing (`max-age`, `must-revalidate`), not a definition's. None
@@ -853,7 +855,7 @@ export const make: Effect.Effect<
         serially(name)(Effect.gen(function*() {
           // Only over the version asked for, where one is: another was written since.
           const wanted = yield* versionIs(name, Option.fromUndefinedOr(options.ifVersion))
-          const at = now()
+          const at = Math.min(now(), options.receivedAt ?? Number.POSITIVE_INFINITY)
           const { freshFor, usableFor } = options.lifetime
           const usableUntil = Option.match(Option.fromNullOr(usableFor), {
             onNone: () => Number.POSITIVE_INFINITY,

@@ -1,11 +1,13 @@
 // The eight cases of the Effect 4.2.0 review of 1404368: each one as the app sees it.
-import { Context, Deferred, Effect, Layer, Schema, SubscriptionRef } from "effect"
+import { Clock, Context, Deferred, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect"
+import type { Duration } from "effect"
 import { parseHTML } from "linkedom"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
+import type { AnyRoute, RouterOptions } from "../src/router"
 import { ServerRouter } from "../src/router/server"
 import { Page } from "../src/router/web"
 
@@ -112,5 +114,79 @@ describe("a streamed resource that is interrupted on its own", () => {
     expect(rest).toContain("data-router-late")
     expect(rest).toContain("sound")
     expect(rest).toMatch(/<\/body><\/html>$/)
+  })
+})
+
+describe("entries a server shipped, adopted some time after they arrived", () => {
+  const world = () => {
+    const fetches: Array<string> = []
+    class Feed extends Query.Service<Feed>()("test/astra/4/Feed", { success: Schema.String, freshness: "http" }) {
+      static readonly layer = this.toLayer((_, { respond }) =>
+        Effect.sync(() => {
+          fetches.push("feed")
+          respond(new Headers({ "cache-control": "max-age=2, must-revalidate" }))
+          return `feed #${fetches.length}`
+        })
+      )
+    }
+    class Shell extends Query.Service<Shell>()("test/astra/4/Shell", { success: Schema.String, staleTime: "1 minute" }) {
+      static readonly layer = this.toLayer(() => Effect.sync(() => (fetches.push("shell"), "shell")))
+    }
+    const feed = Route.define("/feed", { id: "feed", load: () => Route.query(Feed, {}) })
+    const shell = Route.define("/shell", { id: "shell", load: () => Route.query(Shell, {}), resources: () => ({ feed: Route.query(Feed, {}) }) })
+    const shipped = (key: string, query: string, value: string) => ({
+      key, query, lifetime: { freshFor: 2000, usableFor: 2000 }, result: { _tag: "Success" as const, value },
+    })
+    return {
+      fetches, Feed, Shell, routes: [feed, shell] as const,
+      feedEntry: shipped(Feed.keyOf({})!, "test/astra/4/Feed", "shipped feed"),
+      shellEntry: shipped(Shell.keyOf({})!, "test/astra/4/Shell", "shipped shell"),
+    }
+  }
+  const hydrated = (w: ReturnType<typeof world>, at: string, waited: Duration.Input, hydrate: (receivedAt: number) => RouterOptions<AnyRoute>["hydrate"]) =>
+    Effect.gen(function*() {
+      const receivedAt = yield* Clock.currentTimeMillis
+      yield* TestClock.adjust(waited)
+      const memory = yield* Navigation.makeMemory(`https://app.test${at}`)
+      const router = yield* Router.make({ routes: w.routes, hydrate: hydrate(receivedAt) }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      )
+      yield* router.firstScreen
+      return router
+    })
+  const run = (w: ReturnType<typeof world>, body: Effect.Effect<void, unknown, any>) =>
+    Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, w.Feed.layer, w.Shell.layer)), Effect.provide(TestClock.layer())) as Effect.Effect<void, unknown, never>)
+
+  it("within its max-age: drawn and read without the origin", () => {
+    const w = world()
+    return run(w, Effect.gen(function*() {
+      const router = yield* hydrated(w, "/feed", "1 second", (receivedAt) => ({ identity: "", entries: [w.feedEntry], receivedAt }))
+      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "shipped feed" })
+      expect(yield* w.Feed.get({})).toBe("shipped feed")
+      expect(w.fetches).toEqual([])
+    }))
+  })
+
+  it("past its max-age by the time it is adopted: the next read asks the origin", () => {
+    const w = world()
+    return run(w, Effect.gen(function*() {
+      yield* hydrated(w, "/feed", "5 seconds", (receivedAt) => ({ identity: "", entries: [w.feedEntry], receivedAt }))
+      expect(yield* w.Feed.get({})).toBe("feed #1")
+      expect(w.fetches).toEqual(["feed"])
+    }))
+  })
+
+  it("a late entry counts from when it arrived too", () => {
+    const w = world()
+    return run(w, Effect.gen(function*() {
+      yield* hydrated(w, "/shell", "5 seconds", (receivedAt) => ({
+        identity: "", render: "r", entries: [w.shellEntry],
+        pending: [{ key: w.feedEntry.key, query: w.feedEntry.query }],
+        late: Stream.make({ render: "r", identity: "", entry: w.feedEntry, receivedAt }),
+      }))
+      yield* Effect.yieldNow
+      expect(yield* w.Feed.get({})).toBe("feed #1")
+      expect(w.fetches).toEqual(["feed"])
+    }))
   })
 })

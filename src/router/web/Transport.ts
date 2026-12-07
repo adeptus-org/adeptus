@@ -14,12 +14,13 @@ export const LATE_QUEUE = "__effectRouterLate"
 
 /**
  * The first script of a page rendered with late entries: a queue that keeps each one
- * as its script arrives (`take`), and says when the response has ended (`end`, sent
- * last, or the document's own end if the response was cut). A classic script in
- * line, so it runs at once, before any module; the router's own module then takes
- * what it holds and listens for the rest.
+ * as its script arrives (`take`), with when it arrived (`performance.now()`: what its
+ * lifetime counts from), and says when the response has ended (`end`, sent last, or
+ * the document's own end if the response was cut). A classic script in line, so it
+ * runs at once, before any module; the router's own module then takes what it holds
+ * and listens for the rest.
  */
 export const lateQueueScript = `(function(){var q=self.${LATE_QUEUE}={items:[],ended:false,listeners:[],` +
-  `take:function(s){var t=s.previousElementSibling.textContent;q.items.push(t);q.listeners.forEach(function(l){l(t)})},` +
+  `take:function(s){var t={text:s.previousElementSibling.textContent,at:performance.now()};q.items.push(t);q.listeners.forEach(function(l){l(t)})},` +
   `end:function(){if(q.ended)return;q.ended=true;q.listeners.forEach(function(l){l(null)})}};` +
   `document.addEventListener("DOMContentLoaded",function(){q.end()})})()`

@@ -32,7 +32,7 @@ import { CacheSource, SnapshotStamp, VersionToken } from "./Store"
 import type { CacheRead, Codec, StoreShape } from "./Store"
 import * as Query from "./Query"
 import { holdsRedacted } from "./redacted"
-import type { LateEntry, ShippedEntry } from "./ServerPayload"
+import type { ReceivedLate, ShippedEntry } from "./ServerPayload"
 import { SessionIdentity } from "./Session"
 import * as Freshness from "./Freshness"
 import { NavigationId, RouteId, RunId, ScreenId } from "./Ids"
@@ -386,12 +386,16 @@ export interface RouterOptions<Rt extends AnyRoute> {
   readonly hydrate?: {
     readonly identity: string
     readonly entries: ReadonlyArray<ShippedEntry>
+    /** When the page received them, by the clock the router runs on: their lifetimes
+     * count from then, not from when the router starts. From the start without it. */
+    readonly receivedAt?: number
     /** The render they came from: a late entry of another is never adopted. */
     readonly render?: string
     /** Entries the server is still loading, sent later in `late`: the screen waits for
      * them instead of asking for them, until `late` ends. */
     readonly pending?: ReadonlyArray<{ readonly key: string; readonly query: string }>
-    readonly late?: Stream.Stream<LateEntry>
+    /** Each with when it arrived, if the page said: from when the router took it otherwise. */
+    readonly late?: Stream.Stream<ReceivedLate>
   }
 }
 
@@ -1087,7 +1091,12 @@ export const make = <Rt extends AnyRoute>(
     // response ends (or is cut), what never came is released, and loaded as any other.
     // One written in the store since it was reserved (a change made meanwhile) is not
     // adopted: it is older than what the store has.
-    const reserved = new Map<string, { readonly arrived: Deferred.Deferred<Option.Option<ShippedEntry>>; readonly version: string }>()
+    /** A shipped entry, and when the page received it: what its lifetime counts from. */
+    interface Received {
+      readonly entry: ShippedEntry
+      readonly receivedAt: Option.Option<number>
+    }
+    const reserved = new Map<string, { readonly arrived: Deferred.Deferred<Option.Option<Received>>; readonly version: string }>()
     /** Lets go of what never came: whoever waits for it loads it as any other. */
     const releaseReserved = Effect.suspend(() =>
       Effect.forEach(reserved.values(), (reservation) => Deferred.succeed(reservation.arrived, Option.none()), { discard: true })
@@ -1105,11 +1114,13 @@ export const make = <Rt extends AnyRoute>(
       })
     /** Puts a query's entry a server shipped in the store, as the network's answer,
      * with the timing the server's answer had (an HTTP max-age, say), not the query's
-     * default. With a version: only if the key is still at it. */
-    const adopt = (key: string, asked: AnyRouteQuery, entry: ShippedEntry, value: unknown, ifVersion: Option.Option<string>) =>
+     * default, counted from when the page received it. With a version: only if the key
+     * is still at it. */
+    const adopt = (key: string, asked: AnyRouteQuery, { entry, receivedAt }: Received, value: unknown, ifVersion: Option.Option<string>) =>
       Effect.andThen(
         store.adopt(key, value, {
           lifetime: entry.lifetime,
+          receivedAt: Option.getOrUndefined(receivedAt),
           schema: asked.source.definition.success,
           tags: queryTags(asked),
           ifVersion: Option.getOrUndefined(ifVersion),
@@ -1125,12 +1136,12 @@ export const make = <Rt extends AnyRoute>(
     const failedForFirst = new Map<string, LoadErrorData>()
 
     /** A reserved entry that came, taken as its query reads it. */
-    const taken = (key: string, asked: AnyRouteQuery, routeId: RouteId, entry: ShippedEntry, version: string): Effect.Effect<Arrival> =>
-      Matching.valueTags(entry.result, {
+    const taken = (key: string, asked: AnyRouteQuery, routeId: RouteId, received: Received, version: string): Effect.Effect<Arrival> =>
+      Matching.valueTags(received.entry.result, {
         Success: ({ value }) =>
           Effect.flatMap(decoded(Schema.toCodecJson(asked.source.definition.success), value), Option.match({
             onNone: (): Effect.Effect<Arrival> => Effect.succeed(missing),
-            onSome: (value): Effect.Effect<Arrival> => Effect.as(adopt(key, asked, entry, value, Option.some(version)), adopted),
+            onSome: (value): Effect.Effect<Arrival> => Effect.as(adopt(key, asked, received, value, Option.some(version)), adopted),
           })),
         Failure: ({ error }) =>
           Effect.map(decoded(Schema.toCodecJson(asked.source.definition.error), error), Option.match({
@@ -1146,12 +1157,12 @@ export const make = <Rt extends AnyRoute>(
         onNone: () => Effect.succeed(missing),
         onSome: (reservation) =>
           Effect.gen(function*() {
-            const entry = yield* Deferred.await(reservation.arrived)
+            const received = yield* Deferred.await(reservation.arrived)
             reserved.delete(key)
-            const current = Option.isSome(entry) && (yield* store.version(key)) === reservation.version
-            return yield* Option.match(Option.filter(entry, () => current), {
+            const current = Option.isSome(received) && (yield* store.version(key)) === reservation.version
+            return yield* Option.match(Option.filter(received, () => current), {
               onNone: () => Effect.succeed(missing),
-              onSome: (entry) => taken(key, asked, routeId, entry, reservation.version),
+              onSome: (received) => taken(key, asked, routeId, received, reservation.version),
             })
           }),
       })
@@ -2523,7 +2534,7 @@ export const make = <Rt extends AnyRoute>(
     type Shipped = NonNullable<RouterOptions<Rt>["hydrate"]>
 
     /** A resource of a level whose data was shipped: adopted too, if it came fresh with it. */
-    const adoptResource = Effect.fnUntraced(function*(entries: ReadonlyArray<ShippedEntry>, asked: AnyRouteQuery) {
+    const adoptResource = Effect.fnUntraced(function*(entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, asked: AnyRouteQuery) {
       const key = yield* Effect.option(Query.entryKey(asked.source.definition, asked.args))
       const shipped = Option.flatMap(key, (key) => Option.map(Arr.findFirst(entries, (entry) => entry.key === key), (entry) => ({ key, entry })))
       for (const { key, entry } of Option.toArray(shipped)) {
@@ -2531,7 +2542,7 @@ export const make = <Rt extends AnyRoute>(
           Success: ({ value }) =>
             Effect.flatMap(decoded(Schema.toCodecJson(asked.source.definition.success), value), Option.match({
               onNone: () => Effect.void,
-              onSome: (value) => adopt(key, asked, entry, value, Option.none()),
+              onSome: (value) => adopt(key, asked, { entry, receivedAt }, value, Option.none()),
             })),
           Failure: () => Effect.void,
           Defect: () => Effect.void,
@@ -2540,7 +2551,7 @@ export const make = <Rt extends AnyRoute>(
     })
 
     /** One level of the first screen: what the server shipped for the query it reads. */
-    const adoptLevel = (entries: ReadonlyArray<ShippedEntry>, at: Found) => {
+    const adoptLevel = (entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, at: Found) => {
       const key = dataKeyOf(at, initialUrl)
       const shipped = Option.flatMap(queryAt(at, initialUrl), (asked) =>
         Option.map(
@@ -2564,12 +2575,12 @@ export const make = <Rt extends AnyRoute>(
                 onNone: () => Effect.void,
                 onSome: (value) =>
                   Effect.gen(function*() {
-                    yield* adopt(key, asked, entry, value, Option.none())
+                    yield* adopt(key, asked, { entry, receivedAt }, value, Option.none())
                     shippedForFirst.add(key)
                     // Its resources that are queries, shipped fresh with it: adopted too.
                     yield* Effect.forEach(
                       Object.values(at.route.resourcesOf({ data: value, params: at.params, search: at.search })).filter(isRouteQuery),
-                      (resource) => adoptResource(entries, resource),
+                      (resource) => adoptResource(entries, receivedAt, resource),
                       { discard: true },
                     )
                   }),
@@ -2578,11 +2589,11 @@ export const make = <Rt extends AnyRoute>(
       })
     }
 
-    const adoptFirst = (entries: ReadonlyArray<ShippedEntry>) =>
+    const adoptFirst = (entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>) =>
       Effect.flatMap(matchChain(routes, initialUrl), (chain) =>
         Effect.forEach(
           Option.getOrElse(Option.flatMap(chain, branchOf), (): ReadonlyArray<Found> => []),
-          (at) => adoptLevel(entries, at),
+          (at) => adoptLevel(entries, receivedAt, at),
           { discard: true },
         ))
 
@@ -2590,16 +2601,21 @@ export const make = <Rt extends AnyRoute>(
      * as it arrives in the same response, from its render and its session only. */
     const reserveLate = Effect.fnUntraced(function*(shipped: Shipped) {
       for (const { key } of shipped.pending ?? []) {
-        reserved.set(key, { arrived: yield* Deferred.make<Option.Option<ShippedEntry>>(), version: yield* store.version(key) })
+        reserved.set(key, { arrived: yield* Deferred.make<Option.Option<Received>>(), version: yield* store.version(key) })
       }
-      const take = (late: LateEntry) =>
+      const take = (late: ReceivedLate) =>
         Effect.suspend(() =>
           Option.match(
             Option.filter(Option.fromUndefinedOr(reserved.get(late.entry.key)), () =>
               late.render === shipped.render && late.identity === MutableRef.get(identity)),
             {
               onNone: () => Effect.void,
-              onSome: (reservation) => Effect.asVoid(Deferred.succeed(reservation.arrived, Option.some(late.entry))),
+              onSome: (reservation) =>
+                Effect.flatMap(Clock.currentTimeMillis, (now) =>
+                  Deferred.succeed(reservation.arrived, Option.some({
+                    entry: late.entry,
+                    receivedAt: Option.some(late.receivedAt ?? now),
+                  }))),
             },
           )
         )
@@ -2613,7 +2629,7 @@ export const make = <Rt extends AnyRoute>(
 
     // Shipped for another session (the page was rendered for Alice, Bob is here now): left out.
     for (const shipped of Option.toArray(Option.filter(Option.fromUndefinedOr(options.hydrate), (shipped) => shipped.identity === MutableRef.get(identity)))) {
-      yield* Effect.when(adoptFirst(shipped.entries), Effect.succeed(shipped.entries.length > 0))
+      yield* Effect.when(adoptFirst(shipped.entries, Option.fromUndefinedOr(shipped.receivedAt)), Effect.succeed(shipped.entries.length > 0))
       yield* Effect.when(reserveLate(shipped), Effect.succeed((shipped.pending ?? []).length > 0))
     }
 
