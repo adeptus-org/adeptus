@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
-import { atlasId, ProjectId, type ProjectCard } from "../src/demo/api"
-import { catalogView } from "../src/demo/views"
+import { atlasId, ProjectId, type ProjectCard } from "../src/demo/shared/domain/project"
+import { catalogView } from "../src/demo/shared/pages/catalog.ui"
 import { Route } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { Page, RoutesMismatch, WebRouter } from "../src/router/web"

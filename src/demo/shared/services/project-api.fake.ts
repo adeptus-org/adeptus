@@ -1,15 +1,10 @@
 import { Context, Effect, Layer, Option, Ref, Schema, Stream, SubscriptionRef } from "effect"
-import {
-  Activity,
-  ActivityUnavailable,
-  CatalogUnavailable,
-  ChangeRefused,
-  Project,
-  ProjectApi,
-  ProjectCard,
-  ProjectFailure,
-} from "./api"
-import type { Artwork, Owner, ProjectId } from "./api"
+import { Activity, ActivityUnavailable } from "../domain/activity"
+import { CatalogUnavailable, ChangeRefused, Project, ProjectCard, ProjectFailure } from "../domain/project"
+import type { Artwork, Owner, ProjectId } from "../domain/project"
+import { ProjectApi } from "./project-api"
+import { SignedIn } from "./session"
+import type { DemoUser } from "./session"
 
 // The demo's implementation of ProjectApi, apart from its contract: the routes (and
 // a server that imports them) never bring it along.
@@ -32,15 +27,9 @@ const projectOwners: Record<Artwork, Owner> = {
   prisma: { name: "Diego Vela", role: "Dirección de arte", email: "diego@estudio.example" },
 }
 
-export type Scenario = "success" | "origin" | "destination" | "action"
-
-/** Who is signed in to the demo: Alice or Bob. The app's session, which the router
- * follows (Session.fromRef) and the fake API reads as its cookie. */
-export const DemoUser = Schema.Literals(["alice", "bob"])
-export type DemoUser = typeof DemoUser.Type
-export class SignedIn extends Context.Service<SignedIn, SubscriptionRef.SubscriptionRef<DemoUser>>()("demo/SignedIn") {
-  static readonly layerAs = (user: DemoUser) => Layer.effect(SignedIn, SubscriptionRef.make<DemoUser>(user))
-}
+/** What the next request to the server does: the panel's choice. */
+export const Scenario = Schema.Literals(["success", "origin", "destination", "action"])
+export type Scenario = typeof Scenario.Type
 
 /** While true, Alice's inbox answers only once it is let go: to see her late answer
  * arrive after Bob signed in. */

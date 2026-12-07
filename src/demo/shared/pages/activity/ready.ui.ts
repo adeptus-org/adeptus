@@ -1,7 +1,7 @@
-import type { Page } from "../router/web"
-import type { Activity } from "./api"
-import type { activity } from "./routes"
-import { dom } from "./views"
+import type { Page } from "../../../../router/web"
+import type { Activity } from "../../domain/activity"
+import type { activity } from "../../routes/activity"
+import { dom } from "../../ui/dom.ui"
 
 // A module of its own, loaded when the activity page is first drawn (Page.lazy).
 // The page commits at once: its skeleton is drawn meanwhile.

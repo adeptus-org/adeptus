@@ -67,7 +67,7 @@ test("el reemplazo HMR cierra el ámbito de los controles antes de volver a mont
   })
   assert.deepEqual(await page.evaluate(() => window.controlSignals.map(signal => signal?.aborted)), [false])
   const client = server.environments.client
-  const main = await client.moduleGraph.getModuleByUrl("/src/main.ts")
+  const main = await client.moduleGraph.getModuleByUrl("/src/demo/client/entry.ts")
   assert.ok(main)
   await client.reloadModule(main)
   await page.waitForFunction(() => window.controlSignals.length === 2)

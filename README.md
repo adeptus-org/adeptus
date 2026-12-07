@@ -323,8 +323,8 @@ pensando en el streaming.
 Lo provisional (linkedom, el store por sesión, `persist`) está en [NOTES.md](NOTES.md), con lo que haría
 falta para cambiarlo.
 
-`npm run dev:ssr` corre `server.ts`: Vite en `middlewareMode`, que convierte cada petición en un
-`Request` estándar y carga `src/entry-server.ts` con `ssrLoadModule`.
+`npm run dev:ssr` corre `src/demo/server/node.ts`: Vite en `middlewareMode`, que convierte cada petición en un
+`Request` estándar y carga `src/demo/server/entry.ts` con `ssrLoadModule`.
 
 **Streaming de resources.** Si la primera pantalla tiene resources que son queries, el servidor los
 carga empezando con la respuesta pero no los espera: manda la página entera al instante (con esos
@@ -333,7 +333,7 @@ cuando termina (`<script type="application/json" data-router-late>`). Un script 
 guarda al llegar; el router del cliente reserva los pendientes (no los pide), los adopta en su Store
 como respuesta de red o muestra su fallo tipado, y si la respuesta se corta pide lo que falte. Los
 La respuesta es un `ReadableStream` cuyo
-fin, cancelación o aborto interrumpe lo que siga cargando; `server.ts` la escribe a medida que llega, y
+fin, cancelación o aborto interrumpe lo que siga cargando; `src/demo/server/node.ts` la escribe a medida que llega, y
 el módulo de la app es `async` para arrancar antes del último trozo. Las vistas dibujan con
 `props.document` (`ViewTools.document`), nunca con el `document` global, así que dos peticiones a la vez
 no comparten DOM.
@@ -486,10 +486,35 @@ El detalle:
   - `emulated`: para un navegador sin `precommitHandler`. Cancela el evento `navigate`, carga, y vuelve
     a navegar con una marca en `info`, que se intercepta y se confirma al instante.
   - `memory`: entradas en un array, para los tests.
-- `src/demo/routes.ts`: las rutas de la demo, que solo importan el contrato de `ProjectApi`
-  (`src/demo/api.ts`); su implementación falsa está en `src/demo/api.fake.ts`, así que un bundle que
-  parta de las rutas no la trae, ni a `router/web`. `src/demo/pages.ts`: cómo se dibuja cada una, con las
-  vistas de `src/demo/views.ts`.
-- `server/projects.ts`: la API de proyectos de la demo, servida por Vite (lectura, favorito, título). Decodifica el cuerpo de cada cambio con su schema y responde 400 a lo que no lo cumple (JSON inválido, `null`, un título que no es texto). Del otro lado, `src/demo/api.ts` decodifica cada respuesta con el suyo (`Project`, la lista de `ProjectCard`, `Activity`) y mira el status: lo que no se puede tener es un error tipado en `E` (`ProjectFailure`, `CatalogUnavailable`, `ChangeRefused`, `ActivityUnavailable`), nunca un defecto.
-- `src/main.ts`: la demo, sobre `WebRouter.layer` y en Effect, con un panel que dice qué modo de commit está activo y deja forzar
-  uno (se guarda en `localStorage` y recarga).
+- `src/demo/`: la demo, ordenada como recomendamos ordenar una app. Arriba, dónde corre cada cosa;
+  dentro de `shared/`, de qué se ocupa. Los archivos `*.ui.ts` son los únicos que crean DOM (vistas,
+  layouts y el panel); el resto es lógica sin DOM.
+  ```
+  src/demo/
+  ├── shared/            corre en el navegador y en el servidor
+  │   ├── domain/        schemas del dominio y sus errores (Project, Activity…)
+  │   ├── services/      contratos de servicio (project-api.ts), su implementación sobre HTTP
+  │   │                  (project-api.fake.ts) y la sesión (session.ts)
+  │   ├── queries/       las queries del router (ProjectById, NotesOf…) y QueriesLive
+  │   ├── routes/        una ruta por archivo; index.ts arma el árbol (routes, AppRoute)
+  │   ├── layouts/       las vistas de las rutas con hijas (project.ui.ts, con su outlet)
+  │   ├── pages/         las vistas de cada ruta; index.ts las une a sus rutas (Page.of) y dice
+  │   │                  cómo entran y salen. Una carpeta por ruta cuando tiene varias vistas o
+  │   │                  una que se carga aparte (Page.lazy)
+  │   └── ui/            piezas comunes (dom.ui.ts) y las pantallas de la app (screens.ui.ts:
+  │                      no encontrada, error, cargando)
+  ├── client/            solo en el navegador
+  │   ├── entry.ts       arma el router (WebRouter.layer) sobre los servicios
+  │   ├── panel.ui.ts    el panel de controles de la demo: no es parte de una app
+  │   └── style.css
+  ├── server/            solo en el servidor de render (npm run dev:ssr)
+  │   ├── entry.ts       una Request a una Response (ServerRouter.handler): corre igual en un Worker
+  │   └── node.ts        el servidor HTTP de Node que la sirve, con Vite en middlewareMode
+  └── backend/           la API falsa, servida por Vite: el backend que en una app real es otro
+      ├── projects.ts    el catálogo (lectura, favorito, título)
+      └── activity.ts    la actividad, con Cache-Control y ETag
+  ```
+  Las vistas están en `shared/` porque el servidor dibuja las mismas (sobre linkedom). `routes/` solo
+  importa `domain/`, `queries/` y el contrato de `services/`: un bundle que parta de las rutas no trae
+  la implementación, ni las vistas, ni `router/web` (lo comprueba `test/routes-graph.test.ts`).
+- `src/demo/backend/`: la API falsa de la demo, servida por Vite (lectura, favorito, título). Decodifica el cuerpo de cada cambio con su schema y responde 400 a lo que no lo cumple (JSON inválido, `null`, un título que no es texto). Del otro lado, `src/demo/shared/services/project-api.fake.ts` decodifica cada respuesta con el suyo (`Project`, la lista de `ProjectCard`, `Activity`) y mira el status: lo que no se puede tener es un error tipado en `E` (`ProjectFailure`, `CatalogUnavailable`, `ChangeRefused`, `ActivityUnavailable`), nunca un defecto.

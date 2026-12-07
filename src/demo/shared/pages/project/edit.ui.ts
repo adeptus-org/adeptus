@@ -1,6 +1,6 @@
-import type { Page } from "../router/web"
-import type { projectEdit } from "./routes"
-import { dom } from "./views"
+import type { Page } from "../../../../router/web"
+import type { projectEdit } from "../../routes/project"
+import { dom } from "../../ui/dom.ui"
 
 // A module of its own, loaded when the edit page is about to be drawn (Page.lazy):
 // the navigation waits for it beside the project's data.
