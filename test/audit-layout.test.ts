@@ -39,3 +39,26 @@ it("draws a layout's view on a reload once its module loads, though route and ke
     yield* Effect.promise(() => expect.poll(() => host.querySelector(".team")?.textContent).toBe("teammembers"))
     yield* Scope.close(scope, Exit.void)
   })))
+
+it("a first screen waits for its page's view though a layout's import failed first, and draws the page", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const child = Route.define("/team/members", { id: "members", load: () => Effect.succeed("members") })
+    const team = Route.define("/team", { id: "team", load: () => Effect.succeed("team"), children: [child] })
+    const page: View<Page.Props<typeof child, "ready">> = (props) => document.createTextNode(`page ${props.data}`)
+    const pages = [
+      // The layout's import fails at once; the page's comes later.
+      Page.of(team, { views: { ready: Page.lazy(() => Promise.reject(new Error("offline"))) } }),
+      Page.of(child, { views: { ready: Page.lazy(() => new Promise((resolve) => setTimeout(() => resolve(page), 30))) } }),
+    ]
+    const host = document.createElement("main")
+    const scope = yield* Scope.make()
+    const context = yield* Layer.buildWithScope(
+      WebRouter.layer({ routes: [team], pages, root: host, storage: "memory", navigation: Navigation.layerMemory("https://app.test/team/members") }),
+      scope,
+    )
+    const router = yield* Effect.provide(WebRouter.typed([team]), context)
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    // Ready means the page's view is here: drawn, the layout standing aside.
+    expect(host.textContent).toBe("page members")
+    yield* Scope.close(scope, Exit.void)
+  })))

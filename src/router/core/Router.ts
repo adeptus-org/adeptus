@@ -714,11 +714,16 @@ export const make = <Rt extends AnyRoute>(
     // starts its own trace.
     const fork = yield* detached(FiberSet.makeRuntime<never>())
     const renderer = yield* Renderer
-    /** What the renderer needs to draw a screen, got ready before it is committed. */
+    /** What the renderer needs to draw a screen, got ready before it is committed. No
+     * route (a page with no layouts), nothing to ask. */
     const prepare = (target: Target): Effect.Effect<void, ViewUnavailable> =>
-      Effect.suspend(() => renderer.prepare(target)).pipe(
-        Effect.withSpan("Router.prepare", { attributes: { routeIds: target.routeIds.join(" "), state: target.state } }),
-      )
+      Bool.match(Arr.isReadonlyArrayNonEmpty(target.routeIds), {
+        onTrue: () =>
+          Effect.suspend(() => renderer.prepare(target)).pipe(
+            Effect.withSpan("Router.prepare", { attributes: { routeIds: target.routeIds.join(" "), state: target.state } }),
+          ),
+        onFalse: () => Effect.void,
+      })
     // Called synchronously on each change: a renderer that draws inside the commit
     // must find the screen drawn when it returns, which a Stream's subscriber, a
     // fiber, cannot do.
@@ -1833,7 +1838,6 @@ export const make = <Rt extends AnyRoute>(
 
       // The views of the screen it leads to get ready beside its data; the commit
       // waits for both. A failure drawn at the destination needs the error's view.
-      const readyIds = [...layouts.map((layout) => layout.route.id), route.id]
       const prepareError = (at: Found, held: ReadonlyArray<LayoutScreen>) =>
         Effect.ignore(prepare({ routeIds: [...held.map((layout) => layout.routeId), at.route.id], state: "error" }))
 
@@ -1975,19 +1979,30 @@ export const make = <Rt extends AnyRoute>(
       /** What a navigation draws: the page's data with its views, or the level that
        * failed and why (its load, or views that could not be had). */
       type Drawable = Result.Result<CacheRead, { readonly at: Found; readonly error: OriginErrorData }>
-      /** Only data that came waits for its views: a failure is drawn without them. A
-       * navigation that can still be held does not move without all of them. One that
-       * cannot draws without a layout's (it stands aside, its page drawn in its place,
-       * until a later screen has it), never without its page's. */
+      type Prepared = Fiber.Fiber<Result.Result<void, ViewUnavailable>>
+      /** The ready views of the screen, asked for apart: its page's, without which no
+       * screen is Ready, and its layouts'. They load beside the data in the router's
+       * scope, so what a navigation no longer waits for goes on loading for a retry. */
+      const readyViews: Effect.Effect<{ readonly page: Prepared; readonly layouts: Prepared }> = Effect.all({
+        page: Effect.forkIn(Effect.result(prepare({ routeIds: [route.id], state: "ready" })), scope),
+        layouts: Effect.forkIn(Effect.result(prepare({ routeIds: layouts.map((layout) => layout.route.id), state: "ready" })), scope),
+      })
+      /** A screen waits for all its views, and what it fails with: any of them while it
+       * can still be held at its origin. One that cannot draws without a layout's (it
+       * stands aside, its page drawn in its place, until a later screen has it), never
+       * without its page's. */
+      const viewsFor = (views: Effect.Success<typeof readyViews>, held: boolean): Effect.Effect<Result.Result<void, ViewUnavailable>> =>
+        Effect.map(Effect.all([Fiber.join(views.page), Fiber.join(views.layouts)]), ([page, layouts]) =>
+          Bool.match(held, {
+            onTrue: () => Result.flatMap(page, () => layouts),
+            onFalse: () => page,
+          }))
+      /** Only data that came waits for its views: a failure is drawn without them. */
       const drawable = (chain: ChainLoaded, views: Effect.Effect<Result.Result<void, ViewUnavailable>>): Effect.Effect<Drawable> =>
         Result.match(chain.outcome, {
           onFailure: (failure) => Effect.succeed<Drawable>(Result.fail(failure)),
           onSuccess: (answer) =>
-            Effect.map(views, (prepared) =>
-              Option.match(Option.filter(Result.getFailure(prepared), (error) => request.deferred || error.routeId === route.id), {
-                onNone: (): Drawable => Result.succeed(answer),
-                onSome: (error): Drawable => Result.fail({ at: found, error }),
-              })),
+            Effect.map(views, Result.mapBoth({ onSuccess: () => answer, onFailure: (error) => ({ at: found, error }) })),
         })
 
       // An immediate commit moves the URL now and loads in place. It loads what a
@@ -1997,15 +2012,12 @@ export const make = <Rt extends AnyRoute>(
           const shownNow = loading(url, found)
           // Nothing is waited for: what the renderer does not have yet, it draws as it can.
           yield* Effect.forkIn(Effect.ignore(prepare({ routeIds: [route.id], state: "loading" })), scope)
-          // The ready views load beside the data, and only the data that came waits for
-          // them: a failure is drawn without them. Kept in the router's scope, they go
-          // on loading for a retry.
-          const preparing = yield* Effect.forkIn(Effect.result(prepare({ routeIds: readyIds, state: "ready" })), scope)
+          const views = yield* readyViews
           const arrive = Effect.gen(function*() {
             const chain = yield* load(false)
-            // It cannot wait at its origin: views that could not be had take the screen
-            // as a failure, never a Ready screen without them.
-            const outcome = yield* drawable(chain, Fiber.join(preparing))
+            // It cannot wait at its origin: a page view that could not be had takes the
+            // screen as a failure, never a Ready screen without it.
+            const outcome = yield* drawable(chain, viewsFor(views, false))
             yield* Effect.when(
               Result.match(outcome, {
                 onFailure: ({ at, error }) =>
@@ -2062,13 +2074,13 @@ export const make = <Rt extends AnyRoute>(
           })
           // Start the data read before an immediately rejected import can cancel its waiter.
           const loadingData = yield* Effect.forkChild(load(force), { startImmediately: true })
-          const preparing = yield* Effect.forkChild(prepare({ routeIds: readyIds, state: "ready" }))
+          const views = yield* readyViews
           // A navigation that can still be held cannot commit without its views: if they
           // fail first, it fails at its origin then, without waiting for its data, whose
           // load goes on into the store. Whichever fails first is the one told.
-          const viewFailed = Fiber.join(preparing).pipe(
-            Effect.matchEffect({ onFailure: (error) => Effect.succeed(error), onSuccess: () => Effect.never }),
-          )
+          const failureOf = (prepared: Prepared) =>
+            Effect.flatMap(Fiber.join(prepared), Result.match({ onFailure: Effect.succeed, onSuccess: () => Effect.never }))
+          const viewFailed = Effect.raceFirst(failureOf(views.page), failureOf(views.layouts))
           const loaded = Effect.map(Fiber.join(loadingData), (chain): Result.Result<ChainLoaded, ViewUnavailable> => Result.succeed(chain))
           const chain = yield* Bool.match(request.deferred, {
             onTrue: () => Effect.raceFirst(loaded, Effect.map(viewFailed, (error): Result.Result<ChainLoaded, ViewUnavailable> => Result.fail(error))),
@@ -2077,7 +2089,7 @@ export const make = <Rt extends AnyRoute>(
           return yield* Result.match(chain, {
             onFailure: (error): Effect.Effect<Decision> => failAtOrigin(error),
             onSuccess: (chain) =>
-              Effect.flatMap(drawable(chain, Effect.result(Fiber.join(preparing))), Result.match({
+              Effect.flatMap(drawable(chain, viewsFor(views, request.deferred)), Result.match({
                 onFailure: ({ at, error }): Effect.Effect<Decision> =>
                   Bool.match(staysAtOrigin(at, error), {
                     onTrue: () => failAtOrigin(error),
