@@ -2,8 +2,8 @@ import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Duration, Effe
 import { Router, Screen } from "../core/Router"
 import type { FailedScreen, ReadyScreen, RouterState } from "../core/Router"
 import type { RouteId } from "../core/Ids"
-import { matchChain, runGuards } from "../core/Route"
-import type { AnyRoute, Chain, ErrorOf } from "../core/Route"
+import { isDecoded, matchChain, runGuards } from "../core/Route"
+import type { AnyRoute, DecodedMatch, ErrorOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { LATE_QUEUE, LateEntry, lateQueueScript, PAYLOAD_ID, ServerPayload, ShippedEntry } from "../core/ServerPayload"
@@ -230,9 +230,7 @@ type Reply =
 const done = (response: Response): Reply => ({ _tag: "Done", response })
 
 /** A level of the branch, its address decoded. */
-type Level = Chain["layouts"][number]
-
-const isDecoded = (page: Chain["page"]): page is Level => page.invalid === null
+type Level = DecodedMatch
 
 /** A level whose data is a query's entry: the only kind the server loads and ships. */
 interface Queried {
@@ -357,7 +355,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       }))
     // Asking a route which query its data is runs nothing.
     const queriedAt = (at: Level): Option.Option<Queried> =>
-      Option.map(Option.fromNullishOr(at.route.queryOf(at.params, url, at.search)), (query) => ({ at, query }))
+      Option.map(at.route.queryOf(at.params, url, at.search), (query) => ({ at, query }))
     const keyAt = ({ at }: Queried) => at.route.keyOf(at.params, url, at.search)
 
     // The branch's guards, before the first byte and before anything loads: a redirect
@@ -526,7 +524,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       })
     })
 
-    const found = Option.fromNullishOr(yield* matchChain(options.routes, url))
+    const found = yield* matchChain(options.routes, url)
     return yield* Option.match(found, {
       onNone: () => Effect.succeed(clientOnly(404, "NotFound", null)),
       // Its address is decoded, which runs no loader, for its status.

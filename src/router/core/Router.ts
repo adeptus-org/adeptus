@@ -563,7 +563,7 @@ export const make = <Rt extends AnyRoute>(
     const nextScreen = (): ScreenId => ScreenId.make(MutableRef.incrementAndGet(screens))
 
     const initialUrl = backend.currentUrl()
-    const initialMatch = yield* match(routes, initialUrl)
+    const initialMatch = Option.getOrNull(yield* match(routes, initialUrl))
     // The router's state: one SubscriptionRef, the only place it is kept.
     const ref = yield* SubscriptionRef.make<State>({
       screen: initialScreen(initialUrl, initialMatch),
@@ -835,7 +835,7 @@ export const make = <Rt extends AnyRoute>(
     }))
 
     /** The query an address of a route reads, if the route reads one. */
-    const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
+    const queryAt = (found: Found, url: URL) => Option.getOrNull(found.route.queryOf(found.params, url, found.search))
     /** The schema a route's data is kept with: the one it names, or its query's. */
     const dataCodecOf = (found: Found, url: URL): Codec | undefined =>
       queryAt(found, url)?.source.definition.success
@@ -1379,7 +1379,7 @@ export const make = <Rt extends AnyRoute>(
         const { url } = request
         const href = address(url)
         const token = request.info.token
-        const chain = yield* matchChain(routes, url)
+        const chain = Option.getOrNull(yield* matchChain(routes, url))
         const found = chain?.page ?? null
         const branch = found?.invalid === null ? [...(chain?.layouts ?? []), found] : []
 
@@ -1479,7 +1479,7 @@ export const make = <Rt extends AnyRoute>(
                   return yield* settle(info, yield* Effect.result(navigateFragment(to, history)))
                 }
                 navigateBackend(to, history, info)
-                if (to.origin !== initialUrl.origin || !selectRoute(routes, to.pathname)) {
+                if (to.origin !== initialUrl.origin || Option.isNone(selectRoute(routes, to.pathname))) {
                   yield* settle(info, Result.succeed({ _tag: "DocumentLoad", href: address(to) }))
                 }
               })).pipe(Effect.onError((cause) => {
@@ -1805,14 +1805,14 @@ export const make = <Rt extends AnyRoute>(
     /** Whether a route of the address's chain has an action of this name: what the
      * browser's form is claimed by, before any params are decoded. */
     const hasAction = (url: URL, intent: string) => {
-      const chain = selectRoute(routes, url.pathname)
+      const chain = Option.getOrNull(selectRoute(routes, url.pathname))
       return chain !== null && [chain.page, ...chain.layouts].some(({ route }) => intent in route.actionsOf)
     }
 
     /** The route of the chain that has an action of this name, with its params decoded:
      * the only one, since a branch declares an intent once (`InvalidRoutes`). */
     const actionAt = Effect.fnUntraced(function*(url: URL, intent: string) {
-      const chain = yield* matchChain(routes, url)
+      const chain = Option.getOrNull(yield* matchChain(routes, url))
       const page = chain?.page
       if (!chain || !page || page.invalid !== null) return null
       const branch = [...chain.layouts, page]
@@ -2048,7 +2048,7 @@ export const make = <Rt extends AnyRoute>(
         runAction_(Effect.ignore(runAction(url, intent, formData, undefined, source ?? null)))
         return true
       },
-      claims: (url) => url.origin === initialUrl.origin && selectRoute(routes, url.pathname) !== null,
+      claims: (url) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname)),
       decide,
       dropped: (request) => {
         const token = request.info.token
@@ -2068,7 +2068,7 @@ export const make = <Rt extends AnyRoute>(
     // One of another key, query or shape is left out, and loaded as it would be.
     // Shipped for another session (the page was rendered for Alice, Bob is here now): left out.
     if (options.hydrate?.entries.length && options.hydrate.identity === MutableRef.get(identity)) {
-      const chain = yield* matchChain(routes, initialUrl)
+      const chain = Option.getOrNull(yield* matchChain(routes, initialUrl))
       const reads = chain && chain.page.invalid === null ? [...chain.layouts, chain.page] : []
       for (const at of reads) {
         const query = queryAt(at, initialUrl)
@@ -2147,7 +2147,7 @@ export const make = <Rt extends AnyRoute>(
       Effect.flatMap((decided) => decided._tag === "Commit" ? decided.render : Effect.void),
       Effect.onExit((exit) => Deferred.done(firstDrawn, exit)),
     )
-    const firstFound = yield* match(routes, initialUrl)
+    const firstFound = Option.getOrNull(yield* match(routes, initialUrl))
     // Kept: in the entry, or in the store's storage (a reload over sessionStorage
     // or localStorage). Either is drawn without the network, so it is waited for.
     const kept = firstFound !== null && firstFound.invalid === null && (
@@ -2247,7 +2247,7 @@ export const make = <Rt extends AnyRoute>(
           if (scope.state._tag === "Closed") return yield* new NavigationAborted({ href })
           const here = backend.currentUrl()
           if (changesFragment(here, url)) return yield* navigateFragment(url, history)
-          if (url.origin !== initialUrl.origin || !selectRoute(routes, url.pathname)) {
+          if (url.origin !== initialUrl.origin || Option.isNone(selectRoute(routes, url.pathname))) {
             backend.navigate(url.href, { history, info: {} })
             return { _tag: "DocumentLoad", href } as const
           }

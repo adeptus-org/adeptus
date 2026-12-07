@@ -26,7 +26,7 @@ it("accepts a legitimate asynchronous param decoder just as effectful decode doe
   const route = Route.define("/:value", { id: "a", params, load: ({ params }) => Effect.succeed(params.value) })
   expect(await Effect.runPromise(Schema.decodeUnknownEffect(params)({ value: "abc" }))).toEqual({ value: "abc" })
   // Adapted: matching is an Effect now, since a params schema may be asynchronous.
-  expect((await Effect.runPromise(match([route], new URL("https://app.test/abc"))))?.params).toEqual({ value: "abc" })
+  expect(Option.getOrNull(await Effect.runPromise(match([route], new URL("https://app.test/abc"))))?.params).toEqual({ value: "abc" })
   // And the router waits for it before the loader runs.
   const screen = await runRouter(route, (router) =>
     Effect.andThen(Effect.sleep("20 millis"), Effect.sync(() => router.snapshot().screen)))
