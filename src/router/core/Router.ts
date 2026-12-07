@@ -400,10 +400,11 @@ export interface Router<Rt extends AnyRoute> {
   readonly changes: Stream.Stream<RouterState<Rt>>
   /** The state now, for a renderer that has to draw inside the commit. */
   readonly snapshot: () => RouterState<Rt>
-  /** Called synchronously on every change: a view transition and the scroll
-   * restoration need the document drawn before the commit ends. */
+  /** Called synchronously on every change: a renderer that draws inside the commit
+   * (its history may need the screen drawn before the commit ends) cannot wait for
+   * a fiber. */
   readonly subscribe: (listener: (state: RouterState<Rt>) => void, options?: {
-    /** A renderer's synchronous DOM update is part of a successful commit. */
+    /** A renderer's synchronous drawing is part of a successful commit. */
     readonly render?: boolean
   }) => () => void
   readonly navigate: (
@@ -708,8 +709,9 @@ export const make = <Rt extends AnyRoute>(
       Deferred.fail(operation.deferred, new NavigationAborted({ href: operation.href })), { discard: true }))
     const tokenCount = MutableRef.make(0)
     const screenFibers = yield* FiberSet.make<unknown, unknown>()
-    // Runs what the browser or the DOM starts (a dropped request, a view transition's
-    // update) in this scope, and ends with it. Detached: each starts its own trace.
+    // Runs what the history or the renderer starts from their own callbacks (a dropped
+    // request, a renderer's update) in this scope, and ends with it. Detached: each
+    // starts its own trace.
     const fork = yield* detached(FiberSet.makeRuntime<never>())
     const renderer = yield* Renderer
     /** What the renderer needs to draw a screen, got ready before it is committed. */
@@ -721,8 +723,9 @@ export const make = <Rt extends AnyRoute>(
             Effect.withSpan("Router.prepare", { attributes: { routeIds: target.routeIds.join(" "), state: target.state } }),
           ),
       })
-    // Called synchronously on each change: a view transition's update must find the
-    // document drawn when it returns, which a Stream's subscriber, a fiber, cannot do.
+    // Called synchronously on each change: a renderer that draws inside the commit
+    // must find the screen drawn when it returns, which a Stream's subscriber, a
+    // fiber, cannot do.
     const drawers = new Map<(state: State) => void, boolean>()
     const screens = MutableRef.make(0)
     const nextScreen = (): ScreenId => ScreenId.make(MutableRef.incrementAndGet(screens))
@@ -1577,10 +1580,10 @@ export const make = <Rt extends AnyRoute>(
 
     // Drawing ---------------------------------------------------------------
 
-    /** Hands the next screen to the renderer, which shows it (in a view transition,
-     * say) and publishes it with `apply`. The patch is worked out again as it is
-     * published: a view transition publishes a frame or more later, and what another
-     * navigation set meanwhile (its pending) must stand. */
+    /** Hands the next screen to the renderer, which shows it as it likes and publishes
+     * it with `apply`. The patch is worked out again as it is published: a renderer
+     * may publish later than it was asked, and what another navigation set meanwhile
+     * (its pending) must stand. */
     const show = Effect.fn("Router.show")(function*(
       cause: ShowCause,
       makePatch: () => Partial<State>,
