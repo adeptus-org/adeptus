@@ -3,7 +3,7 @@ import { expect, it } from "vitest"
 import { Navigation } from "../src/router/advanced"
 
 // The handlers the Navigation API is given, as the browser runs them: a Promise.
-const handle = Navigation.handlerOf((effect) => Effect.runFork(effect))
+const handle = Navigation.handlerOf((effect, options) => Effect.runFork(effect, options))
 
 it("lets the navigation go on when its Effect succeeds", async () => {
   await expect(handle(Effect.void)()).resolves.toBeUndefined()

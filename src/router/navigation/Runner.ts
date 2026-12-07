@@ -32,7 +32,7 @@ export const makeRunner = Effect.fnUntraced(function*(handler: NavigationHandler
       fiber.addObserver(whenAborted(signal, () => void fork(Fiber.interrupt(fiber))))
     },
     cancel: () => fork(FiberHandle.clear(handle)),
-    fork: <A, E>(effect: Effect.Effect<A, E>): Fiber.Fiber<A, E> => fork(effect),
+    fork: <A, E>(effect: Effect.Effect<A, E>, options?: Effect.RunOptions): Fiber.Fiber<A, E> => fork(effect, options),
   }
 })
 
