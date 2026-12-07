@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router } from "../../src/router"
 import { Navigation, Store } from "../../src/router/advanced"
-import { Outlet, Views } from "../../src/router/web/advanced"
+import { Dom, Outlet, Views } from "../../src/router/web/advanced"
 import { valueQuery } from "../support/value-query"
 
 // Comprobación positiva del tipado. La vista por nombre requiere más de lo que retorna el loader.
@@ -36,7 +36,7 @@ it("un layout recibe el recurso que su propia vista tiene garantizado por tipos"
   return Effect.runPromise(Effect.gen(function*() {
     const router=yield* Router.make({routes:[layout]}).pipe(Effect.provide(label.layer))
     yield* Effect.promise(()=>expect.poll(()=>router.snapshot().screen._tag).toBe("Ready"))
-    yield* Outlet.mount(router,document.createElement("main"),views,{loadingView:()=>document.createTextNode("…"),errorView:()=>document.createTextNode("error"),notFound:()=>document.createTextNode("404")})
+    yield* Outlet.mount(router,document.createElement("main"),views,{loadingView:()=>document.createTextNode("…"),errorView:()=>document.createTextNode("error"),notFound:()=>document.createTextNode("404")}).pipe(Effect.provide(Dom.layer({document,base:()=>new URL("https://app.test/")})))
     expect(renders[0]).toBeDefined()
   }).pipe(Effect.scoped,Effect.provide(Store.layerMemory),Effect.provide(Navigation.layerMemory("https://app.test/p/c"))))
 })

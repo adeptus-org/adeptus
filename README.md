@@ -94,8 +94,10 @@ await app.dispose()                        // cierra el scope: lo que estaba en 
 Las opciones de los dos: `storage` (`session` por defecto, `local`, `memory`), `navigationMode` (`auto`
 por defecto, `native`, `emulated`), y las vistas de la app, con defaults incluidos: `notFound`,
 `errorView`, `loadingView`, más `onScreen`, `pendingAfter` y `focus`. `navigation` reemplaza el
-historial del navegador (por ejemplo `Navigation.layerMemory(url)` en un test). Lo que la Layer cose
-(`Navigation`, `Store`, `Renderer`, `Outlet`, `Transitions`, `Views`) sigue disponible en
+historial del navegador (por ejemplo `Navigation.layerMemory(url)` en un test). `document` y `base`
+dicen en qué documento se dibuja y contra qué se resuelven las direcciones de las vistas: por defecto,
+el documento de `root` (o el de la página, si `root` es un selector) y la dirección del historial.
+Lo que la Layer cose (`Navigation`, `Store`, `Renderer`, `Dom`, `Outlet`, `Transitions`, `Views`) sigue disponible en
 `src/router/advanced` y `src/router/web/advanced`, y `Router.make` sigue sirviendo para tests en memoria.
 
 ### Vistas lazy
@@ -473,10 +475,23 @@ El detalle:
 - `web/WebRouter.ts`: `WebRouter.layer` y `start`, descritos arriba.
 - `web/View.ts`: la tabla de vistas por id que leen el outlet y las transiciones, con las vistas lazy
   (`Views.make` la arma a mano, en `web/advanced`).
-- `web/Outlet.ts`: monta la vista de cada ruta. Una pantalla nueva reemplaza la anterior; la misma
+- `web/Dom.ts`: el servicio `Dom`, el documento en el que dibuja la web y la base de sus direcciones. Es
+  lo único que cambia entre un navegador, la petición de un servidor y un test, y por eso el outlet y las
+  transiciones lo piden como dependencia (`R`) en vez de leer el ámbito global: `WebRouter.layer` lo
+  decide una vez, y `ServerRouter` provee el de cada petición.
+- `web/OutletPlan.ts`: lo que el outlet decide antes de tocar el documento, como funciones de valores:
+  qué layouts se quedan (`keptLayouts`), si la página se conserva o se monta (`plan`), qué vista dibuja
+  cada tipo de pantalla (`pageOf`, con `Screen.match`, exhaustivo), qué pasa con el frame (`frameOf`) y
+  cuándo se avisa a una vista (`told`: solo si su dato, sus resources o su query son otro valor, la misma
+  regla para una página y para un layout). Se prueba sin montar nada (`test/outlet-plan.test.ts`).
+- `web/Outlet.ts`: hace lo que el plan dice. Es el único sitio que monta una vista, termina sus listeners
+  o le avisa algo, y layouts, frame y página se montan por el mismo camino: si una vista lanza mientras
+  se dibuja, lo que alcanzó a suscribir termina ahí. Una pantalla nueva reemplaza la anterior; la misma
   pantalla actualizada (un resource que llega, una revalidación, un cambio solo de su query) llama a `onUpdate`
-  sin redibujar. Marca el elemento que inició la navegación con `data-navigation` (`pending` pasados
-  100 ms, `committing`, `failed`) para que el CSS lo anime, sin código en la vista.
+  sin redibujar, y un cambio que no es de su contenido (una acción que corre, un enlace que carga) no la llama.
+- `web/Marks.ts`: marca el elemento que inició la navegación con `data-navigation` (`pending` pasados
+  100 ms, `committing`, `failed`) y el que envió una acción con `aria-busy` y `data-router-action`, para
+  que el CSS lo anime, sin código en la vista.
 - `web/Transitions.ts`: el `Renderer` de la web. Dibuja cada cambio dentro de una View Transition, con
   los `Motion` de las rutas, y mueve el foco. Una pieza del enlace marcada
   `data-router-flight="nombre"` viaja hasta el elemento de la pantalla nueva con ese

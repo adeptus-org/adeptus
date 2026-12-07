@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Match, Option, Schema } from "effect"
 
 /**
  * How a screen enters and leaves, as View Transition types. Each motion is a
@@ -49,8 +49,13 @@ function make(name: string, part: "old" | "new", keyframes: string, { duration =
 /** Where a slide comes from or goes to. */
 export const Side = Schema.Literals(["start", "end", "bottom"])
 export type Side = typeof Side.Type
-const offset = (side: Side, distance: string) =>
-  side === "bottom" ? `translateY(${distance})` : `translateX(${side === "end" ? "" : "-"}${distance})`
+/** How far, and along which axis, each side is from the screen's place. */
+const offsets: { readonly [S in Side]: (distance: string) => string } = {
+  start: (distance) => `translateX(-${distance})`,
+  end: (distance) => `translateX(${distance})`,
+  bottom: (distance) => `translateY(${distance})`,
+}
+const offset = (side: Side, distance: string) => offsets[side](distance)
 
 export const Motion = {
   fadeIn: (timing: Timing = {}) => make("fade-in", "new", "from { opacity: 0 }", timing),
@@ -63,20 +68,38 @@ export const Motion = {
   named: (name: string): Motion => ({ _tag: "Motion", name, css: "" }),
 }
 
+/** A motion as it was given: a name alone is a type the app animates itself. */
+const asMotion: (input: MotionInput) => Motion = Match.type<MotionInput>().pipe(
+  Match.when(Match.string, (name) => Motion.named(name)),
+  Match.orElse((motion) => motion),
+)
+
 export const motionOf = (input: MotionInput | undefined): Motion | undefined =>
-  input === undefined ? undefined : typeof input === "string" ? Motion.named(input) : input
+  Option.getOrUndefined(Option.map(Option.fromNullishOr(input), asMotion))
 
-const written = new Set<string>()
+/** What each document's sheet holds already: a document has its own, so a second one
+ * (another request's on a server, a test's) is written its motions too. */
+const written = new WeakMap<Document, Set<string>>()
+const writtenIn = (document: Document): Set<string> => {
+  const names = written.get(document) ?? new Set<string>()
+  written.set(document, names)
+  return names
+}
 
-/** Writes a motion's CSS into the document once. */
-export function install(motion: Motion | undefined): void {
-  if (!motion?.css || typeof document === "undefined" || written.has(motion.name)) return
-  written.add(motion.name)
-  let sheet = document.querySelector<HTMLStyleElement>("style[data-effect-router-motion]")
-  if (!sheet) {
-    sheet = document.createElement("style")
-    sheet.dataset.effectRouterMotion = ""
-    document.head.append(sheet)
-  }
-  sheet.append(motion.css + "\n")
+const newSheet = (document: Document): HTMLStyleElement => {
+  const sheet = document.createElement("style")
+  sheet.dataset.effectRouterMotion = ""
+  document.head.append(sheet)
+  return sheet
+}
+const sheetIn = (document: Document): HTMLStyleElement =>
+  document.querySelector<HTMLStyleElement>("style[data-effect-router-motion]") ?? newSheet(document)
+
+/** Writes a motion's CSS into a document, once for that document. A motion with no
+ * CSS is a type the app animates: there is nothing to write. */
+export const install = (document: Document, motion: Motion): void => {
+  const names = writtenIn(document)
+  if (motion.css === "" || names.has(motion.name)) return
+  names.add(motion.name)
+  sheetIn(document).append(motion.css + "\n")
 }
