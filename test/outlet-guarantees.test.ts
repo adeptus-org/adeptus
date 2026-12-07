@@ -35,8 +35,7 @@ it("tells a page of its content only when that changed, as a layout is", () =>
     } } })
     const app = yield* built(WebRouter.layer({
       routes: [route], pages: [page], root: document.createElement("main"),
-      storage: "memory", navigation: Navigation.layerMemory("https://app.test/p"),
-    }))
+    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
     const router = yield* WebRouter.typed([route]).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => tools.length).toBe(1))
     // An action runs and ends: the router's state changes, the page's content does not.
@@ -65,8 +64,7 @@ it("ends what a page subscribed to when its view throws while it is mounted", ()
     ]
     const app = yield* built(WebRouter.layer({
       routes: [home, broken], pages, root: document.createElement("main"),
-      storage: "memory", navigation: Navigation.layerMemory("https://app.test/"),
-    }))
+    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
     const router = yield* WebRouter.typed([home, broken]).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     // Another reader of the same state, called after the outlet: by then the view
@@ -103,8 +101,7 @@ it("ends what a page subscribed to when its frame throws around it", () =>
     ]
     const app = yield* built(WebRouter.layer({
       routes: [home, framed], pages, root: document.createElement("main"),
-      storage: "memory", navigation: Navigation.layerMemory("https://app.test/"),
-    }))
+    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
     const router = yield* WebRouter.typed([home, framed]).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const seen: Array<boolean | undefined> = []
@@ -129,20 +126,18 @@ it("draws with the document and the base the app gives it", () =>
     } } })
     // A selector is looked up in the document given, and every view draws with it.
     const given = yield* built(WebRouter.layer({
-      routes: [route], pages: [page], root: "#view", document: other, base: new URL("https://base.test/app/"),
-      storage: "memory", navigation: Navigation.layerMemory("https://app.test/p"),
-    }))
+      routes: [route], pages: [page], root: "#view",
+    }).pipe(Layer.provide(WebRouter.platform({ document: other, base: new URL("https://base.test/app/"), storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
     yield* Effect.promise(() => expect.poll(() => seen.length).toBe(1))
     expect(seen[0]!.document).toBe(other)
     expect(seen[0]!.url).toBe("https://base.test/p")
     expect(other.querySelector("#view p")).not.toBeNull()
     yield* given.close
-    // With neither, the root's own document, and the history's own address.
+    // With no base, the history's own address.
     const host = other.createElement("main")
     const derived = yield* built(WebRouter.layer({
       routes: [route], pages: [page], root: host,
-      storage: "memory", navigation: Navigation.layerMemory("https://app.test/p"),
-    }))
+    }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
     yield* Effect.promise(() => expect.poll(() => seen.length).toBe(2))
     expect(seen[1]!.document).toBe(other)
     expect(seen[1]!.url).toBe("https://app.test/p")
@@ -185,8 +180,7 @@ it("moves a screen in the document the outlet draws in", () =>
     ]
     const app = yield* built(WebRouter.layer({
       routes: [home, next], pages, root: host,
-      storage: "memory", navigation: Navigation.layerMemory("https://app.test/"),
-    }))
+    }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
     const router = yield* WebRouter.typed([home, next]).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     yield* router.navigate("/next")

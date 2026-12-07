@@ -53,17 +53,20 @@ export const pages = [
 ```
 
 Con Effect, el router es una `Layer` con scope: al construirse monta el outlet y escucha las
-navegaciones; al cerrarse el scope lo desmonta y para sus listeners y fibras. Necesita los servicios
-de los loaders, y falla tipado en `E`: `NavigationUnsupported` (el navegador no tiene la Navigation API),
-`InvalidPages` (las páginas no son una por ruta, o dos rutas del árbol comparten un id), `InvalidRoutes`
-(un layout y una ruta bajo él declaran el mismo `intent`) o `RootNotFound`.
+navegaciones; al cerrarse el scope lo desmonta y para sus listeners y fibras. Necesita su plataforma
+(el historial, `Navigation`; el store, `Store`; el documento, `Dom`) y los servicios de los loaders, y
+falla tipado en `E`: `InvalidPages` (las páginas no son una por ruta, o dos rutas del árbol comparten un
+id), `InvalidRoutes` (un layout y una ruta bajo él declaran el mismo `intent`) o `RootNotFound`.
+`WebRouter.platform(options)` arma la plataforma por defecto, y falla con `NavigationUnsupported` (el
+navegador no tiene la Navigation API) o `NoDocument`.
 
 ```ts
 // main.ts, con Effect
 import { WebRouter } from "effect-router/web"
 
-const AppLive = WebRouter.layer({ routes, pages, root: "#view", storage: "session", navigationMode: "auto" }).pipe(
+const AppLive = WebRouter.layer({ routes, pages, root: "#view" }).pipe(
   Layer.provide(ProjectApiLive),
+  Layer.provideMerge(WebRouter.platform({ storage: "session", navigationMode: "auto" })),
 )
 
 const program = Effect.gen(function*() {
@@ -91,28 +94,27 @@ app.subscribe((state) => …); app.snapshot(); app.router   // el servicio de Ef
 await app.dispose()                        // cierra el scope: lo que estaba en curso y lo que se pida después rechaza con AppDisposed
 ```
 
-Las opciones de los dos: `storage` (`session` por defecto, `local`, `memory`), `navigationMode` (`auto`
-por defecto, `native`, `emulated`), y las vistas de la app, con defaults incluidos: `notFound`,
-`errorView`, `loadingView`, más `onScreen`, `pendingAfter` y `focus`. `navigation` reemplaza el
-historial del navegador (por ejemplo `Navigation.layerMemory(url)` en un test). `document` y `base`
-dicen en qué documento se dibuja y contra qué se resuelven las direcciones de las vistas: por defecto,
-el documento de `root` (o el de la página, si `root` es un selector) y la dirección del historial.
-El historial y el storage son los de la ventana de ese documento. Cada `WebRouter.layer` tiene su propio
-store, también si dos se montan en el mismo grafo. `renderer` recibe la tabla de vistas del montaje y las
-transiciones hechas sobre ella, y devuelve el renderer que usa el router: uno que sólo cambia cómo se
-mueve una pantalla conserva `prepare: views.prepare`.
+Las opciones del montaje son las vistas de la app, con defaults incluidos (`notFound`, `errorView`,
+`loadingView`), más `onScreen`, `pendingAfter`, `focus`, `hydrate` y `renderer`. `renderer` recibe la
+tabla de vistas del montaje y las transiciones hechas sobre ella, y devuelve el renderer que usa el
+router: uno que sólo cambia cómo se mueve una pantalla conserva `prepare: views.prepare`.
 
-Para montar el router sobre la plataforma que ya usa el resto de la app, `WebRouter.layerWithPlatform`
-pide `Navigation`, `Store` y `Dom` además de los servicios de las rutas; `WebRouter.layer` es ese montaje
-sobre los defaults. Con `provideMerge`, un panel que invalida queries lee el mismo store que el router:
+Las de `WebRouter.platform`: `storage` (`session` por defecto, `local`, `memory`), `navigationMode`
+(`auto` por defecto, `native`, `emulated`), `navigation`, que reemplaza el historial del navegador (por
+ejemplo `Navigation.layerMemory(url)` en un test), y `document` y `base`, que dicen en qué documento se
+dibuja (el de la página por defecto) y contra qué se resuelven las direcciones de las vistas (la del
+historial). El historial y el storage son los de la ventana de ese documento. Cada `platform` arma su
+propio store. `start` recibe las opciones de los dos.
+
+Con `provideMerge`, lo demás que corre la app (un panel que invalida queries) lee el mismo store y el
+mismo historial que el router. Una app que ya tiene su plataforma la da en lugar de `platform`:
 
 ```ts
 const platform = Layer.mergeAll(
   Store.layer.pipe(Layer.provide(appKeyValueStore)),
-  Navigation.layerBrowser(),
   Dom.layer({ document, base: () => new URL(document.baseURI) }),
-)
-const AppLive = WebRouter.layerWithPlatform({ routes, pages, root: "#view" }).pipe(
+).pipe(Layer.provideMerge(Navigation.layerBrowser()))
+const AppLive = WebRouter.layer({ routes, pages, root: "#view" }).pipe(
   Layer.provide(ProjectApiLive),
   Layer.provideMerge(platform),
 )
@@ -170,7 +172,7 @@ load: ({ params }) => Route.query(ProjectById, { id: params.id }),   // params t
 persist: true,                                     // datos y resources, cada uno con el `success` de su query
 
 // main.ts: la app da la Layer de la query
-WebRouter.layer({ … }).pipe(Layer.provide(ProjectById.layer), Layer.provide(ProjectApiLive))
+WebRouter.layer({ … }).pipe(Layer.provide(ProjectById.layer), Layer.provide(ProjectApiLive), Layer.provideMerge(WebRouter.platform()))
 
 // en cualquier otra parte, con el Store del router
 yield* ProjectById.get({ id })          // lo fresco, o lo carga (compartido)
@@ -511,13 +513,13 @@ El detalle:
   devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros, su consulta, y sus resources: tampoco compila una vista que pide un resource que la ruta no declara), escrita en
   línea o aparte con `Page.View<typeof ruta, "ready">`. La cobertura (una página por ruta del árbol, ninguna
   de otra) se comprueba en tipos y, al construir el router, recorriendo el árbol: `InvalidPages`.
-- `web/WebRouter.ts`: `WebRouter.layer` y `start`, descritos arriba.
+- `web/WebRouter.ts`: `WebRouter.layer`, `WebRouter.platform` y `start`, descritos arriba.
 - `web/View.ts`: la tabla de vistas por id que leen el outlet y las transiciones, con las vistas lazy
   (`Views.make` la arma a mano, en `web/advanced`).
 - `web/Dom.ts`: el servicio `Dom`, el documento en el que dibuja la web y la base de sus direcciones. Es
   lo único que cambia entre un navegador, la petición de un servidor y un test, y por eso el outlet y las
-  transiciones lo piden como dependencia (`R`) en vez de leer el ámbito global: `WebRouter.layer` lo
-  decide una vez, y `ServerRouter` provee el de cada petición.
+  transiciones lo piden como dependencia (`R`) en vez de leer el ámbito global: la plataforma de la app
+  (o `WebRouter.platform`) lo decide una vez, y `ServerRouter` provee el de cada petición.
 - `web/OutletPlan.ts`: lo que el outlet decide antes de tocar el documento, como funciones de valores:
   qué layouts se quedan (`keptLayouts`), si la página se conserva o se monta (`plan`), qué vista dibuja
   cada tipo de pantalla (`pageOf`, con `Screen.match`, exhaustivo), qué pasa con el frame (`frameOf`) y
@@ -561,7 +563,7 @@ El detalle:
   │   └── ui/            piezas comunes (dom.ui.ts) y las pantallas de la app (screens.ui.ts:
   │                      no encontrada, error, cargando)
   ├── client/            solo en el navegador
-  │   ├── entry.ts       arma el router (WebRouter.layer) sobre los servicios
+  │   ├── entry.ts       arma el router (WebRouter.layer) sobre su plataforma y los servicios
   │   ├── panel.ui.ts    el panel de controles de la demo: no es parte de una app
   │   └── style.css
   ├── server/            solo en el servidor de render (npm run dev:ssr)

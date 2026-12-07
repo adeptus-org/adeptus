@@ -30,9 +30,7 @@ const build = (pages: ReadonlyArray<Page.Any>, root: string | HTMLElement = docu
       routes,
       pages: pages as typeof all,
       root,
-      storage: "memory",
-      navigation: Navigation.layerMemory("https://app.test/"),
-    }),
+    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))),
   ))))
 
 const failure = (exit: Exit.Exit<unknown, unknown>) =>

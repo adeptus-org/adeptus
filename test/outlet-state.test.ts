@@ -36,8 +36,7 @@ it("ends the page on screen when a layout's view throws over it", () =>
     ]
     const app = yield* built(WebRouter.layer({
       routes: [home, team], pages, root: document.createElement("main"),
-      storage: "memory", navigation: Navigation.layerMemory("https://app.test/"),
-    }))
+    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
     const router = yield* WebRouter.typed([home, team]).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(1))
     const first = drawn[0]!

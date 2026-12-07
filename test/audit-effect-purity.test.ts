@@ -45,10 +45,8 @@ it("an element says it is pending after `pendingAfter` on the app's clock, not t
             Page.of(slow, { views: { ready: (props) => text(props.data) } }),
           ],
           root: host,
-          storage: "memory",
           pendingAfter: 100,
-          navigation: fromSource("https://app.test/", link),
-        }),
+        }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: fromSource("https://app.test/", link) }))),
         scope,
       )
       const router = yield* WebRouter.typed([home, slow]).pipe(Effect.provide(built))
@@ -92,9 +90,7 @@ it("a layout without its outlet warns through the app's Logger", () =>
             Page.of(child, { views: { ready: (props) => text(props.data) } }),
           ],
           root: host,
-          storage: "memory",
-          navigation: Navigation.layerMemory("https://app.test/inside"),
-        }),
+        }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/inside") }))),
         scope,
       ).pipe(Effect.provide(Logger.layer([capture])))
       yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("inside"))
@@ -244,9 +240,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
             },
           })],
           root: host,
-          storage: "memory",
-          navigation: Navigation.layerMemory("https://app.test/item"),
-        }),
+        }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/item") }))),
         scope,
       )
       const router = yield* WebRouter.typed([item]).pipe(Effect.provide(built))

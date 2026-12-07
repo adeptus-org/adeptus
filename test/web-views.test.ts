@@ -42,9 +42,7 @@ it("draws the route's frame once around its loading and ready states, and takes 
           routes: [page],
           pages,
           root: host,
-          storage: "memory",
-          navigation: Navigation.layerMemory("https://app.test/p"),
-        }),
+        }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))),
         scope,
       )
       const router = yield* WebRouter.typed([page]).pipe(Effect.provide(built))

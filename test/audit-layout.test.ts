@@ -28,7 +28,7 @@ it("draws a layout's view on a reload once its module loads, though route and ke
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(
-      WebRouter.layer({ routes: [team], pages, root: host, storage: "memory", navigation: Navigation.layerMemory("https://app.test/team/members") }),
+      WebRouter.layer({ routes: [team], pages, root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/team/members") }))),
       scope,
     )
     const router = yield* Effect.provide(WebRouter.typed([team]), context)
@@ -53,7 +53,7 @@ it("a first screen waits for its page's view though a layout's import failed fir
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(
-      WebRouter.layer({ routes: [team], pages, root: host, storage: "memory", navigation: Navigation.layerMemory("https://app.test/team/members") }),
+      WebRouter.layer({ routes: [team], pages, root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/team/members") }))),
       scope,
     )
     const router = yield* Effect.provide(WebRouter.typed([team]), context)
