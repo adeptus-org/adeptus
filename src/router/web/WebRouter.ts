@@ -1,4 +1,4 @@
-import { Boolean as Bool, Cause, Context, Effect, Exit, FiberSet, Layer, Match, MutableRef, Option, Predicate, Queue, Schema, Scope, Stream } from "effect"
+import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, Match, MutableRef, Option, Predicate, Queue, Schema, Stream } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import * as Browser from "../navigation/Browser"
 import { NavigationUnsupported } from "../navigation/Browser"
@@ -268,9 +268,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         )
         yield* Outlet.mount(router, root, views, {
           notFound: options.notFound ?? defaults.notFound,
-          // The outlet draws it for any route of the tree, whose errors it was typed by.
-          // Typed by the errors of the tree's routes, the only ones the outlet draws it for.
-          errorView: unsafeCoerce<OutletOptions["errorView"]>(options.errorView ?? defaults.errorView),
+          errorView: defaults.errorViewOf(options.errorView),
           loadingView: options.loadingView ?? defaults.loadingView,
           onScreen: options.onScreen,
           pendingAfter: options.pendingAfter,
@@ -358,14 +356,6 @@ export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed"
   }
 }
 
-/** Runs an effect as a Promise that rejects with its error itself, not a wrapper. */
-const promise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
-  Effect.runPromiseExit(effect).then(settled)
-
-/** An exit as a Promise settles with it: its value, or its error itself. */
-const settled = <A, E>(exit: Exit.Exit<A, E>): A | Promise<never> =>
-  Exit.match(exit, { onSuccess: (value): A | Promise<never> => value, onFailure: (cause) => Promise.reject(Cause.squash(cause)) })
-
 /**
  * `WebRouter.layer` with Promises, for an app that does not use Effect: builds the
  * layer in a scope of its own, with `provide`'s services, and resolves once the
@@ -383,17 +373,13 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
 ): Promise<App<TreeOf<Routes>>> => {
   // `Provide` made it required when the routes need services; Layer.empty when they need none.
   const services = unsafeCoerce<Layer.Layer<AppServices<Routes>, unknown, never>>(options.provide ?? Layer.empty)
-  const scope = Effect.runSync(Scope.make())
-  const context = await promise(
-    Layer.buildWithScope(WebRouter.layer<Routes, Pages>(options).pipe(Layer.provide(services)), scope).pipe(
-      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
-    ),
-  )
+  // The app's runtime: what it is asked runs in it, and disposing it interrupts what
+  // is under way. A start that fails lets go of whatever it built.
+  const runtime = ManagedRuntime.make(WebRouter.layer<Routes, Pages>(options).pipe(Layer.provide(services)))
+  const context = await Effect.runPromise(runtime.contextEffect.pipe(Effect.onError(() => runtime.disposeEffect)))
   // Built from these routes: read typed by them.
   const router = unsafeCoerce<RouterService<TreeOf<Routes>>>(Context.get(context, WebRouter))
-  // What the app is asked runs in the app's scope: disposing it interrupts what is
-  // under way, and what is asked after rejects with AppDisposed.
-  const fork = Effect.runSync(FiberSet.makeRuntime<never>().pipe(Effect.provideService(Scope.Scope, scope)))
+  // What is asked after the app is disposed rejects with AppDisposed.
   const disposed = MutableRef.make(false)
   /** What a command rejects with: interrupted by the app's own closing, it says so. */
   const rejection = (cause: Cause.Cause<unknown>): unknown =>
@@ -402,13 +388,13 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
       onFalse: () => Cause.squash(cause),
     })
   const command = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
-    new Promise<A>((resolve, reject) =>
-      Bool.match(MutableRef.get(disposed), {
-        onTrue: () => reject(new AppDisposed()),
-        onFalse: () =>
-          fork(effect).addObserver(Exit.match({ onSuccess: resolve, onFailure: (cause) => reject(rejection(cause)) })),
-      })
-    )
+    Bool.match(MutableRef.get(disposed), {
+      onTrue: () => Promise.reject(new AppDisposed()),
+      onFalse: () =>
+        runtime.runPromiseExit(effect).then(
+          Exit.match({ onSuccess: (value): A | Promise<never> => value, onFailure: (cause) => Promise.reject(rejection(cause)) }),
+        ),
+    })
   return {
     router,
     navigate: (href, navigateOptions) => command(router.navigate(href, navigateOptions)),
@@ -422,7 +408,7 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
     snapshot: router.snapshot,
     dispose: () => {
       MutableRef.set(disposed, true)
-      return promise(Scope.close(scope, Exit.void))
+      return runtime.dispose()
     },
   }
 }

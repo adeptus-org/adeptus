@@ -486,7 +486,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       const root = Option.fromNullishOr(dom.document.querySelector<HTMLElement>(options.root ?? "#view"))
       const outletOptions: OutletOptions = {
         notFound: options.notFound ?? defaults.notFound,
-        errorView: unsafeCoerce<OutletOptions["errorView"]>(options.errorView ?? defaults.errorView),
+        errorView: defaults.errorViewOf(options.errorView),
         loadingView: options.loadingView ?? defaults.loadingView,
       }
       // Drawn and read in one go, the outlet mounted in a scope of its own: its unmount
