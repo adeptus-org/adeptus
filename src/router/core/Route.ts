@@ -580,10 +580,11 @@ export interface DefinedRoute<
     readonly error: E | GuardError<G[number]>
     /** What the branch needs from the app: its own and its children's, but what its
      * guards give it and the router's own store (a load's `Query.get` reads it), and
-     * what the guards themselves need. */
+     * what the guards themselves need. Never a `Scope`: the router runs each load,
+     * resource, action and guard in one of its own, closed when it ends. */
     readonly services:
-      | Exclude<R | ResourceServices<Res> | ActionServices<Acts> | ServicesOf<Ch[number]>, GuardsGive<G> | Store>
-      | GuardsNeed<G>
+      | Exclude<R | ResourceServices<Res> | ActionServices<Acts> | ServicesOf<Ch[number]>, GuardsGive<G> | Store | Scope.Scope>
+      | Exclude<GuardsNeed<G>, Scope.Scope>
     readonly actions: Acts
     readonly children: Ch[number]
     readonly resources: ResourceStates<Res>

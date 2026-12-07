@@ -86,7 +86,7 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
    * router's own, the one each read runs in, never one captured here. */
   toLayer<R = never, LE = never, LR = never>(
     build: Fetcher<Args, A, E> | ((args: Args, fetch: Fetch) => Effect.Effect<A, E, R>) | Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, LE, LR>,
-  ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<R, Store>>
+  ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<R, Store | Scope.Scope>>
   /** What the store holds under one entry if it is fresh, or the load of it, once for
    * every reader: never a value past its time. */
   get(args: Args): Effect.Effect<A, E | InvalidQueryArgs, Self | Store>
