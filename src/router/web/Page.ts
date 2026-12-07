@@ -107,12 +107,13 @@ export class InvalidPages extends Schema.TaggedError<InvalidPages>()("InvalidPag
   shared: Schema.Array(Schema.String),
 }) {
   override get message() {
+    // Each thing that is wrong, said only if some route has it.
     const said = [
-      this.shared.length ? `con un id que otra ruta del árbol también tiene: ${this.shared.join(", ")}` : null,
-      this.missing.length ? `sin página: ${this.missing.join(", ")}` : null,
-      this.duplicated.length ? `con más de una página: ${this.duplicated.join(", ")}` : null,
-      this.foreign.length ? `páginas de rutas que no están en routes: ${this.foreign.join(", ")}` : null,
-    ].filter((part) => part !== null)
+      { what: "con un id que otra ruta del árbol también tiene", ids: this.shared },
+      { what: "sin página", ids: this.missing },
+      { what: "con más de una página", ids: this.duplicated },
+      { what: "páginas de rutas que no están en routes", ids: this.foreign },
+    ].filter(({ ids }) => ids.length > 0).map(({ what, ids }) => `${what}: ${ids.join(", ")}`)
     return `Las páginas no son una por ruta. Rutas ${said.join("; ")}.`
   }
 }
