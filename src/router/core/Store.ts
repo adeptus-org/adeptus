@@ -390,7 +390,7 @@ export const make: Effect.Effect<
   const consumers = new Set<(key: string) => boolean>()
   const changed = yield* PubSub.unbounded<string>()
   const expired = yield* PubSub.unbounded<string>()
-  const open = (identity: string) => Effect.gen(function*() {
+  const open = Effect.fnUntraced(function*(identity: string) {
     const generationScope = yield* Scope.Scope
     const prefix = Bool.match(identity === "", { onTrue: () => "effect-router", onFalse: () => `effect-router.${identity}` })
     const versions = KeyValueStore.prefix(kvs, `${prefix}:version:`)
@@ -948,7 +948,7 @@ export const make: Effect.Effect<
 
     // A key changed or made old reaches what was built from it, if it was built from
     // another version than the one there is now (its own load's write is not news).
-    const follow = (name: string) => Effect.gen(function*() {
+    const follow = Effect.fnUntraced(function*(name: string) {
       const dependents = [...HashMap.filter(yield* Ref.get(builtFrom), (reads) => reads.has(name))]
       yield* Arr.match(dependents, {
         onEmpty: () => Effect.void,
@@ -968,7 +968,7 @@ export const make: Effect.Effect<
     return shape
   })
 
-  const acquire = (id: string) => Effect.gen(function*() {
+  const acquire = Effect.fnUntraced(function*(id: string) {
     const child = yield* Scope.fork(scope)
     const service = yield* open(id).pipe(
       Effect.provideService(Scope.Scope, child),

@@ -387,29 +387,25 @@ export const Service = <Self>() =>
         }),
       )
     }
-    static get(value: unknown) {
-      return Effect.gen(function*() {
-        const fetcher = yield* Base
-        const got = yield* read(definition, value, fetcher)
-        // Held past its time (or from the storage): a screen draws it and loads behind
-        // it, but `get` answers what is fresh, so it waits for that load.
-        return yield* Bool.match(got.source === "network" || got.source === "cache", {
-          onTrue: () => Effect.succeed(got.data),
-          onFalse: () => Effect.map(read(definition, value, fetcher, { force: true }), (again) => again.data),
-        })
+    static readonly get = Effect.fnUntraced(function*(value: unknown) {
+      const fetcher = yield* Base
+      const got = yield* read(definition, value, fetcher)
+      // Held past its time (or from the storage): a screen draws it and loads behind
+      // it, but `get` answers what is fresh, so it waits for that load.
+      return yield* Bool.match(got.source === "network" || got.source === "cache", {
+        onTrue: () => Effect.succeed(got.data),
+        onFalse: () => Effect.map(read(definition, value, fetcher, { force: true }), (again) => again.data),
       })
-    }
-    static invalidate(value?: unknown) {
-      return Effect.gen(function*() {
-        const store = yield* Store
-        // Without arguments, every entry of the query: they all answer to its tag.
-        const target = yield* Option.match(Option.liftPredicate(value, Predicate.isNotUndefined), {
-          onNone: () => Effect.succeed(tagOf(name)),
-          onSome: (given) => entryKey(definition, given),
-        })
-        yield* store.expire([target])
+    })
+    static readonly invalidate = Effect.fnUntraced(function*(value?: unknown) {
+      const store = yield* Store
+      // Without arguments, every entry of the query: they all answer to its tag.
+      const target = yield* Option.match(Option.liftPredicate(value, Predicate.isNotUndefined), {
+        onNone: () => Effect.succeed(tagOf(name)),
+        onSome: (given) => entryKey(definition, given),
       })
-    }
+      yield* store.expire([target])
+    })
     static keyOfEffect(value: unknown) {
       return entryKey(definition, value)
     }
