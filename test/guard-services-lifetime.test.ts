@@ -98,6 +98,47 @@ it("holds scoped services for a shared resource finishing after its page unmount
     yield* Deferred.await(closed)
   }).pipe(Effect.scoped, Effect.provide(app))))
 
+it("holds a branch's service for a defined query's resource finishing after its page unmounts", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const entered = yield* Deferred.make<void>()
+    const allow = yield* Deferred.make<void>()
+    const closed = yield* Deferred.make<void>()
+    const observed = yield* Deferred.make<boolean>()
+    // Its fetch reads the connection the branch's guard gives, where it is read.
+    const Detail = Query.define("test/branch/DefinedDetail", {
+      success: Schema.String,
+      staleTime: "1 minute",
+      fetch: () => Effect.gen(function*() {
+        const connection = yield* Connection
+        yield* Deferred.succeed(entered, undefined)
+        yield* Deferred.await(allow)
+        yield* Deferred.succeed(observed, connection.open)
+        return "detail"
+      }),
+    })
+    const page = Route.define({
+      id: "report",
+      guards: [Route.guard(({ branchScope }) => Effect.gen(function*() {
+        const connection = { open: true }
+        yield* Scope.addFinalizer(branchScope, Effect.andThen(
+          Effect.sync(() => { connection.open = false }), Deferred.succeed(closed, undefined),
+        ))
+        return Context.make(Connection, connection)
+      }))],
+      load: () => Effect.succeed("report"),
+      resources: () => ({ detail: Route.query(Detail, {}) }),
+    })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/report", route: page }]) })
+    yield* router.firstScreen
+    yield* router.navigate("/report")
+    yield* Deferred.await(entered)
+    yield* router.navigate("/")
+    expect(yield* Deferred.isDone(closed)).toBe(false)
+    yield* Deferred.succeed(allow, undefined)
+    expect(yield* Deferred.await(observed)).toBe(true)
+    yield* Deferred.await(closed)
+  }).pipe(Effect.scoped, Effect.provide(app))))
+
 it("releases a branch whose navigation is superseded inside its guard", () =>
   Effect.runPromise(Effect.gen(function*() {
     const entered = yield* Deferred.make<void>()

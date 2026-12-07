@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Duration, Effect, Exit, Fiber, FiberSet, Layer, Match, MutableRef, Option, Order, Predicate, Ref, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, FiberSet, Layer, Match, MutableRef, Option, Order, Predicate, Ref, Schema } from "effect"
 import type { Scope } from "effect"
 import { unsafeCoerce } from "./coerce"
 import { appServices } from "./services"
@@ -300,7 +300,14 @@ export const read = (
   definition: Definition,
   args: unknown,
   fetcher: (args: unknown, fetch: Fetch) => Effect.Effect<unknown, unknown, unknown>,
-  options: { readonly force: boolean; readonly signal?: AbortSignal; readonly cache?: RequestCache } = { force: false },
+  options: {
+    readonly force: boolean
+    readonly signal?: AbortSignal
+    readonly cache?: RequestCache
+    /** Whether a load this read starts runs on this read's services (a query made with
+     * `define`), which it then lends until the load ends. */
+    readonly lends?: boolean
+  } = { force: false },
 ) =>
   Effect.gen(function*() {
     const store = yield* Store
@@ -314,7 +321,19 @@ export const read = (
     // What the load gives it itself (its scope, who listens to its reads) comes first.
     const withServices = (effect: Effect.Effect<unknown, unknown, unknown>) =>
       unsafeCoerce<Effect.Effect<unknown, unknown, never>>(Effect.updateContext(effect, (own: Context.Context<unknown>) => Context.merge(services, own)))
-    const got = yield* store.read(key, {
+    // A load this read starts runs with this read's services, which the read's own
+    // scope may release (a Layer it was provided). It lends them: a read that leaves
+    // while its load runs waits for that load before it goes, so what the load uses
+    // is released after its last use, and the readers that joined it get its answer.
+    // A read that only joined a load lends nothing, and leaves at once.
+    const lent = yield* Deferred.make<void>()
+    const started = MutableRef.make(false)
+    const lending = <A, E, R>(load: Effect.Effect<A, E, R>) =>
+      Effect.suspend(() => {
+        MutableRef.set(started, true)
+        return Effect.ensuring(load, Deferred.succeed(lent, undefined))
+      })
+    const got = yield* Effect.onInterrupt(store.read(key, {
       staleMillis: definition.staleMillis,
       force: options.force,
       schema: definition.success,
@@ -324,7 +343,7 @@ export const read = (
       // built from others (its fetcher `get`s them) is told when they change. Each
       // attempt is timed by its own response: one the store drops and loads again
       // leaves nothing of what it said.
-      load: Effect.andThen(Effect.sync(heard.again), Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
+      load: lending(Effect.andThen(Effect.sync(heard.again), Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
         withServices(fetcher(args, {
           signal: AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]),
           cache: options.cache ?? revalidating(options.force || store.knows(key)),
@@ -332,8 +351,8 @@ export const read = (
         }))))), ({ bound, data }) => {
         heard.bind(bound)
         return data
-      })),
-    })
+      }))),
+    }), () => Effect.when(Deferred.await(lent), Effect.sync(() => options.lends === true && MutableRef.get(started))))
     // Told to a load that listens: which entry it read, and whether it may be kept.
     yield* Effect.forEach(Option.toArray(reads), (listening) =>
       Effect.flatMap(store.version(key), (version) =>
@@ -386,7 +405,7 @@ type AnyFetcher = (args: unknown, fetch: Fetch) => Effect.Effect<unknown, unknow
 
 /** What every query does with its fetcher, whichever way it gets it: the reads of
  * `get`, `invalidate` and the keys. One way for both. */
-const operations = (definition: Definition, fetcher: Effect.Effect<AnyFetcher, never, unknown>) => ({
+const operations = (definition: Definition, fetcher: Effect.Effect<AnyFetcher, never, unknown>, lends: boolean) => ({
   definition,
   args: definition.args,
   success: definition.success,
@@ -394,12 +413,12 @@ const operations = (definition: Definition, fetcher: Effect.Effect<AnyFetcher, n
   fetcher,
   get: Effect.fnUntraced(function*(value: unknown) {
     const fetch = yield* fetcher
-    const got = yield* read(definition, value, fetch)
+    const got = yield* read(definition, value, fetch, { force: false, lends })
     // Held past its time (or from the storage): a screen draws it and loads behind
     // it, but `get` answers what is fresh, so it waits for that load.
     return yield* Bool.match(got.source === "network" || got.source === "cache", {
       onTrue: () => Effect.succeed(got.data),
-      onFalse: () => Effect.map(read(definition, value, fetch, { force: true }), (again) => again.data),
+      onFalse: () => Effect.map(read(definition, value, fetch, { force: true, lends }), (again) => again.data),
     })
   }),
   invalidate: Effect.fnUntraced(function*(value?: unknown) {
@@ -458,7 +477,8 @@ export const define = <
   // Its services are the read's own, as it runs: nothing is captured here.
   return unsafeCoerce<Defined<Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"], Exclude<R, Scope.Scope>>>({
     name,
-    ...operations(definitionOf(name, options), Effect.succeed(fetch)),
+    // Its fetch runs on the services of the read that starts it: that read lends them.
+    ...operations(definitionOf(name, options), Effect.succeed(fetch), true),
   })
 }
 
@@ -497,8 +517,9 @@ export const Service = <Self>() =>
 ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
   const definition = definitionOf(name, options)
   const Base = Context.Service<Self, Fetcher<unknown, unknown, unknown>>()(name)
-  // Its fetcher is the one its Layer provides.
-  const ops = operations(definition, Effect.map(Effect.service(Base), (fetcher): AnyFetcher => fetcher))
+  // Its fetcher is its Layer's, which awaits the fetches under way before it releases
+  // what it acquired: a read lends nothing.
+  const ops = operations(definition, Effect.map(Effect.service(Base), (fetcher): AnyFetcher => fetcher), false)
   class QueryClass extends Base {
     static readonly definition = definition
     static readonly args = definition.args
