@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 // What the outlet decides, tested with values alone: no outlet is mounted here, and
 // the document only makes the nodes the views answer with.
-import { Option } from "effect"
+import { Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { InvalidRouteParams, LoadFailedSchema, RouteNotFound } from "../src/router/core/errors"
 import type { LayoutScreen, Screen } from "../src/router/core/Router"
 import { Views } from "../src/router/web/advanced"
-import { changed, frameOf, keptLayouts, pageOf, plan, told } from "../src/router/web/OutletPlan"
+import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../src/router/web/OutletPlan"
 import type { Fallbacks, Lookup, Mounted, PageKit } from "../src/router/web/OutletPlan"
 import type { AnyFrameProps, AnyRouteView, ErrorViewProps, ViewTools } from "../src/router/web/View"
 
@@ -155,6 +155,17 @@ describe("the plan", () => {
   it("mounts the first screen under its layouts", () => {
     const first = plan(nothing, ready(1, "page", [layout("app")]), views, fallbacks)
     expect(first).toMatchObject({ _tag: "Mount", kept: 0, frame: { _tag: "None" } })
+  })
+
+  it("is the data its schemas describe, whatever it decides", () => {
+    const screen = ready(1, "page", [layout("app")])
+    const mounted = showing(screen, [level("app")])
+    expect(Schema.is(MountedSchema)(mounted)).toBe(true)
+    expect(Schema.is(Plan)(plan(nothing, screen, views, fallbacks))).toBe(true)
+    expect(Schema.is(Plan)(plan(mounted, ready(1, "page", [layout("app")], "newer"), views, fallbacks))).toBe(true)
+    expect(Schema.is(FramePlan)(frameOf(screen, Option.none(), views))).toBe(true)
+    // What decides nothing is no plan.
+    expect(Schema.is(Plan)({ _tag: "Mount", kept: 0 })).toBe(false)
   })
 
   it("keeps the same screen under the same layouts, and says nothing when nothing of it changed", () => {

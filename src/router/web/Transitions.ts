@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Effect, FiberSet, Layer, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, FiberSet, Layer, Option, Schema } from "effect"
 import * as Renderer from "../core/Renderer"
 import { detached } from "../core/services"
 import type { AnyRoute } from "../core/Route"
@@ -47,12 +47,16 @@ const canMove = (document: Document): boolean =>
   typeof document.startViewTransition === "function" && !document.hidden &&
   document.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches !== true
 
-/** A screen that moves in: the motions it comes and goes with, and what travels. */
+/** What moves: the outlet alone under a layout that stays, or the whole root. */
+export const MovementScope = Schema.Literals(["outlet", "root"])
+export type MovementScope = typeof MovementScope.Type
+
+/** A screen that moves in: the motions it comes and goes with, and what travels (an
+ * element of the document, which no schema describes). */
 interface Movement {
   readonly motions: ReadonlyArray<Motion>
   readonly flight: Option.Option<Flight>
-  /** What moves: the outlet alone under a layout that stays, or the whole root. */
-  readonly scope: "outlet" | "root"
+  readonly scope: MovementScope
 }
 
 /**
@@ -95,7 +99,10 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         Option.fromNullishOr(views.of(change.to.routeId)?.enter),
       ])
       const flight = flightOf(change.source)
-      const scope = Bool.match(sharesLayout(change.from, change.to), { onTrue: () => "outlet" as const, onFalse: () => "root" as const })
+      const scope = Bool.match(sharesLayout(change.from, change.to), {
+        onTrue: (): MovementScope => "outlet",
+        onFalse: (): MovementScope => "root",
+      })
       return Option.liftPredicate({ motions, flight, scope }, () =>
         change.cause === "navigation" && !change.drawnByBrowser && (motions.length > 0 || Option.isSome(flight)) &&
         canMove(document) && change.to.href !== change.from.href

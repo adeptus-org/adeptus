@@ -8,7 +8,7 @@ import { detached } from "../core/services"
 import { Dom, isParent } from "./Dom"
 import * as Marks from "./Marks"
 import { contentOf, FramePlan, plan, Plan, told } from "./OutletPlan"
-import type { Content, Fallbacks, Mounted, MountedFrame, MountedLayout } from "./OutletPlan"
+import type { Content, Fallbacks, Mounted, MountedFrame, MountedLayout, MountedPage } from "./OutletPlan"
 
 /** The outlet draws any routes: it reads the state as the router's schema has it,
  * which is the value the router keeps, before the routes type it. */
@@ -118,9 +118,9 @@ interface Frame<Rt extends AnyRoute> extends MountedFrame {
 }
 
 /** The page in the document. */
-interface Page<Rt extends AnyRoute> {
-  readonly screenId: number
+interface Page<Rt extends AnyRoute> extends MountedPage {
   readonly own: Listeners<Rt>
+  /** What its view shows of its route: told when it is another. */
   content: Option.Option<Content>
 }
 
@@ -362,16 +362,16 @@ export const mount = <Rt extends AnyRoute>(
       Option.map(Arr.last(levels), (level) => (level.outlet.style.viewTransitionName = "router-outlet"))
     }
 
-    const mountFrame = (framed: Extract<FramePlan, { readonly _tag: "Mount" }>): Frame<Rt> =>
+    const mountFrame = (framed: typeof FramePlan.cases.Mount.Type): Frame<Rt> =>
       mountWithListeners((own) => {
-        const made = framed.view({ ...tools(framed.href, own), params: framed.params, search: framed.search })
+        const made = framed.draw(tools(framed.href, own))
         const slot = markedIn(made, slotMark, framed.routeId)
         target().replaceChildren(made)
         return { own, routeId: framed.routeId, href: framed.href, slot }
       })
 
     const apply = (screen: typeof RouterState.Type["screen"]) =>
-      Plan.$match({
+      Plan.match({
         Keep: ({ layouts, tell }) => {
           applyLayouts(layouts, layouts.length, screen.href)
           Option.map(Option.all({ shown: page, content: tell }), ({ content, shown }) => {
@@ -382,7 +382,7 @@ export const mount = <Rt extends AnyRoute>(
         Mount: ({ content, draw, frame: framing, kept, layouts }) => {
           // The frame goes unless it is the one the page is drawn in: before the
           // layouts, which may draw over it.
-          FramePlan.$match(framing, { Keep: () => undefined, None: dropFrame, Mount: dropFrame })
+          FramePlan.match(framing, { Keep: () => undefined, None: dropFrame, Mount: dropFrame })
           applyLayouts(layouts, kept, screen.href)
           // The page on screen ends here, drawn or not: the screen is another's.
           Option.map(page, ({ own }) => own.lifetime.abort())
@@ -393,7 +393,7 @@ export const mount = <Rt extends AnyRoute>(
             const node = draw({ tools: tools(screen.href, own), reload, onUpdate: (listener) => own.updates.push(listener) })
             // The route's frame, drawn with its params alone, stays while its state
             // changes on the same address; another route or address draws it anew.
-            FramePlan.$match(framing, {
+            FramePlan.match(framing, {
               None: () => target().replaceChildren(node),
               Keep: () => Option.map(frame, ({ slot }) => slot.replaceChildren(node)),
               Mount: (framed) => {
