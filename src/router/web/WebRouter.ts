@@ -15,7 +15,7 @@ import * as defaults from "./defaults"
 import { Dom } from "./Dom"
 import { Outlet } from "./Outlet"
 import type { OutletOptions } from "./Outlet"
-import type { ErrorViewProps, View } from "./View"
+import type { ErrorViewProps, View, Views as ViewsTable } from "./View"
 import * as Page from "./Page"
 import * as Transitions from "./Transitions"
 import * as WebStore from "./WebStore"
@@ -53,7 +53,9 @@ export class RootNotFound extends Schema.TaggedError<RootNotFound>()("RootNotFou
   }
 }
 
-export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>>
+/** What `WebRouter.layerWithPlatform` reads: the routes, their pages and where they
+ * are drawn. The platform (history, store, document) is the app's, from its graph. */
+export interface MountOptions<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>>
   extends Partial<Omit<OutletOptions, "errorView">>, Transitions.TransitionOptions
 {
   /** For a route with no `error` view of its own, and for a view whose module did
@@ -63,11 +65,29 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
   readonly routes: Routes
   /** One page for each route of the tree, layouts and their children included. */
   readonly pages: Pages & Page.Coverage<Routes[number], Pages[number]>
-  /** Where the screens are drawn: the element, or a selector for it. */
+  /** Where the screens are drawn: the element, or a selector for it in the `Dom`'s document. */
   readonly root: string | HTMLElement
+  /** The page was rendered by a server (`ServerRouter.handler`): its payload is read
+   * from the script with this id (`true`: the default, `router-state`), the entries
+   * of the queries it shipped put in the store as answers of the network, and the first screen
+   * drawn at once from them, in place of the server's HTML, without the network. A
+   * payload that is missing, does not decode, or is of another address is ignored. */
+  readonly hydrate?: boolean | string
+  /** How screens are drawn, in place of the View Transitions alone: given the views
+   * table the outlet reads (one per mount, with the state of its lazy imports) and
+   * the transitions made over it, the renderer the router calls. One that only
+   * changes how a screen moves keeps `prepare: views.prepare`. */
+  readonly renderer?: (views: ViewsTable<TreeOf<Routes>>, transitions: Renderer.RendererShape) => Renderer.RendererShape
+}
+
+/** `WebRouter.layer`'s options: the mount's, and the platform it builds by default. */
+export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>>
+  extends MountOptions<Routes, Pages>
+{
   /** The document it draws in, handed to every view (`ViewTools.document`), and the
    * one a selector for `root` and the server's payload are looked up in. Defaults to
-   * the document of `root` when that is an element, and to the page's otherwise. */
+   * the document of `root` when that is an element, and to the page's otherwise. Its
+   * window is the one whose history and storage the router uses. */
   readonly document?: Document
   /** What views' addresses are resolved against. Defaults to the history's own
    * address, read as it moves. */
@@ -77,14 +97,9 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
   /** The history itself, in place of the one `navigationMode` asks for:
    * `Navigation.layerMemory(url)` for a test, or `Navigation.layerBrowser(mode)` built
    * by the app, which then reads how it commits (`BrowserNavigation`) from the same
-   * Layer. When given, `navigationMode` says nothing. */
+   * Layer. When given, `navigationMode` says nothing. A history that needs services
+   * of its own goes through `WebRouter.layerWithPlatform`. */
   readonly navigation?: Layer.Layer<Navigation.Navigation, NavigationUnsupported, never>
-  /** The page was rendered by a server (`ServerRouter.handler`): its payload is read
-   * from the script with this id (`true`: the default, `router-state`), the entries
-   * of the queries it shipped put in the store as answers of the network, and the first screen
-   * drawn at once from them, in place of the server's HTML, without the network. A
-   * payload that is missing, does not decode, or is of another address is ignored. */
-  readonly hydrate?: boolean | string
 }
 
 /** Every route of the tree under the ones given. */
@@ -97,6 +112,13 @@ export type AppServices<Routes extends ReadonlyArray<AnyRoute>> = ServicesOf<Rou
 /** What building the router can fail with, before any screen is drawn. */
 export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages, InvalidRoutes, RootNotFound])
 export type StartError = typeof StartError.Type
+
+/** What mounting the router on a platform the app gives can fail with. */
+export const MountError = Schema.Union([Page.InvalidPages, InvalidRoutes, RootNotFound])
+export type MountError = typeof MountError.Type
+
+/** What the open mount asks the app's graph for besides the routes' services. */
+export type Platform = Navigation.Navigation | Store.Store | Dom
 
 const storages: Record<Storage, Layer.Layer<Store.Store>> = {
   session: WebStore.layerSessionStorage,
@@ -281,14 +303,47 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
     // A store of this router's own: the defaults are constants, and a graph that
     // mounts two routers (one MemoMap) would otherwise hand both the first's.
     const platform = Layer.mergeAll(history, Layer.fresh(storages[options.storage ?? "session"]))
-    return Layer.effect(
+    // The outlet and the transitions draw in the same document: one `Dom` for both,
+    // over the same history the router hears.
+    return WebRouter.layerWithPlatform(options).pipe(Layer.provide(Layer.provideMerge(domOf(options), platform)))
+  }
+
+  /**
+   * The router, built and drawn on the platform the app's graph gives: its history
+   * (`Navigation`), its store (`Store`) and its document (`Dom`). `WebRouter.layer`
+   * is this over the defaults. A panel that invalidates queries reads the router's
+   * own store when the app gives both the same one, with `Layer.provideMerge`; a
+   * second router gets another; a store over the app's own `KeyValueStore` is
+   * `Store.layer` over it.
+   *
+   * ```ts
+   * const platform = Layer.mergeAll(
+   *   Store.layer.pipe(Layer.provide(appKeyValueStore)),
+   *   Navigation.layerBrowser(),
+   *   Dom.layer({ document, base: () => new URL(document.baseURI) }),
+   * )
+   * const AppLive = WebRouter.layerWithPlatform({ routes, pages, root: "#view" }).pipe(
+   *   Layer.provide(routeServices),
+   *   Layer.provideMerge(platform),
+   * )
+   * ```
+   */
+  static readonly layerWithPlatform = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
+    options: MountOptions<Routes, Pages>,
+  ): Layer.Layer<WebRouter, MountError, Platform | AppServices<Routes>> =>
+    Layer.effect(
       WebRouter,
       Effect.gen(function*() {
         const dom = yield* Dom
         const navigation = yield* Navigation.Navigation
-        const views = yield* Page.table(options.routes, options.pages)
+        // One table for the mount: the outlet and the renderer read the same lazy imports.
+        const views = yield* Page.table<Routes[number]>(options.routes, options.pages)
         const root = yield* rootIn(dom.document, options.root)
-        const renderer = yield* Transitions.make(views, { focus: options.focus })
+        const transitions = yield* Transitions.make(views, { focus: options.focus })
+        const renderer = Option.match(Option.fromNullishOr(options.renderer), {
+          onNone: () => transitions,
+          onSome: (decorate) => decorate(views, transitions),
+        })
         // A server's render: the entries it shipped go in the store before the first screen is decided.
         const payload = Option.flatMap(payloadId(options.hydrate), (id) => payloadIn(dom.document, navigation.currentUrl(), id))
         const router = yield* Router.make({ routes: options.routes, ...(yield* hydration(dom.document, payload)) }).pipe(
@@ -304,10 +359,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         // Held erased by the service; `WebRouter.typed(routes)` reads it typed again.
         return unsafeCoerce<RouterService<AnyRoute>>(router)
       }).pipe(Effect.withSpan("WebRouter.build")),
-      // The outlet and the transitions draw in the same document: one `Dom` for both,
-      // over the same history the router hears.
-    ).pipe(Layer.provide(Layer.provideMerge(domOf(options), platform)))
-  }
+    )
 
   /** The service, typed by the routes it was built with: `yield* WebRouter.typed(routes)`. */
   static readonly typed = <const Routes extends ReadonlyArray<AnyRoute>>(
