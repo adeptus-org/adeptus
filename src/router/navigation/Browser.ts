@@ -132,8 +132,8 @@ const wrapInfo = (info: RouterInfo, commit?: string): InfoEnvelope =>
   })
 
 /** `data-router-link` of the element that started a navigation, of whatever document. */
-const sourceKey = (event: NavigateEvent): string | null =>
-  event.sourceElement?.getAttribute("data-router-link") ?? null
+const sourceKey = (event: NavigateEvent): Option.Option<string> =>
+  Option.fromNullishOr(event.sourceElement?.getAttribute("data-router-link"))
 
 export const hasNativePrecommit = (): boolean =>
   typeof window !== "undefined" && "NavigationPrecommitController" in window
@@ -382,7 +382,7 @@ const makeBrowser = (preferred?: CommitMode) =>
             const result = navigation.navigate(url.href, {
               history: kind,
               state: event.destination.getState(),
-              info: wrapInfo({ ...info, key: request.key }, commit),
+              info: wrapInfo({ ...info, key: Option.getOrNull(request.key) }, commit),
             })
             result.committed?.catch(() => {
               commits.delete(commit)
@@ -413,13 +413,13 @@ const makeBrowser = (preferred?: CommitMode) =>
             url,
             kind,
             deferred: Option.isSome(holdable),
-            formData: event.formData,
+            formData: Option.fromNullOr(event.formData),
             info: {
               token: info.token,
               key: info.key,
               ...Option.match(Option.fromUndefinedOr(info.redirects), { onNone: () => ({}), onSome: (redirects) => ({ redirects }) }),
             },
-            key: info.key ?? sourceKey(event),
+            key: Option.orElse(Option.fromNullishOr(info.key), () => sourceKey(event)),
             source: event.sourceElement ?? null,
             entryState: event.destination.getState(),
           }

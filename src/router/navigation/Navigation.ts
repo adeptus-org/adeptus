@@ -1,4 +1,4 @@
-import { Context, Effect, Match, Schema, Scope } from "effect"
+import { Context, Effect, Match, Option, Schema, Scope } from "effect"
 
 /**
  * The history the router moves through, as an Effect service: what the core asks of
@@ -28,10 +28,10 @@ export const NavigationRequest = Schema.Struct({
   /** True while the URL has not moved: the navigation can still be cancelled and
    * leave the user where they were. False for Back, Forward and reload. */
   deferred: Schema.Boolean,
-  formData: Schema.NullOr(Schema.instanceOf(FormData)),
+  formData: Schema.Option(Schema.instanceOf(FormData)),
   info: RouterInfo,
   /** The key of what started it (a link's), if any. */
-  key: Schema.NullOr(Schema.String),
+  key: Schema.Option(Schema.String),
   /** What started it, as the history has it (on the web, the link or the form's
    * submitter). Opaque to the core, which only hands it on. */
   source: Schema.optional(Schema.Unknown),
@@ -81,7 +81,7 @@ export interface NavigationHandler {
   /** A form posted to an address whose route has an action of the form's `intent`:
    * the router runs it, and says so. The navigation is then cancelled, and the URL
    * and the history stay as they are. */
-  readonly acts?: (url: URL, formData: FormData, key: string | null, source: unknown) => boolean
+  readonly acts?: (url: URL, formData: FormData, key: Option.Option<string>, source: unknown) => boolean
 }
 
 /** What a navigation started with `navigate` comes to: done once its entry is the
