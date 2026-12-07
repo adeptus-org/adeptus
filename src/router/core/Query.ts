@@ -220,9 +220,13 @@ export interface Read {
  * time or than any entry it read, and not at all past one `no-store`. */
 export const boundByReads = (store: StoreShape, read: ReadonlyMap<string, Read>, ownMillis: number): Effect.Effect<Option.Option<Freshness.Freshness>> =>
   Effect.map(
-    Effect.forEach([...read.keys()], (key) => store.lifetime(key)),
-    (lifetimes) => bound([...read.values()], Arr.getSomes(lifetimes), ownMillis),
+    Effect.forEach([...read.keys()], (key) => Effect.map(store.lifetime(key), Option.getOrElse(() => spent))),
+    (lifetimes) => bound([...read.values()], lifetimes, ownMillis),
   )
+
+/** What an entry read has left once memory may no longer reuse it (`must-revalidate`
+ * at `max-age=0`, or no longer held): nothing, and so neither has what was built from it. */
+const spent = { freshFor: 0, usableFor: 0 }
 
 /** Read from one entry that may not be kept: neither is what was built from it. */
 const notKept: Freshness.Freshness = { freshFor: 0, staleFor: 0, keep: false }
