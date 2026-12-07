@@ -1,9 +1,9 @@
-import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Result, Schema, Scope, Stream } from "effect"
-import { Router } from "../core/Router"
-import type { RouterState } from "../core/Router"
+import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, Option, Predicate, Result, Schema, Scope, Stream } from "effect"
+import { Router, Screen } from "../core/Router"
+import type { FailedScreen, ReadyScreen, RouterState } from "../core/Router"
 import type { RouteId } from "../core/Ids"
 import { matchChain, runGuards } from "../core/Route"
-import type { AnyRoute, ErrorOf } from "../core/Route"
+import type { AnyRoute, Chain, ErrorOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { LATE_QUEUE, LateEntry, lateQueueScript, PAYLOAD_ID, ServerPayload, ShippedEntry } from "../core/ServerPayload"
@@ -61,34 +61,51 @@ export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>, Pages ex
   readonly streamTimeout?: Duration.Input
 }
 
+
 const DEFAULT_STREAM_TIMEOUT: Duration.Input = "60 seconds"
 
-/** JSON that can sit in a `<script>`: what `HtmlServer.serializeState` of effect/ui does. */
+/** JSON as it can sit in a `<script>`: what `HtmlServer.serializeState` of effect/ui does. */
+const inScript = (json: string): string =>
+  json.replace(/[<\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`)
+
+/** The payload's JSON, safe in a `<script>`. */
 export const serializePayload = (payload: ServerPayload): string =>
-  JSON.stringify(Schema.encodeSync(ServerPayload)(payload)).replace(
-    /[<\u2028\u2029]/g,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  )
+  inScript(JSON.stringify(Schema.encodeSync(ServerPayload)(payload)))
 
 /** A late entry's JSON, as safe in a `<script>` as the payload's. */
 export const serializeLate = (entry: LateEntry): string =>
-  JSON.stringify(Schema.encodeSync(LateEntry)(entry)).replace(
-    /[<\u2028\u2029]/g,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  )
+  inScript(JSON.stringify(Schema.encodeSync(LateEntry)(entry)))
 
-const defaultStatus = (state: RouterState<AnyRoute>) => {
-  switch (state.screen._tag) {
-    case "NotFound":
-      return 404
-    case "Invalid":
-      return 400
-    case "Failed":
-      return 500
-    default:
-      return 200
-  }
+/** A screen's status when the app says none. */
+const statusOf: { readonly [Kind in ServerPayload["screen"]]: number } = {
+  NotFound: 404,
+  Invalid: 400,
+  Failed: 500,
+  Loading: 200,
+  Ready: 200,
 }
+
+/** A guard's refusal: an error of its own is 403, a defect 500. */
+const refusalStatus = (cause: Cause.Cause<unknown>) =>
+  Bool.match(Cause.hasFails(cause), { onTrue: () => 403, onFalse: () => 500 })
+
+const PRIVATE = { "cache-control": "private, no-store" }
+const HTML = { "content-type": "text/html; charset=utf-8" }
+
+/** The headers the app said, and ours for each name it said nothing of. */
+const withDefaults = (said: Headers, ours: Readonly<Record<string, string>>) =>
+  new Headers([...Object.entries(ours).filter(([name]) => !said.has(name)), ...said])
+
+/** A response made whole, with the app's headers over its own. */
+const headed = (response: Response, headers: Headers) => {
+  headers.forEach((value, name) => response.headers.set(name, value))
+  return response
+}
+
+/** An interruption stays one: only what else went wrong is `otherwise`'s. */
+const unlessInterrupted = <A, E, R>(otherwise: (cause: Cause.Cause<unknown>) => Effect.Effect<A, E, R>) =>
+  (cause: Cause.Cause<unknown>): Effect.Effect<A, E, R> =>
+    Bool.match(Cause.hasInterruptsOnly(cause), { onTrue: () => Effect.interrupt, onFalse: () => otherwise(cause) })
 
 /**
  * A request handler that renders a route's first screen on the server: `(request) =>
@@ -133,53 +150,56 @@ export function handler<const Routes extends ReadonlyArray<AnyRoute>, const Page
       const privateLayers = Layer.mergeAll(Navigation.layerMemory(request.url), Store.layerMemory)
       const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
       const reply = respond(options, request)
-      if (!options.requestLayer) return yield* Effect.provide(reply, local)
-      const services = yield* Layer.buildWithMemoMap(options.requestLayer(request), memo, scope).pipe(Effect.provide(local))
-      return yield* Effect.provide(reply, Context.merge(services, local))
+      return yield* Option.match(Option.fromNullishOr(options.requestLayer), {
+        onNone: () => Effect.provide(reply, local),
+        onSome: (layer) => Effect.flatMap(
+          Layer.buildWithMemoMap(layer(request), memo, scope).pipe(Effect.provide(local)),
+          (services) => Effect.provide(reply, Context.merge(services, local)),
+        ),
+      })
     }).pipe(Effect.provideService(Scope.Scope, scope), Effect.provideService(CurrentRequest, request))
 
     return yield* Effect.gen(function*() {
-      if (request.signal.aborted) return yield* Effect.interrupt
+      yield* Effect.when(Effect.interrupt, Effect.sync(() => request.signal.aborted))
       const reply = yield* restore(Effect.raceFirst(prepare, onAbort(request.signal)))
-      const headers = new Headers(options.headers?.(request))
-      if (!headers.has("cache-control")) headers.set("cache-control", "private, no-store")
-      if (reply._tag === "Done") {
-        headers.forEach((value, name) => reply.response.headers.set(name, value))
-        yield* Scope.close(scope, Exit.void)
-        return reply.response
-      }
-      if (!headers.has("content-type")) headers.set("content-type", "text/html; charset=utf-8")
-      const body = Stream.make(reply.first).pipe(
-        Stream.concat(reply.late),
-        Stream.concat(Stream.make(reply.last)),
-        Stream.encodeText,
-        Stream.onExit((exit) => Scope.close(scope, exit)),
+      const said = new Headers(options.headers?.(request))
+      return yield* Match.value(reply).pipe(
+        Match.tag("Done", ({ response }) =>
+          Effect.as(Scope.close(scope, Exit.void), headed(response, withDefaults(said, PRIVATE)))),
+        Match.tag("Streamed", (streamed) => Effect.gen(function*() {
+          const body = Stream.make(streamed.first).pipe(
+            Stream.concat(streamed.late),
+            Stream.concat(Stream.make(streamed.last)),
+            Stream.encodeText,
+            Stream.onExit((exit) => Scope.close(scope, exit)),
+          )
+          const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), { signal: request.signal })
+          // The backstop: a body nobody reads, cancels or aborts (a response dropped by a
+          // middleware, say) would hold the request's scope forever. Armed now, not at the
+          // first read. Outside the scope it closes, so closing it never waits on itself.
+          const lifetime = Duration.times(Duration.fromInputUnsafe(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT), 2)
+          const backstop = yield* Effect.forkDetach(
+            Effect.andThen(
+              Effect.sleep(lifetime),
+              Effect.uninterruptible(Effect.andThen(
+                Effect.logWarning("A streamed response outlived its lifetime; its request scope is closed."),
+                Scope.close(scope, Exit.interrupt()),
+              )),
+            ),
+            { uninterruptible: false },
+          )
+          yield* Scope.addFinalizer(scope, Effect.sync(() => backstop.interruptUnsafe()))
+          return new Response(readable, { status: streamed.status, headers: withDefaults(said, { ...PRIVATE, ...HTML }) })
+        })),
+        Match.exhaustive,
       )
-      const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), { signal: request.signal })
-      // The backstop: a body nobody reads, cancels or aborts (a response dropped by a
-      // middleware, say) would hold the request's scope forever. Armed now, not at the
-      // first read. Outside the scope it closes, so closing it never waits on itself.
-      const lifetime = Duration.times(Duration.fromInputUnsafe(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT), 2)
-      const backstop = yield* Effect.forkDetach(
-        Effect.andThen(
-          Effect.sleep(lifetime),
-          Effect.uninterruptible(Effect.andThen(
-            Effect.logWarning("A streamed response outlived its lifetime; its request scope is closed."),
-            Scope.close(scope, Exit.interrupt()),
-          )),
-        ),
-        { uninterruptible: false },
-      )
-      yield* Scope.addFinalizer(scope, Effect.sync(() => backstop.interruptUnsafe()))
-      return new Response(readable, { status: reply.status, headers })
     }).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))))
   })).pipe(
-    Effect.catchCause((cause) => Cause.hasInterruptsOnly(cause)
-      ? Effect.interrupt
-      : Effect.as(
+    Effect.catchCause(unlessInterrupted((cause) =>
+      Effect.as(
         Effect.logError("The server could not render the page.", cause),
-        new Response("Internal Server Error", { status: 500, headers: { "cache-control": "private, no-store", "content-type": "text/plain; charset=utf-8" } }),
-      )),
+        new Response("Internal Server Error", { status: 500, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" } }),
+      ))),
   )
 }
 
@@ -209,6 +229,17 @@ type Reply =
 
 const done = (response: Response): Reply => ({ _tag: "Done", response })
 
+/** A level of the branch, its address decoded. */
+type Level = Chain["layouts"][number]
+
+const isDecoded = (page: Chain["page"]): page is Level => page.invalid === null
+
+/** A level whose data is a query's entry: the only kind the server loads and ships. */
+interface Queried {
+  readonly at: Level
+  readonly query: AnyRouteQuery
+}
+
 /** A resource of the first screen that the server loads: a query's entry. */
 interface Pending {
   readonly key: string
@@ -216,16 +247,91 @@ interface Pending {
   readonly context: Context.Context<never>
   /** Its load, if the router started it as soon as its route's data was here: its
    * answer is the one shipped, failure included, never loaded again. */
-  readonly started: Effect.Effect<Store.CacheRead, typeof LoadError.Type> | undefined
+  readonly started: Option.Option<Effect.Effect<Store.CacheRead, typeof LoadError.Type>>
 }
 
-/** The page for a request, run in the request's scope, with its history and its store. */
-/** What a handler already said holds a `Schema.Redacted`: said once each. */
-const warnedFor = new WeakMap<object, Set<string>>()
-const tellRedacted = (names: Array<string>) =>
-  Effect.forEach(names.splice(0), (what) =>
-    Effect.logWarning(`The ${what} holds a Schema.Redacted: it is never shipped from the server, and the client loads it.`), { discard: true })
+/** What goes with a first screen beyond its branch's own entries, by the kind of
+ * screen it is: more entries, entries still loading, and whether it is drawn here. */
+interface Beyond {
+  readonly entries: ReadonlyArray<ShippedEntry>
+  readonly pending: ReadonlyArray<Pending>
+  readonly drawable: boolean
+}
 
+const nothingMore: Effect.Effect<Beyond> = Effect.succeed({ entries: [], pending: [], drawable: false })
+
+const sameKey = (a: { readonly key: string }, b: { readonly key: string }) => a.key === b.key
+
+/** No time left: an entry that says what happened, and is never drawn as fresh. */
+const SPENT: Store.Lifetime = { freshFor: 0, usableFor: 0 }
+
+/** Whether a query's schemas hold a `Schema.Redacted`: one that does never leaves the
+ * server, and the client loads it. */
+const secret = (query: AnyRouteQuery) => {
+  const { args, error, success } = query.source.definition
+  return [args, success, error].some(holdsRedacted)
+}
+
+/** What a handler already said holds a `Schema.Redacted`: said once each. */
+const saidFor = new WeakMap<object, Set<string>>()
+
+const tellRedacted = (handler: object, queries: ReadonlyArray<AnyRouteQuery>) => Effect.suspend(() => {
+  const said = saidFor.get(handler) ?? new Set<string>()
+  saidFor.set(handler, said)
+  const news = Arr.dedupe(queries.map((query) => query.source.definition.name)).filter((name) => !said.has(name))
+  news.forEach((name) => said.add(name))
+  return Effect.forEach(news, (name) =>
+    Effect.logWarning(`The query ${name} holds a Schema.Redacted: it is never shipped from the server, and the client loads it.`), { discard: true })
+})
+
+/** A query's value as the entry's result, encoded with its JSON codec. None if it does not encode. */
+const successOf = (query: AnyRouteQuery, data: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
+  Effect.option(Effect.map(
+    Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(data),
+    (value): ShippedEntry["result"] => ({ _tag: "Success", value }),
+  ))
+
+/** An error a query declares, as the entry's result, encoded with its `error`. None if it does not encode. */
+const failureOf = (query: AnyRouteQuery, error: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
+  Effect.option(Effect.map(
+    Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.error))(error),
+    (encoded): ShippedEntry["result"] => ({ _tag: "Failure", error: encoded }),
+  ))
+
+const entryOf = (
+  key: string, query: AnyRouteQuery, lifetime: Store.Lifetime, result: ShippedEntry["result"], builtFrom: ReadonlyArray<string>,
+): ShippedEntry => ({
+  key,
+  query: query.source.definition.name,
+  lifetime,
+  result,
+  ...Arr.match(builtFrom, { onEmpty: () => ({}), onNonEmpty: (builtFrom) => ({ builtFrom }) }),
+})
+
+/** The entry the store holds under a key, as it goes to the client: encoded with its
+ * query's JSON codec, with the time it may still be used. None for one the store does
+ * not hold, or whose value does not encode. */
+const shipped = (store: Store.StoreShape, key: string, query: AnyRouteQuery): Effect.Effect<Option.Option<ShippedEntry>> =>
+  Effect.gen(function*() {
+    const held = Option.fromNullishOr(store.peek(key, Number.POSITIVE_INFINITY))
+    const lifetime = Option.fromNullishOr(yield* store.lifetime(key))
+    return yield* Option.match(Option.all({ held, lifetime }), {
+      onNone: () => Effect.succeedNone,
+      onSome: ({ held, lifetime }) => Effect.gen(function*() {
+        const result = yield* successOf(query, held.data)
+        const builtFrom = yield* store.dependencies(key)
+        return Option.map(result, (result) => entryOf(key, query, lifetime, result, builtFrom))
+      }),
+    })
+  })
+
+/**
+ * The page for a request, run in the request's scope, with its history and its store.
+ * One decision a step, each ending the reply or handing on to the next: no route has
+ * the address (404); its address does not decode (400); a guard leads elsewhere (302)
+ * or refuses (403, 500); its data is not all a query's (the client loads it); and
+ * otherwise the screen is loaded and drawn here.
+ */
 const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
   options: HandlerOptions<Routes, Pages>,
   request: Request,
@@ -236,6 +342,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     // The session the request is for, as the app provides it (SessionIdentity.fixed, say).
     const identity = yield* (yield* SessionIdentity).current
     const views = yield* Page.table(options.routes, options.pages)
+    /** The template with the payload alone: the client draws the screen, and loads it. */
     const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: RouteId | null) =>
       done(documentOf(options.dom(options.template), {
         href: url.pathname + url.search,
@@ -248,257 +355,274 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
         entries: [],
         pending: [],
       }))
-    // Decided from the routes before anything loads: a screen whose data is not all a
-    // query's could not be drawn by the client without the network, so the server
-    // loads none of it (a load here would be paid and thrown away), and the client
-    // loads it once. Its address is decoded, which runs no loader, for its status.
-    const chain = yield* matchChain(options.routes, url)
+    // Asking a route which query its data is runs nothing.
+    const queriedAt = (at: Level): Option.Option<Queried> =>
+      Option.map(Option.fromNullishOr(at.route.queryOf(at.params, url, at.search)), (query) => ({ at, query }))
+    const keyAt = ({ at }: Queried) => at.route.keyOf(at.params, url, at.search)
+
     // The branch's guards, before the first byte and before anything loads: a redirect
     // is a 302; a refusal goes to the client, which shows it (403, or 500 for a defect).
-    const initialGuards = new Map<AnyRoute, Context.Context<never>>()
-    if (chain && chain.page.invalid === null) {
+    const guarded = Effect.fnUntraced(function*(page: Level, branch: ReadonlyArray<Level>) {
       // Without this fiber's Scope and span, as the router keeps them: a load they are
       // provided to runs in its own scope, under its own span.
       const app = appServices(yield* Effect.context<AppServices<Routes>>())
-      const guardedBy = yield* runGuards([...chain.layouts, chain.page], url, app, undefined, (at, context) => initialGuards.set(at.route, context))
-      if (guardedBy._tag === "Redirect") {
-        return done(new Response(null, { status: 302, headers: { location: new URL(guardedBy.href, url).href } }))
-      }
-      if (guardedBy._tag === "Refused") return clientOnly(Cause.hasFails(guardedBy.cause) ? 403 : 500, "Failed", guardedBy.at.id)
-    }
-    // Drawn here only if each level's data is a query's entry: a load of its own (an
-    // Effect) is the client's. Asking a load which it is runs nothing.
-    // One whose schema holds a `Schema.Redacted` never leaves the server: the client
-    // draws that screen and loads it.
-    const redacted: Array<string> = []
-    const warnRedacted = (what: string) => {
-      const warned = warnedFor.get(options) ?? new Set<string>()
-      warnedFor.set(options, warned)
-      if (!warned.has(what)) redacted.push(what)
-      warned.add(what)
-    }
-    const shippable = (at: NonNullable<typeof chain>["page"]): boolean => {
-      const query = at.route.queryOf(at.params, url, at.search)
-      if (!query) return false
-      const { args, error, name, success } = query.source.definition
-      if (![args, success, error].some(holdsRedacted)) return true
-      warnRedacted(`query ${name}`)
-      return false
-    }
-    const byQuery = chain !== null && [...chain.layouts, chain.page].every(shippable)
-    yield* tellRedacted(redacted)
-    if (!chain || chain.page.invalid !== null || !byQuery) {
-      const status = !chain ? 404 : chain.page.invalid !== null ? 400 : 200
-      return clientOnly(status, !chain ? "NotFound" : chain.page.invalid !== null ? "Invalid" : "Loading", chain?.page.route.id ?? null)
-    }
-    // Draws at once, once the views' code is here: a lazy view loads before the commit.
-    const renderer: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
-    // The resources that are queries start as soon as their route's data is here,
-    // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
-    const started = new Map<string, Effect.Effect<Store.CacheRead, typeof LoadError.Type>>()
-    const router = yield* Router.make({
-      routes: options.routes,
-      resources: false,
-      initialGuards,
-      onResourceStarted: (key, answer) => started.set(key, answer),
-    }).pipe(
-      Effect.provideService(Renderer.Renderer, renderer),
-    )
-    yield* router.firstScreen
-    const state = router.snapshot()
-    const screen = state.screen
-    // The state the router keeps, read typed by the routes it was built with.
-    const status = options.status?.(unsafeCoerce<RouterState<TreeOf<Routes>>>(state)) ?? defaultStatus(state)
-    // Every route of the screen reads a query (decided above): drawn whether it is Ready
-    // or Failed (its error view, with the status the app says).
-    const drawable = screen._tag === "Ready" || screen._tag === "Failed"
-    const branch = [...chain.layouts, chain.page]
+      const given = new Map<AnyRoute, Context.Context<never>>()
+      const outcome = yield* runGuards(branch, url, app, undefined, (at, context) => given.set(at.route, context))
+      return yield* Match.value(outcome).pipe(
+        Match.tag("Redirect", ({ href }) =>
+          Effect.succeed(done(new Response(null, { status: 302, headers: { location: new URL(href, url).href } })))),
+        Match.tag("Refused", ({ at, cause }) => Effect.succeed(clientOnly(refusalStatus(cause), "Failed", at.id))),
+        Match.tag("Open", () => queried(page, branch, given)),
+        Match.exhaustive,
+      )
+    })
 
-    // Only the entries this screen reads, each encoded with its own query's JSON codec
-    // and with the time it may still be used: nothing else the store holds goes out.
-    const entries: Array<ShippedEntry> = []
-    const ship = Effect.fnUntraced(function*(key: string, query: AnyRouteQuery) {
-      const held = router.store.peek(key, Number.POSITIVE_INFINITY)
-      const lifetime = yield* router.store.lifetime(key)
-      if (!held || !lifetime || entries.some((entry) => entry.key === key)) return
-      const value = yield* Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(held.data))
-      if (Option.isSome(value)) {
-        const builtFrom = yield* router.store.dependencies(key)
-        entries.push({
-          key, query: query.source.definition.name, lifetime, result: { _tag: "Success", value: value.value },
-          ...(builtFrom.length ? { builtFrom } : {}),
+    // Decided from the routes before anything loads: a screen whose data is not all a
+    // query's could not be drawn by the client without the network, so the server
+    // loads none of it (a load here would be paid and thrown away), and the client
+    // loads it once. One whose schema holds a `Schema.Redacted` never leaves the
+    // server either: the client draws that screen and loads it.
+    const queried = Effect.fnUntraced(function*(
+      page: Level, branch: ReadonlyArray<Level>, given: ReadonlyMap<AnyRoute, Context.Context<never>>,
+    ) {
+      const queries = branch.map(queriedAt)
+      const secrets = Arr.getSomes(queries).filter(({ query }) => secret(query))
+      yield* tellRedacted(options, secrets.map(({ query }) => query))
+      return yield* Option.match(Option.filter(Option.all(queries), () => secrets.length === 0), {
+        onNone: () => Effect.succeed(clientOnly(200, "Loading", page.route.id)),
+        onSome: (levels) => rendered(levels, given),
+      })
+    })
+
+    // Every route of the screen reads a query: loaded here, and drawn whether it is
+    // Ready or Failed (its error view, with the status the app says).
+    const rendered = Effect.fnUntraced(function*(
+      branch: ReadonlyArray<Queried>, given: ReadonlyMap<AnyRoute, Context.Context<never>>,
+    ) {
+      // Draws at once, once the views' code is here: a lazy view loads before the commit.
+      const renderer: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
+      // The resources that are queries start as soon as their route's data is here,
+      // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
+      const started = new Map<string, Effect.Effect<Store.CacheRead, typeof LoadError.Type>>()
+      const router = yield* Router.make({
+        routes: options.routes,
+        resources: false,
+        initialGuards: given,
+        onResourceStarted: (key, answer) => started.set(key, answer),
+      }).pipe(
+        Effect.provideService(Renderer.Renderer, renderer),
+      )
+      yield* router.firstScreen
+      const state = router.snapshot()
+      const screen = state.screen
+      // The state the router keeps, read typed by the routes it was built with.
+      const status = options.status?.(unsafeCoerce<RouterState<TreeOf<Routes>>>(state)) ?? statusOf[screen._tag]
+
+      // Only the entries this screen reads, each encoded with its own query's JSON codec
+      // and with the time it may still be used: nothing else the store holds goes out.
+      const ofBranch = Arr.getSomes(yield* Effect.forEach(
+        Arr.dedupeWith(branch.map((level) => ({ key: keyAt(level), query: level.query })), sameKey),
+        ({ key, query }) => shipped(router.store, key, query),
+      ))
+
+      // A first screen that failed: the failure of the level that failed goes with it, so
+      // the client draws the same error view without asking again. An error its query
+      // declares, encoded with that query's `error`; a defect, as a bare marker.
+      const failure = (failed: typeof FailedScreen.Type): Effect.Effect<Option.Option<ShippedEntry>> =>
+        Option.match(Arr.findFirst(branch, ({ at }) => at.route.id === failed.routeId), {
+          onNone: () => Effect.succeedNone,
+          onSome: (level) => Effect.map(
+            Match.value(failed.error).pipe(
+              Match.tag("LoadFailed", ({ error }) => failureOf(level.query, error)),
+              Match.tag("LoadDefect", () => Effect.succeedSome<ShippedEntry["result"]>({ _tag: "Defect" })),
+              Match.exhaustive,
+            ),
+            Option.map((result) => entryOf(keyAt(level), level.query, SPENT, result, [])),
+          ),
         })
+
+      // A Ready screen's resources that are queries: shipped now if the store holds them
+      // fresh, or loaded here and sent later. A resource that is an Effect is the client's.
+      const resources = Effect.fnUntraced(function*(ready: typeof ReadyScreen.Type): Effect.fn.Return<Beyond> {
+        const data = [...ready.layouts.map((layout) => layout.data), ready.data]
+        const asked = Arr.zip(branch, data).flatMap(([{ at }, data]) =>
+          Object.values(at.route.resourcesOf({ data, params: at.params, search: at.search }))
+            .filter(isRouteQuery)
+            .map((query) => ({ at, query })))
+        const queries = asked.map(({ query }) => query)
+        yield* tellRedacted(options, queries.filter(secret))
+        const open = asked.filter(({ query }) => !secret(query))
+        // One whose arguments name no entry is left to the client.
+        const keyed = Arr.getSomes(yield* Effect.forEach(open, (one) =>
+          Effect.option(Effect.map(Query.entryKey(one.query.source.definition, one.query.args), (key) => ({ ...one, key })))))
+        const withBranch = new Set(ofBranch.map((entry) => entry.key))
+        const news = Arr.dedupeWith(keyed, sameKey).filter(({ key }) => !withBranch.has(key))
+        const isFresh = ({ key, query }: { readonly key: string; readonly query: AnyRouteQuery }) =>
+          router.store.peek(key, query.source.definition.staleMillis)?.stale === false
+        const fresh = news.filter(isFresh)
+        const late = news.filter(Predicate.not(isFresh))
+        const entries = Arr.getSomes(yield* Effect.forEach(fresh, ({ key, query }) => shipped(router.store, key, query)))
+        const pending = late.map(({ at, key, query }): Pending => ({
+          key,
+          query,
+          // What its route's guards gave: they passed, or there would be no screen.
+          context: Option.getOrElse(Option.fromNullishOr(given.get(at.route)), () => Context.empty()),
+          started: Option.fromNullishOr(started.get(key)),
+        }))
+        return { entries, pending, drawable: true }
+      })
+
+      const beyond = yield* Screen.match({
+        Ready: resources,
+        Failed: (failed) => Effect.map(failure(failed), (entry): Beyond => ({ entries: Option.toArray(entry), pending: [], drawable: true })),
+        Loading: () => nothingMore,
+        Invalid: () => nothingMore,
+        NotFound: () => nothingMore,
+      })(screen)
+
+      // The app's server DOM (linkedom in the demo): provisional, see NOTES.md (linkedom).
+      const dom = options.dom(options.template)
+      const root = Option.fromNullishOr(dom.document.querySelector<HTMLElement>(options.root ?? "#view"))
+      const outletOptions: OutletOptions = {
+        notFound: options.notFound ?? defaults.notFound,
+        errorView: unsafeCoerce<OutletOptions["errorView"]>(options.errorView ?? defaults.errorView),
+        loadingView: options.loadingView ?? defaults.loadingView,
       }
+      // Drawn and read in one go, the outlet mounted in a scope of its own: its unmount
+      // empties the element, so the HTML is read before. The views draw with this
+      // request's own document (`ViewTools.document`), never the global scope's, so
+      // requests drawn at once never share one. A view that throws is a defect, and the
+      // client draws that screen instead.
+      const draw = (into: HTMLElement) =>
+        Effect.scoped(Effect.map(
+          Outlet.mount(router, into, views, outletOptions),
+          () => into.innerHTML,
+        )).pipe(Effect.provide(Dom.layer({ document: dom.document, base: () => url })))
+      const html = yield* Option.match(Option.filter(root, () => beyond.drawable), {
+        onNone: () => Effect.succeedNone,
+        onSome: (into) => Effect.matchCauseEffect(draw(into), {
+          onSuccess: (html) => Effect.succeedSome(html),
+          onFailure: (cause) => Effect.as(
+            Effect.logWarning("The screen could not be drawn on the server; the client draws it.", cause),
+            Option.none<string>(),
+          ),
+        }),
+      })
+      for (const into of Option.toArray(root)) into.innerHTML = Option.getOrElse(html, () => "")
+
+      const payload: ServerPayload = {
+        render,
+        identity,
+        href: screen.href,
+        status,
+        screen: screen._tag,
+        routeId: screen.routeId,
+        rendered: Option.isSome(html),
+        entries: [...ofBranch, ...beyond.entries],
+        pending: beyond.pending.map(({ key, query }) => ({ key, query: query.source.definition.name })),
+      }
+      return yield* Arr.match(beyond.pending, {
+        onEmpty: () => Effect.succeed(done(documentOf(dom, payload))),
+        onNonEmpty: (pending) => streaming(dom, payload, pending, router.store, options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT),
+      })
     })
-    for (const at of branch) {
-      const query = at.route.queryOf(at.params, url, at.search)
-      if (query) yield* ship(at.route.keyOf(at.params, url, at.search), query)
-    }
-    // A first screen that failed: the failure of the level that failed goes with it, so
-    // the client draws the same error view without asking again. An error its query
-    // declares, encoded with that query's `error`; a defect, as a bare marker.
-    if (screen._tag === "Failed") {
-      const at = branch.find((one) => one.route.id === screen.routeId)
-      const query = at?.route.queryOf(at.params, url, at.search)
-      if (at && query) {
-        const key = at.route.keyOf(at.params, url, at.search)
-        const failure: Option.Option<ShippedEntry["result"]> = screen.error._tag === "LoadFailed"
-          ? yield* Effect.option(Effect.map(
-            Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.error))(screen.error.error),
-            (error) => ({ _tag: "Failure" as const, error }),
-          ))
-          : Option.some({ _tag: "Defect" as const })
-        if (Option.isSome(failure)) entries.push({ key, query: query.source.definition.name, lifetime: { freshFor: 0, usableFor: 0 }, result: failure.value })
-      }
-    }
 
-    // Its resources that are queries: shipped now if the store holds them fresh, or
-    // loaded here and sent later. A resource that is an Effect is the client's.
-    const pending: Array<Pending> = []
-    if (screen._tag === "Ready") {
-      const dataOf = (i: number) => i < screen.layouts.length ? screen.layouts[i]!.data : screen.data
-      for (const [i, at] of branch.entries()) {
-        for (const resource of Object.values(at.route.resourcesOf({ data: dataOf(i), params: at.params, search: at.search }))) {
-          if (!isRouteQuery(resource)) continue
-          const definition = resource.source.definition
-          if ([definition.args, definition.success, definition.error].some(holdsRedacted)) {
-            warnRedacted(`query ${definition.name}`)
-            continue
-          }
-          const encodedKey = yield* Effect.option(Query.entryKey(resource.source.definition, resource.args))
-          if (Option.isNone(encodedKey)) continue
-          const key = encodedKey.value
-          if (pending.some((one) => one.key === key) || entries.some((entry) => entry.key === key)) continue
-          if (router.store.peek(key, resource.source.definition.staleMillis)?.stale === false) yield* ship(key, resource)
-          else pending.push({ key, query: resource, context: initialGuards.get(at.route)!, started: started.get(key) })
-        }
-      }
-    }
-
-    yield* tellRedacted(redacted)
-
-    const payload = (rendered: boolean): ServerPayload => ({
-      render,
-      identity,
-      href: screen.href,
-      status,
-      screen: screen._tag,
-      routeId: screen.routeId,
-      rendered,
-      entries,
-      pending: pending.map(({ key, query }) => ({ key, query: query.source.definition.name })),
+    const found = Option.fromNullishOr(yield* matchChain(options.routes, url))
+    return yield* Option.match(found, {
+      onNone: () => Effect.succeed(clientOnly(404, "NotFound", null)),
+      // Its address is decoded, which runs no loader, for its status.
+      onSome: (chain) => Option.match(Option.liftPredicate(chain.page, isDecoded), {
+        onNone: () => Effect.succeed(clientOnly(400, "Invalid", chain.page.route.id)),
+        onSome: (page) => guarded(page, [...chain.layouts, page]),
+      }),
     })
-
-    // The app's server DOM (linkedom in the demo): provisional, see NOTES.md (linkedom).
-    const dom = options.dom(options.template)
-    const root = dom.document.querySelector<HTMLElement>(options.root ?? "#view")
-    const outletOptions: OutletOptions = {
-      notFound: options.notFound ?? defaults.notFound,
-      errorView: unsafeCoerce<OutletOptions["errorView"]>(options.errorView ?? defaults.errorView),
-      loadingView: options.loadingView ?? defaults.loadingView,
-    }
-    // Drawn and read in one go, the outlet mounted in a scope of its own: its unmount
-    // empties the element, so the HTML is read before. The views draw with this
-    // request's own document (`ViewTools.document`), never the global scope's, so
-    // requests drawn at once never share one. A view that throws is a defect, and the
-    // client draws that screen instead.
-    const draw = (into: HTMLElement) =>
-      Effect.scoped(Effect.map(
-        Outlet.mount(router, into, views, outletOptions),
-        () => into.innerHTML,
-      )).pipe(Effect.provide(Dom.layer({ document: dom.document, base: () => url })))
-    const drawn = root && drawable ? yield* Effect.exit(draw(root)) : null
-    const rendered = drawn !== null && Exit.isSuccess(drawn)
-    if (root) root.innerHTML = rendered ? drawn.value : ""
-    if (drawn !== null && Exit.isFailure(drawn)) {
-      yield* Effect.logWarning("The screen could not be drawn on the server; the client draws it.", drawn.cause)
-    }
-    if (pending.length === 0) return done(documentOf(dom, payload(rendered)))
-
-    // The queue the late entries go to, first in the body, so it is there before any of them.
-    const queue = dom.document.createElement("script")
-    queue.textContent = lateQueueScript
-    dom.document.body.prepend(queue)
-    const whole = documentHtml(dom, payload(rendered))
-    const end = whole.lastIndexOf("</body>")
-    // Started now, in the request's scope: not when the client reads that far. Each is
-    // sent as it ends, in the order they end.
-    const requestScope = yield* Scope.Scope
-    const loads = yield* Effect.forEach(pending, (one) => Effect.forkIn(lateEntry(one, render, identity, router.store), requestScope))
-    // The stream's deadline, from now: whether or not anyone reads yet. An entry still
-    // loading then is left to the client; the load ends with the request's scope, once
-    // the document has ended.
-    const expired = yield* Deferred.make<void>()
-    yield* Effect.forkIn(
-      Effect.andThen(Effect.sleep(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT), Deferred.succeed(expired, undefined)),
-      requestScope,
-    )
-    const late = Stream.fromIterable(loads).pipe(
-      Stream.mapEffect((fiber) =>
-        Effect.raceFirst(
-          Fiber.join(fiber),
-          Effect.as(Effect.andThen(Deferred.await(expired), Effect.logWarning("A streamed query outlived streamTimeout; the client loads it.")), ""),
-        ), { concurrency: "unbounded", unordered: true }),
-      Stream.filter((chunk) => chunk !== ""),
-    )
-    return {
-      _tag: "Streamed",
-      status,
-      first: whole.slice(0, end),
-      late,
-      last: `<script>self.${LATE_QUEUE}.end()</script>${whole.slice(end)}`,
-    } satisfies Reply
   })
+
+/** The first screen now, and each entry still loading after it, in the same response. */
+const streaming = Effect.fnUntraced(function*(
+  dom: ServerDom, payload: ServerPayload, pending: ReadonlyArray<Pending>, store: Store.StoreShape, timeout: Duration.Input,
+): Effect.fn.Return<Reply, never, Scope.Scope> {
+  // The queue the late entries go to, first in the body, so it is there before any of them.
+  const queue = dom.document.createElement("script")
+  queue.textContent = lateQueueScript
+  dom.document.body.prepend(queue)
+  const whole = documentHtml(dom, payload)
+  const end = whole.lastIndexOf("</body>")
+  // Started now, in the request's scope: not when the client reads that far. Each is
+  // sent as it ends, in the order they end.
+  const requestScope = yield* Scope.Scope
+  const loads = yield* Effect.forEach(pending, (one) =>
+    Effect.forkIn(lateEntry(one, payload.render, payload.identity, store), requestScope))
+  // The stream's deadline, from now: whether or not anyone reads yet. An entry still
+  // loading then is left to the client; the load ends with the request's scope, once
+  // the document has ended.
+  const expired = yield* Deferred.make<void>()
+  yield* Effect.forkIn(Effect.andThen(Effect.sleep(timeout), Deferred.succeed(expired, undefined)), requestScope)
+  const outlived = Effect.as(
+    Effect.andThen(Deferred.await(expired), Effect.logWarning("A streamed query outlived streamTimeout; the client loads it.")),
+    Option.none<string>(),
+  )
+  const late = Stream.fromIterable(loads).pipe(
+    Stream.mapEffect((fiber) => Effect.raceFirst(Fiber.join(fiber), outlived), { concurrency: "unbounded", unordered: true }),
+    Stream.map(Option.toArray),
+    Stream.flattenIterable,
+  )
+  return {
+    _tag: "Streamed",
+    status: payload.status,
+    first: whole.slice(0, end),
+    late,
+    last: `<script>self.${LATE_QUEUE}.end()</script>${whole.slice(end)}`,
+  }
+})
 
 /**
  * One late entry, loaded through the request's store, as the scripts that hand it to
  * the page's queue: its result encoded with its query's JSON codecs, success or typed
- * error, with the time it may still be used. A defect, or a value that does not
- * encode, sends nothing: the client loads it, once the response has ended.
+ * error, with the time it may still be used. None for a defect, or a value that does
+ * not encode: the client loads it, once the response has ended.
  */
-const lateEntry = (pending: Pending, render: string, identity: string, store: Store.StoreShape) =>
+const lateEntry = (pending: Pending, render: string, identity: string, store: Store.StoreShape): Effect.Effect<Option.Option<string>> =>
   Effect.gen(function*() {
     const { key, query } = pending
     const definition = query.source.definition
     const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>>>(query.source)
-    const read = yield* Effect.exit(pending.started
-      ? pending.started.pipe(Effect.catchTags({
+    const read = yield* Effect.exit(Option.match(pending.started, {
+      onSome: (started) => started.pipe(Effect.catchTags({
         LoadFailed: (failure) => Effect.fail(failure.error),
         LoadDefect: (defect) => Effect.failCause(defect.cause),
-      }))
-      : Query.read(definition, query.args, fetcher))
-    if (Exit.isSuccess(read) && !read.value.keep) return ""
-    if (Exit.isFailure(read) && !Cause.hasFails(read.cause)) return yield* Effect.failCause(read.cause)
-    const failure = Exit.isFailure(read) ? Cause.findError(read.cause) : null
-    // None for what cannot be sent: a value its codec does not encode, a defect, or an
-    // interruption. The client loads it.
-    const result: Effect.Effect<Option.Option<ShippedEntry["result"]>> = Exit.isSuccess(read)
-      ? Effect.option(Effect.map(
-        Schema.encodeUnknownEffect(Schema.toCodecJson(definition.success))(read.value.data),
-        (value) => ({ _tag: "Success" as const, value }),
-      ))
-      : failure !== null && Result.isSuccess(failure)
-      ? Effect.option(Effect.map(
-        Schema.encodeUnknownEffect(Schema.toCodecJson(definition.error))(failure.success),
-        (error) => ({ _tag: "Failure" as const, error }),
-      ))
-      : Effect.succeedNone
-    const encoded = yield* result
-    if (Option.isNone(encoded)) return ""
-    const lifetime = (yield* store.lifetime(key)) ?? { freshFor: 0, usableFor: 0 }
-    const builtFrom = yield* store.dependencies(key)
-    const entry: LateEntry = {
-      render, identity,
-      entry: { key, query: definition.name, lifetime, result: encoded.value, ...(builtFrom.length ? { builtFrom } : {}) },
-    }
-    return `<script type="application/json" data-router-late>${serializeLate(entry)}</script>` +
-      `<script>self.${LATE_QUEUE}.take(document.currentScript)</script>`
+      })),
+      onNone: () => Query.read(definition, query.args, fetcher),
+    }))
+    // None for what nobody may keep (`no-store`), or a value its codec does not encode.
+    // A defect or an interruption is the cause's own, told below.
+    const result = yield* Exit.match(read, {
+      onSuccess: (answer) => Bool.match(answer.keep, {
+        onTrue: () => successOf(query, answer.data),
+        onFalse: () => Effect.succeedNone,
+      }),
+      onFailure: (cause) => Option.match(Result.getSuccess(Cause.findError(cause)), {
+        onSome: (error) => failureOf(query, error),
+        onNone: () => Effect.failCause(cause),
+      }),
+    })
+    return yield* Option.match(result, {
+      onNone: () => Effect.succeedNone,
+      onSome: (result) => Effect.gen(function*() {
+        const lifetime = (yield* store.lifetime(key)) ?? SPENT
+        const builtFrom = yield* store.dependencies(key)
+        const entry: LateEntry = { render, identity, entry: entryOf(key, query, lifetime, result, builtFrom) }
+        return Option.some(
+          `<script type="application/json" data-router-late>${serializeLate(entry)}</script>` +
+            `<script>self.${LATE_QUEUE}.take(document.currentScript)</script>`,
+        )
+      }),
+    })
   }).pipe(
     Effect.provide(pending.context),
     Effect.provideService(Store.Store, store),
-    Effect.catchCause((cause) => Cause.hasInterruptsOnly(cause)
-      ? Effect.interrupt
-      : Effect.as(Effect.logWarning("A streamed query could not be shipped.", cause), "")),
+    Effect.catchCause(unlessInterrupted((cause) =>
+      Effect.as(Effect.logWarning("A streamed query could not be shipped.", cause), Option.none<string>()))),
   )
 
 /** The template, with the payload in its script, as HTML. */
@@ -512,7 +636,7 @@ const documentHtml = (dom: ServerDom, payload: ServerPayload) => {
 }
 
 /** The template, with the payload in its script: the response's whole document. */
-const documentOf = (dom: ServerDom, payload: ServerPayload, status = payload.status) =>
-  new Response(documentHtml(dom, payload), { status, headers: { "content-type": "text/html; charset=utf-8" } })
+const documentOf = (dom: ServerDom, payload: ServerPayload) =>
+  new Response(documentHtml(dom, payload), { status: payload.status, headers: HTML })
 
 export const ServerRouter = { handler, CurrentRequest }
