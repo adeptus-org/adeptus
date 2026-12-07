@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, FiberSet, Layer, Match, Option, Predicate, Queue, Schema, Scope, Stream } from "effect"
+import { Boolean as Bool, Cause, Context, Effect, Exit, FiberSet, Layer, Match, MutableRef, Option, Predicate, Queue, Schema, Scope, Stream } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import { NavigationUnsupported } from "../navigation/Navigation"
 import * as Renderer from "../core/Renderer"
@@ -111,22 +111,37 @@ const LateQueue = Schema.Struct({
 })
 const isLateQueue = Schema.is(LateQueue)
 
+/** The queue of the document's own window, if a streamed page left one there. */
+const lateQueueIn = (document: Document): Option.Option<typeof LateQueue.Type> =>
+  Option.fromNullishOr(document.defaultView).pipe(
+    Option.map((window): unknown => Reflect.get(window, LATE_QUEUE)),
+    Option.filter(isLateQueue),
+  )
+
 /**
  * The late entries of a streamed page: what its queue holds already, then each as it
  * arrives, until the response has ended (or was cut: the document's end says so). One
  * that does not decode is left out. Without a queue, none.
  */
-const lateEntries: Stream.Stream<LateEntry> = Stream.callback<string>((queue) =>
-  Effect.gen(function*() {
-    const late: unknown = typeof window === "undefined" ? undefined : Reflect.get(window, LATE_QUEUE)
-    if (!isLateQueue(late)) return Queue.endUnsafe(queue)
-    const listener = (text: string | null) => void (text === null ? Queue.endUnsafe(queue) : Queue.offerUnsafe(queue, text))
-    yield* Effect.acquireRelease(
-      Effect.sync(() => late.listeners.push(listener)),
-      () => Effect.sync(() => late.listeners.splice(late.listeners.indexOf(listener), 1)),
-    )
-    for (const text of late.items) Queue.offerUnsafe(queue, text)
-    if (late.ended) Queue.endUnsafe(queue)
+const lateEntriesIn = (document: Document): Stream.Stream<LateEntry> => Stream.callback<string>((queue) =>
+  Option.match(lateQueueIn(document), {
+    onNone: () => Effect.sync(() => Queue.endUnsafe(queue)),
+    onSome: (late) =>
+      Effect.gen(function*() {
+        // The queue's script calls it with each text as it arrives, and with null at the end.
+        const listener = (text: string | null) =>
+          void Option.match(Option.fromNullishOr(text), {
+            onNone: () => Queue.endUnsafe(queue),
+            onSome: (arrived) => Queue.offerUnsafe(queue, arrived),
+          })
+        yield* Effect.acquireRelease(
+          Effect.sync(() => late.listeners.push(listener)),
+          () => Effect.sync(() => late.listeners.splice(late.listeners.indexOf(listener), 1)),
+        )
+        for (const text of late.items) Queue.offerUnsafe(queue, text)
+        // Ended before anyone listened: said now.
+        for (const _ of Option.toArray(Option.liftPredicate(late, (queued) => queued.ended))) Queue.endUnsafe(queue)
+      }),
   })
 ).pipe(
   Stream.flatMap((text) =>
@@ -154,10 +169,12 @@ const payloadIn = (document: Document, address: URL, id: string): Option.Option<
 
 /** What the router is handed of a server's render: the entries it shipped go in the
  * store before the first screen is decided. Nothing, with no payload. */
-const hydration = (payload: Option.Option<ServerPayload>) =>
+const hydration = (document: Document, payload: Option.Option<ServerPayload>) =>
   Option.match(payload, {
     onNone: () => ({}),
-    onSome: ({ entries, identity, pending, render }) => ({ hydrate: { identity, entries, render, pending, late: lateEntries } }),
+    onSome: ({ entries, identity, pending, render }) => ({
+      hydrate: { identity, entries, render, pending, late: lateEntriesIn(document) },
+    }),
   })
 
 /** Where the screens are drawn: the element given, or the one its selector finds in the document. */
@@ -241,7 +258,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         const renderer = yield* Transitions.make(views, { focus: options.focus })
         // A server's render: the entries it shipped go in the store before the first screen is decided.
         const payload = Option.flatMap(payloadId(options.hydrate), (id) => payloadIn(dom.document, navigation.currentUrl(), id))
-        const router = yield* Router.make({ routes: options.routes, ...hydration(payload) }).pipe(
+        const router = yield* Router.make({ routes: options.routes, ...hydration(dom.document, payload) }).pipe(
           Effect.provideService(Renderer.Renderer, renderer),
         )
         yield* Outlet.mount(router, root, views, {
@@ -270,11 +287,13 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
       // the whole tree. Any other tree is a bug of the app's, a defect.
       const built = new Set(router.routes)
       const asked = flatten(routes)
-      if (asked.length !== built.size || new Set(asked).size !== built.size || asked.some((route) => !built.has(route))) {
-        return Effect.die(new RoutesMismatch({ asked: asked.map((route) => route.id), built: router.routes.map((route) => route.id) }))
-      }
-      // The same routes: read typed by them.
-      return Effect.succeed(unsafeCoerce<RouterService<TreeOf<Routes>>>(router))
+      const same = asked.length === built.size && new Set(asked).size === built.size && asked.every((route) => built.has(route))
+      return Bool.match(same, {
+        onFalse: () =>
+          Effect.die(new RoutesMismatch({ asked: asked.map((route) => route.id), built: router.routes.map((route) => route.id) })),
+        // The same routes: read typed by them.
+        onTrue: () => Effect.succeed(unsafeCoerce<RouterService<TreeOf<Routes>>>(router)),
+      })
     })
 }
 
@@ -337,7 +356,11 @@ export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed"
 
 /** Runs an effect as a Promise that rejects with its error itself, not a wrapper. */
 const promise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
-  Effect.runPromiseExit(effect).then((exit) => Exit.isSuccess(exit) ? exit.value : Promise.reject(Cause.squash(exit.cause)))
+  Effect.runPromiseExit(effect).then(settled)
+
+/** An exit as a Promise settles with it: its value, or its error itself. */
+const settled = <A, E>(exit: Exit.Exit<A, E>): A | Promise<never> =>
+  Exit.match(exit, { onSuccess: (value): A | Promise<never> => value, onFailure: (cause) => Promise.reject(Cause.squash(cause)) })
 
 /**
  * `WebRouter.layer` with Promises, for an app that does not use Effect: builds the
@@ -367,16 +390,21 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
   // What the app is asked runs in the app's scope: disposing it interrupts what is
   // under way, and what is asked after rejects with AppDisposed.
   const fork = Effect.runSync(FiberSet.makeRuntime<never>().pipe(Effect.provideService(Scope.Scope, scope)))
-  let disposed = false
-  const command = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
-    new Promise<A>((resolve, reject) => {
-      if (disposed) return reject(new AppDisposed())
-      const fiber = fork(effect)
-      fiber.addObserver((exit) => {
-        if (Exit.isSuccess(exit)) resolve(exit.value)
-        else reject(disposed && Cause.hasInterruptsOnly(exit.cause) ? new AppDisposed() : Cause.squash(exit.cause))
-      })
+  const disposed = MutableRef.make(false)
+  /** What a command rejects with: interrupted by the app's own closing, it says so. */
+  const rejection = (cause: Cause.Cause<unknown>): unknown =>
+    Bool.match(MutableRef.get(disposed) && Cause.hasInterruptsOnly(cause), {
+      onTrue: () => new AppDisposed(),
+      onFalse: () => Cause.squash(cause),
     })
+  const command = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+    new Promise<A>((resolve, reject) =>
+      Bool.match(MutableRef.get(disposed), {
+        onTrue: () => reject(new AppDisposed()),
+        onFalse: () =>
+          fork(effect).addObserver(Exit.match({ onSuccess: resolve, onFailure: (cause) => reject(rejection(cause)) })),
+      })
+    )
   return {
     router,
     mode: router.mode,
@@ -390,7 +418,7 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
     onAction: router.onAction,
     snapshot: router.snapshot,
     dispose: () => {
-      disposed = true
+      MutableRef.set(disposed, true)
       return promise(Scope.close(scope, Exit.void))
     },
   }

@@ -1,4 +1,4 @@
-import { Duration, Effect, FiberHandle, Option } from "effect"
+import { Duration, Effect, FiberHandle, MutableRef, Option } from "effect"
 import type { Scope } from "effect"
 import type { NavigationId } from "../core/Ids"
 import type { AnyRoute } from "../core/Route"
@@ -52,33 +52,32 @@ export const make = <Rt extends AnyRoute>(
     // The element that started the navigation under way says its phase, as
     // `data-navigation` ("pending", "committing", "failed"), for its own animation:
     // CSS reads it, and a view that needs more listens with `linkState`.
-    let marked = Option.none<{ readonly element: Element; readonly id: NavigationId }>()
+    const marked = MutableRef.make(Option.none<{ readonly element: Element; readonly id: NavigationId }>())
     // The wait before an element says "pending": a fiber of the outlet's scope, on the
     // app's clock (a `TestClock` in tests), and stopped with the outlet.
     const timer = yield* FiberHandle.make<void, never>()
     const later = yield* FiberHandle.runtime(timer)<never>()
-    let waiting = false
+    const waiting = MutableRef.make(false)
     const stopWaiting = () => {
-      if (!waiting) return
-      waiting = false
+      // Only a wait under way is stopped: most states come with none.
+      if (!MutableRef.getAndSet(waiting, false)) return
       options.run(FiberHandle.clear(timer))
     }
     const unmark = () => {
       stopWaiting()
-      Option.map(marked, ({ element }) => element.removeAttribute("data-navigation"))
-      marked = Option.none()
+      for (const { element } of Option.toArray(MutableRef.getAndSet(marked, Option.none()))) element.removeAttribute("data-navigation")
     }
 
     /** What an element says in each phase of the navigation it started. */
     const sayPhase: { readonly [P in OriginPhase]: (element: Element, id: NavigationId) => void } = {
       pending: (element, id) => {
-        if (element.getAttribute("data-navigation") === "pending" || waiting) return
-        waiting = true
+        if (element.getAttribute("data-navigation") === "pending" || MutableRef.get(waiting)) return
+        MutableRef.set(waiting, true)
         later(Effect.andThen(
           Effect.sleep(options.pendingAfter),
           Effect.sync(() => {
-            waiting = false
-            const still = Option.exists(marked, (mark) => mark.id === id) && router.snapshot().origin?.phase === "pending"
+            MutableRef.set(waiting, false)
+            const still = Option.exists(MutableRef.get(marked), (mark) => mark.id === id) && router.snapshot().origin?.phase === "pending"
             if (still) element.setAttribute("data-navigation", "pending")
           }),
         ))
@@ -104,8 +103,8 @@ export const make = <Rt extends AnyRoute>(
         onNone: unmark,
         onSome: ({ element, id, phase }) => {
           // Another element, or another navigation of the same one: what was said goes.
-          if (Option.exists(marked, (mark) => mark.element !== element || mark.id !== id)) unmark()
-          marked = Option.orElseSome(marked, () => ({ element, id }))
+          if (Option.exists(MutableRef.get(marked), (mark) => mark.element !== element || mark.id !== id)) unmark()
+          MutableRef.update(marked, Option.orElseSome(() => ({ element, id })))
           sayPhase[phase](element, id)
         },
       })

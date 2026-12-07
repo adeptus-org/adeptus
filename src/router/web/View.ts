@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Match, Option, Predicate, Schema } from "effect"
+import { Array as Arr, Effect, Match, MutableRef, Option, Predicate, Schema } from "effect"
 import { unsafeCoerce } from "../core/coerce"
 import type { CacheKey } from "../core/Store"
 import { ViewUnavailable } from "../core/errors"
@@ -187,12 +187,13 @@ const missingSlot = <Props>(routeId: RouteId, state: string): Slot<Props> => ({
 /** A view whose module loads when a screen needs it: not here until it has. */
 const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props> => {
   const unavailable = (reason: string) => new ViewUnavailable({ routeId, reason })
-  let loaded = Option.none<View<Props>>()
-  let pending: { readonly promise: Promise<View<Props>>; readers: number } | undefined
+  const loaded = MutableRef.make(Option.none<View<Props>>())
+  /** The import under way, and how many wait for it: shared by whoever asks meanwhile. */
+  const pending = MutableRef.make(Option.none<{ readonly promise: Promise<View<Props>>; readonly readers: number }>())
   const acquire = Effect.try({
     try: () => {
-      const attempt = pending ??= { promise: input.load(), readers: 0 }
-      attempt.readers++
+      const attempt = Option.getOrElse(MutableRef.get(pending), () => ({ promise: input.load(), readers: 0 }))
+      MutableRef.set(pending, Option.some({ ...attempt, readers: attempt.readers + 1 }))
       return attempt
     },
     catch: (error) => unavailable(reasonOf(error)),
@@ -202,18 +203,20 @@ const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props
     ({ promise }) =>
       Effect.tryPromise({ try: () => promise, catch: (error) => unavailable(reasonOf(error)) }).pipe(
         Effect.filterOrFail(Predicate.isFunction, (view) => unavailable(`the module gave ${typeof view}, not a view`)),
-        Effect.tap((view) => Effect.sync(() => (loaded = Option.some(view)))),
+        Effect.tap((view) => Effect.sync(() => MutableRef.set(loaded, Option.some(view)))),
       ),
-    (attempt) =>
+    () =>
       Effect.sync(() => {
         // An import itself cannot be aborted. Once nobody waits for it, no fiber
         // holds the registry or installs a view there if the import later settles.
-        if (--attempt.readers === 0) pending = undefined
+        MutableRef.update(pending, Option.flatMap((attempt) =>
+          Option.liftPredicate({ ...attempt, readers: attempt.readers - 1 }, (left) => left.readers > 0)
+        ))
       }),
   )
   return {
-    now: () => loaded,
-    load: Effect.suspend(() => Option.match(loaded, { onSome: (view) => Effect.succeed(view), onNone: () => importing })).pipe(Effect.withSpan("Views.load", { attributes: { routeId } })),
+    now: () => MutableRef.get(loaded),
+    load: Effect.suspend(() => Option.match(MutableRef.get(loaded), { onSome: (view) => Effect.succeed(view), onNone: () => importing })).pipe(Effect.withSpan("Views.load", { attributes: { routeId } })),
   }
 }
 
