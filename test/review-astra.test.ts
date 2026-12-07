@@ -1,11 +1,11 @@
 // The eight cases of the Effect 4.2.0 review of 1404368: each one as the app sees it.
-import { Clock, Context, Deferred, Effect, Fiber, Layer, Schema, Stream, SubscriptionRef } from "effect"
+import { Clock, Context, Deferred, Effect, Fiber, Layer, Result, Schema, Stream, SubscriptionRef } from "effect"
 import type { Duration } from "effect"
 import { parseHTML } from "linkedom"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src/router"
+import { Query, QueryKeyDefect, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import type { AnyRoute, RouterOptions } from "../src/router"
 import { ServerRouter } from "../src/router/server"
@@ -249,4 +249,22 @@ describe("an action saved once whose invalidates throws", () => {
       expect(writes).toBe(1)
       expect(loads).toBe(2)
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/"))))))
+})
+
+describe("a route whose own key throws", () => {
+  it("throws inside its Effect, and its Result says QueryKeyDefect", async () => {
+    const route = Route.define("/k", {
+      id: "k",
+      load: () => Effect.void,
+      key: () => {
+        throw new Error("no key")
+      },
+    })
+    const address = { params: {}, url: new URL("https://app.test/k") }
+    const effect = route.cacheKeyEffect(address)
+    const exit = await Effect.runPromiseExit(effect)
+    expect(exit._tag).toBe("Failure")
+    const result = route.cacheKeyResult(address)
+    expect(Result.isFailure(result) && result.failure).toBeInstanceOf(QueryKeyDefect)
+  })
 })

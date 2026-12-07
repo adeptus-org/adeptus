@@ -782,7 +782,8 @@ function define(input: string | object, options?: object): unknown {
 
   const cacheKeyEffect = ({ params, search = {}, url }: { params: Values; search?: Values; url: URL }): Effect.Effect<string, InvalidQueryArgs> =>
     Option.match(queryAt(params, url, search), {
-      onNone: () => Effect.succeed(keyOf(params, url, search)),
+      // Worked out when it runs: what the app's own `key` throws is a defect of it.
+      onNone: () => Effect.sync(() => keyOf(params, url, search)),
       onSome: (query) => Option.match(keyResolved(query), {
         onSome: (key) => Effect.succeed(key),
         onNone: () => Query.entryKey(query.source.definition, query.args),
