@@ -1,4 +1,5 @@
 import { Option } from "effect"
+import { unsafeCoerce } from "../core/coerce"
 import type { RouteNotFound } from "../core/errors"
 import type { ErrorViewProps, View, ViewTools } from "./View"
 
@@ -61,3 +62,12 @@ export const loadingView: View<ViewTools> = (props) => {
   section.setAttribute("aria-busy", "true")
   return section
 }
+
+/** The outlet's error view: the app's, read as any route's (typed by the errors of the
+ * tree's routes, the only ones the outlet draws it for), or this one. The one place
+ * the app's error view loses its type. */
+export const errorViewOf = <E>(given: View<ErrorViewProps<E>> | undefined): View<ErrorViewProps<unknown>> =>
+  Option.match(Option.fromUndefinedOr(given), {
+    onNone: () => errorView,
+    onSome: (view) => unsafeCoerce<View<ErrorViewProps<unknown>>>(view),
+  })

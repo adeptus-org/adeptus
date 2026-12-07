@@ -369,7 +369,7 @@ export const Service = <Self>() =>
     static readonly args = definition.args
     static readonly success = definition.success
     static readonly error = definition.error
-    static toLayer(build: unknown) {
+    static toLayer(build: Fetcher<unknown, unknown, unknown> | Effect.Effect<Fetcher<unknown, unknown, unknown>>) {
       return Layer.effect(
         Base,
         Effect.gen(function*() {
@@ -379,10 +379,10 @@ export const Service = <Self>() =>
           // Nor the store: a fetch reads the one its read runs in (the router's own).
           const captured = Context.omit(Store)(appServices(yield* Effect.context<never>()))
           // A fetcher, or an Effect that builds one once.
-          const made = yield* Bool.match(Effect.isEffect(build), {
-            onTrue: () => unsafeCoerce<Effect.Effect<Fetcher<unknown, unknown, unknown>>>(build),
-            onFalse: () => Effect.succeed(unsafeCoerce<Fetcher<unknown, unknown, unknown>>(build)),
-          })
+          const made = yield* Match.value(build).pipe(
+            Match.when(Effect.isEffect, (building) => building),
+            Match.orElse((fetcher) => Effect.succeed(fetcher)),
+          )
           return (args: unknown, fetch: Fetch) => Effect.provide(made(args, fetch), captured)
         }),
       )

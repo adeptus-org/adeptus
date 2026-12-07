@@ -881,11 +881,11 @@ export const make: Effect.Effect<
       }),
       isCurrent: (name, snapshot) => Effect.map(version(name), (current) => isLatest(current, snapshot)),
       set: (name, data) => serially(name)(setValue(name, data)),
-      update: (name, change) =>
+      update: <A>(name: CacheKey<A>, change: (data: A) => A) =>
         serially(name)(Effect.gen(function*() {
           for (const held of Option.toArray((yield* entryNow(name)).held)) {
-            // `update<A>` takes the key's own type; the value held under it is of that type.
-            const next = change(unsafeCoerce<never>(held.base))
+            // The value held under a key is of the key's own type.
+            const next = change(unsafeCoerce<A>(held.base))
             yield* checked(name, next)
             yield* write(name, next, held.freshUntil, held.usableUntil)
           }
