@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, Fiber, FiberHandle, Layer, Match, MutableRef, Option, Predicate, Schema } from "effect"
 import { abandoned, isCommit, Navigation, NavigationCancelled, RouterInfo } from "./Navigation"
 import type { Commit, Decision, NavigationHandler, NavigationKind, NavigationRequest } from "./Navigation"
-import { makeRunner, whenAborted } from "./Runner"
+import { makeRunner } from "./Runner"
 
 /**
  * The history of the browser, its Navigation API. How a navigation is held until its
@@ -62,26 +62,25 @@ const rejection = (cause: Cause.Cause<NavigationCancelled>): unknown =>
 /**
  * The one place an Effect becomes the Promise the Navigation API asks a handler
  * (`precommitHandler`, `handler`) for. The Effect runs in a fiber of the router's
- * scope. Its success lets the navigation go on. Its expected failure
+ * scope, tied to the event's `signal`: aborted (the user pressed Stop, another
+ * navigation started), the fiber is interrupted; aborted already, the Effect never
+ * starts. Its success lets the navigation go on. Its expected failure
  * (`NavigationCancelled`), or its interruption, rejects with an `AbortError`: how a
  * handler tells the browser to cancel. A defect rejects with the defect itself, so
- * the browser reports it as it is. The event's `signal` aborted (the user pressed
- * Stop, another navigation started) interrupts the fiber; aborted already, the
- * Effect never starts. Nothing else in the router rejects to speak to the browser.
+ * the browser reports it as it is. Nothing else in the router rejects to speak to
+ * the browser.
  */
-export const handlerOf = (fork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>) =>
+export const handlerOf = (fork: <A, E>(effect: Effect.Effect<A, E>, options?: Effect.RunOptions) => Fiber.Fiber<A, E>) =>
 (effect: Effect.Effect<void, NavigationCancelled>, signal: AbortSignal = unaborted) =>
 (): Promise<void> =>
-  new Promise<void>((resolve, reject) => {
-    if (signal.aborted) return reject(cancelled())
-    const fiber = fork(effect)
-    const forget = whenAborted(signal, () => void fork(Fiber.interrupt(fiber)))
-    fiber.addObserver((exit) => {
-      forget()
-      Exit.match(exit, { onSuccess: () => resolve(), onFailure: (cause) => reject(rejection(cause)) })
-    })
+  Bool.match(signal.aborted, {
+    onTrue: () => Promise.reject(cancelled()),
+    onFalse: () =>
+      Effect.runPromise(Fiber.await(fork(effect, { signal }))).then(Exit.match({
+        onSuccess: () => undefined,
+        onFailure: (cause) => Promise.reject(rejection(cause)),
+      })),
   })
-
 
 /** A DOM event listener for as long as the scope lasts. */
 const listening = <K extends keyof NavigationEventMap>(
