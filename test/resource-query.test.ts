@@ -45,7 +45,7 @@ const run = <A>(a: ReturnType<typeof app>, body: (router: RouterService<AnyRoute
     const memory = yield* Navigation.makeMemory("https://app.test/detail")
     const router = yield* Router.make({ routes: a.routes }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      Effect.provide(a.NotesOf.layer),
+      Effect.provide(yield* Layer.build(a.NotesOf.layer)),
     )
     yield* Effect.sleep("40 millis")
     return yield* body(router)

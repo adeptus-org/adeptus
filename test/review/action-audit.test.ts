@@ -97,7 +97,7 @@ describe("action correctness regressions", () => {
       }) }),
     })
     const mem = yield* open("/")
-    const router = yield* Router.make({ routes:[route] }).pipe(Effect.provide(provideBackend(mem)), Effect.provide(Note.layer))
+    const router = yield* Router.make({ routes:[route] }).pipe(Effect.provide(provideBackend(mem)), Effect.provide(yield* Layer.build(Note.layer)))
     yield* until(() => inspect(router).resources?.note?.value === "old")
     yield* router.submit("/",form("edit"))
     yield* until(() => pageReads >= 2)

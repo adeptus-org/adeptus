@@ -168,7 +168,7 @@ it("two changes of one layout's resources at once both stay", () =>
     })
     const A = valueQuery("test/audit/a", Schema.String, Deferred.await(a))
     const B = valueQuery("test/audit/b", Schema.String, Deferred.await(b))
-    const router = yield* Router.make({ routes: [shell] }).pipe(Effect.provide(Layer.mergeAll(A.layer, B.layer)))
+    const router = yield* Router.make({ routes: [shell] }).pipe(Effect.provide(yield* Layer.build(Layer.mergeAll(A.layer, B.layer))))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     // Both answers at once: each change of the layout is worked out from the state it
     // changes, in one step, so neither writes over the other.

@@ -125,7 +125,7 @@ const navigateTo = (
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: a.routes }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      Effect.provide(a.services),
+      Effect.provide(yield* Layer.build(a.services)),
     )
     yield* router.firstScreen
     yield* router.navigate(href)
@@ -159,7 +159,8 @@ const serve = (href: string) => {
   })
   return Effect.runPromise(Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-    const response = yield* handle(new Request(`https://app.test${href}`)).pipe(Effect.provide(a.services))
+    // The services live as long as the body is read: a late resource loads after the handler answers.
+    const response = yield* handle(new Request(`https://app.test${href}`)).pipe(Effect.provide(yield* Layer.build(a.services)))
     const answered = yield* Clock.currentTimeMillis
     const reader = response.body!.getReader()
     const decoder = new TextDecoder()

@@ -1,8 +1,8 @@
 // A query's Layer and the loads its fetcher runs: which services a fetch sees, and
 // that a fetch never outlives the Layer that made its fetcher.
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Scope, Schema } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Scope, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { Query } from "../src/router"
+import { Query, QueryLayerClosed } from "../src/router"
 import { Store } from "../src/router/advanced"
 
 class Region extends Context.Service<Region, string>()("test/query-layer/Region") {}
@@ -109,5 +109,17 @@ describe("a query's Layer", () => {
       }).pipe(Effect.provide(Notes.layer))
     })
     expect(await Effect.runPromise(program.pipe(Effect.provide(Store.layerMemory)))).toBe("atlas")
+  })
+
+  it("used once it has closed, its fetcher is not run: the read dies with QueryLayerClosed", async () => {
+    let fetched = 0
+    class Late extends Query.Service<Late>()("test/query-layer/Late", { success: Schema.String }) {
+      static readonly layer = this.toLayer(() => Effect.sync(() => (fetched++, "late")))
+    }
+    // The Layer's scope ends with the Effect it is provided to; the fetcher is kept past it.
+    const fetcher = await Effect.runPromise(Effect.provide(Effect.map(Late, (fetcher) => fetcher), Late.layer))
+    const exit = await Effect.runPromiseExit(Late.get({}).pipe(Effect.provideService(Late, fetcher), Effect.provide(Store.layerMemory)))
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(QueryLayerClosed)
+    expect(fetched).toBe(0)
   })
 })

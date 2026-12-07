@@ -87,7 +87,7 @@ it("holds scoped services for a shared resource finishing after its page unmount
         return "detail"
       }))
     }
-    const router = yield* Router.make({ routes: [home, page] }).pipe(Effect.provide(Detail.layer))
+    const router = yield* Router.make({ routes: [home, page] }).pipe(Effect.provide(yield* Layer.build(Detail.layer)))
     yield* router.firstScreen
     yield* router.navigate("/report")
     yield* Deferred.await(entered)
