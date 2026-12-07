@@ -94,9 +94,11 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
      * itself, to another address, with a motion or something that travels, in a
      * document that can move it now. */
     const movementOf = (change: Renderer.Change): Option.Option<Movement> => {
+      // A screen of no route (an address none matches) has no views, so no motion.
+      const drawnAs = (screen: Renderer.Change["from"]) => Option.flatMap(Option.fromNullishOr(screen.routeId), views.of)
       const motions = Arr.getSomes([
-        Option.fromNullishOr(views.of(change.from.routeId)?.exit),
-        Option.fromNullishOr(views.of(change.to.routeId)?.enter),
+        Option.flatMap(drawnAs(change.from), (drawn) => drawn.exit),
+        Option.flatMap(drawnAs(change.to), (drawn) => drawn.enter),
       ])
       const flight = flightOf(change.source)
       const scope = Bool.match(sharesLayout(change.from, change.to), {

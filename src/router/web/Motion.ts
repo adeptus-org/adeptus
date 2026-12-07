@@ -74,8 +74,9 @@ const asMotion: (input: MotionInput) => Motion = Match.type<MotionInput>().pipe(
   Match.orElse((motion) => motion),
 )
 
-export const motionOf = (input: MotionInput | undefined): Motion | undefined =>
-  Option.getOrUndefined(Option.map(Option.fromNullishOr(input), asMotion))
+/** The motion an app gave, if it gave one: the one place its `undefined` is read. */
+export const motionOf = (input: MotionInput | undefined): Option.Option<Motion> =>
+  Option.map(Option.fromNullishOr(input), asMotion)
 
 /** What each document's sheet holds already: a document has its own, so a second one
  * (another request's on a server, a test's) is written its motions too. */

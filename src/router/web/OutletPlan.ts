@@ -82,10 +82,14 @@ export const Mounted = Schema.Struct({
 export type Mounted = typeof Mounted.Type
 
 /** The views of the routes, as the decision reads them. */
-export type Lookup = (routeId: RouteId) => DrawnRoute | undefined
+export type Lookup = (routeId: RouteId) => Option.Option<DrawnRoute>
 
-/** The view of a slot, if its code is here now. */
-const here = <Props>(slot: Slot<Props> | undefined): Option.Option<View<Props>> => Option.fromNullishOr(slot?.now())
+/** A route's view of a state it may not draw, if the route says one and its code is here now. */
+const viewOf = <Props>(
+  views: Lookup,
+  routeId: RouteId,
+  slot: (drawn: DrawnRoute) => Option.Option<Slot<Props>>,
+): Option.Option<View<Props>> => views(routeId).pipe(Option.flatMap(slot), Option.flatMap((said) => said.now()))
 
 // Which layouts stay -------------------------------------------------------------
 
@@ -93,7 +97,7 @@ const here = <Props>(slot: Slot<Props> | undefined): Option.Option<View<Props>> 
  * its view is still not there. */
 const stays = (views: Lookup) => ([level, layout]: readonly [MountedLayout, LayoutScreen]): boolean =>
   level.routeId === layout.routeId && level.key === layout.key &&
-  !(level.standIn && Option.isSome(here(views(level.routeId)?.ready)))
+  !(level.standIn && Option.isSome(Option.flatMap(views(level.routeId), (drawn) => drawn.ready.now())))
 
 /** How many of the layouts on screen stay, outermost first: those the screen to show
  * has too, up to the first that differs. */
@@ -127,10 +131,10 @@ export interface Fallbacks {
 }
 
 const drawReady = (screen: ReadyData, views: Lookup, fallbacks: Fallbacks): PageDraw =>
-  Option.match(Option.fromNullishOr(views(screen.routeId)), {
+  Option.match(views(screen.routeId), {
     onNone: () => ({ tools }) => tools.document.createComment(`route ${screen.routeId} has no view`),
     onSome: (drawn) =>
-      Option.match(here(drawn.ready), {
+      Option.match(drawn.ready.now(), {
         // A lazy view whose module is not here (it failed to load, or a screen that
         // could not wait for it) is drawn by the app's own view, which can try again.
         onNone: () => ({ tools, reload }) =>
@@ -161,17 +165,17 @@ export const pageOf = (screen: ScreenData, views: Lookup, fallbacks: Fallbacks):
   Screen.match(screen, {
     NotFound: (found): PageDraw => ({ tools }) => fallbacks.notFound({ ...tools, error: found.error }),
     Loading: (loading): PageDraw => {
-      const view: View<AnyFrameProps> = Option.getOrElse(here(views(loading.routeId)?.loading), () => fallbacks.loadingView)
+      const view: View<AnyFrameProps> = Option.getOrElse(viewOf(views, loading.routeId, (drawn) => drawn.loading), () => fallbacks.loadingView)
       return ({ tools }) => view({ ...tools, params: loading.params, search: loading.search })
     },
     // Only a load that failed can be tried again: an address that does not decode
     // fails the same way every time.
     Failed: (failed): PageDraw => {
-      const view = Option.getOrElse(here(views(failed.routeId)?.error), () => fallbacks.errorView)
+      const view = Option.getOrElse(viewOf(views, failed.routeId, (drawn) => drawn.error), () => fallbacks.errorView)
       return ({ tools, reload }) => view({ ...tools, error: failed.error, retry: reload })
     },
     Invalid: (invalid): PageDraw => {
-      const view = Option.getOrElse(here(views(invalid.routeId)?.error), () => fallbacks.errorView)
+      const view = Option.getOrElse(viewOf(views, invalid.routeId, (drawn) => drawn.error), () => fallbacks.errorView)
       return ({ tools }) => view({ ...tools, error: invalid.error, retry: null })
     },
     Ready: (ready): PageDraw => drawReady(ready, views, fallbacks),
@@ -200,7 +204,7 @@ const framed = Screen.isAnyOf(["Loading", "Ready", "Failed"])
 export const frameOf = (screen: ScreenData, mounted: Option.Option<MountedFrame>, views: Lookup): FramePlan =>
   Option.liftPredicate(screen, framed).pipe(
     Option.flatMap((own) =>
-      Option.map(here(views(own.routeId)?.frame), (view) =>
+      Option.map(viewOf(views, own.routeId, (drawn) => drawn.frame), (view) =>
         Bool.match(Option.exists(mounted, (frame) => frame.routeId === own.routeId && frame.href === own.href), {
           onTrue: (): FramePlan => ({ _tag: "Keep" }),
           onFalse: (): FramePlan => ({

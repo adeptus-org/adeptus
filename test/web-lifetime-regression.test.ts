@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { atlasId, ProjectId, type ProjectCard } from "../src/demo/shared/domain/project"
 import { catalogView } from "../src/demo/shared/pages/catalog.ui"
@@ -81,7 +81,7 @@ it("abandons an unmounted lazy import and allows a live reader to install its ow
       return second.promise
     }) } } })
     let loads = 0
-    const slot = table.of("page")!.ready
+    const slot = Option.getOrThrow(table.of("page")).ready
     const owner = yield* Scope.make()
     yield* Effect.forkIn(slot.load, owner)
     yield* Effect.promise(() => started.promise)
@@ -94,11 +94,11 @@ it("abandons an unmounted lazy import and allows a live reader to install its ow
     const obsolete = () => document.createElement("aside")
     first.resolve(obsolete)
     yield* Effect.promise(() => first.promise.then(() => undefined))
-    expect(slot.now()).toBeUndefined()
+    expect(slot.now()).toEqual(Option.none())
     const fresh = () => document.createElement("main")
     second.resolve(fresh)
     expect(yield* Fiber.join(alsoCurrent)).toBe(fresh)
-    expect(slot.now()).toBe(fresh)
+    expect(slot.now()).toEqual(Option.some(fresh))
   })))
 
 it("reconciles catalog membership and row subscriptions across updates", () => {
