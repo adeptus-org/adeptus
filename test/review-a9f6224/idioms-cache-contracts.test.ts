@@ -1,4 +1,4 @@
-import { Deferred, Effect, Fiber, Schema, Scope } from "effect"
+import { Deferred, Effect, Fiber, Option, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Store } from "../../src/router/advanced"
@@ -13,7 +13,7 @@ it("an invalidation during a no-store load cannot grant permission to persist th
   const started = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   const read = yield* Effect.forkChild(cache.read(key, { ...opts, tags: () => ["catalog"],
-    freshness: () => ({ freshFor: 0, staleFor: 0, keep: false }),
+    freshness: () => Option.some({ freshFor: 0, staleFor: 0, keep: false }),
     load: Effect.gen(function* () {
       yield* Deferred.succeed(started, undefined)
       yield* Deferred.await(release)

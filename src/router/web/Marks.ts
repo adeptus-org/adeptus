@@ -116,8 +116,7 @@ export const make = <Rt extends AnyRoute>(
     const markActions = (runs: ReadonlyArray<typeof ActionRun.Type>) => {
       const now = new Map(speaking(runs))
       for (const [source, status] of now) sayAction[status](source)
-      for (const element of busy) {
-        if (now.has(element)) continue
+      for (const element of [...busy].filter((spoke) => !now.has(spoke))) {
         element.removeAttribute("aria-busy")
         element.removeAttribute("data-router-action")
       }

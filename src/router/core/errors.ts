@@ -1,4 +1,4 @@
-import { Schema, SchemaIssue } from "effect"
+import { Boolean as Bool, Match, Option, Predicate, Schema, SchemaIssue } from "effect"
 import { unsafeCoerce } from "./coerce"
 import { RouteId } from "./Ids"
 
@@ -88,12 +88,20 @@ const ValidationIssues = Schema.Array(Schema.Struct({
 }))
 
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
+
+/** A step of an issue's path as it is said: a number as it is, anything else as text.
+ * A step may come as its key alone or in a segment that holds it. */
+const stepOf: (part: PropertyKey | { readonly key: PropertyKey }) => string | number = (part) =>
+  Match.value(Match.value(part).pipe(Match.when(Predicate.isObject, (segment) => segment.key), Match.orElse((key) => key))).pipe(
+    Match.when(Match.number, (index): string | number => index),
+    Match.orElse((key): string | number => String(key)),
+  )
+
+/** One word for one, another for many. */
+const counted = (count: number, one: string, many: string): string => Bool.match(count === 1, { onTrue: () => one, onFalse: () => many })
 export const validationIssues = (issue: SchemaIssue.Issue): typeof ValidationIssues.Type =>
   formatIssues(issue).issues.map((item) => ({
-    path: (item.path ?? []).map((part) => {
-      const key = typeof part === "object" ? part.key : part
-      return typeof key === "number" ? key : String(key)
-    }),
+    path: (item.path ?? []).map(stepOf),
     message: item.message,
   }))
 
@@ -103,7 +111,10 @@ export class HrefEncoderError extends Schema.TaggedError<HrefEncoderError>()("Hr
   asynchronous: Schema.Boolean,
 }) {
   override get message() {
-    return this.asynchronous ? "This address needs an asynchronous encoder. Use route.link()." : "The address encoder failed."
+    return Bool.match(this.asynchronous, {
+      onTrue: () => "This address needs an asynchronous encoder. Use route.link().",
+      onFalse: () => "The address encoder failed.",
+    })
   }
 }
 
@@ -114,7 +125,7 @@ export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()
   issues: Schema.optional(ValidationIssues),
 }) {
   override get message() {
-    const noun = this.fields.length === 1 ? "el parámetro" : "los parámetros"
+    const noun = counted(this.fields.length, "el parámetro", "los parámetros")
     return `La URL no es válida. Revisa ${noun} ${this.fields.join(", ")}.`
   }
 }
@@ -127,13 +138,16 @@ export class InvalidSearch extends Schema.TaggedError<InvalidSearch>()("InvalidS
   issues: Schema.optional(ValidationIssues),
 }) {
   override get message() {
-    const noun = this.fields.length === 1 ? "el campo" : "los campos"
+    const noun = counted(this.fields.length, "el campo", "los campos")
     return `La consulta de la URL no es válida. Revisa ${noun} ${this.fields.join(", ")}.`
   }
 }
 
-const messageOf = (error: unknown) =>
-  typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error)
+const messageOf = (error: unknown): string =>
+  Option.match(Option.liftPredicate(error, Predicate.hasProperty("message")), {
+    onSome: (said) => String(said.message),
+    onNone: () => String(error),
+  })
 
 /** The schema of `LoadFailed`, whose payload is `unknown`: what decoding gives. */
 export class LoadFailedSchema extends Schema.TaggedError<LoadFailedSchema>()("LoadFailed", {

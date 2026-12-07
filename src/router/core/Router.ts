@@ -707,7 +707,7 @@ export const make = <Rt extends AnyRoute>(
       load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, ServicesOf<Rt>>,
       force: boolean,
       schema: Codec | undefined,
-      freshness?: () => Freshness.Freshness | undefined,
+      freshness?: () => Option.Option<Freshness.Freshness>,
       tags?: (data: unknown) => ReadonlyArray<string>,
     ) => {
       const owner = generation
@@ -733,11 +733,9 @@ export const make = <Rt extends AnyRoute>(
       // A route that reads a query reads its entry as any data, with the query's timing,
       // tags and schema: the store is the one cache.
       const query = queryAt(found, url)?.source.definition
-      // What the response said of its timing, for a route that goes by HTTP.
-      let said: Freshness.Freshness | undefined
-      // What the queries a load of its own read allow, if it read any.
-      let fromReads: Freshness.Freshness | undefined
-      const http = (query?.freshness ?? found.route.freshness) === "http"
+      // What the response says of its timing (for a route that goes by HTTP), and
+      // what the queries a load of its own read allow, if it read any.
+      const heard = Query.hearing(query?.freshness ?? found.route.freshness)
       const key = dataKeyOf(found, url)
       // A load of data memory has held is a revalidation: the browser's HTTP cache is
       // asked to check with the server, not to answer with its own copy.
@@ -755,22 +753,20 @@ export const make = <Rt extends AnyRoute>(
             signal,
             formData,
             cache: mode,
-            respond: (response) => {
-              if (http) said = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
-            },
+            respond: heard.respond,
           })
           // What it reads (a load of its own, or a query built from others): the store
           // hears it, so a later change to one of them makes this old, and it is
           // kept for no longer than they are (`no-store` in one: by nobody).
           return Effect.map(Query.tracking(store, key, query ? Query.ownMillisOf(query) : found.route.staleMillis, run), (tracked) => {
-            fromReads = tracked.bound
+            heard.bind(tracked.bound)
             return tracked.data
           })
         },
         force,
         schema ?? query?.success,
         // A query's entry is timed as its query reads it (`whenStale`).
-        () => Freshness.combined(query ? Query.timingOf(query, http ? said : undefined) : http ? said : undefined, fromReads),
+        () => heard.timing(Option.fromNullishOr(query)),
         // What the data answers to besides its key, for an action's `invalidates`. A
         // query's entries answer to the query (`invalidate()`) and to its own tags.
         (data) => query
@@ -910,28 +906,24 @@ export const make = <Rt extends AnyRoute>(
       const query = resource.source.definition
       const encodedKey = yield* Effect.result(Query.entryKey(query, resource.args))
       const key = Result.isSuccess(encodedKey) ? encodedKey.success : local
-      let timing: Freshness.Freshness | undefined
-      let bound: Freshness.Freshness | undefined
-      const http = query.freshness === "http"
+      const heard = Query.hearing(query.freshness)
       const load = (signal: AbortSignal): Effect.Effect<unknown, unknown, ServicesOf<Rt>> =>
         Effect.gen(function*() {
           if (Result.isFailure(encodedKey)) return yield* Effect.die(encodedKey.failure)
-          timing = undefined
+          heard.again()
           const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>, never, ServicesOf<Rt>>>(resource.source)
           // A query built from others: told when they change, as any read of it is.
           const tracked = yield* Query.tracking(store, key, Query.ownMillisOf(query), fetcher(resource.args, {
             signal, cache: store.knows(key) ? "no-cache" : "default",
-            respond: (response) => {
-              if (http) timing = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
-            },
+            respond: heard.respond,
           }))
-          bound = tracked.bound
+          heard.bind(tracked.bound)
           return tracked.data
         })
       return {
         key, staleMillis: query.staleMillis, schema: query.success,
         tags: () => [Query.tagOf(query.name), ...query.tags(resource.args)],
-        freshness: () => Freshness.combined(Query.timingOf(query, http ? timing : undefined), bound), load,
+        freshness: () => heard.timing(Option.some(query)), load,
       }
     })
 

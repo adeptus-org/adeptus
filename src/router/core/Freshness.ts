@@ -1,4 +1,4 @@
-import { Option, Schema, SchemaGetter } from "effect"
+import { Array as Arr, Boolean as Bool, Match, Option, Schema, SchemaGetter } from "effect"
 
 /**
  * How long a response may be used, as its server said in standard HTTP headers.
@@ -41,17 +41,48 @@ const Seconds = Schema.String.check(Schema.isPattern(/^[0-9]+$/)).pipe(
 )
 const Flag = Schema.Literal(true)
 
+/** `no-cache`, with or without the fields it names (`no-cache="Set-Cookie"`): the
+ * router keeps no fields apart from the body, so either is read as plain `no-cache`,
+ * the stricter reading. */
+const NoCache = Schema.Union([Flag, Schema.String]).pipe(
+  Schema.decodeTo(Flag, {
+    decode: SchemaGetter.transform((): true => true),
+    encode: SchemaGetter.transform((): true => true),
+  }),
+)
+
 /** The directives of `Cache-Control` the router reads, decoded from the header. */
 export const CacheControl = Schema.Struct({
   "max-age": Schema.optionalKey(Seconds),
   "stale-while-revalidate": Schema.optionalKey(Seconds),
-  "no-cache": Schema.optionalKey(Flag),
+  "no-cache": Schema.optionalKey(NoCache),
   "no-store": Schema.optionalKey(Flag),
   "must-revalidate": Schema.optionalKey(Flag),
 })
 export type CacheControl = typeof CacheControl.Type
 
-const TCHAR = /[!#$%&'*+\-.^_`|~0-9A-Za-z]/
+// The grammar of RFC 9111 §5.2, as it is written there.
+const TOKEN = "[!#$%&'*+\\-.^_`|~0-9A-Za-z]+"
+const QUOTED = "\"((?:[^\"\\\\]|\\\\[\\s\\S])*)\""
+/** Up to the next comma outside quotes: a comma inside a quoted string is part of its
+ * value, and a string never closed takes the rest of the header. */
+const UP_TO_COMMA = /(?:[^",]|"(?:[^"\\]|\\[\s\S]?)*"?)*(?:,|$)/g
+/** `token [ "=" ( token / quoted-string ) ]`, with optional whitespace around each. */
+const DIRECTIVE = new RegExp(`^[ \\t]*(${TOKEN})[ \\t]*(?:=[ \\t]*(?:(${TOKEN})|${QUOTED})[ \\t]*)?,?$`)
+
+/** A quoted string's text: each escaped character is itself. */
+const unquoted = (text: string): string => text.replace(/\\([\s\S])/g, "$1")
+
+/** One directive of the header, if it fits the grammar: its name, and its value (a
+ * directive with no value is `true`; a value is its text, unquoted). */
+const directiveIn = (text: string): Option.Option<readonly [string, string | true]> =>
+  Option.map(Option.fromNullishOr(DIRECTIVE.exec(text)), ([, name = "", token, quoted]): readonly [string, string | true] => [
+    name.toLowerCase(),
+    Option.getOrElse(
+      Option.firstSomeOf<string | true>([Option.fromNullishOr(token), Option.map(Option.fromNullishOr(quoted), unquoted)]),
+      (): true => true,
+    ),
+  ])
 
 /**
  * The header's directives, as RFC 9111 §5.2 writes them: `token [ "=" ( token /
@@ -60,118 +91,103 @@ const TCHAR = /[!#$%&'*+\-.^_`|~0-9A-Za-z]/
  * the grammar is skipped up to the next comma; the first of two with one name wins.
  * A directive with no value is `true`; a value is its text, unquoted.
  */
-export function directivesOf(header: string): ReadonlyMap<string, string | true> {
-  const found = new Map<string, string | true>()
-  let at = 0
-  const skipSpace = () => {
-    while (header[at] === " " || header[at] === "\t") at++
-  }
-  /** On to the next comma outside quotes, past a directive that does not parse. */
-  const skipDirective = () => {
-    let quoted = false
-    for (; at < header.length; at++) {
-      const char = header[at]
-      if (quoted && char === "\\") at++
-      else if (char === "\"") quoted = !quoted
-      else if (char === "," && !quoted) return
-    }
-  }
-  const token = () => {
-    const start = at
-    while (at < header.length && TCHAR.test(header[at]!)) at++
-    return header.slice(start, at)
-  }
-  const quoted = (): string | null => {
-    at++ // the opening quote
-    let value = ""
-    for (; at < header.length; at++) {
-      const char = header[at]!
-      if (char === "\"") {
-        at++
-        return value
-      }
-      if (char === "\\") {
-        at++
-        if (at >= header.length) return null
-        value += header[at]
-      } else value += char
-    }
-    return null // never closed
-  }
-  while (at < header.length) {
-    skipSpace()
-    const name = token().toLowerCase()
-    skipSpace()
-    let value: string | true | null = true
-    if (header[at] === "=") {
-      at++
-      skipSpace()
-      value = header[at] === "\"" ? quoted() : token() || null
-      skipSpace()
-    }
-    const ends = at >= header.length || header[at] === ","
-    if (name && value !== null && ends) {
-      if (!found.has(name)) found.set(name, value)
-    } else skipDirective()
-    at++ // the comma
-  }
-  return found
-}
+export const directivesOf = (header: string): ReadonlyMap<string, string | true> =>
+  new Map(
+    Arr.dedupeWith(
+      Arr.getSomes(Array.from(header.matchAll(UP_TO_COMMA), ([text]) => directiveIn(text))),
+      ([name], [other]) => name === other,
+    ),
+  )
 
 /** The directives the router reads, decoded: a value that does not decode (a negative
  * age, a word, `1e3`) is left out, as a cache would. */
 const controlOf = (header: string): CacheControl => {
   const raw = directivesOf(header)
-  const decoded: Record<string, unknown> = {}
-  for (const [name, field] of Object.entries(CacheControl.fields)) {
-    if (!raw.has(name)) continue
-    // `no-cache="Set-Cookie"` names fields not to reuse: the router keeps no fields
-    // apart from the body, so it is read as plain `no-cache`, the stricter reading.
-    if (name === "no-cache") {
-      decoded[name] = true
-      continue
-    }
-    const value = Schema.decodeUnknownOption(field)(raw.get(name))
-    if (Option.isSome(value)) decoded[name] = value.value
-  }
   // Each field decoded by its own schema; the whole is then what CacheControl says.
-  return Schema.is(CacheControl)(decoded) ? decoded : {}
+  const decoded: unknown = Object.fromEntries(Arr.getSomes(
+    Object.entries(CacheControl.fields).map(([name, field]) =>
+      Option.fromNullishOr(raw.get(name)).pipe(
+        Option.flatMap(Schema.decodeUnknownOption(field)),
+        Option.map((value) => [name, value] as const),
+      )
+    ),
+  ))
+  return Option.getOrElse(Option.liftPredicate(decoded, Schema.is(CacheControl)), () => ({}))
 }
 
 const Age = Seconds
 
-/** Reads `Cache-Control` and `Age`. None when the response says nothing of its timing. */
-export function fromHeaders(headers: Headers): Freshness | undefined {
-  const header = headers.get("cache-control")
-  if (!header) return undefined
-  const control = controlOf(header)
-  if (control["no-store"]) return { freshFor: 0, staleFor: 0, keep: false }
-  const maxAge = control["no-cache"] ? 0 : control["max-age"]
-  const swr = control["stale-while-revalidate"]
-  // must-revalidate alone: fresh for the route's staleTime, never drawn stale after it.
-  if (maxAge === undefined && swr === undefined) {
-    return control["must-revalidate"] ? { freshFor: null, staleFor: 0, keep: true } : undefined
-  }
-  const age = Option.getOrElse(Schema.decodeUnknownOption(Age)(headers.get("age") ?? "0"), () => 0)
-  const fresh = Math.max(0, (maxAge ?? 0) - age)
-  // must-revalidate: once stale it may not be used without asking the server first,
-  // whatever stale-while-revalidate says. no-cache: stale at once, and drawn while it
-  // is asked again behind it (a decision of the app's, NOTES.md: frescura por HTTP).
-  const staleFor = control["must-revalidate"]
-    ? 0
-    : control["no-cache"]
-    ? Number.POSITIVE_INFINITY
-    : Math.max(0, (swr ?? 0) - Math.max(0, age - (maxAge ?? 0)))
-  return { freshFor: fresh * 1000, staleFor: staleFor * 1000, keep: true }
+/** How long the response has been held already, as its `Age` says: none said, none. */
+const ageOf = (headers: Headers): number =>
+  Option.getOrElse(Option.flatMap(Option.fromNullishOr(headers.get("age")), Schema.decodeUnknownOption(Age)), () => 0)
+
+/** The timing `max-age` and `stale-while-revalidate` give at this age, if either is said. */
+const windows = (control: CacheControl, age: number, staleFor: (seconds: number) => number): Option.Option<Freshness> => {
+  const maxAge = Option.fromNullishOr(control["max-age"])
+  const swr = Option.fromNullishOr(control["stale-while-revalidate"])
+  const fresh = Option.getOrElse(maxAge, () => 0)
+  const stale = Option.getOrElse(swr, () => 0)
+  return Bool.match(Option.isSome(maxAge) || Option.isSome(swr), {
+    // must-revalidate alone: fresh for the route's staleTime, never drawn stale after it.
+    onFalse: () =>
+      Option.map(Option.liftPredicate(control, (said) => said["must-revalidate"] === true), (): Freshness => ({
+        freshFor: null,
+        staleFor: 0,
+        keep: true,
+      })),
+    onTrue: () =>
+      Option.some({
+        freshFor: Math.max(0, fresh - age) * 1000,
+        staleFor: staleFor(Math.max(0, stale - Math.max(0, age - fresh))) * 1000,
+        keep: true,
+      }),
+  })
 }
 
+/** Reads `Cache-Control` and `Age`. None when the response says nothing of its timing. */
+export const fromHeaders = (headers: Headers): Option.Option<Freshness> =>
+  Option.fromNullishOr(headers.get("cache-control")).pipe(
+    Option.filter((header) => header !== ""),
+    Option.flatMap((header) => {
+      const control = controlOf(header)
+      // must-revalidate: once stale it may not be used without asking the server first,
+      // whatever stale-while-revalidate says.
+      const staleFor = (seconds: number) => Bool.match(control["must-revalidate"] === true, { onTrue: () => 0, onFalse: () => seconds })
+      return Match.value(control).pipe(
+        Match.when({ "no-store": true }, () => Option.some<Freshness>({ freshFor: 0, staleFor: 0, keep: false })),
+        // no-cache: stale at once, and drawn while it is asked again behind it (a
+        // decision of the app's, NOTES.md: frescura por HTTP).
+        Match.when({ "no-cache": true }, () =>
+          Option.some<Freshness>({ freshFor: 0, staleFor: staleFor(Number.POSITIVE_INFINITY), keep: true })),
+        Match.orElse((said) => windows(said, ageOf(headers), staleFor)),
+      )
+    }),
+  )
+
+/** The same, of whatever a loader hands over: a response, or its headers alone. */
+export const fromResponse = (response: Response | Headers): Option.Option<Freshness> =>
+  fromHeaders(Match.value(response).pipe(
+    Match.when(isResponse, (whole) => whole.headers),
+    Match.orElse((headers) => headers),
+  ))
+
+const isResponse = (given: Response | Headers): given is Response => given instanceof Response
+
 /** The stricter of two timings: fresh, and drawn stale, for as long as both allow, and
- * kept only if both may be. */
+ * kept only if both may be. A timing that does not say how long it is fresh leaves it
+ * to the other. */
 export const shortest = (a: Freshness, b: Freshness): Freshness => {
-  const fresh = a.freshFor === null ? b.freshFor : b.freshFor === null ? a.freshFor : Math.min(a.freshFor, b.freshFor)
-  return { freshFor: fresh, staleFor: Math.min(a.staleFor, b.staleFor), keep: a.keep && b.keep }
+  const said = Arr.getSomes([Option.fromNullishOr(a.freshFor), Option.fromNullishOr(b.freshFor)])
+  return {
+    freshFor: Option.getOrNull(Option.map(Option.liftPredicate(said, Arr.isReadonlyArrayNonEmpty), (each) => Math.min(...each))),
+    staleFor: Math.min(a.staleFor, b.staleFor),
+    keep: a.keep && b.keep,
+  }
 }
 
 /** Both timings, the stricter of each, when there are two; the one there is, else. */
-export const combined = (a: Freshness | undefined, b: Freshness | undefined): Freshness | undefined =>
-  a && b ? shortest(a, b) : a ?? b
+export const combined = (a: Option.Option<Freshness>, b: Option.Option<Freshness>): Option.Option<Freshness> =>
+  Option.match(Option.all([a, b]), {
+    onSome: ([one, other]) => Option.some(shortest(one, other)),
+    onNone: () => Option.orElse(a, () => b),
+  })
