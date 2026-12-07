@@ -41,3 +41,6 @@ export const isParent = (node: Node): node is Element | DocumentFragment => node
 export const isForm = (element: Element): element is HTMLFormElement => element.localName === "form"
 export const isSubmitter = (element: Element): element is HTMLButtonElement | HTMLInputElement =>
   element.localName === "button" || element.localName === "input"
+/** What can hold the focus: an HTML or SVG element, by what it has. */
+export const isFocusable = (element: Element): element is HTMLElement | SVGElement =>
+  Predicate.hasProperty(element, "focus") && Predicate.isFunction(element.focus)

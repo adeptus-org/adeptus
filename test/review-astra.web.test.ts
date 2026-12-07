@@ -1,0 +1,62 @@
+// @vitest-environment happy-dom
+// The cases of the Effect 4.2.0 review of 1404368 that need a document.
+import { Effect, Exit, Layer, Schema, Scope } from "effect"
+import { expect, it } from "vitest"
+import { Route } from "../src/router"
+import { Navigation } from "../src/router/advanced"
+import { Page, WebRouter } from "../src/router/web"
+
+it("a page kept across another search redraws its frame with it, and stays as it was", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const board = Route.define("/board", {
+      id: "board",
+      search: Schema.Struct({ tab: Schema.optional(Schema.String) }),
+      // One entry for every tab: the page is the same screen.
+      key: () => "board",
+      load: () => Effect.succeed("board"),
+    })
+    const inputs: Array<HTMLInputElement> = []
+    const pages = [
+      Page.of(board, {
+        views: {
+          frame: (props) => {
+            const frame = document.createElement("section")
+            frame.className = "frame"
+            const tab = document.createElement("h1")
+            tab.textContent = `tab ${props.search.tab ?? "none"}`
+            const slot = document.createElement("div")
+            slot.dataset.routerSlot = ""
+            frame.append(tab, slot)
+            return frame
+          },
+          ready: () => {
+            const input = document.createElement("input")
+            inputs.push(input)
+            return input
+          },
+        },
+      }),
+    ]
+    const host = document.createElement("main")
+    document.body.append(host)
+    const scope = yield* Scope.make()
+    const built = yield* Layer.buildWithScope(WebRouter.layer({
+      routes: [board], pages, root: host, storage: "memory",
+      navigation: Navigation.layerMemory("https://app.test/board?tab=a"),
+    }), scope)
+    const router = yield* WebRouter.typed([board]).pipe(Effect.provide(built))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    expect(host.querySelector(".frame h1")?.textContent).toBe("tab a")
+    const input = inputs[0]!
+    input.value = "typed"
+    input.focus()
+    yield* router.navigate("/board?tab=b")
+    expect(host.querySelector(".frame h1")?.textContent).toBe("tab b")
+    // The page is the same node, with what was typed in it and the focus.
+    expect(inputs.length).toBe(1)
+    expect(host.querySelector(".frame [data-router-slot] input")).toBe(input)
+    expect(input.value).toBe("typed")
+    expect(document.activeElement).toBe(input)
+    yield* Scope.close(scope, Exit.void)
+    host.remove()
+  })))
