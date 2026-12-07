@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Schema } from "effect"
 import type { AnyRoute, ErrorOf, RoutesOf } from "../core/Route"
 import { flatten } from "../core/Route"
 import type { RouteId } from "../core/Ids"
@@ -129,22 +129,21 @@ export const table = <Rt extends AnyRoute>(
   Effect.suspend(() => {
     const tree = flatten(routes)
     // An id is what the router's state and the pages are keyed by: one route each.
-    const byId = new Map<RouteId, Set<AnyRoute>>()
-    for (const route of tree) byId.set(route.id, (byId.get(route.id) ?? new Set()).add(route))
-    const shared = [...byId].filter(([, all]) => all.size > 1).map(([id]) => id)
-    const seen = new Map<AnyRoute, number>()
-    const foreign: Array<string> = []
-    for (const page of pages) {
-      if (!tree.includes(page.route)) foreign.push(page.route.id)
-      else seen.set(page.route, (seen.get(page.route) ?? 0) + 1)
+    const routesOf = (id: RouteId) => tree.filter((route) => route.id === id)
+    const pagesOf = (route: AnyRoute) => pages.filter((page) => page.route === route)
+    const ids = (routes: ReadonlyArray<AnyRoute>): ReadonlyArray<RouteId> => Arr.dedupe(routes.map((route) => route.id))
+    const found = {
+      shared: ids(tree.filter((route) => routesOf(route.id).length > 1)),
+      foreign: pages.map((page) => page.route).filter((route) => !tree.includes(route)).map((route) => route.id),
+      missing: ids(tree.filter((route) => pagesOf(route).length === 0)),
+      duplicated: ids(tree.filter((route) => pagesOf(route).length > 1)),
     }
-    const missing = tree.filter((route) => !seen.has(route)).map((route) => route.id)
-    const duplicated = [...seen].filter(([, count]) => count > 1).map(([route]) => route.id)
-    if (missing.length || duplicated.length || foreign.length || shared.length) {
-      return Effect.fail(new InvalidPages({ missing, duplicated, foreign, shared }))
-    }
-    return Effect.succeed(fromEntries<RoutesOf<Rt>>(
-      // Each page's views, typed by its route by Page.of, held erased in the registry.
-      pages.map((page) => [page.route.id, { view: unsafeCoerce<AnyRouteView>(page.views), ...page.transitions }] as const),
-    ))
+    return Bool.match(Object.values(found).every((wrong) => wrong.length === 0), {
+      onFalse: () => Effect.fail(new InvalidPages(found)),
+      onTrue: () =>
+        Effect.succeed(fromEntries<RoutesOf<Rt>>(
+          // Each page's views, typed by its route by Page.of, held erased in the registry.
+          pages.map((page) => [page.route.id, { view: unsafeCoerce<AnyRouteView>(page.views), ...page.transitions }] as const),
+        )),
+    })
   })

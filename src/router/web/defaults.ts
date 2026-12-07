@@ -1,3 +1,4 @@
+import { Option } from "effect"
 import type { RouteNotFound } from "../core/errors"
 import type { ErrorViewProps, View, ViewTools } from "./View"
 
@@ -7,40 +8,56 @@ import type { ErrorViewProps, View, ViewTools } from "./View"
  * the heading marked as where the focus goes, so they read well before any style.
  */
 
-const screen = (document: Document, role: "alert" | "status" | null, title: string, detail: string | null) => {
+/** What a screen says besides its title, when it says it. */
+interface Said {
+  readonly role: Option.Option<"alert" | "status">
+  readonly detail: Option.Option<string>
+}
+
+const paragraph = (document: Document, text: string): HTMLElement => {
+  const made = document.createElement("p")
+  made.textContent = text
+  return made
+}
+
+const screen = (document: Document, title: string, said: Said) => {
   const section = document.createElement("section")
   section.className = "router-screen"
-  if (role) section.setAttribute("role", role)
+  for (const role of Option.toArray(said.role)) section.setAttribute("role", role)
   const heading = document.createElement("h1")
   heading.tabIndex = -1
   heading.dataset.routerFocus = ""
   heading.textContent = title
-  section.append(heading)
-  if (detail) {
-    const text = document.createElement("p")
-    text.textContent = detail
-    section.append(text)
-  }
+  section.append(heading, ...Option.toArray(Option.map(said.detail, (text) => paragraph(document, text))))
   return section
 }
 
 export const notFound: View<ViewTools & { readonly error: RouteNotFound }> = (props) =>
-  screen(props.document, null, "Página no encontrada", "Ninguna ruta coincide con esta dirección.")
+  screen(props.document, "Página no encontrada", {
+    role: Option.none(),
+    detail: Option.some("Ninguna ruta coincide con esta dirección."),
+  })
+
+const retryButton = (document: Document, retry: () => void): HTMLElement => {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.textContent = "Reintentar"
+  button.addEventListener("click", retry)
+  return button
+}
 
 export const errorView: View<ErrorViewProps<unknown>> = (props) => {
-  const section = screen(props.document, "alert", "No se pudo abrir esta página", props.error.message)
-  if (props.retry) {
-    const retry = props.document.createElement("button")
-    retry.type = "button"
-    retry.textContent = "Reintentar"
-    retry.addEventListener("click", props.retry)
-    section.append(retry)
-  }
+  const section = screen(props.document, "No se pudo abrir esta página", {
+    role: Option.some("alert"),
+    detail: Option.liftPredicate(props.error.message, (message) => message !== ""),
+  })
+  // Only a failure that can be tried again offers it.
+  section.append(...Option.toArray(Option.map(Option.fromNullishOr(props.retry), (retry) => retryButton(props.document, retry))))
   return section
 }
 
 export const loadingView: View<ViewTools> = (props) => {
-  const section = screen(props.document, "status", "Cargando…", null)
+  const section = screen(props.document, "Cargando…", { role: Option.some("status"), detail: Option.none() })
   section.setAttribute("aria-busy", "true")
   return section
 }

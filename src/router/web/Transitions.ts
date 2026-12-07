@@ -120,13 +120,13 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         root.dataset.routerScope = scope
         // What was pressed travels into the new screen: it carries its name in the
         // old picture, and the new screen gives the same name to where it lands.
-        Option.map(flight, ({ element, name }) => (element.style.viewTransitionName = name))
+        for (const { element, name } of Option.toArray(flight)) element.style.viewTransitionName = name
         const transition = document.startViewTransition({
           types: motions.map((motion) => motion.name),
           update: () => {
             // Left in the new screen (inside a layout that stays), it would carry
             // the name twice, and the browser would skip the transition.
-            Option.map(flight, ({ element }) => (element.style.viewTransitionName = ""))
+            for (const { element } of Option.toArray(flight)) element.style.viewTransitionName = ""
             return promise(apply)
           },
         })
@@ -140,12 +140,14 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
     const show = Effect.fn("Transitions.show")(function*(change: Renderer.Change, apply: Effect.Effect<void>) {
       // The same screen updated in place (only its query changed): nothing comes or
       // goes, and the focus stays where the reader has it.
-      if (change.from.screenId === change.to.screenId) return yield* apply
-      yield* Option.match(movementOf(change), {
-        onNone: () => apply,
-        onSome: (movement) => move(movement, apply),
+      yield* Bool.match(change.from.screenId === change.to.screenId, {
+        onTrue: () => apply,
+        onFalse: () =>
+          Effect.andThen(
+            Option.match(movementOf(change), { onNone: () => apply, onSome: (movement) => move(movement, apply) }),
+            Effect.sync(() => focusAfter[change.cause]()),
+          ),
       })
-      focusAfter[change.cause]()
     })
 
     // A screen's lazy views load before it is committed.
