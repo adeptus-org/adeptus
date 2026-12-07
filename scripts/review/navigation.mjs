@@ -172,7 +172,7 @@ test('a repeated URL keeps the latest initiating link pending during the request
 
 test('replaying info observed by another integration still renders the new URL',{skip:mode!=='emulated'},async t=>{
   const p=await pageFor(t);await waitReady(p)
-  await p.evaluate(()=>navigation.addEventListener('navigate',e=>{if(e.info?.effectRouter?.commit)window.lastNavigationInfo=e.info}))
+  await p.evaluate(()=>navigation.addEventListener('navigate',e=>{if(e.info?.commit)window.lastNavigationInfo=e.info}))
   await begin(p,A)
   await p.waitForFunction(A => window.navResults[A]?.outcome==='Committed'&&!!window.lastNavigationInfo,A)
   // Adapted: in emulated mode every navigation the router claims is cancelled and made
