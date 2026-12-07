@@ -64,10 +64,10 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
       retry.className = "retry"
       retry.addEventListener("click", () => props.navigate("/target", { key: "card" }))
       box.append(text(`ready ${props.data}`), status, retry)
-      props.linkState("/target", "card", (state) => {
+      props.linkState("/target", (state) => {
         status.textContent = `${state.status}${state.message ? `: ${state.message}` : ""}`
         retry.hidden = state.status !== "error"
-      })
+      }, { key: "card" })
       return box
     }
     const pages = [
