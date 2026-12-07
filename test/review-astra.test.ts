@@ -222,3 +222,31 @@ describe("a query's load made old while it ran, and loaded again", () => {
     }), Item.layer)
   })
 })
+
+describe("an action saved once whose invalidates throws", () => {
+  it("is done, not pending, and the screen is loaded again without running it twice", () =>
+    Effect.runPromise(Effect.gen(function*() {
+      let writes = 0
+      let loads = 0
+      const home = Route.define("/", {
+        id: "home",
+        load: () => Effect.sync(() => ++loads),
+        actions: ({ action }) => ({
+          save: action({
+            run: () => Effect.sync(() => ++writes),
+            invalidates: () => {
+              throw new Error("invalidates failed")
+            },
+          }),
+        }),
+      })
+      const router = yield* Router.make({ routes: [home] })
+      yield* router.firstScreen
+      const exit = yield* Effect.exit(router.act(home, "save", "/"))
+      expect(exit).toMatchObject({ _tag: "Success", value: 1 })
+      expect(router.snapshot().actions["/#save"]?.status).not.toBe("pending")
+      yield* Effect.sleep("20 millis")
+      expect(writes).toBe(1)
+      expect(loads).toBe(2)
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/"))))))
+})
