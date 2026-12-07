@@ -329,7 +329,7 @@ export const mount = <Rt extends AnyRoute>(
       mountWithListeners((own) => {
         // A layout whose module is not here is drawn as nothing around its pages: a
         // stand-in, replaced once its view is there.
-        const drawn = Option.match(Option.fromNullishOr(views.of(layout.routeId)?.ready.now()), {
+        const drawn = Option.match(Option.flatMap(views.of(layout.routeId), (route) => route.ready.now()), {
           onNone: (): LayoutDrawn => {
             warn(`The view of layout ${layout.routeId} is not loaded; its pages are drawn without it.`)
             return { standIn: true, node: dom.document.createDocumentFragment() }
@@ -416,7 +416,7 @@ export const mount = <Rt extends AnyRoute>(
 
     const draw = (state: RouterState<Rt>) => {
       const screen = erased(state).screen
-      apply(screen)(plan(mounted(), screen, (routeId) => views.of(routeId), fallbacks))
+      apply(screen)(plan(mounted(), screen, views.of, fallbacks))
       const onScreen = [...levels, ...Option.toArray(frame), ...Option.toArray(page)]
       for (const { own } of onScreen) {
         for (const watch of own.watches) watch.tell(state)

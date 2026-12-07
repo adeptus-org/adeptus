@@ -127,7 +127,7 @@ const isLazy = <V>(input: V | Lazy<V>): input is Lazy<V> => Predicate.isTagged(i
 /** One view of a route, as the outlet reads it: there now, or not yet. */
 export interface Slot<Props> {
   /** The view, if it is here: a lazy one once its module has loaded. */
-  readonly now: () => View<Props> | undefined
+  readonly now: () => Option.Option<View<Props>>
   /** Loads it, once: what loaded is kept, what failed is asked again next time. */
   readonly load: Effect.Effect<View<Props>, ViewUnavailable>
 }
@@ -163,12 +163,22 @@ const reasonOf: (error: unknown) => string = Match.type<unknown>().pipe(
 )
 
 /** A view given at once: here now, and loaded already. */
-const eagerSlot = <Props>(view: View<Props>): Slot<Props> => ({ now: () => view, load: Effect.succeed(view) })
+const eagerSlot = <Props>(view: View<Props>): Slot<Props> => {
+  const here = Option.some(view)
+  return { now: () => here, load: Effect.succeed(view) }
+}
+
+/** The slot of a view that was not given where one must be (a route with no `ready`,
+ * which the types refuse): never here, and asked for, it says so. */
+const missingSlot = <Props>(routeId: RouteId, state: string): Slot<Props> => ({
+  now: () => Option.none(),
+  load: Effect.fail(new ViewUnavailable({ routeId, reason: `the route has no ${state} view` })),
+})
 
 /** A view whose module loads when a screen needs it: not here until it has. */
 const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props> => {
   const unavailable = (reason: string) => new ViewUnavailable({ routeId, reason })
-  let loaded: View<Props> | undefined
+  let loaded = Option.none<View<Props>>()
   let pending: { readonly promise: Promise<View<Props>>; readers: number } | undefined
   const acquire = Effect.try({
     try: () => {
@@ -183,7 +193,7 @@ const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props
     ({ promise }) =>
       Effect.tryPromise({ try: () => promise, catch: (error) => unavailable(reasonOf(error)) }).pipe(
         Effect.filterOrFail(Predicate.isFunction, (view) => unavailable(`the module gave ${typeof view}, not a view`)),
-        Effect.tap((view) => Effect.sync(() => (loaded = view))),
+        Effect.tap((view) => Effect.sync(() => (loaded = Option.some(view)))),
       ),
     (attempt) =>
       Effect.sync(() => {
@@ -194,15 +204,13 @@ const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props
   )
   return {
     now: () => loaded,
-    load: Effect.suspend(() =>
-      Option.match(Option.fromNullishOr(loaded), { onSome: (view) => Effect.succeed(view), onNone: () => importing })
-    ).pipe(Effect.withSpan("Views.load", { attributes: { routeId } })),
+    load: Effect.suspend(() => Option.match(loaded, { onSome: (view) => Effect.succeed(view), onNone: () => importing })).pipe(Effect.withSpan("Views.load", { attributes: { routeId } })),
   }
 }
 
 /** One view of a route as the outlet reads it: none for a state the route does not
  * draw (or for what is no view at all, which the types refuse). */
-const slotOf = <Props>(routeId: RouteId, input: ViewInput<Props> | undefined): Slot<Props> | undefined =>
+const slotOf = <Props>(routeId: RouteId, input: ViewInput<Props> | undefined): Option.Option<Slot<Props>> =>
   Option.fromNullishOr(input).pipe(
     Option.flatMap((given): Option.Option<Slot<Props>> =>
       Option.orElse(
@@ -210,7 +218,6 @@ const slotOf = <Props>(routeId: RouteId, input: ViewInput<Props> | undefined): S
         () => Option.map(Option.liftPredicate(given, (view): view is View<Props> => Predicate.isFunction(view)), eagerSlot),
       )
     ),
-    Option.getOrUndefined,
   )
 
 // The views of each route -----------------------------------------------------
@@ -262,27 +269,40 @@ export type ViewsTable<Rt extends AnyRoute> = { readonly [R in Rt as R["id"]]: R
 /** The table as the outlet and the transitions read it, by route id. */
 export interface Views<Rt extends AnyRoute> {
   readonly "~routes"?: Rt
-  readonly of: (routeId: RouteId | null) => DrawnRoute | undefined
+  /** How a route is drawn, if the table has it. */
+  readonly of: (routeId: RouteId) => Option.Option<DrawnRoute>
   /** Loads the views a screen needs (`Renderer.prepare`). */
   readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
 }
 
+/** How one route is drawn, as the outlet and the transitions read it. Every route
+ * has a `ready` view; the rest it may not say, and then there is none: the app's own
+ * view draws that state, no frame goes around the page, the screen does not move. */
 export interface DrawnRoute {
   readonly ready: Slot<AnyReadyProps>
-  readonly loading: Slot<AnyFrameProps> | undefined
-  readonly error: Slot<ErrorViewProps<unknown>> | undefined
-  readonly frame: Slot<AnyFrameProps> | undefined
-  readonly enter: Motion | undefined
-  readonly exit: Motion | undefined
+  readonly loading: Option.Option<Slot<AnyFrameProps>>
+  readonly error: Option.Option<Slot<ErrorViewProps<unknown>>>
+  readonly frame: Option.Option<Slot<AnyFrameProps>>
+  readonly enter: Option.Option<Motion>
+  readonly exit: Option.Option<Motion>
+}
+
+/** What a slot loads, whatever its view draws. */
+const loadOf = <Props>(slot: Slot<Props>): Effect.Effect<unknown, ViewUnavailable> => slot.load
+
+/** What a route loads to draw its page in a state: its view of that state, if it has one. */
+const pageLoad: { readonly [S in Target["state"] | "ready"]: (drawn: DrawnRoute) => Option.Option<Effect.Effect<unknown, ViewUnavailable>> } = {
+  ready: (drawn) => Option.some(loadOf(drawn.ready)),
+  loading: (drawn) => Option.map(drawn.loading, loadOf),
+  error: (drawn) => Option.map(drawn.error, loadOf),
 }
 
 /** Builds the table from entries by route id: what `make` and the pages share. */
 export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [RouteId, AnyRouteViews]>): Views<Rt> => {
-  // A screen of no route has no id: asked for, it has no views.
-  const byId = new Map<RouteId | null, DrawnRoute>()
+  const byId = new Map<RouteId, DrawnRoute>()
   for (const [id, entry] of entries) {
     byId.set(id, {
-      ready: slotOf(id, entry.view.ready)!,
+      ready: Option.getOrElse(slotOf(id, entry.view.ready), () => missingSlot<AnyReadyProps>(id, "ready")),
       loading: slotOf(id, entry.view.loading),
       error: slotOf(id, entry.view.error),
       frame: slotOf(id, entry.view.frame),
@@ -291,21 +311,22 @@ export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [Rou
     })
   }
   /** What a route needs loaded to be drawn in a state: its view of that state, and its frame. */
+  const of = (routeId: RouteId): Option.Option<DrawnRoute> => Option.fromNullishOr(byId.get(routeId))
   const needed = (state: Target["state"] | "ready") => (id: RouteId) =>
-    Option.fromNullishOr(byId.get(id)).pipe(
-      Option.map((drawn) => Arr.getSomes([Option.fromNullishOr(drawn[state]), Option.fromNullishOr(drawn.frame)])),
-      Option.getOrElse(() => []),
-    )
+    Option.match(of(id), {
+      onNone: () => [],
+      onSome: (drawn) => Arr.getSomes([pageLoad[state](drawn), Option.map(drawn.frame, loadOf)]),
+    })
   // The layouts around the page are drawn ready; the page, the last, in its state.
   const prepare = ({ routeIds, state }: Target) =>
     Effect.asVoid(Effect.all(
       [
         ...routeIds.slice(0, -1).flatMap(needed("ready")),
         ...Option.toArray(Arr.last(routeIds)).flatMap(needed(state)),
-      ].map((slot) => slot.load),
+      ],
       { concurrency: "unbounded" },
     ))
-  return { of: (routeId) => byId.get(routeId), prepare }
+  return { of, prepare }
 }
 
 /**

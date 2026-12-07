@@ -38,7 +38,7 @@ const drawn = (node: Node) => node.textContent
 
 const table = (entries: Readonly<Record<string, AnyRouteView>>): Lookup => {
   const views = Views.fromEntries(Object.entries(entries).map(([id, view]) => [id, { view }] as const))
-  return (routeId) => views.of(routeId)
+  return views.of
 }
 const never = Views.lazy<never>(() => new Promise<never>(() => undefined))
 
