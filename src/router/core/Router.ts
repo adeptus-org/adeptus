@@ -459,6 +459,11 @@ const address = (url: URL) => url.pathname + url.search + url.hash
 const dataKeyOf = (found: Match, url: URL) => found.route.keyOf(found.params, url, found.search)
 const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
 
+/** What names an intent's runs in the state's `actions`: the page's path and the
+ * intent. By path, so whatever query the page was opened with: a form posts to its
+ * page's path. Said here once, for the router that writes it and whoever reads it. */
+export const actionKeyOf = (url: URL, intent: string): string => `${url.pathname}#${intent}`
+
 /** The loads of a navigation's resources started before it commits, by key. */
 type Started = Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>
 
@@ -1856,7 +1861,7 @@ export const make = <Rt extends AnyRoute>(
     /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
     const refreshBehind = Effect.suspend(refreshScreen).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
 
-    // The runs that may still be told, of each intent on each page (by its runId)
+    // The runs that may still be told, of each intent on each page (by its actionKey)
     // and of each source: the latest one not interrupted is the one shown. An older
     // one settling never speaks for a newer one still running; a newer one
     // interrupted gives the word back to the one before it. A run that settles lets
@@ -1893,11 +1898,11 @@ export const make = <Rt extends AnyRoute>(
     }
 
     /** The summary of an intent on a page: its latest run that may be told, or none. */
-    const showIntent = (runId: string, run: ActionRunData | null) => {
-      if (run) return setRun(runId, { ...run, source: null })
+    const showIntent = (actionKey: string, run: ActionRunData | null) => {
+      if (run) return setRun(actionKey, { ...run, source: null })
       return publishWith(({ actions }) => {
-        if (!(runId in actions)) return undefined
-        const { [runId]: _, ...rest } = actions
+        if (!(actionKey in actions)) return undefined
+        const { [actionKey]: _, ...rest } = actions
         return { actions: rest }
       })
     }
@@ -1926,7 +1931,7 @@ export const make = <Rt extends AnyRoute>(
         const { action, at } = found
         const href = address(url)
         // By path: a form posts to its page's path, whatever query the page was opened with.
-        const runId = `${url.pathname}#${intent}`
+        const actionKey = actionKeyOf(url, intent)
         const id = RunId.make(yield* Ref.updateAndGet(mutations, (n) => n + 1))
         // The form's text fields, but the intent: what the action's own schema decodes.
         // Only text fields are taken, so they always decode: a failure here is a bug.
@@ -1938,7 +1943,7 @@ export const make = <Rt extends AnyRoute>(
           return Effect.andThen(
             // The page's summary of the intent holds no element: only `runs` does, and
             // lets it go with its screen.
-            Effect.suspend(() => showIntent(runId, tellIn(byIntent, runId, { ...run, source: null }))),
+            Effect.suspend(() => showIntent(actionKey, tellIn(byIntent, actionKey, { ...run, source: null }))),
             Effect.suspend(() => source === null || source === undefined ? Effect.void : showSource(source, tellIn(bySource, source, run))),
           )
         }
@@ -1954,7 +1959,7 @@ export const make = <Rt extends AnyRoute>(
           if (generation !== actionGeneration) return
           if (patched) yield* store.unpatch(key, id)
           if (source !== null && source !== undefined) yield* showSource(source, untellIn(bySource, source, id))
-          yield* showIntent(runId, untellIn(byIntent, runId, id))
+          yield* showIntent(actionKey, untellIn(byIntent, actionKey, id))
         })
 
         const sent = Effect.gen(function*() {
