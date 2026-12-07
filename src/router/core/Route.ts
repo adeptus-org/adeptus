@@ -325,7 +325,7 @@ export const runGuards = Effect.fn("Route.runGuards")(function*(
 /** How a guard that did not pass ends its branch: led elsewhere, if it failed with a
  * `Redirect`, or refused, with whatever else it failed or died with. */
 const stopped = (at: AnyRoute, cause: Cause.Cause<unknown>): GuardOutcome =>
-  Option.match(Option.filter(Cause.findErrorOption(cause), (error) => error instanceof Redirect), {
+  Option.match(Option.filter(Cause.findErrorOption(cause), Schema.is(Redirect)), {
     onSome: (redirect) => ({ _tag: "Redirect", href: redirect.href, at }),
     onNone: () => ({ _tag: "Refused", at, cause }),
   })
@@ -1015,7 +1015,7 @@ const rawParams = ({ parts }: Selected, actual: ReadonlyArray<string>): Result.R
 /** The fields a schema's failure names, or all of them when it names none. */
 const addressIssues = (error: Schema.SchemaError, fields: Readonly<Record<string, unknown>>) => {
   const issues = validationIssues(error.issue)
-  const keys = [...new Set(issues.map((item) => item.path[0]).filter((key): key is string => typeof key === "string"))]
+  const keys = [...new Set(issues.map((item) => item.path[0]).filter(Predicate.isString))]
   return { fields: Arr.match(keys, { onEmpty: () => Object.keys(fields), onNonEmpty: (named) => named }), issues }
 }
 
