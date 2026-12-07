@@ -130,6 +130,10 @@ const unlessInterrupted = <A, E, R>(otherwise: (cause: Cause.Cause<unknown>) => 
  * network), or whose views cannot run on the server, is left to the client: the
  * template goes with the payload alone.
  */
+/** What the handler builds for each request before its `requestLayer`, which may
+ * use them: the request's own history and store, and its scope. Never the caller's. */
+type Built = Navigation.Navigation | Store.Store | Scope.Scope
+
 export function handler<
   const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>, Out, E, In,
 >(
@@ -137,7 +141,7 @@ export function handler<
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
-): (request: Request) => Effect.Effect<Response, never, Exclude<AppServices<Routes>, Out> | In>
+): (request: Request) => Effect.Effect<Response, never, Exclude<AppServices<Routes>, Out> | Exclude<In, Built>>
 export function handler<const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
   options: HandlerOptions<Routes, Pages>,
 ): (request: Request) => Effect.Effect<Response, never, AppServices<Routes>>
