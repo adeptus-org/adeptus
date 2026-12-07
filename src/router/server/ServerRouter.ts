@@ -423,7 +423,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
         ({ key, query }) => shipped(router.store, key, query),
       ))
 
-      // A first screen that failed: the failure of the level that failed goes with it, so
+      // A first screen whose load failed: the failure of the level that failed goes with it, so
       // the client draws the same error view without asking again. An error its query
       // declares, encoded with that query's `error`; a defect, as a bare marker.
       const failure = (failed: typeof FailedScreen.Type): Effect.Effect<Option.Option<ShippedEntry>> =>
@@ -433,6 +433,8 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
             Match.value(failed.error).pipe(
               Match.tag("LoadFailed", ({ error }) => failureOf(level.query, error)),
               Match.tag("LoadDefect", () => Effect.succeedSome<ShippedEntry["result"]>({ _tag: "Defect" })),
+              // Views the server could not have: nothing of the data failed, so nothing goes.
+              Match.tag("ViewUnavailable", () => Effect.succeedNone),
               Match.exhaustive,
             ),
             Option.map((result) => entryOf(keyAt(level), level.query, SPENT, result, [])),

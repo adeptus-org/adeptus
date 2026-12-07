@@ -5,6 +5,9 @@ import { TestClock } from "effect/testing"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
 import { Route, Router } from "../src/router"
+import type { AnyRoute, RouterService } from "../src/router"
+import { ViewUnavailable } from "../src/router/core/errors"
+import { RouteId } from "../src/router/core/Ids"
 import { Navigation, Store } from "../src/router/advanced"
 import * as Renderer from "../src/router/core/Renderer"
 
@@ -60,5 +63,66 @@ describe("immediate commit: views ready before data that fails", () => {
     // The data fails at 20ms: the failure waits for its error views (40ms), not for
     // the ready views it will not draw. Drawn at 60ms, not 80.
     expect(screens).toEqual(["Loading:feed@0", "Failed:feed@60"])
+  })
+})
+
+/** A router whose renderer cannot have the ready view of `missing`, on the test's clock. */
+const withMissingView = <A>(missing: string, start: string, body: (router: RouterService<AnyRoute>) => Effect.Effect<A, unknown>) =>
+  Effect.gen(function*() {
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const feed = Route.define("/feed", { id: "feed", load: () => Effect.as(Effect.sleep("10 millis"), "feed"), commit: "immediate" })
+    const member = Route.define("/team/member", { id: "member", load: () => Effect.succeed("member") })
+    const team = Route.define("/team", { id: "team", load: () => Effect.succeed("team"), children: [member] })
+    const renderer: Renderer.RendererShape = {
+      show: (_, apply) => apply,
+      prepare: (target) =>
+        Effect.when(
+          Effect.fail(new ViewUnavailable({ routeId: RouteId.make(missing), reason: "offline", cause: new Error("offline") })),
+          Effect.sync(() => target.state === "ready" && target.routeIds.includes(RouteId.make(missing))),
+        ).pipe(Effect.asVoid),
+    }
+    const memory = yield* Navigation.makeMemory(`https://app.test${start}`)
+    const router = yield* Router.make({ routes: [home, feed, team] }).pipe(
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      Effect.provide(Renderer.layer(renderer)),
+    )
+    yield* Effect.sleep("5 millis")
+    return yield* body(router as RouterService<AnyRoute>)
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer()))),
+    (program) => Effect.runPromise(program as Effect.Effect<A, unknown, never>),
+  )
+
+describe("a Ready screen has its views", () => {
+  it("an immediate commit whose page view cannot be had is a failure, with its cause", async () => {
+    const screen = await withMissingView("feed", "/", (router) =>
+      Effect.gen(function*() {
+        yield* router.navigate("/feed")
+        yield* Effect.sleep("30 millis")
+        return router.snapshot().screen
+      }))
+    expect(screen).toMatchObject({ _tag: "Failed", routeId: "feed", error: { _tag: "ViewUnavailable", routeId: "feed" } })
+    expect(screen._tag === "Failed" && screen.error._tag === "ViewUnavailable" && screen.error.cause).toBeInstanceOf(Error)
+  })
+  it("a reload whose page view cannot be had is a failure too, not a Ready screen", async () => {
+    // Started there: a navigation to it would be held at its origin instead.
+    const screen = await withMissingView("member", "/team/member", (router) =>
+      Effect.gen(function*() {
+        yield* router.reload
+        yield* Effect.sleep("30 millis")
+        return router.snapshot().screen
+      }))
+    expect(screen).toMatchObject({ _tag: "Failed", routeId: "member", error: { _tag: "ViewUnavailable" } })
+  })
+  it("a layout whose view cannot be had stands aside: the screen is Ready", async () => {
+    const screen = await withMissingView("team", "/team/member", (router) =>
+      Effect.gen(function*() {
+        yield* router.reload
+        yield* Effect.sleep("30 millis")
+        return router.snapshot().screen
+      }))
+    expect(screen).toMatchObject({ _tag: "Ready", routeId: "member" })
   })
 })

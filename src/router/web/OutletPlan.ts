@@ -174,9 +174,13 @@ export const pageOf = (screen: ScreenData, views: Lookup, fallbacks: Fallbacks):
       return ({ tools }) => view({ ...tools, params: loading.params, search: loading.search })
     },
     // Only a load that failed can be tried again: an address that does not decode
-    // fails the same way every time.
+    // fails the same way every time. Views that could not be had are the app's to
+    // draw: the route's own error view may be one of them.
     Failed: (failed): PageDraw => {
-      const view = Option.getOrElse(viewOf(views, failed.routeId, (drawn) => drawn.error), () => fallbacks.errorView)
+      const view = viewOf(views, failed.routeId, (drawn) => drawn.error).pipe(
+        Option.filter(() => !Predicate.isTagged(failed.error, "ViewUnavailable")),
+        Option.getOrElse(() => fallbacks.errorView),
+      )
       return ({ tools, reload }) => view({ ...tools, error: failed.error, retry: reload })
     },
     Invalid: (invalid): PageDraw => {

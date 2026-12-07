@@ -188,12 +188,15 @@ export const LoadError = Schema.Union([LoadFailedSchema, LoadDefect])
 export type LoadError<E> = LoadFailed<E> | LoadDefect
 
 /** What a renderer needed to draw a route could not be had (a view's module that
- * did not load). Kept at the origin like a load error: the URL does not move, and a
- * retry finds whatever data is still fresh. */
+ * did not load). Kept at the origin like a load error when the navigation can wait:
+ * the URL does not move, and a retry finds whatever data is still fresh. One that
+ * cannot (Back, a reload, an `immediate` commit) takes the screen as a failure. */
 export class ViewUnavailable extends Schema.TaggedError<ViewUnavailable>()("ViewUnavailable", {
   routeId: RouteId,
   /** Why, as the renderer said it. */
   reason: Schema.String,
+  /** What the import failed with, as it came: kept to tell what went wrong. */
+  cause: Schema.optional(Schema.Defect()),
 }) {
   override get message() {
     return "No se pudo preparar esta página."
