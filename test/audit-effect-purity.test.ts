@@ -266,9 +266,9 @@ it("a view is told of its action when that changes, and not of changes elsewhere
       yield* Fiber.join(sending)
       yield* drain
       expect(told).toEqual([
-        { status: "idle", input: null, message: null },
-        { status: "pending", input: { title: "Órbita" }, message: null },
-        { status: "idle", input: null, message: null },
+        { _tag: "Idle" },
+        { _tag: "Pending", input: { title: "Órbita" } },
+        { _tag: "Idle" },
       ])
       yield* Scope.close(scope, Exit.void)
     }).pipe(Effect.provide(TestClock.layer())),

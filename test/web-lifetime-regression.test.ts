@@ -38,7 +38,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     const page = Page.of(route, { views: {
       frame: (props) => {
         frames.push(props.signal)
-        props.actionState("save", (state) => statuses.push(state.status))
+        props.actionState("save", (state) => statuses.push(state._tag))
         const frame = document.createDocumentFragment()
         const slot = document.createElement("div")
         slot.dataset.routerSlot = ""
@@ -62,7 +62,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     yield* router.act(route, "save", "/p")
     expect(frames.length).toBe(1)
     expect(frames[0]!.aborted).toBe(false)
-    expect(statuses).toEqual(["idle", "pending", "idle"])
+    expect(statuses).toEqual(["Idle", "Pending", "Idle"])
     yield* Scope.close(scope, Exit.void)
     expect(frames[0]!.aborted).toBe(true)
   })))

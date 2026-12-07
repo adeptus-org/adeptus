@@ -1,3 +1,4 @@
+import { SubmitStatus } from "../../../../router/web"
 import type { Page } from "../../../../router/web"
 import type { projectEdit } from "../../routes/project"
 import { dom } from "../../ui/dom.ui"
@@ -38,11 +39,13 @@ export const projectEditView: Page.View<typeof projectEdit, "ready"> = (props) =
   note.setAttribute("role", "status")
   // What the save button sent (also by Enter in the title, its form's default).
   props.submitState(save, (state) => {
-    save.disabled = state.status === "pending"
-    note.toggleAttribute("data-error", state.status === "error")
-    note.textContent = state.status === "pending"
-      ? `Guardando «${state.input?.title ?? ""}»… El encabezado ya lo muestra.`
-      : state.message ?? ""
+    save.disabled = SubmitStatus.guards.Pending(state)
+    note.toggleAttribute("data-error", SubmitStatus.guards.Failed(state))
+    note.textContent = SubmitStatus.match(state, {
+      Idle: () => "",
+      Pending: ({ input }) => `Guardando «${input.title ?? ""}»… El encabezado ya lo muestra.`,
+      Failed: ({ message }) => message,
+    })
   })
   return fragment(intro, form, note)
 }

@@ -96,7 +96,7 @@ describe("guards", () => {
       const failed = yield* Effect.flip(router.navigate("/admin/users"))
       expect(failed._tag).toBe("LoadFailed")
       expect(memory.backend.currentUrl().pathname).toBe("/")
-      expect(router.link(router.snapshot(), "/admin/users").status).toBe("error")
+      expect(router.link(router.snapshot(), "/admin/users")._tag).toBe("Failed")
     }))
   })
 

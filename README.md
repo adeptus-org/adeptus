@@ -431,8 +431,10 @@ El detalle:
     y su rollback siguen yendo por el cache, así que todo lo que muestra ese dato se actualiza. Sin código
     de la app, el elemento que envió recibe `aria-busy="true"` y `data-router-action="pending"` mientras
     corre, `data-router-action="failed"` si falla, y nada al terminar bien. Una vista escucha a un
-    elemento con `submitState(el, listener)`, cuyo `retry` reenvía con `form.requestSubmit(el)`
-    (`resubmit`). Desde código: `router.actionOf(state, el)`, `router.actionState(el)` (Effect),
+    elemento con `submitState(el, listener)`: recibe una unión etiquetada (`Idle`, `Pending` con el
+    `input` enviado, o `Failed` con su `message` y un `retry` que reenvía con `form.requestSubmit(el)`,
+    `resubmit`), que se lee con `SubmitStatus.match`. `actionState` da la misma sin `retry`
+    (`ActionStatus`) y `linkState` da `LinkStatus` (`Idle`, `Loading` o `Failed` con su `message`). Desde código: `router.actionOf(state, el)`, `router.actionState(el)` (Effect),
     `router.onAction(el, listener)`, y en `start`, `app.actionState(el)` y `app.onAction(el, listener)`.
     `state.actions` (y `actionState(intent)` en una vista) dan, por página e intent, la última ejecución de
     cualquier origen: sirven para «algo de este intent está en curso», nunca para lo que muestra un botón,

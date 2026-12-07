@@ -177,9 +177,8 @@ describe("Route.query", () => {
       expect(memory.backend.currentUrl().pathname).toBe("/")
       expect(screenOf(router).routeId).toBe("home")
       const link = router.link(router.snapshot(), "/projects/2")
-      expect(link.status).toBe("error")
-      expect(link.error?._tag === "LoadFailed" && link.error.error).toMatchObject({ _tag: "ProjectFailure", message: "offline" })
-      expect(router.link(router.snapshot(), "/projects/1").status).toBe("idle")
+      expect(link).toMatchObject({ _tag: "Failed", error: { _tag: "LoadFailed", error: { _tag: "ProjectFailure", message: "offline" } } })
+      expect(router.link(router.snapshot(), "/projects/1")._tag).toBe("Idle")
       // A retry once it works: the URL moves.
       server.failing.delete("2")
       yield* router.navigate("/projects/2")

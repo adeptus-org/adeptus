@@ -129,7 +129,7 @@ describe("Router over the memory backend", () => {
         const failure = router.snapshot().linkFailure
         expect(failure?.key).toBe("row-2")
         expect(failure?.error._tag === "LoadFailed" && failure.error.error).toBeInstanceOf(Missing)
-        expect(router.link(router.snapshot(), "/items/2", "row-2").status).toBe("error")
+        expect(router.link(router.snapshot(), "/items/2", "row-2")._tag).toBe("Failed")
         expect(router.snapshot().screen.routeId).toBe("home")
       })))
 

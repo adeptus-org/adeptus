@@ -1,4 +1,5 @@
 import type { ResourceState } from "../../../../router"
+import { SubmitStatus } from "../../../../router/web"
 import type { ViewProps } from "../../../../router/web"
 import type { Project, ProjectId } from "../../domain/project"
 import type { ProjectSection } from "../../routes/project"
@@ -66,10 +67,15 @@ export function projectView(
     retry.dataset.for = name
     button.after(status, retry)
     props.submitState(button, (state) => {
-      status.textContent = state.status === "pending" ? "Guardando…" : state.message ?? ""
-      status.toggleAttribute("data-error", state.status === "error")
-      retry.hidden = state.retry === null
-      retry.onclick = state.retry
+      status.textContent = SubmitStatus.match(state, {
+        Idle: () => "",
+        Pending: () => "Guardando…",
+        Failed: ({ message }) => message,
+      })
+      status.toggleAttribute("data-error", SubmitStatus.guards.Failed(state))
+      // Only a failed one can be sent again: the button is there for it alone.
+      retry.hidden = !SubmitStatus.guards.Failed(state)
+      retry.onclick = SubmitStatus.match(state, { Idle: () => null, Pending: () => null, Failed: ({ retry }) => retry })
     })
   }
   const summaryHeading = element("h2", "detail-heading", "Resumen")

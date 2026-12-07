@@ -30,7 +30,7 @@ it("tells a page of its content only when that changed, as a layout is", () =>
     const page = Page.of(route, { views: { ready: (props) => {
       tools.push(props)
       props.onUpdate((next) => updates.push(next.data))
-      props.actionState("save", (state) => statuses.push(state.status))
+      props.actionState("save", (state) => statuses.push(state._tag))
       return document.createElement("p")
     } } })
     const app = yield* built(WebRouter.layer({
@@ -41,7 +41,7 @@ it("tells a page of its content only when that changed, as a layout is", () =>
     yield* Effect.promise(() => expect.poll(() => tools.length).toBe(1))
     // An action runs and ends: the router's state changes, the page's content does not.
     yield* router.act(route, "save", "/p")
-    expect(statuses).toEqual(["idle", "pending", "idle"])
+    expect(statuses).toEqual(["Idle", "Pending", "Idle"])
     expect(updates).toEqual([])
     // Its data changes: told once, with the new data.
     tools[0]!.store.update(tools[0]!.dataKey, () => ({ title: "second" }))
@@ -59,7 +59,7 @@ it("ends what a page subscribed to when its view throws while it is mounted", ()
       Page.of(home, { views: { ready: () => document.createElement("p") } }),
       Page.of(broken, { views: { ready: (props) => {
         failed = props
-        props.linkState("/", (state) => told.push(state.status))
+        props.linkState("/", (state) => told.push(state._tag))
         throw new Error("the view cannot draw")
       } } }),
     ]

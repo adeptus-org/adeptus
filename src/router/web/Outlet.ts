@@ -1,10 +1,11 @@
 import { Array as Arr, Cause, Duration, Effect, Equal, FiberSet, MutableRef, Option, Result } from "effect"
 import type { Scope } from "effect"
 import type { RouteId } from "../core/Ids"
-import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
+import { ActionStatus } from "../core/Route"
+import type { AnyRoute, LinkStatus } from "../core/Route"
 import { key as storeKey } from "../core/Store"
 import type { PageInfo, SubmitStatus, Views, ViewTools } from "./View"
-import { actionKeyOf } from "../core/Router"
+import { actionKeyOf, LinkState } from "../core/Router"
 import type { ActionRun, ActionRunStatus, LayoutScreen, Router, RouterState } from "../core/Router"
 import { detached } from "../core/services"
 import { Dom, isForm, isParent, isSubmitter } from "./Dom"
@@ -151,16 +152,15 @@ type Applied<Rt extends AnyRoute> = Result.Result<OnScreen<Rt>, Stopped<Rt>>
 
 type Run = typeof ActionRun.Type
 
-const messageOf = (run: Run): string | null => run.error?.message ?? null
-
-/** What a run says to who shows it, by its status: its fields only while it runs. */
+/** What a run says to who shows it, by its status: its fields only while it runs,
+ * what to tell only when it failed. One that ended well says nothing more. */
 const runShown: { readonly [S in ActionRunStatus]: (run: Run) => ActionStatus } = {
-  pending: (run) => ({ status: "pending", input: run.input, message: messageOf(run) }),
-  error: (run) => ({ status: "error", input: null, message: messageOf(run) }),
-  done: (run) => ({ status: "idle", input: null, message: messageOf(run) }),
+  pending: (run) => ({ _tag: "Pending", input: run.input }),
+  error: (run) => ({ _tag: "Failed", message: run.error?.message ?? "" }),
+  done: () => idle,
 }
 
-const idle: ActionStatus = { status: "idle", input: null, message: null }
+const idle: ActionStatus = { _tag: "Idle" }
 
 const actionStatus = (run: Option.Option<Run>): ActionStatus =>
   Option.match(run, { onNone: () => idle, onSome: (found) => runShown[found.status](found) })
@@ -192,12 +192,22 @@ const sending = (source: Element): Option.Option<() => void> =>
     ),
   ])
 
-/** What trying again does for what an element sent, by how it went: only a failed one can. */
-const retryOf: { readonly [S in ActionStatus["status"]]: (element: Element) => (() => void) | null } = {
-  idle: () => null,
-  pending: () => null,
-  error: (element) => () => void resubmit(element),
-}
+/** What an element is told of what it sent: the same, and, when it failed, how to
+ * send it again. */
+const submitStatus = (shown: ActionStatus, element: Element): SubmitStatus =>
+  ActionStatus.match(shown, {
+    Idle: (idle): SubmitStatus => idle,
+    Pending: (pending): SubmitStatus => pending,
+    Failed: (failed): SubmitStatus => ({ ...failed, retry: () => void resubmit(element) }),
+  })
+
+/** How a link is doing, as a view is told: of a failed one, what to tell. */
+const linkStatus = (found: typeof LinkState.Type): LinkStatus =>
+  LinkState.match(found, {
+    Idle: (): LinkStatus => ({ _tag: "Idle" }),
+    Loading: (): LinkStatus => ({ _tag: "Loading" }),
+    Failed: ({ error }): LinkStatus => ({ _tag: "Failed", message: error.message }),
+  })
 
 /** The screen the router shows, as its schema has it. */
 type ScreenShown = typeof RouterState.Type["screen"]
@@ -294,8 +304,8 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
             const shown = actionStatus(sent)
             return {
               // The run it is about, by its id: a second one that goes the same way is said again.
-              key: { status: shown.status, message: shown.message, run: Option.getOrNull(Option.map(sent, (run) => run.id)) },
-              said: { ...shown, retry: retryOf[shown.status](element) },
+              key: { shown, run: Option.getOrNull(Option.map(sent, (run) => run.id)) },
+              said: submitStatus(shown, element),
             }
           }, listener))
         },
@@ -307,8 +317,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
         },
         linkState: (to, listener, { key, until } = {}) => {
           follow(watching((state) => {
-            const found = router.link(state, to, key)
-            const shown: LinkStatus = { status: found.status, message: found.error?.message ?? null }
+            const shown = linkStatus(router.link(state, to, key))
             return { key: shown, said: shown }
           }, listener), until)
         },

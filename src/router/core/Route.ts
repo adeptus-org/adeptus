@@ -102,18 +102,25 @@ export type Persist = boolean
 export const FormFields = Schema.Record(Schema.String, Schema.String)
 export type FormFields = typeof FormFields.Type
 
-export const ActionStatus = Schema.Struct({
-  status: Schema.Literals(["idle", "pending", "error"]),
-  /** The fields sent, while it is pending. */
-  input: Schema.NullOr(FormFields),
-  message: Schema.NullOr(Schema.String),
-})
+/**
+ * How an action of a page is doing, for the view that shows it: nothing to say,
+ * running (with the fields sent), or failed (with what to tell). A view matches on
+ * it (`ActionStatus.match`), so each case has only what that case knows.
+ */
+export const ActionStatus = Schema.Union([
+  Schema.TaggedStruct("Idle", {}),
+  /** The fields sent, while it runs. */
+  Schema.TaggedStruct("Pending", { input: FormFields }),
+  Schema.TaggedStruct("Failed", { message: Schema.String }),
+]).pipe(Schema.toTaggedUnion("_tag"))
 export type ActionStatus = typeof ActionStatus.Type
 
-export const LinkStatus = Schema.Struct({
-  status: Schema.Literals(["idle", "loading", "error"]),
-  message: Schema.NullOr(Schema.String),
-})
+/** How a link to an address is doing, for the view that shows it. */
+export const LinkStatus = Schema.Union([
+  Schema.TaggedStruct("Idle", {}),
+  Schema.TaggedStruct("Loading", {}),
+  Schema.TaggedStruct("Failed", { message: Schema.String }),
+]).pipe(Schema.toTaggedUnion("_tag"))
 export type LinkStatus = typeof LinkStatus.Type
 
 
