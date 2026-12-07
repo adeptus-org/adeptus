@@ -1,8 +1,9 @@
 import { Effect, FiberSet, Option, Ref, Schema, SubscriptionRef } from "effect"
-import { Navigation } from "../../router/advanced"
+import { Navigation, Store } from "../../router/advanced"
 import { BrowserNavigation, WebRouter } from "../../router/web"
 import type { Storage } from "../../router/web"
 import { atlasId, ProjectId } from "../shared/domain/project"
+import { ProjectById } from "../shared/queries"
 import { project, routes } from "../shared/routes"
 import { HoldAlice, NextScenario, Scenario } from "../shared/services/project-api.fake"
 import { DemoUser, SignedIn } from "../shared/services/session"
@@ -39,7 +40,7 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   const signedIn = yield* SignedIn
   const holdAlice = yield* HoldAlice
   // What the page's buttons start runs in the program's scope.
-  const run = yield* FiberSet.makeRuntime<NextScenario>()
+  const run = yield* FiberSet.makeRuntime<NextScenario | Store.Store>()
 
   const controls = yield* Effect.acquireRelease(
     Effect.sync(() => new AbortController()),
@@ -134,6 +135,12 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   })
   listen($("#via-back"), "click", () => run(router.back))
   listen($("#via-reload"), "click", () => run(router.reload))
+  // Every project made old from outside the router, in the store it reads: the one on
+  // screen is loaded again behind what is shown.
+  listen($("#invalidate-projects"), "click", () => {
+    told.textContent = "ProjectById.invalidate() en el Store de la app"
+    run(ProjectById.invalidate())
+  })
 
   // The status bar ----------------------------------------------------------
   let shown = -1
