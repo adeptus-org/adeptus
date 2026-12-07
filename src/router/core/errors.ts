@@ -82,6 +82,17 @@ export class QueryKeyDefect extends Schema.TaggedError<QueryKeyDefect>()("QueryK
   }
 }
 
+/** A route's resource is not a `Route.query`: what its types rule out, so a bug of
+ * the app's. The router dies with it. */
+export class ResourceNotAQuery extends Schema.TaggedError<ResourceNotAQuery>()("ResourceNotAQuery", {
+  routeId: RouteId,
+  resource: Schema.String,
+}) {
+  override get message() {
+    return `Resource ${this.resource} of ${this.routeId} is not a Route.query`
+  }
+}
+
 const ValidationIssues = Schema.Array(Schema.Struct({
   path: Schema.Array(Schema.Union([Schema.String, Schema.Number])),
   message: Schema.String,

@@ -51,6 +51,7 @@ import {
   InvalidRoutes,
   NavigationAborted,
   RedirectLoop,
+  ResourceNotAQuery,
   RouteNotFound,
   ViewUnavailable,
   InvalidSearch,
@@ -1176,7 +1177,7 @@ export const make = <Rt extends AnyRoute>(
     const resourceRead = Effect.fnUntraced(function*(owner: Found, url: URL, name: string, resource: Resource) {
       // Only queries: what the types say (`Route.query`), and the app's bug otherwise.
       const asked = yield* Option.match(Option.liftPredicate(resource, isRouteQuery), {
-        onNone: () => Effect.die(new Error(`Resource ${name} of ${owner.route.id} is not a Route.query`)),
+        onNone: () => Effect.die(new ResourceNotAQuery({ routeId: owner.route.id, resource: name })),
         onSome: (asked) => Effect.succeed(asked),
       })
       const query = asked.source.definition
@@ -2376,7 +2377,7 @@ export const make = <Rt extends AnyRoute>(
       // The form's text fields, but the intent: what the action's own schema decodes.
       // Only text fields are taken, so they always decode: a failure here is a bug.
       const fields: FormFieldsType = yield* Schema.decodeUnknownEffect(FormFields)(
-        Object.fromEntries([...formData].filter(([name, value]) => name !== "intent" && typeof value === "string")),
+        Object.fromEntries([...formData].filter(([name, value]) => name !== "intent" && Predicate.isString(value))),
       ).pipe(Effect.orDie)
       const say = (status: ActionRunData["status"], error: Option.Option<ActionErrorData>) => {
         const run: ActionRunData = { id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, status, input: fields, error: Option.getOrNull(error) }
