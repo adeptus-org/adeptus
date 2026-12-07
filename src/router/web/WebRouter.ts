@@ -20,7 +20,8 @@ import * as Page from "./Page"
 import * as Transitions from "./Transitions"
 import * as WebStore from "./WebStore"
 import { unsafeCoerce } from "../core/coerce"
-import { LATE_QUEUE, LateEntry, PAYLOAD_ID, ServerPayload } from "../core/ServerPayload"
+import { LateEntry, ServerPayload } from "../core/ServerPayload"
+import { LATE_QUEUE, PAYLOAD_ID } from "./Transport"
 
 /** `WebRouter.typed` was asked for routes the router was not built with. */
 export class RoutesMismatch extends Schema.TaggedError<RoutesMismatch>()("RoutesMismatch", {
