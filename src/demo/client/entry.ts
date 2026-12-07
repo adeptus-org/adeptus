@@ -1,7 +1,8 @@
 import { Effect, Fiber, Layer } from "effect"
-import { Navigation } from "../../router/advanced"
-import { WebRouter } from "../../router/web"
-import type { CommitMode, NavigationMode } from "../../router/web"
+import { Navigation, Store } from "../../router/advanced"
+import { Dom, WebRouter } from "../../router/web"
+import type { CommitMode, NavigationMode, Storage } from "../../router/web"
+import { WebStore } from "../../router/web/advanced"
 import { pages } from "../shared/pages"
 import { panel, preference, storage } from "./panel.ui"
 import { QueriesLive } from "../shared/queries"
@@ -17,20 +18,27 @@ import { errorView, loadingView, notFoundView } from "../shared/ui/screens.ui"
 // Who is signed in: Alice or Bob, in a cookie the server reads too (npm run dev:ssr).
 const firstUser = userFromCookie(document.cookie)
 
-// The router, built and drawn: a scoped Layer. The routes' services come from the
-// project's query over the fake API, which reads the scenario the panel sets. The
-// query's entries are kept in the router's store.
-// The browser's history, as the panel asked for it: one Layer, so the router and the
-// panel, which shows how it commits, share the same history.
+// The platform the router is mounted on, the app's own: one history, which the panel
+// reads too (how it commits), the store the panel chose, which the panel invalidates
+// queries in, and the page's document.
 const preferred: { readonly [M in NavigationMode]: CommitMode | undefined } = { auto: undefined, native: "native", emulated: "emulated" }
 const History = Navigation.layerBrowser(preferred[preference])
+const Stores: { readonly [S in Storage]: Layer.Layer<Store.Store> } = {
+  session: WebStore.layerSessionStorage,
+  local: WebStore.layerLocalStorage,
+  memory: Store.layerMemory,
+}
+// Views resolve their addresses against the history's own, read as it moves.
+const DomLive = Layer.effect(Dom, Effect.map(Navigation.Navigation, (navigation) => ({ document, base: navigation.currentUrl })))
+const Platform = Layer.mergeAll(DomLive, Stores[storage]).pipe(Layer.provideMerge(History))
 
-const AppLive = WebRouter.layer({
+// The router, built and drawn on that platform: a scoped Layer. The routes' services
+// come from the project's query over the fake API, which reads the scenario the panel
+// sets. The query's entries are kept in the router's store.
+const AppLive = WebRouter.layerWithPlatform({
   routes,
   pages,
   root: "#view",
-  storage,
-  navigation: History,
   // Under `npm run dev:ssr` the server drew the first screen and left its payload in
   // the page: the store adopts the entries it shipped, and the screen is drawn at once.
   hydrate: true,
@@ -45,7 +53,7 @@ const AppLive = WebRouter.layer({
   Layer.provide(QueriesLive),
   Layer.provide(ProjectApiFake),
   Layer.provide(SessionLive),
-  Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer, History)),
+  Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer, Platform)),
 )
 
 const outlet = document.querySelector<HTMLElement>("#view")!
