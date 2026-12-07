@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Schema } from "effect"
+import { Context, Deferred, Effect, Schema, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { Route, Router } from "../../src/router"
 import { Store, Navigation } from "../../src/router/advanced"
@@ -64,7 +64,7 @@ describe("regresiones del contrato de navegación", () => {
   it("un layout raíz puede contener una ruta con URL absoluta", () => {
     const child = Route.define("/c",{id:"child",load:() => Effect.succeed("child")})
     const layout = Route.define("/",{id:"root",children:[child],load:() => Effect.succeed("root")})
-    expect(selectRoute([layout],"/c")?.page.route.id).toBe("child")
+    expect(Option.getOrNull(selectRoute([layout],"/c"))?.page.route.id).toBe("child")
   })
 
   it("los servicios de descendientes forman parte del contrato estático de Router.make", async () => {
@@ -86,7 +86,7 @@ describe("regresiones del contrato de navegación", () => {
   it("un escape de porcentaje mal formado en un parámetro de hoja se rechaza", () => {
     const r = Route.define("/p/:id",{id:"p",params:Schema.Struct({id:Schema.String}),load:()=>Effect.void})
     // Adapted: matching is an Effect, since a params schema may be asynchronous.
-    expect(Effect.runSync(matchChain([r],new URL("https://app.test/p/%zz")))?.page.invalid?._tag).toBe("InvalidRouteParams")
+    expect(Option.getOrNull(Effect.runSync(matchChain([r],new URL("https://app.test/p/%zz"))))?.page.invalid?._tag).toBe("InvalidRouteParams")
   })
 })
 

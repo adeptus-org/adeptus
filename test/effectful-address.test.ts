@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Result, Schema, SchemaGetter } from "effect"
+import { Context, Effect, Layer, Result, Schema, SchemaGetter, Option } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, type ServicesOf } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
@@ -99,11 +99,11 @@ it("preserves all validation paths and messages for both an address and an actio
     }),
   })
   return Effect.runPromise(Effect.gen(function*() {
-    const params = yield* match([address], new URL("https://app.test/p/no/a?rows=0&tag=tag"))
+    const params = Option.getOrNull(yield* match([address], new URL("https://app.test/p/no/a?rows=0&tag=tag")))
     expect(params?.invalid?.issues).toEqual([
       { path: ["id"], message: expect.stringMatching(/./) }, { path: ["slug"], message: expect.stringMatching(/./) },
     ])
-    const search = yield* match([address], new URL("https://app.test/p/2/slug?rows=no&tag=x"))
+    const search = Option.getOrNull(yield* match([address], new URL("https://app.test/p/2/slug?rows=no&tag=x")))
     expect(search?.invalid?.fields).toEqual(["rows", "tag"])
     expect(search?.invalid?.issues?.map((issue) => issue.path)).toEqual([["rows"], ["tag"]])
     const router = yield* Router.make({ routes: [address] })
