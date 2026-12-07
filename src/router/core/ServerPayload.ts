@@ -71,3 +71,10 @@ export const LateEntry = Schema.Struct({
   entry: ShippedEntry,
 })
 export type LateEntry = typeof LateEntry.Type
+
+/** A late entry as the page took it: when it arrived, by the page's own clock, if the
+ * page said. Its lifetime counts from then, not from when the router adopts it: the
+ * page's clock alone, so a server's clock that is off by any amount changes nothing. */
+export interface ReceivedLate extends LateEntry {
+  readonly receivedAt?: number
+}

@@ -1,4 +1,4 @@
-import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, Match, MutableRef, Option, Predicate, Queue, Schema, Stream } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Clock, Context, Effect, Exit, Layer, ManagedRuntime, Match, MutableRef, Option, Predicate, Queue, Schema, Stream } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import * as Browser from "../navigation/Browser"
 import { NavigationUnsupported } from "../navigation/Browser"
@@ -21,6 +21,7 @@ import * as Transitions from "./Transitions"
 import * as WebStore from "./WebStore"
 import { unsafeCoerce } from "../core/coerce"
 import { LateEntry, ServerPayload } from "../core/ServerPayload"
+import type { ReceivedLate } from "../core/ServerPayload"
 import { LATE_QUEUE, PAYLOAD_ID } from "./Transport"
 
 /** `WebRouter.typed` was asked for routes the router was not built with. */
@@ -103,15 +104,19 @@ const storages: Record<Storage, Layer.Layer<Store.Store>> = {
   memory: Store.layerMemory,
 }
 
+/** A late entry's text, and when it arrived (`performance.now()`). */
+const Arrived = Schema.Struct({ text: Schema.String, at: Schema.Number })
+type Arrived = typeof Arrived.Type
+
 /** The queue a streamed page's first script made (`lateQueueScript`): the late
- * entries' text as they arrived, whether the response has ended, and who listens. The
+ * entries as they arrived, whether the response has ended, and who listens. The
  * script's own object on `window`, which it goes on writing: checked as it is, with
  * `Schema.is`, never decoded into a copy. */
 const LateQueue = Schema.Struct({
-  items: Schema.mutable(Schema.Array(Schema.String)),
+  items: Schema.mutable(Schema.Array(Arrived)),
   ended: Schema.Boolean,
   listeners: Schema.mutable(Schema.Array(
-    Schema.declare((u): u is (text: string | null) => void => typeof u === "function"),
+    Schema.declare((u): u is (arrived: Arrived | null) => void => typeof u === "function"),
   )),
 })
 const isLateQueue = Schema.is(LateQueue)
@@ -128,14 +133,14 @@ const lateQueueIn = (document: Document): Option.Option<typeof LateQueue.Type> =
  * arrives, until the response has ended (or was cut: the document's end says so). One
  * that does not decode is left out. Without a queue, none.
  */
-const lateEntriesIn = (document: Document): Stream.Stream<LateEntry> => Stream.callback<string>((queue) =>
+const lateEntriesIn = (document: Document): Stream.Stream<ReceivedLate> => Stream.callback<Arrived>((queue) =>
   Option.match(lateQueueIn(document), {
     onNone: () => Effect.sync(() => Queue.endUnsafe(queue)),
     onSome: (late) =>
       Effect.gen(function*() {
-        // The queue's script calls it with each text as it arrives, and with null at the end.
-        const listener = (text: string | null) =>
-          void Option.match(Option.fromNullishOr(text), {
+        // The queue's script calls it with each entry as it arrives, and with null at the end.
+        const listener = (arrived: Arrived | null) =>
+          void Option.match(Option.fromNullishOr(arrived), {
             onNone: () => Queue.endUnsafe(queue),
             onSome: (arrived) => Queue.offerUnsafe(queue, arrived),
           })
@@ -149,13 +154,33 @@ const lateEntriesIn = (document: Document): Stream.Stream<LateEntry> => Stream.c
       }),
   })
 ).pipe(
-  Stream.flatMap((text) =>
+  Stream.flatMap(({ text, at }) =>
     Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(LateEntry))(text), {
       onNone: () => Stream.empty,
-      onSome: (entry) => Stream.make(entry),
+      onSome: (entry) => Stream.fromEffect(Effect.map(arrivedAt(document, Option.some(at)), (receivedAt) => ({ ...entry, receivedAt: Option.getOrUndefined(receivedAt) }))),
     })
   ),
 )
+
+/**
+ * When something arrived, by the router's clock, from when it arrived on the page's
+ * own monotonic clock (`performance.now()`): the time passed since is the page's
+ * alone to measure, so no clock of the server's comes into it. None without one.
+ */
+const arrivedAt = (document: Document, at: Option.Option<number>): Effect.Effect<Option.Option<number>> =>
+  Effect.map(Clock.currentTimeMillis, (now) =>
+    Option.flatMap(Option.fromNullishOr(document.defaultView?.performance), (performance) =>
+      Option.map(at, (at) => now - Math.max(0, performance.now() - at))))
+
+/** When the document's response began to arrive (`responseStart`, on the page's own
+ * clock): what the entries it shipped count their lifetimes from. */
+const responseStarted = (document: Document): Option.Option<number> =>
+  Option.fromNullishOr(document.defaultView?.performance).pipe(
+    Option.flatMap((performance) => Arr.head(performance.getEntriesByType?.("navigation") ?? [])),
+    Option.filter(Predicate.hasProperty("responseStart")),
+    Option.map((entry) => entry.responseStart),
+    Option.filter(Predicate.isNumber),
+  )
 
 /** The script a server's render left its payload in, if the app says there was one:
  * `true` is the default id. */
@@ -176,10 +201,11 @@ const payloadIn = (document: Document, address: URL, id: string): Option.Option<
  * store before the first screen is decided. Nothing, with no payload. */
 const hydration = (document: Document, payload: Option.Option<ServerPayload>) =>
   Option.match(payload, {
-    onNone: () => ({}),
-    onSome: ({ entries, identity, pending, render }) => ({
-      hydrate: { identity, entries, render, pending, late: lateEntriesIn(document) },
-    }),
+    onNone: () => Effect.succeed({}),
+    onSome: ({ entries, identity, pending, render }) =>
+      Effect.map(arrivedAt(document, responseStarted(document)), (receivedAt) => ({
+        hydrate: { identity, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late: lateEntriesIn(document) },
+      })),
   })
 
 /** Where the screens are drawn: the element given, or the one its selector finds in the document. */
@@ -263,7 +289,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         const renderer = yield* Transitions.make(views, { focus: options.focus })
         // A server's render: the entries it shipped go in the store before the first screen is decided.
         const payload = Option.flatMap(payloadId(options.hydrate), (id) => payloadIn(dom.document, navigation.currentUrl(), id))
-        const router = yield* Router.make({ routes: options.routes, ...hydration(dom.document, payload) }).pipe(
+        const router = yield* Router.make({ routes: options.routes, ...(yield* hydration(dom.document, payload)) }).pipe(
           Effect.provideService(Renderer.Renderer, renderer),
         )
         yield* Outlet.mount(router, root, views, {
