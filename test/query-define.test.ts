@@ -93,9 +93,12 @@ describe("one load shared, whoever reads", () => {
       const first = yield* Effect.forkChild(CatalogList.get({ q: "left" }))
       const second = yield* Effect.forkChild(CatalogList.get({ q: "left" }))
       yield* Effect.yieldNow
-      yield* Fiber.interrupt(first)
+      // The first started the load: it leaves once the load it lent its services to ends.
+      const leaving = yield* Effect.forkChild(Fiber.interrupt(first))
       yield* Deferred.succeed(gate, undefined)
-      return yield* Fiber.join(second)
+      const answer = yield* Fiber.join(second)
+      yield* Fiber.join(leaving)
+      return answer
     }).pipe(Effect.provide(Layer.merge(TestApi, Store.layerMemory))))
     expect(result).toEqual([atlas])
     expect(fetches).toBe(1)
@@ -127,6 +130,92 @@ describe("one load shared, whoever reads", () => {
     }).pipe(Effect.provide(Layer.merge(TestApi, Store.layerMemory))))
     expect(before).toBe("1 by Lucía")
     expect(after).toBe("1 by Tomás")
+  })
+})
+
+describe("who keeps a service alive during a shared load", () => {
+  class Connection extends Context.Service<Connection, { readonly who: string; open: boolean }>()("query-define/Connection") {}
+  /** A connection a Layer opens and closes, telling when. */
+  const connection = (who: string, log: Array<string>) =>
+    Layer.effect(Connection, Effect.acquireRelease(
+      Effect.sync((): { readonly who: string; open: boolean } => ({ who, open: true })),
+      (opened) => Effect.sync(() => { opened.open = false; log.push(`release ${who}`) }),
+    ))
+  /** A query whose fetch waits for `gate`, then uses the connection of where it is read. */
+  const using = (name: string, log: Array<string>, started: Deferred.Deferred<void>, gate: Deferred.Deferred<void>) =>
+    Query.define(name, {
+      success: Schema.String,
+      fetch: () => Effect.gen(function*() {
+        const opened = yield* Connection
+        log.push(`start ${opened.who}`)
+        yield* Deferred.succeed(started, undefined)
+        yield* Deferred.await(gate)
+        log.push(`use ${opened.who} open=${opened.open}`)
+        return `${opened.who}:${opened.open}`
+      }),
+    })
+
+  it("a reader whose own Layer owns the service lends it: released after the load's last use, and the reader that joined gets that load", async () => {
+    const log: Array<string> = []
+    const result = await Effect.runPromise(Effect.gen(function*() {
+      const started = yield* Deferred.make<void>()
+      const gate = yield* Deferred.make<void>()
+      const Q = using("query-define/lent", log, started, gate)
+      const a = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("A", log))))
+      yield* Deferred.await(started)
+      const b = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("B", log))))
+      yield* Effect.yieldNow
+      // A leaves while its load runs: its scope, and its connection, wait for the load.
+      const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
+      yield* Effect.yieldNow
+      expect(log).toEqual(["start A"])
+      yield* Deferred.succeed(gate, undefined)
+      const answer = yield* Fiber.join(b)
+      yield* Fiber.join(leaving)
+      return answer
+    }).pipe(Effect.provide(Store.layerMemory)))
+    expect(result).toBe("A:true")
+    // One fetch, its connection open when used, and closed only after.
+    expect(log).toEqual(["start A", "use A open=true", "release A", "release B"])
+  })
+
+  it("a reader that leaves while the service lives on leaves its load to the reader still waiting", async () => {
+    const log: Array<string> = []
+    const result = await Effect.runPromise(Effect.gen(function*() {
+      const started = yield* Deferred.make<void>()
+      const gate = yield* Deferred.make<void>()
+      const Q = using("query-define/shared", log, started, gate)
+      // The connection is the app's, outside both readers.
+      const a = yield* Effect.forkChild(Q.get({}))
+      yield* Deferred.await(started)
+      const b = yield* Effect.forkChild(Q.get({}))
+      yield* Effect.yieldNow
+      const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
+      yield* Deferred.succeed(gate, undefined)
+      const answer = yield* Fiber.join(b)
+      yield* Fiber.join(leaving)
+      return answer
+    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, connection("app", log)))))
+    expect(result).toBe("app:true")
+    expect(log).toEqual(["start app", "use app open=true", "release app"])
+  })
+
+  it("a reader that only joined a load lends nothing, and leaves at once", async () => {
+    const log: Array<string> = []
+    await Effect.runPromise(Effect.gen(function*() {
+      const started = yield* Deferred.make<void>()
+      const gate = yield* Deferred.make<void>()
+      const Q = using("query-define/joined", log, started, gate)
+      const a = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("A", log))))
+      yield* Deferred.await(started)
+      const b = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("B", log))))
+      yield* Effect.yieldNow
+      // B joined A's load: its connection is not in it, and goes with B.
+      yield* Fiber.interrupt(b)
+      expect(log).toEqual(["start A", "release B"])
+      yield* Deferred.succeed(gate, undefined)
+      expect(yield* Fiber.join(a)).toBe("A:true")
+    }).pipe(Effect.provide(Store.layerMemory)))
   })
 })
 

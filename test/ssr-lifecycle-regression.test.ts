@@ -101,6 +101,32 @@ it("keeps the request layer alive until a late query finishes and the body drain
   expect(closed).toBe(true)
 })
 
+it("keeps a request's service alive for a defined query's late resource until it finishes and the body drains", async () => {
+  class Connection extends Context.Service<Connection, { open: boolean }>()("ssr-lifetime/Connection") {}
+  const gate = Effect.runSync(Deferred.make<void>())
+  let closed = false
+  const Late = Query.define("ssr-lifetime/Late", {
+    success: Schema.String,
+    // Read where it is read: the request's own connection.
+    fetch: () => Effect.flatMap(Connection, (connection) => Effect.map(Deferred.await(gate), () => connection.open ? "available" : "expired")),
+  })
+  const Head = Query.define("ssr-lifetime/Head", { success: Schema.String, fetch: () => Effect.succeed("headline") })
+  const page = Route.define({ id: "late", load: () => Route.query(Head, {}), resources: () => ({ late: Route.query(Late, {}) }) })
+  const lateApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { late: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const handle = ServerRouter.handler(lateApp, {
+    ...options,
+    requestLayer: () => Layer.effect(Connection, Effect.acquireRelease(
+      Effect.sync((): { open: boolean } => ({ open: true })),
+      (connection) => Effect.sync(() => { connection.open = false; closed = true }),
+    )),
+  })
+  const response = await Effect.runPromise(handle(new Request(url)))
+  expect(closed).toBe(false)
+  await Effect.runPromise(Deferred.succeed(gate, undefined))
+  expect(await response.text()).toContain('"value":"available"')
+  expect(closed).toBe(true)
+})
+
 it("runs each guard once and supplies its Context to its owner's streamed resources", async () => {
   let guards = 0
   const home = Route.define({

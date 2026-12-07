@@ -263,11 +263,18 @@ y un `Store.layerMemory`. Una query hecha de otras (`ProjectWithOwner`, que lee 
 `OwnerOf.get` en su `fetch`) pide lo que piden ellas, y queda vieja cuando una de ellas cambia.
 
 El Store comparte cada carga: la primera lectura de una entrada la empieza con sus servicios, y las
-demás la esperan, aunque esa primera se vaya. Si un dato cambia con un servicio dentro de la misma
+demás la esperan, aunque esa primera se vaya. Esa primera lectura le **presta** sus servicios a la carga:
+si se va mientras la carga corre (se interrumpe, o se cierra la Layer que le dio una conexión), espera a
+que la carga termine antes de irse, así que lo que la carga usa se libera después de su último uso, y
+las lecturas que se le unieron reciben esa misma respuesta. Una lectura que solo se unió a una carga no
+presta nada y se va enseguida. Dentro del router, los servicios que da un guard viven lo que su rama y
+sus cargas (los préstamos de la rama), y en el servidor los de `requestLayer` hasta que termina el cuerpo
+de la respuesta. Si un dato cambia con un servicio dentro de la misma
 sesión (el idioma, la región), ese valor tiene que estar en los `args`: inyectarlo no cambia la clave.
 
 `Query.Service` es para el caso en que una Layer tiene que ser dueña del fetcher: uno que adquiere algo
-al construirse (una conexión, un pool) y lo libera al cerrarse.
+al construirse (una conexión, un pool) que se reutiliza entre cargas, y lo libera al cerrarse. Una
+conexión que el API toma prestada y devuelve dentro de un mismo fetch también sirve con `define`.
 
 ```ts
 class Reports extends Query.Service<Reports>()("app/Reports", { args: { id: Schema.String }, success: Report }) {
