@@ -1,13 +1,37 @@
-import { Predicate, Schema, SchemaAST } from "effect"
+import { Match, Option, Predicate, Schema, SchemaAST } from "effect"
 
 /** A `Schema.Redacted` node: a declaration whose representation says so. */
-const isRedactedAST = (ast: SchemaAST.AST): boolean => {
-  if (ast._tag !== "Declaration") return false
-  const representation = ast.annotations?.representation
-  return Predicate.hasProperty(representation, "id") && representation.id === "effect/schema/Redacted"
-}
+const isRedactedAST = (ast: SchemaAST.AST): boolean =>
+  ast._tag === "Declaration" &&
+  Option.exists(
+    Option.liftPredicate(ast.annotations?.representation, Predicate.hasProperty("id")),
+    (representation) => representation.id === "effect/schema/Redacted",
+  )
 
 const known = new WeakMap<SchemaAST.AST, boolean>()
+
+/** Whether a node, or anything it is made of, is redacted: each node is visited once,
+ * so a schema that holds itself ends. */
+const visiting = (seen: Set<SchemaAST.AST>) => {
+  const visit = (node: SchemaAST.AST): boolean => {
+    if (seen.has(node)) return false
+    seen.add(node)
+    return isRedactedAST(node) || (node.encoding ?? []).some((link) => visit(link.to)) || inside(node)
+  }
+  /** What a node is made of, by its kind: a kind that holds nothing holds no secret. */
+  const inside: (node: SchemaAST.AST) => boolean = (node) =>
+    Match.value(node).pipe(
+      Match.tag("Objects", (objects) =>
+        objects.propertySignatures.some((property) => visit(property.type)) ||
+        objects.indexSignatures.some((index) => visit(index.parameter) || visit(index.type))),
+      Match.tag("Arrays", (arrays) => arrays.elements.some(visit) || arrays.rest.some(visit)),
+      Match.tag("Union", (union) => union.types.some(visit)),
+      Match.tag("Suspend", (suspended) => visit(suspended.thunk())),
+      Match.tag("Declaration", (declaration) => declaration.typeParameters.some(visit)),
+      Match.orElse(() => false),
+    )
+  return visit
+}
 
 /**
  * Whether a schema declares a `Schema.Redacted` anywhere: in a field, an element, a
@@ -16,33 +40,9 @@ const known = new WeakMap<SchemaAST.AST, boolean>()
  * what it holds is a secret, whatever this one value carries. What says so never
  * leaves a server's render (`effect/ui` keeps the same rule for its state).
  */
-export const holdsRedacted = (schema: Schema.Top): boolean => {
-  const ast = schema.ast
-  const cached = known.get(ast)
-  if (cached !== undefined) return cached
-  const seen = new Set<SchemaAST.AST>()
-  const visit = (node: SchemaAST.AST): boolean => {
-    if (seen.has(node)) return false
-    seen.add(node)
-    if (isRedactedAST(node)) return true
-    if (node.encoding?.some((link) => visit(link.to))) return true
-    switch (node._tag) {
-      case "Objects":
-        return node.propertySignatures.some((property) => visit(property.type)) ||
-          node.indexSignatures.some((index) => visit(index.parameter) || visit(index.type))
-      case "Arrays":
-        return node.elements.some(visit) || node.rest.some(visit)
-      case "Union":
-        return node.types.some(visit)
-      case "Suspend":
-        return visit(node.thunk())
-      case "Declaration":
-        return node.typeParameters.some(visit)
-      default:
-        return false
-    }
-  }
-  const holds = visit(ast)
-  known.set(ast, holds)
-  return holds
-}
+export const holdsRedacted = (schema: Schema.Top): boolean =>
+  Option.getOrElse(Option.fromNullishOr(known.get(schema.ast)), () => {
+    const holds = visiting(new Set())(schema.ast)
+    known.set(schema.ast, holds)
+    return holds
+  })

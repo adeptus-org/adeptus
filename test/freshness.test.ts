@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
 import { Route, Router } from "../src/router"
@@ -11,18 +11,21 @@ const headers = (cacheControl: string, age?: string) => {
   return result
 }
 
+/** What the headers say of the response's timing; undefined when they say nothing. */
+const timing = (given: Headers) => Option.getOrUndefined(Freshness.fromHeaders(given))
+
 describe("Freshness.fromHeaders", () => {
   // From the review of a9f6224: the grammar of RFC 9111 §1.2.2 and §5.2.
   it("reads delta-seconds as digits only: 1e3, a sign or a point is no age", () => {
-    expect(Freshness.fromHeaders(headers("max-age=1e3"))).toBeUndefined()
-    expect(Freshness.fromHeaders(headers("max-age=+5"))).toBeUndefined()
-    expect(Freshness.fromHeaders(headers("max-age=5.5"))).toBeUndefined()
-    expect(Freshness.fromHeaders(headers("max-age=60", "1e3"))).toEqual({ freshFor: 60_000, staleFor: 0, keep: true })
+    expect(timing(headers("max-age=1e3"))).toBeUndefined()
+    expect(timing(headers("max-age=+5"))).toBeUndefined()
+    expect(timing(headers("max-age=5.5"))).toBeUndefined()
+    expect(timing(headers("max-age=60", "1e3"))).toEqual({ freshFor: 60_000, staleFor: 0, keep: true })
   })
 
   it("keeps a comma inside a quoted string as part of its value", () => {
-    expect(Freshness.fromHeaders(headers('x-note="tag,max-age=600", private'))).toBeUndefined()
-    expect(Freshness.fromHeaders(headers('x-note="a \\"q\\", max-age=9", max-age=60'))).toEqual({
+    expect(timing(headers('x-note="tag,max-age=600", private'))).toBeUndefined()
+    expect(timing(headers('x-note="a \\"q\\", max-age=9", max-age=60'))).toEqual({
       freshFor: 60_000,
       staleFor: 0,
       keep: true,
@@ -30,34 +33,34 @@ describe("Freshness.fromHeaders", () => {
   })
 
   it("accepts a quoted argument, skips a malformed directive, and takes the first of two", () => {
-    expect(Freshness.fromHeaders(headers('max-age="60"'))?.freshFor).toBe(60_000)
-    expect(Freshness.fromHeaders(headers("max age=5, max-age=60"))?.freshFor).toBe(60_000)
-    expect(Freshness.fromHeaders(headers("max-age=60, max-age=5"))?.freshFor).toBe(60_000)
-    expect(Freshness.fromHeaders(headers("MAX-AGE=60"))?.freshFor).toBe(60_000)
+    expect(timing(headers('max-age="60"'))?.freshFor).toBe(60_000)
+    expect(timing(headers("max age=5, max-age=60"))?.freshFor).toBe(60_000)
+    expect(timing(headers("max-age=60, max-age=5"))?.freshFor).toBe(60_000)
+    expect(timing(headers("MAX-AGE=60"))?.freshFor).toBe(60_000)
   })
 
   it("reads a qualified no-cache as no-cache, and a delta past 2^31 as 2^31", () => {
-    expect(Freshness.fromHeaders(headers('max-age=60, no-cache="Set-Cookie"'))).toEqual({ freshFor: 0, staleFor: Number.POSITIVE_INFINITY, keep: true })
-    expect(Freshness.fromHeaders(headers("max-age=99999999999999999999"))?.freshFor).toBe(2147483648 * 1000)
+    expect(timing(headers('max-age=60, no-cache="Set-Cookie"'))).toEqual({ freshFor: 0, staleFor: Number.POSITIVE_INFINITY, keep: true })
+    expect(timing(headers("max-age=99999999999999999999"))?.freshFor).toBe(2147483648 * 1000)
   })
 
   it("reads max-age, stale-while-revalidate and Age", () => {
-    expect(Freshness.fromHeaders(headers("max-age=60, stale-while-revalidate=300"))).toEqual({
+    expect(timing(headers("max-age=60, stale-while-revalidate=300"))).toEqual({
       freshFor: 60_000,
       staleFor: 300_000,
       keep: true,
     })
-    expect(Freshness.fromHeaders(headers("public, max-age=60", "45"))).toEqual({ freshFor: 15_000, staleFor: 0, keep: true })
+    expect(timing(headers("public, max-age=60", "45"))).toEqual({ freshFor: 15_000, staleFor: 0, keep: true })
   })
   it("no-cache is stale at once and drawn while it is validated, no-store is kept by nobody, must-revalidate has no stale window", () => {
-    expect(Freshness.fromHeaders(headers("no-cache, stale-while-revalidate=30"))).toEqual({ freshFor: 0, staleFor: Number.POSITIVE_INFINITY, keep: true })
-    expect(Freshness.fromHeaders(headers("no-cache, must-revalidate"))?.staleFor).toBe(0)
-    expect(Freshness.fromHeaders(headers("no-store"))?.keep).toBe(false)
-    expect(Freshness.fromHeaders(headers("max-age=10, must-revalidate, stale-while-revalidate=99"))?.staleFor).toBe(0)
+    expect(timing(headers("no-cache, stale-while-revalidate=30"))).toEqual({ freshFor: 0, staleFor: Number.POSITIVE_INFINITY, keep: true })
+    expect(timing(headers("no-cache, must-revalidate"))?.staleFor).toBe(0)
+    expect(timing(headers("no-store"))?.keep).toBe(false)
+    expect(timing(headers("max-age=10, must-revalidate, stale-while-revalidate=99"))?.staleFor).toBe(0)
   })
   it("says nothing when the response says nothing of its timing", () => {
-    expect(Freshness.fromHeaders(new Headers())).toBeUndefined()
-    expect(Freshness.fromHeaders(headers("private"))).toBeUndefined()
+    expect(timing(new Headers())).toBeUndefined()
+    expect(timing(headers("private"))).toBeUndefined()
   })
 })
 

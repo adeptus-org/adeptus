@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Exit, Layer, Option, Predicate, Ref, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Duration, Effect, Exit, Layer, Match, MutableRef, Option, Order, Predicate, Ref, Schema } from "effect"
 import type { Scope } from "effect"
 import { unsafeCoerce } from "./coerce"
 import { appServices } from "./services"
@@ -108,27 +108,33 @@ export type Any = Query<any, string, any, any, any>
  * apart from `0`: `{ a, b }` and `{ b, a }` are one entry. None for a value JSON
  * cannot carry, which an args schema's JSON codec never gives.
  */
-const canonical = (u: unknown): Option.Option<string> => {
-  if (u === null || typeof u === "boolean") return Option.some(String(u))
-  if (typeof u === "string") return Option.some(JSON.stringify(u))
-  if (typeof u === "number") {
-    if (!Number.isFinite(u)) return Option.none()
-    return Option.some(Object.is(u, -0) ? "-0" : String(u))
-  }
-  if (Array.isArray(u)) {
-    return Option.map(Option.all(Array.from(u, (item: unknown) => canonical(item))), (parts) => `[${parts.join(",")}]`)
-  }
-  if (Predicate.isObject(u)) {
-    const proto: unknown = Object.getPrototypeOf(u)
-    if (proto !== Object.prototype && proto !== null) return Option.none()
-    const fields = Object.entries(u).filter(([, value]) => value !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-    return Option.map(
-      Option.all(fields.map(([name, value]) => Option.map(canonical(value), (text) => `${JSON.stringify(name)}:${text}`))),
-      (parts) => `{${parts.join(",")}}`,
-    )
-  }
-  return Option.none()
-}
+const canonical: (u: unknown) => Option.Option<string> = (u) =>
+  Match.value(u).pipe(
+    Match.when(Match.null, () => Option.some("null")),
+    Match.when(Match.boolean, (flag) => Option.some(String(flag))),
+    Match.when(Match.string, (text) => Option.some(JSON.stringify(text))),
+    Match.when(Match.number, canonicalNumber),
+    Match.when(isArray, (items) => Option.map(Option.all(items.map(canonical)), (parts) => `[${parts.join(",")}]`)),
+    Match.when(isPlainObject, (object) =>
+      Option.map(
+        Option.all(
+          Arr.sort(Object.entries(object).filter(([, value]) => value !== undefined), byName)
+            .map(([name, value]) => Option.map(canonical(value), (text) => `${JSON.stringify(name)}:${text}`)),
+        ),
+        (parts) => `{${parts.join(",")}}`,
+      )),
+    Match.orElse(() => Option.none()),
+  )
+
+const isArray = (u: unknown): u is ReadonlyArray<unknown> => Array.isArray(u)
+/** An object written as one (`{}`): JSON carries no other. */
+const isPlainObject = (u: unknown): u is Readonly<Record<string, unknown>> =>
+  Predicate.isObject(u) && [Object.prototype, null].includes(Object.getPrototypeOf(u))
+const byName: Order.Order<readonly [string, unknown]> = Order.mapInput(Order.String, ([name]) => name)
+/** A number JSON can carry, with `-0` kept apart from `0`. */
+const canonicalNumber = (n: number): Option.Option<string> =>
+  Option.map(Option.liftPredicate(n, Number.isFinite), (finite) =>
+    Bool.match(Object.is(finite, -0), { onTrue: () => "-0", onFalse: () => String(finite) }))
 
 /** The tag every entry of a query answers to, for `invalidate()` and an action's `invalidates`. */
 export const tagOf = (name: string) => `query:${name}`
@@ -150,20 +156,58 @@ export const entryKey = (definition: Definition, args: unknown): Effect.Effect<s
 
 /** The synchronous adapter returns null if the arguments are invalid or encoding
  * suspends. entryKey exposes the full effectful contract. */
-export const keyOf = (definition: Definition, args: unknown): string | null => {
-  const exit = synchronousExit(entryKey(definition, args))
-  return Exit.isSuccess(exit) ? exit.value : null
-}
+export const keyOf = (definition: Definition, args: unknown): string | null =>
+  Exit.match(synchronousExit(entryKey(definition, args)), { onSuccess: (key): string | null => key, onFailure: () => null })
 
 /** An entry's timing as its query reads it: what the response said (or its
  * `staleTime`), never drawn stale when the query waits (`whenStale: "wait"`). */
-export const timingOf = (definition: Definition, said: Freshness.Freshness | undefined): Freshness.Freshness | undefined =>
-  definition.whenStale === "wait" ? { freshFor: said?.freshFor ?? null, staleFor: 0, keep: said?.keep ?? true } : said
+export const timingOf = (definition: Definition, said: Option.Option<Freshness.Freshness>): Option.Option<Freshness.Freshness> =>
+  whenStale[definition.whenStale](said)
+
+/** A response that says nothing of its timing, for a query that waits: kept, and
+ * fresh for the query's own time. */
+const unsaid: Freshness.Freshness = { freshFor: null, staleFor: 0, keep: true }
+
+const whenStale: { readonly [W in Definition["whenStale"]]: (said: Option.Option<Freshness.Freshness>) => Option.Option<Freshness.Freshness> } = {
+  draw: (said) => said,
+  wait: (said) => Option.some({ ...Option.getOrElse(said, () => unsaid), staleFor: 0 }),
+}
+
+/**
+ * What one load says of how long its entry lasts, heard as it runs: what the response
+ * handed to `respond` said (only for a source that goes by HTTP), and what the entries
+ * the load read allow. The one way a read of the store is timed, a route's, a
+ * resource's or `get`'s.
+ */
+export interface Heard {
+  readonly respond: (response: Response | Headers) => void
+  /** What the entries the load read allow (`tracking`'s `bound`). */
+  readonly bind: (bound: Option.Option<Freshness.Freshness>) => void
+  /** Another load of the same read: what the last response said is not this one's. */
+  readonly again: () => void
+  /** The entry's timing: as its query reads it (`whenStale`) when it is a query's. */
+  readonly timing: (query: Option.Option<Definition>) => Option.Option<Freshness.Freshness>
+}
+
+export const hearing = (mode: FreshnessMode): Heard => {
+  const said = MutableRef.make(Option.none<Freshness.Freshness>())
+  const bound = MutableRef.make(Option.none<Freshness.Freshness>())
+  return {
+    respond: (response) => MutableRef.set(said, Option.filter(Freshness.fromResponse(response), () => mode === "http")),
+    bind: (allowed) => MutableRef.set(bound, allowed),
+    again: () => MutableRef.set(said, Option.none()),
+    timing: (query) =>
+      Freshness.combined(
+        Option.match(query, { onNone: () => MutableRef.get(said), onSome: (definition) => timingOf(definition, MutableRef.get(said)) }),
+        MutableRef.get(bound),
+      ),
+  }
+}
 
 /** Where the entries a load reads are told, when someone listens: a server's render
  * ships a load's output for no longer than the shortest of what it read. */
-export const Reads = Context.Reference<Ref.Ref<ReadonlyMap<string, Read>> | null>("effect-router/QueryReads", {
-  defaultValue: () => null,
+export const Reads = Context.Reference<Option.Option<Ref.Ref<ReadonlyMap<string, Read>>>>("effect-router/QueryReads", {
+  defaultValue: () => Option.none(),
 })
 
 /** What a load read of one entry: whether it may be kept, and its version then. */
@@ -174,19 +218,30 @@ export interface Read {
 
 /** How long what was built from these reads may be reused: no longer than its own
  * time or than any entry it read, and not at all past one `no-store`. */
-export const boundByReads = Effect.fnUntraced(function*(store: StoreShape, read: ReadonlyMap<string, Read>, ownMillis: number) {
-  if (read.size === 0) return undefined
-  if ([...read.values()].some(({ keep }) => !keep)) return { freshFor: 0, staleFor: 0, keep: false } satisfies Freshness.Freshness
-  let fresh = ownMillis
-  let usable = Number.POSITIVE_INFINITY
-  for (const key of read.keys()) {
-    const lifetime = yield* store.lifetime(key)
-    if (!lifetime) continue
-    fresh = Math.min(fresh, lifetime.freshFor)
-    if (lifetime.usableFor !== null) usable = Math.min(usable, lifetime.usableFor)
-  }
-  return { freshFor: fresh, staleFor: Math.max(0, usable - fresh), keep: true } satisfies Freshness.Freshness
-})
+export const boundByReads = (store: StoreShape, read: ReadonlyMap<string, Read>, ownMillis: number): Effect.Effect<Option.Option<Freshness.Freshness>> =>
+  Effect.map(
+    Effect.forEach([...read.keys()], (key) => Effect.map(store.lifetime(key), Option.fromNullishOr)),
+    (lifetimes) => bound([...read.values()], Arr.getSomes(lifetimes), ownMillis),
+  )
+
+/** Read from one entry that may not be kept: neither is what was built from it. */
+const notKept: Freshness.Freshness = { freshFor: 0, staleFor: 0, keep: false }
+
+/** The bound of what was built from these reads, by the time each entry read has
+ * left: none when it read nothing. */
+const bound = (
+  reads: ReadonlyArray<Read>,
+  lifetimes: ReadonlyArray<{ readonly freshFor: number; readonly usableFor: number | null }>,
+  ownMillis: number,
+): Option.Option<Freshness.Freshness> =>
+  Option.map(Option.liftPredicate(reads, Arr.isReadonlyArrayNonEmpty), (some) => {
+    const fresh = Math.min(ownMillis, ...lifetimes.map((lifetime) => lifetime.freshFor))
+    const usable = Math.min(Number.POSITIVE_INFINITY, ...Arr.getSomes(lifetimes.map((lifetime) => Option.fromNullishOr(lifetime.usableFor))))
+    return Bool.match(some.every(({ keep }) => keep), {
+      onFalse: () => notKept,
+      onTrue: (): Freshness.Freshness => ({ freshFor: fresh, staleFor: Math.max(0, usable - fresh), keep: true }),
+    })
+  })
 
 /**
  * Runs the load of a key noting what it reads (each `get`, through `read`): the
@@ -198,15 +253,25 @@ export const tracking = <A, E, R>(store: StoreShape, key: string, ownMillis: num
     // Built from nothing while it loads: its own reads' writes are no news to it.
     yield* store.dependOn(key, new Map())
     const reads = yield* Ref.make<ReadonlyMap<string, Read>>(new Map())
-    const data = yield* Effect.provideService(run, Reads, reads)
+    const data = yield* Effect.provideService(run, Reads, Option.some(reads))
     const read = yield* Ref.get(reads)
     yield* store.dependOn(key, new Map([...read].map(([dep, { version }]) => [dep, version])))
     return { data, bound: yield* boundByReads(store, read, ownMillis), keys: new Set(read.keys()) }
   })
 
+/** How a fetch asks the browser's HTTP cache: to check with the server when the data
+ * is loaded again (memory has held it, or the read forces it), to answer by its own
+ * rules otherwise. */
+export const revalidating = (again: boolean): RequestCache =>
+  Bool.match(again, { onTrue: (): RequestCache => "no-cache", onFalse: (): RequestCache => "default" })
+
 /** A query's own time: its `staleTime`; none past what it reads when it has none. */
-export const ownMillisOf = (definition: Definition) =>
-  definition.freshness === "staleTime" ? definition.staleMillis : Number.POSITIVE_INFINITY
+export const ownMillisOf = (definition: Definition): number => ownMillis[definition.freshness](definition)
+
+const ownMillis: { readonly [M in FreshnessMode]: (definition: Definition) => number } = {
+  staleTime: (definition) => definition.staleMillis,
+  http: () => Number.POSITIVE_INFINITY,
+}
 
 /** Reads an entry through the store, with a fetcher and what a fetch is handed: what
  * `get` does, and the router for a route that reads a query. */
@@ -220,34 +285,29 @@ export const read = (
     const store = yield* Store
     const key = yield* entryKey(definition, args)
     const reads = yield* Reads
-    let said: Freshness.Freshness | undefined
-    let fromReads: Freshness.Freshness | undefined
-    const http = definition.freshness === "http"
+    const heard = hearing(definition.freshness)
     const got = yield* store.read(key, {
       staleMillis: definition.staleMillis,
       force: options.force,
       schema: definition.success,
-      freshness: () => Freshness.combined(timingOf(definition, http ? said : undefined), fromReads),
+      freshness: () => heard.timing(Option.some(definition)),
       tags: () => [tagOf(definition.name), ...definition.tags(args)],
       // The fetch's own signal, aborted when the fetch ends or is interrupted. A query
       // built from others (its fetcher `get`s them) is told when they change.
       load: Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
         fetcher(args, {
-          signal: options.signal ? AbortSignal.any([own, options.signal]) : own,
-          cache: options.cache ?? (options.force || store.knows(key) ? "no-cache" : "default"),
-          respond: (response) => {
-            if (http) said = Freshness.fromHeaders(response instanceof Headers ? response : response.headers)
-          },
+          signal: AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]),
+          cache: options.cache ?? revalidating(options.force || store.knows(key)),
+          respond: heard.respond,
         })))), ({ bound, data }) => {
-        fromReads = bound
+        heard.bind(bound)
         return data
       }),
     })
     // Told to a load that listens: which entry it read, and whether it may be kept.
-    if (reads) {
-      const version = yield* store.version(key)
-      yield* Ref.update(reads, (seen) => new Map([...seen, [key, { keep: (seen.get(key)?.keep ?? true) && got.keep, version }]]))
-    }
+    yield* Effect.forEach(Option.toArray(reads), (listening) =>
+      Effect.flatMap(store.version(key), (version) =>
+        Ref.update(listening, (seen) => new Map([...seen, [key, { keep: (seen.get(key)?.keep ?? true) && got.keep, version }]]))), { discard: true })
     return got
   })
 
@@ -285,20 +345,23 @@ export const Service = <Self>() =>
   },
 ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
   // Schemas that need no services, as the overload's constraint says: read as codecs.
-  const args = options.args === undefined
-    ? Schema.Struct({})
-    : isCodec(options.args)
-    ? options.args
-    : Schema.Struct<Readonly<Record<PropertyKey, NoServices>>>(options.args)
+  const args: NoServices = Match.value<NoServices | Readonly<Record<PropertyKey, NoServices>> | undefined>(options.args).pipe(
+    Match.when(Match.undefined, (): NoServices => Schema.Struct({})),
+    Match.when(isCodec, (codec): NoServices => codec),
+    Match.orElse((fields): NoServices => Schema.Struct<Readonly<Record<PropertyKey, NoServices>>>(fields)),
+  )
+  // A time of its own makes it a source that is not HTTP, unless it says otherwise.
+  const staleTime = Option.fromNullishOr(options.staleTime)
+  const tags = options.tags ?? (() => [])
   const definition: Definition = {
     name,
     args,
     success: options.success,
     error: options.error ?? Schema.Never,
-    staleMillis: options.staleTime === undefined ? 0 : Duration.toMillis(options.staleTime),
-    freshness: options.freshness ?? (options.staleTime === undefined ? "http" : "staleTime"),
+    staleMillis: Option.match(staleTime, { onNone: () => 0, onSome: (time) => Duration.toMillis(time) }),
+    freshness: options.freshness ?? Option.match(staleTime, { onNone: (): FreshnessMode => "http", onSome: (): FreshnessMode => "staleTime" }),
     whenStale: options.whenStale ?? "draw",
-    tags: (value) => options.tags ? options.tags(unsafeCoerce<ArgsSchema<Args>["Type"]>(value)) : [],
+    tags: (value) => tags(unsafeCoerce<ArgsSchema<Args>["Type"]>(value)),
   }
   const Base = Context.Service<Self, Fetcher<unknown, unknown, unknown>>()(name)
   class QueryClass extends Base {
@@ -315,7 +378,11 @@ export const Service = <Self>() =>
           // caller's.
           // Nor the store: a fetch reads the one its read runs in (the router's own).
           const captured = Context.omit(Store)(appServices(yield* Effect.context<never>()))
-          const made = Effect.isEffect(build) ? yield* unsafeCoerce<Effect.Effect<Fetcher<unknown, unknown, unknown>>>(build) : unsafeCoerce<Fetcher<unknown, unknown, unknown>>(build)
+          // A fetcher, or an Effect that builds one once.
+          const made = yield* Bool.match(Effect.isEffect(build), {
+            onTrue: () => unsafeCoerce<Effect.Effect<Fetcher<unknown, unknown, unknown>>>(build),
+            onFalse: () => Effect.succeed(unsafeCoerce<Fetcher<unknown, unknown, unknown>>(build)),
+          })
           return (args: unknown, fetch: Fetch) => Effect.provide(made(args, fetch), captured)
         }),
       )
@@ -326,14 +393,21 @@ export const Service = <Self>() =>
         const got = yield* read(definition, value, fetcher)
         // Held past its time (or from the storage): a screen draws it and loads behind
         // it, but `get` answers what is fresh, so it waits for that load.
-        if (got.source === "network" || got.source === "cache") return got.data
-        return (yield* read(definition, value, fetcher, { force: true })).data
+        return yield* Bool.match(got.source === "network" || got.source === "cache", {
+          onTrue: () => Effect.succeed(got.data),
+          onFalse: () => Effect.map(read(definition, value, fetcher, { force: true }), (again) => again.data),
+        })
       })
     }
     static invalidate(value?: unknown) {
       return Effect.gen(function*() {
         const store = yield* Store
-        yield* store.expire([value === undefined ? tagOf(name) : yield* entryKey(definition, value)])
+        // Without arguments, every entry of the query: they all answer to its tag.
+        const target = yield* Option.match(Option.liftPredicate(value, Predicate.isNotUndefined), {
+          onNone: () => Effect.succeed(tagOf(name)),
+          onSome: (given) => entryKey(definition, given),
+        })
+        yield* store.expire([target])
       })
     }
     static keyOfEffect(value: unknown) {

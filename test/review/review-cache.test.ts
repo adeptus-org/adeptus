@@ -1,4 +1,4 @@
-import { Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../../src/router"
@@ -81,7 +81,7 @@ it("an expired must-revalidate value cannot be returned as stored in a fresh doc
 // validated, whatever stale-while-revalidate says; a query that must not be seen old waits.
 it("no-cache is drawn while it is validated, whatever stale-while-revalidate says", () => {
   const headers = new Headers({ "cache-control": "no-cache, stale-while-revalidate=60" })
-  expect(Freshness.fromHeaders(headers)?.staleFor).toBe(Number.POSITIVE_INFINITY)
+  expect(Option.map(Freshness.fromHeaders(headers), (said) => said.staleFor)).toEqual(Option.some(Number.POSITIVE_INFINITY))
 })
 
 it("a previously cacheable value is not resurrected after its forced refresh says no-store", () => run(Effect.gen(function* () {

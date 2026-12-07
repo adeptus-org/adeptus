@@ -117,7 +117,7 @@ export interface ReadOptions extends ReadTiming {
   /** Keeps the value in the store too, encoded with this schema. */
   readonly schema?: Codec | undefined
   /** Asked once a load ends: what the response said of its timing. */
-  readonly freshness?: (() => Freshness | undefined) | undefined
+  readonly freshness?: (() => Option.Option<Freshness>) | undefined
   /** Names the value answers to besides its key, for `expire`. */
   readonly tags?: ((data: unknown) => ReadonlyArray<string>) | undefined
 }
@@ -462,7 +462,7 @@ export const make: Effect.Effect<
      * it brings is written only if its key and its tags were left alone meanwhile. */
     const commitLoad = Effect.fnUntraced(function*(name: string, options: ReadOptions, data: unknown, from: number, retries: number): Effect.fn.Return<Loaded | null> {
       const at = now()
-      const said = options.freshness?.()
+      const said = Option.getOrUndefined(Option.flatMap(Option.fromNullishOr(options.freshness), (ask) => ask()))
       const tags = options.tags?.(data) ?? []
       const current = yield* Ref.get(state)
       const loadedEntry = (entry: Entry): Entry => ({ ...entry, tags: new Set(tags), schema: options.schema ?? entry.schema })

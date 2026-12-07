@@ -1,5 +1,5 @@
 // From the Effect audit of 454e357: what Cache-Control promises, kept.
-import { Effect, Layer, Schema, Scope } from "effect"
+import { Effect, Layer, Option, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
@@ -39,7 +39,7 @@ it("draws a no-cache answer stale at once, in the same millisecond too, for its 
 it("asks again on every read of a no-cache answer whose reader waits for it", () => run(Effect.gen(function*() {
   const store = yield* Store.make
   const { loads, options } = reading("no-cache")
-  const waiting = { ...options, freshness: () => ({ ...options.freshness()!, staleFor: 0 }) }
+  const waiting = { ...options, freshness: () => Option.map(options.freshness(), (said) => ({ ...said, staleFor: 0 })) }
   yield* store.read("feed", waiting)
   const second = yield* store.read("feed", waiting)
   expect(loads()).toBe(2)
