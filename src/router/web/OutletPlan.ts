@@ -82,7 +82,7 @@ export const Mounted = Schema.Struct({
 export type Mounted = typeof Mounted.Type
 
 /** The views of the routes, as the decision reads them. */
-export type Lookup = (routeId: RouteId | null) => DrawnRoute | undefined
+export type Lookup = (routeId: RouteId) => DrawnRoute | undefined
 
 /** The view of a slot, if its code is here now. */
 const here = <Props>(slot: Slot<Props> | undefined): Option.Option<View<Props>> => Option.fromNullishOr(slot?.now())
