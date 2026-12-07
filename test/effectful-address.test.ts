@@ -2,7 +2,7 @@ import { Context, Effect, Layer, Result, Schema, SchemaGetter, Option } from "ef
 import { expect, expectTypeOf, it } from "vitest"
 import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, type ServicesOf } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
-import { match } from "../src/router/core/Route"
+import { match, type Match } from "../src/router/core/Route"
 
 const asyncText = Schema.String.pipe(Schema.decodeTo(Schema.String, {
   decode: SchemaGetter.transform((text) => text),
@@ -99,13 +99,16 @@ it("preserves all validation paths and messages for both an address and an actio
     }),
   })
   return Effect.runPromise(Effect.gen(function*() {
-    const params = Option.getOrNull(yield* match([address], new URL("https://app.test/p/no/a?rows=0&tag=tag")))
-    expect(params?.invalid?.issues).toEqual([
+    // Adapted: a match says whether it decoded by its `_tag`; an Invalid one holds why not.
+    const whyNot = (found: Option.Option<Match>) =>
+      Option.getOrNull(Option.map(Option.filter(found, (found) => found._tag === "Invalid"), (found) => found.error))
+    const params = whyNot(yield* match([address], new URL("https://app.test/p/no/a?rows=0&tag=tag")))
+    expect(params?.issues).toEqual([
       { path: ["id"], message: expect.stringMatching(/./) }, { path: ["slug"], message: expect.stringMatching(/./) },
     ])
-    const search = Option.getOrNull(yield* match([address], new URL("https://app.test/p/2/slug?rows=no&tag=x")))
-    expect(search?.invalid?.fields).toEqual(["rows", "tag"])
-    expect(search?.invalid?.issues?.map((issue) => issue.path)).toEqual([["rows"], ["tag"]])
+    const search = whyNot(yield* match([address], new URL("https://app.test/p/2/slug?rows=no&tag=x")))
+    expect(search?.fields).toEqual(["rows", "tag"])
+    expect(search?.issues?.map((issue) => issue.path)).toEqual([["rows"], ["tag"]])
     const router = yield* Router.make({ routes: [address] })
     yield* router.firstScreen
     const posted = yield* Effect.result(router.act(address, "save", "/p/1/slug?rows=1&tag=tag", { since: "no", meta: JSON.stringify({ names: ["x"] }) }))

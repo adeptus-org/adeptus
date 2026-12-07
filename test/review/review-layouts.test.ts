@@ -86,7 +86,7 @@ describe("regresiones del contrato de navegación", () => {
   it("un escape de porcentaje mal formado en un parámetro de hoja se rechaza", () => {
     const r = Route.define("/p/:id",{id:"p",params:Schema.Struct({id:Schema.String}),load:()=>Effect.void})
     // Adapted: matching is an Effect, since a params schema may be asynchronous.
-    expect(Option.getOrNull(Effect.runSync(matchChain([r],new URL("https://app.test/p/%zz"))))?.page.invalid?._tag).toBe("InvalidRouteParams")
+    expect(Option.getOrNull(Effect.runSync(matchChain([r],new URL("https://app.test/p/%zz"))))?.page).toMatchObject({ _tag: "Invalid", error: { _tag: "InvalidRouteParams" } })
   })
 })
 
