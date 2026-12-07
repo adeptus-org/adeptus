@@ -37,8 +37,6 @@ export const NavigationRequest = Schema.Struct({
   source: Schema.optional(Schema.Unknown),
   /** The state of the entry being navigated to: for Back and Forward, what was saved there. */
   entryState: Schema.Unknown,
-  /** The browser already drew a transition for it (a swipe back). */
-  drawnByBrowser: Schema.Boolean,
   /** The first screen of the document: nothing moved to it, so it is shown as it is. */
   initial: Schema.optional(Schema.Boolean),
 })

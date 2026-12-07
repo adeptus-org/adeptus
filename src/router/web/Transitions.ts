@@ -4,6 +4,8 @@ import { detached } from "../core/services"
 import type { AnyRoute } from "../core/Route"
 import { layoutsOf } from "../core/Router"
 import type { Screen } from "../core/Router"
+import { DrawingNavigation } from "../navigation/Browser"
+import type { Drawing } from "../navigation/Browser"
 import { Dom, isElement } from "./Dom"
 import { install } from "./Motion"
 import type { Motion } from "./Motion"
@@ -93,20 +95,20 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
     /** How a screen moves in, if it does: only a navigation the browser did not draw
      * itself, to another address, with a motion or something that travels, in a
      * document that can move it now. */
-    const movementOf = (change: Renderer.Change): Option.Option<Movement> => {
+    const movementOf = (change: Renderer.Change, drawing: Option.Option<Drawing>): Option.Option<Movement> => {
       // A screen of no route (an address none matches) has no views, so no motion.
       const drawnAs = (screen: Renderer.Change["from"]) => Option.flatMap(Option.fromNullishOr(screen.routeId), views.of)
       const motions = Arr.getSomes([
         Option.flatMap(drawnAs(change.from), (drawn) => drawn.exit),
         Option.flatMap(drawnAs(change.to), (drawn) => drawn.enter),
       ])
-      const flight = flightOf(change.source)
+      const flight = Option.flatMap(drawing, ({ source }) => flightOf(source))
       const scope = Bool.match(sharesLayout(change.from, change.to), {
         onTrue: (): MovementScope => "outlet",
         onFalse: (): MovementScope => "root",
       })
       return Option.liftPredicate({ motions, flight, scope }, () =>
-        change.cause === "navigation" && !change.drawnByBrowser && (motions.length > 0 || Option.isSome(flight)) &&
+        change.cause === "navigation" && !Option.exists(drawing, ({ drawnByBrowser }) => drawnByBrowser) && (motions.length > 0 || Option.isSome(flight)) &&
         canMove(document) && change.to.href !== change.from.href
       )
     }
@@ -138,13 +140,15 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
       })
 
     const show = Effect.fn("Transitions.show")(function*(change: Renderer.Change, apply: Effect.Effect<void>) {
+      // What the browser's history says of the navigation behind it, if one is.
+      const drawing = yield* DrawingNavigation
       // The same screen updated in place (only its query changed): nothing comes or
       // goes, and the focus stays where the reader has it.
       yield* Bool.match(change.from.screenId === change.to.screenId, {
         onTrue: () => apply,
         onFalse: () =>
           Effect.andThen(
-            Option.match(movementOf(change), { onNone: () => apply, onSome: (movement) => move(movement, apply) }),
+            Option.match(movementOf(change, drawing), { onNone: () => apply, onSome: (movement) => move(movement, apply) }),
             Effect.sync(() => focusAfter[change.cause]()),
           ),
       })

@@ -74,3 +74,18 @@ test("el reemplazo HMR cierra el ámbito de los controles antes de volver a mont
   assert.deepEqual(await page.evaluate(() => window.controlSignals.map(signal => signal?.aborted)), [true, false])
   await page.locator("[data-project=atlas]").waitFor()
 })
+test("lo que viaja del enlace pulsado lleva su nombre en la View Transition", async t => {
+  const page = await atHome(t)
+  await page.emulateMedia({reducedMotion:"no-preference"})
+  await page.evaluate(() => {
+    const start = document.startViewTransition.bind(document)
+    window.flights = []
+    document.startViewTransition = (options) => {
+      window.flights.push([...document.querySelectorAll("[data-router-flight]")].map((element) => element.style.viewTransitionName).filter(Boolean))
+      return start(options)
+    }
+  })
+  await page.locator("[data-project=atlas] a").first().click()
+  await page.waitForFunction(() => window.flights.length > 0, undefined, {timeout:5000})
+  assert.deepEqual(await page.evaluate(() => window.flights[0]), ["project-art"])
+})

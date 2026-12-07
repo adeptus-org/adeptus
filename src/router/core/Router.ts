@@ -1584,21 +1584,19 @@ export const make = <Rt extends AnyRoute>(
       cause: ShowCause,
       makePatch: () => Partial<State>,
       how: {
-        readonly drawnByBrowser: boolean
-        readonly source: unknown
         /** Whether this screen may still be published, asked as it is. */
         readonly mine: Effect.Effect<boolean>
       },
     ) {
       const to = makePatch().screen ?? now().screen
       yield* renderer.show(
-        { cause, from: now().screen, to, drawnByBrowser: how.drawnByBrowser, source: how.source },
+        { cause, from: now().screen, to },
         Effect.asVoid(Effect.when(Effect.suspend(() => publish(makePatch())), how.mine)),
       )
     })
     /** How data that arrives for the screen on display is shown: by nobody's press,
      * and always its own to publish. */
-    const arrival = { drawnByBrowser: false, source: null, mine: Effect.succeed(true) }
+    const arrival = { mine: Effect.succeed(true) }
 
     /** Draws a navigation's screen. Its `publish` comes after awaits (the screen's
      * fibers interrupted, the renderer's transition), during which a newer
@@ -1607,8 +1605,6 @@ export const make = <Rt extends AnyRoute>(
       yield* FiberSet.clear(screenFibers)
       const published = yield* Ref.make(false)
       yield* show(Bool.match(request.initial === true, { onTrue: () => "first" as const, onFalse: () => "navigation" as const }), makePatch, {
-        drawnByBrowser: request.drawnByBrowser,
-        source: request.source ?? null,
         mine: Effect.tap(Effect.map(Ref.get(shown), (last) => last === id), (mine) => Ref.set(published, mine)),
       })
       return yield* Ref.get(published)
@@ -1675,7 +1671,6 @@ export const make = <Rt extends AnyRoute>(
       info: {},
       key: null,
       entryState: backend.currentState(),
-      drawnByBrowser: false,
     })
 
     /**
