@@ -8,6 +8,8 @@ import { Query, Route } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { Dom, Page, WebRouter } from "../src/router/web"
 import type { Renderer } from "../src/router/advanced"
+import { Window } from "happy-dom"
+import { unsafeCoerce } from "../src/router/core/coerce"
 
 const settle = Effect.sleep("100 millis")
 
@@ -87,4 +89,25 @@ it("a renderer made over the mount's views table draws every screen", () =>
     yield* router.navigate("/otra")
     expect(root.textContent).toBe("otra")
     expect(calls).toEqual(["prepare home", "show first", "prepare other", "show navigation"])
+  }).pipe(Effect.scoped)))
+
+it("a router drawn in another window's document keeps what it holds in that window's storage", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    class Kept extends Query.Service<Kept>()("test/web-platform/Kept", { success: Schema.String, staleTime: "1 minute" }) {
+      static readonly layer = this.toLayer(() => Effect.succeed("guardado"))
+    }
+    const home = Route.define("/", { id: "home", load: () => Route.query(Kept, {}) })
+    const other = new Window({ url: "https://app.test/" })
+    const root = unsafeCoerce<HTMLElement>(other.document.createElement("main"))
+    sessionStorage.clear()
+    yield* Layer.build(WebRouter.layer({
+      routes: [home],
+      pages: [Page.of(home, { views: { ready: (props) => props.document.createTextNode(props.data) } })],
+      root,
+      navigation: Navigation.layerMemory("https://app.test/"),
+      storage: "session",
+    }).pipe(Layer.provide(Kept.layer)))
+    yield* settle
+    expect(root.textContent).toBe("guardado")
+    expect([other.sessionStorage.length > 0, sessionStorage.length]).toEqual([true, 0])
   }).pipe(Effect.scoped)))

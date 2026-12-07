@@ -135,24 +135,31 @@ const wrapInfo = (info: RouterInfo, commit?: string): InfoEnvelope =>
 const sourceKey = (event: NavigateEvent): Option.Option<string> =>
   Option.fromNullishOr(event.sourceElement?.getAttribute("data-router-link"))
 
-export const hasNativePrecommit = (): boolean =>
-  typeof window !== "undefined" && "NavigationPrecommitController" in window
+/** The page's own window, where there is one: none on a server. */
+const windowHere = (): Option.Option<Window> => Option.fromNullishOr<Window>(globalThis.window)
 
-/** The history of this document, where the browser has the Navigation API and the
- * document an entry in it. */
-const historyHere = (): Option.Option<typeof globalThis.navigation> =>
-  Option.filter(Option.fromNullishOr(globalThis.window?.navigation), (navigation) => navigation.currentEntry !== null)
+/** Whether the browser of a window (the page's own by default) commits navigations
+ * natively, with `NavigationPrecommitController`. */
+export const hasNativePrecommit = (of?: Window): boolean =>
+  Option.exists(Option.orElse(Option.fromNullishOr(of), windowHere), (own) => "NavigationPrecommitController" in own)
+
+/** The history of a window's document, where the browser has the Navigation API and
+ * the document an entry in it. */
+const historyOf = (own: Window): Option.Option<typeof globalThis.navigation> =>
+  Option.filter(Option.fromNullishOr(own.navigation), (navigation) => navigation.currentEntry !== null)
 
 /** What can be held before the URL moves: a push or a replace. Back, Forward and
  * reload have moved it already. */
 type Holdable = "push" | "replace"
 const isHoldable = (kind: NavigationKind): kind is Holdable => kind === "push" || kind === "replace"
 
-const makeBrowser = (preferred?: CommitMode) =>
+const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window>) =>
   Effect.gen(function*() {
-    const navigation = yield* Effect.fromOption(historyHere(), () => new NavigationUnsupported())
+    // The window whose history it is: the one given, else the page's own.
+    const window = yield* Effect.fromOption(Option.orElse(of, windowHere), () => new NavigationUnsupported())
+    const navigation = yield* Effect.fromOption(historyOf(window), () => new NavigationUnsupported())
     // Native where the browser has it, unless the emulation is asked for.
-    const mode: CommitMode = Bool.match(hasNativePrecommit() && preferred !== "emulated", {
+    const mode: CommitMode = Bool.match(hasNativePrecommit(window) && preferred !== "emulated", {
       onTrue: () => "native",
       onFalse: () => "emulated",
     })
@@ -520,6 +527,7 @@ const makeBrowser = (preferred?: CommitMode) =>
 
 /** The browser's Navigation API, with the native deferred commit where the
  * browser has it and the emulation elsewhere. `prefer` forces one of the two. It
- * provides the history, and how it commits (`BrowserNavigation`). */
-export const layerBrowser = (prefer?: CommitMode): Layer.Layer<Navigation | BrowserNavigation, NavigationUnsupported> =>
-  Layer.effectContext(makeBrowser(prefer))
+ * provides the history, and how it commits (`BrowserNavigation`). The history is the
+ * window's given (an iframe's, a popup's), and the page's own by default. */
+export const layerBrowser = (prefer?: CommitMode, window?: Window): Layer.Layer<Navigation | BrowserNavigation, NavigationUnsupported> =>
+  Layer.effectContext(makeBrowser(prefer, Option.fromNullishOr(window)))
