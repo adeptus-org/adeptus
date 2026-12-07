@@ -18,6 +18,7 @@ import type { OutletOptions } from "./Outlet"
 import type { ErrorViewProps, View } from "./View"
 import * as Page from "./Page"
 import * as Transitions from "./Transitions"
+import * as WebStore from "./WebStore"
 import { unsafeCoerce } from "../core/coerce"
 import { LATE_QUEUE, LateEntry, PAYLOAD_ID, ServerPayload } from "../core/ServerPayload"
 
@@ -96,8 +97,8 @@ export const StartError = Schema.Union([NavigationUnsupported, Page.InvalidPages
 export type StartError = typeof StartError.Type
 
 const storages: Record<Storage, Layer.Layer<Store.Store>> = {
-  session: Store.layerSessionStorage,
-  local: Store.layerLocalStorage,
+  session: WebStore.layerSessionStorage,
+  local: WebStore.layerLocalStorage,
   memory: Store.layerMemory,
 }
 

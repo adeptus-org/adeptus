@@ -460,8 +460,8 @@ El detalle:
   la vez, compartida y que sigue aunque quien la pidió deje de esperar. Cada escritura, expiración o
   invalidación avanza un reloj: una carga solo escribe si nada tocó su clave o sus tags desde que empezó,
   así que una respuesta tardía nunca pisa una más nueva. Detrás de la memoria, `Persistence` de Effect
-  sobre el `KeyValueStore` que elige la Layer (`layerMemory`, `layerSessionStorage`,
-  `layerLocalStorage`) guarda lo que la ruta declara en `persist`, con los plazos de su respuesta. Cada
+  sobre el `KeyValueStore` que elige la Layer (`Store.layerMemory`, o en web `WebStore.layerSessionStorage` y
+  `WebStore.layerLocalStorage`) guarda lo que la ruta declara en `persist`, con los plazos de su respuesta. Cada
   clave lleva una versión (un token por escritura, distinto entre pestañas) para descartar fotos viejas
   del historial. La memoria comprueba cada cinco minutos qué entradas llevan cinco minutos sin uso.
   Conserva las visibles y las que tienen cargas, escrituras o parches pendientes. Las claves son por entidad (la opción `key` de la ruta), así que dos rutas que muestran
