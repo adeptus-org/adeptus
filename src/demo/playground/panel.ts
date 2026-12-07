@@ -1,0 +1,173 @@
+import { Effect, FiberSet, Option, Ref, Schema, SubscriptionRef } from "effect"
+import { Navigation, Store } from "../../router/advanced"
+import { BrowserNavigation, NavigationMode, Storage, WebRouter } from "../../router/web"
+import { app } from "../app/app"
+import { atlasId, ProjectId } from "../app/projects/domain"
+import { ProjectById } from "../app/projects/queries"
+import { project } from "../app/projects/routes"
+import { DemoUser, SignedIn } from "../app/session"
+import { HoldAlice, NextScenario, Scenario } from "./api.fake"
+
+// The demo's panel: not part of an app, but what shows the router at work. It chooses
+// how the router runs (each choice is kept in localStorage and takes effect on a
+// reload), who is signed in, and what the next request to the server does.
+
+/** A choice the panel keeps in localStorage, decoded with its schema: the default
+ * when there is none, or one the schema does not know. */
+const kept = <A extends string>(key: string, schema: Schema.Codec<A>, otherwise: NoInfer<A>): A =>
+  Option.getOrElse(Schema.decodeUnknownOption(schema)(localStorage.getItem(key)), () => otherwise)
+
+const PREFERENCE_KEY = "effect-router:commit"
+/** How the browser's history commits, as the panel chose it. */
+export const navigationMode: NavigationMode = kept(PREFERENCE_KEY, NavigationMode, "auto")
+
+// Where the store keeps what it holds besides memory.
+const STORAGE_KEY = "effect-router:storage"
+/** The cache's storage the panel chose. */
+export const storage: Storage = kept(STORAGE_KEY, Storage, "session")
+
+/** The router service, typed by the demo's app. */
+const AppRouter = WebRouter.typed(app)
+
+const orbitaId = Schema.decodeUnknownSync(ProjectId)("732215c3-80d5-42c1-b515-10842e90b860")
+const prismaId = Schema.decodeUnknownSync(ProjectId)("62f6c459-e617-40b8-8506-e77225feae2b")
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
+
+/** The panel beside the page, wired to the router and to the demo's services. It runs
+ * for as long as its scope: closed (a hot reload), every listener goes with it. */
+export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect.gen(function*() {
+  const router = yield* AppRouter
+  const scenario = yield* NextScenario
+  const signedIn = yield* SignedIn
+  const holdAlice = yield* HoldAlice
+  // What the page's buttons start runs in the program's scope.
+  const run = yield* FiberSet.makeRuntime<NextScenario | Store.Store>()
+
+  const controls = yield* Effect.acquireRelease(
+    Effect.sync(() => new AbortController()),
+    (controller) => Effect.sync(() => controller.abort()),
+  )
+  const listen = (control: HTMLElement, type: string, handler: () => void) =>
+    control.addEventListener(type, handler, { signal: controls.signal })
+
+  // What the next project load does: a Ref the loader reads.
+  const resetScenario = () => {
+    document.querySelector<HTMLInputElement>('input[name="scenario"][value="success"]')!.checked = true
+  }
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="scenario"]')) {
+    listen(input, "change", () => {
+      const next = Schema.decodeUnknownOption(Scenario)(input.value)
+      if (Option.isSome(next)) run(Ref.set(scenario, next.value))
+    })
+  }
+
+  // The session -------------------------------------------------------------
+  // Alice or Bob: the router follows the change at once, on the page it is on.
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="user"]')) {
+    input.checked = input.value === firstUser
+    listen(input, "change", () => {
+      const user = Schema.decodeUnknownOption(DemoUser)(input.value)
+      if (Option.isNone(user)) return
+      document.cookie = `demo-user=${user.value}; path=/; samesite=lax`
+      run(SubscriptionRef.set(signedIn, user.value))
+    })
+  }
+  // While checked, Alice's inbox answers only when it is unchecked: her late answer,
+  // after Bob signed in, is never shown.
+  const hold = document.querySelector<HTMLInputElement>("#hold-alice")!
+  listen(hold, "change", () => run(SubscriptionRef.set(holdAlice, hold.checked)))
+
+  // The commit mode -------------------------------------------------------
+  const native = Navigation.hasNativePrecommit()
+  const { mode } = yield* BrowserNavigation
+  $("#mode").textContent = mode === "native" ? "nativo" : "emulado"
+  $("#mode").className = mode === "native" ? "mode-native" : ""
+  $("#mode-explained").textContent = mode === "native"
+    ? "Este navegador tiene NavigationPrecommitController: cada navegación espera sus datos en un precommitHandler, y el navegador muestra su propio indicador de carga."
+    : native
+    ? "Emulación forzada: el evento navigate se cancela con preventDefault(), se cargan los datos y se navega otra vez con una marca en info."
+    : "Este navegador no tiene precommitHandler: el evento navigate se cancela con preventDefault(), se cargan los datos y se navega otra vez con una marca en info."
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="commit"]')) {
+    input.checked = input.value === navigationMode
+    if (input.value === "native" && !native) input.disabled = true
+    listen(input, "change", () => {
+      localStorage.setItem(PREFERENCE_KEY, input.value)
+      location.reload()
+    })
+  }
+
+  // The cache's storage ------------------------------------------------------
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="storage"]')) {
+    input.checked = input.value === storage
+    listen(input, "change", () => {
+      localStorage.setItem(STORAGE_KEY, input.value)
+      location.reload()
+    })
+  }
+  listen($("#clear-storage"), "click", () => {
+    for (const area of [sessionStorage, localStorage]) {
+      for (const key of Object.keys(area)) if (key.startsWith("effect-router") && key !== STORAGE_KEY && key !== PREFERENCE_KEY) area.removeItem(key)
+    }
+    location.reload()
+  })
+
+  // Other ways to navigate ------------------------------------------------
+  const told = $("#navigate-result")
+  listen($("#via-navigation"), "click", () => {
+    // Not the router's API: the browser's own, which the router hears like any other.
+    const move = window.navigation.navigate(project.href({ id: orbitaId }))
+    move.committed?.catch(() => undefined)
+    move.finished?.catch(() => undefined)
+  })
+  listen($("#via-location"), "click", () => {
+    location.href = project.href({ id: prismaId })
+  })
+  listen($("#via-router"), "click", () => {
+    told.textContent = "router.navigate(…) en curso"
+    run(
+      router.navigate(project.href({ id: atlasId })).pipe(
+        Effect.match({
+          onSuccess: (result) => `router.navigate → ${result._tag} ${result.href}`,
+          onFailure: (error) => `router.navigate → ${error._tag}: ${error.message}`,
+        }),
+        Effect.tap((text) => Effect.sync(() => (told.textContent = text))),
+      ),
+    )
+  })
+  listen($("#via-back"), "click", () => run(router.back))
+  listen($("#via-reload"), "click", () => run(router.reload))
+  // Every project made old from outside the router, in the store it reads: the one on
+  // screen is loaded again behind what is shown.
+  listen($("#invalidate-projects"), "click", () => {
+    told.textContent = "ProjectById.invalidate() en el Store de la app"
+    run(ProjectById.invalidate())
+  })
+
+  // The status bar ----------------------------------------------------------
+  let shown = -1
+  let actionsSeen = router.snapshot().actions
+  const status = () => {
+    const state = router.snapshot()
+    const screen = state.screen
+    $("#current-path").textContent = location.pathname + location.search + location.hash
+    $("#source").textContent = {
+      network: "red",
+      cache: "cache",
+      "stale-cache": "cache vieja, revalidando",
+      stored: `guardados en ${storage === "local" ? "localStorage" : "sessionStorage"}, revalidando`,
+      persisted: "guardados en la entrada, revalidando",
+    }[state.source]
+    $("#pending").textContent = state.pending
+      ? `cargando ${state.pending.href}`
+      : screen._tag === "Loading"
+      ? "cargando (commit inmediato)"
+      : "listo"
+    if (state.linkFailure || screen.screenId !== shown || state.actions !== actionsSeen) resetScenario()
+    shown = screen.screenId
+    actionsSeen = state.actions
+  }
+  status()
+  yield* Effect.acquireRelease(Effect.sync(() => router.subscribe(status)), (stop) => Effect.sync(stop))
+  return yield* Effect.never
+})

@@ -37,19 +37,21 @@ it("loads a route's lazy error view before it draws the address that does not de
       params: Schema.Struct({ n: Schema.FiniteFromString }),
       load: () => Effect.succeed(1),
     })
-    const pages = [Page.of(item, {
-      views: {
-        ready: () => document.createTextNode("item"),
-        error: Page.lazy(() => {
-          imports++
-          return Promise.resolve(() => document.createTextNode("the item's own error"))
-        }),
+    const site = WebRouter.define({ routes: [item], pages: {
+      item: {
+        views: {
+          ready: () => document.createTextNode("item"),
+          error: Page.lazy(() => {
+            imports++
+            return Promise.resolve(() => document.createTextNode("the item's own error"))
+          }),
+        },
       },
-    })]
+    } })
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     yield* Layer.buildWithScope(
-      WebRouter.layer({ routes: [item], pages, root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/items/x") }))),
+      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/items/x") }))),
       scope,
     )
     yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("the item's own error"))

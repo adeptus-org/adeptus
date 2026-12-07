@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route } from "../src/router"
 import { Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 const SECRET = "s3cr3t-token-value"
 const fetches = { account: 0, token: 0 }
@@ -33,11 +33,14 @@ const settings = Route.define("/settings", {
 const tokenPage = Route.define("/token", { id: "token", load: () => Route.query(ApiToken, {}) })
 const routes = [settings, tokenPage] as const
 const text = (document: Document, value: string) => document.createTextNode(value)
-const pages = [
-  Page.of(settings, { views: { ready: (props) => text(props.document, props.data.name) } }),
-  Page.of(tokenPage, { views: { ready: (props) => text(props.document, Redacted.value(props.data.token)) } }),
-]
-const handle = ServerRouter.handler({ routes, pages, template: `<!doctype html><html><body><main id="view"></main></body></html>`, dom: (html) => parseHTML(html) })
+const app = WebRouter.define({ routes, pages: {
+  settings: { views: { ready: (props) => text(props.document, props.data.name) } },
+  token: { views: { ready: (props) => text(props.document, Redacted.value(props.data.token)) } },
+} })
+const handle = ServerRouter.handler(app, {
+  template: `<!doctype html><html><body><main id="view"></main></body></html>`,
+  dom: (html) => parseHTML(html),
+})
 
 const render = (path: string, warnings: Array<string>) =>
   Effect.runPromise(Effect.gen(function*() {

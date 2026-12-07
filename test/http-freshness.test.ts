@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 import { parseHTML } from "linkedom"
 import type { AnyRoute, RouterService } from "../src/router"
 
@@ -166,9 +166,10 @@ describe("a no-cache answer shipped by a server's render", () => {
     const page = Route.define("/p/:id", { id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
     const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
     const routes = [home, page] as const
-    const handle = ServerRouter.handler({
-      routes,
-      pages: [Page.of(home, { views: { ready: (props) => props.document.createTextNode(props.data) } }), Page.of(page, { views: { ready: (props) => props.document.createTextNode(props.data) } })],
+    const handle = ServerRouter.handler(WebRouter.define({ routes, pages: {
+      home: { views: { ready: (props) => props.document.createTextNode(props.data) } },
+      p: { views: { ready: (props) => props.document.createTextNode(props.data) } },
+    } }), {
       template: `<!doctype html><html><body><main id="view"></main></body></html>`,
       dom: (html) => parseHTML(html),
     })

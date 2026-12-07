@@ -5,7 +5,7 @@ import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src/router"
 import { Navigation } from "../src/router/advanced"
-import { Page, WebRouter } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 import type { ViewTools } from "../src/router/web"
 
 const built = <A, E>(layer: Layer.Layer<A, E>) =>
@@ -22,22 +22,24 @@ it("ends the page on screen when a layout's view throws over it", () =>
     const team = Route.define("/team", { id: "team", load: () => Effect.succeed("team"), children: [member] })
     // Each time the home page is drawn: what it was given, and what its link was told.
     const drawn: Array<{ readonly tools: ViewTools; readonly told: Array<string> }> = []
-    const pages = [
-      Page.of(home, { views: { ready: (props) => {
-        const told: Array<string> = []
-        drawn.push({ tools: props, told })
-        props.linkState("/team/member", (state) => told.push(state._tag))
-        return document.createElement("p")
-      } } }),
-      Page.of(team, { views: { ready: () => {
-        throw new Error("the layout cannot draw")
-      } } }),
-      Page.of(member, { views: { ready: () => document.createElement("p") } }),
-    ]
-    const app = yield* built(WebRouter.layer({
-      routes: [home, team], pages, root: document.createElement("main"),
-    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
-    const router = yield* WebRouter.typed([home, team]).pipe(Effect.provide(app.context))
+    const site = WebRouter.define({
+      routes: [home, team],
+      pages: {
+        home: { views: { ready: (props) => {
+          const told: Array<string> = []
+          drawn.push({ tools: props, told })
+          props.linkState("/team/member", (state) => told.push(state._tag))
+          return document.createElement("p")
+        } } },
+        team: { views: { ready: () => {
+          throw new Error("the layout cannot draw")
+        } } },
+        member: { views: { ready: () => document.createElement("p") } },
+      },
+    })
+    const app = yield* built(WebRouter.layer(site, { root: document.createElement("main") })
+      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
+    const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(1))
     const first = drawn[0]!
     expect(first.tools.signal.aborted).toBe(false)

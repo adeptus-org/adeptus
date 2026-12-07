@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 import type { AnyRoute, RouterService } from "../src/router"
 
 class NoOwner extends Schema.TaggedError<NoOwner>()("NoOwner", { id: Schema.String }) {}
@@ -82,9 +82,9 @@ function app(options: { readonly ownerFails?: boolean } = {}) {
   const services = Layer.mergeAll(Viewer.layer, ProjectById.layer, OwnerOf.layer)
 
   const text = (document: Document, value: string) => document.createTextNode(value)
-  const pages = [
-    Page.of(home, { views: { ready: (props) => text(props.document, props.data) } }),
-    Page.of(layout, {
+  const app = WebRouter.define({ routes, pages: {
+    home: { views: { ready: (props) => text(props.document, props.data) } },
+    layout: {
       views: {
         ready: (props) => {
           const outlet = props.document.createElement("section")
@@ -92,14 +92,14 @@ function app(options: { readonly ownerFails?: boolean } = {}) {
           return outlet
         },
       },
-    }),
-    Page.of(deferred, { views: { ready: (props) => text(props.document, props.data.id) } }),
-    Page.of(criticalLayout, { views: { ready: (props) => props.document.createElement("section") } }),
-    Page.of(critical, { views: { ready: (props) => text(props.document, props.data.owner.name) } }),
-    Page.of(projectLayout, { views: { ready: (props) => props.document.createElement("section") } }),
-    Page.of(viewerPage, { views: { ready: (props) => text(props.document, props.data.name) } }),
-  ]
-  return { log, routes, services, pages }
+    },
+    deferred: { views: { ready: (props) => text(props.document, props.data.id) } },
+    "critical-layout": { views: { ready: (props) => props.document.createElement("section") } },
+    critical: { views: { ready: (props) => text(props.document, props.data.owner.name) } },
+    "project-layout": { views: { ready: (props) => props.document.createElement("section") } },
+    "viewer-page": { views: { ready: (props) => text(props.document, props.data.name) } },
+  } })
+  return { log, routes, services, app }
 }
 
 /** The millisecond of the first line of the log that names it, or null. */
@@ -151,9 +151,7 @@ const navigateTo = (
 /** A server answering `href`: when each chunk of its body went out, and the log. */
 const serve = (href: string) => {
   const a = app()
-  const handle = ServerRouter.handler({
-    routes: a.routes,
-    pages: a.pages,
+  const handle = ServerRouter.handler(a.app, {
     template: `<!doctype html><html><body><main id="view"></main></body></html>`,
     dom: (html) => parseHTML(html),
   })

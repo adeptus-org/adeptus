@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
-import { atlasId, ProjectId, type ProjectCard } from "../src/demo/shared/domain/project"
-import { catalogView } from "../src/demo/shared/pages/catalog.ui"
+import { catalogView } from "../src/demo/app/catalog/catalog.view"
+import { atlasId, ProjectId, type ProjectCard } from "../src/demo/app/projects/domain"
+import { project } from "../src/demo/app/projects/routes"
 import { Route } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { Page, RoutesMismatch, WebRouter } from "../src/router/web"
@@ -13,12 +14,14 @@ it("rejects a typed tree that repeats one route in place of another", () =>
     const a = Route.define("/a", { id: "a", load: () => Effect.succeed("a") })
     const b = Route.define("/b", { id: "b", load: () => Effect.succeed("b") })
     const ready = () => document.createElement("p")
-    const built = yield* Layer.build(WebRouter.layer({
-      routes: [a, b],
-      pages: [Page.of(a, { views: { ready } }), Page.of(b, { views: { ready } })],
-      root: document.createElement("main"),
-    }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/b"), storage: "memory" }))))
-    const exit = yield* Effect.exit(WebRouter.typed([a, a]).pipe(Effect.provide(built)))
+    const site = WebRouter.define({ routes: [a, b], pages: {
+      a: { views: { ready } },
+      b: { views: { ready } },
+    } })
+    const built = yield* Layer.build(WebRouter.layer(site, { root: document.createElement("main") }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/b"), storage: "memory" }))))
+    // The same route twice: another tree, though every route of it was built.
+    const repeated = WebRouter.define({ routes: [a, a], pages: { a: { views: { ready } } } })
+    const exit = yield* Effect.exit(WebRouter.typed(repeated).pipe(Effect.provide(built)))
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(RoutesMismatch)
   }).pipe(Effect.scoped)))
 
@@ -33,7 +36,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     })
     const statuses: Array<string> = []
     const frames: Array<AbortSignal> = []
-    const page = Page.of(route, { views: {
+    const site = WebRouter.define({ routes: [route], pages: { page: { views: {
       frame: (props) => {
         frames.push(props.signal)
         props.actionState("save", (state) => statuses.push(state._tag))
@@ -47,12 +50,10 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
         ready.resolve()
         return document.createElement("p")
       },
-    } })
+    } } } })
     const scope = yield* Scope.make()
-    const built = yield* Layer.buildWithScope(WebRouter.layer({
-      routes: [route], pages: [page], root: document.createElement("main"),
-    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))), scope)
-    const router = yield* WebRouter.typed([route]).pipe(Effect.provide(built))
+    const built = yield* Layer.buildWithScope(WebRouter.layer(site, { root: document.createElement("main") }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))), scope)
+    const router = yield* WebRouter.typed(site).pipe(Effect.provide(built))
     expect(router.snapshot().screen._tag).toBe("Loading")
     yield* Deferred.succeed(loaded, undefined)
     yield* Effect.promise(() => ready.promise)
@@ -114,19 +115,19 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
     linkState: (href, _notify, options) => signals.set(href, options!.until!),
     actionState: noop, submitState: noop, onPage: noop, store: { update: noop, invalidate: noop },
     onUpdate: (notify) => { update = notify },
-  }, (project) => "/" + project))
+  }))
   const row = host.querySelector('[data-project="atlas"]')!
   const titles = () => Array.from(host.querySelectorAll(".project-title"), (n) => n.textContent)
   update({ data: [prisma, { ...atlas, title: "Atlas II" }], resources: {}, search: {} })
   expect(titles()).toEqual(["Prisma", "Atlas II"])
   expect(host.querySelector('[data-project="atlas"]')).toBe(row)
-  expect(signals.get("/" + orbita.id)?.aborted).toBe(true)
-  expect(signals.get("/" + prisma.id)?.aborted).toBe(false)
+  expect(signals.get(project.href({ id: orbita.id }))?.aborted).toBe(true)
+  expect(signals.get(project.href({ id: prisma.id }))?.aborted).toBe(false)
   update({ data: [], resources: {}, search: {} })
   expect(host.querySelector(".project-list")!.textContent).toBe("Ningún proyecto coincide.")
-  expect(signals.get("/" + prisma.id)?.aborted).toBe(true)
+  expect(signals.get(project.href({ id: prisma.id }))?.aborted).toBe(true)
   update({ data: [atlas], resources: {}, search: {} })
   expect(titles()).toEqual(["Atlas"])
   lifetime.abort()
-  expect(signals.get("/" + atlas.id)?.aborted).toBe(true)
+  expect(signals.get(project.href({ id: atlas.id }))?.aborted).toBe(true)
 })

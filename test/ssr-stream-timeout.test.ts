@@ -4,7 +4,7 @@ import { parseHTML } from "linkedom"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src/router"
 import { ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 const template = "<html><body><main id=view></main></body></html>"
 const dom = (html: string) => parseHTML(html)
@@ -18,13 +18,15 @@ const page = Route.define("/", {
   load: () => Route.query(Headline, {}),
   resources: () => ({ slow: Route.query(Slow, {}) }),
 })
-const pages = [Page.of(page, { views: { ready: ({ document, data }) => document.createTextNode(data) } })]
+const site = WebRouter.define({ routes: [page], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
 
 /** A handler whose late query never answers, and what it saw of its own end. */
 const setup = (streamTimeout?: Duration.Input) => {
   const seen = { fetchAborted: false, released: false }
-  const handle = ServerRouter.handler({
-    routes: [page], pages, template, dom, ...(streamTimeout ? { streamTimeout } : {}),
+  const handle = ServerRouter.handler(site, {
+    template,
+    dom,
+    ...(streamTimeout ? { streamTimeout } : {}),
     requestLayer: () => Layer.mergeAll(
       Headline.toLayer(() => Effect.succeed("headline")),
       Slow.toLayer(Effect.acquireRelease(

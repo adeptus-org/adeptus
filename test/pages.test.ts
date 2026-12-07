@@ -2,8 +2,10 @@
 import { Effect, Exit, Layer } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src/router"
+import type { AnyRoute } from "../src/router"
 import { Navigation } from "../src/router/advanced"
-import { InvalidPages, Page, RootNotFound, WebRouter } from "../src/router/web"
+import { InvalidPages, RootNotFound, WebRouter } from "../src/router/web"
+import type { PagesOf } from "../src/router/web"
 
 const text = (value: string) => () => document.createTextNode(value)
 const child = Route.define("/a/b", { id: "child", load: () => Effect.succeed("child") })
@@ -12,25 +14,27 @@ const inner = Route.define("/a/c", { id: "inner", load: () => Effect.succeed("in
 const outer = Route.define("/a", { id: "outer", load: () => Effect.succeed("outer"), children: [child, inner] })
 const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
 const routes = [home, outer]
-// The same id, another route: not the tree's.
-const impostor = Route.define("/a/c/d", { id: "grandchild", load: () => Effect.succeed("other") })
+// The same id as `grandchild`, another route.
+const impostor = Route.define("/x", { id: "grandchild", load: () => Effect.succeed("other") })
 
-const all = [
-  Page.of(home, { views: { ready: text("home") } }),
-  Page.of(outer, { views: { ready: text("outer") } }),
-  Page.of(child, { views: { ready: text("child") } }),
-  Page.of(inner, { views: { ready: text("inner") } }),
-  Page.of(grandchild, { views: { ready: text("grandchild") } }),
-]
+const all = {
+  home: { views: { ready: text("home") } },
+  outer: { views: { ready: text("outer") } },
+  child: { views: { ready: text("child") } },
+  inner: { views: { ready: text("inner") } },
+  grandchild: { views: { ready: text("grandchild") } },
+}
 
-/** Builds the router with pages the types are told nothing about. */
-const build = (pages: ReadonlyArray<Page.Any>, root: string | HTMLElement = document.createElement("main")) =>
+/** Builds the router with pages and routes the types are told nothing about: what
+ * JavaScript, or a type too wide, can hand it. */
+const build = (
+  pages: Readonly<Record<string, unknown>>,
+  root: string | HTMLElement = document.createElement("main"),
+  tree: ReadonlyArray<AnyRoute> = routes,
+) =>
   Effect.runPromise(Effect.exit(Effect.scoped(Layer.build(
-    WebRouter.layer({
-      routes,
-      pages: pages as typeof all,
-      root,
-    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))),
+    WebRouter.layer(WebRouter.define({ routes: tree, pages: pages as PagesOf<typeof tree> }), { root })
+      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))),
   ))))
 
 const failure = (exit: Exit.Exit<unknown, unknown>) =>
@@ -40,19 +44,19 @@ it("builds with one page for each route of the tree", async () => {
   expect(Exit.isSuccess(await build(all))).toBe(true)
 })
 
-it("fails, typed, with the pages missing, duplicated or of a route outside the tree", async () => {
-  const missing = failure(await build(all.filter((page) => page.route !== grandchild)))
-  expect(missing).toBeInstanceOf(InvalidPages)
-  expect(missing).toMatchObject({ missing: ["grandchild"], duplicated: [], foreign: [] })
+it("fails, typed, with a page missing or under an id no route has", async () => {
+  const { grandchild: _left, ...missing } = all
+  expect(failure(await build(missing))).toMatchObject({ _tag: "InvalidPages", missing: ["grandchild"], extra: [], shared: [] })
 
-  const duplicated = failure(await build([...all, Page.of(child, { views: { ready: text("again") } })]))
-  expect(duplicated).toMatchObject({ missing: [], duplicated: ["child"], foreign: [] })
+  const extra = failure(await build({ ...all, stray: { views: { ready: text("stray") } } }))
+  expect(extra).toBeInstanceOf(InvalidPages)
+  expect(extra).toMatchObject({ missing: [], extra: ["stray"], shared: [] })
+  expect((extra as InvalidPages).message).toContain("stray")
+})
 
-  const foreign = failure(
-    await build([...all.filter((page) => page.route !== grandchild), Page.of(impostor, { views: { ready: text("x") } })]),
-  )
-  expect(foreign).toMatchObject({ missing: ["grandchild"], duplicated: [], foreign: ["grandchild"] })
-  expect((foreign as InvalidPages).message).toContain("grandchild")
+it("fails, typed, when two routes of the tree share an id: a page names one route only", async () => {
+  const shared = failure(await build(all, document.createElement("main"), [...routes, impostor]))
+  expect(shared).toMatchObject({ _tag: "InvalidPages", missing: [], extra: [], shared: ["grandchild"] })
 })
 
 it("fails, typed, when the root is not in the document", async () => {

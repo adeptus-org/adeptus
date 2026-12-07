@@ -7,7 +7,7 @@ import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 let fetches = 0
 class Feed extends Query.Service<Feed>()("test/lifetime/Feed", { success: Schema.String, freshness: "http" }) {
@@ -21,12 +21,10 @@ class Feed extends Query.Service<Feed>()("test/lifetime/Feed", { success: Schema
 }
 const feed = Route.define("/feed", { id: "feed", load: () => Route.query(Feed, {}) })
 const routes = [feed] as const
-const pages = [Page.of(feed, { views: { ready: (props) => props.document.createTextNode(props.data) } })]
+const app = WebRouter.define({ routes, pages: { feed: { views: { ready: (props) => props.document.createTextNode(props.data) } } } })
 
 it("an adopted entry is fresh for what its response said (max-age=2), not the query's 30 seconds", async () => {
-  const handle = ServerRouter.handler({
-    routes,
-    pages,
+  const handle = ServerRouter.handler(app, {
     template: `<!doctype html><html><body><main id="view"></main></body></html>`,
     dom: (html) => parseHTML(html),
   })

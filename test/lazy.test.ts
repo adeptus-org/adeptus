@@ -5,7 +5,7 @@ import { LinkStatus, Route } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
-import type { View } from "../src/router/web"
+import type { Definition, View } from "../src/router/web"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -19,10 +19,9 @@ const flakyModule = <V>(view: V) => {
   return { module, load }
 }
 
-/** Builds the router over a history in memory, drawn into `host`. */
+/** Builds the app's router over a history in memory, drawn into `host`. */
 const mount = <const Routes extends ReadonlyArray<AnyRoute>>(
-  routes: Routes,
-  pages: ReadonlyArray<Page.Any>,
+  app: Definition<Routes>,
   start: string,
 ) =>
   Effect.gen(function*() {
@@ -30,14 +29,10 @@ const mount = <const Routes extends ReadonlyArray<AnyRoute>>(
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`)
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(
-      WebRouter.layer({
-        routes,
-        pages: pages as never,
-        root: host,
-      }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
+      WebRouter.layer(app, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
       scope,
     )
-    const router = (yield* Effect.provide(WebRouter.typed(routes), context)) as RouterService<AnyRoute>
+    const router: RouterService<AnyRoute> = yield* Effect.provide(WebRouter.typed(app), context)
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     return { host, memory, router, close: Scope.close(scope, Exit.void) }
   })
@@ -72,11 +67,11 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
       }, { key: "card" })
       return box
     }
-    const pages = [
-      Page.of(home, { views: { ready: homeView } }),
-      Page.of(target, { views: { ready: Page.lazy(lazy.load) } }),
-    ]
-    const { close, host, memory, router } = yield* mount([home, target], pages, "/")
+    const app = WebRouter.define({
+      routes: [home, target],
+      pages: { home: { views: { ready: homeView } }, target: { views: { ready: Page.lazy(lazy.load) } } },
+    })
+    const { close, host, memory, router } = yield* mount(app, "/")
 
     // 1. From the origin, a when-ready route: its loader succeeds, its module fails.
     const first = yield* Effect.exit(router.navigate("/target", { key: "card" }))
@@ -117,11 +112,14 @@ it("fails an immediate commit whose module cannot be had, drawn by the app's vie
     const feed = Route.define("/feed", { id: "feed", load: () => Effect.succeed("feed"), commit: "immediate" })
     const ready = flakyModule<View<Page.Props<typeof feed, "ready">>>((props) => text(`ready ${props.data}`))
     const loading = flakyModule<View<Page.Props<typeof feed, "loading">>>(() => text("feed skeleton"))
-    const pages = [
-      Page.of(home, { views: { ready: (props) => text(`ready ${props.data}`) } }),
-      Page.of(feed, { views: { ready: Page.lazy(ready.load), loading: Page.lazy(loading.load) } }),
-    ]
-    const { close, host, memory, router } = yield* mount([home, feed], pages, "/")
+    const app = WebRouter.define({
+      routes: [home, feed],
+      pages: {
+        home: { views: { ready: (props) => text(`ready ${props.data}`) } },
+        feed: { views: { ready: Page.lazy(ready.load), loading: Page.lazy(loading.load) } },
+      },
+    })
+    const { close, host, memory, router } = yield* mount(app, "/")
 
     // The URL moves at once; with no module, the app's loading view, then its error
     // view. A Ready screen has its views: this one is a failure, with the import's own.

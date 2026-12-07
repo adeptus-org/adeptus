@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 const Project = Schema.Struct({ id: Schema.String, title: Schema.String })
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
@@ -39,9 +39,9 @@ const element = (document: Document, tag: string, text: string) => {
   made.textContent = text
   return made
 }
-const pages = [
-  Page.of(home, { views: { ready: (props) => element(props.document, "p", props.data) } }),
-  Page.of(layout, {
+const app = WebRouter.define({ routes, pages: {
+  home: { views: { ready: (props) => element(props.document, "p", props.data) } },
+  layout: {
     views: {
       ready: (props) => {
         const shell = element(props.document, "header", props.data.title)
@@ -52,12 +52,12 @@ const pages = [
         return fragment
       },
     },
-  }),
-  Page.of(detail, { views: { ready: (props) => element(props.document, "h1", props.data.title) } }),
-]
+  },
+  detail: { views: { ready: (props) => element(props.document, "h1", props.data.title) } },
+} })
 
 const template = `<!doctype html><html><head><title>t</title></head><body><main id="view"></main></body></html>`
-const handle = ServerRouter.handler({ routes, pages, template, dom: (html) => parseHTML(html) })
+const handle = ServerRouter.handler(app, { template, dom: (html) => parseHTML(html) })
 
 const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {

@@ -4,7 +4,7 @@ import { Effect, Exit, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src/router"
 import { Navigation } from "../src/router/advanced"
-import { Page, WebRouter } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 it("a page kept across another search redraws its frame with it, and stays as it was", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -16,8 +16,8 @@ it("a page kept across another search redraws its frame with it, and stays as it
       load: () => Effect.succeed("board"),
     })
     const inputs: Array<HTMLInputElement> = []
-    const pages = [
-      Page.of(board, {
+    const site = WebRouter.define({ routes: [board], pages: {
+      board: {
         views: {
           frame: (props) => {
             const frame = document.createElement("section")
@@ -35,15 +35,13 @@ it("a page kept across another search redraws its frame with it, and stays as it
             return input
           },
         },
-      }),
-    ]
+      },
+    } })
     const host = document.createElement("main")
     document.body.append(host)
     const scope = yield* Scope.make()
-    const built = yield* Layer.buildWithScope(WebRouter.layer({
-      routes: [board], pages, root: host,
-    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/board?tab=a") }))), scope)
-    const router = yield* WebRouter.typed([board]).pipe(Effect.provide(built))
+    const built = yield* Layer.buildWithScope(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/board?tab=a") }))), scope)
+    const router = yield* WebRouter.typed(site).pipe(Effect.provide(built))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     expect(host.querySelector(".frame h1")?.textContent).toBe("tab a")
     const input = inputs[0]!
