@@ -1,0 +1,153 @@
+import { Array as Arr, Boolean as Bool, Deferred, Effect, Fiber, Layer, Match, MutableRef, Option, Schema } from "effect"
+import { changesFragment, Navigation, NavigationCancelled } from "./Navigation"
+import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo, Started } from "./Navigation"
+import { makeRunner } from "./Runner"
+import type { Runner } from "./Runner"
+
+/**
+ * The history in an array: no browser at all, for tests and a server's render. A
+ * navigation to an address the router does not claim is pushed as it is, as a
+ * document load would be.
+ */
+
+/** What can be held before the URL moves: a push or a replace. */
+type Holdable = "push" | "replace"
+
+/** One entry of the history in memory. Its state is written as the browser's is. */
+export const MemoryEntry = Schema.Struct({
+  url: Schema.instanceOf(URL),
+  state: Schema.mutableKey(Schema.Unknown),
+})
+export type MemoryEntry = typeof MemoryEntry.Type
+
+/** The history in memory: the entry it is at, those before it and those after it.
+ * There is always one it is at. */
+const MemoryHistory = Schema.Struct({
+  back: Schema.Array(MemoryEntry),
+  at: MemoryEntry,
+  forward: Schema.Array(MemoryEntry),
+})
+type MemoryHistory = typeof MemoryHistory.Type
+
+const entriesOf = (history: MemoryHistory): ReadonlyArray<MemoryEntry> => [...history.back, history.at, ...history.forward]
+
+/** How an entry comes into the history: after the one it is at, in place of those
+ * that were ahead; or in the place of the one it is at. */
+const entered: { readonly [Kind in Holdable]: (entry: MemoryEntry) => (history: MemoryHistory) => MemoryHistory } = {
+  push: (entry) => (history) => ({ back: [...history.back, history.at], at: entry, forward: [] }),
+  replace: (entry) => (history) => ({ ...history, at: entry }),
+}
+
+/** The history `delta` entries from where it is, if it has one there. */
+const traversed = (history: MemoryHistory, delta: number): Option.Option<MemoryHistory> => {
+  const entries = entriesOf(history)
+  const index = history.back.length + delta
+  return Option.map(Arr.get(entries, index), (at) => ({ back: entries.slice(0, index), at, forward: entries.slice(index + 1) }))
+}
+
+// structuredClone throws a DataCloneError for a value it cannot copy: an Option.
+const cloneState = Option.liftThrowable((state: unknown): unknown => structuredClone(state))
+
+/** Entries in an array, for tests. A navigation to an address the router does not
+ * claim is pushed as it is, as a document load would be. */
+export const makeMemory = (
+  initial: string,
+  options: { readonly state?: unknown; readonly activation?: NavigationKind } = {},
+) =>
+  Effect.gen(function*() {
+    const history = MutableRef.make<MemoryHistory>({ back: [], at: { url: new URL(initial), state: options.state }, forward: [] })
+    const at = () => MutableRef.get(history).at
+    /** Who decides the navigations, while someone listens. */
+    const listener = MutableRef.make(Option.none<{ readonly handler: NavigationHandler; readonly runner: Runner }>())
+
+    /** Runs the decision of a request, and moves the history (`commit`) once it is to
+     * be drawn. Gives what `navigate` is told: done once the entry moved, failed if it
+     * never does (cancelled, replaced). */
+    const go = (runner: Runner, request: NavigationRequest, commit: () => void): Started => {
+      const committed = Deferred.makeUnsafe<void, NavigationCancelled>()
+      const fiber = runner.start(request)
+      runner.fork(Effect.flatMap(Fiber.join(fiber), (decided) =>
+        Match.value(decided).pipe(
+          Match.tag("Commit", ({ render }) => Effect.andThen(Effect.andThen(Effect.sync(commit), Deferred.succeed(committed, undefined)), render)),
+          Match.tag("Cancel", () => Effect.void),
+          Match.exhaustive,
+        )).pipe(
+          // Already committed, the failure is no news: a Deferred is done once.
+          Effect.onExit(() => Deferred.fail(committed, new NavigationCancelled())),
+          Effect.ignore,
+        ))
+      return { committed: Deferred.await(committed) }
+    }
+    /** What the history moved at once is: committed already. */
+    const now = (commit: () => void): Started => {
+      commit()
+      return { committed: Effect.void }
+    }
+    /** Back, Forward and reload: the history has moved already, and the router follows
+     * if it is listening. */
+    const moved = (kind: "traverse" | "reload", info: RouterInfo) => {
+      const { url, state } = at()
+      for (const { runner } of Option.toArray(MutableRef.get(listener))) {
+        go(runner, { url, kind, deferred: false, formData: null, info, key: null, entryState: state, drawnByBrowser: false }, () => undefined)
+      }
+    }
+
+    const backend = Navigation.of({
+      currentUrl: () => at().url,
+      currentEntryId: at,
+      currentState: () => at().state,
+      activation: () => options.activation ?? "push",
+      // As the browser's: a value that cannot be cloned is not written, and the entry
+      // keeps what it had.
+      setState: (state) => {
+        for (const kept of Option.toArray(cloneState(state))) at().state = kept
+      },
+      listen: (handler) =>
+        Effect.gen(function*() {
+          const runner = yield* makeRunner(handler)
+          MutableRef.set(listener, Option.some({ handler, runner }))
+          yield* Effect.addFinalizer(() => Effect.sync(() => MutableRef.set(listener, Option.none())))
+        }),
+      navigate: (raw, { history: how = "auto", info, state }) => {
+        const from = at().url
+        const url = new URL(raw, from)
+        const kind: Holdable = Bool.match(how === "replace" || (how === "auto" && url.href === from.href), {
+          onTrue: () => "replace",
+          onFalse: () => "push",
+        })
+        const commit = () => void MutableRef.update(history, entered[kind]({ url, state }))
+        // A fragment of the same address is the history's own: what is being decided goes on.
+        if (changesFragment(from, url)) return now(commit)
+        const listening = MutableRef.get(listener)
+        return Option.match(Option.filter(listening, ({ handler }) => handler.claims(url)), {
+          onNone: () => {
+            for (const { runner } of Option.toArray(listening)) runner.cancel()
+            return now(commit)
+          },
+          onSome: ({ runner }) =>
+            go(runner, { url, kind, deferred: true, formData: null, info, key: info.key ?? null, entryState: state, drawnByBrowser: false }, commit),
+        })
+      },
+      traverse: (delta) => {
+        for (const next of Option.toArray(traversed(MutableRef.get(history), delta))) {
+          MutableRef.set(history, next)
+          moved("traverse", {})
+        }
+      },
+      reload: (info) => moved("reload", info),
+    })
+    return {
+      backend,
+      entries: () => entriesOf(MutableRef.get(history)).map((entry) => entry.url.pathname + entry.url.search + entry.url.hash),
+      index: () => MutableRef.get(history).back.length,
+      /** The current entry's state, as the router wrote it. */
+      state: () => at().state,
+      /** Writes the current entry's state behind the router's back, as another script could. */
+      setState: (state: unknown) => {
+        at().state = state
+      },
+    }
+  })
+
+export const layerMemory = (initial: string) =>
+  Layer.effect(Navigation, Effect.map(makeMemory(initial), ({ backend }) => backend))

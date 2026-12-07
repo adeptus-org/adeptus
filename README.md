@@ -87,7 +87,7 @@ import { start } from "effect-router/web"
 const app = await start({ routes, pages, root: "#view", provide: ProjectApiLive })  // rechaza con el error de arranque
 await app.navigate(project.href({ id }))   // resuelve con Committed | DocumentLoad, rechaza con el error tipado
 await app.back(); await app.forward(); await app.reload()
-app.subscribe((state) => …); app.snapshot(); app.mode; app.router   // el servicio de Effect
+app.subscribe((state) => …); app.snapshot(); app.router   // el servicio de Effect
 await app.dispose()                        // cierra el scope: lo que estaba en curso y lo que se pida después rechaza con AppDisposed
 ```
 
@@ -503,11 +503,14 @@ El detalle:
   los `Motion` de las rutas, y mueve el foco. Una pieza del enlace marcada
   `data-router-flight="nombre"` viaja hasta el elemento de la pantalla nueva con ese
   `view-transition-name` (en la demo, el arte del proyecto del catálogo a su ficha).
-- `navigation/Navigation.ts`: el servicio que habla con el navegador, con tres Layers:
-  - `native`: `intercept({ precommitHandler })`. La URL no se mueve hasta que el loader termina.
-  - `emulated`: para un navegador sin `precommitHandler`. Cancela el evento `navigate`, carga, y vuelve
-    a navegar con una marca en `info`, que se intercepta y se confirma al instante.
-  - `memory`: entradas en un array, para los tests.
+- `navigation/Navigation.ts`: el servicio de la historia que pide el core, sin nada del navegador.
+  Sus Layers están aparte:
+  - `navigation/Browser.ts`: la Navigation API. `layerBrowser` da la historia y `BrowserNavigation`,
+    con el modo en que confirma:
+    - `native`: `intercept({ precommitHandler })`. La URL no se mueve hasta que el loader termina.
+    - `emulated`: para un navegador sin `precommitHandler`. Cancela el evento `navigate`, carga, y
+      vuelve a navegar con una marca en `info`, que se intercepta y se confirma al instante.
+  - `navigation/Memory.ts`: entradas en un array, para los tests y el servidor.
 - `src/demo/`: la demo, ordenada como recomendamos ordenar una app. Arriba, dónde corre cada cosa;
   dentro de `shared/`, de qué se ocupa. Los archivos `*.ui.ts` son los únicos que crean DOM (vistas,
   layouts y el panel); el resto es lógica sin DOM.

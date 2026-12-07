@@ -57,7 +57,7 @@ import {
   ActionError,
   LoadError,
 } from "./errors"
-import { changesFragment, CommitMode, Navigation } from "../navigation/Navigation"
+import { changesFragment, Navigation } from "../navigation/Navigation"
 import type { Commit, Decision, NavigationRequest, RouterInfo } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
@@ -327,7 +327,6 @@ export const RouterState = Schema.Struct({
   linkFailure: Schema.NullOr(LinkFailure),
   origin: Schema.NullOr(Origin),
   source: Source,
-  mode: CommitMode,
 })
 
 /** The schema's type, typed by the routes. */
@@ -396,7 +395,6 @@ export interface RouterOptions<Rt extends AnyRoute> {
 }
 
 export interface Router<Rt extends AnyRoute> {
-  readonly mode: CommitMode
   readonly routes: ReadonlyArray<Rt>
   readonly state: SubscriptionRef.SubscriptionRef<RouterState<Rt>>
   readonly changes: Stream.Stream<RouterState<Rt>>
@@ -757,7 +755,6 @@ export const make = <Rt extends AnyRoute>(
       actions: {},
       runs: [],
       source: "network",
-      mode: backend.mode,
     })
     const now = () => SubscriptionRef.getUnsafe(ref)
 
@@ -867,10 +864,10 @@ export const make = <Rt extends AnyRoute>(
       Effect.suspend(() => {
         const href = address(url)
         const outcome: Committed = { _tag: "Committed", href }
-        return Option.match(Option.fromNullishOr(backend.navigate(url.href, { history, info: {} })?.committed), {
-          onNone: () => Effect.succeed(outcome),
-          onSome: (committed) => Effect.as(Effect.tryPromise({ try: () => committed, catch: () => new NavigationAborted({ href }) }), outcome),
-        })
+        return backend.navigate(url.href, { history, info: {} }).committed.pipe(
+          Effect.mapError(() => new NavigationAborted({ href })),
+          Effect.as(outcome),
+        )
       })
 
     // The app's schemas (what a route persists) may be asynchronous: they
@@ -2729,7 +2726,6 @@ export const make = <Rt extends AnyRoute>(
       })
 
     const router: Router<Tree> = {
-      mode: backend.mode,
       // Every route of the tree under the ones given: each is an Rt or under one.
       routes: unsafeCoerce<ReadonlyArray<Tree>>(allRoutes),
       // The state, read typed by the routes (see `typed`).

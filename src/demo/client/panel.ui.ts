@@ -1,6 +1,6 @@
 import { Effect, FiberSet, Option, Ref, Schema, SubscriptionRef } from "effect"
 import { Navigation } from "../../router/advanced"
-import { WebRouter } from "../../router/web"
+import { BrowserNavigation, WebRouter } from "../../router/web"
 import type { Storage } from "../../router/web"
 import { atlasId, ProjectId } from "../shared/domain/project"
 import { project, routes } from "../shared/routes"
@@ -77,9 +77,10 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
 
   // The commit mode -------------------------------------------------------
   const native = Navigation.hasNativePrecommit()
-  $("#mode").textContent = router.mode === "native" ? "nativo" : "emulado"
-  $("#mode").className = router.mode === "native" ? "mode-native" : ""
-  $("#mode-explained").textContent = router.mode === "native"
+  const { mode } = yield* BrowserNavigation
+  $("#mode").textContent = mode === "native" ? "nativo" : "emulado"
+  $("#mode").className = mode === "native" ? "mode-native" : ""
+  $("#mode-explained").textContent = mode === "native"
     ? "Este navegador tiene NavigationPrecommitController: cada navegación espera sus datos en un precommitHandler, y el navegador muestra su propio indicador de carga."
     : native
     ? "Emulación forzada: el evento navigate se cancela con preventDefault(), se cargan los datos y se navega otra vez con una marca en info."

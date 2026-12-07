@@ -1,6 +1,7 @@
 import { Boolean as Bool, Cause, Context, Effect, Exit, FiberSet, Layer, Match, MutableRef, Option, Predicate, Queue, Schema, Scope, Stream } from "effect"
 import * as Navigation from "../navigation/Navigation"
-import { NavigationUnsupported } from "../navigation/Navigation"
+import * as Browser from "../navigation/Browser"
+import { NavigationUnsupported } from "../navigation/Browser"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { Router } from "../core/Router"
@@ -70,9 +71,11 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
   readonly base?: URL
   readonly storage?: Storage
   readonly navigationMode?: NavigationMode
-  /** The history itself, in place of the browser's: `Navigation.layerMemory(url)` for
-   * a test. When given, `navigationMode` says nothing. */
-  readonly navigation?: Layer.Layer<Navigation.Navigation, never, never>
+  /** The history itself, in place of the one `navigationMode` asks for:
+   * `Navigation.layerMemory(url)` for a test, or `Navigation.layerBrowser(mode)` built
+   * by the app, which then reads how it commits (`BrowserNavigation`) from the same
+   * Layer. When given, `navigationMode` says nothing. */
+  readonly navigation?: Layer.Layer<Navigation.Navigation, NavigationUnsupported, never>
   /** The page was rendered by a server (`ServerRouter.handler`): its payload is read
    * from the script with this id (`true`: the default, `router-state`), the entries
    * of the queries it shipped put in the store as answers of the network, and the first screen
@@ -219,7 +222,7 @@ const domOf = (options: {
   )
 
 /** The browser's own history, as each mode asks for it: `auto` forces neither. */
-const preferred: { readonly [M in NavigationMode]: "native" | "emulated" | undefined } = {
+const preferred: { readonly [M in NavigationMode]: Browser.CommitMode | undefined } = {
   auto: undefined,
   native: "native",
   emulated: "emulated",
@@ -246,7 +249,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
   static readonly layer = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
     options: Options<Routes, Pages>,
   ): Layer.Layer<WebRouter, StartError, AppServices<Routes>> => {
-    const history = options.navigation ?? Navigation.layerBrowser(preferred[options.navigationMode ?? "auto"])
+    const history = options.navigation ?? Browser.layerBrowser(preferred[options.navigationMode ?? "auto"])
     const platform = Layer.mergeAll(history, storages[options.storage ?? "session"])
     return Layer.effect(
       WebRouter,
@@ -319,7 +322,6 @@ export type NavigateError<Rt extends AnyRoute> = NavigationAborted | OriginError
 export interface App<Rt extends AnyRoute> {
   /** The Effect service under it, for whoever wants it. */
   readonly router: RouterService<Rt>
-  readonly mode: RouterService<Rt>["mode"]
   /** Resolves once the screen is committed (or the address is left to the browser);
    * rejects with a `NavigateError`. */
   readonly navigate: (
@@ -407,7 +409,6 @@ export const start = async <const Routes extends ReadonlyArray<AnyRoute>, const 
     )
   return {
     router,
-    mode: router.mode,
     navigate: (href, navigateOptions) => command(router.navigate(href, navigateOptions)),
     act: (route, intent, href, fields) => command(router.act(route, intent, href, fields)),
     back: () => command(router.back),
