@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 class NotFound extends Schema.TaggedError<NotFound>()("NotFound", { id: Schema.String, reason: Schema.String }) {}
 const fetches: Array<string> = []
@@ -35,18 +35,15 @@ const item = Route.define("/items/:id", {
   onLoadError: () => "destination",
 })
 const routes = [item] as const
-const pages = [Page.of(item, { views: { ready: (props) => props.document.createTextNode(props.data.id) } })]
-const handle = ServerRouter.handler({
-  routes,
-  pages,
-  template: `<!doctype html><html><body><main id="view"></main></body></html>`,
-  dom: (html) => parseHTML(html),
-  errorView: (props) => {
+const app = WebRouter.define({ routes, pages: { item: { views: { ready: (props) => props.document.createTextNode(props.data.id) } } }, screens: { error: (props) => {
     const p = props.document.createElement("p")
     p.className = "error"
     p.textContent = props.error._tag === "LoadFailed" ? `not found: ${props.error.error.reason}` : "something broke"
     return p
-  },
+  } } })
+const handle = ServerRouter.handler(app, {
+  template: `<!doctype html><html><body><main id="view"></main></body></html>`,
+  dom: (html) => parseHTML(html),
   status: (state) => state.screen._tag === "Failed" && state.screen.error._tag === "LoadFailed" ? 404 : undefined,
 })
 

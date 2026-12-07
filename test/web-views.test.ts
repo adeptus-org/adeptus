@@ -3,7 +3,7 @@ import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src/router"
 import { Navigation } from "../src/router/advanced"
-import { Page, WebRouter } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -14,8 +14,8 @@ const page = Route.define("/p", {
   id: "page",
   load: () => Effect.as(Effect.promise(() => gate), "atlas"),
 })
-const pages = [
-  Page.of(page, {
+const site = WebRouter.define({ routes: [page], pages: {
+  page: {
     views: {
       frame: () => {
         const frame = document.createElement("article")
@@ -29,8 +29,8 @@ const pages = [
       loading: () => text("cargando"),
       ready: (props) => text(props.data.toUpperCase()),
     },
-  }),
-]
+  },
+} })
 
 it("draws the route's frame once around its loading and ready states, and takes it out when its scope closes", () =>
   Effect.runPromise(
@@ -38,14 +38,10 @@ it("draws the route's frame once around its loading and ready states, and takes 
       const host = document.createElement("main")
       const scope = yield* Scope.make()
       const built = yield* Layer.buildWithScope(
-        WebRouter.layer({
-          routes: [page],
-          pages,
-          root: host,
-        }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))),
+        WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))),
         scope,
       )
-      const router = yield* WebRouter.typed([page]).pipe(Effect.provide(built))
+      const router = yield* WebRouter.typed(site).pipe(Effect.provide(built))
       expect(router.snapshot().screen._tag).toBe("Loading")
       expect(host.querySelector(".frame [data-router-slot]")?.textContent).toBe("cargando")
       open()

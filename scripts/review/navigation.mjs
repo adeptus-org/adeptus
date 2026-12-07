@@ -13,7 +13,7 @@ before(async () => {
   server = await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error',plugins:[{
     name:'navigation-review-public-api',enforce:'pre',
     transform(code,id) {
-      if (!id.endsWith('/src/demo/client/panel.ui.ts')) return
+      if (!id.endsWith('/src/demo/playground/panel.ts')) return
       return code.replace('const router = yield* AppRouter', `const router = yield* AppRouter
         window.navProbe = {
           state: () => router.snapshot(),

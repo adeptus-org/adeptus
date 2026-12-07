@@ -9,7 +9,7 @@ import { Query, QueryKeyDefect, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import type { AnyRoute, RouterOptions } from "../src/router"
 import { ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 const withClock = <A, R>(body: Effect.Effect<A, unknown, R>, layer: Layer.Layer<any>) =>
   Effect.runPromise(Effect.gen(function*() {
@@ -97,9 +97,7 @@ describe("a streamed resource that is interrupted on its own", () => {
       load: () => Route.query(Shell, {}),
       resources: () => ({ broken: Route.query(Broken, {}), sound: Route.query(Sound, {}) }),
     })
-    const handle = ServerRouter.handler({
-      routes: [page],
-      pages: [Page.of(page, { views: { ready: (props) => props.document.createTextNode(props.data) } })],
+    const handle = ServerRouter.handler(WebRouter.define({ routes: [page], pages: { page: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), {
       template: `<!doctype html><html><body><main id="view"></main></body></html>`,
       dom: (html) => parseHTML(html),
       // Held until the body ends: a late resource's fetch outlives the handler's Effect.

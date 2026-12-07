@@ -6,16 +6,14 @@ import { expect, it } from "vitest"
 import { Query, Route } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 class Headline extends Query.Service<Headline>()("ssr-requirements/Headline", { success: Schema.String }) {}
 const page = Route.define("/", { id: "home", load: () => Route.query(Headline, {}) })
-const pages = [Page.of(page, { views: { ready: ({ document, data }) => document.createTextNode(data) } })]
+const site = WebRouter.define({ routes: [page], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
 
 /** A request Layer built over the request's own store and history: it says which it got. */
-const handle = ServerRouter.handler({
-  routes: [page],
-  pages,
+const handle = ServerRouter.handler(site, {
   template: "<html><body><main id=view></main></body></html>",
   dom: (html) => parseHTML(html),
   requestLayer: () =>
@@ -38,9 +36,7 @@ it("builds a request Layer over the request's own store and history, with nothin
 class Edition extends Context.Service<Edition, string>()("ssr-requirements/Edition") {}
 
 // A service the request Layer needs that the handler does not build is still asked for.
-const needing = ServerRouter.handler({
-  routes: [page],
-  pages,
+const needing = ServerRouter.handler(site, {
   template: "<html><body><main id=view></main></body></html>",
   dom: (html) => parseHTML(html),
   requestLayer: () => Headline.toLayer(Effect.map(Edition, (edition) => () => Effect.succeed(edition))),
@@ -57,9 +53,7 @@ const editable = Route.define("/", {
   load: () => Route.query(Headline, {}),
   actions: ({ action }) => ({ save: action({ run: () => Effect.flatMap(Writes, (writes) => writes.save) }) }),
 })
-const drawing = ServerRouter.handler({
-  routes: [editable],
-  pages: [Page.of(editable, { views: { ready: ({ document, data }) => document.createTextNode(data) } })],
+const drawing = ServerRouter.handler(WebRouter.define({ routes: [editable], pages: { editable: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } }), {
   template: "<html><body><main id=view></main></body></html>",
   dom: (html) => parseHTML(html),
   requestLayer: () => Headline.toLayer(() => Effect.succeed("editable")),
@@ -69,12 +63,10 @@ export const readsOnly: Effect.Effect<Response> = drawing(new Request("https://s
 
 // A service a load reads is still the caller's to give.
 const reading = Route.define("/", { id: "reading", load: () => Effect.map(Reader, (reader) => reader) })
-const readingHandler = ServerRouter.handler({
-  routes: [reading],
-  pages: [Page.of(reading, { views: { ready: ({ document, data }) => document.createTextNode(data) } })],
-  template: "<html><body><main id=view></main></body></html>",
-  dom: (html) => parseHTML(html),
-})
+const readingHandler = ServerRouter.handler(
+  WebRouter.define({ routes: [reading], pages: { reading: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } }),
+  { template: "<html><body><main id=view></main></body></html>", dom: (html) => parseHTML(html) },
+)
 // @ts-expect-error Reader is read by the load.
 export const loadNeeds: Effect.Effect<Response> = readingHandler(new Request("https://ssr.test/"))
 

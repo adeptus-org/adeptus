@@ -2,7 +2,7 @@
 // Starts its own Vite server; needs Playwright's browsers (npx playwright install chromium webkit).
 import { chromium, webkit } from "playwright"
 import { createServer } from "vite"
-import { startSsr } from "../src/demo/server/node.ts"
+import { startSsr } from "../src/demo/playground/ssr.ts"
 
 // Ports of its own, unless E2E_PORT says others (another checkout running its e2e at once).
 const PORT = Number(process.env.E2E_PORT ?? 5199)

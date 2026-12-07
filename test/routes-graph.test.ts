@@ -28,11 +28,25 @@ function graph(entry: string): ReadonlySet<string> {
   return seen
 }
 
-it("the demo's routes bring neither the web nor the fake API: a server can import them", () => {
-  const modules = [...graph("src/demo/shared/routes/index.ts")].map((file) => file.slice(resolve("src").length + 1))
-  expect(modules).toContain("demo/shared/services/project-api.ts")
-  expect(modules.filter((file) =>
-    file.startsWith("router/web/") || file.endsWith(".fake.ts") ||
-    file.endsWith(".ui.ts")
-  )).toEqual([])
+const relative = (file: string) => file.slice(resolve("src").length + 1)
+
+/** The demo's routes, one module for each feature. */
+const routeModules = ["activity", "catalog", "inbox", "projects"].map((feature) => `src/demo/app/${feature}/routes.ts`)
+
+it("the demo's routes bring neither the web, nor a view, nor the fake API: a server, a link or a test can import them", () => {
+  for (const entry of routeModules) {
+    const modules = [...graph(entry)].map(relative)
+    expect(modules.filter((file) =>
+      file.startsWith("router/web/") || file.startsWith("demo/playground/") || file.endsWith(".view.ts")
+    )).toEqual([])
+  }
+  expect([...graph("src/demo/app/projects/routes.ts")].map(relative)).toContain("demo/app/api.ts")
+})
+
+it("the demo's app brings its views: what the client and the server mount", () => {
+  const modules = [...graph("src/demo/app/app.ts")].map(relative)
+  expect(modules).toContain("demo/app/catalog/catalog.view.ts")
+  expect(modules).toContain("router/web/index.ts")
+  // A lazy view is imported when its route is drawn, not with the app.
+  expect(modules).not.toContain("demo/app/projects/edit.view.ts")
 })

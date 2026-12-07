@@ -5,7 +5,7 @@ import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src/router"
 import { Navigation } from "../src/router/advanced"
-import { Motion, Page, WebRouter } from "../src/router/web"
+import { Motion, WebRouter } from "../src/router/web"
 import type { ViewProps, ViewTools } from "../src/router/web"
 import { install } from "../src/router/web/Motion"
 
@@ -27,16 +27,15 @@ it("tells a page of its content only when that changed, as a layout is", () =>
     const updates: Array<unknown> = []
     const statuses: Array<string> = []
     const tools: Array<ViewProps<{}, { title: string }, {}, {}>> = []
-    const page = Page.of(route, { views: { ready: (props) => {
+    const site = WebRouter.define({ routes: [route], pages: { page: { views: { ready: (props) => {
       tools.push(props)
       props.onUpdate((next) => updates.push(next.data))
       props.actionState("save", (state) => statuses.push(state._tag))
       return document.createElement("p")
-    } } })
-    const app = yield* built(WebRouter.layer({
-      routes: [route], pages: [page], root: document.createElement("main"),
-    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
-    const router = yield* WebRouter.typed([route]).pipe(Effect.provide(app.context))
+    } } } } })
+    const app = yield* built(WebRouter.layer(site, { root: document.createElement("main") })
+      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
+    const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => tools.length).toBe(1))
     // An action runs and ends: the router's state changes, the page's content does not.
     yield* router.act(route, "save", "/p")
@@ -54,18 +53,20 @@ it("ends what a page subscribed to when its view throws while it is mounted", ()
     const broken = Route.define("/broken", { id: "broken", load: () => Effect.succeed("broken") })
     let failed: ViewTools | undefined
     const told: Array<string> = []
-    const pages = [
-      Page.of(home, { views: { ready: () => document.createElement("p") } }),
-      Page.of(broken, { views: { ready: (props) => {
-        failed = props
-        props.linkState("/", (state) => told.push(state._tag))
-        throw new Error("the view cannot draw")
-      } } }),
-    ]
-    const app = yield* built(WebRouter.layer({
-      routes: [home, broken], pages, root: document.createElement("main"),
-    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
-    const router = yield* WebRouter.typed([home, broken]).pipe(Effect.provide(app.context))
+    const site = WebRouter.define({
+      routes: [home, broken],
+      pages: {
+        home: { views: { ready: () => document.createElement("p") } },
+        broken: { views: { ready: (props) => {
+          failed = props
+          props.linkState("/", (state) => told.push(state._tag))
+          throw new Error("the view cannot draw")
+        } } },
+      },
+    })
+    const app = yield* built(WebRouter.layer(site, { root: document.createElement("main") })
+      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
+    const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     // Another reader of the same state, called after the outlet: by then the view
     // that failed is not on screen, and nothing of it listens.
@@ -87,22 +88,24 @@ it("ends what a page subscribed to when its frame throws around it", () =>
     const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
     const framed = Route.define("/framed", { id: "framed", load: () => Effect.succeed("framed") })
     let inside: ViewTools | undefined
-    const pages = [
-      Page.of(home, { views: { ready: () => document.createElement("p") } }),
-      Page.of(framed, { views: {
-        frame: () => {
-          throw new Error("the frame cannot draw")
-        },
-        ready: (props) => {
-          inside = props
-          return document.createElement("p")
-        },
-      } }),
-    ]
-    const app = yield* built(WebRouter.layer({
-      routes: [home, framed], pages, root: document.createElement("main"),
-    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
-    const router = yield* WebRouter.typed([home, framed]).pipe(Effect.provide(app.context))
+    const site = WebRouter.define({
+      routes: [home, framed],
+      pages: {
+        home: { views: { ready: () => document.createElement("p") } },
+        framed: { views: {
+          frame: () => {
+            throw new Error("the frame cannot draw")
+          },
+          ready: (props) => {
+            inside = props
+            return document.createElement("p")
+          },
+        } },
+      },
+    })
+    const app = yield* built(WebRouter.layer(site, { root: document.createElement("main") })
+      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
+    const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const seen: Array<boolean | undefined> = []
     router.subscribe((state) => {
@@ -120,14 +123,12 @@ it("draws with the document and the base the app gives it", () =>
     const other = document.implementation.createHTMLDocument("another document")
     other.body.innerHTML = `<main id="view"></main>`
     const seen: Array<{ readonly document: Document; readonly url: string }> = []
-    const page = Page.of(route, { views: { ready: (props) => {
+    const site = WebRouter.define({ routes: [route], pages: { page: { views: { ready: (props) => {
       seen.push({ document: props.document, url: props.url.href })
       return props.document.createElement("p")
-    } } })
+    } } } } })
     // A selector is looked up in the document given, and every view draws with it.
-    const given = yield* built(WebRouter.layer({
-      routes: [route], pages: [page], root: "#view",
-    }).pipe(Layer.provide(WebRouter.platform({ document: other, base: new URL("https://base.test/app/"), storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
+    const given = yield* built(WebRouter.layer(site, { root: "#view" }).pipe(Layer.provide(WebRouter.platform({ document: other, base: new URL("https://base.test/app/"), storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
     yield* Effect.promise(() => expect.poll(() => seen.length).toBe(1))
     expect(seen[0]!.document).toBe(other)
     expect(seen[0]!.url).toBe("https://base.test/p")
@@ -135,9 +136,7 @@ it("draws with the document and the base the app gives it", () =>
     yield* given.close
     // With no base, the history's own address.
     const host = other.createElement("main")
-    const derived = yield* built(WebRouter.layer({
-      routes: [route], pages: [page], root: host,
-    }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
+    const derived = yield* built(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
     yield* Effect.promise(() => expect.poll(() => seen.length).toBe(2))
     expect(seen[1]!.document).toBe(other)
     expect(seen[1]!.url).toBe("https://app.test/p")
@@ -174,14 +173,15 @@ it("moves a screen in the document the outlet draws in", () =>
     const host = other.createElement("main")
     other.body.append(host)
     const ready = (props: ViewTools) => props.document.createElement("p")
-    const pages = [
-      Page.of(home, { views: { ready } }),
-      Page.of(next, { views: { ready }, transitions: { enter: Motion.fadeIn({ duration: 77 }) } }),
-    ]
-    const app = yield* built(WebRouter.layer({
-      routes: [home, next], pages, root: host,
-    }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
-    const router = yield* WebRouter.typed([home, next]).pipe(Effect.provide(app.context))
+    const site = WebRouter.define({
+      routes: [home, next],
+      pages: {
+        home: { views: { ready } },
+        next: { views: { ready }, transitions: { enter: Motion.fadeIn({ duration: 77 }) } },
+      },
+    })
+    const app = yield* built(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
+    const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     yield* router.navigate("/next")
     expect(types).toEqual([["fade-in-77"]])

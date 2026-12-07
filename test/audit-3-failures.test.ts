@@ -7,7 +7,7 @@ import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
-import { Page, WebRouter } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 /** A logger that keeps each line as `Level: message`, and the Layer that installs it. */
 const capturing = () => {
@@ -87,23 +87,19 @@ it("what a view asks of the cache and fails is logged", () => {
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     yield* Layer.buildWithScope(
-      WebRouter.layer({
-        routes: [home],
-        pages: [
-          Page.of(home, {
-            views: {
-              ready: (props) => {
-                props.store.update(props.dataKey, () => {
-                  throw new Error("the change broke")
-                })
-                Effect.runSync(Deferred.succeed(asked, undefined))
-                return document.createTextNode(props.data)
-              },
+      WebRouter.layer(WebRouter.define({ routes: [home], pages: {
+        home: {
+          views: {
+            ready: (props) => {
+              props.store.update(props.dataKey, () => {
+                throw new Error("the change broke")
+              })
+              Effect.runSync(Deferred.succeed(asked, undefined))
+              return document.createTextNode(props.data)
             },
-          }),
-        ],
-        root: host,
-      }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))),
+          },
+        },
+      } }), { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))),
       scope,
     )
     yield* Deferred.await(asked)

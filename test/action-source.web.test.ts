@@ -3,7 +3,7 @@ import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
-import { Page, WebRouter } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 import type { SubmitStatus } from "../src/router/web"
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
@@ -24,29 +24,27 @@ it("marks the button that sent an action, and only it, while it runs and when it
     const states: Array<SubmitStatus> = []
     let heart!: Element
     let toggle!: Element
-    const pages = [Page.of(item, {
-      views: {
-        ready: (props) => {
-          const form = document.createElement("form")
-          heart = document.createElement("button")
-          toggle = document.createElement("button")
-          form.append(heart, toggle)
-          props.submitState(heart, (state) => {
-            told.push(state._tag)
-            states.push(state)
-          })
-          return form
+    const site = WebRouter.define({ routes: [item], pages: {
+      item: {
+        views: {
+          ready: (props) => {
+            const form = document.createElement("form")
+            heart = document.createElement("button")
+            toggle = document.createElement("button")
+            form.append(heart, toggle)
+            props.submitState(heart, (state) => {
+              told.push(state._tag)
+              states.push(state)
+            })
+            return form
+          },
         },
       },
-    })]
+    } })
     const host = document.createElement("main")
     const memory = yield* Navigation.makeMemory("https://app.test/item")
-    const context = yield* Layer.build(WebRouter.layer({
-      routes: [item],
-      pages,
-      root: host,
-    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))))
-    const router = yield* Effect.provide(WebRouter.typed([item]), context)
+    const context = yield* Layer.build(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))))
+    const router = yield* Effect.provide(WebRouter.typed(site), context)
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const data = new FormData()
     data.set("intent", "favorite")

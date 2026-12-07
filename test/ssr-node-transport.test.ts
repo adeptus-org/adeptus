@@ -2,7 +2,7 @@ import { get, type IncomingMessage, type Server, type ServerResponse, type Reque
 import type { AddressInfo } from "node:net"
 import { setImmediate } from "node:timers/promises"
 import { afterEach, expect, it, vi } from "vitest"
-import { startSsr } from "../src/demo/server/node"
+import { startSsr } from "../src/demo/playground/ssr"
 
 // Exercise real sockets and pipeline. Only the Vite middleware and app renderer
 // are replaced, so the tests can control when headers and body chunks are ready.

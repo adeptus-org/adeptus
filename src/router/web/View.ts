@@ -159,7 +159,7 @@ export interface AnyRouteViews {
   readonly exit?: MotionInput | undefined
 }
 
-/** The views of a route, read as any route's: `Page.of` and `make` typed each by its
+/** The views of a route, read as any route's: `WebRouter.define` and `make` typed each by its
  * route, and the outlet hands a route's view only that route's state. The one place
  * the views' types are erased. */
 export const erase = <R extends AnyRoute>(view: RouteView<R>): AnyRouteView => unsafeCoerce<AnyRouteView>(view)
@@ -342,7 +342,7 @@ export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [Rou
 
 /**
  * How the routes are drawn on the web, a view for each by its id, typed by the
- * route: the table under `Page.of`, for a renderer put together by hand.
+ * route: the table under `WebRouter.define`'s pages, for a renderer put together by hand.
  *
  * ```ts
  * const views = Views.make<AppRoute>({

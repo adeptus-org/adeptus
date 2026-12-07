@@ -3,7 +3,7 @@ import { Router, Screen } from "../core/Router"
 import type { FailedScreen, ReadyScreen, RouterState } from "../core/Router"
 import type { RouteId } from "../core/Ids"
 import { isDecoded, matchChain, runGuards } from "../core/Route"
-import type { AnyRoute, DecodedMatch, ErrorOf, ReadServicesOf } from "../core/Route"
+import type { AnyRoute, DecodedMatch, ReadServicesOf } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
@@ -23,9 +23,9 @@ import * as defaults from "../web/defaults"
 import { Dom } from "../web/Dom"
 import { Outlet } from "../web/Outlet"
 import type { OutletOptions } from "../web/Outlet"
-import * as Page from "../web/Page"
-import type { ErrorViewProps, View } from "../web/View"
-import type { TreeOf } from "../web/WebRouter"
+import { tableOf } from "../web/Definition"
+import type { Definition, TreeOf } from "../web/Definition"
+import type { InvalidPages } from "../web/Page"
 
 /**
  * A document of the server's DOM (linkedom, happy-dom: the app chooses), parsed from
@@ -37,20 +37,11 @@ export interface ServerDom {
   readonly document: Document
 }
 
-/** The pages, one for each route of the tree: given, or made for each request. */
-export type PagesInput<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>, PR> =
-  | (Pages & Page.Coverage<Routes[number], Pages[number]>)
-  | Effect.Effect<Pages & Page.Coverage<Routes[number], Pages[number]>, never, PR>
-
-export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>, Pages extends ReadonlyArray<Page.Any>, PR = never> {
-  readonly routes: Routes
+/** What the handler reads besides the app: the page's HTML, the server's DOM, and
+ * how the response is said. */
+export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>> {
   /** Response headers. Personalized documents are private and uncached by default. */
   readonly headers?: (request: Request) => HeadersInit
-  /** One page for each route of the tree. Or an Effect that makes them, run for each
-   * request inside its scope, once its `requestLayer` is built: a view then captures
-   * the same instance of a request's service (its language, say) as its queries read.
-   * What it needs and the `requestLayer` does not give, the caller does. */
-  readonly pages: PagesInput<Routes, Pages, PR>
   /** The page's HTML, with the element the screens go in. */
   readonly template: string
   /** That element, by selector. Defaults to `#view`. */
@@ -62,9 +53,6 @@ export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>, Pages ex
    * Failed 500. An address no route has is 404, one that does not decode 400, and
    * one whose data the server does not load 200, before anything loads. */
   readonly status?: (state: RouterState<TreeOf<Routes>>) => number | undefined
-  readonly notFound?: OutletOptions["notFound"]
-  readonly errorView?: View<ErrorViewProps<ErrorOf<TreeOf<Routes>>>>
-  readonly loadingView?: OutletOptions["loadingView"]
   /** How long, from the first screen, the response waits for its late entries (60
    * seconds by default). One still loading then is not sent: the document ends, and
    * the client loads it. Twice this, the request's scope (its `requestLayer`
@@ -139,18 +127,6 @@ const unlessInterrupted = <A, E, R>(otherwise: (cause: Cause.Cause<unknown>) => 
  * network), or whose views cannot run on the server, is left to the client: the
  * template goes with the payload alone.
  */
-/** The pages given, or the Effect that makes them: told apart by what Effect says an
- * Effect is, the array being none. */
-const pagesOf = <A extends ReadonlyArray<Page.Any>, PR>(input: A | Effect.Effect<A, never, PR>): Effect.Effect<A, never, PR> =>
-  // `isEffect` narrows to an Effect of nothing in particular; the one given is typed
-  // by the option it came in: read as it was given.
-  unsafeCoerce<Effect.Effect<A, never, PR>>(
-    Match.value<unknown>(input).pipe(
-      Match.when(Effect.isEffect, (making) => making),
-      Match.orElse((given) => Effect.succeed(given)),
-    ),
-  )
-
 /** What the handler builds for each request before its `requestLayer`, which may
  * use them: the request's own history and store, and its scope. Never the caller's. */
 type Built = Navigation.Navigation | Store.Store | Scope.Scope
@@ -159,19 +135,20 @@ type Built = Navigation.Navigation | Store.Store | Scope.Scope
  * resources), never what only their actions use. A server's render runs no action. */
 export type ReadServices<Routes extends ReadonlyArray<AnyRoute>> = ReadServicesOf<Routes[number]>
 
-export function handler<
-  const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>, Out, E, In, PR = never,
->(
-  options: HandlerOptions<Routes, Pages, PR> & {
+export function handler<const Routes extends ReadonlyArray<AnyRoute>, PR, Out, E, In>(
+  app: Definition<Routes, PR>,
+  options: HandlerOptions<Routes> & {
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
 ): (request: Request) => Effect.Effect<Response, never, Exclude<ReadServices<Routes> | PR, Out | Built> | Exclude<In, Built>>
-export function handler<const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>, PR = never>(
-  options: HandlerOptions<Routes, Pages, PR>,
+export function handler<const Routes extends ReadonlyArray<AnyRoute>, PR>(
+  app: Definition<Routes, PR>,
+  options: HandlerOptions<Routes>,
 ): (request: Request) => Effect.Effect<Response, never, ReadServices<Routes> | Exclude<PR, Built>>
-export function handler<const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>, Out, E, In, PR>(
-  options: HandlerOptions<Routes, Pages, PR> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
+export function handler<const Routes extends ReadonlyArray<AnyRoute>, PR, Out, E, In>(
+  app: Definition<Routes, PR>,
+  options: HandlerOptions<Routes> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
   return (request: Request) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
     const scope = yield* Scope.make()
@@ -180,7 +157,7 @@ export function handler<const Routes extends ReadonlyArray<AnyRoute>, const Page
       const memo = yield* Layer.makeMemoMap
       const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Store.layerMemory)
       const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
-      const reply = respond(options, request)
+      const reply = respond(app, options, request)
       return yield* Option.match(Option.fromNullishOr(options.requestLayer), {
         onNone: () => Effect.provide(reply, local),
         onSome: (layer) => Effect.flatMap(
@@ -361,18 +338,19 @@ const shipped = (store: Store.StoreShape, key: string, query: AnyRouteQuery): Ef
  * or refuses (403, 500); its data is not all a query's (the client loads it); and
  * otherwise the screen is loaded and drawn here.
  */
-const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>, PR>(
-  options: HandlerOptions<Routes, Pages, PR>,
+const respond = <const Routes extends ReadonlyArray<AnyRoute>, PR>(
+  app: Definition<Routes, PR>,
+  options: HandlerOptions<Routes>,
   request: Request,
-): Effect.Effect<Reply, Page.InvalidPages | InvalidRoutes, ReadServices<Routes> | PR | Store.Store | Navigation.Navigation | Scope.Scope> =>
+): Effect.Effect<Reply, InvalidPages | InvalidRoutes, ReadServices<Routes> | PR | Store.Store | Navigation.Navigation | Scope.Scope> =>
   Effect.gen(function*() {
     const url = new URL(request.url)
     const render = crypto.randomUUID()
     // The session the request is for, as the app provides it (SessionIdentity.fixed, say).
     const identity = yield* (yield* SessionIdentity).current
-    // The pages given, or made now, in the request's scope and with its services.
-    const pages = yield* pagesOf(options.pages)
-    const views = yield* Page.table<Routes[number]>(options.routes, pages)
+    // The app's pages, made now, in the request's scope and with its services: a table
+    // of this request's own.
+    const views = yield* tableOf(app.routes, yield* app.pages)
     /** The template with the payload alone: the client draws the screen, and loads it. */
     const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: RouteId | null) =>
       done(documentOf(options.dom(options.template), {
@@ -439,7 +417,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       // is never read, so the server asks for what reading them needs alone.
       const router = yield* unsafeCoerce<Effect.Effect<Router<TreeOf<Routes>>, InvalidRoutes, Store.Store | Navigation.Navigation | Scope.Scope | ReadServices<Routes>>>(
         Router.make({
-          routes: options.routes,
+          routes: app.routes,
           resources: false,
           initialGuards: given,
           onResourceStarted: (key, answer) => started.set(key, answer),
@@ -520,9 +498,9 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       const dom = options.dom(options.template)
       const root = Option.fromNullishOr(dom.document.querySelector<HTMLElement>(options.root ?? "#view"))
       const outletOptions: OutletOptions = {
-        notFound: options.notFound ?? defaults.notFound,
-        errorView: defaults.errorViewOf(options.errorView),
-        loadingView: options.loadingView ?? defaults.loadingView,
+        notFound: app.screens.notFound ?? defaults.notFound,
+        errorView: defaults.errorViewOf(app.screens.error),
+        loadingView: app.screens.loading ?? defaults.loadingView,
       }
       // Drawn and read in one go, the outlet mounted in a scope of its own: its unmount
       // empties the element, so the HTML is read before. The views draw with this
@@ -563,7 +541,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
       })
     })
 
-    const found = yield* matchChain(options.routes, url)
+    const found = yield* matchChain(app.routes, url)
     return yield* Option.match(found, {
       onNone: () => Effect.succeed(clientOnly(404, "NotFound", null)),
       // Its address is decoded, which runs no loader, for its status.

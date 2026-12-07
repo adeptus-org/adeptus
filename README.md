@@ -18,59 +18,88 @@ npm run review     # las pruebas de navegador de la revisión adversarial (scrip
 
 ## Cómo se usa
 
-Tres archivos. Las rutas no tocan el DOM (un servidor puede importarlas), las páginas dicen cómo se
-ve cada una, y `main.ts` lo arranca.
+Una app es un valor: `WebRouter.define` junta sus rutas, la página de cada una y sus pantallas propias.
+El cliente y el servidor montan ese mismo valor. Las rutas no tocan el DOM (un servidor, un enlace o un
+test pueden importarlas sin traer vistas); las vistas importan sus rutas, para sus tipos y sus enlaces.
 
 ```ts
-// routes.ts: qué es cada dirección y qué carga
+// app/projects/routes.ts: qué es cada dirección y qué carga
 import { Route } from "effect-router"            // aquí: src/router
 export const project = Route.define("/projects/:id", {
   id: "project",                                  // estable: las pantallas y las páginas se buscan por id
   params: Schema.Struct({ id: ProjectId }),
-  key: ({ params }) => `project:${params.id}`,
-  load: ({ params }) => Effect.flatMap(ProjectApi, (api) => api.find(params.id)),
-  staleTime: "20 seconds",
+  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
 })
-export const routes = [catalog, projectLayout, activity]
 ```
 
 ```ts
-// pages.ts: cómo se ve cada ruta, por estado; las props salen de la ruta
-import { Motion, Page } from "effect-router/web"  // aquí: src/router/web
-export const pages = [
-  Page.of(project, {
-    views: { frame: projectFrame, ready: projectView, loading: projectSkeleton, error: projectError },
-    transitions: { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) },
-  }),
-  Page.of(activity, {
-    views: {
-      ready: Page.lazy(() => import("./activity.page").then((m) => m.activityView)),
-      loading: activitySkeleton,
+// app/projects/detail.view.ts: cómo se ve, tipado por su ruta y su estado
+import type { Page } from "effect-router/web"     // aquí: src/router/web
+import { project } from "./routes"
+
+export const projectView: Page.View<typeof project> = ({ document, data, params }) => {
+  const title = document.createElement("h1")
+  title.textContent = data.title
+  const link = document.createElement("a")
+  link.href = project.href({ id: params.id }, { search: { open: ["notes"] } })   // los enlaces, por su ruta
+  …
+}
+export const projectLoading: Page.View<typeof project, "loading"> = ({ document, params }) => …
+```
+
+```ts
+// app/app.ts: la app, el único lugar donde se declaran las páginas
+import { Motion, Page, WebRouter } from "effect-router/web"
+
+export const app = WebRouter.define({
+  routes: [catalog, projectLayout, activity],
+  pages: {
+    catalog: { views: { ready: catalogView } },
+    "project-layout": { views: { ready: projectLayoutView } },   // las hijas del layout, con la suya
+    project: {
+      views: { ready: projectView, loading: projectLoading, error: projectError },
+      transitions: { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) },
     },
-  }),
-  // …una por cada ruta del árbol, hijas y nietas incluidas: si falta una, no compila
-]
+    activity: {
+      views: { ready: Page.lazy(() => import("./activity/activity.view").then((m) => m.activityView)), loading: activitySkeleton },
+    },
+    // …una por cada ruta del árbol, por su id, hijas y nietas incluidas
+  },
+  screens: { notFound: notFoundView, error: errorView, loading: loadingView },   // opcionales: los del router por defecto
+})
 ```
 
-Con Effect, el router es una `Layer` con scope: al construirse monta el outlet y escucha las
+Una página por id: si falta una, si sobra una (escrita en el record, traída con un spread o en una
+variable) o si una vista pide props que su ruta no da, no compila. Una vista escrita en línea dentro de
+`define` infiere sus props por ruta y estado. Las páginas también pueden vivir en un `pages.ts` propio:
+ahí cada vista nombrada se anota con `Page.View<typeof ruta, estado>`, y las claves se comprueban al
+pasar el objeto a `define`. `pages` puede ser también un `Effect` que las hace, con servicios propios (el
+idioma de una petición): se hace en cada montaje, y en el servidor en cada petición.
+
+`define` es síncrono y no construye nada: cada montaje (y cada petición del servidor) arma su propia
+tabla de vistas, con el estado de sus imports lazy. Las carpetas de `src/demo` (una por feature, con
+sus rutas, queries y vistas al lado) son una recomendación: el router recibe valores importados y
+funciona con cualquier organización.
+
+Con Effect, el router de la app es una `Layer` con scope: al construirse monta el outlet y escucha las
 navegaciones; al cerrarse el scope lo desmonta y para sus listeners y fibras. Necesita su plataforma
-(el historial, `Navigation`; el store, `Store`; el documento, `Dom`) y los servicios de los loaders, y
-falla tipado en `E`: `InvalidPages` (las páginas no son una por ruta, o dos rutas del árbol comparten un
-id), `InvalidRoutes` (un layout y una ruta bajo él declaran el mismo `intent`) o `RootNotFound`.
-`WebRouter.platform(options)` arma la plataforma por defecto, y falla con `NavigationUnsupported` (el
-navegador no tiene la Navigation API) o `NoDocument`.
+(el historial, `Navigation`; el store, `Store`; el documento, `Dom`), los servicios de los loaders y lo
+que pidan sus páginas, y falla tipado en `E`: `InvalidPages` (las páginas no son una por ruta, o dos
+rutas del árbol comparten un id), `InvalidRoutes` (un layout y una ruta bajo él declaran el mismo
+`intent`) o `RootNotFound`. `WebRouter.platform(options)` arma la plataforma por defecto, y falla con
+`NavigationUnsupported` (el navegador no tiene la Navigation API) o `NoDocument`.
 
 ```ts
-// main.ts, con Effect
+// entry.client.ts, con Effect
 import { WebRouter } from "effect-router/web"
 
-const AppLive = WebRouter.layer({ routes, pages, root: "#view" }).pipe(
-  Layer.provide(ProjectApiLive),
+const AppLive = WebRouter.layer(app, { root: "#view", hydrate: true }).pipe(
+  Layer.provide(ClientServices),
   Layer.provideMerge(WebRouter.platform({ storage: "session", navigationMode: "auto" })),
 )
 
 const program = Effect.gen(function*() {
-  const router = yield* WebRouter.typed(routes)       // tipado por las rutas; muere con RoutesMismatch si no son con las que se construyó
+  const router = yield* WebRouter.typed(app)          // tipado por la app; muere con RoutesMismatch si no es con la que se construyó
   yield* router.navigate(project.href({ id }))        // Effect<Committed | DocumentLoad, NavigationAborted | OriginError<…>>
 })
 
@@ -81,30 +110,33 @@ Effect.runFork(program.pipe(
 ))
 ```
 
-Sin Effect, `start` es esa misma Layer construida en un scope propio, con Promises:
+El tipo del router de una app es `WebRouter.Of<typeof app>`. Sin Effect, `start` es esa misma Layer
+construida sobre `WebRouter.platform`, en un scope propio, con Promises:
 
 ```ts
-// main.ts, con Promises
+// entry.client.ts, con Promises
 import { start } from "effect-router/web"
 
-const app = await start({ routes, pages, root: "#view", provide: ProjectApiLive })  // rechaza con el error de arranque
-await app.navigate(project.href({ id }))   // resuelve con Committed | DocumentLoad, rechaza con el error tipado
-await app.back(); await app.forward(); await app.reload()
-app.subscribe((state) => …); app.snapshot(); app.router   // el servicio de Effect
-await app.dispose()                        // cierra el scope: lo que estaba en curso y lo que se pida después rechaza con AppDisposed
+const running = await start(app, { root: "#view", hydrate: true, provide: ClientServices })  // rechaza con el error de arranque
+await running.navigate(project.href({ id }))   // resuelve con Committed | DocumentLoad, rechaza con el error tipado
+await running.back(); await running.forward(); await running.reload()
+running.subscribe((state) => …); running.snapshot(); running.router   // el servicio de Effect
+await running.dispose()                        // cierra el scope: lo que estaba en curso y lo que se pida después rechaza con AppDisposed
 ```
 
-Las opciones del montaje son las vistas de la app, con defaults incluidos (`notFound`, `errorView`,
-`loadingView`), más `onScreen`, `pendingAfter`, `focus`, `hydrate` y `renderer`. `renderer` recibe la
-tabla de vistas del montaje y las transiciones hechas sobre ella, y devuelve el renderer que usa el
-router: uno que sólo cambia cómo se mueve una pantalla conserva `prepare: views.prepare`.
+`provide` es obligatorio cuando las rutas o las páginas piden servicios. Las opciones del montaje son
+`root`, `hydrate`, `onScreen`, `pendingAfter`, `focus` y `renderer`. `renderer` recibe la tabla de
+vistas del montaje y las transiciones hechas sobre ella, y devuelve el renderer que usa el router: uno
+que sólo cambia cómo se mueve una pantalla conserva `prepare: views.prepare`.
 
 Las de `WebRouter.platform`: `storage` (`session` por defecto, `local`, `memory`), `navigationMode`
 (`auto` por defecto, `native`, `emulated`), `navigation`, que reemplaza el historial del navegador (por
 ejemplo `Navigation.layerMemory(url)` en un test), y `document` y `base`, que dicen en qué documento se
 dibuja (el de la página por defecto) y contra qué se resuelven las direcciones de las vistas (la del
 historial). El historial y el storage son los de la ventana de ese documento. Cada `platform` arma su
-propio store. `start` recibe las opciones de los dos.
+propio store. Sobre el historial del navegador también da `BrowserNavigation`, cómo hace commit (el
+panel de la demo lo muestra); con un `navigation` propio, o con opciones que sólo se conocen al
+ejecutar, su tipo no lo promete. `start` recibe las opciones del montaje y las de `platform`.
 
 Con `provideMerge`, lo demás que corre la app (un panel que invalida queries) lee el mismo store y el
 mismo historial que el router. Una app que ya tiene su plataforma la da en lugar de `platform`:
@@ -114,8 +146,8 @@ const platform = Layer.mergeAll(
   Store.layer.pipe(Layer.provide(appKeyValueStore)),
   Dom.layer({ document, base: () => new URL(document.baseURI) }),
 ).pipe(Layer.provideMerge(Navigation.layerBrowser()))
-const AppLive = WebRouter.layer({ routes, pages, root: "#view" }).pipe(
-  Layer.provide(ProjectApiLive),
+const AppLive = WebRouter.layer(app, { root: "#view" }).pipe(
+  Layer.provide(ClientServices),
   Layer.provideMerge(platform),
 )
 ```
@@ -131,7 +163,7 @@ reconocer la ruta, el router carga en paralelo los datos y los módulos de la p�
 que con un error en origen: la URL y la pantalla siguen donde estaban, el historial no crece y el enlace
 muestra `ViewUnavailable` con su reintento; al reintentar, los datos aún frescos salen del store y se
 crea una sola entrada. Atrás, una recarga y un commit `immediate` no pueden esperar: se dibujan con la
-`loadingView` o la `errorView` de la app (con reintento) mientras el módulo no está. Un módulo cargado se
+pantalla de carga o la de error de la app (`screens`, con reintento) mientras el módulo no está. Un módulo cargado se
 guarda; uno que falló se pide otra vez en el siguiente intento.
 
 ### Datos de una query (`Route.query`)
@@ -312,14 +344,14 @@ se guarda como la entrada de la query, compartida por cualquier ruta que la lea 
 
 ### Primera pantalla en el servidor
 
-`ServerRouter.handler({ routes, pages, template, dom })` (en `src/router/server`) es
+`ServerRouter.handler(app, { template, dom })` (en `src/router/server`) monta la misma app que el cliente y es
 `(request: Request) => Effect<Response>`, sin nada de Node: podría correr en un Worker. Primero mira
 las rutas, sin cargar nada: una dirección sin ruta es 404, una que no decodifica 400, y una cuya
 pantalla tiene un nivel que no es una query va al cliente sin cargar
 nada en el servidor (200, el cliente la carga una vez). Si sí, crea por petición su historia en memoria en la URL pedida, un `Store` vacío y un
 renderer que dibuja al instante; espera `router.firstScreen` (la primera pantalla asentada, con el
 código de sus vistas lazy), y si es `Ready` la dibuja con las mismas vistas del cliente sobre el DOM
-del servidor que le da la app (`dom: (html) => parseHTML(html)`, linkedom en la demo). Debajo deja un
+del servidor que le da la app (`dom: parseHTML`, linkedom en la demo). Debajo deja un
 `<script type="application/json" id="router-state">` con la pantalla y solo las entradas de las
 queries que lee (`entries`: clave, query, resultado codificado con el JSON de su `success`, y con
 qué se armó si es compuesta), escapado
@@ -338,8 +370,8 @@ declara en `requestLayer: (request) => layer`. El handler la libera al terminar 
 también cuando el cliente deja de leer. Los servicios del runtime de aplicación pueden proveerse desde
 fuera si siguen vivos durante todo el consumo del body. El handler sólo pide lo que necesita leer las rutas
 (guards, loaders, resources), no lo que usan sólo sus acciones, ni el store, el historial y el scope que él
-mismo construye para cada petición. `pages` también puede ser un Effect que hace las páginas en el scope
-de cada petición, después de su `requestLayer`: así una vista captura la misma instancia de un servicio de
+mismo construye para cada petición, y lo que pidan las páginas de la app. Si las páginas de `define` son un
+Effect, se hacen en el scope de cada petición, después de su `requestLayer`: así una vista captura la misma instancia de un servicio de
 la petición (su idioma, por ejemplo) que leen sus queries. Los guards y loaders pueden consultar
 `ServerRouter.CurrentRequest` para acceder a las cabeceras. El servidor usa `Cache-Control: private,
 no-store` por defecto. La opción `headers(request)` permite declarar otra política para contenido público.
@@ -350,7 +382,7 @@ documento termina normalmente y el cliente la carga, sin error. Al doble de ese 
 petición (con su `requestLayer`) se cierra aunque nadie lea, cancele ni aborte el body, por ejemplo
 una respuesta que un middleware descartó.
 
-En el cliente, `WebRouter.layer({ hydrate: true })` lee ese script; si es de esta dirección, el `Store`
+En el cliente, `WebRouter.layer(app, { root, hydrate: true })` lee ese script; si es de esta dirección, el `Store`
 adopta esas entradas como respuesta de red (`Store.adopt`, frescas por el `staleTime` de su query, y
 ganan sobre lo guardado) y la primera pantalla sale `Ready` al construirse la Layer, reemplazando el
 HTML del servidor, sin loading y sin red. Cada entrada viaja suelta y el payload lleva un id de render,
@@ -359,8 +391,8 @@ pensando en el streaming.
 Lo provisional (linkedom, el store por sesión, `persist`) está en [NOTES.md](NOTES.md), con lo que haría
 falta para cambiarlo.
 
-`npm run dev:ssr` corre `src/demo/server/node.ts`: Vite en `middlewareMode`, que convierte cada petición en un
-`Request` estándar y carga `src/demo/server/entry.ts` con `ssrLoadModule`.
+`npm run dev:ssr` corre `src/demo/playground/ssr.ts`: Vite en `middlewareMode`, que convierte cada petición en un
+`Request` estándar y carga `src/demo/entry.server.ts` con `ssrLoadModule`.
 
 **Streaming de resources.** Si la primera pantalla tiene resources que son queries, el servidor los
 carga empezando con la respuesta pero no los espera: manda la página entera al instante (con esos
@@ -369,7 +401,7 @@ cuando termina (`<script type="application/json" data-router-late>`). Un script 
 guarda al llegar; el router del cliente reserva los pendientes (no los pide), los adopta en su Store
 como respuesta de red o muestra su fallo tipado, y si la respuesta se corta pide lo que falte. Los
 La respuesta es un `ReadableStream` cuyo
-fin, cancelación o aborto interrumpe lo que siga cargando; `src/demo/server/node.ts` la escribe a medida que llega, y
+fin, cancelación o aborto interrumpe lo que siga cargando; `src/demo/playground/ssr.ts` la escribe a medida que llega, y
 el módulo de la app es `async` para arrancar antes del último trozo. Las vistas dibujan con
 `props.document` (`ViewTools.document`), nunca con el `document` global, así que dos peticiones a la vez
 no comparten DOM.
@@ -505,14 +537,17 @@ El detalle:
   `Store.key<A>(nombre)` hace una para lo demás. Un string suelto no compila, y una escritura que no
   cumple el schema con que se lee la clave (el `persist` de la ruta) se rechaza como defecto
   (`InvalidCacheWrite`) sin escribir nada.
-- `web/Page.ts`: `Page.of(ruta, { views, transitions })`, la página de una ruta, con sus vistas por estado:
+- `web/Page.ts`: la página de una ruta, `{ views, transitions }`, con sus vistas por estado:
   `ready` (con los datos del loader), `loading`, `error` (con el error tipado de la ruta) y `frame`, su
   marco, que se dibuja solo con los params alrededor del estado que toque y se queda mientras el estado
   cambia; su elemento `data-router-slot` recibe el estado. `transitions.enter` y `exit` son un `Motion`
   (`web/Motion.ts`), un tipo de View Transition y su CSS. Una vista que pide un campo que el loader no
   devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros, su consulta, y sus resources: tampoco compila una vista que pide un resource que la ruta no declara), escrita en
-  línea o aparte con `Page.View<typeof ruta, "ready">`. La cobertura (una página por ruta del árbol, ninguna
-  de otra) se comprueba en tipos y, al construir el router, recorriendo el árbol: `InvalidPages`.
+  línea en `define` o aparte con `Page.View<typeof ruta, "ready">`. `Page.lazy` marca una vista que se carga
+  aparte.
+- `web/Definition.ts`: `WebRouter.define`, la app: el record de páginas por id (`PagesOf`, una por ruta
+  del árbol y ninguna de otra, comprobado en tipos y, al montar, recorriendo el árbol: `InvalidPages`) y
+  la tabla de vistas que arma cada montaje o petición.
 - `web/WebRouter.ts`: `WebRouter.layer`, `WebRouter.platform` y `start`, descritos arriba.
 - `web/View.ts`: la tabla de vistas por id que leen el outlet y las transiciones, con las vistas lazy
   (`Views.make` la arma a mano, en `web/advanced`).
@@ -545,35 +580,32 @@ El detalle:
     - `emulated`: para un navegador sin `precommitHandler`. Cancela el evento `navigate`, carga, y
       vuelve a navegar con una marca en `info`, que se intercepta y se confirma al instante.
   - `navigation/Memory.ts`: entradas en un array, para los tests y el servidor.
-- `src/demo/`: la demo, ordenada como recomendamos ordenar una app. Arriba, dónde corre cada cosa;
-  dentro de `shared/`, de qué se ocupa. Los archivos `*.ui.ts` son los únicos que crean DOM (vistas,
-  layouts y el panel); el resto es lógica sin DOM.
+- `src/demo/`: la demo, ordenada como recomendamos ordenar una app: una carpeta por feature, con sus
+  rutas, sus queries y sus vistas al lado. Es una recomendación, no una convención: el router recibe
+  valores importados y no lee carpetas.
   ```
   src/demo/
-  ├── shared/            corre en el navegador y en el servidor
-  │   ├── domain/        schemas del dominio y sus errores (Project, Activity…)
-  │   ├── services/      contratos de servicio (project-api.ts), su implementación sobre HTTP
-  │   │                  (project-api.fake.ts) y la sesión (session.ts)
-  │   ├── queries/       las queries del router (ProjectById, NotesOf…) y QueriesLive
-  │   ├── routes/        una ruta por archivo; index.ts arma el árbol (routes, AppRoute)
-  │   ├── layouts/       las vistas de las rutas con hijas (project.ui.ts, con su outlet)
-  │   ├── pages/         las vistas de cada ruta; index.ts las une a sus rutas (Page.of) y dice
-  │   │                  cómo entran y salen. Una carpeta por ruta cuando tiene varias vistas o
-  │   │                  una que se carga aparte (Page.lazy)
-  │   └── ui/            piezas comunes (dom.ui.ts) y las pantallas de la app (screens.ui.ts:
-  │                      no encontrada, error, cargando)
-  ├── client/            solo en el navegador
-  │   ├── entry.ts       arma el router (WebRouter.layer) sobre su plataforma y los servicios
-  │   ├── panel.ui.ts    el panel de controles de la demo: no es parte de una app
-  │   └── style.css
-  ├── server/            solo en el servidor de render (npm run dev:ssr)
-  │   ├── entry.ts       una Request a una Response (ServerRouter.handler): corre igual en un Worker
-  │   └── node.ts        el servidor HTTP de Node que la sirve, con Vite en middlewareMode
-  └── backend/           la API falsa, servida por Vite: el backend que en una app real es otro
-      ├── projects.ts    el catálogo (lectura, favorito, título)
-      └── activity.ts    la actividad, con Cache-Control y ETag
+  ├── app/                   la app: corre en el navegador y en el servidor
+  │   ├── app.ts             WebRouter.define: las rutas, la página de cada una y las pantallas de la app
+  │   ├── projects/          una feature: domain.ts (schemas y errores), queries.ts (ProjectById…),
+  │   │                      routes.ts (el layout y sus hijas) y una vista por archivo (*.view.ts)
+  │   ├── catalog/  activity/  inbox/
+  │   ├── api.ts             el contrato del API que leen las queries y las rutas (ProjectApi)
+  │   ├── session.ts         quién tiene la sesión, que sigue el router
+  │   ├── services.ts        las queries (Queries) y los servicios del navegador (ClientServices)
+  │   ├── services.server.ts los de cada petición (servicesForRequest) y su status HTTP
+  │   ├── screens.ts         no encontrada, error, cargando
+  │   └── ui/dom.ts          piezas de presentación que comparten las vistas
+  ├── entry.client.ts        monta la app (WebRouter.layer) sobre la plataforma del navegador
+  ├── entry.server.ts        una Request a una Response (ServerRouter.handler): corre igual en un Worker
+  ├── style.css
+  └── playground/            lo que no es la app
+      ├── panel.ts           el panel de controles de la demo
+      ├── api.fake.ts        el API de la demo sobre su backend, con los escenarios del panel
+      ├── ssr.ts             el servidor de Node de npm run dev:ssr, con Vite en middlewareMode
+      └── backend/           la API falsa, servida por Vite: projects.ts y activity.ts (Cache-Control y ETag)
   ```
-  Las vistas están en `shared/` porque el servidor dibuja las mismas (sobre linkedom). `routes/` solo
-  importa `domain/`, `queries/` y el contrato de `services/`: un bundle que parta de las rutas no trae
-  la implementación, ni las vistas, ni `router/web` (lo comprueba `test/routes-graph.test.ts`).
-- `src/demo/backend/`: la API falsa de la demo, servida por Vite (lectura, favorito, título). Decodifica el cuerpo de cada cambio con su schema y responde 400 a lo que no lo cumple (JSON inválido, `null`, un título que no es texto). Del otro lado, `src/demo/shared/services/project-api.fake.ts` decodifica cada respuesta con el suyo (`Project`, la lista de `ProjectCard`, `Activity`) y mira el status: lo que no se puede tener es un error tipado en `E` (`ProjectFailure`, `CatalogUnavailable`, `ChangeRefused`, `ActivityUnavailable`), nunca un defecto.
+  Las vistas importan sus rutas (para `Page.View<typeof ruta>` y `ruta.href`); las rutas nunca importan
+  vistas. Un bundle que parta de un `routes.ts` no trae vistas, ni `router/web`, ni el playground (lo
+  comprueba `test/routes-graph.test.ts`); `app.ts` es el único que junta las dos.
+- `src/demo/playground/backend/`: la API falsa de la demo, servida por Vite (lectura, favorito, título). Decodifica el cuerpo de cada cambio con su schema y responde 400 a lo que no lo cumple (JSON inválido, `null`, un título que no es texto). Del otro lado, `src/demo/playground/api.fake.ts` decodifica cada respuesta con el suyo (`Project`, la lista de `ProjectCard`, `Activity`) y mira el status: lo que no se puede tener es un error tipado en `E` (`ProjectFailure`, `CatalogUnavailable`, `ChangeRefused`, `ActivityUnavailable`), nunca un defecto.

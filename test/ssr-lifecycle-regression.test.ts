@@ -4,7 +4,7 @@ import { expect, it } from "vitest"
 import { Query, Route } from "../src/router"
 import { Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 const template = "<html><body><main id=view></main></body></html>"
 const dom = (html: string) => parseHTML(html)
@@ -18,14 +18,14 @@ const page = Route.define("/", {
   load: () => Route.query(Headline, {}),
   resources: () => ({ detail: Route.query(Detail, {}) }),
 })
-const pages = [Page.of(page, { views: { ready: ({ document, data }) => document.createTextNode(data) } })]
-const options = { routes: [page], pages, template, dom }
+const app = WebRouter.define({ routes: [page], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+const options = { template, dom }
 
 it("aborting before headers interrupts the first query and closes the request scope", async () => {
   const began = Promise.withResolvers<AbortSignal>()
   const closed = Promise.withResolvers<void>()
   const controller = new AbortController()
-  const handle = ServerRouter.handler({
+  const handle = ServerRouter.handler(app, {
     ...options,
     requestLayer: () => Layer.mergeAll(
       Headline.toLayer(Effect.acquireRelease(
@@ -51,7 +51,7 @@ it.each(["abort without pulling", "cancel the reader"] as const)(
     const closed = Promise.withResolvers<Exit.Exit<unknown, unknown>>()
     let released = false
     const controller = new AbortController()
-    const handle = ServerRouter.handler({
+    const handle = ServerRouter.handler(app, {
       ...options,
       requestLayer: () => Layer.mergeAll(
         Headline.toLayer(() => Effect.succeed("headline")),
@@ -82,7 +82,7 @@ it.each(["abort without pulling", "cancel the reader"] as const)(
 it("keeps the request layer alive until a late query finishes and the body drains", async () => {
   const gate = Effect.runSync(Deferred.make<void>())
   let closed = false
-  const handle = ServerRouter.handler({
+  const handle = ServerRouter.handler(app, {
     ...options,
     headers: () => ({ "cache-control": "public, max-age=10" }),
     requestLayer: () => Layer.mergeAll(
@@ -113,9 +113,10 @@ it("runs each guard once and supplies its Context to its owner's streamed resour
     load: () => Route.query(Headline, {}),
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
-  const handle = ServerRouter.handler({
+  const handle = ServerRouter.handler(WebRouter.define({
     routes: [home],
-    pages: [Page.of(home, { views: { ready: ({ data, document }) => document.createTextNode(data) } })],
+    pages: { guarded: { views: { ready: ({ data, document }) => document.createTextNode(data) } } },
+  }), {
     template,
     dom,
     requestLayer: () => Headline.toLayer(() => Effect.succeed("headline")),
@@ -135,9 +136,10 @@ it("allocates isolated stores when the ambient runtime has memoized that same la
     }))],
     load: () => Effect.succeed("client only"),
   })
-  const handle = ServerRouter.handler({
-    routes: [home], pages: [Page.of(home, { views: { ready: ({ document }) => document.createElement("p") } })], dom, template,
-  })
+  const handle = ServerRouter.handler(
+    WebRouter.define({ routes: [home], pages: { isolated: { views: { ready: ({ document }) => document.createElement("p") } } } }),
+    { dom, template },
+  )
   await Effect.runPromise(Effect.gen(function*() {
     const ambient = yield* Store.Store
     const responses = yield* Effect.all([handle(new Request(url)), handle(new Request(url))], { concurrency: 2 })
@@ -155,9 +157,10 @@ it("renders an initial URL with a BigInt parameter and ships the query value", a
     id: "count", params: Schema.Struct({ count: Schema.BigIntFromString }),
     load: ({ params }) => Route.query(Count, params),
   })
-  const handle = ServerRouter.handler({
+  const handle = ServerRouter.handler(WebRouter.define({
     routes: [route],
-    pages: [Page.of(route, { views: { ready: ({ document, data }) => document.createTextNode(data) } })],
+    pages: { count: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
+  }), {
     template, dom, requestLayer: () => Count.toLayer(({ count }) => Effect.succeed("Count " + count)),
   })
   const response = await Effect.runPromise(handle(new Request(url + "count/42")))
@@ -187,9 +190,11 @@ it("keeps the guard's branch scope open for the streamed request", async () => {
     load: () => Route.query(Headline, {}),
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
-  const handle = ServerRouter.handler({
-    ...options, routes: [guarded],
-    pages: [Page.of(guarded, { views: { ready: ({ document, data }) => document.createTextNode(data) } })],
+  const handle = ServerRouter.handler(WebRouter.define({
+    routes: [guarded],
+    pages: { guarded: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
+  }), {
+    ...options,
     requestLayer: () => Layer.merge(
       Headline.toLayer(() => Effect.succeed("headline")),
       Detail.toLayer(() => Effect.promise(async () => {

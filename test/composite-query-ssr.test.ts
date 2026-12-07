@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 
 const counts = { project: 0, owner: 0, detail: 0 }
 const owners = new Map<string, string>()
@@ -55,12 +55,10 @@ const detail = Route.define("/projects/:id", {
   load: ({ params }) => Route.query(ProjectDetail, { id: params.id }),
 })
 const routes = [detail] as const
-const pages = [Page.of(detail, { views: { ready: (props) => props.document.createTextNode(`${props.data.title} by ${props.data.owner}`) } })]
+const app = WebRouter.define({ routes, pages: { detail: { views: { ready: (props) => props.document.createTextNode(`${props.data.title} by ${props.data.owner}`) } } } })
 const services = Layer.provideMerge(ProjectDetail.layer, Layer.mergeAll(ProjectById.layer, OwnerOf.layer))
 
-const handle = ServerRouter.handler({
-  routes,
-  pages,
+const handle = ServerRouter.handler(app, {
   template: `<!doctype html><html><body><main id="view"></main></body></html>`,
   dom: (html) => parseHTML(html),
 })

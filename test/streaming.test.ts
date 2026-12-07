@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { LateEntry, ServerPayload, ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 import type { AnyRoute, RouterService } from "../src/router"
 
 class NotesMissing extends Schema.TaggedError<NotesMissing>()("NotesMissing", { artwork: Schema.String }) {}
@@ -49,14 +49,12 @@ function app() {
   })
   const other = Route.define("/other", { id: "other", load: () => Effect.succeed("other") })
   const routes = [project, other] as const
-  const pages = [
-    Page.of(project, { views: { ready: (props) => props.document.createTextNode(`project ${props.data.id}`) } }),
-    Page.of(other, { views: { ready: (props) => props.document.createTextNode(props.data) } }),
-  ]
+  const app = WebRouter.define({ routes, pages: {
+    project: { views: { ready: (props) => props.document.createTextNode(`project ${props.data.id}`) } },
+    other: { views: { ready: (props) => props.document.createTextNode(props.data) } },
+  } })
   const services = Layer.mergeAll(ProjectOf.layer, NotesOf.layer)
-  const handle = ServerRouter.handler({
-    routes,
-    pages,
+  const handle = ServerRouter.handler(app, {
     template: `<!doctype html><html><body><main id="view"></main><script type="module" src="/main.js"></script></body></html>`,
     dom: (html) => parseHTML(html),
     // Held until the body ends: a late resource's fetch outlives the handler's Effect.

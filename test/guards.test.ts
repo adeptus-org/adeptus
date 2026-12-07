@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
-import { Page } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 import type { AnyRoute, RouterService } from "../src/router"
 
 class CurrentUser extends Context.Service<CurrentUser, { readonly name: string }>()("test/guards/CurrentUser") {}
@@ -143,16 +143,17 @@ describe("guards", () => {
   it("on a server, a redirect is a 302 before anything is drawn or loaded", async () => {
     const a = app(null)
     const text = (document: Document, value: string) => document.createTextNode(value)
-    const pages = [
-      Page.of(a.home, { views: { ready: (props) => text(props.document, props.data) } }),
-      Page.of(a.login, { views: { ready: (props) => text(props.document, props.data) } }),
-      Page.of(a.admin, { views: { ready: (props) => props.document.createElement("section") } }),
-      Page.of(a.users, { views: { ready: (props) => text(props.document, props.data) } }),
-      Page.of(a.settings, { views: { ready: (props) => text(props.document, props.data) } }),
-    ]
-    const handle = ServerRouter.handler({
+    const site = WebRouter.define({
       routes: a.routes,
-      pages,
+      pages: {
+        home: { views: { ready: (props) => text(props.document, props.data) } },
+        login: { views: { ready: (props) => text(props.document, props.data) } },
+        admin: { views: { ready: (props) => props.document.createElement("section") } },
+        users: { views: { ready: (props) => text(props.document, props.data) } },
+        settings: { views: { ready: (props) => text(props.document, props.data) } },
+      },
+    })
+    const handle = ServerRouter.handler(site, {
       template: `<!doctype html><html><body><main id="view"></main></body></html>`,
       dom: (html) => parseHTML(html),
     })

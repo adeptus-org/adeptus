@@ -20,24 +20,25 @@ it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
       commit: "immediate",
     })
     const ready: View<Page.Props<typeof feed, "ready">> = () => text("READY")
-    const pages = [
-      Page.of(home, { views: { ready: () => text("HOME") } }),
-      Page.of(feed, {
+    const pages = {
+      home: { views: { ready: () => text("HOME") } },
+      feed: {
         views: {
           ready: Page.lazy(() => new Promise((resolve) => setTimeout(() => resolve(ready), 5))),
           loading: () => text("LOADING"),
           error: () => text("ERROR"),
         },
-      }),
-    ]
+      },
+    }
     const host = document.createElement("main")
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const scope = yield* Scope.make()
+    const site = WebRouter.define({ routes: [home, feed], pages: pages as never })
     const context = yield* Layer.buildWithScope(
-      WebRouter.layer({ routes: [home, feed], pages: pages as never, root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
+      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
       scope,
     )
-    const router = (yield* Effect.provide(WebRouter.typed([home, feed]), context)) as RouterService<AnyRoute>
+    const router = (yield* Effect.provide(WebRouter.typed(site), context)) as RouterService<AnyRoute>
     yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("HOME"))
     const seen: Array<string> = []
     const record = () => { if (seen.at(-1) !== host.textContent) seen.push(host.textContent ?? "") }
