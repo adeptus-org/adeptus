@@ -2,8 +2,8 @@ import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Duration, Effe
 import { Router, Screen } from "../core/Router"
 import type { FailedScreen, ReadyScreen, RouterState } from "../core/Router"
 import type { RouteId } from "../core/Ids"
-import { isDecoded, matchChain, runGuards } from "../core/Route"
-import type { AnyRoute, DecodedMatch, MountedRoute } from "../core/Route"
+import { CurrentTree, isDecoded, matchChain, runGuards } from "../core/Route"
+import type { AnyRoute, DecodedMatch, MountedRoute, RouteTree } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
@@ -132,19 +132,19 @@ const unlessInterrupted = <A, E, R>(otherwise: (cause: Cause.Cause<unknown>) => 
 type Built = Navigation.Navigation | Store.Store | Scope.Scope
 
 
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Out, E, In>(
-  app: Definition<Routes, Services, Reads, PR>,
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Out, E, In>(
+  app: Definition<Routes, Services, Reads, PR, Layouts>,
   options: HandlerOptions<Routes> & {
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
 ): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR, Out | Built> | Exclude<In, Built>>
-export function handler<Routes extends AnyRoute, Services, Reads, PR>(
-  app: Definition<Routes, Services, Reads, PR>,
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
+  app: Definition<Routes, Services, Reads, PR, Layouts>,
   options: HandlerOptions<Routes>,
 ): (request: Request) => Effect.Effect<Response, never, Reads | Exclude<PR, Built>>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Out, E, In>(
-  app: Definition<Routes, Services, Reads, PR>,
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Out, E, In>(
+  app: Definition<Routes, Services, Reads, PR, Layouts>,
   options: HandlerOptions<Routes> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
   return (request: Request) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
@@ -335,8 +335,8 @@ const shipped = (store: Store.StoreShape, key: string, query: AnyRouteQuery): Ef
  * or refuses (403, 500); its data is not all a query's (the client loads it); and
  * otherwise the screen is loaded and drawn here.
  */
-const respond = <Routes extends AnyRoute, Services, Reads, PR>(
-  app: Definition<Routes, Services, Reads, PR>,
+const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
+  app: Definition<Routes, Services, Reads, PR, Layouts>,
   options: HandlerOptions<Routes>,
   request: Request,
 ): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | Store.Store | Navigation.Navigation | Scope.Scope> =>
@@ -371,9 +371,10 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR>(
     const guarded = Effect.fnUntraced(function*(page: Level, branch: ReadonlyArray<Level>) {
       // Without this fiber's Scope and span, as the router keeps them: a load they are
       // provided to runs in its own scope, under its own span.
-      const app = appServices(yield* Effect.context<Reads>())
+      // Its tree too: what a guard's redirect to a route finds its address in.
+      const services = Context.add(appServices(yield* Effect.context<Reads>()), CurrentTree, Option.some<RouteTree>(app.tree))
       const given = new Map<MountedRoute, Context.Context<never>>()
-      const outcome = yield* runGuards(branch, url, app, undefined, (at, context) => given.set(at.route, context))
+      const outcome = yield* runGuards(branch, url, services, undefined, (at, context) => given.set(at.route, context))
       return yield* Match.value(outcome).pipe(
         Match.tag("Redirect", ({ href }) =>
           Effect.succeed(done(new Response(null, { status: 302, headers: { location: new URL(href, url).href } })))),
@@ -606,7 +607,7 @@ const lateEntry = (pending: Pending, render: string, identity: string, store: St
   Effect.gen(function*() {
     const { key, query } = pending
     const definition = query.source.definition
-    const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>>>(query.source)
+    const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>>>(query.source.fetcher)
     const read = yield* Effect.exit(Option.match(pending.started, {
       onSome: (started) => started.pipe(Effect.catchTags({
         LoadFailed: (failure) => Effect.fail(failure.error),

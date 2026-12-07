@@ -8,7 +8,7 @@ import type * as Query from "./Query"
  */
 export interface RouteQuery<A, E, R> {
   readonly _tag: "RouteQuery"
-  readonly source: Query.Query<R, any, any, A, E>
+  readonly source: Query.Source<any, A, E, R>
   readonly args: unknown
 }
 
@@ -22,10 +22,10 @@ export type AnyRouteQuery = RouteQuery<unknown, unknown, unknown>
  * the router reads which entry an address needs before any load, and reads it through
  * the store as any route's data, under the entry's key.
  */
-export const query = <Self, Name extends string, Args, A, E>(
-  source: Query.Query<Self, Name, Args, A, E>,
+export const query = <Args, A, E, R>(
+  source: Query.Source<Args, A, E, R>,
   args: NoInfer<Args>,
-): RouteQuery<A, E, Self> => ({ _tag: "RouteQuery", source, args })
+): RouteQuery<A, E, R> => ({ _tag: "RouteQuery", source, args })
 
 export const isRouteQuery = (value: unknown): value is AnyRouteQuery =>
   Predicate.isObject(value) && Predicate.hasProperty(value, "_tag") && value._tag === "RouteQuery"

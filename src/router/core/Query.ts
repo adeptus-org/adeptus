@@ -72,24 +72,23 @@ export interface Definition {
   readonly tags: (args: unknown) => ReadonlyArray<string>
 }
 
-/** The type of a query class, as `Service` makes it. */
-export interface Query<in out Self, in out Name extends string, in out Args, in out A, in out E>
-  extends Context.ServiceClass<Self, Name, Fetcher<Args, A, E>>
-{
+/**
+ * What every query is, whichever way it was made: its definition and schemas, its
+ * fetcher, and what reading it asks of the app (`R`). A route reads one with
+ * `Route.query`; other code with `get`. `define` makes one whose fetch is its own, its
+ * services read from where it is read; `Service` one whose fetcher a Layer provides.
+ */
+export interface Source<in out Args, in out A, in out E, out R> {
   readonly definition: Definition
   readonly args: Schema.Codec<Args, unknown, never, never>
   readonly success: Schema.Codec<A, unknown, never, never>
   readonly error: Schema.Codec<E, unknown, never, never>
-  /** Provides the fetcher, from a function or an Effect that builds one once (and may
-   * use services: they are captured as the Layer is built). A query built from others
-   * `get`s them in its fetcher: their services are the Layer's, and the store is the
-   * router's own, the one each read runs in, never one captured here. */
-  toLayer<R = never, LE = never, LR = never>(
-    build: Fetcher<Args, A, E> | ((args: Args, fetch: Fetch) => Effect.Effect<A, E, R>) | Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, LE, LR>,
-  ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<R, Store | Scope.Scope>>
+  /** Its fetcher, and what running it asks for: the query's Layer, for a `Service`;
+   * what its fetch reads, for one made with `define`. */
+  readonly fetcher: Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, never, R>
   /** What the store holds under one entry if it is fresh, or the load of it, once for
    * every reader: never a value past its time. */
-  get(args: Args): Effect.Effect<A, E | InvalidQueryArgs, Self | Store>
+  get(args: Args): Effect.Effect<A, E | InvalidQueryArgs, R | Store>
   /** Makes one entry old, or every entry of the query without arguments: what a
    * screen shows is loaded again at once, the rest before it is drawn next. */
   invalidate(args?: Args): Effect.Effect<void, InvalidQueryArgs, Store>
@@ -99,8 +98,26 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
   keyOfEffect(args: Args): Effect.Effect<string, InvalidQueryArgs>
 }
 
+/** A query made with `define`: its fetch its own, `R` what that fetch reads. */
+export interface Defined<in out Name extends string, in out Args, in out A, in out E, out R> extends Source<Args, A, E, R> {
+  readonly name: Name
+}
+
+/** The type of a query class, as `Service` makes it. */
+export interface Query<in out Self, in out Name extends string, in out Args, in out A, in out E>
+  extends Context.ServiceClass<Self, Name, Fetcher<Args, A, E>>, Source<Args, A, E, Self>
+{
+  /** Provides the fetcher, from a function or an Effect that builds one once (and may
+   * use services: they are captured as the Layer is built). A query built from others
+   * `get`s them in its fetcher: their services are the Layer's, and the store is the
+   * router's own, the one each read runs in, never one captured here. */
+  toLayer<R = never, LE = never, LR = never>(
+    build: Fetcher<Args, A, E> | ((args: Args, fetch: Fetch) => Effect.Effect<A, E, R>) | Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, LE, LR>,
+  ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<R, Store | Scope.Scope>>
+}
+
 /** Any query, its types erased: what a route holds. */
-export type Any = Query<any, string, any, any, any>
+export type Any = Source<unknown, unknown, unknown, unknown>
 
 
 /**
@@ -282,7 +299,7 @@ const ownMillis: { readonly [M in FreshnessMode]: (definition: Definition) => nu
 export const read = (
   definition: Definition,
   args: unknown,
-  fetcher: Fetcher<unknown, unknown, unknown>,
+  fetcher: (args: unknown, fetch: Fetch) => Effect.Effect<unknown, unknown, unknown>,
   options: { readonly force: boolean; readonly signal?: AbortSignal; readonly cache?: RequestCache } = { force: false },
 ) =>
   Effect.gen(function*() {
@@ -290,6 +307,13 @@ export const read = (
     const key = yield* entryKey(definition, args)
     const reads = yield* Reads
     const heard = hearing(definition.freshness)
+    // The reader's services, for a fetch that reads them where it is read (`define`):
+    // what the types asked the read for. Without its Scope and its span: the load runs
+    // in one of its own, and goes on for the other readers if this one leaves.
+    const services = appServices(yield* Effect.context<never>())
+    // What the load gives it itself (its scope, who listens to its reads) comes first.
+    const withServices = (effect: Effect.Effect<unknown, unknown, unknown>) =>
+      unsafeCoerce<Effect.Effect<unknown, unknown, never>>(Effect.updateContext(effect, (own: Context.Context<unknown>) => Context.merge(services, own)))
     const got = yield* store.read(key, {
       staleMillis: definition.staleMillis,
       force: options.force,
@@ -301,11 +325,11 @@ export const read = (
       // attempt is timed by its own response: one the store drops and loads again
       // leaves nothing of what it said.
       load: Effect.andThen(Effect.sync(heard.again), Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
-        fetcher(args, {
+        withServices(fetcher(args, {
           signal: AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]),
           cache: options.cache ?? revalidating(options.force || store.knows(key)),
           respond: heard.respond,
-        })))), ({ bound, data }) => {
+        }))))), ({ bound, data }) => {
         heard.bind(bound)
         return data
       })),
@@ -316,6 +340,127 @@ export const read = (
         Ref.update(listening, (seen) => new Map([...seen, [key, { keep: (seen.get(key)?.keep ?? true) && got.keep, version }]]))), { discard: true })
     return got
   })
+
+/** The options every query takes, besides how it fetches. */
+interface Options<Args, Success, Error> {
+  readonly args?: Args
+  readonly success: Success
+  readonly error?: Error
+  readonly staleTime?: Duration.Input
+  readonly freshness?: FreshnessMode
+  /** What a read does with an entry that is stale but may still be drawn: `draw`
+   * it (the default) and load it again behind it, or `wait` for that load first
+   * (a price, a permission: data that must not be seen old). */
+  readonly whenStale?: "draw" | "wait"
+  readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<string>
+}
+
+/** A query's definition, from its options: what every reader of it goes by. */
+const definitionOf = <Args extends NoServices | Readonly<Record<PropertyKey, NoServices>>, Success extends NoServices, Error extends NoServices>(
+  name: string,
+  options: Options<Args, Success, Error>,
+): Definition => {
+  // Schemas that need no services, as the overload's constraint says: read as codecs.
+  const args: NoServices = Match.value<NoServices | Readonly<Record<PropertyKey, NoServices>> | undefined>(options.args).pipe(
+    Match.when(Match.undefined, (): NoServices => Schema.Struct({})),
+    Match.when(isCodec, (codec): NoServices => codec),
+    Match.orElse((fields): NoServices => Schema.Struct<Readonly<Record<PropertyKey, NoServices>>>(fields)),
+  )
+  // A time of its own makes it a source that is not HTTP, unless it says otherwise.
+  const staleTime = Option.fromNullishOr(options.staleTime)
+  const tags = options.tags ?? (() => [])
+  return {
+    name,
+    args,
+    success: options.success,
+    error: options.error ?? Schema.Never,
+    staleMillis: Option.match(staleTime, { onNone: () => 0, onSome: (time) => Duration.toMillis(time) }),
+    freshness: options.freshness ?? Option.match(staleTime, { onNone: (): FreshnessMode => "http", onSome: (): FreshnessMode => "staleTime" }),
+    whenStale: options.whenStale ?? "draw",
+    tags: (value) => tags(unsafeCoerce<ArgsSchema<Args>["Type"]>(value)),
+  }
+}
+
+/** A query's fetcher as every reader runs it, its types erased. */
+type AnyFetcher = (args: unknown, fetch: Fetch) => Effect.Effect<unknown, unknown, unknown>
+
+/** What every query does with its fetcher, whichever way it gets it: the reads of
+ * `get`, `invalidate` and the keys. One way for both. */
+const operations = (definition: Definition, fetcher: Effect.Effect<AnyFetcher, never, unknown>) => ({
+  definition,
+  args: definition.args,
+  success: definition.success,
+  error: definition.error,
+  fetcher,
+  get: Effect.fnUntraced(function*(value: unknown) {
+    const fetch = yield* fetcher
+    const got = yield* read(definition, value, fetch)
+    // Held past its time (or from the storage): a screen draws it and loads behind
+    // it, but `get` answers what is fresh, so it waits for that load.
+    return yield* Bool.match(got.source === "network" || got.source === "cache", {
+      onTrue: () => Effect.succeed(got.data),
+      onFalse: () => Effect.map(read(definition, value, fetch, { force: true }), (again) => again.data),
+    })
+  }),
+  invalidate: Effect.fnUntraced(function*(value?: unknown) {
+    const store = yield* Store
+    // Without arguments, every entry of the query: they all answer to its tag.
+    const target = yield* Option.match(Option.liftPredicate(value, Predicate.isNotUndefined), {
+      onNone: () => Effect.succeed(tagOf(definition.name)),
+      onSome: (given) => entryKey(definition, given),
+    })
+    yield* store.expire([target])
+  }),
+  keyOfEffect: (value: unknown) => entryKey(definition, value),
+  keyOf: (value: unknown) => keyOf(definition, value),
+})
+
+/**
+ * A query whose fetch is its own: no Layer to provide, no list of queries to keep. Its
+ * fetch reads what it needs (`ProjectApi`) from where it is read: a route's load, a
+ * resource, `get`, a server's request, with what a guard gave there. That is what the
+ * routes that read it, and `get`, ask the app for, beside the store. `args` is a
+ * fields record (or any schema), none when left out; `success` is required; `error`
+ * defaults to `Schema.Never`. The fetch's arguments are typed by `args`, and what it
+ * gives and fails with must be `success` and `error`.
+ *
+ * Its data lives in the router's store, under its name and its arguments encoded: two
+ * queries with one name are one cache. How long an entry may be reused, `tags` and
+ * `whenStale` are as `Service` says. A fetcher a Layer must own (one that acquires a
+ * connection, say, released when the Layer closes, after the fetches under way) is a
+ * `Service`.
+ *
+ * ```ts
+ * export const CatalogList = Query.define("demo/CatalogList", {
+ *   args: { q: Schema.String },
+ *   success: Schema.Array(ProjectCard),
+ *   error: CatalogUnavailable,
+ *   staleTime: "10 seconds",
+ *   fetch: ({ q }) => Effect.flatMap(ProjectApi, (api) => api.list(q)),
+ * })
+ * ```
+ */
+export const define = <
+  const Name extends string,
+  const Args extends NoServices | Readonly<Record<PropertyKey, NoServices>> = {},
+  Success extends NoServices = never,
+  Error extends NoServices = typeof Schema.Never,
+  R = never,
+>(
+  name: Name,
+  options: Options<Args, Success, Error> & {
+    /** Loads one entry: what it is handed besides its arguments is a route loader's. */
+    readonly fetch: (args: ArgsSchema<Args>["Type"], fetch: Fetch) => Effect.Effect<Success["Type"], Error["Type"], R>
+  },
+): Defined<Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"], Exclude<R, Scope.Scope>> => {
+  // The fetch, read erased as every reader runs it: typed by `args` and the schemas above.
+  const fetch = unsafeCoerce<AnyFetcher>(options.fetch)
+  // Its services are the read's own, as it runs: nothing is captured here.
+  return unsafeCoerce<Defined<Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"], Exclude<R, Scope.Scope>>>({
+    name,
+    ...operations(definitionOf(name, options), Effect.succeed(fetch)),
+  })
+}
 
 /**
  * Defines a query class. `args` is a fields record (or any schema), none when left
@@ -350,26 +495,10 @@ export const Service = <Self>() =>
     readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<string>
   },
 ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
-  // Schemas that need no services, as the overload's constraint says: read as codecs.
-  const args: NoServices = Match.value<NoServices | Readonly<Record<PropertyKey, NoServices>> | undefined>(options.args).pipe(
-    Match.when(Match.undefined, (): NoServices => Schema.Struct({})),
-    Match.when(isCodec, (codec): NoServices => codec),
-    Match.orElse((fields): NoServices => Schema.Struct<Readonly<Record<PropertyKey, NoServices>>>(fields)),
-  )
-  // A time of its own makes it a source that is not HTTP, unless it says otherwise.
-  const staleTime = Option.fromNullishOr(options.staleTime)
-  const tags = options.tags ?? (() => [])
-  const definition: Definition = {
-    name,
-    args,
-    success: options.success,
-    error: options.error ?? Schema.Never,
-    staleMillis: Option.match(staleTime, { onNone: () => 0, onSome: (time) => Duration.toMillis(time) }),
-    freshness: options.freshness ?? Option.match(staleTime, { onNone: (): FreshnessMode => "http", onSome: (): FreshnessMode => "staleTime" }),
-    whenStale: options.whenStale ?? "draw",
-    tags: (value) => tags(unsafeCoerce<ArgsSchema<Args>["Type"]>(value)),
-  }
+  const definition = definitionOf(name, options)
   const Base = Context.Service<Self, Fetcher<unknown, unknown, unknown>>()(name)
+  // Its fetcher is the one its Layer provides.
+  const ops = operations(definition, Effect.map(Effect.service(Base), (fetcher): AnyFetcher => fetcher))
   class QueryClass extends Base {
     static readonly definition = definition
     static readonly args = definition.args
@@ -414,31 +543,11 @@ export const Service = <Self>() =>
         }),
       )
     }
-    static readonly get = Effect.fnUntraced(function*(value: unknown) {
-      const fetcher = yield* Base
-      const got = yield* read(definition, value, fetcher)
-      // Held past its time (or from the storage): a screen draws it and loads behind
-      // it, but `get` answers what is fresh, so it waits for that load.
-      return yield* Bool.match(got.source === "network" || got.source === "cache", {
-        onTrue: () => Effect.succeed(got.data),
-        onFalse: () => Effect.map(read(definition, value, fetcher, { force: true }), (again) => again.data),
-      })
-    })
-    static readonly invalidate = Effect.fnUntraced(function*(value?: unknown) {
-      const store = yield* Store
-      // Without arguments, every entry of the query: they all answer to its tag.
-      const target = yield* Option.match(Option.liftPredicate(value, Predicate.isNotUndefined), {
-        onNone: () => Effect.succeed(tagOf(name)),
-        onSome: (given) => entryKey(definition, given),
-      })
-      yield* store.expire([target])
-    })
-    static keyOfEffect(value: unknown) {
-      return entryKey(definition, value)
-    }
-    static keyOf(value: unknown) {
-      return keyOf(definition, value)
-    }
+    static readonly fetcher = ops.fetcher
+    static readonly get = ops.get
+    static readonly invalidate = ops.invalidate
+    static readonly keyOfEffect = ops.keyOfEffect
+    static readonly keyOf = ops.keyOf
   }
   // The class made from the definition, typed by it.
   return unsafeCoerce<Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]>>(QueryClass)

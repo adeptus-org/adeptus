@@ -62,8 +62,8 @@ import { changesFragment, Navigation } from "../navigation/Navigation"
 import type { Commit, Decision, NavigationRequest, RouterInfo } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
-import { FormFields, isDecoded, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, sharedIntents, Values } from "./Route"
-import type { Chain, DecodedMatch, ErrorPlacement, GuardedRoute, InvalidMatch, LoadContext, Resource } from "./Route"
+import { CurrentTree, FormFields, isDecoded, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, sharedIntents, Values } from "./Route"
+import type { Chain, DecodedMatch, ErrorPlacement, GuardedRoute, InvalidMatch, LoadContext, Resource, } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 import type { AnyRouteQuery } from "./RouteQuery"
 
@@ -82,6 +82,7 @@ import type {
   ParamsOf,
   ResourcesOf,
   SearchOf,
+  AsLayout,
   MountedRoute,
   RouteTree,
 } from "./Route"
@@ -123,13 +124,14 @@ export type LayoutScreenOf<R> = R extends AnyRoute ? Typed<LayoutScreen, {
   }>
   : never
 
-/** The routes of the tree that can be layouts: any of them, since the tree, not the
- * route, says which hold others. */
-export type LayoutsOf<Rt> = Rt
+/** The routes of the tree that are layouts, as its tree marks them (`AsLayout`): any
+ * of them for a router typed by its routes alone. */
+export type LayoutsOf<Rt> = [Extract<Rt, { readonly "~layout": true }>] extends [never] ? Rt
+  : Extract<Rt, { readonly "~layout": true }>
 
 /** A layout of the tree on screen: typed by its route, or erased for a router of
  * any routes (`AnyRoute`, which says nothing of its types). */
-type LayoutEntry<All> = All extends { readonly "~types": unknown } ? LayoutScreenOf<LayoutsOf<All>> : LayoutScreen
+type LayoutEntry<All> = [All] extends [{ readonly "~types": unknown }] ? LayoutScreenOf<LayoutsOf<All>> : LayoutScreen
 
 const screen = {
   /** Changes when another screen is drawn, and stays when the same one is updated in place. */
@@ -369,9 +371,9 @@ export type Committed = typeof Committed.Type
 export const DocumentLoad = Schema.TaggedStruct("DocumentLoad", { href: Schema.String })
 export type DocumentLoad = typeof DocumentLoad.Type
 
-export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown> {
+export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> {
   /** The app's routes, each at its path (`Route.tree`). */
-  readonly routes: RouteTree<Rt, Services, Reads>
+  readonly routes: RouteTree<Rt, Services, Reads, Layouts>
   /** Whether a screen's resources are delivered to it. Defaults to true; a server
    * that renders the first screen leaves them to the client, and only starts those
    * that are queries, into its store, as soon as their route's data is here. */
@@ -402,7 +404,7 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
 
 export interface Router<Rt extends AnyRoute> {
   /** The tree it was made from: what matches and links its addresses. */
-  readonly tree: RouteTree<Rt, unknown, unknown>
+  readonly tree: RouteTree<Rt, unknown, unknown, AnyRoute>
   readonly state: SubscriptionRef.SubscriptionRef<RouterState<Rt>>
   readonly changes: Stream.Stream<RouterState<Rt>>
   /** The state now, for a renderer that has to draw inside the commit. */
@@ -642,11 +644,11 @@ type Told = ReadonlyArray<ActionRunData>
 const latestOf = (told: Told): Option.Option<ActionRunData> =>
   Option.map(Option.liftPredicate(told, Arr.isReadonlyArrayNonEmpty), Arr.max(newest))
 
-export const make = <Rt extends AnyRoute, Services, Reads>(
-  options: RouterOptions<Rt, Services, Reads>,
+export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
+  options: RouterOptions<Rt, Services, Reads, Layouts>,
   // The routes of the tree: their screens, and the services every loader, resource and
   // action of the whole tree needs, but what a layout's guards give the routes under it.
-): Effect.Effect<Router<Rt>, InvalidRoutes, Navigation | Store | Scope.Scope | Services> =>
+): Effect.Effect<Router<Rt | AsLayout<Layouts>>, InvalidRoutes, Navigation | Store | Scope.Scope | Services> =>
   Effect.gen(function*() {
     // An intent names one action on a branch: a form says no route, and an action's
     // state is told by address and intent. Refused before anything starts.
@@ -694,7 +696,8 @@ export const make = <Rt extends AnyRoute, Services, Reads>(
     yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
     // The app's services: what every route of the tree needs but what their guards give.
     // Without this fiber's Scope and span: a load, a guard or an action runs with its own.
-    const services = appServices(yield* Effect.context<Services>())
+    // Its tree too: what a guard's redirect to a route finds its address in.
+    const services = Context.add(appServices(yield* Effect.context<Services>()), CurrentTree, Option.some<RouteTree>(options.routes))
     const routes = rank(options.routes.mounted)
     /** Whether an address is the router's: of this origin, and of one of its routes. */
     const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
@@ -1205,7 +1208,7 @@ export const make = <Rt extends AnyRoute, Services, Reads>(
             // Arguments that do not encode name no entry: nothing is loaded for them.
             yield* Effect.orDie(Effect.fromResult(encodedKey))
             heard.again()
-            const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>, never, Services>>(asked.source)
+            const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>, never, Services>>(asked.source.fetcher)
             // A query built from others: told when they change, as any read of it is.
             const tracked = yield* Query.tracking(store, key, Query.ownMillisOf(query), fetcher(asked.args, {
               signal,
@@ -2727,8 +2730,9 @@ export const make = <Rt extends AnyRoute, Services, Reads>(
       scope,
     )
 
-    // Every route of the tree, the one the router's state and errors are typed by.
-    type Tree = Rt
+    // Every route of the tree, the one the router's state and errors are typed by, its
+    // layouts marked.
+    type Tree = Rt | AsLayout<Layouts>
     /** The latest run a source sent, if it sent one. */
     const sourceRun = (state: State, source: unknown): Option.Option<ActionRunData> =>
       Option.flatMap(Option.fromNullishOr(source), (source) => Arr.findFirst(state.runs, (run) => run.source === source))
@@ -2758,7 +2762,7 @@ export const make = <Rt extends AnyRoute, Services, Reads>(
       })
 
     const router: Router<Tree> = {
-      tree: options.routes,
+      tree: unsafeCoerce<RouteTree<Tree, unknown, unknown, AnyRoute>>(options.routes),
       // The state, read typed by the routes (see `typed`).
       state: unsafeCoerce<SubscriptionRef.SubscriptionRef<RouterState<Tree>>>(ref),
       changes: Stream.map(SubscriptionRef.changes(ref), typed),

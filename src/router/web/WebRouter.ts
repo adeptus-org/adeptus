@@ -7,7 +7,7 @@ import * as Store from "../core/Store"
 import { Router } from "../core/Router"
 import type { ActionRunOf, Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
 import { flatten } from "../core/Route"
-import type { ActionResultOf, AnyRoute, ErrorOf, IntentOf, MountedRoute } from "../core/Route"
+import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, MountedRoute } from "../core/Route"
 import { InvalidRoutes } from "../core/errors"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/Router"
@@ -342,8 +342,8 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
    * )
    * ```
    */
-  static readonly layer = <Routes extends AnyRoute, Services, Reads, PR>(
-    app: Definition<Routes, Services, Reads, PR>,
+  static readonly layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
+    app: Definition<Routes, Services, Reads, PR, Layouts>,
     options: Options<Routes>,
   ): Layer.Layer<WebRouter, MountError, Platform | Services | PR> =>
     Layer.effect(
@@ -377,9 +377,9 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
     )
 
   /** The service, typed by the app it was built from: `yield* WebRouter.typed(app)`. */
-  static readonly typed = <Routes extends AnyRoute, Services, Reads, PR>(
-    app: Definition<Routes, Services, Reads, PR>,
-  ): Effect.Effect<RouterService<Routes>, never, WebRouter> =>
+  static readonly typed = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
+    app: Definition<Routes, Services, Reads, PR, Layouts>,
+  ): Effect.Effect<RouterService<Routes | AsLayout<Layouts>>, never, WebRouter> =>
     Effect.flatMap(WebRouter, (router: RouterService<AnyRoute>) =>
       // Typed by this app only if it was built from it: its tree, the same routes at the
       // same paths. Any other is a bug of the app's, a defect, also with the same routes
@@ -387,7 +387,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
       Bool.match(router.tree === app.tree, {
         onFalse: () => Effect.die(new RoutesMismatch({ asked: placesOf(app.tree.mounted), built: placesOf(router.tree.mounted) })),
         // The same tree: read typed by it.
-        onTrue: () => Effect.succeed(unsafeCoerce<RouterService<Routes>>(router)),
+        onTrue: () => Effect.succeed(unsafeCoerce<RouterService<Routes | AsLayout<Layouts>>>(router)),
       }))
 }
 
@@ -461,10 +461,10 @@ export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed"
  * await running.navigate(project.href({ id }))
  * ```
  */
-export const start = async <Routes extends AnyRoute, Services, Reads, PR = never>(
-  app: Definition<Routes, Services, Reads, PR>,
+export const start = async <Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never>(
+  app: Definition<Routes, Services, Reads, PR, Layouts>,
   options: StartOptions<Routes, Services, PR>,
-): Promise<App<Routes>> => {
+): Promise<App<Routes | AsLayout<Layouts>>> => {
   // `Provide` made it required when the routes or the pages need services; Layer.empty when they need none.
   const services = unsafeCoerce<Layer.Layer<Services | PR, unknown, never>>(options.provide ?? Layer.empty)
   // The app's runtime: what it is asked runs in it, and disposing it interrupts what
@@ -474,7 +474,7 @@ export const start = async <Routes extends AnyRoute, Services, Reads, PR = never
   )
   const context = await Effect.runPromise(runtime.contextEffect.pipe(Effect.onError(() => runtime.disposeEffect)))
   // Built from these routes: read typed by them.
-  const router = unsafeCoerce<RouterService<Routes>>(Context.get(context, WebRouter))
+  const router = unsafeCoerce<RouterService<Routes | AsLayout<Layouts>>>(Context.get(context, WebRouter))
   // What is asked after the app is disposed rejects with AppDisposed.
   const disposed = MutableRef.make(false)
   /** What a command rejects with: interrupted by the app's own closing, it says so. */

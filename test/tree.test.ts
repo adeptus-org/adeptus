@@ -178,3 +178,47 @@ it("draws the same links on a server and in the browser, from the same app", () 
     expect(host.querySelector("a")?.getAttribute("href")).toBe(server)
     yield* Scope.close(scope, Exit.void)
   })))
+
+it("redirects to a route where the router's tree mounts it, typed by the route, on the client and on a server", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const login = Route.define({ id: "login", search: Schema.Struct({ next: Schema.optional(Schema.String) }), load: () => Effect.succeed("login") })
+    const guarded = Route.define({
+      id: "guarded",
+      params,
+      guards: [Route.guard(({ url }) => Route.redirect(login, { search: { next: url.pathname } }))],
+      load: () => Effect.succeed("guarded"),
+    })
+    // @ts-expect-error `login`'s query has no `back`.
+    Route.redirect(login, { search: { back: "/" } })
+    // @ts-expect-error `guarded` needs its params.
+    Route.redirect(guarded)
+    const tree = Route.tree([{ path: "/entrar", route: login }, { path: "/privado/:id", route: guarded }])
+    const memory = yield* Navigation.makeMemory("https://app.test/entrar")
+    const router = yield* Router.make({ routes: tree }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    yield* router.firstScreen
+    yield* Effect.exit(router.navigate(tree.href(guarded, { id: "7" })))
+    yield* Effect.promise(() => expect.poll(() => memory.entries().at(-1)).toBe("/entrar?next=%2Fprivado%2F7"))
+    expect(router.snapshot().screen.routeId).toBe("login")
+
+    const app = WebRouter.define({
+      routes: [{ path: "/entrar", route: login }, { path: "/privado/:id", route: guarded }],
+      pages: { login: { views: { ready: (props) => props.document.createTextNode(props.data) } }, guarded: { views: { ready: (props) => props.document.createTextNode(props.data) } } },
+    })
+    const handle = ServerRouter.handler(app, { template: `<!doctype html><html><body><main id="view"></main></body></html>`, dom: parseHTML })
+    const response = yield* handle(new Request("https://app.test/privado/7"))
+    expect(response.status).toBe(302)
+    expect(response.headers.get("location")).toBe("https://app.test/entrar?next=%2Fprivado%2F7")
+  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
+
+it("a redirect to a route the tree does not mount is a bug of the app's: a defect, not a navigation", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const elsewhere = Route.define({ id: "elsewhere", load: () => Effect.void })
+    const lost = Route.define({ id: "lost", guards: [Route.guard(Route.redirect(elsewhere))], load: () => Effect.void })
+    const memory = yield* Navigation.makeMemory("https://app.test/")
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: catalog }, { path: "/lost", route: lost }]) })
+      .pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    yield* router.firstScreen
+    yield* Effect.exit(router.navigate("/lost"))
+    expect(memory.entries()).not.toContain("/elsewhere")
+    expect(router.snapshot().screen.routeId).not.toBe("elsewhere")
+  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
