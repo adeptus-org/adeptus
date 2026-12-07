@@ -278,7 +278,9 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
     options: Options<Routes, Pages>,
   ): Layer.Layer<WebRouter, StartError, AppServices<Routes>> => {
     const history = options.navigation ?? Browser.layerBrowser(preferred[options.navigationMode ?? "auto"])
-    const platform = Layer.mergeAll(history, storages[options.storage ?? "session"])
+    // A store of this router's own: the defaults are constants, and a graph that
+    // mounts two routers (one MemoMap) would otherwise hand both the first's.
+    const platform = Layer.mergeAll(history, Layer.fresh(storages[options.storage ?? "session"]))
     return Layer.effect(
       WebRouter,
       Effect.gen(function*() {
