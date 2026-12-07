@@ -13,8 +13,8 @@ const text = (value: string) => document.createTextNode(value)
 
 it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const feed = Route.define("/feed", {
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const feed = Route.define({
       id: "feed",
       load: () => Effect.andThen(Effect.sleep("50 millis"), Effect.fail(new Boom())),
       commit: "immediate",
@@ -33,7 +33,7 @@ it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
     const host = document.createElement("main")
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const scope = yield* Scope.make()
-    const site = WebRouter.define({ routes: [home, feed], pages: pages as never })
+    const site = WebRouter.define({ routes: [{ path: "/", route: home }, { path: "/feed", route: feed }], pages: pages as never })
     const context = yield* Layer.buildWithScope(
       WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
       scope,

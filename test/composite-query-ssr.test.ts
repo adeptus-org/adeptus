@@ -49,12 +49,12 @@ class ProjectDetail extends Query.Service<ProjectDetail>()("test/composite/Proje
   )
 }
 
-const detail = Route.define("/projects/:id", {
+const detail = Route.define({
   id: "detail",
   params: Schema.Struct({ id: Schema.String }),
   load: ({ params }) => Route.query(ProjectDetail, { id: params.id }),
 })
-const routes = [detail] as const
+const routes = [{ path: "/projects/:id", route: detail }] as const
 const app = WebRouter.define({ routes, pages: { detail: { views: { ready: (props) => props.document.createTextNode(`${props.data.title} by ${props.data.owner}`) } } } })
 const services = Layer.provideMerge(ProjectDetail.layer, Layer.mergeAll(ProjectById.layer, OwnerOf.layer))
 
@@ -100,7 +100,7 @@ describe("a query built from others, on a server's render", () => {
     const seen = await Effect.runPromise(Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const memory = yield* Navigation.makeMemory("https://app.test/projects/3")
-      const router = yield* Router.make({ routes, hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
+      const router = yield* Router.make({ routes: Route.tree(routes), hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       const first = router.snapshot().screen

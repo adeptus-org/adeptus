@@ -19,13 +19,13 @@ export const projectLayoutView: Page.View<typeof projectLayout> = (props) => {
   art.style.viewTransitionName = "project-art"
   hero.append(art, intro)
 
-  // Each tab is a page under the layout, linked by its own route.
+  // Each tab is a page under the layout, linked where the app mounts it.
   const { id } = props.params
   const tabs = element("nav", "tabs")
   tabs.setAttribute("aria-label", "Secciones del proyecto")
-  const details = link(project.href({ id }), "tab-detalles", "tab", "Detalles")
-  const edit = link(projectEdit.href({ id }), "tab-editar", "tab", "Editar título")
-  const owner = link(projectOwner.href({ id }), "tab-responsable", "tab", "Responsable")
+  const details = link(props.href(project, { id }), "tab-detalles", "tab", "Detalles")
+  const edit = link(props.href(projectEdit, { id }), "tab-editar", "tab", "Editar título")
+  const owner = link(props.href(projectOwner, { id }), "tab-responsable", "tab", "Responsable")
   tabs.append(details, edit, owner)
 
   // The reader's own state, which no route knows of: it stays while the tabs change.

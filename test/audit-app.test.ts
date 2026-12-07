@@ -10,20 +10,20 @@ it("interrupts what is under way when the app is disposed, and refuses what come
   let open: () => void = () => undefined
   const gate = new Promise<void>((resolve) => (open = resolve))
   let written = false
-  const page = Route.define("/", {
+  const page = Route.define({
     id: "page",
     load: () => Effect.succeed(0),
     actions: ({ action }) => ({
       save: action({ run: () => Effect.andThen(Effect.promise(() => gate), Effect.sync(() => (written = true))) }),
     }),
   })
-  const app = await start(WebRouter.define({ routes: [page], pages: { page: { views: { ready: () => document.createTextNode("page") } } } }), {
+  const app = await start(WebRouter.define({ routes: [{ path: "/", route: page }], pages: { page: { views: { ready: () => document.createTextNode("page") } } } }), {
     root: document.createElement("main"),
     storage: "memory",
     navigation: Navigation.layerMemory("https://app.test/"),
   })
   await expect.poll(() => app.snapshot().screen._tag).toBe("Ready")
-  const acting = app.act(page, "save", page.href()).catch((error) => error)
+  const acting = app.act(page, "save", app.router.tree.href(page)).catch((error) => error)
   await new Promise((resolve) => setTimeout(resolve, 5))
   await app.dispose()
   open()

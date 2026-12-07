@@ -3,7 +3,7 @@ import { Router, Screen } from "../core/Router"
 import type { FailedScreen, ReadyScreen, RouterState } from "../core/Router"
 import type { RouteId } from "../core/Ids"
 import { isDecoded, matchChain, runGuards } from "../core/Route"
-import type { AnyRoute, DecodedMatch, ReadServicesOf } from "../core/Route"
+import type { AnyRoute, DecodedMatch, MountedRoute } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import { LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
@@ -24,7 +24,7 @@ import { Dom } from "../web/Dom"
 import { Outlet } from "../web/Outlet"
 import type { OutletOptions } from "../web/Outlet"
 import { tableOf } from "../web/Definition"
-import type { Definition, TreeOf } from "../web/Definition"
+import type { Definition } from "../web/Definition"
 import type { InvalidPages } from "../web/Page"
 
 /**
@@ -39,7 +39,7 @@ export interface ServerDom {
 
 /** What the handler reads besides the app: the page's HTML, the server's DOM, and
  * how the response is said. */
-export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>> {
+export interface HandlerOptions<Routes extends AnyRoute> {
   /** Response headers. Personalized documents are private and uncached by default. */
   readonly headers?: (request: Request) => HeadersInit
   /** The page's HTML, with the element the screens go in. */
@@ -52,7 +52,7 @@ export interface HandlerOptions<Routes extends ReadonlyArray<AnyRoute>> {
    * typed by the routes (a failure's own error), or `undefined` for the default: 200,
    * Failed 500. An address no route has is 404, one that does not decode 400, and
    * one whose data the server does not load 200, before anything loads. */
-  readonly status?: (state: RouterState<TreeOf<Routes>>) => number | undefined
+  readonly status?: (state: RouterState<Routes>) => number | undefined
   /** How long, from the first screen, the response waits for its late entries (60
    * seconds by default). One still loading then is not sent: the document ends, and
    * the client loads it. Twice this, the request's scope (its `requestLayer`
@@ -131,23 +131,20 @@ const unlessInterrupted = <A, E, R>(otherwise: (cause: Cause.Cause<unknown>) => 
  * use them: the request's own history and store, and its scope. Never the caller's. */
 type Built = Navigation.Navigation | Store.Store | Scope.Scope
 
-/** What the server asks for the routes: what reading them needs (guards, loads,
- * resources), never what only their actions use. A server's render runs no action. */
-export type ReadServices<Routes extends ReadonlyArray<AnyRoute>> = ReadServicesOf<Routes[number]>
 
-export function handler<const Routes extends ReadonlyArray<AnyRoute>, PR, Out, E, In>(
-  app: Definition<Routes, PR>,
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Out, E, In>(
+  app: Definition<Routes, Services, Reads, PR>,
   options: HandlerOptions<Routes> & {
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
-): (request: Request) => Effect.Effect<Response, never, Exclude<ReadServices<Routes> | PR, Out | Built> | Exclude<In, Built>>
-export function handler<const Routes extends ReadonlyArray<AnyRoute>, PR>(
-  app: Definition<Routes, PR>,
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR, Out | Built> | Exclude<In, Built>>
+export function handler<Routes extends AnyRoute, Services, Reads, PR>(
+  app: Definition<Routes, Services, Reads, PR>,
   options: HandlerOptions<Routes>,
-): (request: Request) => Effect.Effect<Response, never, ReadServices<Routes> | Exclude<PR, Built>>
-export function handler<const Routes extends ReadonlyArray<AnyRoute>, PR, Out, E, In>(
-  app: Definition<Routes, PR>,
+): (request: Request) => Effect.Effect<Response, never, Reads | Exclude<PR, Built>>
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Out, E, In>(
+  app: Definition<Routes, Services, Reads, PR>,
   options: HandlerOptions<Routes> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
   return (request: Request) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
@@ -338,11 +335,11 @@ const shipped = (store: Store.StoreShape, key: string, query: AnyRouteQuery): Ef
  * or refuses (403, 500); its data is not all a query's (the client loads it); and
  * otherwise the screen is loaded and drawn here.
  */
-const respond = <const Routes extends ReadonlyArray<AnyRoute>, PR>(
-  app: Definition<Routes, PR>,
+const respond = <Routes extends AnyRoute, Services, Reads, PR>(
+  app: Definition<Routes, Services, Reads, PR>,
   options: HandlerOptions<Routes>,
   request: Request,
-): Effect.Effect<Reply, InvalidPages | InvalidRoutes, ReadServices<Routes> | PR | Store.Store | Navigation.Navigation | Scope.Scope> =>
+): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | Store.Store | Navigation.Navigation | Scope.Scope> =>
   Effect.gen(function*() {
     const url = new URL(request.url)
     const render = crypto.randomUUID()
@@ -350,7 +347,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, PR>(
     const identity = yield* (yield* SessionIdentity).current
     // The app's pages, made now, in the request's scope and with its services: a table
     // of this request's own.
-    const views = yield* tableOf(app.routes, yield* app.pages)
+    const views = yield* tableOf(app.tree, yield* app.pages)
     /** The template with the payload alone: the client draws the screen, and loads it. */
     const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: RouteId | null) =>
       done(documentOf(options.dom(options.template), {
@@ -374,8 +371,8 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, PR>(
     const guarded = Effect.fnUntraced(function*(page: Level, branch: ReadonlyArray<Level>) {
       // Without this fiber's Scope and span, as the router keeps them: a load they are
       // provided to runs in its own scope, under its own span.
-      const app = appServices(yield* Effect.context<ReadServices<Routes>>())
-      const given = new Map<AnyRoute, Context.Context<never>>()
+      const app = appServices(yield* Effect.context<Reads>())
+      const given = new Map<MountedRoute, Context.Context<never>>()
       const outcome = yield* runGuards(branch, url, app, undefined, (at, context) => given.set(at.route, context))
       return yield* Match.value(outcome).pipe(
         Match.tag("Redirect", ({ href }) =>
@@ -392,7 +389,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, PR>(
     // loads it once. One whose schema holds a `Schema.Redacted` never leaves the
     // server either: the client draws that screen and loads it.
     const queried = Effect.fnUntraced(function*(
-      page: Level, branch: ReadonlyArray<Level>, given: ReadonlyMap<AnyRoute, Context.Context<never>>,
+      page: Level, branch: ReadonlyArray<Level>, given: ReadonlyMap<MountedRoute, Context.Context<never>>,
     ) {
       const queries = branch.map(queriedAt)
       const secrets = Arr.getSomes(queries).filter(({ query }) => secret(query))
@@ -406,7 +403,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, PR>(
     // Every route of the screen reads a query: loaded here, and drawn whether it is
     // Ready or Failed (its error view, with the status the app says).
     const rendered = Effect.fnUntraced(function*(
-      branch: ReadonlyArray<Queried>, given: ReadonlyMap<AnyRoute, Context.Context<never>>,
+      branch: ReadonlyArray<Queried>, given: ReadonlyMap<MountedRoute, Context.Context<never>>,
     ) {
       // Draws at once, once the views' code is here: a lazy view loads before the commit.
       const renderer: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
@@ -415,9 +412,9 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, PR>(
       const started = new Map<string, Effect.Effect<Store.CacheRead, typeof LoadError.Type>>()
       // Built for one render, which runs no action: what only the routes' actions use
       // is never read, so the server asks for what reading them needs alone.
-      const router = yield* unsafeCoerce<Effect.Effect<Router<TreeOf<Routes>>, InvalidRoutes, Store.Store | Navigation.Navigation | Scope.Scope | ReadServices<Routes>>>(
+      const router = yield* unsafeCoerce<Effect.Effect<Router<Routes>, InvalidRoutes, Store.Store | Navigation.Navigation | Scope.Scope | Reads>>(
         Router.make({
-          routes: app.routes,
+          routes: app.tree,
           resources: false,
           initialGuards: given,
           onResourceStarted: (key, answer) => started.set(key, answer),
@@ -429,7 +426,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, PR>(
       const state = router.snapshot()
       const screen = state.screen
       // The state the router keeps, read typed by the routes it was built with.
-      const status = options.status?.(unsafeCoerce<RouterState<TreeOf<Routes>>>(state)) ?? statusOf[screen._tag]
+      const status = options.status?.(unsafeCoerce<RouterState<Routes>>(state)) ?? statusOf[screen._tag]
 
       // Only the entries this screen reads, each encoded with its own query's JSON codec
       // and with the time it may still be used: nothing else the store holds goes out.
@@ -541,7 +538,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, PR>(
       })
     })
 
-    const found = yield* matchChain(app.routes, url)
+    const found = yield* matchChain(app.tree.mounted, url)
     return yield* Option.match(found, {
       onNone: () => Effect.succeed(clientOnly(404, "NotFound", null)),
       // Its address is decoded, which runs no loader, for its status.

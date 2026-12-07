@@ -3,25 +3,30 @@ import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } fr
 import { expect, it } from "vitest"
 import { catalogView } from "../src/demo/app/catalog/catalog.view"
 import { atlasId, ProjectId, type ProjectCard } from "../src/demo/app/projects/domain"
+import { app } from "../src/demo/app/app"
 import { project } from "../src/demo/app/projects/routes"
 import { Route } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { Page, RoutesMismatch, WebRouter } from "../src/router/web"
+import type { ViewTools } from "../src/router/web"
 import { Views } from "../src/router/web/advanced"
 
-it("rejects a typed tree that repeats one route in place of another", () =>
+it("refuses a tree that mounts one route twice, and reads the router only by its own tree", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const a = Route.define("/a", { id: "a", load: () => Effect.succeed("a") })
-    const b = Route.define("/b", { id: "b", load: () => Effect.succeed("b") })
+    const a = Route.define({ id: "a", load: () => Effect.succeed("a") })
+    const b = Route.define({ id: "b", load: () => Effect.succeed("b") })
     const ready = () => document.createElement("p")
-    const site = WebRouter.define({ routes: [a, b], pages: {
+    const site = WebRouter.define({ routes: [{ path: "/a", route: a }, { path: "/b", route: b }], pages: {
       a: { views: { ready } },
       b: { views: { ready } },
     } })
     const built = yield* Layer.build(WebRouter.layer(site, { root: document.createElement("main") }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/b"), storage: "memory" }))))
-    // The same route twice: another tree, though every route of it was built.
-    const repeated = WebRouter.define({ routes: [a, a], pages: { a: { views: { ready } } } })
-    const exit = yield* Effect.exit(WebRouter.typed(repeated).pipe(Effect.provide(built)))
+    // The same route twice is no tree: a link to it could not say where.
+    expect(() => WebRouter.define({ routes: [{ path: "/a", route: a }, { path: "/c", route: a }], pages: { a: { views: { ready } } } }))
+      .toThrow(expect.objectContaining({ _tag: "InvalidTree", repeated: ["a"] }))
+    // The same routes, another tree: not the one the router was built from.
+    const another = WebRouter.define({ routes: [{ path: "/a", route: a }, { path: "/b", route: b }], pages: { a: { views: { ready } }, b: { views: { ready } } } })
+    const exit = yield* Effect.exit(WebRouter.typed(another).pipe(Effect.provide(built)))
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(RoutesMismatch)
   }).pipe(Effect.scoped)))
 
@@ -29,14 +34,14 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
   Effect.runPromise(Effect.gen(function*() {
     const loaded = yield* Deferred.make<void>()
     const ready = Promise.withResolvers<void>()
-    const route = Route.define("/p", {
+    const route = Route.define({
       id: "page",
       load: () => Deferred.await(loaded),
       actions: ({ action }) => ({ save: action({ run: () => Effect.void }) }),
     })
     const statuses: Array<string> = []
     const frames: Array<AbortSignal> = []
-    const site = WebRouter.define({ routes: [route], pages: { page: { views: {
+    const site = WebRouter.define({ routes: [{ path: "/p", route: route }], pages: { page: { views: {
       frame: (props) => {
         frames.push(props.signal)
         props.actionState("save", (state) => statuses.push(state._tag))
@@ -67,7 +72,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
 
 it("abandons an unmounted lazy import and allows a live reader to install its own result", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const route = Route.define("/p", { id: "page", load: () => Effect.succeed("p") })
+    const route = Route.define({ id: "page", load: () => Effect.succeed("p") })
     const first = Promise.withResolvers<Page.View<typeof route>>()
     const second = Promise.withResolvers<Page.View<typeof route>>()
     const started = Promise.withResolvers<void>()
@@ -112,6 +117,8 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   host.append(catalogView({
     url: new URL("https://app.test"), signal: lifetime.signal, document, data: [atlas, orbita],
     params: {}, resources: {}, search: {}, dataKey: Store.key("catalog"), navigate: noop,
+    // The demo app's own links: the view draws them where it mounts its routes.
+    href: app.href as ViewTools["href"],
     linkState: (href, _notify, options) => signals.set(href, options!.until!),
     actionState: noop, submitState: noop, onPage: noop, store: { update: noop, invalidate: noop },
     onUpdate: (notify) => { update = notify },
@@ -121,13 +128,13 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   update({ data: [prisma, { ...atlas, title: "Atlas II" }], resources: {}, search: {} })
   expect(titles()).toEqual(["Prisma", "Atlas II"])
   expect(host.querySelector('[data-project="atlas"]')).toBe(row)
-  expect(signals.get(project.href({ id: orbita.id }))?.aborted).toBe(true)
-  expect(signals.get(project.href({ id: prisma.id }))?.aborted).toBe(false)
+  expect(signals.get(app.href(project, { id: orbita.id }))?.aborted).toBe(true)
+  expect(signals.get(app.href(project, { id: prisma.id }))?.aborted).toBe(false)
   update({ data: [], resources: {}, search: {} })
   expect(host.querySelector(".project-list")!.textContent).toBe("Ningún proyecto coincide.")
-  expect(signals.get(project.href({ id: prisma.id }))?.aborted).toBe(true)
+  expect(signals.get(app.href(project, { id: prisma.id }))?.aborted).toBe(true)
   update({ data: [atlas], resources: {}, search: {} })
   expect(titles()).toEqual(["Atlas"])
   lifetime.abort()
-  expect(signals.get(project.href({ id: atlas.id }))?.aborted).toBe(true)
+  expect(signals.get(app.href(project, { id: atlas.id }))?.aborted).toBe(true)
 })

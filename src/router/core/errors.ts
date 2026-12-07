@@ -140,6 +140,43 @@ export class HrefEncoderError extends Schema.TaggedError<HrefEncoderError>()("Hr
   }
 }
 
+/** A link asked for a route the app's tree does not mount: one of another app, or none. */
+export class RouteNotMounted extends Schema.TaggedError<RouteNotMounted>()("RouteNotMounted", {
+  routeId: Schema.String,
+}) {
+  override get message() {
+    return `La ruta ${this.routeId} no está en el árbol de esta app: no tiene dirección.`
+  }
+}
+
+/** The app's tree cannot be made: two pages claim the same URLs, a path's params are
+ * not its route's, or a route is mounted twice. Each is said with the routes and the
+ * paths it is about. */
+export class InvalidTree extends Schema.TaggedError<InvalidTree>()("InvalidTree", {
+  /** Pages whose paths claim the same URLs, whatever their params are named. */
+  collisions: Schema.Array(Schema.Struct({ routeIds: Schema.Array(Schema.String), paths: Schema.Array(Schema.String) })),
+  /** Routes whose path names other params than their schema. */
+  params: Schema.Array(Schema.Struct({
+    routeId: Schema.String,
+    path: Schema.String,
+    pathParams: Schema.Array(Schema.String),
+    routeParams: Schema.Array(Schema.String),
+  })),
+  /** Routes mounted more than once: a link to one could not say where. */
+  repeated: Schema.Array(Schema.String),
+}) {
+  override get message() {
+    const said = [
+      ...this.collisions.map(({ paths, routeIds }) => `${routeIds.join(" y ")} reclaman las mismas URLs (${paths.join(", ")})`),
+      ...this.params.map(({ path, pathParams, routeId, routeParams }) =>
+        `${routeId} está en ${path}, que nombra [${pathParams.join(", ")}], y su schema nombra [${routeParams.join(", ")}]`
+      ),
+      ...this.repeated.map((routeId) => `${routeId} está montada más de una vez`),
+    ]
+    return `El árbol de rutas no es válido: ${said.join("; ")}.`
+  }
+}
+
 /** A route matched, but its params schema refused the segments. */
 export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()("InvalidRouteParams", {
   path: Schema.String,

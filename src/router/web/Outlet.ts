@@ -7,6 +7,7 @@ import { key as storeKey } from "../core/Store"
 import type { PageInfo, SubmitStatus, Views, ViewTools } from "./View"
 import { actionKeyOf, LinkState } from "../core/Router"
 import type { ActionRun, ActionRunStatus, LayoutScreen, Router, RouterState } from "../core/Router"
+import { unsafeCoerce } from "../core/coerce"
 import { detached } from "../core/services"
 import { Dom, isFocusable, isForm, isParent, isSubmitter } from "./Dom"
 import * as Marks from "./Marks"
@@ -322,6 +323,8 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
           }, listener), until)
         },
         navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
+        // The tree's own, for any route: one it does not mount is said when it runs.
+        href: unsafeCoerce<ViewTools["href"]>(router.tree.href),
         onPage: (listener) => {
           own.pages.push(listener)
           listener(pageInfo(router.snapshot().screen))

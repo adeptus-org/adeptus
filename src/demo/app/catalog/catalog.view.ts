@@ -5,7 +5,7 @@ import { dom } from "../ui/dom"
 import type { catalog } from "./routes"
 
 /** The list of projects, searched by the address's `?q=`. Each links to its project's
- * page by that route's own `href`. */
+ * page where the app mounts it (`props.href`). */
 export const catalogView: Page.View<typeof catalog> = (props) => {
   const { element, heading, fragment, projectArt, link, arrow, withFeedback } = dom(props.document)
   const intro = element("header", "view-heading")
@@ -26,7 +26,7 @@ export const catalogView: Page.View<typeof catalog> = (props) => {
     const item = element("li", "project-card")
     const lifetime = new AbortController()
     item.dataset.project = card.artwork
-    const anchor = link(project.href({ id: card.id }), `catalogo-${card.artwork}`, "project-link")
+    const anchor = link(props.href(project, { id: card.id }), `catalogo-${card.artwork}`, "project-link")
     const copy = element("span", "project-copy")
     const title = element("strong", "project-title", card.title)
     const subtitle = element("span", "project-subtitle", card.discipline)

@@ -51,7 +51,7 @@ describe("a session change whose cleanup fails", () => {
           Effect.map(SubscriptionRef.get(signedIn), (user) => (fetches.push(user), `inbox of ${user}`))
         )
       }
-      const inbox = Route.define("/inbox", {
+      const inbox = Route.define({
         id: "inbox",
         // Alice's cleanup fails; Bob's does not.
         guards: [Route.guard(Effect.gen(function*() {
@@ -61,10 +61,10 @@ describe("a session change whose cleanup fails", () => {
         }))],
         load: () => Route.query(Inbox, {}),
       })
-      const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+      const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
       const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, Store.layer, Session.fromRef(signedIn)))
       const memory = yield* Navigation.makeMemory("https://app.test/inbox")
-      const router = yield* Router.make({ routes: [inbox, home] }).pipe(
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/inbox", route: inbox }, { path: "/", route: home }]) }).pipe(
         Effect.provide(services),
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
@@ -92,12 +92,12 @@ describe("a streamed resource that is interrupted on its own", () => {
     class Shell extends Query.Service<Shell>()("test/astra/3/Shell", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.succeed("page"))
     }
-    const page = Route.define("/", {
+    const page = Route.define({
       id: "page",
       load: () => Route.query(Shell, {}),
       resources: () => ({ broken: Route.query(Broken, {}), sound: Route.query(Sound, {}) }),
     })
-    const handle = ServerRouter.handler(WebRouter.define({ routes: [page], pages: { page: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), {
+    const handle = ServerRouter.handler(WebRouter.define({ routes: [{ path: "/", route: page }], pages: { page: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), {
       template: `<!doctype html><html><body><main id="view"></main></body></html>`,
       dom: (html) => parseHTML(html),
       // Held until the body ends: a late resource's fetch outlives the handler's Effect.
@@ -132,13 +132,13 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
     class Shell extends Query.Service<Shell>()("test/astra/4/Shell", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.sync(() => (fetches.push("shell"), "shell")))
     }
-    const feed = Route.define("/feed", { id: "feed", load: () => Route.query(Feed, {}) })
-    const shell = Route.define("/shell", { id: "shell", load: () => Route.query(Shell, {}), resources: () => ({ feed: Route.query(Feed, {}) }) })
+    const feed = Route.define({ id: "feed", load: () => Route.query(Feed, {}) })
+    const shell = Route.define({ id: "shell", load: () => Route.query(Shell, {}), resources: () => ({ feed: Route.query(Feed, {}) }) })
     const shipped = (key: string, query: string, value: string) => ({
       key, query, lifetime: { freshFor: 2000, usableFor: 2000 }, result: { _tag: "Success" as const, value },
     })
     return {
-      fetches, Feed, Shell, routes: [feed, shell] as const,
+      fetches, Feed, Shell, routes: Route.tree([{ path: "/feed", route: feed }, { path: "/shell", route: shell }]),
       feedEntry: shipped(Feed.keyOf({})!, "test/astra/4/Feed", "shipped feed"),
       shellEntry: shipped(Shell.keyOf({})!, "test/astra/4/Shell", "shipped shell"),
     }
@@ -228,7 +228,7 @@ describe("an action saved once whose invalidates throws", () => {
     Effect.runPromise(Effect.gen(function*() {
       let writes = 0
       let loads = 0
-      const home = Route.define("/", {
+      const home = Route.define({
         id: "home",
         load: () => Effect.sync(() => ++loads),
         actions: ({ action }) => ({
@@ -240,7 +240,7 @@ describe("an action saved once whose invalidates throws", () => {
           }),
         }),
       })
-      const router = yield* Router.make({ routes: [home] })
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }]) })
       yield* router.firstScreen
       const exit = yield* Effect.exit(router.act(home, "save", "/"))
       expect(exit).toMatchObject({ _tag: "Success", value: 1 })
@@ -253,7 +253,7 @@ describe("an action saved once whose invalidates throws", () => {
 
 describe("a route whose own key throws", () => {
   it("throws inside its Effect, and its Result says QueryKeyDefect", async () => {
-    const route = Route.define("/k", {
+    const route = Route.define({
       id: "k",
       load: () => Effect.void,
       key: () => {

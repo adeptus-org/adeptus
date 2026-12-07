@@ -19,7 +19,7 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
 it("tells a page of its content only when that changed, as a layout is", () =>
   Effect.runPromise(Effect.gen(function*() {
     const data = { title: "first" }
-    const route = Route.define("/p", {
+    const route = Route.define({
       id: "page",
       load: () => Effect.succeed(data),
       actions: ({ action }) => ({ save: action({ run: () => Effect.void }) }),
@@ -27,7 +27,7 @@ it("tells a page of its content only when that changed, as a layout is", () =>
     const updates: Array<unknown> = []
     const statuses: Array<string> = []
     const tools: Array<ViewProps<{}, { title: string }, {}, {}>> = []
-    const site = WebRouter.define({ routes: [route], pages: { page: { views: { ready: (props) => {
+    const site = WebRouter.define({ routes: [{ path: "/p", route: route }], pages: { page: { views: { ready: (props) => {
       tools.push(props)
       props.onUpdate((next) => updates.push(next.data))
       props.actionState("save", (state) => statuses.push(state._tag))
@@ -49,12 +49,12 @@ it("tells a page of its content only when that changed, as a layout is", () =>
 
 it("ends what a page subscribed to when its view throws while it is mounted", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const broken = Route.define("/broken", { id: "broken", load: () => Effect.succeed("broken") })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const broken = Route.define({ id: "broken", load: () => Effect.succeed("broken") })
     let failed: ViewTools | undefined
     const told: Array<string> = []
     const site = WebRouter.define({
-      routes: [home, broken],
+      routes: [{ path: "/", route: home }, { path: "/broken", route: broken }],
       pages: {
         home: { views: { ready: () => document.createElement("p") } },
         broken: { views: { ready: (props) => {
@@ -85,11 +85,11 @@ it("ends what a page subscribed to when its view throws while it is mounted", ()
 
 it("ends what a page subscribed to when its frame throws around it", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const framed = Route.define("/framed", { id: "framed", load: () => Effect.succeed("framed") })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const framed = Route.define({ id: "framed", load: () => Effect.succeed("framed") })
     let inside: ViewTools | undefined
     const site = WebRouter.define({
-      routes: [home, framed],
+      routes: [{ path: "/", route: home }, { path: "/framed", route: framed }],
       pages: {
         home: { views: { ready: () => document.createElement("p") } },
         framed: { views: {
@@ -119,11 +119,11 @@ it("ends what a page subscribed to when its frame throws around it", () =>
 
 it("draws with the document and the base the app gives it", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const route = Route.define("/p", { id: "page", load: () => Effect.succeed("p") })
+    const route = Route.define({ id: "page", load: () => Effect.succeed("p") })
     const other = document.implementation.createHTMLDocument("another document")
     other.body.innerHTML = `<main id="view"></main>`
     const seen: Array<{ readonly document: Document; readonly url: string }> = []
-    const site = WebRouter.define({ routes: [route], pages: { page: { views: { ready: (props) => {
+    const site = WebRouter.define({ routes: [{ path: "/p", route: route }], pages: { page: { views: { ready: (props) => {
       seen.push({ document: props.document, url: props.url.href })
       return props.document.createElement("p")
     } } } } })
@@ -157,8 +157,8 @@ it("writes a motion's CSS in each document that uses it", () => {
 
 it("moves a screen in the document the outlet draws in", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const next = Route.define("/next", { id: "next", load: () => Effect.succeed("next") })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const next = Route.define({ id: "next", load: () => Effect.succeed("next") })
     const other = document.implementation.createHTMLDocument("another document")
     const types: Array<ReadonlyArray<string>> = []
     // A document with no window of its own counts as hidden: this one is on screen.
@@ -174,7 +174,7 @@ it("moves a screen in the document the outlet draws in", () =>
     other.body.append(host)
     const ready = (props: ViewTools) => props.document.createElement("p")
     const site = WebRouter.define({
-      routes: [home, next],
+      routes: [{ path: "/", route: home }, { path: "/next", route: next }],
       pages: {
         home: { views: { ready } },
         next: { views: { ready }, transitions: { enter: Motion.fadeIn({ duration: 77 }) } },

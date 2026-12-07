@@ -32,12 +32,12 @@ it("an element says it is pending after `pendingAfter` on the app's clock, not t
   Effect.runPromise(
     Effect.gen(function*() {
       const gate = yield* Deferred.make<void>()
-      const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-      const slow = Route.define("/slow", { id: "slow", load: () => Effect.as(Deferred.await(gate), "slow") })
+      const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+      const slow = Route.define({ id: "slow", load: () => Effect.as(Deferred.await(gate), "slow") })
       const host = document.createElement("main")
       const link = document.createElement("a")
       const scope = yield* Scope.make()
-      const site = WebRouter.define({ routes: [home, slow], pages: {
+      const site = WebRouter.define({ routes: [{ path: "/", route: home }, { path: "/slow", route: slow }], pages: {
         home: { views: { ready: (props) => text(props.data) } },
         slow: { views: { ready: (props) => text(props.data) } },
       } })
@@ -73,12 +73,12 @@ it("a layout without its outlet warns through the app's Logger", () =>
       const capture = Logger.make(({ message, logLevel }) => {
         logged.push(`${logLevel}: ${String(message)}`)
       })
-      const child = Route.define("/inside", { id: "inside", load: () => Effect.succeed("inside") })
-      const shell = Route.define("/", { id: "shell", load: () => Effect.succeed("shell"), children: [child] })
+      const child = Route.define({ id: "inside", load: () => Effect.succeed("inside") })
+      const shell = Route.define({ id: "shell", load: () => Effect.succeed("shell") })
       const host = document.createElement("main")
       const scope = yield* Scope.make()
       yield* Layer.buildWithScope(
-        WebRouter.layer(WebRouter.define({ routes: [shell], pages: {
+        WebRouter.layer(WebRouter.define({ routes: [{ path: "/", layout: shell, children: [{ path: "inside", route: child }] }], pages: {
           // No element marked data-router-outlet: the router adds one, and says so.
           shell: { views: { ready: () => document.createElement("section") } },
           inside: { views: { ready: (props) => text(props.data) } },
@@ -147,16 +147,15 @@ it("two changes of one layout's resources at once both stay", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const a = yield* Deferred.make<string>()
     const b = yield* Deferred.make<string>()
-    const page = Route.define("/p", { id: "p", load: () => Effect.succeed("p") })
-    const shell = Route.define("/", {
+    const page = Route.define({ id: "p", load: () => Effect.succeed("p") })
+    const shell = Route.define({
       id: "shell",
       load: () => Effect.succeed("shell"),
       resources: () => ({ a: Route.query(A.query, {}), b: Route.query(B.query, {}) }),
-      children: [page],
     })
     const A = valueQuery("test/audit/a", Schema.String, Deferred.await(a))
     const B = valueQuery("test/audit/b", Schema.String, Deferred.await(b))
-    const router = yield* Router.make({ routes: [shell] }).pipe(Effect.provide(yield* Layer.build(Layer.mergeAll(A.layer, B.layer))))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout: shell, children: [{ path: "p", route: page }] }]) }).pipe(Effect.provide(yield* Layer.build(Layer.mergeAll(A.layer, B.layer))))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     // Both answers at once: each change of the layout is worked out from the state it
     // changes, in one step, so neither writes over the other.
@@ -183,14 +182,13 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
       static readonly layer = this.toLayer(({ id }) => Effect.succeed({ id }))
     }
     const params = Schema.Struct({ id: Schema.String })
-    const item = Route.define("/items/:id", { id: "item", params, load: ({ params }) => Route.query(ItemById, { id: params.id }) })
-    const shell = Route.define("/items/:id", {
+    const item = Route.define({ id: "item", params, load: ({ params }) => Route.query(ItemById, { id: params.id }) })
+    const shell = Route.define({
       id: "shell",
       params,
       load: ({ params }) => Route.query(ItemById, { id: params.id }),
-      children: [item],
     })
-    const handle = ServerRouter.handler(WebRouter.define({ routes: [shell], pages: {
+    const handle = ServerRouter.handler(WebRouter.define({ routes: [{ path: "/items/:id", layout: shell, index: item }], pages: {
       // No element marked data-router-outlet: the outlet adds one, and warns.
       shell: { views: { ready: (props) => props.document.createElement("section") } },
       item: { views: { ready: (props) => props.document.createTextNode(props.data.id) } },
@@ -210,7 +208,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
   Effect.runPromise(
     Effect.gen(function*() {
       const release = yield* Deferred.make<void>()
-      const item = Route.define("/item", {
+      const item = Route.define({
         id: "item",
         load: () => Effect.succeed("item"),
         actions: ({ action }) => ({ rename: action({ run: () => Deferred.await(release) }) }),
@@ -218,7 +216,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
       const told: Array<unknown> = []
       const host = document.createElement("main")
       const scope = yield* Scope.make()
-      const site = WebRouter.define({ routes: [item], pages: {
+      const site = WebRouter.define({ routes: [{ path: "/item", route: item }], pages: {
         item: {
           views: {
             ready: (props) => {

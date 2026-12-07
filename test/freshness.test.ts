@@ -67,7 +67,7 @@ describe("Freshness.fromHeaders", () => {
 describe("a route with freshness: http", () => {
   const run = <A>(cacheControl: string, body: (router: RouterService<AnyRoute>, modes: Array<string>) => Effect.Effect<A>) => {
     const modes: Array<string> = []
-    const feed = Route.define("/feed", {
+    const feed = Route.define({
       id: "feed",
       freshness: "http",
       staleTime: "1 hour",
@@ -78,10 +78,10 @@ describe("a route with freshness: http", () => {
           return modes.length
         }).pipe(Effect.delay("10 millis")),
     })
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const program = Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/")
-      const router = yield* Router.make({ routes: [home, feed] }).pipe(
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/feed", route: feed }]) }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* Effect.sleep("20 millis")

@@ -10,10 +10,10 @@ it("publishes the phases of a navigation from where it started", () =>
     Effect.gen(function*() {
       let open: () => void = () => undefined
       const gate = new Promise<void>((resolve) => (open = resolve))
-      const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-      const slow = Route.define("/slow", { id: "slow", load: () => Effect.as(Effect.promise(() => gate), "slow") })
-      const broken = Route.define("/broken", { id: "broken", load: () => Effect.fail(new Missing()) })
-      const router = yield* Router.make({ routes: [home, slow, broken] })
+      const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+      const slow = Route.define({ id: "slow", load: () => Effect.as(Effect.promise(() => gate), "slow") })
+      const broken = Route.define({ id: "broken", load: () => Effect.fail(new Missing()) })
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/slow", route: slow }, { path: "/broken", route: broken }]) })
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
 
       const phases: Array<string> = []

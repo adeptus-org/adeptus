@@ -49,14 +49,14 @@ function app(options: { readonly ownerFails?: boolean } = {}) {
 
   const params = Schema.Struct({ id: Schema.String })
   // (1) The owner as a resource of the page: it does not hold the commit.
-  const deferred = Route.define("/p/:id", {
+  const deferred = Route.define({
     id: "deferred",
     params,
     load: ({ params }) => Route.query(ProjectById, { id: params.id }),
     resources: ({ data }) => ({ owner: Route.query(OwnerOf, { id: data.ownerId }) }),
   })
   // (2) The owner as part of the page's data: the commit waits for it.
-  const critical = Route.define("/c/:id", {
+  const critical = Route.define({
     id: "critical",
     params,
     load: ({ params }) =>
@@ -66,19 +66,18 @@ function app(options: { readonly ownerFails?: boolean } = {}) {
         return { project, owner }
       }),
   })
-  const layout = Route.define("/p/:id", { id: "layout", params, load: () => Route.query(Viewer, {}), children: [deferred] })
-  const criticalLayout = Route.define("/c/:id", { id: "critical-layout", params, load: () => Route.query(Viewer, {}), children: [critical] })
+  const layout = Route.define({ id: "layout", params, load: () => Route.query(Viewer, {}) })
+  const criticalLayout = Route.define({ id: "critical-layout", params, load: () => Route.query(Viewer, {}) })
   // A layout's resource: the layout reads the project (fast), its page the viewer (slow).
-  const viewerPage = Route.define("/l/:id", { id: "viewer-page", params, load: () => Route.query(Viewer, {}) })
-  const projectLayout = Route.define("/l/:id", {
+  const viewerPage = Route.define({ id: "viewer-page", params, load: () => Route.query(Viewer, {}) })
+  const projectLayout = Route.define({
     id: "project-layout",
     params,
     load: ({ params }) => Route.query(ProjectById, { id: params.id }),
     resources: ({ data }) => ({ owner: Route.query(OwnerOf, { id: data.ownerId }) }),
-    children: [viewerPage],
   })
-  const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-  const routes = [home, layout, criticalLayout, projectLayout] as const
+  const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+  const routes = [{ path: "/", route: home }, { path: "/p/:id", layout: layout, index: deferred }, { path: "/c/:id", layout: criticalLayout, index: critical }, { path: "/l/:id", layout: projectLayout, index: viewerPage }] as const
   const services = Layer.mergeAll(Viewer.layer, ProjectById.layer, OwnerOf.layer)
 
   const text = (document: Document, value: string) => document.createTextNode(value)
@@ -123,7 +122,7 @@ const navigateTo = (
   return Effect.runPromise(Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     const memory = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: a.routes }).pipe(
+    const router = yield* Router.make({ routes: a.app.tree }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       Effect.provide(yield* Layer.build(a.services)),
     )

@@ -13,12 +13,12 @@ const url = "https://ssr.test/"
 class Headline extends Query.Service<Headline>()("ssr-lifetime/Headline", { success: Schema.String }) {}
 class Detail extends Query.Service<Detail>()("ssr-lifetime/Detail", { success: Schema.String }) {}
 
-const page = Route.define("/", {
+const page = Route.define({
   id: "home",
   load: () => Route.query(Headline, {}),
   resources: () => ({ detail: Route.query(Detail, {}) }),
 })
-const app = WebRouter.define({ routes: [page], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+const app = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
 const options = { template, dom }
 
 it("aborting before headers interrupts the first query and closes the request scope", async () => {
@@ -103,7 +103,7 @@ it("keeps the request layer alive until a late query finishes and the body drain
 
 it("runs each guard once and supplies its Context to its owner's streamed resources", async () => {
   let guards = 0
-  const home = Route.define("/", {
+  const home = Route.define({
     id: "guarded",
     guards: [Route.guard(Effect.gen(function*() {
       guards++
@@ -114,7 +114,7 @@ it("runs each guard once and supplies its Context to its owner's streamed resour
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const handle = ServerRouter.handler(WebRouter.define({
-    routes: [home],
+    routes: [{ path: "/", route: home }],
     pages: { guarded: { views: { ready: ({ data, document }) => document.createTextNode(data) } } },
   }), {
     template,
@@ -128,7 +128,7 @@ it("runs each guard once and supplies its Context to its owner's streamed resour
 
 it("allocates isolated stores when the ambient runtime has memoized that same layer", async () => {
   const seen: Array<Store.StoreShape> = []
-  const home = Route.define("/", {
+  const home = Route.define({
     id: "isolated",
     guards: [Route.guard(Effect.map(Store.Store, (store) => {
       seen.push(store)
@@ -137,7 +137,7 @@ it("allocates isolated stores when the ambient runtime has memoized that same la
     load: () => Effect.succeed("client only"),
   })
   const handle = ServerRouter.handler(
-    WebRouter.define({ routes: [home], pages: { isolated: { views: { ready: ({ document }) => document.createElement("p") } } } }),
+    WebRouter.define({ routes: [{ path: "/", route: home }], pages: { isolated: { views: { ready: ({ document }) => document.createElement("p") } } } }),
     { dom, template },
   )
   await Effect.runPromise(Effect.gen(function*() {
@@ -153,12 +153,12 @@ it("renders an initial URL with a BigInt parameter and ships the query value", a
   class Count extends Query.Service<Count>()("ssr-lifetime/Count", {
     args: { count: Schema.BigIntFromString }, success: Schema.String,
   }) {}
-  const route = Route.define("/count/:count", {
+  const route = Route.define({
     id: "count", params: Schema.Struct({ count: Schema.BigIntFromString }),
     load: ({ params }) => Route.query(Count, params),
   })
   const handle = ServerRouter.handler(WebRouter.define({
-    routes: [route],
+    routes: [{ path: "/count/:count", route: route }],
     pages: { count: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
   }), {
     template, dom, requestLayer: () => Count.toLayer(({ count }) => Effect.succeed("Count " + count)),
@@ -176,7 +176,7 @@ it("keeps the guard's branch scope open for the streamed request", async () => {
   const unblock = Promise.withResolvers<void>()
   const started = Promise.withResolvers<void>()
   let live = false
-  const guarded = Route.define("/", {
+  const guarded = Route.define({
     id: "guarded",
     guards: [Route.guard(({ scope, branchScope }) => Effect.gen(function*() {
       expect(scope).toBe(branchScope)
@@ -191,7 +191,7 @@ it("keeps the guard's branch scope open for the streamed request", async () => {
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const handle = ServerRouter.handler(WebRouter.define({
-    routes: [guarded],
+    routes: [{ path: "/", route: guarded }],
     pages: { guarded: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
   }), {
     ...options,

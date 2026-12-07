@@ -10,15 +10,15 @@ it("a store.set between the page's load and the commit is what the committed scr
   Effect.runPromise(Effect.gen(function*() {
     const layoutGate = yield* Deferred.make<void>()
     const pageLoaded = yield* Deferred.make<void>()
-    const page = Route.define("/p", {
+    const page = Route.define({
       id: "page",
       key: () => "page-data",
       load: () => Effect.andThen(Deferred.succeed(pageLoaded, undefined), Effect.succeed("from load")),
     })
-    const layout = Route.define("/p", { id: "layout", load: () => Effect.as(Deferred.await(layoutGate), "layout"), children: [page] })
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const layout = Route.define({ id: "layout", load: () => Effect.as(Deferred.await(layoutGate), "layout") })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const memory = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: [home, layout] }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/p", layout: layout, index: page }]) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     yield* router.firstScreen
     const going = yield* Effect.forkChild(router.navigate("/p"))
     yield* Deferred.await(pageLoaded)

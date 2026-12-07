@@ -13,12 +13,12 @@ const url = "https://ssr.test/"
 class Headline extends Query.Service<Headline>()("ssr-timeout/Headline", { success: Schema.String }) {}
 class Slow extends Query.Service<Slow>()("ssr-timeout/Slow", { success: Schema.String }) {}
 
-const page = Route.define("/", {
+const page = Route.define({
   id: "home",
   load: () => Route.query(Headline, {}),
   resources: () => ({ slow: Route.query(Slow, {}) }),
 })
-const site = WebRouter.define({ routes: [page], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+const site = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
 
 /** A handler whose late query never answers, and what it saw of its own end. */
 const setup = (streamTimeout?: Duration.Input) => {

@@ -2,20 +2,23 @@
 import { Effect, Exit, Layer } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src/router"
-import type { AnyRoute } from "../src/router"
+import type { RoutesOf, TreeEntry } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { InvalidPages, RootNotFound, WebRouter } from "../src/router/web"
 import type { PagesOf } from "../src/router/web"
 
 const text = (value: string) => () => document.createTextNode(value)
-const child = Route.define("/a/b", { id: "child", load: () => Effect.succeed("child") })
-const grandchild = Route.define("/a/c/d", { id: "grandchild", load: () => Effect.succeed("grandchild") })
-const inner = Route.define("/a/c", { id: "inner", load: () => Effect.succeed("inner"), children: [grandchild] })
-const outer = Route.define("/a", { id: "outer", load: () => Effect.succeed("outer"), children: [child, inner] })
-const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-const routes = [home, outer]
+const child = Route.define({ id: "child", load: () => Effect.succeed("child") })
+const grandchild = Route.define({ id: "grandchild", load: () => Effect.succeed("grandchild") })
+const inner = Route.define({ id: "inner", load: () => Effect.succeed("inner") })
+const outer = Route.define({ id: "outer", load: () => Effect.succeed("outer") })
+const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+const routes: ReadonlyArray<TreeEntry> = [
+  { path: "/", route: home },
+  { path: "/a", layout: outer, children: [{ path: "b", route: child }, { path: "c", layout: inner, children: [{ path: "d", route: grandchild }] }] },
+]
 // The same id as `grandchild`, another route.
-const impostor = Route.define("/x", { id: "grandchild", load: () => Effect.succeed("other") })
+const impostor = Route.define({ id: "grandchild", load: () => Effect.succeed("other") })
 
 const all = {
   home: { views: { ready: text("home") } },
@@ -30,10 +33,10 @@ const all = {
 const build = (
   pages: Readonly<Record<string, unknown>>,
   root: string | HTMLElement = document.createElement("main"),
-  tree: ReadonlyArray<AnyRoute> = routes,
+  tree: ReadonlyArray<TreeEntry> = routes,
 ) =>
   Effect.runPromise(Effect.exit(Effect.scoped(Layer.build(
-    WebRouter.layer(WebRouter.define({ routes: tree, pages: pages as PagesOf<typeof tree> }), { root })
+    WebRouter.layer(WebRouter.define({ routes: tree, pages: pages as PagesOf<RoutesOf<typeof tree>> }), { root })
       .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))),
   ))))
 
@@ -55,7 +58,7 @@ it("fails, typed, with a page missing or under an id no route has", async () => 
 })
 
 it("fails, typed, when two routes of the tree share an id: a page names one route only", async () => {
-  const shared = failure(await build(all, document.createElement("main"), [...routes, impostor]))
+  const shared = failure(await build(all, document.createElement("main"), [...routes, { path: "/x", route: impostor }]))
   expect(shared).toMatchObject({ _tag: "InvalidPages", missing: [], extra: [], shared: ["grandchild"] })
 })
 

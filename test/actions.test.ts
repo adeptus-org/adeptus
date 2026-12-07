@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Route, Router } from "../src/router"
 import { Store, Navigation } from "../src/router/advanced"
-import type { RouterService } from "../src/router"
+import type { RouterService, RoutesOfTree } from "../src/router"
 
 class Refused extends Data.TaggedError("Refused")<{ readonly message: string }> {}
 
@@ -14,7 +14,7 @@ function fixture() {
   const loads: Array<string> = []
   const refuse = new Set<string>()
   const params = Schema.Struct({ n: Schema.FiniteFromString })
-  const note = Route.define("/notes/:n", {
+  const note = Route.define({
     id: "note",
     params,
     key: ({ params }) => `note:${params.n}`,
@@ -38,7 +38,7 @@ function fixture() {
       }),
     }),
   })
-  const list = Route.define("/", {
+  const list = Route.define({
     id: "list",
     load: () =>
       Effect.sync(() => {
@@ -48,11 +48,11 @@ function fixture() {
     tags: () => ["notes"],
     staleTime: "1 hour",
   })
-  return { server, loads, refuse, routes: [list, note] as const }
+  return { server, loads, refuse, routes: Route.tree([{ path: "/", route: list }, { path: "/notes/:n", route: note }]) }
 }
 
 type F = ReturnType<typeof fixture>
-type R = F["routes"][number]
+type R = RoutesOfTree<F["routes"]>
 
 const run = <A>(body: (router: RouterService<R>, f: F, entries: () => Array<string>) => Effect.Effect<A, unknown>) => {
   const f = fixture()
@@ -62,7 +62,7 @@ const run = <A>(body: (router: RouterService<R>, f: F, entries: () => Array<stri
     // its durations say, however busy the machine is.
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     const memory = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make<R>({ routes: f.routes }).pipe(
+    const router = yield* Router.make({ routes: f.routes }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* Effect.sleep("10 millis")

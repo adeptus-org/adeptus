@@ -20,8 +20,8 @@ const flakyModule = <V>(view: V) => {
 }
 
 /** Builds the app's router over a history in memory, drawn into `host`. */
-const mount = <const Routes extends ReadonlyArray<AnyRoute>>(
-  app: Definition<Routes>,
+const mount = <Routes extends AnyRoute, Services, Reads>(
+  app: Definition<Routes, Services, Reads>,
   start: string,
 ) =>
   Effect.gen(function*() {
@@ -40,8 +40,8 @@ const mount = <const Routes extends ReadonlyArray<AnyRoute>>(
 it("keeps a when-ready navigation at its origin when its view's module fails, and retries with the data still fresh", () =>
   Effect.runPromise(Effect.gen(function*() {
     let targetLoads = 0
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const target = Route.define("/target", {
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const target = Route.define({
       id: "target",
       load: () => Effect.sync(() => ++targetLoads).pipe(Effect.as("target")),
       staleTime: "1 minute",
@@ -68,7 +68,7 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
       return box
     }
     const app = WebRouter.define({
-      routes: [home, target],
+      routes: [{ path: "/", route: home }, { path: "/target", route: target }],
       pages: { home: { views: { ready: homeView } }, target: { views: { ready: Page.lazy(lazy.load) } } },
     })
     const { close, host, memory, router } = yield* mount(app, "/")
@@ -108,12 +108,12 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
 
 it("fails an immediate commit whose module cannot be had, drawn by the app's views, and draws the page on a retry", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const feed = Route.define("/feed", { id: "feed", load: () => Effect.succeed("feed"), commit: "immediate" })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const feed = Route.define({ id: "feed", load: () => Effect.succeed("feed"), commit: "immediate" })
     const ready = flakyModule<View<Page.Props<typeof feed, "ready">>>((props) => text(`ready ${props.data}`))
     const loading = flakyModule<View<Page.Props<typeof feed, "loading">>>(() => text("feed skeleton"))
     const app = WebRouter.define({
-      routes: [home, feed],
+      routes: [{ path: "/", route: home }, { path: "/feed", route: feed }],
       pages: {
         home: { views: { ready: (props) => text(`ready ${props.data}`) } },
         feed: { views: { ready: Page.lazy(ready.load), loading: Page.lazy(loading.load) } },

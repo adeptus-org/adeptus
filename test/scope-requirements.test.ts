@@ -17,14 +17,14 @@ class Notes extends Query.Service<Notes>()("test/scope/Notes", { success: Schema
   static readonly layer = this.toLayer(() => Effect.as(held("fetch"), "notes"))
 }
 
-const page = Route.define("/page", {
+const page = Route.define({
   id: "page",
   guards: [Route.guard(() => Effect.as(held("guard"), Context.empty()))],
   load: () => Effect.as(held("load"), "page"),
   resources: () => ({ notes: Route.query(Notes, {}) }),
   actions: ({ action }) => ({ save: action({ run: () => Effect.as(held("action"), "saved") }) }),
 })
-const ledger = Route.define("/ledger", {
+const ledger = Route.define({
   id: "ledger",
   load: () => Effect.andThen(held("ledger"), Effect.map(Ledger, (ledger) => ledger.name)),
 })
@@ -42,7 +42,7 @@ describe("the router's own scopes", () => {
     Effect.runPromise(Effect.gen(function*() {
       events.length = 0
       const memory = yield* Navigation.makeMemory("https://app.test/page")
-      const router = yield* Router.make({ routes: [page] }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/page", route: page }]) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
       yield* Effect.sleep("20 millis")
       yield* router.act(page, "save", "/page")

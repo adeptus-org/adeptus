@@ -45,7 +45,7 @@ const increment = Effect.gen(function*() {
   return server.count
 })
 
-const counter = Route.define("/count", {
+const counter = Route.define({
   id: "counter",
   load: () => Route.query(Count, { filter: { a: "x", b: "y" } }),
   actions: ({ action }) => ({
@@ -53,11 +53,11 @@ const counter = Route.define("/count", {
   }),
 })
 // The same entry, its arguments given in another order.
-const reordered = Route.define("/again", {
+const reordered = Route.define({
   id: "reordered",
   load: () => Route.query(Count, { filter: { b: "y", a: "x" } }),
 })
-const routes = [counter, reordered] as const
+const routes = Route.tree([{ path: "/count", route: counter }, { path: "/again", route: reordered }])
 
 const settle = (router: RouterService<AnyRoute>) =>
   Effect.gen(function*() {

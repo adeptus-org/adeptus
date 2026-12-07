@@ -7,7 +7,7 @@ import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
-const home = Route.define("/", { id: "home", load: () => Effect.void })
+const home = Route.define({ id: "home", load: () => Effect.void })
 
 /** The names of the spans over the one given, nearest first. */
 const namesOver = (span: Tracer.AnySpan): ReadonlyArray<string> => {
@@ -23,7 +23,7 @@ const namesOver = (span: Tracer.AnySpan): ReadonlyArray<string> => {
 it("releases what a loader acquires when its load ends, not when the router stops", () =>
   Effect.runPromise(Effect.gen(function*() {
     const events: Array<string> = []
-    const item = Route.define("/item/:id", {
+    const item = Route.define({
       id: "item",
       params: Schema.Struct({ id: Schema.String }),
       load: ({ params }) => Effect.acquireRelease(
@@ -32,7 +32,7 @@ it("releases what a loader acquires when its load ends, not when the router stop
       ),
     })
     const routerScope = yield* Scope.make()
-    const router = yield* Router.make({ routes: [home, item] }).pipe(Scope.provide(routerScope))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/item/:id", route: item }]) }).pipe(Scope.provide(routerScope))
     yield* router.firstScreen
     yield* router.navigate("/item/1")
     expect(events).toEqual(["open 1", "close 1"])
@@ -46,13 +46,13 @@ it("releases what a loader acquires when its load ends, not when the router stop
 it("a loader's span hangs from its load's span, never from the span the router was made in", () =>
   Effect.runPromise(Effect.gen(function*() {
     const seen: Array<ReadonlyArray<string>> = []
-    const item = Route.define("/item", {
+    const item = Route.define({
       id: "item",
       load: () => Effect.gen(function*() {
         seen.push(namesOver(yield* Effect.currentSpan))
       }).pipe(Effect.withSpan("user.load")),
     })
-    const router = yield* Router.make({ routes: [home, item] }).pipe(Effect.withSpan("app.start"))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/item", route: item }]) }).pipe(Effect.withSpan("app.start"))
     yield* router.firstScreen
     yield* router.navigate("/item").pipe(Effect.withSpan("user.click"))
     expect(seen).toHaveLength(1)
@@ -66,7 +66,7 @@ it("a loader's span hangs from its load's span, never from the span the router w
 it("a guard's span hangs from the navigation that runs it", () =>
   Effect.runPromise(Effect.gen(function*() {
     const seen: Array<ReadonlyArray<string>> = []
-    const guarded = Route.define("/guarded", {
+    const guarded = Route.define({
       id: "guarded",
       load: () => Effect.void,
       guards: [Route.guard(() => Effect.gen(function*() {
@@ -74,7 +74,7 @@ it("a guard's span hangs from the navigation that runs it", () =>
         return Context.empty()
       }).pipe(Effect.withSpan("user.guard")))],
     })
-    const router = yield* Router.make({ routes: [home, guarded] }).pipe(Effect.withSpan("app.start"))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/guarded", route: guarded }]) }).pipe(Effect.withSpan("app.start"))
     yield* router.firstScreen
     yield* router.navigate("/guarded")
     expect(seen).toHaveLength(1)
@@ -88,7 +88,7 @@ it("releases what an action acquires when the action ends, under the action's sp
   Effect.runPromise(Effect.gen(function*() {
     const events: Array<string> = []
     const seen: Array<ReadonlyArray<string>> = []
-    const page = Route.define("/page", {
+    const page = Route.define({
       id: "page",
       load: () => Effect.void,
       actions: ({ action }) => ({
@@ -102,7 +102,7 @@ it("releases what an action acquires when the action ends, under the action's sp
       }),
     })
     const routerScope = yield* Scope.make()
-    const router = yield* Router.make({ routes: [home, page] }).pipe(Scope.provide(routerScope), Effect.withSpan("app.start"))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/page", route: page }]) }).pipe(Scope.provide(routerScope), Effect.withSpan("app.start"))
     yield* router.firstScreen
     yield* router.navigate("/page")
     expect(yield* router.act(page, "save", "/page")).toBe("saved")

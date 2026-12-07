@@ -19,8 +19,8 @@ class Feed extends Query.Service<Feed>()("test/lifetime/Feed", { success: Schema
     })
   )
 }
-const feed = Route.define("/feed", { id: "feed", load: () => Route.query(Feed, {}) })
-const routes = [feed] as const
+const feed = Route.define({ id: "feed", load: () => Route.query(Feed, {}) })
+const routes = [{ path: "/feed", route: feed }] as const
 const app = WebRouter.define({ routes, pages: { feed: { views: { ready: (props) => props.document.createTextNode(props.data) } } } })
 
 it("an adopted entry is fresh for what its response said (max-age=2), not the query's 30 seconds", async () => {
@@ -37,7 +37,7 @@ it("an adopted entry is fresh for what its response said (max-age=2), not the qu
 
   await Effect.runPromise(Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory("https://app.test/feed")
-    const router = yield* Router.make({ routes, hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
+    const router = yield* Router.make({ routes: Route.tree(routes), hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     const screen = router.snapshot().screen

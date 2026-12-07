@@ -28,6 +28,7 @@ const tools: ViewTools = {
   document,
   linkState: () => undefined,
   navigate: () => undefined,
+  href: () => "/",
   actionState: () => undefined,
   submitState: () => undefined,
   onPage: () => undefined,

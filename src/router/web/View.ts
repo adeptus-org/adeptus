@@ -10,6 +10,7 @@ import type { Values } from "../core/Route"
 import type {
   AnyRoute,
   DataOf,
+  HrefArgs,
   ErrorOf,
   LinkStatus,
   ParamsOf,
@@ -53,6 +54,11 @@ export interface ViewTools {
    * tell and `retry`, which sends the form again with the same button. The element says
    * so by itself too, in `aria-busy` and `data-router-action`. */
   readonly submitState: (element: Element, listener: (state: SubmitStatus) => void) => void
+  /** A route's address in the app this view is mounted in, from its params and
+   * `{ search }`, typed by the route: `props.href(project, { id })`. The route may be
+   * any feature's, imported without the app; one the app does not mount throws
+   * `RouteNotMounted`, as an address a schema refuses throws its `HrefError`. */
+  readonly href: <R extends AnyRoute>(route: R, ...args: HrefArgs<R>) => string
   /** Calls `listener` now and whenever another page is drawn under this view: how a
    * layout knows which of its children is on screen, to mark its tab, say. */
   readonly onPage: (listener: (page: PageInfo) => void) => void

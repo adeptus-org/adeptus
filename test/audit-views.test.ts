@@ -9,15 +9,15 @@ import { Page, WebRouter } from "../src/router/web"
 it("fails a when-ready navigation at its origin as soon as its views fail, without waiting for its data", () =>
   Effect.runPromise(Effect.gen(function*() {
     const release = yield* Deferred.make<void>()
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const slow = Route.define("/slow", { id: "slow", load: () => Effect.as(Deferred.await(release), "slow") })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const slow = Route.define({ id: "slow", load: () => Effect.as(Deferred.await(release), "slow") })
     // A renderer whose views for /slow cannot be had.
     const renderer = Renderer.layer({
       show: (_, apply) => apply,
       prepare: (target) =>
         target.routeIds.includes("slow") ? Effect.fail(new ViewUnavailable({ routeId: "slow", reason: "offline" })) : Effect.void,
     })
-    const router = yield* Router.make({ routes: [home, slow] }).pipe(Effect.provide(renderer))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/slow", route: slow }]) }).pipe(Effect.provide(renderer))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const going = yield* Effect.forkChild(Effect.exit(router.navigate("/slow")))
     const told = yield* Fiber.join(going).pipe(Effect.timeoutOption("200 millis"))
@@ -32,12 +32,12 @@ it("fails a when-ready navigation at its origin as soon as its views fail, witho
 it("loads a route's lazy error view before it draws the address that does not decode", () =>
   Effect.runPromise(Effect.gen(function*() {
     let imports = 0
-    const item = Route.define("/items/:n", {
+    const item = Route.define({
       id: "item",
       params: Schema.Struct({ n: Schema.FiniteFromString }),
       load: () => Effect.succeed(1),
     })
-    const site = WebRouter.define({ routes: [item], pages: {
+    const site = WebRouter.define({ routes: [{ path: "/items/:n", route: item }], pages: {
       item: {
         views: {
           ready: () => document.createTextNode("item"),

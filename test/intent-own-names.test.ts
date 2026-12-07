@@ -8,14 +8,14 @@ import { Navigation, Store } from "../src/router/advanced"
 // route declared answers to it, never a name every object has (`toString`,
 // `constructor`), which is no action of anybody's.
 it("an intent that only names something every object has is no route's action", () => {
-  const page = Route.define("/", {
+  const page = Route.define({
     id: "page",
     load: () => Effect.succeed("data"),
     actions: ({ action }) => ({ save: action({ run: () => Effect.succeed("saved") }) }),
   })
   const program = Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: [page] }).pipe(
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* router.firstScreen
@@ -35,15 +35,15 @@ it("an intent that only names something every object has is no route's action", 
 })
 
 it("an action named as something every object has is shared with no layout", () => {
-  const page = Route.define("/page", {
+  const page = Route.define({
     id: "page",
     load: () => Effect.void,
     actions: ({ action }) => ({ toString: action({ run: () => Effect.succeed("said") }) }),
   })
-  const layout = Route.define("/", { id: "layout", load: () => Effect.void, children: [page] })
+  const layout = Route.define({ id: "layout", load: () => Effect.void })
   const program = Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory("https://app.test/page")
-    const router = yield* Router.make({ routes: [layout] }).pipe(
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout: layout, children: [{ path: "page", route: page }] }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* router.firstScreen

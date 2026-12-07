@@ -26,12 +26,12 @@ class ProjectById extends Query.Service<ProjectById>()("test/server/ProjectById"
 }
 
 const params = Schema.Struct({ id: Schema.String })
-const detail = Route.define("/projects/:id", { id: "detail", params, load: ({ params }) => Route.query(ProjectById, { id: params.id }), onLoadError: () => "destination" })
-const layout = Route.define("/projects/:id", { id: "layout", params, load: ({ params }) => Route.query(ProjectById, { id: params.id }), onLoadError: () => "destination", children: [detail] })
+const detail = Route.define({ id: "detail", params, load: ({ params }) => Route.query(ProjectById, { id: params.id }), onLoadError: () => "destination" })
+const layout = Route.define({ id: "layout", params, load: ({ params }) => Route.query(ProjectById, { id: params.id }), onLoadError: () => "destination" })
 // A loader of its own, not a query's: the server never runs it.
 let homeLoads = 0
-const home = Route.define("/", { id: "home", load: () => Effect.sync(() => (homeLoads++, "home")) })
-const routes = [home, layout] as const
+const home = Route.define({ id: "home", load: () => Effect.sync(() => (homeLoads++, "home")) })
+const routes = [{ path: "/", route: home }, { path: "/projects/:id", layout, index: detail }] as const
 
 // Each view draws with the document it is handed: the request's own on the server.
 const element = (document: Document, tag: string, text: string) => {
@@ -110,7 +110,7 @@ describe("ServerRouter.handler", () => {
     expect(homeLoads).toBe(0)
     await Effect.runPromise(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/")
-      const router = yield* Router.make({ routes }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      const router = yield* Router.make({ routes: Route.tree(routes) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
     }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped))
     expect(homeLoads).toBe(1)
@@ -121,7 +121,7 @@ describe("ServerRouter.handler", () => {
     fetches.length = 0
     const screen = await Effect.runPromise(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/projects/2")
-      const router = yield* Router.make({ routes, hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
+      const router = yield* Router.make({ routes: Route.tree(routes), hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       // Drawn as Router.make returns: nothing was waited for.
@@ -141,7 +141,7 @@ describe("ServerRouter.handler", () => {
     fetches.length = 0
     await Effect.runPromise(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/projects/3")
-      const router = yield* Router.make({ routes, hydrate: { identity: "someone else", entries: payload.entries } }).pipe(
+      const router = yield* Router.make({ routes: Route.tree(routes), hydrate: { identity: "someone else", entries: payload.entries } }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* router.firstScreen

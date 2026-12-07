@@ -18,16 +18,18 @@ npm run review     # las pruebas de navegador de la revisión adversarial (scrip
 
 ## Cómo se usa
 
-Una app es un valor: `WebRouter.define` junta sus rutas, la página de cada una y sus pantallas propias.
-El cliente y el servidor montan ese mismo valor. Las rutas no tocan el DOM (un servidor, un enlace o un
+Una app es un valor: `WebRouter.define` junta el mapa de sus URLs (qué ruta hay en cada path, qué layout
+envuelve cada página y cuál es la página inicial de cada rama), la página de cada ruta y sus pantallas
+propias. El cliente y el servidor montan ese mismo valor. Una ruta no tiene dirección propia: dice qué
+carga y cómo; la app le da su path y su lugar. Las rutas no tocan el DOM (un servidor, un enlace o un
 test pueden importarlas sin traer vistas); las vistas importan sus rutas, para sus tipos y sus enlaces.
 
 ```ts
-// app/projects/routes.ts: qué es cada dirección y qué carga
+// app/projects/routes.ts: qué carga una ruta, sin dirección
 import { Route } from "effect-router"            // aquí: src/router
-export const project = Route.define("/projects/:id", {
+export const project = Route.define({
   id: "project",                                  // estable: las pantallas y las páginas se buscan por id
-  params: Schema.Struct({ id: ProjectId }),
+  params: Schema.Struct({ id: ProjectId }),       // los params de su path, los de sus layouts incluidos
   load: ({ params }) => Route.query(ProjectById, { id: params.id }),
 })
 ```
@@ -37,23 +39,47 @@ export const project = Route.define("/projects/:id", {
 import type { Page } from "effect-router/web"     // aquí: src/router/web
 import { project } from "./routes"
 
-export const projectView: Page.View<typeof project> = ({ document, data, params }) => {
+export const projectView: Page.View<typeof project> = ({ document, data, params, href }) => {
   const title = document.createElement("h1")
   title.textContent = data.title
   const link = document.createElement("a")
-  link.href = project.href({ id: params.id }, { search: { open: ["notes"] } })   // los enlaces, por su ruta
+  link.href = href(projectEdit, { id: params.id })   // donde la app la monta: /projects/<id>/editar
   …
 }
 export const projectLoading: Page.View<typeof project, "loading"> = ({ document, params }) => …
 ```
 
 ```ts
-// app/app.ts: la app, el único lugar donde se declaran las páginas
-import { Motion, Page, WebRouter } from "effect-router/web"
+// app/app.ts: la app, el mapa de sus URLs
+import { WebRouter } from "effect-router/web"
 
 export const app = WebRouter.define({
-  routes: [catalog, projectLayout, activity],
-  pages: {
+  routes: [
+    { path: "/", route: catalog },
+    {
+      path: "/projects/:id",                      // los de arriba, absolutos
+      layout: projectLayout,
+      index: project,                             // la página del layout en su propio path
+      children: [
+        { path: "editar", route: projectEdit },   // los de abajo, relativos a su layout
+        { path: "responsable", route: projectOwner },
+      ],
+    },
+    { path: "/activity", route: activity },
+  ],
+  pages,                                          // pages.ts, o en línea
+  screens: { notFound: notFoundView, error: errorView, loading: loadingView },   // opcionales: los del router por defecto
+})
+
+app.href(projectEdit, { id })                     // /projects/<id>/editar, antes de montar nada
+app.href(project, { id }, { search: { open: ["notes"] } })
+```
+
+```ts
+// app/pages.ts: cómo se ve cada ruta, una página por id
+import { Motion, Page } from "effect-router/web"
+
+export const pages = {
     catalog: { views: { ready: catalogView } },
     "project-layout": { views: { ready: projectLayoutView } },   // las hijas del layout, con la suya
     project: {
@@ -64,10 +90,23 @@ export const app = WebRouter.define({
       views: { ready: Page.lazy(() => import("./activity/activity.view").then((m) => m.activityView)), loading: activitySkeleton },
     },
     // …una por cada ruta del árbol, por su id, hijas y nietas incluidas
-  },
-  screens: { notFound: notFoundView, error: errorView, loading: loadingView },   // opcionales: los del router por defecto
-})
+}
 ```
+
+El mapa se resuelve una vez, en `define` (`Route.tree` en el core): el path de cada ruta es el de sus
+layouts y el suyo, y sus params tienen que ser los del schema de la ruta: `:slug` donde el schema dice
+`id`, o un layout cuyo `:id` la hija no nombra, no compila. Dos páginas que reclaman las mismas URLs
+(`/` dos veces, `/projects/:id` y `/projects/:slug`, una hija `editar` de `/projects/:id` y una hoja
+`/projects/:id/editar`) hacen que `define` lance `InvalidTree` con las dos y sus paths, también si
+llegaron por un spread o desde JavaScript; el orden del array no decide nada. Un layout y su `index`
+comparten path (una sola selección), y un segmento fijo gana a un param: `/projects/new` antes que
+`/projects/:id`. El mismo mapa sirve para matchear y para los enlaces, en el servidor y en el
+navegador. Cada app tiene el suyo: dos apps pueden montar la misma ruta bajo paths distintos, y cada una
+da su dirección. Un enlace se pide por la ruta de destino, que tipa sus params y su `search`: con
+`app.href(ruta, params)` fuera de una vista, y con `props.href(ruta, params)` dentro, que es el de la app
+que la monta y deja importar la ruta de otra feature sin importar `app.ts`. Una ruta que la app no monta
+es `RouteNotMounted`, un `HrefError`: `href` lo lanza, `hrefResult` lo da en el `Result` y `link` en
+el canal `E`. Sin web, `Router.make({ routes: Route.tree([...]) })` hace lo mismo.
 
 Una página por id: si falta una, si sobra una (escrita en el record, traída con un spread o en una
 variable) o si una vista pide props que su ruta no da, no compila. Una vista escrita en línea dentro de
@@ -100,7 +139,7 @@ const AppLive = WebRouter.layer(app, { root: "#view", hydrate: true }).pipe(
 
 const program = Effect.gen(function*() {
   const router = yield* WebRouter.typed(app)          // tipado por la app; muere con RoutesMismatch si no es con la que se construyó
-  yield* router.navigate(project.href({ id }))        // Effect<Committed | DocumentLoad, NavigationAborted | OriginError<…>>
+  yield* router.navigate(app.href(project, { id }))   // Effect<Committed | DocumentLoad, NavigationAborted | OriginError<…>>
 })
 
 Effect.runFork(program.pipe(
@@ -118,7 +157,7 @@ construida sobre `WebRouter.platform`, en un scope propio, con Promises:
 import { start } from "effect-router/web"
 
 const running = await start(app, { root: "#view", hydrate: true, provide: ClientServices })  // rechaza con el error de arranque
-await running.navigate(project.href({ id }))   // resuelve con Committed | DocumentLoad, rechaza con el error tipado
+await running.navigate(app.href(project, { id }))   // resuelve con Committed | DocumentLoad, rechaza con el error tipado
 await running.back(); await running.forward(); await running.reload()
 running.subscribe((state) => …); running.snapshot(); running.router   // el servicio de Effect
 await running.dispose()                        // cierra el scope: lo que estaba en curso y lo que se pida después rechaza con AppDisposed
@@ -313,7 +352,7 @@ const requireUser = Route.guard(Effect.gen(function*() {
   return Context.make(CurrentUser, user)                  // lo que da a la rama
 }))
 
-Route.define("/projects/:id", { id: "project-layout", guards: [requireUser, requireMember], … })
+Route.define({ id: "project-layout", guards: [requireUser, requireMember], … })
 ```
 
 Lo que da un guard lo usan los siguientes y toda la rama, y la app ya no tiene que darlo (no
@@ -432,12 +471,16 @@ Tres capas, cada una en su carpeta de `src/router`:
 
 El detalle:
 
-- `core/Route.ts`: `Route.define`, con todo lo que una ruta declara (y nada de cómo se ve):
+- `core/Route.ts`: `Route.define`, con todo lo que una ruta declara (y nada de cómo se ve ni dónde está), y
+  `Route.tree`, el mapa que le da a cada ruta su path y su lugar: resuelve los paths efectivos, los
+  compara con los params de cada schema, rechaza dos páginas que reclaman las mismas URLs
+  (`InvalidTree`) y ordena el matching; da `href`, `link` y `hrefResult` por ruta. Lo usan el router,
+  el cliente y el servidor. Una ruta declara:
   - `params` (Schema) y `load`, del que se infieren los datos, el error y los servicios. Todo schema
     que la app le da al router (params, `search`, `input` de una acción, `persist`) se corre como
-    Effect y admite encoders asíncronos sin requisitos de servicios. Usa `yield* route.link(…)`
-    para esperar la codificación de params y search. Las vistas pueden usar `route.href(…)` para codecs
-    síncronos o manejar `HrefEncoderError` con `route.hrefResult(…)`. Para una query con un encoder
+    Effect y admite encoders asíncronos sin requisitos de servicios. Usa `yield* app.link(ruta, …)`
+    para esperar la codificación de params y search. Las vistas pueden usar `props.href(ruta, …)` para codecs
+    síncronos, o `app.hrefResult(ruta, …)` para manejar `HrefEncoderError`. Para una query con un encoder
     asíncrono, `yield* route.cacheKeyEffect({ params, url })` y `yield* Q.keyOfEffect(args)` obtienen
     la clave que utiliza el Store. `route.cacheKeyResult({ params, url })` da la misma clave como
     `Result`, para código que no es un Effect y no quiere un throw.
@@ -445,14 +488,15 @@ El detalle:
     (`page: Schema.FiniteFromString`, `q: Schema.optional(Schema.String)`), como `validateSearch` de
     TanStack Router. Se decodifica el primer valor de cada nombre (los nombres que el schema no tiene se
     ignoran), y el loader, `key`, `tags`, `resources`, las acciones y las vistas reciben `search` ya
-    decodificado. `route.href(params, { search })` lo codifica (`catalog.href({ search: { q } })` en una
+    decodificado. `app.href(ruta, params, { search })` lo codifica (`app.href(catalog, { search: { q } })` en una
     ruta sin params); sin `search` solo compila si todos sus campos son opcionales. Una consulta que el
     schema rechaza es `InvalidSearch`, tipado, y se dibuja como `InvalidRouteParams`: en la vista `error`
     de la ruta, sin cargar nada. Un cambio solo de la consulta navega como cualquier otro, y carga si
     cambia la clave (sin `key`, la clave incluye la consulta).
-  - `href`, `link` y `hrefResult`: la dirección de la ruta a partir de valores ya tipados. Como los tipos
+  - La dirección no es de la ruta sino del mapa (`Route.tree`): `href`, `link` y `hrefResult` del árbol,
+    de la app o de `props`, a partir de valores ya tipados. Como los tipos
     no pueden descartar todo (un schema con un check en su lado codificado, un param que codifica a `""` o
-    `.`), construirla puede fallar con `HrefError` (`InvalidRouteParams | InvalidSearch`): `link` lo da en el
+    `.`), construirla puede fallar con `HrefError` (`InvalidRouteParams | InvalidSearch | HrefEncoderError | RouteNotMounted`): `link` lo da en el
     canal E de un Effect, `hrefResult` como `Result`, y `href`, que una vista llama al dibujar y es
     síncrono, lanza ese mismo error: es el único `throw` del router.
   - `resources`: datos no críticos que no retienen el commit, cada uno `Route.query(Q, args)`:
@@ -545,7 +589,7 @@ El detalle:
   devuelve no compila (`ViewProps` es invariante en sus datos, sus parámetros, su consulta, y sus resources: tampoco compila una vista que pide un resource que la ruta no declara), escrita en
   línea en `define` o aparte con `Page.View<typeof ruta, "ready">`. `Page.lazy` marca una vista que se carga
   aparte.
-- `web/Definition.ts`: `WebRouter.define`, la app: el record de páginas por id (`PagesOf`, una por ruta
+- `web/Definition.ts`: `WebRouter.define`, la app: su mapa (`Route.tree`), sus enlaces (`app.href`), el record de páginas por id (`PagesOf`, una por ruta
   del árbol y ninguna de otra, comprobado en tipos y, al montar, recorriendo el árbol: `InvalidPages`) y
   la tabla de vistas que arma cada montaje o petición.
 - `web/WebRouter.ts`: `WebRouter.layer`, `WebRouter.platform` y `start`, descritos arriba.
@@ -586,7 +630,8 @@ El detalle:
   ```
   src/demo/
   ├── app/                   la app: corre en el navegador y en el servidor
-  │   ├── app.ts             WebRouter.define: las rutas, la página de cada una y las pantallas de la app
+  │   ├── app.ts             WebRouter.define: el mapa de URLs, qué layout envuelve cada página, y las pantallas
+  │   ├── pages.ts           la página de cada ruta, por su id
   │   ├── projects/          una feature: domain.ts (schemas y errores), queries.ts (ProjectById…),
   │   │                      routes.ts (el layout y sus hijas) y una vista por archivo (*.view.ts)
   │   ├── catalog/  activity/  inbox/
@@ -605,7 +650,7 @@ El detalle:
       ├── ssr.ts             el servidor de Node de npm run dev:ssr, con Vite en middlewareMode
       └── backend/           la API falsa, servida por Vite: projects.ts y activity.ts (Cache-Control y ETag)
   ```
-  Las vistas importan sus rutas (para `Page.View<typeof ruta>` y `ruta.href`); las rutas nunca importan
-  vistas. Un bundle que parta de un `routes.ts` no trae vistas, ni `router/web`, ni el playground (lo
+  Las vistas importan sus rutas (para `Page.View<typeof ruta>` y `props.href(ruta, …)`); las rutas nunca
+  importan vistas, ni sus paths: los da `app.ts`. Un bundle que parta de un `routes.ts` no trae vistas, ni `router/web`, ni el playground (lo
   comprueba `test/routes-graph.test.ts`); `app.ts` es el único que junta las dos.
 - `src/demo/playground/backend/`: la API falsa de la demo, servida por Vite (lectura, favorito, título). Decodifica el cuerpo de cada cambio con su schema y responde 400 a lo que no lo cumple (JSON inválido, `null`, un título que no es texto). Del otro lado, `src/demo/playground/api.fake.ts` decodifica cada respuesta con el suyo (`Project`, la lista de `ProjectCard`, `Activity`) y mira el status: lo que no se puede tener es un error tipado en `E` (`ProjectFailure`, `CatalogUnavailable`, `ChangeRefused`, `ActivityUnavailable`), nunca un defecto.

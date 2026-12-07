@@ -54,11 +54,11 @@ it("a no-store response opted into route.persist is absent from the browser entr
   class Account extends Query.Service<Account>()("review/Account", { success: Schema.String }) {
     static readonly layer = this.toLayer((_, { respond }) => Effect.sync(() => { respond(new Headers({ "cache-control": "no-store" })); return secret }))
   }
-  const route = Route.define("/account", { id: "account", persist: true, load: () => Route.query(Account, {}) })
-  const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+  const route = Route.define({ id: "account", persist: true, load: () => Route.query(Account, {}) })
+  const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
   const memory = yield* Navigation.makeMemory("https://app.test/")
   const cache = yield* Store.make
-  const router = yield* Router.make({ routes: [home, route] }).pipe(
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/account", route: route }]) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache), Effect.provide(yield* Layer.build(Account.layer)))
   yield* router.navigate("/account")
   yield* Effect.yieldNow
@@ -140,14 +140,14 @@ it("on a cold reload, a resource found only in durable storage is also revalidat
   }
   yield* previousTab.read(Feed.keyOf({})!, { ...readOptions, load: Effect.succeed("old main"), schema: Schema.String })
   yield* previousTab.read(Detail.keyOf({})!, { ...readOptions, load: Effect.succeed("old resource"), schema: Schema.String })
-  const page = Route.define("/feed", {
+  const page = Route.define({
     id: "feed", persist: true,
     load: () => Route.query(Feed, {}),
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const memory = yield* Navigation.makeMemory("https://app.test/feed", { activation: "reload" })
   const cache = yield* Store.make
-  const router = yield* Router.make({ routes: [page] }).pipe(
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/feed", route: page }]) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache),
     Effect.provide(yield* Layer.build(Layer.mergeAll(Feed.layer, Detail.layer))))
   yield* Effect.sleep("20 millis")
@@ -164,17 +164,17 @@ it.each([
   ["key marked stale", "max-age=3600", "invalidate"],
 ])("%s: refreshing known data asks the fetch to revalidate", (_, cacheControl, step) => run(Effect.gen(function* () {
   const modes: Array<RequestCache | undefined> = []
-  const route = Route.define("/docs", { id: "docs", key: () => "doc", freshness: "http",
+  const route = Route.define({ id: "docs", key: () => "doc", freshness: "http",
     load: ({ cache, respond }) => Effect.sync(() => {
       modes.push(cache)
       respond?.(new Headers({ "cache-control": cacheControl }))
       return modes.length
     }),
   })
-  const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+  const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
   const memory = yield* Navigation.makeMemory("https://app.test/")
   const cache = yield* Store.make
-  const router = yield* Router.make({ routes: [home, route] }).pipe(
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/docs", route: route }]) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache))
   yield* router.navigate("/docs")
   yield* router.navigate("/")

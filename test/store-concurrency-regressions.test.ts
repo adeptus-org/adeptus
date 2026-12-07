@@ -151,12 +151,12 @@ it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable e
 
 it("the adopted route entry can be expired by query name before a network read", () => run(Effect.gen(function*() {
   class Feed extends Query.Service<Feed>()("audit/Feed", { success: Schema.String }) {}
-  const route = Route.define("/", { id: "feed", load: () => Route.query(Feed, {}) })
+  const route = Route.define({ id: "feed", load: () => Route.query(Feed, {}) })
   const service = yield* Store.make
   let calls = 0
   const program = Effect.gen(function*() {
     const key = Feed.keyOf({})!
-    const router = yield* Router.make({ routes: [route], hydrate: { identity: "", entries: [
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: route }]), hydrate: { identity: "", entries: [
       { key, query: Feed.definition.name, lifetime: { freshFor: 60_000, usableFor: null }, result: { _tag: "Success", value: "initial" } },
     ] } })
     yield* router.firstScreen
@@ -182,11 +182,11 @@ it("a history snapshot of a no-cache answer is drawn at once in a new document, 
       return "new"
     }))
   }
-  const route = Route.define("/v", { id: "v", persist: true, load: () => Route.query(V, {}) })
+  const route = Route.define({ id: "v", persist: true, load: () => Route.query(V, {}) })
   const open = Effect.fnUntraced(function*(state?: unknown) {
     const memory = yield* Navigation.makeMemory("https://app.test/v", { state, activation: "reload" })
     const store = yield* Store.make
-    const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(yield* Layer.build(V.layer)))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(yield* Layer.build(V.layer)))
     return { memory, router }
   })
   const first = yield* open()
@@ -208,12 +208,12 @@ it.each(["no-store"])("a revalidation that says %s removes the previous history 
       return "private" as string
     }))
   }
-  const route = Route.define("/v", { id: "v", persist: true, load: () => Route.query(V, {}) })
+  const route = Route.define({ id: "v", persist: true, load: () => Route.query(V, {}) })
   const memory = yield* Navigation.makeMemory("https://app.test/v", { activation: "reload", state: {
     "effect-router": { data: { href: "/v", key: V.keyOf({})!, value: "public", version: "", usableUntil: 10000 } },
   } })
   const store = yield* Store.make
-  const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(yield* Layer.build(V.layer)))
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(yield* Layer.build(V.layer)))
   expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "public" })
   yield* Deferred.succeed(release, undefined)
   yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "private"))
@@ -241,14 +241,14 @@ it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old his
   class Details extends Query.Service<Details>()(`audit/EncodedDetails/${part}`, { success: part === "resource" ? schema : Schema.String, staleTime: "1 minute" }) {
     static readonly layer = this.toLayer(() => Effect.succeed("old"))
   }
-  const route = Route.define("/v", { id: "v", persist: true,
+  const route = Route.define({ id: "v", persist: true,
     load: () => Route.query(Doc, {}),
     resources: () => ({ details: Route.query(Details, {}) }),
   })
   const key = part === "data" ? Doc.keyOf({})! : Details.keyOf({})!
   const store = yield* Store.make
   const memory = yield* Navigation.makeMemory("https://app.test/v")
-  yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store),
+  yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store),
     Effect.provide(yield* Layer.build(Layer.mergeAll(Doc.layer, Details.layer))))
   const writer = yield* Deferred.await(encoding)
   yield* store.set(Store.key<string>(key), "new")
@@ -266,7 +266,7 @@ it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wa
   class Doc extends Query.Service<Doc>()("audit/LegacyDoc", { success: Schema.String, staleTime: "1 minute" }) {
     static readonly layer = this.toLayer(() => Effect.succeed("document"))
   }
-  const route = Route.define("/v", { id: "doc", persist: true, load: () => Route.query(Doc, {}),
+  const route = Route.define({ id: "doc", persist: true, load: () => Route.query(Doc, {}),
     resources: () => ({ details: Route.query(Details, {}) }),
   })
   yield* TestClock.adjust("10 millis")
@@ -277,7 +277,7 @@ it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wa
     "effect-router": { data: { key: Doc.keyOf({})!, href: "/v", value: "document", version: "" },
       resources: { details: { value: "obsolete", version: "", ...stamp } } },
   } })
-  const router = yield* Router.make({ routes: [route] }).pipe(
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store),
     Effect.provide(yield* Layer.build(Layer.mergeAll(Doc.layer, Details.toLayer(() => Effect.as(Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)), "fresh"))))),
   )

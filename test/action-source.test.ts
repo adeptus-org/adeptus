@@ -10,7 +10,7 @@ it("keeps a state for each source of one intent, and the latest run of one sourc
     // Each run waits for its own gate, and fails when told to.
     const gates: Array<{ readonly gate: Deferred.Deferred<void>; readonly fail: boolean }> = []
     let favorite = false
-    const item = Route.define("/item", {
+    const item = Route.define({
       id: "item",
       load: () => Effect.sync(() => ({ favorite })),
       actions: ({ action }) => ({
@@ -27,7 +27,7 @@ it("keeps a state for each source of one intent, and the latest run of one sourc
       }),
     })
     const memory = yield* Navigation.makeMemory("https://app.test/item")
-    const router = yield* Router.make({ routes: [item] }).pipe(
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/item", route: item }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))

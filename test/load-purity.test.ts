@@ -9,7 +9,7 @@ import { Navigation, Store } from "../src/router/advanced"
 describe("a route's load", () => {
   it("returning an Effect: the Effect runs once per load, whatever the function was called for", async () => {
     const counts = { called: 0, ran: 0 }
-    const page = Route.define("/p", {
+    const page = Route.define({
       id: "p",
       load: () => {
         counts.called++
@@ -18,7 +18,7 @@ describe("a route's load", () => {
     })
     await Effect.runPromise(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/p")
-      const router = yield* Router.make({ routes: [page] }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/p", route: page }]) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
     }).pipe(Effect.provide(Store.layerMemory), Effect.scoped))
     expect(counts.ran).toBe(1)
@@ -31,14 +31,14 @@ describe("a route's load", () => {
     class Item extends Query.Service<Item>()("test/purity/Item", { args: { id: Schema.String }, success: Schema.String }) {
       static readonly layer = this.toLayer(({ id }) => Effect.sync(() => (fetches++, `item ${id}`)))
     }
-    const page = Route.define("/i/:id", {
+    const page = Route.define({
       id: "i",
       params: Schema.Struct({ id: Schema.String }),
       load: ({ params }) => Route.query(Item, { id: params.id }),
     })
     const shown = await Effect.runPromise(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/i/1")
-      const router = yield* Router.make({ routes: [page] }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/i/:id", route: page }]) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
       const screen = router.snapshot().screen
       return { key: screen._tag === "Ready" ? screen.key : null, data: screen._tag === "Ready" ? screen.data : null }
