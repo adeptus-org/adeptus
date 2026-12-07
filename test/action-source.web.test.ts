@@ -45,9 +45,7 @@ it("marks the button that sent an action, and only it, while it runs and when it
       routes: [item],
       pages,
       root: host,
-      storage: "memory",
-      navigation: Layer.succeed(Navigation.Navigation, memory.backend),
-    }))
+    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))))
     const router = yield* Effect.provide(WebRouter.typed([item]), context)
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const data = new FormData()

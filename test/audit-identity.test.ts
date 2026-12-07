@@ -18,9 +18,7 @@ it("reads the router typed only by the routes it was built with", async () => {
     routes: [number],
     pages: [Page.of(number, { views: { ready: (props) => text(String(props.data)) } })],
     root: document.createElement("main"),
-    storage: "memory",
-    navigation: Navigation.layerMemory("https://app.test/"),
-  })
+  }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") })))
   expect(Exit.isSuccess(await build(layer, WebRouter.typed([number])))).toBe(true)
   const other = await build(layer, WebRouter.typed([record]))
   expect(Exit.isFailure(other) && other.cause.reasons[0]?._tag === "Die" && other.cause.reasons[0].defect).toBeInstanceOf(RoutesMismatch)
@@ -39,9 +37,7 @@ it("refuses two routes of the tree with one id, children included", async () => 
         Page.of(top, { views: { ready: (props) => text(props.data) } }),
       ],
       root: document.createElement("main"),
-      storage: "memory",
-      navigation: Navigation.layerMemory("https://app.test/c"),
-    }),
+    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/c") }))),
     Effect.void,
   )
   const failure = Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" ? exit.cause.reasons[0].error : null

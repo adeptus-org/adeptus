@@ -17,9 +17,7 @@ it("rejects a typed tree that repeats one route in place of another", () =>
       routes: [a, b],
       pages: [Page.of(a, { views: { ready } }), Page.of(b, { views: { ready } })],
       root: document.createElement("main"),
-      navigation: Navigation.layerMemory("https://app.test/b"),
-      storage: "memory",
-    }))
+    }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/b"), storage: "memory" }))))
     const exit = yield* Effect.exit(WebRouter.typed([a, a]).pipe(Effect.provide(built)))
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(RoutesMismatch)
   }).pipe(Effect.scoped)))
@@ -53,8 +51,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     const scope = yield* Scope.make()
     const built = yield* Layer.buildWithScope(WebRouter.layer({
       routes: [route], pages: [page], root: document.createElement("main"),
-      storage: "memory", navigation: Navigation.layerMemory("https://app.test/p"),
-    }), scope)
+    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))), scope)
     const router = yield* WebRouter.typed([route]).pipe(Effect.provide(built))
     expect(router.snapshot().screen._tag).toBe("Loading")
     yield* Deferred.succeed(loaded, undefined)

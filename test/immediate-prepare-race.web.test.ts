@@ -34,7 +34,7 @@ it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(
-      WebRouter.layer({ routes: [home, feed], pages: pages as never, root: host, storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }),
+      WebRouter.layer({ routes: [home, feed], pages: pages as never, root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
       scope,
     )
     const router = (yield* Effect.provide(WebRouter.typed([home, feed]), context)) as RouterService<AnyRoute>

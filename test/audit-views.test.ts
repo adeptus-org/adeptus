@@ -49,7 +49,7 @@ it("loads a route's lazy error view before it draws the address that does not de
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     yield* Layer.buildWithScope(
-      WebRouter.layer({ routes: [item], pages, root: host, storage: "memory", navigation: Navigation.layerMemory("https://app.test/items/x") }),
+      WebRouter.layer({ routes: [item], pages, root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/items/x") }))),
       scope,
     )
     yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("the item's own error"))

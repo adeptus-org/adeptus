@@ -103,9 +103,7 @@ it("what a view asks of the cache and fails is logged", () => {
           }),
         ],
         root: host,
-        storage: "memory",
-        navigation: Navigation.layerMemory("https://app.test/"),
-      }),
+      }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))),
       scope,
     )
     yield* Deferred.await(asked)

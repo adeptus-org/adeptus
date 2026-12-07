@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Who owns a web router's store: each its own by default, two mounted in one graph
 // (one MemoMap) never read each other's entries; the same one, shared deliberately,
-// when the app gives it to both with `layerWithPlatform`.
+// when the app gives it to both.
 import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src/router"
@@ -19,9 +19,7 @@ const mount = (text: string, root: HTMLElement) => {
     routes: [home],
     pages: [Page.of(home, { views: { ready: (props) => document.createTextNode(props.data) } })],
     root,
-    navigation: Navigation.layerMemory("https://app.test/"),
-    storage: "memory",
-  })
+  }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/"), storage: "memory" })))
 }
 
 /** What a router draws in, from the platform the app gives: its own history and document. */
@@ -55,7 +53,7 @@ it("two routers given one store share its entries, and so does whoever else read
     const one = document.createElement("main")
     const two = document.createElement("main")
     const app = (root: HTMLElement) =>
-      WebRouter.layerWithPlatform({ routes, pages, root }).pipe(Layer.provide(platformOf("https://app.test/")))
+      WebRouter.layer({ routes, pages, root }).pipe(Layer.provide(platformOf("https://app.test/")))
     // The app's graph: one store, given to both routers and to the test, which plays a panel.
     const context = yield* Layer.build(
       Layer.merge(Layer.fresh(app(one)), Layer.fresh(app(two))).pipe(Layer.provideMerge(Layer.merge(Store.layerMemory, Greeting.layer))),
@@ -78,7 +76,7 @@ it("a renderer made over the mount's views table draws every screen", () =>
       prepare: (target) => Effect.andThen(Effect.sync(() => calls.push(`prepare ${target.routeIds.join("/")}`)), views.prepare(target)),
       show: (change, apply) => Effect.andThen(Effect.sync(() => calls.push(`show ${change.cause}`)), transitions.show(change, apply)),
     })
-    const context = yield* Layer.build(WebRouter.layerWithPlatform({
+    const context = yield* Layer.build(WebRouter.layer({
         routes: [home, other],
         pages: [Page.of(home, { views: { ready } }), Page.of(other, { views: { ready } })],
         root,
@@ -104,9 +102,11 @@ it("a router drawn in another window's document keeps what it holds in that wind
       routes: [home],
       pages: [Page.of(home, { views: { ready: (props) => props.document.createTextNode(props.data) } })],
       root,
-      navigation: Navigation.layerMemory("https://app.test/"),
-      storage: "session",
-    }).pipe(Layer.provide(Kept.layer)))
+    }).pipe(
+      Layer.provide(Kept.layer),
+      // The other window's document: its history and storage are the router's.
+      Layer.provide(WebRouter.platform({ document: unsafeCoerce<Document>(other.document), navigation: Navigation.layerMemory("https://app.test/"), storage: "session" })),
+    ))
     yield* settle
     expect(root.textContent).toBe("guardado")
     expect([other.sessionStorage.length > 0, sessionStorage.length]).toEqual([true, 0])

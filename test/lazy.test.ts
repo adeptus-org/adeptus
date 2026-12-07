@@ -34,9 +34,7 @@ const mount = <const Routes extends ReadonlyArray<AnyRoute>>(
         routes,
         pages: pages as never,
         root: host,
-        storage: "memory",
-        navigation: Layer.succeed(Navigation.Navigation, memory.backend),
-      }),
+      }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
       scope,
     )
     const router = (yield* Effect.provide(WebRouter.typed(routes), context)) as RouterService<AnyRoute>

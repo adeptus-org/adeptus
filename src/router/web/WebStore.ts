@@ -3,7 +3,7 @@ import { KeyValueStore } from "effect/persistence"
 import * as Store from "../core/Store"
 
 /**
- * The router's store over the browser's storages: what `WebRouter.layer({ storage })`
+ * The router's store over the browser's storages: what `WebRouter.platform({ storage })`
  * chooses from. The store itself is the core's (`Store.layer`, over any
  * `KeyValueStore`); only where it keeps what it holds is the browser's.
  */

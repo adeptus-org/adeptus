@@ -41,9 +41,8 @@ it("a page kept across another search redraws its frame with it, and stays as it
     document.body.append(host)
     const scope = yield* Scope.make()
     const built = yield* Layer.buildWithScope(WebRouter.layer({
-      routes: [board], pages, root: host, storage: "memory",
-      navigation: Navigation.layerMemory("https://app.test/board?tab=a"),
-    }), scope)
+      routes: [board], pages, root: host,
+    }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/board?tab=a") }))), scope)
     const router = yield* WebRouter.typed([board]).pipe(Effect.provide(built))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     expect(host.querySelector(".frame h1")?.textContent).toBe("tab a")

@@ -175,7 +175,7 @@ Route.define("/typed-actions/:id", {
 
 // Pages: one per route of the tree, typed by it --------------------------------
 import { Layer } from "effect"
-import { InvalidPages, NavigationUnsupported, Page, RootNotFound, start, WebRouter } from "./router/web"
+import { InvalidPages, NavigationUnsupported, NoDocument, Page, RootNotFound, start, WebRouter } from "./router/web"
 import type { InvalidRoutes } from "./router"
 
 const inner = Route.define("/extras/:id/inner", { id: "inner", params, load: () => Effect.succeed(1) })
@@ -223,15 +223,15 @@ Page.of(shell, { views: { ready: Page.lazy(() => Promise.resolve(wantsTitle)) } 
 
 export function startTyped(catalog: Layer.Layer<Catalog>) {
   // Every route of the tree, the layout's child included, has its page.
-  const ok = WebRouter.layer({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view" })
+  const ok = WebRouter.layer({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view" }).pipe(Layer.provide(WebRouter.platform()))
   // The layer needs what the loaders need, and fails with what starting can fail with.
-  const services: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | InvalidRoutes | RootNotFound, Catalog> = ok
+  const services: Layer.Layer<WebRouter, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound, Catalog> = ok
   // @ts-expect-error Without Catalog it is not a whole app.
-  const whole: Layer.Layer<WebRouter, NavigationUnsupported | InvalidPages | InvalidRoutes | RootNotFound> = ok
+  const whole: Layer.Layer<WebRouter, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound> = ok
   // @ts-expect-error The child `inner` has no page.
-  WebRouter.layer({ routes: tree, pages: [shellPage, typedPage], root: "#view" })
+  WebRouter.layer({ routes: tree, pages: [shellPage, typedPage], root: "#view" }).pipe(Layer.provide(WebRouter.platform()))
   // @ts-expect-error `page` is not a route of the tree.
-  WebRouter.layer({ routes: tree, pages: [shellPage, innerPage, typedPage, Page.of(page, { views: { ready: () => document.createTextNode("") } })], root: "#view" })
+  WebRouter.layer({ routes: tree, pages: [shellPage, innerPage, typedPage, Page.of(page, { views: { ready: () => document.createTextNode("") } })], root: "#view" }).pipe(Layer.provide(WebRouter.platform()))
 
   // start: the loaders' services are required, and typed.
   void start({ routes: tree, pages: [shellPage, innerPage, typedPage], root: "#view", provide: catalog })
@@ -323,7 +323,7 @@ export const typedErrorView = WebRouter.layer({
     }
     return document.createTextNode(props.error.message)
   },
-})
+}).pipe(Layer.provide(WebRouter.platform()))
 
 // A view that asks for a resource its route does not declare is refused.
 import type { ResourceState } from "./router"
