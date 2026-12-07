@@ -389,7 +389,11 @@ export const Service = <Self>() =>
             Match.when(Effect.isEffect, (building) => building),
             Match.orElse((fetcher) => Effect.succeed(fetcher)),
           )
-          return (args: unknown, fetch: Fetch) => Effect.provide(made(args, fetch), captured)
+          // A fetch runs with the services of the fiber that runs it before those
+          // captured: a branch that gives its own (a region, a language) is read as
+          // the branch says. What the fetcher took as it was built stays its own.
+          return (args: unknown, fetch: Fetch) =>
+            Effect.updateContext(made(args, fetch), (running: Context.Context<never>) => Context.merge(captured, running))
         }),
       )
     }
