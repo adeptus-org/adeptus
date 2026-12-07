@@ -97,6 +97,27 @@ por defecto, `native`, `emulated`), y las vistas de la app, con defaults incluid
 historial del navegador (por ejemplo `Navigation.layerMemory(url)` en un test). `document` y `base`
 dicen en qué documento se dibuja y contra qué se resuelven las direcciones de las vistas: por defecto,
 el documento de `root` (o el de la página, si `root` es un selector) y la dirección del historial.
+El historial y el storage son los de la ventana de ese documento. Cada `WebRouter.layer` tiene su propio
+store, también si dos se montan en el mismo grafo. `renderer` recibe la tabla de vistas del montaje y las
+transiciones hechas sobre ella, y devuelve el renderer que usa el router: uno que sólo cambia cómo se
+mueve una pantalla conserva `prepare: views.prepare`.
+
+Para montar el router sobre la plataforma que ya usa el resto de la app, `WebRouter.layerWithPlatform`
+pide `Navigation`, `Store` y `Dom` además de los servicios de las rutas; `WebRouter.layer` es ese montaje
+sobre los defaults. Con `provideMerge`, un panel que invalida queries lee el mismo store que el router:
+
+```ts
+const platform = Layer.mergeAll(
+  Store.layer.pipe(Layer.provide(appKeyValueStore)),
+  Navigation.layerBrowser(),
+  Dom.layer({ document, base: () => new URL(document.baseURI) }),
+)
+const AppLive = WebRouter.layerWithPlatform({ routes, pages, root: "#view" }).pipe(
+  Layer.provide(ProjectApiLive),
+  Layer.provideMerge(platform),
+)
+```
+
 Lo que la Layer cose (`Navigation`, `Store`, `Renderer`, `Dom`, `Outlet`, `Transitions`, `Views`) sigue disponible en
 `src/router/advanced` y `src/router/web/advanced`, y `Router.make` sigue sirviendo para tests en memoria.
 
@@ -306,7 +327,11 @@ resto, en streaming.
 Una dependencia adquirida por petición, por ejemplo una conexión usada por un resource tardío, se
 declara en `requestLayer: (request) => layer`. El handler la libera al terminar o cancelar el body,
 también cuando el cliente deja de leer. Los servicios del runtime de aplicación pueden proveerse desde
-fuera si siguen vivos durante todo el consumo del body. Los guards y loaders pueden consultar
+fuera si siguen vivos durante todo el consumo del body. El handler sólo pide lo que necesita leer las rutas
+(guards, loaders, resources), no lo que usan sólo sus acciones, ni el store, el historial y el scope que él
+mismo construye para cada petición. `pages` también puede ser un Effect que hace las páginas en el scope
+de cada petición, después de su `requestLayer`: así una vista captura la misma instancia de un servicio de
+la petición (su idioma, por ejemplo) que leen sus queries. Los guards y loaders pueden consultar
 `ServerRouter.CurrentRequest` para acceder a las cabeceras. El servidor usa `Cache-Control: private,
 no-store` por defecto. La opción `headers(request)` permite declarar otra política para contenido público.
 
