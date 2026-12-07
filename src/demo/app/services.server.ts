@@ -3,19 +3,17 @@ import { Session } from "../../router"
 import type { WebRouter } from "../../router/web"
 import { ApiOrigin, HoldAlice, NextScenario, ProjectApiFake } from "../playground/api.fake"
 import type { app } from "./app"
-import { Queries } from "./services"
 import { SignedIn, userFromCookie } from "./session"
 
 /**
- * What a request's render reads, made for that request: the queries over the API at
+ * What a request's render reads, made for that request: the API the queries read, at
  * the request's own origin (a server has no page to be relative to), and who the
  * request is for, from the demo's cookie as the client's session writes it. The render
  * carries that identity; a client of another session adopts none of it.
  */
 export const servicesForRequest = (request: Request) => {
   const user = userFromCookie(request.headers.get("cookie"))
-  return Queries.pipe(
-    Layer.provideMerge(ProjectApiFake),
+  return ProjectApiFake.pipe(
     Layer.provide(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(user), HoldAlice.layer)),
     Layer.provide(Layer.succeed(ApiOrigin, new URL(request.url).origin)),
     Layer.merge(Session.fixed(user)),

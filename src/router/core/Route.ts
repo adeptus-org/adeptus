@@ -219,10 +219,35 @@ export type ActionFailureOf<Rt, K extends IntentOf<Rt>> = ActionsOf<Rt>[K] exten
  * the route's: the router follows it, never shows it. */
 export class Redirect extends Schema.TaggedError<Redirect>()("Redirect", { href: Schema.String }) {}
 
-/** Leads elsewhere instead of opening the route: a click ends at `href` with no
+/** The tree the router runs with, as its guards see it: what a redirect to a route
+ * finds its address in. Given by the router; none outside one. */
+export const CurrentTree = ContextModule.Reference<Option.Option<RouteTree>>("effect-router/CurrentTree", {
+  defaultValue: () => Option.none(),
+})
+
+/**
+ * Leads elsewhere instead of opening the route: a click ends at the address with no
  * entry of the guarded address in the history; Back or a reload replace it; a
- * server answers 302. */
-export const redirect = (href: string): Effect.Effect<never, Redirect> => Effect.fail(new Redirect({ href }))
+ * server answers 302. The address is a string, or a route of the app with its params
+ * and `{ search }`, typed by it: `Route.redirect(login, { search: { next } })`, its
+ * address where the router's tree mounts it. A route the tree does not mount, or
+ * params its schema will not encode, are a bug of the app's: a defect.
+ */
+function redirect(href: string): Effect.Effect<never, Redirect>
+function redirect<R extends AnyRoute>(route: R, ...args: HrefArgs<R>): Effect.Effect<never, Redirect>
+function redirect(target: string | AnyRoute, ...args: ReadonlyArray<unknown>): Effect.Effect<never, Redirect> {
+  return Matching.value(target).pipe(
+    Matching.when(Matching.string, (href) => Effect.fail(new Redirect({ href }))),
+    Matching.orElse((route) =>
+      Effect.flatMap(CurrentTree, (tree) =>
+        Option.match(tree, {
+          onNone: () => Effect.die(new RouteNotMounted({ routeId: route.id })),
+          // Read erased: `HrefArgs` typed the arguments by the route.
+          onSome: (mounted) => unsafeCoerce<(route: AnyRoute, ...args: ReadonlyArray<unknown>) => Effect.Effect<string, HrefError>>(mounted.link)(route, ...args),
+        })).pipe(Effect.orDie, Effect.flatMap((href) => Effect.fail(new Redirect({ href }))))
+    ),
+  )
+}
 
 /** What a guard is handed: the address of the route it guards, decoded with its schemas. */
 export interface GuardContext {
@@ -717,7 +742,7 @@ function define(input: object): unknown {
         Effect.orDie(Query.entryKey(query.source.definition, query.args)),
         Effect.sync(() => Option.isNone(keyResolved(query))),
       )
-      const fetcher = yield* query.source
+      const fetcher = yield* query.source.fetcher
       return yield* fetcher(query.args, {
         signal: context.signal,
         cache: context.cache ?? "default",
@@ -880,6 +905,18 @@ type EntryRoutes<E> = E extends { readonly route: infer R } ? R
 /** Every route of a tree's entries, its layouts and the routes under them included. */
 export type RoutesOf<Entries extends ReadonlyArray<TreeEntry>> = Extract<EntryRoutes<Entries[number]>, AnyRoute>
 
+type EntryLayouts<E> = E extends { readonly layout: infer L } ?
+    | L
+    | (E extends { readonly children: ReadonlyArray<infer C> } ? EntryLayouts<C> : never)
+  : never
+
+/** The routes a tree's entries mount as layouts. */
+export type LayoutsIn<Entries extends ReadonlyArray<TreeEntry>> = Extract<EntryLayouts<Entries[number]>, AnyRoute>
+
+/** A route as the tree holds it around others: the router's types read its layouts
+ * on screen by this mark (`LayoutsOf`), and nothing else does. Types only. */
+export type AsLayout<L extends AnyRoute> = L & { readonly "~layout": true }
+
 type Field<Rt, Kind extends "services" | "reads"> = Kind extends "services" ? ServicesOf<Rt> : ReadServicesOf<Rt>
 type EntryNeeds<E, Kind extends "services" | "reads"> = E extends { readonly route: infer R } ? Field<R, Kind>
   : E extends { readonly layout: infer L } ?
@@ -931,7 +968,7 @@ export type ValidEntries<Entries, Prefix extends string = ""> = { readonly [K in
  * it is (`Routes`), what it asks of the app (`Services`) and what reading it does
  * (`Reads`).
  */
-export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown> {
+export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> {
   readonly _tag: "RouteTree"
   /** The routes at the top of the tree, mounted, the layouts carrying theirs. */
   readonly mounted: ReadonlyArray<MountedRoute>
@@ -946,15 +983,15 @@ export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknow
   /** Where this tree mounts a route, if it does. */
   readonly mountedOf: (route: AnyRoute) => Option.Option<MountedRoute>
   /** Types only. */
-  readonly "~types"?: { readonly routes: Routes; readonly services: Services; readonly reads: Reads }
+  readonly "~types"?: { readonly routes: Routes; readonly services: Services; readonly reads: Reads; readonly layouts: Layouts }
 }
 
 /** Every route of a tree, by its types. */
-export type RoutesOfTree<T> = T extends RouteTree<infer Routes, infer _S, infer _R> ? Routes : never
+export type RoutesOfTree<T> = T extends RouteTree<infer Routes, infer _S, infer _R, infer _L> ? Routes : never
 /** What a tree asks of the app. */
-export type ServicesOfTree<T> = T extends RouteTree<infer _Routes, infer S, infer _R> ? S : never
+export type ServicesOfTree<T> = T extends RouteTree<infer _Routes, infer S, infer _R, infer _L> ? S : never
 /** What reading a tree asks of the app. */
-export type ReadServicesOfTree<T> = T extends RouteTree<infer _Routes, infer _S, infer R> ? R : never
+export type ReadServicesOfTree<T> = T extends RouteTree<infer _Routes, infer _S, infer R, infer _L> ? R : never
 
 /** The path of a route under its layout's. */
 const joined = (prefix: string, path: string): string =>
@@ -1048,7 +1085,7 @@ const problemsOf = (placed: ReadonlyArray<Placed>) => {
  */
 function tree<const Entries extends ReadonlyArray<TreeEntry>>(
   entries: Entries & ValidEntries<Entries>,
-): RouteTree<RoutesOf<Entries>, ServicesIn<Entries>, ReadServicesIn<Entries>>
+): RouteTree<RoutesOf<Entries>, ServicesIn<Entries>, ReadServicesIn<Entries>, LayoutsIn<Entries>>
 function tree(entries: ReadonlyArray<TreeEntry>): RouteTree {
   const placed = placedIn(entries, "")
   const problems = problemsOf(placed)

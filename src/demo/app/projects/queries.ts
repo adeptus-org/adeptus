@@ -12,42 +12,39 @@ import { ProjectApi } from "../api"
  * router reads the same store: `ProjectById.invalidate({ id })` reaches whatever
  * screen shows it.
  */
-export class ProjectById extends Query.Service<ProjectById>()("demo/ProjectById", {
+export const ProjectById = Query.define("demo/ProjectById", {
   args: { id: ProjectId },
   success: Project,
   error: ProjectFailure,
-}) {
-  /** Over the API the app provides: the fake one in the browser, another on a server. */
-  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ id }, { cache, respond }) => api.find(id, { cache, respond })))
-}
+  // Over the API the app provides: the fake one in the browser, another on a server.
+  // `cache` and `respond` reach it, for the HTTP revalidation.
+  fetch: ({ id }, { cache, respond }) => Effect.flatMap(ProjectApi, (api) => api.find(id, { cache, respond })),
+})
 
 /** A project's notes, by its artwork: a resource of the detail, as an entry of its own
  * that any route reading the same notes shares. */
-export class NotesOf extends Query.Service<NotesOf>()("demo/NotesOf", {
+export const NotesOf = Query.define("demo/NotesOf", {
   args: { artwork: Artwork },
   success: Schema.Array(Schema.String),
   staleTime: "20 seconds",
-}) {
-  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ artwork }) => api.notes(artwork)))
-}
+  fetch: ({ artwork }) => Effect.flatMap(ProjectApi, (api) => api.notes(artwork)),
+})
 
 /** A project's team, by its artwork. */
-export class MembersOf extends Query.Service<MembersOf>()("demo/MembersOf", {
+export const MembersOf = Query.define("demo/MembersOf", {
   args: { artwork: Artwork },
   success: Schema.Array(Schema.String),
   staleTime: "20 seconds",
-}) {
-  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ artwork }) => api.members(artwork)))
-}
+  fetch: ({ artwork }) => Effect.flatMap(ProjectApi, (api) => api.members(artwork)),
+})
 
 /** Who answers for a project, by its artwork: in memory, not HTTP, so it says its own time. */
-export class OwnerOf extends Query.Service<OwnerOf>()("demo/OwnerOf", {
+export const OwnerOf = Query.define("demo/OwnerOf", {
   args: { artwork: Artwork },
   success: Owner,
   staleTime: "1 minute",
-}) {
-  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ artwork }) => api.owner(artwork)))
-}
+  fetch: ({ artwork }) => Effect.flatMap(ProjectApi, (api) => api.owner(artwork)),
+})
 
 /** What "Responsable" shows, and all that crosses from a server: the project's title
  * and who answers for it. Not the owner's contact, which the API gives too. */
@@ -56,13 +53,12 @@ export const ProjectOwner = Schema.Struct({ title: Schema.String, name: Schema.S
 /** Who answers for a project: a query built from two others, the owner read from what
  * the project says. The store knows what each entry was built from, so a change to the
  * project or its owner reaches it; and a server ships only its own `success`. */
-export class ProjectWithOwner extends Query.Service<ProjectWithOwner>()("demo/ProjectWithOwner", {
+export const ProjectWithOwner = Query.define("demo/ProjectWithOwner", {
   args: { id: ProjectId },
   success: ProjectOwner,
   error: ProjectFailure,
   staleTime: "1 minute",
-}) {
-  static readonly layer = this.toLayer(({ id }) =>
+  fetch: ({ id }) =>
     Effect.gen(function*() {
       // Joins the layout's read of the project: one fetch for both.
       const project = yield* ProjectById.get({ id })
@@ -71,6 +67,5 @@ export class ProjectWithOwner extends Query.Service<ProjectWithOwner>()("demo/Pr
     }).pipe(
       // Arguments the types already checked: one that does not encode is a bug.
       Effect.catchTag("InvalidQueryArgs", Effect.die),
-    )
-  )
-}
+    ),
+})

@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Effect, Option, Result } from "effect"
-import type { AnyRoute, ErrorOf, HrefArgs, HrefError, ReadServicesIn, RoutesOf, RouteTree, ServicesIn, TreeEntry, ValidEntries } from "../core/Route"
+import type { AnyRoute, AsLayout, ErrorOf, HrefArgs, HrefError, LayoutsIn, ReadServicesIn, RoutesOf, RouteTree, ServicesIn, TreeEntry, ValidEntries } from "../core/Route"
 import { flatten, Route } from "../core/Route"
 import type { RouteId } from "../core/Ids"
 import { unsafeCoerce } from "../core/coerce"
@@ -40,10 +40,10 @@ export interface Screens<Routes extends AnyRoute> {
  * the app, `Reads` what reading them does, and `PR` what making its pages asks for,
  * when they are an Effect.
  */
-export interface Definition<Routes extends AnyRoute, Services = unknown, Reads = unknown, PR = never> {
+export interface Definition<Routes extends AnyRoute, Services = unknown, Reads = unknown, PR = never, Layouts extends AnyRoute = AnyRoute> {
   readonly _tag: "WebRouterDefinition"
   /** Its routes, each at its path: what the router matches and links with. */
-  readonly tree: RouteTree<Routes, Services, Reads>
+  readonly tree: RouteTree<Routes, Services, Reads, Layouts>
   /** The pages, made for each mount or request. */
   readonly pages: Effect.Effect<PagesOf<Routes>, never, PR>
   readonly screens: Screens<Routes>
@@ -54,8 +54,9 @@ export interface Definition<Routes extends AnyRoute, Services = unknown, Reads =
   readonly link: <R extends Routes>(route: R, ...args: HrefArgs<R>) => Effect.Effect<string, HrefError>
 }
 
-/** The routes of an app. */
-export type RoutesOfApp<D> = D extends Definition<infer Routes, infer _S, infer _R, infer _PR> ? Routes : never
+/** The routes of an app, its layouts marked as its tree mounts them: what its router
+ * is typed by. */
+export type RoutesOfApp<D> = D extends Definition<infer Routes, infer _S, infer _R, infer _PR, infer Layouts> ? Routes | AsLayout<Layouts> : never
 
 /** Whether the pages are the Effect that makes them, not the pages themselves. */
 const isMaking = <P, PR>(pages: P | Effect.Effect<P, never, PR>): pages is Effect.Effect<P, never, PR> => Effect.isEffect(pages)
@@ -104,7 +105,7 @@ export const define = <
     readonly pages: (P & NoExtra<RoutesOf<Entries>, P>) | Effect.Effect<P & NoExtra<RoutesOf<Entries>, P>, never, PR>
     readonly screens?: Screens<RoutesOf<Entries>>
   },
-): Definition<RoutesOf<Entries>, ServicesIn<Entries>, ReadServicesIn<Entries>, PR> => {
+): Definition<RoutesOf<Entries>, ServicesIn<Entries>, ReadServicesIn<Entries>, PR, LayoutsIn<Entries>> => {
   const tree = Route.tree<Entries>(definition.routes)
   return {
     _tag: "WebRouterDefinition",

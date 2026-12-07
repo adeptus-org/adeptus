@@ -404,14 +404,13 @@ const exact = (props: Props<{ readonly id: ProjectId }, { readonly title: string
 WebRouter.define({ routes: [{ path: "/extras/:id", route: withExtras }], pages: { extras: { views: { ready: exact } } } })
 
 // The layouts around a page are typed by their routes.
-import type { RoutesOf as TreeRoutes } from "./router"
-export function readLayouts(screen: Screen<TreeRoutes<typeof tree>>) {
+import type { RoutesOfApp } from "./router/web"
+export function readLayouts(screen: Screen<RoutesOfApp<typeof app>>) {
   if (screen._tag !== "Ready") return null
   for (const layout of screen.layouts) {
-    // A layout is a route of the tree, told apart by its id.
-    // @ts-expect-error No route of the tree has this id.
-    const unknown: boolean = layout.routeId === "nowhere"
-    if (layout.routeId === "shell" && !unknown) {
+    // Only the tree's layouts can be around a page: `inner` and `typed` are mounted as pages.
+    const only: "shell" = layout.routeId
+    if (layout.routeId === only) {
       const name: string = layout.data.name
       const id: ProjectId = layout.params.id
       // @ts-expect-error The layout's data has no `title`.

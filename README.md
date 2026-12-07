@@ -106,7 +106,9 @@ da su dirección. Un enlace se pide por la ruta de destino, que tipa sus params 
 `app.href(ruta, params)` fuera de una vista, y con `props.href(ruta, params)` dentro, que es el de la app
 que la monta y deja importar la ruta de otra feature sin importar `app.ts`. Una ruta que la app no monta
 es `RouteNotMounted`, un `HrefError`: `href` lo lanza, `hrefResult` lo da en el `Result` y `link` en
-el canal `E`. Sin web, `Router.make({ routes: Route.tree([...]) })` hace lo mismo.
+el canal `E`. Sin web, `Router.make({ routes: Route.tree([...]) })` hace lo mismo. El árbol también dice qué rutas son
+layouts: en el router de la app (`WebRouter.Of<typeof app>`), `screen.layouts` solo tiene las rutas que
+el mapa monta como `layout`, cada una tipada por la suya.
 
 Una página por id: si falta una, si sobra una (escrita en el record, traída con un spread o en una
 variable) o si una vista pide props que su ruta no da, no compila. Una vista escrita en línea dentro de
@@ -207,9 +209,8 @@ guarda; uno que falló se pide otra vez en el siguiente intento.
 
 ### Datos de una query (`Route.query`)
 
-Una ruta puede leer sus datos de una query en vez de un loader propio. Las queries son del router
-(`Query.Service`, con la misma forma que las de effect/ui) y sus entradas viven en el mismo `Store` que
-todo dato: una sola política de frescura, un fetch compartido por entrada, invalidación por entrada o
+Una ruta puede leer sus datos de una query en vez de un loader propio. Las queries son del router y sus
+entradas viven en el mismo `Store` que todo dato: una sola política de frescura, un fetch compartido por entrada, invalidación por entrada o
 por query, frescura HTTP, storage entre pestañas y optimistas que no cuentan dos veces. La ruta no
 escribe `key`, `staleTime` ni `tags` (no compila si los escribe): son de la query.
 
@@ -224,41 +225,64 @@ llamarla más de una vez (para saber qué lee y para cargar). El trabajo va dent
 (`Effect.suspend`, `Effect.gen`), que corre una vez por carga.
 
 ```ts
-// queries.ts
-import { Query } from "effect-router"            // aquí: src/router
-export class ProjectById extends Query.Service<ProjectById>()("demo/ProjectById", {
-  args: { id: ProjectId }, success: Project, error: ProjectFailure, staleTime: "20 seconds",
-}) {
-  static readonly layer = this.toLayer(Effect.map(ProjectApi, (api) => ({ id }) => api.find(id)))
-}
+// app/catalog/routes.ts: la query al lado de la ruta que la lee
+import { Query, Route } from "effect-router"     // aquí: src/router
 
-// routes.ts: antes
-load: ({ params }) => Effect.flatMap(ProjectApi, (api) => api.find(params.id)),
-key: ({ params }) => `project:${params.id}`,
-staleTime: "20 seconds",
-persist: { data: Project, resources: { … } },
+export const CatalogList = Query.define("demo/CatalogList", {
+  args: { q: Schema.String },
+  success: Schema.Array(ProjectCard),
+  error: CatalogUnavailable,
+  staleTime: "10 seconds",
+  tags: () => ["projects"],
+  fetch: ({ q }) => Effect.flatMap(ProjectApi, (api) => api.list(q)),   // `q` tipado por `args`
+})
 
-// routes.ts: ahora (detalle, editor y layout piden la misma entrada: un solo fetch)
-load: ({ params }) => Route.query(ProjectById, { id: params.id }),   // params tipado por la ruta, args por la query
-persist: true,                                     // datos y resources, cada uno con el `success` de su query
+export const catalog = Route.define({
+  id: "catalog",
+  search: Schema.Struct({ q: Schema.optional(Schema.String) }),
+  load: ({ search }) => Route.query(CatalogList, { q: search.q ?? "" }),
+})
 
-// main.ts: la app da la Layer de la query
-WebRouter.layer({ … }).pipe(Layer.provide(ProjectById.layer), Layer.provide(ProjectApiLive), Layer.provideMerge(WebRouter.platform()))
+// un resource es la misma sintaxis: cada uno llega por su lado y comparte su entrada
+resources: ({ data }) => ({
+  notes: Route.query(NotesOf, { artwork: data.artwork }),
+  members: Route.query(MembersOf, { artwork: data.artwork }),
+}),
 
 // en cualquier otra parte, con el Store del router
-yield* ProjectById.get({ id })          // lo fresco, o lo carga (compartido)
-yield* ProjectById.invalidate({ id })   // o sin args: todas las entradas de la query
+yield* CatalogList.get({ q })           // lo fresco, o lo carga (compartido)
+yield* CatalogList.invalidate({ q })    // o sin args: todas las entradas de la query
 ```
 
-La Layer de una query tiene que vivir tanto como quien la lee: alrededor del router (como arriba) o,
-en el servidor, en `requestLayer`. Al cerrarse interrumpe y espera sus fetches en curso antes de liberar
-lo que adquirió, y un fetch pedido después muere con `QueryLayerClosed`. Un fetch lee primero los
-servicios de quien lo corre (los de su rama, si un guard los da) y después los que tenía la Layer al
-construirse; lo que el fetcher adquirió al construirse queda fijo. Si un servicio cambia el valor (la
-región, el idioma), tiene que estar en los `args` de la query: inyectarlo no cambia su clave.
+Una query hecha con `Query.define` no tiene Layer ni registro: agregarla no toca nada más. Su `fetch`
+lee lo que necesita (`ProjectApi`) de donde se lee: el load de una ruta, un resource, `get`, la petición
+de un servidor, con lo que un guard le haya dado a la rama. Eso es lo que la ruta, `get` y el handler
+del servidor piden a la app, además del Store: `CatalogList.get` pide `ProjectApi | Store`, y como la app
+ya da `ProjectApi`, no hay nada más que proveer. En un test basta un `Layer.mock(ProjectApi, { list })`
+y un `Store.layerMemory`. Una query hecha de otras (`ProjectWithOwner`, que lee `ProjectById.get` y
+`OwnerOf.get` en su `fetch`) pide lo que piden ellas, y queda vieja cuando una de ellas cambia.
+
+El Store comparte cada carga: la primera lectura de una entrada la empieza con sus servicios, y las
+demás la esperan, aunque esa primera se vaya. Si un dato cambia con un servicio dentro de la misma
+sesión (el idioma, la región), ese valor tiene que estar en los `args`: inyectarlo no cambia la clave.
+
+`Query.Service` es para el caso en que una Layer tiene que ser dueña del fetcher: uno que adquiere algo
+al construirse (una conexión, un pool) y lo libera al cerrarse.
+
+```ts
+class Reports extends Query.Service<Reports>()("app/Reports", { args: { id: Schema.String }, success: Report }) {
+  static readonly layer = this.toLayer(Effect.map(Pool, (pool) => ({ id }) => pool.report(id)))
+}
+```
+
+Esa Layer tiene que vivir tanto como quien la lee: alrededor del router o, en el servidor, en
+`requestLayer`. Al cerrarse interrumpe y espera sus fetches en curso antes de liberar lo que adquirió,
+y un fetch pedido después muere con `QueryLayerClosed`. Un fetch lee primero los servicios de quien lo
+corre y después los que tenía la Layer al construirse; lo que el fetcher adquirió al construirse queda
+fijo.
 
 Cuánto se reutiliza una entrada lo dice la respuesta de su API, no la query: sin `staleTime`, la query
-toma el `Cache-Control` que el fetcher pasa a `respond` (`max-age`, `stale-while-revalidate`,
+toma el `Cache-Control` que el fetch pasa a `respond` (`max-age`, `stale-while-revalidate`,
 `no-cache` con `ETag`, `no-store`), y si la respuesta no dice nada, cada lectura vuelve a preguntar y
 la caché HTTP del navegador decide. Una entrada `no-cache` se pinta al instante y se revalida detrás
 (un `304` si no cambió); una query que no debe verse vieja (precios, permisos) pone
@@ -271,7 +295,7 @@ la ruta tenga `persist`, ni dentro de un `load` compuesto. Un `load` que lee que
 propio más allá del de ellas: se reutiliza lo que dure la más corta (y su `staleTime`, si es menor).
 
 La clave de una entrada es el nombre de la query y sus args en JSON canónico (`{a,b}` y `{b,a}` son la
-misma). El fetcher recibe, además de los args, lo que recibe un loader: `signal`, `cache` y `respond`
+misma): dos queries con el mismo nombre son una sola caché. El fetch recibe, además de los args, lo que recibe un loader: `signal`, `cache` y `respond`
 (para `freshness: "http"` en la query). El `signal` es de esa carga: se aborta cuando termina o cuando
 se interrumpe. Cada carga y cada acción corre además en un `Scope` propio: lo que adquiere
 (`Effect.acquireRelease`) se libera al terminar, no al cerrar el router (lo que da un guard vive con
@@ -296,24 +320,22 @@ clave. La decisión de dejar las queries de effect/ui está en [NOTES.md](NOTES.
 ### Datos que se arman con varias queries: una query compuesta
 
 Lo crítico de una ruta es siempre una query con nombre: `load: ({ params }) => Route.query(Q, args)`.
-Si el dato se arma con varias (el proyecto y su dueño), se escribe una **query compuesta**: un
-`Query.Service` cuyo fetcher hace `get` de otras. No hay queries anónimas dentro del `load`.
+Si el dato se arma con varias (el proyecto y su dueño), se escribe una **query compuesta**: una query
+cuyo `fetch` hace `get` de otras. No hay queries anónimas dentro del `load`.
 
 ```ts
-class ProjectWithOwner extends Query.Service<ProjectWithOwner>()("demo/ProjectWithOwner", {
+export const ProjectWithOwner = Query.define("demo/ProjectWithOwner", {
   args: { id: ProjectId },
   success: ProjectOwner,          // lo único que cruza desde el servidor
   error: ProjectFailure,
   staleTime: "1 minute",
-}) {
-  static readonly layer = this.toLayer(({ id }) => Effect.gen(function*() {
+  fetch: ({ id }) => Effect.gen(function*() {
     const project = yield* ProjectById.get({ id })                  // se une al fetch del layout
     const owner = yield* OwnerOf.get({ artwork: project.artwork })   // arranca apenas llega el proyecto
     return { title: project.title, name: owner.name, role: owner.role }
-  }).pipe(Effect.catchTag("InvalidQueryArgs", Effect.die)))
-}
-// La Layer recibe las queries de las que depende; el Store es siempre el del router.
-const QueriesLive = Layer.provideMerge(ProjectWithOwner.layer, Layer.mergeAll(ProjectById.layer, OwnerOf.layer))
+  }).pipe(Effect.catchTag("InvalidQueryArgs", Effect.die)),
+})
+// Pide lo que piden sus piezas (ProjectApi): nada que registrar. El Store es siempre el del router.
 
 load: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
 ```
@@ -348,7 +370,7 @@ tipado (en el origen o el destino, como una carga) o redirige:
 ```ts
 const requireUser = Route.guard(Effect.gen(function*() {
   const user = yield* (yield* Session).current           // la sesión de la app
-  if (!user) return yield* Route.redirect("/login")
+  if (!user) return yield* Route.redirect(login, { search: { next: "/" } })   // o un string: Route.redirect("/login")
   return Context.make(CurrentUser, user)                  // lo que da a la rama
 }))
 
@@ -358,8 +380,10 @@ Route.define({ id: "project-layout", guards: [requireUser, requireMember], … }
 Lo que da un guard lo usan los siguientes y toda la rama, y la app ya no tiene que darlo (no
 compila al revés: una ruta fuera de la rama sí lo pide). Un redirect en un clic termina en el destino
 sin dejar la dirección protegida en el historial y resuelve `router.navigate` una vez; en Atrás, una
-recarga o la primera pantalla la reemplaza; en el servidor es un 302. Entre hijas de un mismo layout
-sus guards no se repiten.
+recarga o la primera pantalla la reemplaza; en el servidor es un 302. `Route.redirect(ruta, params)`
+lleva a una ruta de la app, con sus params y `{ search }` tipados por ella, a la dirección donde el árbol
+del router la monta; una ruta que el árbol no monta es un defecto, no una navegación. Entre hijas de un
+mismo layout sus guards no se repiten.
 
 El guard recibe `scope` para finalizadores del intento de navegación, que se ejecutan al
 terminar el render, cancelar o interrumpir. En una acción ese scope dura hasta que termina
@@ -637,7 +661,7 @@ El detalle:
   │   ├── catalog/  activity/  inbox/
   │   ├── api.ts             el contrato del API que leen las queries y las rutas (ProjectApi)
   │   ├── session.ts         quién tiene la sesión, que sigue el router
-  │   ├── services.ts        las queries (Queries) y los servicios del navegador (ClientServices)
+  │   ├── services.ts        los servicios del navegador (ClientServices): el API y la sesión, ninguna query
   │   ├── services.server.ts los de cada petición (servicesForRequest) y su status HTTP
   │   ├── screens.ts         no encontrada, error, cargando
   │   └── ui/dom.ts          piezas de presentación que comparten las vistas
