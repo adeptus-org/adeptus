@@ -120,11 +120,14 @@ export type MountError = typeof MountError.Type
 /** What the open mount asks the app's graph for besides the routes' services. */
 export type Platform = Navigation.Navigation | Store.Store | Dom
 
-const storages: Record<Storage, Layer.Layer<Store.Store>> = {
-  session: WebStore.layerSessionStorage,
-  local: WebStore.layerLocalStorage,
-  memory: Store.layerMemory,
-}
+/** The store each `storage` names: over the storages of the window given, else the page's. */
+const storeOf = (storage: Storage, window: Option.Option<Window>): Layer.Layer<Store.Store> =>
+  Match.value(storage).pipe(
+    Match.when("session", () => Option.match(window, { onNone: () => WebStore.layerSessionStorage, onSome: WebStore.layerSessionStorageOf })),
+    Match.when("local", () => Option.match(window, { onNone: () => WebStore.layerLocalStorage, onSome: WebStore.layerLocalStorageOf })),
+    Match.when("memory", () => Store.layerMemory),
+    Match.exhaustive,
+  )
 
 /** A late entry's text, and when it arrived (`performance.now()`). */
 const Arrived = Schema.Struct({ text: Schema.String, at: Schema.Number })
@@ -299,10 +302,15 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
   static readonly layer = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
     options: Options<Routes, Pages>,
   ): Layer.Layer<WebRouter, StartError, AppServices<Routes>> => {
-    const history = options.navigation ?? Browser.layerBrowser(preferred[options.navigationMode ?? "auto"])
+    // The window of the document it draws in, when the app names one: its history
+    // and its storages are the router's. Else the page's own.
+    const window = Option.firstSomeOf([Option.fromNullishOr(options.document), ownerOf(options.root)]).pipe(
+      Option.flatMapNullishOr((document) => document.defaultView),
+    )
+    const history = options.navigation ?? Browser.layerBrowser(preferred[options.navigationMode ?? "auto"], Option.getOrUndefined(window))
     // A store of this router's own: the defaults are constants, and a graph that
     // mounts two routers (one MemoMap) would otherwise hand both the first's.
-    const platform = Layer.mergeAll(history, Layer.fresh(storages[options.storage ?? "session"]))
+    const platform = Layer.mergeAll(history, Layer.fresh(storeOf(options.storage ?? "session", window)))
     // The outlet and the transitions draw in the same document: one `Dom` for both,
     // over the same history the router hears.
     return WebRouter.layerWithPlatform(options).pipe(Layer.provide(Layer.provideMerge(domOf(options), platform)))
