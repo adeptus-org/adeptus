@@ -20,6 +20,15 @@ import type {
 import { motionOf } from "./Motion"
 import type { Motion, MotionInput } from "./Motion"
 
+/** How a view follows a link's state, besides its address. */
+export interface LinkStateOptions {
+  /** Tells apart two links to one address: the link's own `data-router-link`. */
+  readonly key?: string
+  /** Stops following before the view goes: when what shows the link does (a row
+   * taken out of a list that stays). */
+  readonly until?: AbortSignal
+}
+
 /** What every view is given besides its own data. */
 export interface ViewTools {
   readonly url: URL
@@ -30,8 +39,8 @@ export interface ViewTools {
    * same view draws in either, and two requests drawn at once never share one. */
   readonly document: Document
   /** Calls `listener` now and whenever the state of a link changes, for as long
-   * as the view is on screen. `key` tells apart two links to one address. */
-  readonly linkState: (href: string, key: string | undefined, listener: (state: LinkStatus) => void, signal?: AbortSignal) => void
+   * as the view is on screen. */
+  readonly linkState: (href: string, listener: (state: LinkStatus) => void, options?: LinkStateOptions) => void
   /** `history: "replace"` takes the current entry's place: what a page's own state in
    * its query (`?open=notes`) wants, so Back does not walk through every change. */
   readonly navigate: (href: string, options?: { readonly key?: string; readonly history?: "push" | "replace" }) => void

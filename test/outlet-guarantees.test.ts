@@ -59,7 +59,7 @@ it("ends what a page subscribed to when its view throws while it is mounted", ()
       Page.of(home, { views: { ready: () => document.createElement("p") } }),
       Page.of(broken, { views: { ready: (props) => {
         failed = props
-        props.linkState("/", undefined, (state) => told.push(state.status))
+        props.linkState("/", (state) => told.push(state.status))
         throw new Error("the view cannot draw")
       } } }),
     ]

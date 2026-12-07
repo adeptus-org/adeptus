@@ -68,7 +68,7 @@ export const dom = (document: Document) => {
     retry.addEventListener("click", () => tools.navigate(href, { key }), { signal })
     feedback.append(message, retry)
     container.append(feedback)
-    tools.linkState(href, key, (state) => {
+    tools.linkState(href, (state) => {
       message.textContent = state.status === "loading" ? "Cargando proyecto…" : state.message ?? ""
       container.dataset.status = state.status
       message.toggleAttribute("data-error", state.status === "error")
@@ -76,7 +76,7 @@ export const dom = (document: Document) => {
       feedback.toggleAttribute("data-idle", state.status === "idle")
       if (state.status !== "error" && document.activeElement === retry) anchor.focus({ preventScroll: true })
       retry.style.visibility = state.status === "error" ? "visible" : "hidden"
-    }, signal)
+    }, { key, until: signal })
   }
 
   function section(title: string) {

@@ -114,7 +114,7 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   host.append(catalogView({
     url: new URL("https://app.test"), signal: lifetime.signal, document, data: [atlas, orbita],
     params: {}, resources: {}, search: {}, dataKey: Store.key("catalog"), navigate: noop,
-    linkState: (href, _key, _notify, signal) => signals.set(href, signal!),
+    linkState: (href, _notify, options) => signals.set(href, options!.until!),
     actionState: noop, submitState: noop, onPage: noop, store: { update: noop, invalidate: noop },
     onUpdate: (notify) => { update = notify },
   }, (project) => "/" + project))

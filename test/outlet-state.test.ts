@@ -1,0 +1,53 @@
+// @vitest-environment happy-dom
+// What the outlet has on screen is one value, made anew for each state of the router:
+// when a view throws, it is what was on screen by then, and nothing that went stays.
+import { Effect, Exit, Layer, Scope } from "effect"
+import { expect, it } from "vitest"
+import { Route } from "../src/router"
+import { Navigation } from "../src/router/advanced"
+import { Page, WebRouter } from "../src/router/web"
+import type { ViewTools } from "../src/router/web"
+
+const built = <A, E>(layer: Layer.Layer<A, E>) =>
+  Effect.gen(function*() {
+    const scope = yield* Scope.make()
+    const context = yield* Layer.buildWithScope(layer, scope)
+    return { context, close: Scope.close(scope, Exit.void) }
+  })
+
+it("ends the page on screen when a layout's view throws over it", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const member = Route.define("/team/member", { id: "member", load: () => Effect.succeed("member") })
+    const team = Route.define("/team", { id: "team", load: () => Effect.succeed("team"), children: [member] })
+    // Each time the home page is drawn: what it was given, and what its link was told.
+    const drawn: Array<{ readonly tools: ViewTools; readonly told: Array<string> }> = []
+    const pages = [
+      Page.of(home, { views: { ready: (props) => {
+        const told: Array<string> = []
+        drawn.push({ tools: props, told })
+        props.linkState("/team/member", (state) => told.push(state.status))
+        return document.createElement("p")
+      } } }),
+      Page.of(team, { views: { ready: () => {
+        throw new Error("the layout cannot draw")
+      } } }),
+      Page.of(member, { views: { ready: () => document.createElement("p") } }),
+    ]
+    const app = yield* built(WebRouter.layer({
+      routes: [home, team], pages, root: document.createElement("main"),
+      storage: "memory", navigation: Navigation.layerMemory("https://app.test/"),
+    }))
+    const router = yield* WebRouter.typed([home, team]).pipe(Effect.provide(app.context))
+    yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(1))
+    const first = drawn[0]!
+    expect(first.tools.signal.aborted).toBe(false)
+    // The screen is another's from the moment the outlet starts on it: the page that
+    // was there is ended whether or not what replaces it could be drawn.
+    yield* Effect.exit(router.navigate("/team/member"))
+    expect(first.tools.signal.aborted).toBe(true)
+    const before = first.told.length
+    yield* Effect.exit(router.navigate("/"))
+    expect(first.told.length).toBe(before)
+    yield* app.close
+  })))
