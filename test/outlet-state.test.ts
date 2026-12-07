@@ -26,7 +26,7 @@ it("ends the page on screen when a layout's view throws over it", () =>
       Page.of(home, { views: { ready: (props) => {
         const told: Array<string> = []
         drawn.push({ tools: props, told })
-        props.linkState("/team/member", (state) => told.push(state.status))
+        props.linkState("/team/member", (state) => told.push(state._tag))
         return document.createElement("p")
       } } }),
       Page.of(team, { views: { ready: () => {

@@ -61,7 +61,7 @@ import { changesFragment, CommitMode, Navigation } from "../navigation/Navigatio
 import type { Commit, Decision, NavigationRequest, RouterInfo } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
-import { flatten, FormFields, isDecoded, LinkStatus, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, sharedIntents, Values } from "./Route"
+import { flatten, FormFields, isDecoded, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, sharedIntents, Values } from "./Route"
 import type { Chain, DecodedMatch, ErrorPlacement, GuardedRoute, InvalidMatch, LoadContext, Resource } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 import type { AnyRouteQuery } from "./RouteQuery"
@@ -347,13 +347,18 @@ export interface RouterState<Rt extends AnyRoute> extends
   }>
 {}
 
-/** How a link to an address is doing, for the element that shows it. */
-export const LinkState = Schema.Struct({
-  href: Schema.String,
-  status: LinkStatus.fields.status,
-  error: Schema.NullOr(OriginError),
-})
-export type LinkState<E> = Typed<typeof LinkState.Type, { readonly error: OriginError<E> | null }>
+/** How a link to an address is doing: nothing under way, loading, or failed at its
+ * origin, with what it failed with. */
+export const LinkState = Schema.Union([
+  Schema.TaggedStruct("Idle", { href: Schema.String }),
+  Schema.TaggedStruct("Loading", { href: Schema.String }),
+  Schema.TaggedStruct("Failed", { href: Schema.String, error: OriginError }),
+]).pipe(Schema.toTaggedUnion("_tag"))
+type LinkStateData = typeof LinkState.Type
+/** The schema's type, with the routes' own load errors. */
+export type LinkState<E> =
+  | Exclude<LinkStateData, { readonly _tag: "Failed" }>
+  | Typed<Extract<LinkStateData, { readonly _tag: "Failed" }>, { readonly error: OriginError<E> }>
 
 export const Committed = Schema.TaggedStruct("Committed", { href: Schema.String })
 export type Committed = typeof Committed.Type
@@ -2745,13 +2750,15 @@ export const make = <Rt extends AnyRoute>(
       link: (state, raw, key) => {
         const href = address(new URL(raw, backend.currentUrl()))
         const same = (pending: Pending) => pending.href === href && (key === undefined || pending.key === key)
-        const error = Option.map(Option.filter(Option.fromNullOr(state.linkFailure), same), (failure) => failure.error)
-        const status = Matching.value({ loading: Option.exists(Option.fromNullOr(state.pending), same), failed: Option.isSome(error) }).pipe(
-          Matching.when({ loading: true }, () => "loading" as const),
-          Matching.when({ failed: true }, () => "error" as const),
-          Matching.orElse(() => "idle" as const),
-        )
-        return { href, status, error: Option.getOrNull(error) }
+        // Under way wins: a link being followed again says so, not how it went before.
+        return Bool.match(Option.exists(Option.fromNullOr(state.pending), same), {
+          onTrue: () => ({ _tag: "Loading", href }) as const,
+          onFalse: () =>
+            Option.match(Option.filter(Option.fromNullOr(state.linkFailure), same), {
+              onNone: () => ({ _tag: "Idle", href }) as const,
+              onSome: ({ error }) => ({ _tag: "Failed", href, error }) as const,
+            }),
+        })
       },
       submit: (raw, formData, source = null) =>
         Effect.suspend(() => {

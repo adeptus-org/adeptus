@@ -5,10 +5,9 @@ import { ViewUnavailable } from "../core/errors"
 import type { InvalidRouteParams, InvalidSearch, LoadError } from "../core/errors"
 import { RouteId } from "../core/Ids"
 import type { Target } from "../core/Renderer"
-import { FormFields } from "../core/Route"
+import { ActionStatus } from "../core/Route"
 import type { Values } from "../core/Route"
 import type {
-  ActionStatus,
   AnyRoute,
   DataOf,
   ErrorOf,
@@ -50,8 +49,8 @@ export interface ViewTools {
    * intent, this speaks for both. */
   readonly actionState: (intent: string, listener: (state: ActionStatus) => void) => void
   /** Calls `listener` now and whenever the action sent by this element (a button,
-   * or a form submitted with no button) changes: pending, or failed with its error,
-   * and `retry`, which sends the form again with the same button. The element says
+   * or a form submitted with no button) changes: `Pending`, or `Failed` with what to
+   * tell and `retry`, which sends the form again with the same button. The element says
    * so by itself too, in `aria-busy` and `data-router-action`. */
   readonly submitState: (element: Element, listener: (state: SubmitStatus) => void) => void
   /** Calls `listener` now and whenever another page is drawn under this view: how a
@@ -73,21 +72,20 @@ export const PageInfo = Schema.Struct({
 })
 export type PageInfo = typeof PageInfo.Type
 
-/** How an action sent by one element goes: the data of `SubmitStatus`. */
-export const SubmitState = Schema.Struct({
-  status: Schema.Literals(["idle", "pending", "error"]),
-  /** The form's fields, as this element sent them, while it runs. */
-  input: Schema.NullOr(FormFields),
-  message: Schema.NullOr(Schema.String),
-})
-export type SubmitState = typeof SubmitState.Type
+/** Sends a form again as it was sent. A function, which a schema can only tell is one. */
+const Retry = Schema.declare((value): value is () => void => typeof value === "function")
 
-/** The schema's data, and what to do with it: `retry` is a function, which no
- * schema describes. */
-export interface SubmitStatus extends SubmitState {
-  /** Sends the form again with the same button; null unless it failed. */
-  readonly retry: (() => void) | null
-}
+/**
+ * How the action sent by one element goes: what `ActionStatus` says, and, when it
+ * failed, `retry`, which sends the form again with the same button. Only a failed
+ * one has it, so a view that offers to try again needs no null to check.
+ */
+export const SubmitStatus = Schema.Union([
+  ActionStatus.cases.Idle,
+  ActionStatus.cases.Pending,
+  Schema.TaggedStruct("Failed", { message: ActionStatus.cases.Failed.fields.message, retry: Retry }),
+]).pipe(Schema.toTaggedUnion("_tag"))
+export type SubmitStatus = typeof SubmitStatus.Type
 
 /** Invariant in each of its types: only invariance keeps a view from asking for
  * more than its route gives it, whether it is written in the table or passed by

@@ -1,3 +1,4 @@
+import { LinkStatus } from "../../../router"
 import type { ResourceState } from "../../../router"
 import type { ViewTools } from "../../../router/web"
 import type { ProjectCard } from "../domain/project"
@@ -53,6 +54,11 @@ export const dom = (document: Document) => {
     return link("/", "volver", "back-link", "← Todos los proyectos")
   }
 
+  /** How a card says its link is doing: what its styles, and the tests, read. */
+  const linkShown = { Idle: "idle", Loading: "loading", Failed: "error" } as const
+  /** The retry button takes its place always, and is seen only by a failed link. */
+  const linkRetry = { Idle: "hidden", Loading: "hidden", Failed: "visible" } as const
+
   /** A link that says how its navigation is going, under it. */
   function withFeedback(tools: ViewTools, container: HTMLElement, anchor: HTMLAnchorElement, signal: AbortSignal) {
     const href = anchor.getAttribute("href")!
@@ -69,13 +75,18 @@ export const dom = (document: Document) => {
     feedback.append(message, retry)
     container.append(feedback)
     tools.linkState(href, (state) => {
-      message.textContent = state.status === "loading" ? "Cargando proyecto…" : state.message ?? ""
-      container.dataset.status = state.status
-      message.toggleAttribute("data-error", state.status === "error")
+      const failed = LinkStatus.guards.Failed(state)
+      message.textContent = LinkStatus.match(state, {
+        Idle: () => "",
+        Loading: () => "Cargando proyecto…",
+        Failed: ({ message }) => message,
+      })
+      container.dataset.status = linkShown[state._tag]
+      message.toggleAttribute("data-error", failed)
       // Hidden, not removed: the line stays, so the card keeps its height.
-      feedback.toggleAttribute("data-idle", state.status === "idle")
-      if (state.status !== "error" && document.activeElement === retry) anchor.focus({ preventScroll: true })
-      retry.style.visibility = state.status === "error" ? "visible" : "hidden"
+      feedback.toggleAttribute("data-idle", LinkStatus.guards.Idle(state))
+      if (!failed && document.activeElement === retry) anchor.focus({ preventScroll: true })
+      retry.style.visibility = linkRetry[state._tag]
     }, { key, until: signal })
   }
 

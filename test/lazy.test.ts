@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route } from "../src/router"
+import { LinkStatus, Route } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
@@ -65,8 +65,12 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
       retry.addEventListener("click", () => props.navigate("/target", { key: "card" }))
       box.append(text(`ready ${props.data}`), status, retry)
       props.linkState("/target", (state) => {
-        status.textContent = `${state.status}${state.message ? `: ${state.message}` : ""}`
-        retry.hidden = state.status !== "error"
+        status.textContent = LinkStatus.match(state, {
+          Idle: () => "idle",
+          Loading: () => "loading",
+          Failed: ({ message }) => `error: ${message}`,
+        })
+        retry.hidden = !LinkStatus.guards.Failed(state)
       }, { key: "card" })
       return box
     }
@@ -87,7 +91,7 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
     expect(router.snapshot().screen.routeId).toBe("home")
     expect(host.textContent).toContain("ready home")
     // The link says why, and offers to try again.
-    expect(router.link(router.snapshot(), "/target", "card").status).toBe("error")
+    expect(router.link(router.snapshot(), "/target", "card")._tag).toBe("Failed")
     expect(host.querySelector(".status")?.textContent).toBe("error: No se pudo preparar esta página.")
     expect(host.querySelector<HTMLButtonElement>(".retry")?.hidden).toBe(false)
 

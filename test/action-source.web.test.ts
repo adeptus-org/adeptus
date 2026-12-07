@@ -20,7 +20,8 @@ it("marks the button that sent an action, and only it, while it runs and when it
         favorite: action({ run: () => Effect.andThen(Deferred.await(gate), Effect.fail(new Refused())) }),
       }),
     })
-    const told: Array<SubmitStatus["status"]> = []
+    const told: Array<SubmitStatus["_tag"]> = []
+    const states: Array<SubmitStatus> = []
     let heart!: Element
     let toggle!: Element
     const pages = [Page.of(item, {
@@ -30,7 +31,10 @@ it("marks the button that sent an action, and only it, while it runs and when it
           heart = document.createElement("button")
           toggle = document.createElement("button")
           form.append(heart, toggle)
-          props.submitState(heart, (state) => told.push(state.status))
+          props.submitState(heart, (state) => {
+            told.push(state._tag)
+            states.push(state)
+          })
           return form
         },
       },
@@ -56,5 +60,9 @@ it("marks the button that sent an action, and only it, while it runs and when it
     yield* Fiber.join(sent)
     expect(heart.getAttribute("data-router-action")).toBe("failed")
     expect(heart.hasAttribute("aria-busy")).toBe(false)
-    expect(told).toEqual(["idle", "pending", "error"])
+    expect(told).toEqual(["Idle", "Pending", "Failed"])
+    // Each says only what its case knows: the fields while it runs, and how to send it again once it failed.
+    expect(states[0]).toEqual({ _tag: "Idle" })
+    expect(states[1]).toEqual({ _tag: "Pending", input: {} })
+    expect(states[2]).toMatchObject({ _tag: "Failed", retry: expect.any(Function) })
   }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))

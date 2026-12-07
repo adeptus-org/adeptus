@@ -25,7 +25,7 @@ it("fails a when-ready navigation at its origin as soon as its views fail, witho
     const exit = told._tag === "Some" ? told.value : null
     expect(exit && Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" && exit.cause.reasons[0].error._tag)
       .toBe("ViewUnavailable")
-    expect(router.link(router.snapshot(), "/slow").status).toBe("error")
+    expect(router.link(router.snapshot(), "/slow")._tag).toBe("Failed")
     yield* Deferred.succeed(release, undefined)
   }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerMemory("https://app.test/")))))
 
