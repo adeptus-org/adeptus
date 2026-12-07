@@ -28,13 +28,13 @@ class ItemById extends Query.Service<ItemById>()("test/ssr-errors/ItemById", {
   )
 }
 
-const item = Route.define("/items/:id", {
+const item = Route.define({
   id: "item",
   params: Schema.Struct({ id: Schema.String }),
   load: ({ params }) => Route.query(ItemById, { id: params.id }),
   onLoadError: () => "destination",
 })
-const routes = [item] as const
+const routes = [{ path: "/items/:id", route: item }] as const
 const app = WebRouter.define({ routes, pages: { item: { views: { ready: (props) => props.document.createTextNode(props.data.id) } } }, screens: { error: (props) => {
     const p = props.document.createElement("p")
     p.className = "error"
@@ -58,7 +58,7 @@ const render = (path: string) =>
 const hydrate = (path: string, payload: ServerPayload) =>
   Effect.runPromise(Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory(`https://app.test${path}`)
-    const router = yield* Router.make({ routes, hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
+    const router = yield* Router.make({ routes: Route.tree(routes), hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* router.firstScreen

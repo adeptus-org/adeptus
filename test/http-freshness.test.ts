@@ -61,7 +61,7 @@ describe("a query without a staleTime", () => {
 describe("a load built from queries", () => {
   const navigating = (Item: ReturnType<typeof api>["Item"], body: (router: RouterService<AnyRoute>, loads: { count: number }) => Effect.Effect<void, unknown>) => {
     const loads = { count: 0 }
-    const page = Route.define("/p/:id", {
+    const page = Route.define({
       id: "p",
       params: Schema.Struct({ id: Schema.String }),
       staleTime: "1 minute",
@@ -71,10 +71,10 @@ describe("a load built from queries", () => {
           return Effect.map(Item.get({ id: params.id }), (item) => `page of ${item}`)
         }),
     })
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     return withClock(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/")
-      const router = yield* Router.make({ routes: [home, page] }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/p/:id", route: page }]) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
       yield* body(router, loads)
     }), Item.layer)
@@ -127,11 +127,11 @@ describe("a no-cache answer, back on its page", () => {
         })
       )
     }
-    const page = Route.define("/p/:id", { id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const page = Route.define({ id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     return withClock(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/")
-      const router = yield* Router.make({ routes: [home, page] }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/p/:id", route: page }]) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
       yield* router.navigate("/p/1")
       yield* router.navigate("/")
@@ -163,9 +163,9 @@ describe("a no-cache answer shipped by a server's render", () => {
         })
       )
     }
-    const page = Route.define("/p/:id", { id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const routes = [home, page] as const
+    const page = Route.define({ id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const routes = [{ path: "/", route: home }, { path: "/p/:id", route: page }] as const
     const handle = ServerRouter.handler(WebRouter.define({ routes, pages: {
       home: { views: { ready: (props) => props.document.createTextNode(props.data) } },
       p: { views: { ready: (props) => props.document.createTextNode(props.data) } },
@@ -178,7 +178,7 @@ describe("a no-cache answer shipped by a server's render", () => {
     expect(fetches).toBe(1)
     const seen = await withClock(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/p/1")
-      const router = yield* Router.make({ routes, hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
+      const router = yield* Router.make({ routes: Route.tree(routes), hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* router.firstScreen

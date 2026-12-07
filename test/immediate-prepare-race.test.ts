@@ -16,8 +16,8 @@ class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
 const run = (prepareMillis: number) =>
   Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const feed = Route.define("/feed", {
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const feed = Route.define({
       id: "feed",
       load: () => Effect.andThen(Effect.sleep("20 millis"), Effect.fail(new Boom())),
       commit: "immediate",
@@ -29,7 +29,7 @@ const run = (prepareMillis: number) =>
         Effect.andThen(Effect.sleep(`${prepareMillis} millis`), Effect.flatMap(Clock.currentTimeMillis, (now) => Effect.sync(() => prepared.push(`${target.state}:${target.routeIds.join("/")}@${now}`)))),
     }
     const memory = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: [home, feed] }).pipe(
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/feed", route: feed }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       Effect.provide(Renderer.layer(renderer)),
     )
@@ -70,10 +70,10 @@ describe("immediate commit: views ready before data that fails", () => {
 const withMissingView = <A>(missing: string, start: string, body: (router: RouterService<AnyRoute>) => Effect.Effect<A, unknown>) =>
   Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const feed = Route.define("/feed", { id: "feed", load: () => Effect.as(Effect.sleep("10 millis"), "feed"), commit: "immediate" })
-    const member = Route.define("/team/member", { id: "member", load: () => Effect.succeed("member") })
-    const team = Route.define("/team", { id: "team", load: () => Effect.succeed("team"), children: [member] })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const feed = Route.define({ id: "feed", load: () => Effect.as(Effect.sleep("10 millis"), "feed"), commit: "immediate" })
+    const member = Route.define({ id: "member", load: () => Effect.succeed("member") })
+    const team = Route.define({ id: "team", load: () => Effect.succeed("team") })
     const renderer: Renderer.RendererShape = {
       show: (_, apply) => apply,
       prepare: (target) =>
@@ -83,7 +83,7 @@ const withMissingView = <A>(missing: string, start: string, body: (router: Route
         ).pipe(Effect.asVoid),
     }
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`)
-    const router = yield* Router.make({ routes: [home, feed, team] }).pipe(
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/feed", route: feed }, { path: "/team", layout: team, children: [{ path: "member", route: member }] }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       Effect.provide(Renderer.layer(renderer)),
     )

@@ -6,7 +6,7 @@ import type { RouteId } from "./Ids"
 import { appServices } from "./services"
 import { synchronousResult } from "./synchronous"
 import type { CacheKey, Store } from "./Store"
-import { AsyncQueryKey, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadError, HrefEncoderError, QueryKeyDefect, validationIssues } from "./errors"
+import { AsyncQueryKey, HrefEncoderError, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, InvalidTree, LoadError, QueryKeyDefect, RouteNotMounted, validationIssues } from "./errors"
 import * as Query from "./Query"
 import { isRouteQuery, query } from "./RouteQuery"
 import type { AnyRouteQuery, RouteQuery } from "./RouteQuery"
@@ -266,12 +266,12 @@ export const guard = <Out, E, In>(
  * union of Effects' outcomes, not data: it carries a context. */
 export type GuardOutcome =
   | { readonly _tag: "Open"; readonly context: Context.Context<never> }
-  | { readonly _tag: "Redirect"; readonly href: string; readonly at: AnyRoute }
-  | { readonly _tag: "Refused"; readonly at: AnyRoute; readonly cause: Cause.Cause<unknown> }
+  | { readonly _tag: "Redirect"; readonly href: string; readonly at: MountedRoute }
+  | { readonly _tag: "Refused"; readonly at: MountedRoute; readonly cause: Cause.Cause<unknown> }
 
 /** A route of a branch to guard, with its address decoded. */
 export interface GuardedRoute {
-  readonly route: AnyRoute
+  readonly route: MountedRoute
   readonly params: Values
   readonly search: Values
 }
@@ -324,7 +324,7 @@ export const runGuards = Effect.fn("Route.runGuards")(function*(
 
 /** How a guard that did not pass ends its branch: led elsewhere, if it failed with a
  * `Redirect`, or refused, with whatever else it failed or died with. */
-const stopped = (at: AnyRoute, cause: Cause.Cause<unknown>): GuardOutcome =>
+const stopped = (at: MountedRoute, cause: Cause.Cause<unknown>): GuardOutcome =>
   Option.match(Option.filter(Cause.findErrorOption(cause), Schema.is(Redirect)), {
     onSome: (redirect) => ({ _tag: "Redirect", href: redirect.href, at }),
     onNone: () => ({ _tag: "Refused", at, cause }),
@@ -398,7 +398,6 @@ type RouteOptions<
   R,
   Res extends Resources,
   Acts extends Actions = {},
-  Ch extends ReadonlyArray<AnyRoute> = [],
   G extends Guards = [],
 > = DataSource<Params, Search, Data, E, R> & {
   readonly id: Id
@@ -415,13 +414,6 @@ type RouteOptions<
   /** Only a `when-ready` navigation whose URL has not moved can show the error
    * at its origin; every other one shows it at the destination. Defaults to `origin`. */
   readonly onLoadError?: ErrorPlacement | ((error: E) => ErrorPlacement)
-  /** Routes nested in this one, which is then their layout: its data loads beside
-   * theirs and stays while they change, and a renderer draws the child inside it. A
-   * layout is not a page by itself; a child at its own path is its index. Children
-   * give their whole path, the layout's included, and declare its params too, so
-   * the layout's params reach them typed. Moving between two children of one
-   * layout leaves the layout in place, with what it holds. */
-  readonly children?: Ch
 }
 
 type SegmentField = Schema.ConstraintCodec<unknown, string> & {
@@ -440,15 +432,7 @@ export interface SearchSchema extends Schema.ConstraintCodec<Values, Readonly<Re
   readonly fields: Readonly<Record<string, Schema.Top>>
 }
 
-type ParamName<Part extends string> = Part extends `:${infer Key}` ? Key : never
-type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}`
-  ? ParamName<First> | PathKeys<Rest>
-  : ParamName<Path>
-type CheckKeys<Path extends string, S extends ParamsSchema> = [
-  Exclude<PathKeys<Path>, keyof S["fields"]> | Exclude<keyof S["fields"], PathKeys<Path>>,
-] extends [never] ? unknown : never
 type WithParams<
-  Path extends string,
   S extends ParamsSchema,
   Id extends string,
   Data,
@@ -456,57 +440,72 @@ type WithParams<
   R,
   Res extends Resources,
   Acts extends Actions,
-  Ch extends ReadonlyArray<AnyRoute>,
   SS extends SearchSchema | undefined,
   G extends Guards,
 > =
-  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, Ch, G>
+  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, G>
   & {
-    readonly params: S & CheckKeys<NoInfer<Path>, NoInfer<S>>
+    /** The params of the address it is mounted at, the layouts' above it included:
+     * the app's tree checks that its path names these and no other. */
+    readonly params: S
     /** The query's fields, typed: what the loader, the key, the actions and the views
-     * receive, and what `href` asks for. */
+     * receive, and what a link to it asks for. */
     readonly search?: SS
   }
 type WithoutParams<
-  Path extends string,
   Id extends string,
   Data,
   E,
   R,
   Res extends Resources,
   Acts extends Actions,
-  Ch extends ReadonlyArray<AnyRoute>,
   SS extends SearchSchema | undefined,
   G extends Guards,
 > =
-  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, Ch, G>
+  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, G>
   & { readonly params?: never; readonly search?: SS }
-  & ([PathKeys<NoInfer<Path>>] extends [never] ? unknown : never)
 
 export const runLoader = Symbol("runRouteLoader")
+/** How a route is mounted at a path of a tree: the router's own, never the app's. */
+export const mountRoute = Symbol("mountRoute")
 
-/** What `href` takes for the query: nothing without a `search` schema, an optional
+/** What a link takes for the query: nothing without a `search` schema, an optional
  * `{ search }` when every field of it is optional, a required one otherwise. */
-type SearchOption<Search extends Values> = [keyof Search] extends [never] ? []
+type SearchOption<Search> = [keyof Search] extends [never] ? []
   : {} extends Search ? [options?: { readonly search?: Search }]
   : [options: { readonly search: Search }]
 
-type Href<Params extends Values, Search extends Values, Out> = [keyof Params] extends [never]
-  ? (...options: SearchOption<Search>) => Out
-  : <Input extends Params>(params: Input & Record<Exclude<keyof Input, keyof Params>, never>, ...options: SearchOption<Search>) => Out
+/** What a link to a route takes after the route: its params (none without a schema),
+ * and its query. Typed by the route alone, wherever it is mounted. */
+export type HrefArgs<Rt> = [keyof ParamsOf<Rt>] extends [never] ? SearchOption<SearchOf<Rt>>
+  : [params: ParamsOf<Rt>, ...SearchOption<SearchOf<Rt>>]
 
 /** Why an address could not be built: a param or a query field the route's schema
- * would not encode, or that makes no path segment. */
-export type HrefError = InvalidRouteParams | InvalidSearch | HrefEncoderError
+ * would not encode, one that makes no path segment, or a route the tree does not mount. */
+export type HrefError = InvalidRouteParams | InvalidSearch | HrefEncoderError | RouteNotMounted
 /** Why a route's key could not be worked out synchronously. */
 export type CacheKeyError = InvalidQueryArgs | AsyncQueryKey | QueryKeyDefect
 
 type Decoded<S extends ParamsSchema | undefined> = S extends ParamsSchema ? S["Type"] : {}
 type DecodedSearch<SS extends SearchSchema | undefined> = SS extends SearchSchema ? SS["Type"] : {}
 
-/** What every route has, whatever its params, data and errors. */
+/** What every route has, whatever its params, data and errors: a descriptor of what an
+ * address loads, with no address of its own. The app's tree (`Route.tree`) gives it its
+ * path and its place. */
 export interface AnyRoute {
   readonly id: RouteId
+  readonly params: ParamsSchema | undefined
+  readonly search: SearchSchema | undefined
+  readonly [mountRoute]: (path: string, children: ReadonlyArray<MountedRoute>) => MountedRoute
+}
+
+/** A route mounted at a path of a tree, with the routes under it: what the router
+ * matches, loads, guards and links. Made by `Route.tree`. */
+export interface MountedRoute {
+  readonly id: RouteId
+  /** The route it mounts. */
+  readonly descriptor: AnyRoute
+  /** Its whole path, the layouts' above it included. */
   readonly path: string
   readonly params: ParamsSchema | undefined
   readonly search: SearchSchema | undefined
@@ -520,13 +519,16 @@ export interface AnyRoute {
   readonly tagsOf: (params: Values, data: unknown, search: Values) => ReadonlyArray<string>
   readonly actionsOf: Actions
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
-  readonly children: ReadonlyArray<AnyRoute>
+  readonly children: ReadonlyArray<MountedRoute>
   /** What runs before the branch loads, in order. */
   readonly guards: Guards
   /** The query an address reads its data from, when the route's `load` returns one
    * (`Route.query`): asked of the load without running anything. Null otherwise. */
   readonly prepareKey: (params: Values, url: URL, search: Values) => Effect.Effect<void>
   readonly queryOf: (params: Values, url: URL, search: Values) => Option.Option<AnyRouteQuery>
+  /** Its address, from its params and `{ search }`, as `HrefArgs` say. */
+  readonly link: (...args: ReadonlyArray<unknown>) => Effect.Effect<string, InvalidRouteParams | InvalidSearch>
+  readonly hrefResult: (...args: ReadonlyArray<unknown>) => Result.Result<string, InvalidRouteParams | InvalidSearch | HrefEncoderError>
   readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
 }
 
@@ -534,7 +536,6 @@ type CacheKeyContext<P, S> = { readonly params: P; readonly url: URL } &
   ([keyof S] extends [never] ? { readonly search?: {} } : { readonly search: S })
 
 export interface DefinedRoute<
-  Path extends string,
   S extends ParamsSchema | undefined,
   Id extends string,
   Data,
@@ -542,30 +543,19 @@ export interface DefinedRoute<
   R,
   Res extends Resources = {},
   Acts extends Actions = {},
-  Ch extends ReadonlyArray<AnyRoute> = [],
   SS extends SearchSchema | undefined = undefined,
   G extends Guards = [],
 > extends AnyRoute {
   readonly id: Id
-  readonly path: Path
   readonly params: S
   readonly search: SS
   /** Loads the data: the route's loader, or its query's `get`. */
   readonly load: (context: LoadContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<Data, E, R>
-  /** The route's address: its params encoded into the path, its query into `?…`.
-   * Synchronous, since a view calls it as it draws. Built from values the route's
-   * types already checked, it cannot fail but where a schema refuses to encode (a
-   * check on its encoded side) or a param encodes to no segment (`""`, `.`): then it
-   * throws that `HrefError`: with `cacheKey`, the router's only throws. `link` says it
-   * in E instead. */
-  readonly href: Href<Decoded<S>, DecodedSearch<SS>, string>
-  /** The same address as an Effect, its failure typed: `HrefError`. */
-  readonly link: Href<Decoded<S>, DecodedSearch<SS>, Effect.Effect<string, InvalidRouteParams | InvalidSearch>>
-  /** The same as a Result, for code that is not an Effect and will not throw. */
-  readonly hrefResult: Href<Decoded<S>, DecodedSearch<SS>, Result.Result<string, HrefError>>
-  /** The key for this route's data, for synchronous codecs. Throws what
-   * `cacheKeyResult` says: AsyncQueryKey if the query arguments require asynchronous
-   * encoding, InvalidQueryArgs if they are invalid, QueryKeyDefect if their codec died. */
+  /** The key for this route's data, for synchronous codecs: its query's entry, its own
+   * `key`, or else the address it was loaded at. Throws what `cacheKeyResult` says:
+   * AsyncQueryKey if the query arguments require asynchronous encoding,
+   * InvalidQueryArgs if they are invalid, QueryKeyDefect if their codec died. A view's
+   * own is `props.dataKey`, which is also right for a layout with no key. */
   readonly cacheKey: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => CacheKey<Data>
   /** The same as a Result, for code that is not an Effect and will not throw. */
   readonly cacheKeyResult: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Result.Result<CacheKey<Data>, CacheKeyError>
@@ -578,21 +568,22 @@ export interface DefinedRoute<
     readonly data: Data
     /** The load's errors and its guards'. */
     readonly error: E | GuardError<G[number]>
-    /** What the branch needs from the app: its own and its children's, but what its
-     * guards give it and the router's own store (a load's `Query.get` reads it), and
-     * what the guards themselves need. Never a `Scope`: the router runs each load,
-     * resource, action and guard in one of its own, closed when it ends. */
+    /** What the route needs from the app, but what its guards give it and the router's
+     * own store (a load's `Query.get` reads it), and what the guards themselves need.
+     * Never a `Scope`: the router runs each load, resource, action and guard in one of
+     * its own, closed when it ends. Mounted as a layout, what its guards give reaches
+     * the routes under it too (`ServicesIn`). */
     readonly services:
-      | Exclude<R | ResourceServices<Res> | ActionServices<Acts> | ServicesOf<Ch[number]>, GuardsGive<G> | Store | Scope.Scope>
+      | Exclude<R | ResourceServices<Res> | ActionServices<Acts>, GuardsGive<G> | Store | Scope.Scope>
       | Exclude<GuardsNeed<G>, Scope.Scope>
-    /** What reading the branch needs, its guards, loads and resources and its
-     * children's, without what only its actions use: what a server that draws it,
-     * and runs no action, asks for. */
+    /** What reading it needs, its guards, loads and resources, without what only its
+     * actions use: what a server that draws it, and runs no action, asks for. */
     readonly reads:
-      | Exclude<R | ResourceServices<Res> | ReadServicesOf<Ch[number]>, GuardsGive<G> | Store | Scope.Scope>
+      | Exclude<R | ResourceServices<Res>, GuardsGive<G> | Store | Scope.Scope>
       | Exclude<GuardsNeed<G>, Scope.Scope>
+    /** What its guards give the routes under it. */
+    readonly gives: GuardsGive<G>
     readonly actions: Acts
-    readonly children: Ch[number]
     readonly resources: ResourceStates<Res>
   }
 }
@@ -602,17 +593,12 @@ export type SearchOf<Rt> = Rt extends { readonly "~types": { readonly search: in
 export type DataOf<Rt> = Rt extends { readonly "~types": { readonly data: infer D } } ? D : never
 export type ErrorOf<Rt> = Rt extends { readonly "~types": { readonly error: infer E } } ? E : never
 export type ServicesOf<Rt> = Rt extends { readonly "~types": { readonly services: infer R } } ? R : never
-/** What reading a route needs (its guards, loads and resources, its children's), without
- * what only its actions use. */
+/** What reading a route needs (its guards, loads and resources), without what only its
+ * actions use. */
 export type ReadServicesOf<Rt> = Rt extends { readonly "~types": { readonly reads: infer R } } ? R : never
 export type ResourcesOf<Rt> = Rt extends { readonly "~types": { readonly resources: infer X } } ? X : never
-/** A route and every route under it, its layouts' children included. */
-export type TreeOf<Rt> = Rt | (Rt extends { readonly "~types": { readonly children: infer C } } ? [C] extends [never] ? never
-  : TreeOf<C>
-  : never)
-
-/** Every route of the tree under the ones given, as routes. */
-export type RoutesOf<Rt> = Extract<TreeOf<Rt>, AnyRoute>
+/** What a route's guards give the routes under it. */
+type GivesOf<Rt> = Rt extends { readonly "~types": { readonly gives: infer G } } ? G : never
 
 const DEFAULT_STALE = Duration.seconds(30)
 
@@ -620,7 +606,6 @@ const DEFAULT_STALE = Duration.seconds(30)
  * overloads have checked them. Its callbacks take what `match` decoded with this
  * route's own schemas, which is what they were typed for. */
 interface ErasedSpec {
-  readonly path: string
   readonly id: RouteId
   readonly params?: ParamsSchema
   readonly search?: SearchSchema
@@ -634,15 +619,27 @@ interface ErasedSpec {
   readonly onLoadError?: ErrorPlacement | ((error: unknown) => ErrorPlacement)
   readonly staleTime?: Duration.Input
   readonly freshness?: FreshnessMode
-  readonly children?: ReadonlyArray<AnyRoute>
   readonly guards?: Guards
 }
 
 /** The `{ search }` an address is asked with, as it comes to the implementation. */
 const SearchArgument = Schema.Struct({ search: Schema.optional(Values) })
 
+/**
+ * A route: what an address loads and how, with no address of its own. Its params
+ * schema names the params of the path it is mounted at, its layouts' included; the
+ * app's tree (`Route.tree`, `WebRouter.define`) gives it that path and its place, and
+ * checks the two agree.
+ *
+ * ```ts
+ * export const project = Route.define({
+ *   id: "project",
+ *   params: Schema.Struct({ id: ProjectId }),
+ *   load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+ * })
+ * ```
+ */
 function define<
-  const Path extends string,
   const S extends ParamsSchema,
   const Id extends string,
   Data,
@@ -650,70 +647,33 @@ function define<
   R = never,
   Res extends Resources = {},
   Acts extends Actions = {},
-  const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
   const G extends Guards = [],
 >(
-  path: Path,
-  options: WithParams<Path, S, Id, Data, E, R, Res, Acts, Ch, SS, G>,
-): DefinedRoute<Path, S, Id, Data, E, R, Res, Acts, Ch, SS, G>
+  spec: WithParams<S, Id, Data, E, R, Res, Acts, SS, G>,
+): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, G>
 function define<
-  const Path extends string,
   const Id extends string,
   Data,
   E = never,
   R = never,
   Res extends Resources = {},
   Acts extends Actions = {},
-  const Ch extends ReadonlyArray<AnyRoute> = [],
   const SS extends SearchSchema | undefined = undefined,
   const G extends Guards = [],
 >(
-  path: Path,
-  options: WithoutParams<Path, Id, Data, E, R, Res, Acts, Ch, SS, G>,
-): DefinedRoute<Path, undefined, Id, Data, E, R, Res, Acts, Ch, SS, G>
-function define<
-  const Path extends string,
-  const S extends ParamsSchema,
-  const Id extends string,
-  Data,
-  E = never,
-  R = never,
-  Res extends Resources = {},
-  Acts extends Actions = {},
-  const Ch extends ReadonlyArray<AnyRoute> = [],
-  const SS extends SearchSchema | undefined = undefined,
-  const G extends Guards = [],
->(
-  spec: { readonly path: Path } & WithParams<Path, S, Id, Data, E, R, Res, Acts, Ch, SS, G>,
-): DefinedRoute<Path, S, Id, Data, E, R, Res, Acts, Ch, SS, G>
-function define<
-  const Path extends string,
-  const Id extends string,
-  Data,
-  E = never,
-  R = never,
-  Res extends Resources = {},
-  Acts extends Actions = {},
-  const Ch extends ReadonlyArray<AnyRoute> = [],
-  const SS extends SearchSchema | undefined = undefined,
-  const G extends Guards = [],
->(
-  spec: { readonly path: Path } & WithoutParams<Path, Id, Data, E, R, Res, Acts, Ch, SS, G>,
-): DefinedRoute<Path, undefined, Id, Data, E, R, Res, Acts, Ch, SS, G>
-function define(input: string | object, options?: object): unknown {
+  spec: WithoutParams<Id, Data, E, R, Res, Acts, SS, G>,
+): DefinedRoute<undefined, Id, Data, E, R, Res, Acts, SS, G>
+function define(input: object): unknown {
   // The overloads checked the options against the route's own types; from here on
   // they are read erased (see ErasedSpec).
-  const spec = unsafeCoerce<ErasedSpec>(
-    Matching.value(input).pipe(Matching.when(Matching.string, (path) => ({ ...options, path })), Matching.orElse((given) => given)),
-  )
+  const spec = unsafeCoerce<ErasedSpec>(input)
   // What the route leaves unsaid, said once.
   const paramsSchema = Option.fromNullishOr(spec.params)
   const searchSchema = Option.fromNullishOr(spec.search)
-  const children = spec.children ?? []
   const tags = spec.tags ?? (() => [])
   const resources = spec.resources ?? (() => ({}))
-  const actions = spec.actions ?? (() => ({}))
+  const actionsOf = (spec.actions ?? (() => ({})))({ action: (action) => action })
   const placementOf = Matching.value(spec.onLoadError ?? "origin").pipe(
     Matching.when(Predicate.isFunction, (decide) => decide),
     Matching.orElse((placement) => () => placement),
@@ -769,14 +729,9 @@ function define(input: string | object, options?: object): unknown {
       Matching.when(isRouteQuery, (query) => fetching(query, context)),
       Matching.orElse((own) => own),
     )
-  // Without a key: the address the route itself matched. A layout matches only its
-  // prefix, so its pages, and their queries, never change what it is.
-  const ownSegments = Bool.match(spec.path === "/", { onTrue: () => 1, onFalse: () => spec.path.split("/").length })
-  const unkeyed = Arr.match(children, {
-    onEmpty: () => addressKey,
-    onNonEmpty: () => (url: URL) => `${spec.id}:${url.pathname.split("/").slice(0, ownSegments).join("/") || "/"}`,
-  })
-  const keyOf = (params: Values, url: URL, search: Values = {}): string =>
+  /** The key of its data at an address: its query's entry, its own `key`, or else
+   * `unkeyed`, the address as the route took it. */
+  const keyWith = (unkeyed: (url: URL) => string) => (params: Values, url: URL, search: Values = {}): string =>
     Option.match(queryAt(params, url, search), {
       // Its entry's key, as it was prepared or worked out now; the address, if its
       // arguments name no entry.
@@ -789,11 +744,13 @@ function define(input: string | object, options?: object): unknown {
         onNone: () => unkeyed(url),
       }),
     })
+  // As a page: the address it was loaded at.
+  const pageKey = keyWith(addressKey)
 
   const cacheKeyEffect = ({ params, search = {}, url }: { params: Values; search?: Values; url: URL }): Effect.Effect<string, InvalidQueryArgs> =>
     Option.match(queryAt(params, url, search), {
       // Worked out when it runs: what the app's own `key` throws is a defect of it.
-      onNone: () => Effect.sync(() => keyOf(params, url, search)),
+      onNone: () => Effect.sync(() => pageKey(params, url, search)),
       onSome: (query) => Option.match(keyResolved(query), {
         onSome: (key) => Effect.succeed(key),
         onNone: () => Query.entryKey(query.source.definition, query.args),
@@ -806,82 +763,323 @@ function define(input: string | object, options?: object): unknown {
         onFalse: () => new QueryKeyDefect({ routeId: spec.id, cause }),
       }))
 
-  /** The path with a route's params in it, each encoded as one segment. */
-  const pathWith = Effect.fnUntraced(function*(schema: ParamsSchema, given: unknown) {
-    const encoded = yield* Schema.encodeUnknownEffect(schema, { errors: "all" })(given ?? {}).pipe(
-      Effect.mapError((error) => new InvalidRouteParams({ path: spec.path, ...addressIssues(error, schema.fields) })),
-    )
-    const parts = yield* Effect.forEach(spec.path.split("/"), (part) =>
-      Option.match(paramName(part), {
-        onNone: () => Effect.succeed(part),
-        onSome: (key) => Effect.fromOption(segmentOf(encoded[key]), () => new InvalidRouteParams({ path: spec.path, fields: [key] })),
-      }))
-    return parts.join("/")
-  })
   /** The query a route's search is, encoded with its schema. */
-  const queryWith = Effect.fnUntraced(function*(schema: SearchSchema, given: Values) {
+  const queryWith = Effect.fnUntraced(function*(path: string, schema: SearchSchema, given: Values) {
     const values = yield* Schema.encodeUnknownEffect(schema, { errors: "all" })(given).pipe(
-      Effect.mapError((error) => new InvalidSearch({ path: spec.path, ...addressIssues(error, schema.fields) })),
+      Effect.mapError((error) => new InvalidSearch({ path, ...addressIssues(error, schema.fields) })),
     )
     return new URLSearchParams(Object.entries(values).flatMap(([key, value]) =>
       Option.toArray(Option.map(Option.fromUndefinedOr(value), (said): [string, string] => [key, said]))))
   })
-  // `href(params, { search })` for a route with params, `href({ search })` for one without.
-  const searchArgumentAt = Option.match(paramsSchema, { onNone: () => 0, onSome: () => 1 })
-  const link = Effect.fnUntraced(function*(...args: ReadonlyArray<unknown>) {
-    const path = yield* Option.match(paramsSchema, {
-      onNone: () => Effect.succeed(spec.path),
-      onSome: (schema) => pathWith(schema, args[0]),
-    })
-    const given = Option.flatMap(
-      Schema.decodeUnknownOption(SearchArgument)(args[searchArgumentAt]),
-      (argument) => Option.fromUndefinedOr(argument.search),
-    )
-    const query = yield* Option.match(Option.all({ schema: searchSchema, given }), {
-      onNone: () => Effect.succeed(new URLSearchParams()),
-      onSome: ({ given, schema }) => queryWith(schema, given),
-    })
-    return [path, ...Option.toArray(Option.liftPredicate(query.toString(), (text) => text !== ""))].join("?")
-  })
-  const hrefResult = (...args: ReadonlyArray<unknown>): Result.Result<string, HrefError> =>
-    synchronousResult(link(...args), (_, asynchronous) => new HrefEncoderError({ path: spec.path, asynchronous }))
 
-  return {
+  /** The route at a path of a tree, with the routes under it. */
+  const mount = (path: string, children: ReadonlyArray<MountedRoute>): MountedRoute => {
+    // Without a key: the address the route itself matched. A layout matches only its
+    // prefix, so its pages, and their queries, never change what it is.
+    const ownSegments = Bool.match(path === "/", { onTrue: () => 1, onFalse: () => path.split("/").length })
+    const unkeyed = Arr.match(children, {
+      onEmpty: () => addressKey,
+      onNonEmpty: () => (url: URL) => `${spec.id}:${url.pathname.split("/").slice(0, ownSegments).join("/") || "/"}`,
+    })
+    /** The path with the route's params in it, each encoded as one segment. */
+    const pathWith = Effect.fnUntraced(function*(schema: ParamsSchema, given: unknown) {
+      const encoded = yield* Schema.encodeUnknownEffect(schema, { errors: "all" })(given ?? {}).pipe(
+        Effect.mapError((error) => new InvalidRouteParams({ path, ...addressIssues(error, schema.fields) })),
+      )
+      const parts = yield* Effect.forEach(path.split("/"), (part) =>
+        Option.match(paramName(part), {
+          onNone: () => Effect.succeed(part),
+          onSome: (key) => Effect.fromOption(segmentOf(encoded[key]), () => new InvalidRouteParams({ path, fields: [key] })),
+        }))
+      return parts.join("/")
+    })
+    // `(params, { search })` for a route with params, `({ search })` for one without.
+    const searchArgumentAt = Option.match(paramsSchema, { onNone: () => 0, onSome: () => 1 })
+    const link = Effect.fnUntraced(function*(...args: ReadonlyArray<unknown>) {
+      const address = yield* Option.match(paramsSchema, {
+        onNone: () => Effect.succeed(path),
+        onSome: (schema) => pathWith(schema, args[0]),
+      })
+      const given = Option.flatMap(
+        Schema.decodeUnknownOption(SearchArgument)(args[searchArgumentAt]),
+        (argument) => Option.fromUndefinedOr(argument.search),
+      )
+      const query = yield* Option.match(Option.all({ schema: searchSchema, given }), {
+        onNone: () => Effect.succeed(new URLSearchParams()),
+        onSome: ({ given, schema }) => queryWith(path, schema, given),
+      })
+      return [address, ...Option.toArray(Option.liftPredicate(query.toString(), (text) => text !== ""))].join("?")
+    })
+    return {
+      id: spec.id,
+      descriptor: route,
+      path,
+      params: spec.params,
+      search: spec.search,
+      staleMillis: Duration.toMillis(spec.staleTime ?? DEFAULT_STALE),
+      freshness: spec.freshness ?? "staleTime",
+      commitWhen: spec.commit ?? "when-ready",
+      // A query's data is kept with its own schema, unless the route names another.
+      persists: spec.persist === true,
+      prepareKey,
+      queryOf: queryAt,
+      placementOf,
+      tagsOf: (params: Values, data: unknown, search: Values = {}) => tags({ params, search, data }),
+      actionsOf,
+      keyOf: keyWith(unkeyed),
+      resourcesOf: resources,
+      children,
+      guards: spec.guards ?? [],
+      [runLoader]: loader,
+      link,
+      hrefResult: (...args) => synchronousResult(link(...args), (_, asynchronous) => new HrefEncoderError({ path, asynchronous })),
+    }
+  }
+
+  const route = {
     ...spec,
     params: spec.params,
     search: spec.search,
-    staleMillis: Duration.toMillis(spec.staleTime ?? DEFAULT_STALE),
-    freshness: spec.freshness ?? "staleTime",
-    commitWhen: spec.commit ?? "when-ready",
-    // A query's data is kept with its own schema, unless the route names another.
-    persists: spec.persist === true,
-    prepareKey,
-    queryOf: queryAt,
-    placementOf,
-    tagsOf: (params: Values, data: unknown, search: Values = {}) => tags({ params, search, data }),
-    actionsOf: actions({ action: (action) => action }),
-    keyOf,
-    cacheKeyResult,
-    // The synchronous facade, as `href` is: it throws what the Result says.
-    cacheKey: (address: { params: Values; search?: Values; url: URL }) => Result.getOrThrow(cacheKeyResult(address)),
-    cacheKeyEffect,
-    resourcesOf: resources,
-    children,
-    guards: spec.guards ?? [],
     // A query's loader is its `get`: what reads the cache, fetching when it must.
     load: loader,
-    [runLoader]: loader,
-    hrefResult,
-    // Worked out when the Effect runs, never as it is made.
+    cacheKeyResult,
+    // The synchronous facade: it throws what the Result says.
+    cacheKey: (address: { params: Values; search?: Values; url: URL }) => Result.getOrThrow(cacheKeyResult(address)),
+    cacheKeyEffect,
+    [mountRoute]: mount,
+  }
+  return route
+}
+
+// The tree ----------------------------------------------------------------------
+
+/** A route at a path: absolute at the top of the tree, relative to its layout under one. */
+export interface RouteEntry {
+  readonly path: string
+  readonly route: AnyRoute
+}
+
+/** A layout at a path, holding the routes under it: its `index` at its own path, and
+ * its `children` at theirs, relative to it. A layout is not a page by itself. */
+export interface LayoutEntry {
+  readonly path: string
+  readonly layout: AnyRoute
+  readonly index?: AnyRoute
+  readonly children?: ReadonlyArray<TreeEntry>
+}
+
+export type TreeEntry = RouteEntry | LayoutEntry
+
+type EntryRoutes<E> = E extends { readonly route: infer R } ? R
+  : E extends { readonly layout: infer L } ?
+      | L
+      | (E extends { readonly index: infer I } ? I : never)
+      | (E extends { readonly children: ReadonlyArray<infer C> } ? EntryRoutes<C> : never)
+  : never
+
+/** Every route of a tree's entries, its layouts and the routes under them included. */
+export type RoutesOf<Entries extends ReadonlyArray<TreeEntry>> = Extract<EntryRoutes<Entries[number]>, AnyRoute>
+
+type Field<Rt, Kind extends "services" | "reads"> = Kind extends "services" ? ServicesOf<Rt> : ReadServicesOf<Rt>
+type EntryNeeds<E, Kind extends "services" | "reads"> = E extends { readonly route: infer R } ? Field<R, Kind>
+  : E extends { readonly layout: infer L } ?
+      | Field<L, Kind>
+      | Exclude<
+        | (E extends { readonly index: infer I } ? Field<I, Kind> : never)
+        | (E extends { readonly children: ReadonlyArray<infer C> } ? EntryNeeds<C, Kind> : never),
+        GivesOf<L>
+      >
+  : never
+
+/** What the app provides for a tree: what every route of it needs, but what a layout's
+ * guards give the routes under it. */
+export type ServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<Entries[number], "services">
+/** What reading a tree needs: the same, without what only actions use. */
+export type ReadServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<Entries[number], "reads">
+
+type ParamName<Part extends string> = Part extends `:${infer Key}` ? Key : never
+type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}` ? ParamName<First> | PathKeys<Rest>
+  : ParamName<Path>
+/** A path under a prefix: a child's, relative to its layout's. */
+type Join<Prefix extends string, Path extends string> = Path extends "" ? Prefix
+  : Prefix extends "" ? Path
+  : Prefix extends "/" ? `/${Path}`
+  : `${Prefix}/${Path}`
+
+/** Unknown when the path's params are the route's; otherwise what says they are not. */
+type ParamsAt<Path extends string, Rt> = string extends Path ? unknown
+  : [Exclude<PathKeys<Path>, keyof ParamsOf<Rt>> | Exclude<keyof ParamsOf<Rt>, PathKeys<Path>>] extends [never] ? unknown
+  : { readonly "the params of its path are not the route's": { readonly path: Path; readonly path_params: PathKeys<Path>; readonly route_params: keyof ParamsOf<Rt> } }
+
+type ValidEntry<E, Prefix extends string> = E extends { readonly path: infer P extends string; readonly route: infer R } ?
+  E & { readonly route: R & ParamsAt<Join<Prefix, P>, R> }
+  : E extends { readonly path: infer P extends string; readonly layout: infer L } ?
+      & E
+      & { readonly layout: L & ParamsAt<Join<Prefix, P>, L> }
+      & (E extends { readonly index: infer I } ? { readonly index: I & ParamsAt<Join<Prefix, P>, I> } : unknown)
+      & (E extends { readonly children: infer C } ? { readonly children: ValidEntries<C, Join<Prefix, P>> } : unknown)
+  : E
+
+/** The entries, each route checked against the path it is mounted at, its layouts'
+ * included: a param of the path the route's schema does not name, or one it names
+ * that the path does not have, does not compile. */
+export type ValidEntries<Entries, Prefix extends string = ""> = { readonly [K in keyof Entries]: ValidEntry<Entries[K], Prefix> }
+
+/**
+ * The app's routes, each at its path: what the router matches, loads and links. One
+ * value for the client and the server, made once. Its types say what each route of
+ * it is (`Routes`), what it asks of the app (`Services`) and what reading it does
+ * (`Reads`).
+ */
+export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown> {
+  readonly _tag: "RouteTree"
+  /** The routes at the top of the tree, mounted, the layouts carrying theirs. */
+  readonly mounted: ReadonlyArray<MountedRoute>
+  /** A route's address in this tree, from its params and `{ search }`. Synchronous,
+   * since a view calls it as it draws: it throws what `hrefResult` says, a route this
+   * tree does not mount (`RouteNotMounted`) included. */
+  readonly href: <R extends Routes>(route: R, ...args: HrefArgs<R>) => string
+  /** The same as a Result, for code that is not an Effect and will not throw. */
+  readonly hrefResult: <R extends Routes>(route: R, ...args: HrefArgs<R>) => Result.Result<string, HrefError>
+  /** The same as an Effect, its failure typed, also for asynchronous codecs. */
+  readonly link: <R extends Routes>(route: R, ...args: HrefArgs<R>) => Effect.Effect<string, HrefError>
+  /** Where this tree mounts a route, if it does. */
+  readonly mountedOf: (route: AnyRoute) => Option.Option<MountedRoute>
+  /** Types only. */
+  readonly "~types"?: { readonly routes: Routes; readonly services: Services; readonly reads: Reads }
+}
+
+/** Every route of a tree, by its types. */
+export type RoutesOfTree<T> = T extends RouteTree<infer Routes, infer _S, infer _R> ? Routes : never
+/** What a tree asks of the app. */
+export type ServicesOfTree<T> = T extends RouteTree<infer _Routes, infer S, infer _R> ? S : never
+/** What reading a tree asks of the app. */
+export type ReadServicesOfTree<T> = T extends RouteTree<infer _Routes, infer _S, infer R> ? R : never
+
+/** The path of a route under its layout's. */
+const joined = (prefix: string, path: string): string =>
+  Matching.value({ prefix, path }).pipe(
+    Matching.when({ path: "" }, () => prefix),
+    Matching.when({ prefix: "" }, () => path),
+    Matching.when({ prefix: "/" }, () => `/${path}`),
+    Matching.orElse(() => `${prefix}/${path}`),
+  )
+
+/** A path's params, by name. */
+const paramsOfPath = (path: string): ReadonlyArray<string> => Arr.getSomes(path.split("/").map(paramName))
+
+/** The URLs a page's path claims, whatever its params are named: `/projects/:`. */
+const patternOf = (path: string): string =>
+  path.split("/").map((part) => Option.match(paramName(part), { onNone: () => part, onSome: () => ":" })).join("/")
+
+/** A route at its whole path, as the tree reads it before mounting it. */
+interface Placed {
+  readonly route: AnyRoute
+  readonly path: string
+  /** Whether it is drawn as a page: a route, or a layout's index. */
+  readonly page: boolean
+}
+
+/** Every route of the entries at its whole path, outermost first. */
+const placedIn = (entries: ReadonlyArray<TreeEntry>, prefix: string): ReadonlyArray<Placed> =>
+  entries.flatMap((entry): ReadonlyArray<Placed> => {
+    const path = joined(prefix, entry.path)
+    return Matching.value(entry).pipe(
+      Matching.when((given): given is RouteEntry => "route" in given, ({ route }) => [{ route, path, page: true }]),
+      Matching.orElse((layout: LayoutEntry) => [
+        { route: layout.layout, path, page: false },
+        ...Option.toArray(Option.map(Option.fromNullishOr(layout.index), (index): Placed => ({ route: index, path, page: true }))),
+        ...placedIn(layout.children ?? [], path),
+      ]),
+    )
+  })
+
+/** The routes of the entries, mounted at their whole paths, the layouts holding theirs. */
+const mountedIn = (entries: ReadonlyArray<TreeEntry>, prefix: string): ReadonlyArray<MountedRoute> =>
+  entries.map((entry) => {
+    const path = joined(prefix, entry.path)
+    return Matching.value(entry).pipe(
+      Matching.when((given): given is RouteEntry => "route" in given, ({ route }) => route[mountRoute](path, [])),
+      Matching.orElse((layout: LayoutEntry) =>
+        layout.layout[mountRoute](path, [
+          ...Option.toArray(Option.map(Option.fromNullishOr(layout.index), (index) => index[mountRoute](path, []))),
+          ...mountedIn(layout.children ?? [], path),
+        ])
+      ),
+    )
+  })
+
+/** What is wrong with a tree, if anything: two pages that claim the same URLs, a path
+ * whose params are not its route's, a route mounted twice. */
+const problemsOf = (placed: ReadonlyArray<Placed>) => {
+  const pages = placed.filter((one) => one.page)
+  const byPattern = Arr.groupBy(pages, (one) => patternOf(one.path))
+  const collisions = Object.values(byPattern).filter((same) => same.length > 1).map((same) => ({
+    routeIds: same.map((one) => one.route.id),
+    paths: same.map((one) => one.path),
+  }))
+  const params = placed.flatMap((one) => {
+    const named = [...paramsOfPath(one.path)].sort()
+    const schema = Object.keys(one.route.params?.fields ?? {}).sort()
+    return Bool.match(named.join("/") === schema.join("/"), {
+      onTrue: () => [],
+      onFalse: () => [{ routeId: one.route.id, path: one.path, pathParams: named, routeParams: schema }],
+    })
+  })
+  const repeated = Arr.dedupe(placed.map((one) => one.route).filter((route, i, all) => all.indexOf(route) !== i).map((route) => route.id))
+  return { collisions, params, repeated }
+}
+
+/**
+ * The app's routes, each at its path, resolved once: the paths each is drawn at, its
+ * layouts' included, checked against each route's params; the URLs each page claims,
+ * checked against every other's; and the order they are matched in, a static segment
+ * before a param. The router matches with it and links with it, on the client and on
+ * a server. Paths at the top are absolute; under a layout, relative to it. Throws
+ * `InvalidTree` with what is wrong, also of entries the types could not see.
+ *
+ * ```ts
+ * const routes = Route.tree([
+ *   { path: "/", route: catalog },
+ *   { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "editar", route: projectEdit }] },
+ * ])
+ * routes.href(projectEdit, { id })   // /projects/<id>/editar
+ * ```
+ */
+function tree<const Entries extends ReadonlyArray<TreeEntry>>(
+  entries: Entries & ValidEntries<Entries>,
+): RouteTree<RoutesOf<Entries>, ServicesIn<Entries>, ReadServicesIn<Entries>>
+function tree(entries: ReadonlyArray<TreeEntry>): RouteTree {
+  const placed = placedIn(entries, "")
+  const problems = problemsOf(placed)
+  if (problems.collisions.length + problems.params.length + problems.repeated.length > 0) throw new InvalidTree(problems)
+  const mounted = mountedIn(entries, "")
+  const byRoute = new Map(flatten(mounted).map((node) => [node.descriptor, node] as const))
+  const mountedOf = (route: AnyRoute) => Option.fromUndefinedOr(byRoute.get(route))
+  const link = (route: AnyRoute, ...args: ReadonlyArray<unknown>): Effect.Effect<string, HrefError> =>
+    Option.match(mountedOf(route), {
+      onNone: () => Effect.fail(new RouteNotMounted({ routeId: route.id })),
+      onSome: (node) => node.link(...args),
+    })
+  const hrefResult = (route: AnyRoute, ...args: ReadonlyArray<unknown>): Result.Result<string, HrefError> =>
+    Option.match(mountedOf(route), {
+      onNone: () => Result.fail(new RouteNotMounted({ routeId: route.id })),
+      onSome: (node) => node.hrefResult(...args),
+    })
+  return {
+    _tag: "RouteTree",
+    mounted,
+    mountedOf,
     link,
-    // The router throws here and in `cacheKey`, its two synchronous facades, and nowhere
-    // else: a view draws a link synchronously, and an address its types allowed that its
+    hrefResult,
+    // The router throws here and in `cacheKey`, its two synchronous facades: a view
+    // draws a link synchronously, and an address its types allowed that the tree or a
     // schema still refused is a bug of the app's.
-    href: (...args: ReadonlyArray<unknown>) => Result.getOrThrow(hrefResult(...args)),
+    href: (route, ...args) => Result.getOrThrow(hrefResult(route, ...args)),
   }
 }
 
-export const Route = { define, query, guard, redirect }
+export const Route = { define, tree, query, guard, redirect }
 
 // Matching ------------------------------------------------------------------
 
@@ -892,7 +1090,7 @@ export type Match = DecodedMatch | InvalidMatch
 /** A match whose address decoded: what loads. */
 export interface DecodedMatch {
   readonly _tag: "Decoded"
-  readonly route: AnyRoute
+  readonly route: MountedRoute
   readonly params: Values
   readonly search: Values
 }
@@ -900,7 +1098,7 @@ export interface DecodedMatch {
 /** A match whose address does not decode: nothing of it is known but why. */
 export interface InvalidMatch {
   readonly _tag: "Invalid"
-  readonly route: AnyRoute
+  readonly route: MountedRoute
   readonly params: {}
   readonly search: {}
   readonly error: InvalidRouteParams | InvalidSearch
@@ -925,8 +1123,8 @@ const segmentOf = (value: unknown): Option.Option<string> =>
 
 /** A static segment outranks a param, so `/projects/new` wins over
  * `/projects/:id` whatever order the routes were given in. */
-export function rank(routes: ReadonlyArray<AnyRoute>): ReadonlyArray<AnyRoute> {
-  const score = (route: AnyRoute) =>
+export function rank(routes: ReadonlyArray<MountedRoute>): ReadonlyArray<MountedRoute> {
+  const score = (route: MountedRoute) =>
     route.path.split("/").map((part) => Option.match(paramName(part), { onSome: () => "1", onNone: () => "2" })).join("")
   return [...routes].sort((a, b) => score(b).localeCompare(score(a)))
 }
@@ -949,7 +1147,7 @@ const isPrefix = (parts: ReadonlyArray<string>, actual: ReadonlyArray<string>) =
   parts.length <= actual.length && sameParts(parts, actual)
 
 interface Selected {
-  readonly route: AnyRoute
+  readonly route: MountedRoute
   readonly parts: ReadonlyArray<string>
 }
 
@@ -961,7 +1159,7 @@ interface Selection {
 
 /** How a route takes an address: a page, if its path is the whole of it; a layout,
  * if its path begins it and one of its children takes it. */
-const through = (route: AnyRoute, actual: ReadonlyArray<string>): Option.Option<Selection> => {
+const through = (route: MountedRoute, actual: ReadonlyArray<string>): Option.Option<Selection> => {
   const parts = segments(route.path)
   return Arr.match(route.children, {
     onEmpty: () => Option.liftPredicate<Selection>({ layouts: [], page: { route, parts } }, () => isWhole(parts, actual)),
@@ -977,11 +1175,11 @@ const through = (route: AnyRoute, actual: ReadonlyArray<string>): Option.Option<
 }
 
 /** The first route, by rank, that takes the address. */
-const chainOf = (routes: ReadonlyArray<AnyRoute>, actual: ReadonlyArray<string>): Option.Option<Selection> =>
+const chainOf = (routes: ReadonlyArray<MountedRoute>, actual: ReadonlyArray<string>): Option.Option<Selection> =>
   Arr.findFirst(rank(routes), (route) => through(route, actual))
 
 /** Whether a route answers for this path, through its layouts if it has any. */
-export function selectRoute(routes: ReadonlyArray<AnyRoute>, pathname: string): Option.Option<Selection> {
+export function selectRoute(routes: ReadonlyArray<MountedRoute>, pathname: string): Option.Option<Selection> {
   return chainOf(routes, segments(pathname))
 }
 
@@ -989,8 +1187,8 @@ export function selectRoute(routes: ReadonlyArray<AnyRoute>, pathname: string): 
 /** The intents declared more than once on one branch (by a route and by one under
  * it), each with the ids of the routes that declare it, outermost first. */
 export function sharedIntents(
-  routes: ReadonlyArray<AnyRoute>,
-  above: ReadonlyArray<AnyRoute> = [],
+  routes: ReadonlyArray<MountedRoute>,
+  above: ReadonlyArray<MountedRoute> = [],
 ): ReadonlyArray<{ readonly intent: string; readonly routeIds: ReadonlyArray<string> }> {
   return routes.flatMap((route) => {
     const own = Object.keys(route.actionsOf).flatMap((intent) =>
@@ -1002,7 +1200,7 @@ export function sharedIntents(
   })
 }
 
-export function flatten(routes: ReadonlyArray<AnyRoute>): ReadonlyArray<AnyRoute> {
+export function flatten(routes: ReadonlyArray<MountedRoute>): ReadonlyArray<MountedRoute> {
   return routes.flatMap((route) => [route, ...flatten(route.children)])
 }
 
@@ -1067,12 +1265,12 @@ const decodeAt = (selected: Selected, actual: ReadonlyArray<string>, url: URL): 
 export type Chain = { readonly layouts: ReadonlyArray<DecodedMatch>; readonly page: Match }
 
 /** The page an address leads to, with its params decoded. */
-export const match = (routes: ReadonlyArray<AnyRoute>, url: URL): Effect.Effect<Option.Option<Match>> =>
+export const match = (routes: ReadonlyArray<MountedRoute>, url: URL): Effect.Effect<Option.Option<Match>> =>
   Effect.map(matchChain(routes, url), Option.map((chain) => chain.page))
 
 /** The page and the layouts around it, each with its own params decoded. A layout
  * whose params do not decode is left out: its page says why. */
-export const matchChain = (routes: ReadonlyArray<AnyRoute>, url: URL): Effect.Effect<Option.Option<Chain>> => {
+export const matchChain = (routes: ReadonlyArray<MountedRoute>, url: URL): Effect.Effect<Option.Option<Chain>> => {
   const actual = segments(url.pathname)
   return Option.match(chainOf(routes, actual), {
     onNone: () => Effect.succeedNone,

@@ -35,7 +35,7 @@ describe("action correctness regressions", () => {
     const firstReadStarted = gate()
     const releaseFirstRead = gate()
     const secondReadEnded = gate()
-    const route = Route.define("/",{
+    const route = Route.define({
       id: "record",
       load: () => Effect.gen(function*() {
         const captured = record
@@ -50,7 +50,7 @@ describe("action correctness regressions", () => {
       }) }),
     })
     const mem = yield* open("/")
-    const router = yield* Router.make({routes:[route]}).pipe(Effect.provide(provideBackend(mem)))
+    const router = yield* Router.make({routes:Route.tree([{ path: "/", route: route }])}).pipe(Effect.provide(provideBackend(mem)))
     yield* until(() => inspect(router).data === "initial")
     yield* router.submit("/",form("set",{title:"first"}))
     yield* firstReadStarted.wait
@@ -65,14 +65,14 @@ describe("action correctness regressions", () => {
 
   it("an interrupted submit removes its optimistic patch and does not remain pending forever", () => run(Effect.gen(function*() {
     const entered = gate()
-    const route = Route.define("/",{
+    const route = Route.define({
       id:"record", load: () => Effect.succeed("saved"),
       actions: ({action}) => ({ set: action({
         optimistic: () => "optimistic", run: () => Effect.gen(function*(){ entered.open(); yield* Effect.never }),
       }) }),
     })
     const mem = yield* open("/")
-    const router = yield* Router.make({ routes:[route] }).pipe(Effect.provide(provideBackend(mem)))
+    const router = yield* Router.make({ routes:Route.tree([{ path: "/", route: route }]) }).pipe(Effect.provide(provideBackend(mem)))
     yield* until(() => inspect(router).data === "saved")
     const mutation = yield* Effect.forkChild(router.submit("/",form("set")))
     yield* entered.wait
@@ -88,7 +88,7 @@ describe("action correctness regressions", () => {
     class Note extends Query.Service<Note>()("review/action/Note", { success: Schema.String, staleTime: "1 hour", tags: () => ["record-list"] }) {
       static readonly layer = this.toLayer(() => Effect.sync(() => note))
     }
-    const route = Route.define("/",{
+    const route = Route.define({
       id:"record", tags: () => ["record-list"], staleTime:"1 hour",
       load: () => Effect.sync(() => { pageReads++; return "base" }),
       resources: () => ({ note: Route.query(Note, {}) }),
@@ -97,7 +97,7 @@ describe("action correctness regressions", () => {
       }) }),
     })
     const mem = yield* open("/")
-    const router = yield* Router.make({ routes:[route] }).pipe(Effect.provide(provideBackend(mem)), Effect.provide(yield* Layer.build(Note.layer)))
+    const router = yield* Router.make({ routes:Route.tree([{ path: "/", route: route }]) }).pipe(Effect.provide(provideBackend(mem)), Effect.provide(yield* Layer.build(Note.layer)))
     yield* until(() => inspect(router).resources?.note?.value === "old")
     yield* router.submit("/",form("edit"))
     yield* until(() => pageReads >= 2)
@@ -108,13 +108,13 @@ describe("action correctness regressions", () => {
   it("invalidating a tag while its list is loading prevents committing the pre-mutation list as fresh", () => run(Effect.gen(function*() {
     let title = "old"
     const began = gate(), release = gate()
-    const note = Route.define("/", {
+    const note = Route.define({
       id: "record", load: () => Effect.succeed("note"),
       actions: ({action}) => ({ edit: action({
         run: () => Effect.sync(() => { title = "new" }), invalidates: () => ["my-lists"],
       }) }),
     })
-    const list = Route.define("/list", {
+    const list = Route.define({
       id: "results", staleTime: "1 hour", tags: () => ["my-lists"],
       load: () => Effect.gen(function*(){
         const response = title
@@ -123,7 +123,7 @@ describe("action correctness regressions", () => {
       }),
     })
     const mem = yield* open("/")
-    const router = yield* Router.make({ routes:[note,list] }).pipe(Effect.provide(provideBackend(mem)))
+    const router = yield* Router.make({ routes:Route.tree([{ path: "/", route: note }, { path: "/list", route: list }]) }).pipe(Effect.provide(provideBackend(mem)))
     yield* until(() => inspect(router).data === "note")
     const going = yield* Effect.forkChild(router.navigate("/list"))
     yield* began.wait
@@ -138,8 +138,8 @@ describe("action correctness regressions", () => {
   it("loading an uncached action key after its mutation reached the server does not apply it twice", () => run(Effect.gen(function*() {
     let count = 0
     const received = gate(), reply = gate()
-    const home = Route.define("/", {id:"home", load: () => Effect.succeed("home")})
-    const counter = Route.define("/counter",{
+    const home = Route.define({id:"home", load: () => Effect.succeed("home")})
+    const counter = Route.define({
       id:"counter",load:()=>Effect.sync(()=>count),
       actions:({action})=>({ add:action({
         optimistic:({data}) => data+1,
@@ -147,7 +147,7 @@ describe("action correctness regressions", () => {
       }) }),
     })
     const mem = yield* open("/")
-    const router = yield* Router.make({routes:[home,counter]}).pipe(Effect.provide(provideBackend(mem)))
+    const router = yield* Router.make({routes:Route.tree([{ path: "/", route: home }, { path: "/counter", route: counter }])}).pipe(Effect.provide(provideBackend(mem)))
     yield* until(()=>inspect(router).data==="home")
     const pending = yield* Effect.forkChild(router.submit("/counter",form("add")))
     yield* received.wait
@@ -161,7 +161,7 @@ describe("action correctness regressions", () => {
 
   it("settling an older action keeps the newer submission of the same intent pending", () => run(Effect.gen(function*() {
     const beganA = gate(), beganB = gate(), finishA = gate(), finishB = gate()
-    const page = Route.define("/",{
+    const page = Route.define({
       id:"page",load:()=>Effect.succeed("view"),
       actions:({action})=>({ save:action({
         input:Schema.Struct({ title: Schema.String }),
@@ -173,7 +173,7 @@ describe("action correctness regressions", () => {
       }) }),
     })
     const mem = yield* open("/")
-    const router = yield* Router.make({routes:[page]}).pipe(Effect.provide(provideBackend(mem)))
+    const router = yield* Router.make({routes:Route.tree([{ path: "/", route: page }])}).pipe(Effect.provide(provideBackend(mem)))
     yield* until(()=>inspect(router).data==="view")
     const a = yield* Effect.forkChild(router.submit("/",form("save",{title:"A"})))
     yield* beganA.wait

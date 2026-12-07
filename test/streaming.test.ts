@@ -39,7 +39,7 @@ function app() {
       })
     )
   }
-  const project = Route.define("/p/:id", {
+  const project = Route.define({
     id: "project",
     params: Schema.Struct({ id: Schema.String }),
     load: ({ params }) => Route.query(ProjectOf, { id: params.id }),
@@ -47,8 +47,8 @@ function app() {
       notes: Route.query(NotesOf, { artwork: data.artwork }),
     }),
   })
-  const other = Route.define("/other", { id: "other", load: () => Effect.succeed("other") })
-  const routes = [project, other] as const
+  const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
+  const routes = [{ path: "/p/:id", route: project }, { path: "/other", route: other }] as const
   const app = WebRouter.define({ routes, pages: {
     project: { views: { ready: (props) => props.document.createTextNode(`project ${props.data.id}`) } },
     other: { views: { ready: (props) => props.document.createTextNode(props.data) } },
@@ -89,7 +89,7 @@ const client = (a: ReturnType<typeof app>, payload: ServerPayload, late: Queue.Q
   Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory(`https://app.test${payload.href}`)
     const router = yield* Router.make({
-      routes: a.routes,
+      routes: Route.tree(a.routes),
       hydrate: { identity: payload.identity, entries: payload.entries, render: payload.render, pending: payload.pending, late: Stream.fromQueue(late) },
     }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     return { router, memory }

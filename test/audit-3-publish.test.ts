@@ -9,7 +9,7 @@ import { Navigation, Store } from "../src/router/advanced"
 
 const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
 
-const page = Route.define("/", {
+const page = Route.define({
   id: "page",
   load: () => Effect.void,
   actions: ({ action }) => ({
@@ -23,7 +23,7 @@ const page = Route.define("/", {
  * counts the draws that were handed a state that was no longer the router's. */
 const staleDraws = (budget: number) =>
   Effect.gen(function*() {
-    const router = yield* Router.make({ routes: [page] })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
     yield* router.firstScreen
     let stale = 0
     let last: unknown

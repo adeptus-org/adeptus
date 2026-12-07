@@ -12,7 +12,7 @@ import { Dom, Outlet, Views } from "../../src/router/web/advanced"
 // original test checks a view that does fit. Views live in the web's table since
 // the routes stopped drawing, and the table keeps the same guarantee.
 
-const page = Route.define("/", {
+const page = Route.define({
   id: "p",
   load: () => Effect.succeed({ id: "p" }),
 })
@@ -33,7 +33,7 @@ const named = (props: ViewProps<{}, { id: string; name: string }, {}>) =>
   document.createTextNode(props.data.name.toUpperCase())
 
 export function namedViewAsksForMore() {
-  const inferred = Route.define("/", {
+  const inferred = Route.define({
     id: "p",
     load: ({ url }) => Effect.succeed({ id: url.pathname }),
   })
@@ -44,14 +44,14 @@ export function namedViewAsksForMore() {
 }
 
 it("a route view is drawn with what its loader returns", async () => {
-  const fits = Route.define("/", {
+  const fits = Route.define({
     id: "p",
     load: () => Effect.succeed({ id: "p", name: "atlas" }),
   })
   const views = Views.make<typeof fits>({ p: { view: { ready: named } } })
   await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const backend = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: [fits] }).pipe(
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: fits }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
     yield* router.firstScreen

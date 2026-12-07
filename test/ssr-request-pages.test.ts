@@ -13,7 +13,7 @@ class Greeting extends Query.Service<Greeting>()("ssr-request-pages/Greeting", {
   static readonly layer = this.toLayer(Effect.map(I18n, (i18n) => () => Effect.succeed(`${i18n.hello}#${i18n.instance}`)))
 }
 
-const home = Route.define("/", { id: "home", load: () => Route.query(Greeting, {}) })
+const home = Route.define({ id: "home", load: () => Route.query(Greeting, {}) })
 
 const greetings = new Map([["en", "hello"], ["es", "hola"]])
 const instances = { made: 0 }
@@ -28,7 +28,7 @@ const i18nFor = (request: Request) =>
 
 // The pages, made with the request's I18n: each view captures the instance its request has.
 const app = WebRouter.define({
-  routes: [home],
+  routes: [{ path: "/", route: home }],
   pages: Effect.map(I18n, (i18n) => ({
     home: { views: { ready: ({ document, data }) => document.createTextNode(`[${data}|view#${i18n.instance}]`) } },
   })),
@@ -59,7 +59,7 @@ it("serves two languages at once, each view with the instance its query read", a
 
 class Theme extends Context.Service<Theme, string>()("ssr-request-pages/Theme") {}
 const themed = WebRouter.define({
-  routes: [home],
+  routes: [{ path: "/", route: home }],
   pages: Effect.map(Theme, (theme) => ({ home: { views: { ready: ({ document }) => document.createTextNode(theme) } } })),
 })
 const needing = ServerRouter.handler(themed, {

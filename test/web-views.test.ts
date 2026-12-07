@@ -10,11 +10,11 @@ const text = (value: string) => document.createTextNode(value)
 const frames: Array<Node> = []
 let open: () => void = () => undefined
 const gate = new Promise<void>((resolve) => (open = resolve))
-const page = Route.define("/p", {
+const page = Route.define({
   id: "page",
   load: () => Effect.as(Effect.promise(() => gate), "atlas"),
 })
-const site = WebRouter.define({ routes: [page], pages: {
+const site = WebRouter.define({ routes: [{ path: "/p", route: page }], pages: {
   page: {
     views: {
       frame: () => {

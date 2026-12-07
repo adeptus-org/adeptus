@@ -20,28 +20,27 @@ function teams() {
       return label
     })
   const params = Schema.Struct({ t: Schema.FiniteFromString })
-  const members = Route.define("/teams/:t", {
+  const members = Route.define({
     id: "members",
     params,
     load: ({ params }) => slow(`members ${params.t}`),
     onLoadError: () => "destination",
   })
-  const settings = Route.define("/teams/:t/settings", {
+  const settings = Route.define({
     id: "settings",
     params,
     load: ({ params }) => slow(`settings ${params.t}`),
     onLoadError: () => "destination",
   })
-  const team = Route.define("/teams/:t", {
+  const team = Route.define({
     id: "team",
     params,
     key: ({ params }) => `team:${params.t}`,
     load: ({ params }) => slow(`team ${params.t}`),
     onLoadError: () => "destination",
-    children: [members, settings],
   })
-  const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-  return { loads, failing, onLoad, routes: [home, team] as const, all: [home, team, members, settings] as const }
+  const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+  return { loads, failing, onLoad, routes: Route.tree([{ path: "/", route: home }, { path: "/teams/:t", layout: team, index: members, children: [{ path: "settings", route: settings }] }]), all: [home, team, members, settings] as const }
 }
 
 type T = ReturnType<typeof teams>
@@ -51,7 +50,7 @@ const run = <A>(body: (router: RouterService<R>, t: T) => Effect.Effect<A, unkno
   const t = teams()
   const program = Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make<R>({ routes: t.routes }).pipe(
+    const router = yield* Router.make({ routes: t.routes }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* router.firstScreen

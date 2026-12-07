@@ -47,9 +47,9 @@ it("a route's key is a Result for code that will not throw: its three failures b
   class Short extends Query.Service<Short>()("audit3/Short", { args: { name: short }, success: Schema.String }) {}
   const params = Schema.Struct({ name: Schema.String })
   const address = (name: string) => ({ params: { name }, url: new URL(`https://app.test/p/${name}`) })
-  const sync = Route.define("/p/:name", { id: "sync", params, load: ({ params }) => Route.query(Short, { name: params.name }) })
-  const asynchronous = Route.define("/a/:name", { id: "async", params, load: ({ params }) => Route.query(Async, { name: params.name }) })
-  const broken = Route.define("/b/:name", { id: "broken", params, load: ({ params }) => Route.query(Dying, { name: params.name }) })
+  const sync = Route.define({ id: "sync", params, load: ({ params }) => Route.query(Short, { name: params.name }) })
+  const asynchronous = Route.define({ id: "async", params, load: ({ params }) => Route.query(Async, { name: params.name }) })
+  const broken = Route.define({ id: "broken", params, load: ({ params }) => Route.query(Dying, { name: params.name }) })
 
   const found = sync.cacheKeyResult(address("ada"))
   expect(Result.isSuccess(found) && found.success).toBe(sync.cacheKey(address("ada")))
@@ -69,10 +69,10 @@ it("a route's key is a Result for code that will not throw: its three failures b
 
 it("guards that lead round fail the route with a RedirectLoop, told apart by its tag", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const home = Route.define("/", { id: "home", load: () => Effect.void })
-    const a = Route.define("/a", { id: "a", load: () => Effect.void, guards: [Route.guard(Route.redirect("/b"))] })
-    const b = Route.define("/b", { id: "b", load: () => Effect.void, guards: [Route.guard(Route.redirect("/a"))] })
-    const router = yield* Router.make({ routes: [home, a, b] })
+    const home = Route.define({ id: "home", load: () => Effect.void })
+    const a = Route.define({ id: "a", load: () => Effect.void, guards: [Route.guard(Route.redirect("/b"))] })
+    const b = Route.define({ id: "b", load: () => Effect.void, guards: [Route.guard(Route.redirect("/a"))] })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/a", route: a }, { path: "/b", route: b }]) })
     yield* router.firstScreen
     yield* Effect.exit(router.navigate("/a"))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Failed"))
@@ -111,7 +111,7 @@ it("a context handed back by a guard never gives its Scope to the loads after it
   Effect.runPromise(Effect.gen(function*() {
     class Token extends Context.Service<Token, string>()("audit3/Token") {}
     const events: Array<string> = []
-    const page = Route.define("/page", {
+    const page = Route.define({
       id: "page",
       // A guard that hands back everything it ran with: its Scope and its span too.
       guards: [Route.guard(() => Effect.map(Effect.context<never>(), (context) => Context.add(context, Token, "t")))],
@@ -120,8 +120,8 @@ it("a context handed back by a guard never gives its Scope to the loads after it
         return yield* Token
       }),
     })
-    const home = Route.define("/", { id: "home", load: () => Effect.void })
-    const router = yield* Router.make({ routes: [home, page] })
+    const home = Route.define({ id: "home", load: () => Effect.void })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/page", route: page }]) })
     yield* router.firstScreen
     yield* router.navigate("/page")
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "t" })

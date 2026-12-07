@@ -52,8 +52,8 @@ it("stops the decision of a replaced navigation, and keeps its load going into t
   Effect.runPromise(Effect.gen(function*() {
     let loads = 0
     let loadInterrupted = false
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const slow = Route.define("/slow", {
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const slow = Route.define({
       id: "slow",
       load: () =>
         Effect.sync(() => loads++).pipe(
@@ -63,8 +63,8 @@ it("stops the decision of a replaced navigation, and keeps its load going into t
         ),
       staleTime: "1 minute",
     })
-    const other = Route.define("/other", { id: "other", load: () => Effect.succeed("other") })
-    const router = yield* Router.make({ routes: [home, slow, other] })
+    const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/slow", route: slow }, { path: "/other", route: other }]) })
     const first = yield* Effect.forkChild(Effect.exit(router.navigate("/slow")))
     yield* Effect.sleep("10 millis")
     yield* router.navigate("/other")

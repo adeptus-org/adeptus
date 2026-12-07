@@ -10,13 +10,13 @@ class Label extends Query.Service<Label>()("regression/label", {
 
 it("publishes updates to the visible query when two pages share their data key and resource name", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const makePage = (id: string) => Route.define("/" + id, {
+    const makePage = (id: string) => Route.define({
       id, key: () => "shared-data", load: () => Effect.succeed("initial"),
       resources: () => ({ label: Route.query(Label, { id }) }),
     })
     const a = makePage("a")
     const b = makePage("b")
-    const router = yield* Router.make({ routes: [a, b] })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/a", route: a }, { path: "/b", route: b }]) })
     const ready = (label: string) => Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) =>
       screen._tag === "Ready" && screen.resources.label._tag === "Ready" && screen.resources.label.value === label)))
     yield* ready("a")
@@ -36,18 +36,18 @@ it("publishes updates to the visible query when two pages share their data key a
 
 it("draws no-store resources in their layout and page without writing either to cache or history", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const child = Route.define("/group/child", {
+    const child = Route.define({
       id: "child", load: () => Effect.succeed("child"),
       resources: () => ({ label: Route.query(Label, { id: "page" }) }),
       persist: true,
     })
-    const group = Route.define("/group", {
-      id: "group", load: () => Effect.succeed("group"), children: [child],
+    const group = Route.define({
+      id: "group", load: () => Effect.succeed("group"),
       resources: () => ({ label: Route.query(Label, { id: "layout" }) }),
       persist: true,
     })
     const memory = yield* Navigation.makeMemory("https://app.test/group/child")
-    const router = yield* Router.make({ routes: [group] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/group", layout: group, children: [{ path: "child", route: child }] }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
     yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" &&
       screen.resources.label?._tag === "Ready" && screen.layouts[0]?.resources.label?._tag === "Ready")))
     expect(router.snapshot().screen).toMatchObject({
@@ -63,12 +63,12 @@ it("refreshes a layout query by tag after its page commits", () =>
     const gate = yield* Deferred.make<void>()
     const armed = yield* Deferred.make<void>()
     let calls = 0
-    const leaf = Route.define("/area/leaf", { id: "leaf", load: () => Effect.void })
-    const parent = Route.define("/area", {
-      id: "area", children: [leaf], load: () => Effect.void,
+    const leaf = Route.define({ id: "leaf", load: () => Effect.void })
+    const parent = Route.define({
+      id: "area", load: () => Effect.void,
       resources: () => ({ label: Route.query(Label, { id: "layout" }) }),
     })
-    const router = yield* Router.make({ routes: [parent] }).pipe(Effect.provide(yield* Layer.build(Label.toLayer(() => Effect.gen(function*() {
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/area", layout: parent, children: [{ path: "leaf", route: leaf }] }]) }).pipe(Effect.provide(yield* Layer.build(Label.toLayer(() => Effect.gen(function*() {
       calls++
       if (calls === 2) {
         yield* Deferred.succeed(armed, undefined)
@@ -77,7 +77,8 @@ it("refreshes a layout query by tag after its page commits", () =>
       return "value-" + calls
     })))))
     const shown = (label: string) => Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => {
-      const resource = screen._tag === "Ready" && screen.layouts[0]?.resources.label
+      const layout = screen._tag === "Ready" && screen.layouts[0]
+      const resource = layout && layout.routeId === "area" && layout.resources.label
       return resource && resource._tag === "Ready" && resource.value === label ? true : false
     })))
     yield* shown("value-1")
@@ -89,10 +90,10 @@ it("refreshes a layout query by tag after its page commits", () =>
 
 it("expires a resource at its HTTP max-age minus Age under must-revalidate", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const page = Route.define("/", { id: "cached", load: () => Effect.void,
+    const page = Route.define({ id: "cached", load: () => Effect.void,
       resources: () => ({ label: Route.query(Label, { id: "timed" }) }),
     })
-    const router = yield* Router.make({ routes: [page] })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
     yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" &&
       screen.resources.label._tag === "Ready")))
     const key = Label.keyOf({ id: "timed" })!
@@ -109,11 +110,11 @@ it("rebinds a resource when Store.set changes its arguments on the same screen",
   Effect.runPromise(Effect.gen(function*() {
     const first = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
-    const route = Route.define("/", {
+    const route = Route.define({
       id: "changing", key: () => "selection", load: () => Effect.succeed("a"),
       resources: ({ data }) => ({ label: Route.query(Label, { id: data }) }),
     })
-    const router = yield* Router.make({ routes: [route] }).pipe(Effect.provide(yield* Layer.build(Label.toLayer(({ id }) =>
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: route }]) }).pipe(Effect.provide(yield* Layer.build(Label.toLayer(({ id }) =>
       id === "a" ? Effect.andThen(Deferred.succeed(first, undefined), Effect.as(Deferred.await(release), id)) : Effect.succeed(id)))))
     yield* Deferred.await(first)
     // Changed before the screen commits (its resource starts with the data): the

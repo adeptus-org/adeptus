@@ -14,8 +14,8 @@ import { unsafeCoerce } from "../src/router/core/coerce"
 const settle = Effect.sleep("100 millis")
 
 const mount = (text: string, root: HTMLElement) => {
-  const home = Route.define("/", { id: "home", load: () => Effect.succeed(text) })
-  return WebRouter.layer(WebRouter.define({ routes: [home], pages: { home: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/"), storage: "memory" })))
+  const home = Route.define({ id: "home", load: () => Effect.succeed(text) })
+  return WebRouter.layer(WebRouter.define({ routes: [{ path: "/", route: home }], pages: { home: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/"), storage: "memory" })))
 }
 
 /** What a router draws in, from the platform the app gives: its own history and document. */
@@ -43,8 +43,8 @@ it("two routers given one store share its entries, and so does whoever else read
     class Greeting extends Query.Service<Greeting>()("test/web-platform/Greeting", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.sync(() => `hola ${++fetches}`))
     }
-    const home = Route.define("/", { id: "home", load: () => Route.query(Greeting, {}) })
-    const routes = [home] as const
+    const home = Route.define({ id: "home", load: () => Route.query(Greeting, {}) })
+    const routes = [{ path: "/", route: home }] as const
     const site = WebRouter.define({ routes, pages: { home: { views: { ready: (props) => document.createTextNode(props.data) } } } })
     const one = document.createElement("main")
     const two = document.createElement("main")
@@ -64,15 +64,15 @@ it("two routers given one store share its entries, and so does whoever else read
 it("a renderer made over the mount's views table draws every screen", () =>
   Effect.runPromise(Effect.gen(function*() {
     const calls: Array<string> = []
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("casa") })
-    const other = Route.define("/otra", { id: "other", load: () => Effect.succeed("otra") })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("casa") })
+    const other = Route.define({ id: "other", load: () => Effect.succeed("otra") })
     const ready = (props: { readonly data: string }) => document.createTextNode(props.data)
     const root = document.createElement("main")
     const renderer = (views: { readonly prepare: Renderer.RendererShape["prepare"] }, transitions: Renderer.RendererShape): Renderer.RendererShape => ({
       prepare: (target) => Effect.andThen(Effect.sync(() => calls.push(`prepare ${target.routeIds.join("/")}`)), views.prepare(target)),
       show: (change, apply) => Effect.andThen(Effect.sync(() => calls.push(`show ${change.cause}`)), transitions.show(change, apply)),
     })
-    const site = WebRouter.define({ routes: [home, other], pages: {
+    const site = WebRouter.define({ routes: [{ path: "/", route: home }, { path: "/otra", route: other }], pages: {
       home: { views: { ready } },
       other: { views: { ready } },
     } })
@@ -89,11 +89,11 @@ it("a router drawn in another window's document keeps what it holds in that wind
     class Kept extends Query.Service<Kept>()("test/web-platform/Kept", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.succeed("guardado"))
     }
-    const home = Route.define("/", { id: "home", load: () => Route.query(Kept, {}) })
+    const home = Route.define({ id: "home", load: () => Route.query(Kept, {}) })
     const other = new Window({ url: "https://app.test/" })
     const root = unsafeCoerce<HTMLElement>(other.document.createElement("main"))
     sessionStorage.clear()
-    yield* Layer.build(WebRouter.layer(WebRouter.define({ routes: [home], pages: { home: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), { root }).pipe(
+    yield* Layer.build(WebRouter.layer(WebRouter.define({ routes: [{ path: "/", route: home }], pages: { home: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), { root }).pipe(
       Layer.provide(Kept.layer),
       // The other window's document: its history and storage are the router's.
       Layer.provide(WebRouter.platform({ document: unsafeCoerce<Document>(other.document), navigation: Navigation.layerMemory("https://app.test/"), storage: "session" })),

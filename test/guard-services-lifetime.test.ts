@@ -6,7 +6,7 @@ import { Navigation, Store } from "../src/router/advanced"
 class Connection extends Context.Service<Connection, { open: boolean }>()("test/branch/connection") {}
 
 const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
-const home = Route.define("/", { id: "home", load: () => Effect.void })
+const home = Route.define({ id: "home", load: () => Effect.void })
 
 it("holds the mounted layout's service across siblings and releases it after an action still using it", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -23,10 +23,10 @@ it("holds the mounted layout's service across siblings and releases it after an 
       )
       return Context.make(Connection, connection)
     }))
-    const left = Route.define("/group/a", {
+    const left = Route.define({
       id: "a", load: () => Effect.map(Connection, (connection) => connection.open),
     })
-    const right = Route.define("/group/b", {
+    const right = Route.define({
       id: "b", load: () => Effect.map(Connection, (connection) => connection.open),
       actions: ({ action }) => ({
         use: action({ run: () => Effect.gen(function*() {
@@ -37,10 +37,10 @@ it("holds the mounted layout's service across siblings and releases it after an 
         }) }),
       }),
     })
-    const group = Route.define("/group", {
-      id: "group", load: () => Effect.void, guards: [provide], children: [left, right],
+    const group = Route.define({
+      id: "group", load: () => Effect.void, guards: [provide],
     })
-    const router = yield* Router.make({ routes: [home, group] })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/group", layout: group, children: [{ path: "a", route: left }, { path: "b", route: right }] }]) })
     yield* router.firstScreen
     yield* router.navigate("/group/a")
     yield* router.navigate("/group/b")
@@ -64,7 +64,7 @@ it("holds scoped services for a shared resource finishing after its page unmount
     const allow = yield* Deferred.make<void>()
     const closed = yield* Deferred.make<void>()
     const observed = yield* Deferred.make<boolean>()
-    const page = Route.define("/report", {
+    const page = Route.define({
       id: "report",
       guards: [Route.guard(({ branchScope }) => Effect.gen(function*() {
         const connection = { open: true }
@@ -87,7 +87,7 @@ it("holds scoped services for a shared resource finishing after its page unmount
         return "detail"
       }))
     }
-    const router = yield* Router.make({ routes: [home, page] }).pipe(Effect.provide(yield* Layer.build(Detail.layer)))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/report", route: page }]) }).pipe(Effect.provide(yield* Layer.build(Detail.layer)))
     yield* router.firstScreen
     yield* router.navigate("/report")
     yield* Deferred.await(entered)
@@ -102,7 +102,7 @@ it("releases a branch whose navigation is superseded inside its guard", () =>
   Effect.runPromise(Effect.gen(function*() {
     const entered = yield* Deferred.make<void>()
     const closed = yield* Deferred.make<void>()
-    const blocked = Route.define("/blocked", {
+    const blocked = Route.define({
       id: "blocked", load: () => Effect.void,
       guards: [Route.guard(Effect.gen(function*() {
         yield* Effect.acquireRelease(Effect.void, () => Deferred.succeed(closed, undefined))
@@ -110,7 +110,7 @@ it("releases a branch whose navigation is superseded inside its guard", () =>
         return yield* Effect.never
       }))],
     })
-    const router = yield* Router.make({ routes: [home, blocked] })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/blocked", route: blocked }]) })
     yield* router.firstScreen
     const pending = yield* Effect.forkChild(Effect.flip(router.navigate("/blocked")))
     yield* Deferred.await(entered)

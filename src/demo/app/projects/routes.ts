@@ -18,7 +18,7 @@ const OpenSections = Schema.String.pipe(
 )
 
 /** The project's page under its layout: what "Detalles" shows. */
-export const project = Route.define("/projects/:id", {
+export const project = Route.define({
   id: "project",
   params: projectParams,
   search: Schema.Struct({ open: Schema.optional(OpenSections) }),
@@ -58,7 +58,7 @@ export const project = Route.define("/projects/:id", {
 })
 
 /** The edit page under the same layout, reading the same entry of the query. */
-export const projectEdit = Route.define("/projects/:id/editar", {
+export const projectEdit = Route.define({
   id: "project-edit",
   params: projectParams,
   load: ({ params }) => Route.query(ProjectById, { id: params.id }),
@@ -78,7 +78,7 @@ export const projectEdit = Route.define("/projects/:id/editar", {
 
 /** Who answers for the project: read from a query built from two others. A server
  * draws it and ships only its `success`; the client draws it without loading it again. */
-export const projectOwner = Route.define("/projects/:id/responsable", {
+export const projectOwner = Route.define({
   id: "project-owner",
   params: projectParams,
   load: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
@@ -91,10 +91,9 @@ export const projectOwner = Route.define("/projects/:id/responsable", {
  * page (one fetch for both), and a change to it (the title, on the edit page) reaches
  * the head in place.
  */
-export const projectLayout = Route.define("/projects/:id", {
+export const projectLayout = Route.define({
   id: "project-layout",
   params: projectParams,
   load: ({ params }) => Route.query(ProjectById, { id: params.id }),
   onLoadError: (error) => error.presentation,
-  children: [project, projectEdit, projectOwner],
 })

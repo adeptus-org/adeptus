@@ -42,12 +42,12 @@ it("a load behind a screen that fails is said in the log, and the screen stays",
   const { logged, layer } = capturing()
   return Effect.runPromise(Effect.gen(function*() {
     let loads = 0
-    const page = Route.define("/", {
+    const page = Route.define({
       id: "page",
       staleTime: "1 minute",
       load: () => Effect.suspend(() => ++loads === 1 ? Effect.succeed("first") : Effect.fail("offline")),
     })
-    const router = yield* Router.make({ routes: [page] })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
     yield* router.firstScreen
     yield* router.store.expire([page.cacheKey({ params: {}, url: new URL("https://example.test/") })])
     yield* Effect.promise(() => expect.poll(() => logged.some((line) =>
@@ -63,12 +63,12 @@ it("a load behind a screen that fails is said in the log, and the screen stays",
 it("a session whose stream of identities breaks is logged, not lost with its fiber", () => {
   const { logged, layer } = capturing()
   return Effect.runPromise(Effect.gen(function*() {
-    const page = Route.define("/", { id: "page", load: () => Effect.succeed("data") })
+    const page = Route.define({ id: "page", load: () => Effect.succeed("data") })
     const broken = Layer.succeed(Session.SessionIdentity, {
       current: Effect.succeed("alice"),
       changes: Stream.die(new Error("the session's stream broke")),
     })
-    const router = yield* Router.make({ routes: [page] }).pipe(Effect.provide(broken))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(Effect.provide(broken))
     yield* router.firstScreen
     yield* Effect.promise(() => expect.poll(() => logged.some((line) =>
       line.startsWith("Error:") && line.includes("The session's identity is no longer followed"))).toBe(true))
@@ -83,11 +83,11 @@ it("what a view asks of the cache and fails is logged", () => {
   const { logged, layer } = capturing()
   return Effect.runPromise(Effect.gen(function*() {
     const asked = yield* Deferred.make<void>()
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     yield* Layer.buildWithScope(
-      WebRouter.layer(WebRouter.define({ routes: [home], pages: {
+      WebRouter.layer(WebRouter.define({ routes: [{ path: "/", route: home }], pages: {
         home: {
           views: {
             ready: (props) => {

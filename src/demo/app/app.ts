@@ -1,73 +1,35 @@
-import { Motion, Page, WebRouter } from "../../router/web"
-import { activityLoadingView } from "./activity/loading.view"
+import { WebRouter } from "../../router/web"
 import { activity } from "./activity/routes"
-import { catalogView } from "./catalog/catalog.view"
 import { catalog } from "./catalog/routes"
-import { inboxLoadingView, inboxView } from "./inbox/inbox.view"
 import { inbox } from "./inbox/routes"
-import { projectView } from "./projects/detail.view"
-import { projectErrorView } from "./projects/error.view"
-import { projectLayoutView } from "./projects/layout.view"
-import { projectLoadingView } from "./projects/loading.view"
-import { projectOwnerView } from "./projects/owner.view"
-import { projectLayout } from "./projects/routes"
+import { pages } from "./pages"
+import { project, projectEdit, projectLayout, projectOwner } from "./projects/routes"
 import { errorView, loadingView, notFoundView } from "./screens"
 
-/** How the pages under the project's layout come and go. */
-const sideways = { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut({ to: "end" }) }
-
 /**
- * The demo app: its routes, how each is drawn, and its own screens. The client
- * (`entry.client.ts`) and the server (`entry.server.ts`) mount this same value. The
- * routes say what each address loads; the pages, what it looks like. Every route of
- * the tree has its page, under its id, the layout's children included: one left out,
- * or one no route has, does not compile.
+ * The demo app: the map of its URLs, the layout around each page and the page each
+ * branch opens with, how each is drawn (`pages.ts`), and its own screens. The client
+ * (`entry.client.ts`) and the server (`entry.server.ts`) mount this same value; a
+ * link to any of its routes is `app.href(route, params)`, or `props.href` in a view.
+ * Paths at the top are absolute; under the project's layout, relative to it. A path
+ * whose params are not its route's does not compile, and two pages that claim the
+ * same URLs are refused here.
  */
 export const app = WebRouter.define({
-  routes: [catalog, projectLayout, activity, inbox],
-  pages: {
-    catalog: {
-      views: { ready: catalogView },
-      transitions: { enter: Motion.fadeIn(), exit: Motion.fadeOut({ duration: 160 }) },
+  routes: [
+    { path: "/", route: catalog },
+    {
+      path: "/projects/:id",
+      layout: projectLayout,
+      index: project,
+      children: [
+        { path: "editar", route: projectEdit },
+        { path: "responsable", route: projectOwner },
+      ],
     },
-    // A route with children: its `ready` holds the outlet they are drawn in.
-    "project-layout": { views: { ready: projectLayoutView, error: projectErrorView } },
-    project: {
-      views: {
-        ready: projectView,
-        error: projectErrorView,
-        // Entered by its address with nothing kept in the entry: the skeleton. With
-        // something kept (F5, Back into a fresh document), that is drawn instead.
-        loading: projectLoadingView,
-      },
-      transitions: sideways,
-    },
-    "project-edit": {
-      views: {
-        // Its code loads beside the project's data, the first time it is opened: the
-        // URL waits for both. A module that does not load leaves the link with the
-        // error and a retry, as a failed load would.
-        ready: Page.lazy(() => import("./projects/edit.view").then((module) => module.projectEditView)),
-        error: projectErrorView,
-        loading: projectLoadingView,
-      },
-      transitions: sideways,
-    },
-    // Its data is a query built from two others: a server draws it and ships only its success.
-    "project-owner": {
-      views: { ready: projectOwnerView, error: projectErrorView, loading: projectLoadingView },
-      transitions: sideways,
-    },
-    activity: {
-      // Committed at once: the skeleton is drawn while the data and the module load.
-      views: {
-        ready: Page.lazy(() => import("./activity/activity.view").then((module) => module.activityView)),
-        loading: activityLoadingView,
-      },
-      transitions: { enter: Motion.slideIn({ from: "bottom", distance: "1rem" }), exit: Motion.fadeOut({ duration: 160 }) },
-    },
-    // Committed at once: its skeleton, also while it is loaded again for another user.
-    inbox: { views: { ready: inboxView, loading: inboxLoadingView } },
-  },
+    { path: "/activity", route: activity },
+    { path: "/inbox", route: inbox },
+  ],
+  pages,
   screens: { notFound: notFoundView, error: errorView, loading: loadingView },
 })

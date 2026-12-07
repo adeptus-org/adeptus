@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { Query, Route, Router } from "../src/router"
 import { Store, Navigation } from "../src/router/advanced"
-import type { AnyRoute, RouterService } from "../src/router"
+import type { AnyRoute, RoutesOfTree, RouterService } from "../src/router"
 
 class Missing extends Schema.TaggedError<Missing>()("Missing", { where: Schema.Literals(["origin", "destination"]) }) {}
 
@@ -33,8 +33,8 @@ function fixture() {
       if (failure) return yield* failure
       return label
     })
-  const home = Route.define("/", { id: "home", load: () => slow("home"), staleTime: "1 minute" })
-  const item = Route.define("/items/:n", {
+  const home = Route.define({ id: "home", load: () => slow("home"), staleTime: "1 minute" })
+  const item = Route.define({
     id: "item",
     params: Schema.Struct({ n: Schema.FiniteFromString }),
     load: ({ params }) => Route.query(ItemById, { n: params.n }),
@@ -45,25 +45,25 @@ function fixture() {
     persist: true,
     onLoadError: (error) => error.where,
   })
-  const feed = Route.define("/feed", { id: "feed", load: () => slow("feed"), commit: "immediate" })
+  const feed = Route.define({ id: "feed", load: () => slow("feed"), commit: "immediate" })
   // A child of the item, showing the same item under the same key.
-  const itemEdit = Route.define("/items/:n/edit", {
+  const itemEdit = Route.define({
     id: "item-edit",
     params: Schema.Struct({ n: Schema.FiniteFromString }),
     load: ({ params }) => Route.query(ItemById, { n: params.n }),
   })
-  const fresh = Route.define("/items/new", { id: "new-item", load: () => slow("new") })
+  const fresh = Route.define({ id: "new-item", load: () => slow("new") })
   const queries = Layer.mergeAll(
     ItemById.toLayer(({ n }) => slow(`item ${n}`)),
     // Slower than the item itself: the screen is drawn without it.
     DetailsOf.toLayer(({ n }) => Effect.as(Effect.sleep("40 millis"), `details ${n}`).pipe(Effect.tap(Effect.sync(() => loads.push(`details ${n}`))))),
     BrokenOf.toLayer(({ n }) => n === 13 ? Effect.fail(new Missing({ where: "destination" })) : Effect.succeed("ok")),
   )
-  return { loads, failing, queries, routes: [home, item, fresh, feed, itemEdit] as const }
+  return { loads, failing, queries, routes: Route.tree([{ path: "/", route: home }, { path: "/items/:n", route: item }, { path: "/items/new", route: fresh }, { path: "/feed", route: feed }, { path: "/items/:n/edit", route: itemEdit }]) }
 }
 
 type Fixture = ReturnType<typeof fixture>
-type R = Fixture["routes"][number]
+type R = RoutesOfTree<Fixture["routes"]>
 type Memory = Effect.Success<ReturnType<typeof Navigation.makeMemory>>
 
 async function withRouter<A>(

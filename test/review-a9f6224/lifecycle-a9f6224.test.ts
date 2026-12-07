@@ -8,9 +8,9 @@ const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Navigation.Navigati
 const fulfilled = (read: () => boolean) => Effect.promise(() => expect.poll(read, { interval: 5, timeout: 400 }).toBe(true))
 
 it("an action ending in pure interruption keeps interruption out of the application failure channel", () => run(Effect.gen(function* () {
-  const route = Route.define("/", {id:"record",load: () => Effect.succeed("record"),
+  const route = Route.define({id:"record",load: () => Effect.succeed("record"),
     actions: ({action}) => ({stop: action({run: (): Effect.Effect<void> => Effect.interrupt})})})
-  const router = yield* Router.make({routes: [route]})
+  const router = yield* Router.make({routes: Route.tree([{ path: "/", route: route }])})
   yield* fulfilled(() => router.snapshot().screen._tag === "Ready")
   const fields = new FormData()
   fields.set("intent", "stop")

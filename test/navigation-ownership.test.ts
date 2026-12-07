@@ -3,19 +3,19 @@ import { expect, it, vi } from "vitest"
 import { Route, Router } from "../src/router"
 import { Navigation, Renderer, Store } from "../src/router/advanced"
 
-const home = Route.define("/", { id: "home", load: () => Effect.void })
-const other = Route.define("/other", { id: "other", load: () => Effect.void })
+const home = Route.define({ id: "home", load: () => Effect.void })
+const other = Route.define({ id: "other", load: () => Effect.void })
 const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Scope.Scope>) =>
   Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Store.layerMemory)))
 
 it("settles the logical operation when its redirected destination is superseded", () => run(Effect.gen(function*() {
   const started = yield* Deferred.make<void>()
-  const target = Route.define("/slow", {
+  const target = Route.define({
     id: "slow",
     load: () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
   })
-  const redirect = Route.define("/redirect", { id: "redirect", guards: [Route.guard(Route.redirect("/slow"))], load: () => Effect.void })
-  const router = yield* Router.make({ routes: [home, other, redirect, target] })
+  const redirect = Route.define({ id: "redirect", guards: [Route.guard(Route.redirect("/slow"))], load: () => Effect.void })
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/other", route: other }, { path: "/redirect", route: redirect }, { path: "/slow", route: target }]) })
     .pipe(Effect.provide(Navigation.layerMemory("https://example.test/")))
   yield* router.firstScreen
   const redirected = yield* Effect.forkChild(Effect.flip(router.navigate("/redirect")))
@@ -29,7 +29,7 @@ it("keeps an in-flight decision over a fragment and abandons it on a document ex
   const gates = [yield* Deferred.make<void>(), yield* Deferred.make<void>()]
   const entered = [yield* Deferred.make<void>(), yield* Deferred.make<void>()]
   let calls = 0
-  const slow = Route.define("/slow", {
+  const slow = Route.define({
     id: "slow", search: Schema.Struct({ page: Schema.String }),
     load: () => Effect.suspend(() => {
       const i = calls++
@@ -37,7 +37,7 @@ it("keeps an in-flight decision over a fragment and abandons it on a document ex
     }),
   })
   const memory = yield* Navigation.makeMemory("https://example.test/")
-  const router = yield* Router.make({ routes: [home, slow] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/slow", route: slow }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
   yield* router.firstScreen
   const first = yield* Effect.forkChild(router.navigate("/slow?page=first"))
   yield* Deferred.await(entered[0]!)
@@ -57,7 +57,7 @@ it("keeps an in-flight decision over a fragment and abandons it on a document ex
 })))
 
 it("isolates subscriber defects and propagates a failed DOM commit to navigate", () => run(Effect.gen(function*() {
-  const router = yield* Router.make({ routes: [home, other] }).pipe(Effect.provide(Navigation.layerMemory("https://example.test/")))
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/other", route: other }]) }).pipe(Effect.provide(Navigation.layerMemory("https://example.test/")))
   yield* router.firstScreen
   const bug = new Error("observer failed")
   const stop = router.subscribe((state) => {
@@ -79,7 +79,7 @@ it("isolates subscriber defects and propagates a failed DOM commit to navigate",
 
 it("propagates an initial renderer defect through firstScreen", () => run(Effect.gen(function*() {
   const bug = new Error("initial commit failed")
-  const router = yield* Router.make({ routes: [home] }).pipe(
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }]) }).pipe(
     Effect.provide(Navigation.layerMemory("https://example.test/")),
     Effect.provideService(Renderer.Renderer, { show: () => Effect.die(bug), prepare: () => Effect.void }),
   )
@@ -106,10 +106,10 @@ it("notifies dropped before the listener scope finishes closing", () => run(Effe
 it("completes a public operation when the router scope closes", () => run(Effect.gen(function*() {
   const owner = yield* Scope.make()
   const entered = yield* Deferred.make<void>()
-  const slow = Route.define("/slow", {
+  const slow = Route.define({
     id: "slow", load: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never),
   })
-  const router = yield* Router.make({ routes: [home, slow] }).pipe(
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/slow", route: slow }]) }).pipe(
     Effect.provide(Navigation.layerMemory("https://example.test/")),
     Scope.provide(owner),
   )
@@ -122,11 +122,11 @@ it("completes a public operation when the router scope closes", () => run(Effect
 })))
 
 it("settles redirects ending at a local fragment", () => run(Effect.gen(function*() {
-  const redirect = Route.define("/anchor", {
+  const redirect = Route.define({
     id: "anchor", guards: [Route.guard(Route.redirect("/#notes"))], load: () => Effect.void,
   })
   const memory = yield* Navigation.makeMemory("https://example.test/")
-  const router = yield* Router.make({ routes: [home, redirect] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/anchor", route: redirect }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
   yield* router.firstScreen
   expect(yield* router.navigate("/anchor")).toEqual({ _tag: "Committed", href: "/#notes" })
   expect(memory.entries()).toEqual(["/", "/#notes"])

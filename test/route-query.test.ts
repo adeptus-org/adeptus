@@ -69,7 +69,7 @@ const change = (id: string, apply: (project: Project) => Project) =>
 
 const notes = valueQuery("test/route-query/notes", Schema.Array(Schema.String), Effect.as(Effect.sleep("2 seconds"), ["a note"]))
 const members = valueQuery("test/route-query/members", Schema.Array(Schema.String), Effect.as(Effect.sleep("3 seconds"), ["a member"]))
-const detail = Route.define("/projects/:id", {
+const detail = Route.define({
   id: "detail",
   params,
   search: Schema.Struct({ open: Schema.optional(Schema.String) }),
@@ -84,7 +84,7 @@ const detail = Route.define("/projects/:id", {
     }),
   }),
 })
-const editor = Route.define("/projects/:id/edit", {
+const editor = Route.define({
   id: "editor",
   params,
   load: ({ params }) => Route.query(ProjectById, { id: params.id }),
@@ -96,9 +96,9 @@ const editor = Route.define("/projects/:id/edit", {
     }),
   }),
 })
-const layout = Route.define("/projects/:id", { id: "layout", params, load: ({ params }) => Route.query(ProjectById, { id: params.id }), children: [detail, editor] })
-const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-const routes = [home, layout] as const
+const layout = Route.define({ id: "layout", params, load: ({ params }) => Route.query(ProjectById, { id: params.id }) })
+const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+const routes = Route.tree([{ path: "/", route: home }, { path: "/projects/:id", layout: layout, index: detail, children: [{ path: "edit", route: editor }] }])
 type R = typeof home | typeof layout | typeof detail | typeof editor
 
 const settle = (router: RouterService<AnyRoute>) =>

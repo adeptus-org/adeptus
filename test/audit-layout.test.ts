@@ -9,8 +9,8 @@ import type { View } from "../src/router/web"
 
 it("draws a layout's view on a reload once its module loads, though route and key are the same", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const child = Route.define("/team/members", { id: "members", load: () => Effect.succeed("members") })
-    const team = Route.define("/team", { id: "team", load: () => Effect.succeed("team"), children: [child] })
+    const child = Route.define({ id: "members", load: () => Effect.succeed("members") })
+    const team = Route.define({ id: "team", load: () => Effect.succeed("team") })
     let works = false
     const frame: View<Page.Props<typeof team, "ready">> = (props) => {
       const element = document.createElement("section")
@@ -21,7 +21,7 @@ it("draws a layout's view on a reload once its module loads, though route and ke
       element.append(outlet)
       return element
     }
-    const site = WebRouter.define({ routes: [team], pages: {
+    const site = WebRouter.define({ routes: [{ path: "/team", layout: team, children: [{ path: "members", route: child }] }], pages: {
       team: { views: { ready: Page.lazy(() => works ? Promise.resolve(frame) : Promise.reject(new Error("offline"))) } },
       members: { views: { ready: (props) => document.createTextNode(props.data) } },
     } })
@@ -42,10 +42,10 @@ it("draws a layout's view on a reload once its module loads, though route and ke
 
 it("a first screen waits for its page's view though a layout's import failed first, and draws the page", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const child = Route.define("/team/members", { id: "members", load: () => Effect.succeed("members") })
-    const team = Route.define("/team", { id: "team", load: () => Effect.succeed("team"), children: [child] })
+    const child = Route.define({ id: "members", load: () => Effect.succeed("members") })
+    const team = Route.define({ id: "team", load: () => Effect.succeed("team") })
     const page: View<Page.Props<typeof child, "ready">> = (props) => document.createTextNode(`page ${props.data}`)
-    const site = WebRouter.define({ routes: [team], pages: {
+    const site = WebRouter.define({ routes: [{ path: "/team", layout: team, children: [{ path: "members", route: child }] }], pages: {
       // The layout's import fails at once; the page's comes later.
       team: { views: { ready: Page.lazy(() => Promise.reject(new Error("offline"))) } },
       members: { views: { ready: Page.lazy(() => new Promise<typeof page>((resolve) => setTimeout(() => resolve(page), 30))) } },

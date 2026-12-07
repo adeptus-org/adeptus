@@ -8,9 +8,9 @@ import type { ProjectSection } from "./routes"
 /** Its notes and its team, each as it arrives: typed by the route's `resources`. */
 type ProjectResources = Page.Props<typeof project, "ready">["resources"]
 
-/** The page's address with these sections open: none open, no `?open=`. */
-const hrefWith = (id: Page.Props<typeof project, "ready">["params"]["id"], open: ReadonlyArray<ProjectSection>) =>
-  project.href({ id }, { search: { open: Option.getOrUndefined(Option.liftPredicate(open, Arr.isReadonlyArrayNonEmpty)) } })
+/** The page's address with these sections open, where the app mounts it: none open, no `?open=`. */
+const hrefWith = (props: Page.Props<typeof project, "ready">, open: ReadonlyArray<ProjectSection>) =>
+  props.href(project, { id: props.params.id }, { search: { open: Option.getOrUndefined(Option.liftPredicate(open, Arr.isReadonlyArrayNonEmpty)) } })
 
 /** "Detalles", under the project's layout. */
 export const projectView: Page.View<typeof project> = (props) => {
@@ -101,7 +101,7 @@ export const projectView: Page.View<typeof project> = (props) => {
       const now = names.filter((key) => sections[key].details.open)
       if (now.length === open.size && now.every((key) => open.has(key))) return
       open = new Set(now)
-      props.navigate(hrefWith(props.params.id, now), { history: "replace" })
+      props.navigate(hrefWith(props, now), { history: "replace" })
     })
   }
   showOpen()

@@ -62,7 +62,7 @@ import { changesFragment, Navigation } from "../navigation/Navigation"
 import type { Commit, Decision, NavigationRequest, RouterInfo } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
-import { flatten, FormFields, isDecoded, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, sharedIntents, Values } from "./Route"
+import { FormFields, isDecoded, match, matchChain, rank, ResourceState, runGuards, runLoader, runnable, selectRoute, sharedIntents, Values } from "./Route"
 import type { Chain, DecodedMatch, ErrorPlacement, GuardedRoute, InvalidMatch, LoadContext, Resource } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 import type { AnyRouteQuery } from "./RouteQuery"
@@ -82,8 +82,8 @@ import type {
   ParamsOf,
   ResourcesOf,
   SearchOf,
-  ServicesOf,
-  RoutesOf,
+  MountedRoute,
+  RouteTree,
 } from "./Route"
 
 // What is on screen ---------------------------------------------------------
@@ -123,9 +123,9 @@ export type LayoutScreenOf<R> = R extends AnyRoute ? Typed<LayoutScreen, {
   }>
   : never
 
-/** The routes of the tree that are layouts: those with children. */
-export type LayoutsOf<Rt> = Rt extends { readonly "~types": { readonly children: infer C } } ? [C] extends [never] ? never : Rt
-  : never
+/** The routes of the tree that can be layouts: any of them, since the tree, not the
+ * route, says which hold others. */
+export type LayoutsOf<Rt> = Rt
 
 /** A layout of the tree on screen: typed by its route, or erased for a router of
  * any routes (`AnyRoute`, which says nothing of its types). */
@@ -369,8 +369,9 @@ export type Committed = typeof Committed.Type
 export const DocumentLoad = Schema.TaggedStruct("DocumentLoad", { href: Schema.String })
 export type DocumentLoad = typeof DocumentLoad.Type
 
-export interface RouterOptions<Rt extends AnyRoute> {
-  readonly routes: ReadonlyArray<Rt>
+export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown> {
+  /** The app's routes, each at its path (`Route.tree`). */
+  readonly routes: RouteTree<Rt, Services, Reads>
   /** Whether a screen's resources are delivered to it. Defaults to true; a server
    * that renders the first screen leaves them to the client, and only starts those
    * that are queries, into its store, as soon as their route's data is here. */
@@ -379,7 +380,7 @@ export interface RouterOptions<Rt extends AnyRoute> {
    * a server ships that answer instead of loading it again. */
   readonly onResourceStarted?: (key: string, answer: Effect.Effect<CacheRead, LoadErrorData>) => void
   /** Contexts already acquired by the server for this request's initial branch. */
-  readonly initialGuards?: ReadonlyMap<AnyRoute, Context.Context<never>>
+  readonly initialGuards?: ReadonlyMap<MountedRoute, Context.Context<never>>
   /** Entries a server's render shipped (`ServerPayload.entries`): those the first
    * screen reads are put in the store as answers of the network, before it is
    * decided, so it is drawn from them at once. */
@@ -400,7 +401,8 @@ export interface RouterOptions<Rt extends AnyRoute> {
 }
 
 export interface Router<Rt extends AnyRoute> {
-  readonly routes: ReadonlyArray<Rt>
+  /** The tree it was made from: what matches and links its addresses. */
+  readonly tree: RouteTree<Rt, unknown, unknown>
   readonly state: SubscriptionRef.SubscriptionRef<RouterState<Rt>>
   readonly changes: Stream.Stream<RouterState<Rt>>
   /** The state now, for a renderer that has to draw inside the commit. */
@@ -640,15 +642,15 @@ type Told = ReadonlyArray<ActionRunData>
 const latestOf = (told: Told): Option.Option<ActionRunData> =>
   Option.map(Option.liftPredicate(told, Arr.isReadonlyArrayNonEmpty), Arr.max(newest))
 
-export const make = <Rt extends AnyRoute>(
-  options: RouterOptions<Rt>,
-  // The routes given and every one under them: their screens, and the services every
-  // loader, resource and action of the whole tree needs.
-): Effect.Effect<Router<RoutesOf<Rt>>, InvalidRoutes, Navigation | Store | Scope.Scope | ServicesOf<Rt>> =>
+export const make = <Rt extends AnyRoute, Services, Reads>(
+  options: RouterOptions<Rt, Services, Reads>,
+  // The routes of the tree: their screens, and the services every loader, resource and
+  // action of the whole tree needs, but what a layout's guards give the routes under it.
+): Effect.Effect<Router<Rt>, InvalidRoutes, Navigation | Store | Scope.Scope | Services> =>
   Effect.gen(function*() {
     // An intent names one action on a branch: a form says no route, and an action's
     // state is told by address and intent. Refused before anything starts.
-    yield* Arr.match(sharedIntents(options.routes), {
+    yield* Arr.match(sharedIntents(options.routes.mounted), {
       onEmpty: () => Effect.void,
       onNonEmpty: (intents) => Effect.fail(new InvalidRoutes({ intents })),
     })
@@ -692,10 +694,8 @@ export const make = <Rt extends AnyRoute>(
     yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
     // The app's services: what every route of the tree needs but what their guards give.
     // Without this fiber's Scope and span: a load, a guard or an action runs with its own.
-    const services = appServices(yield* Effect.context<ServicesOf<Rt>>())
-    const routes = rank(options.routes)
-    // Every route, layouts and children included, to find one by its id.
-    const allRoutes = flatten(options.routes)
+    const services = appServices(yield* Effect.context<Services>())
+    const routes = rank(options.routes.mounted)
     /** Whether an address is the router's: of this origin, and of one of its routes. */
     const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
     // What `router.navigate` waits for, by the token it sends with its navigation.
@@ -889,7 +889,7 @@ export const make = <Rt extends AnyRoute>(
       readonly generation: Generation
       readonly resources: Map<string, string>
     }
-    const guarded = new WeakMap<GuardedRoute, Context.Context<ServicesOf<Rt>>>()
+    const guarded = new WeakMap<GuardedRoute, Context.Context<Services>>()
     const mounted = new WeakMap<object, Owner>()
     const servicesFor = (at: Found) => guarded.get(at) ?? services
     /** The match a part of the screen was mounted for, if this session mounted it. */
@@ -954,7 +954,7 @@ export const make = <Rt extends AnyRoute>(
       yield* Effect.reduce(branch, (): ReadonlyArray<Scope.Closeable> => [], (parents, at) =>
         Effect.tap(scopesOf(at, parents), (parents) => Effect.sync(() => branches.set(at, parents))))
       return yield* runGuards(branch, url, services, (at) => reused.get(at),
-        (at, context) => guarded.set(at, unsafeCoerce<Context.Context<ServicesOf<Rt>>>(context)),
+        (at, context) => guarded.set(at, unsafeCoerce<Context.Context<Services>>(context)),
         (at) => branchesOf(at).at(-1),
       ).pipe(Scope.provide(attempt))
     })
@@ -1003,7 +1003,7 @@ export const make = <Rt extends AnyRoute>(
     interface KeyRead {
       readonly key: string
       readonly staleMillis: number
-      readonly load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, ServicesOf<Rt>>
+      readonly load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, Services>
       /** Keeps the value in the store's storage too, encoded with it. */
       readonly schema: Option.Option<Codec>
       readonly freshness: () => Option.Option<Freshness.Freshness>
@@ -1050,7 +1050,7 @@ export const make = <Rt extends AnyRoute>(
         staleMillis: Option.match(query, { onNone: () => found.route.staleMillis, onSome: (query) => query.staleMillis }),
         load: (signal) => {
           // The route's own services, erased by `AnyRoute`: the tree's, which the app provides.
-          const run = unsafeCoerce<(context: LoadContext) => Effect.Effect<unknown, unknown, ServicesOf<Rt>>>(found.route[runLoader])({
+          const run = unsafeCoerce<(context: LoadContext) => Effect.Effect<unknown, unknown, Services>>(found.route[runLoader])({
             params: found.params,
             search: found.search,
             url,
@@ -1205,7 +1205,7 @@ export const make = <Rt extends AnyRoute>(
             // Arguments that do not encode name no entry: nothing is loaded for them.
             yield* Effect.orDie(Effect.fromResult(encodedKey))
             heard.again()
-            const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>, never, ServicesOf<Rt>>>(asked.source)
+            const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>, never, Services>>(asked.source)
             // A query built from others: told when they change, as any read of it is.
             const tracked = yield* Query.tracking(store, key, Query.ownMillisOf(query), fetcher(asked.args, {
               signal,
@@ -1505,7 +1505,7 @@ export const make = <Rt extends AnyRoute>(
     })
 
     /** Kept with its query's own schema, if the route keeps what it shows. */
-    const persistResource = Effect.fn("Router.persistResource")(function*(route: AnyRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, value: unknown) {
+    const persistResource = Effect.fn("Router.persistResource")(function*(route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, value: unknown) {
       const key = read.key
       for (const schema of Option.toArray(Option.liftPredicate(read.codec, () => route.persists))) {
         yield* persistSnapshot(href, screenId, key, schema, value, true, (own, snapshot) =>
@@ -2279,7 +2279,7 @@ export const make = <Rt extends AnyRoute>(
           Arr.findLast(branch, (at, index) =>
             Option.map(Rec.get(at.route.actionsOf, intent), (declared) => ({
               at,
-              action: runnable<ServicesOf<Rt>>(declared),
+              action: runnable<Services>(declared),
               branch: branch.slice(0, index + 1),
             })))))
 
@@ -2376,7 +2376,7 @@ export const make = <Rt extends AnyRoute>(
     ) {
       const href = address(url)
       const { action, at, branch } = yield* Option.match(
-        Option.filter(yield* actionAt(url, intent), (found) => !Option.exists(of, (route) => found.at.route !== route)),
+        Option.filter(yield* actionAt(url, intent), (found) => !Option.exists(of, (route) => found.at.route.descriptor !== route)),
         { onNone: () => Effect.fail(new RouteNotFound({ href })), onSome: (found) => Effect.succeed(found) },
       )
       // By path: a form posts to its page's path, whatever query the page was opened with.
@@ -2443,12 +2443,12 @@ export const make = <Rt extends AnyRoute>(
             MutableRef.set(patched, yield* store.patch(key, id, (data) => optimistic({ input, data })))
           }
           // The action's own effect, with what it needs: the services of the routes.
-          const made: Effect.Effect<unknown, unknown, ServicesOf<Rt>> = Effect.suspend(() =>
+          const made: Effect.Effect<unknown, unknown, Services> = Effect.suspend(() =>
             action.run({ input, params: at.params, search: at.search, formData })
           )
           // In a scope of its own: what the action acquires is released when it ends.
           const exit = yield* Effect.exit(Effect.scoped(
-            made.pipe(Effect.provide(unsafeCoerce<Context.Context<ServicesOf<Rt>>>(context))),
+            made.pipe(Effect.provide(unsafeCoerce<Context.Context<Services>>(context))),
           ))
           return yield* Exit.match(exit, {
             onFailure: (cause) =>
@@ -2728,7 +2728,7 @@ export const make = <Rt extends AnyRoute>(
     )
 
     // Every route of the tree, the one the router's state and errors are typed by.
-    type Tree = RoutesOf<Rt>
+    type Tree = Rt
     /** The latest run a source sent, if it sent one. */
     const sourceRun = (state: State, source: unknown): Option.Option<ActionRunData> =>
       Option.flatMap(Option.fromNullishOr(source), (source) => Arr.findFirst(state.runs, (run) => run.source === source))
@@ -2758,8 +2758,7 @@ export const make = <Rt extends AnyRoute>(
       })
 
     const router: Router<Tree> = {
-      // Every route of the tree under the ones given: each is an Rt or under one.
-      routes: unsafeCoerce<ReadonlyArray<Tree>>(allRoutes),
+      tree: options.routes,
       // The state, read typed by the routes (see `typed`).
       state: unsafeCoerce<SubscriptionRef.SubscriptionRef<RouterState<Tree>>>(ref),
       changes: Stream.map(SubscriptionRef.changes(ref), typed),

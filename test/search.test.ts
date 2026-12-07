@@ -8,13 +8,13 @@ const ListSearch = Schema.Struct({ page: Schema.FiniteFromString, q: Schema.opti
 it("decodes the query with the route's schema, builds it into links, and reloads when it changes the key", () =>
   Effect.runPromise(Effect.gen(function*() {
     const loaded: Array<unknown> = []
-    const list = Route.define("/list", {
+    const list = Route.define({
       id: "list",
       search: ListSearch,
       load: ({ search }) => Effect.sync(() => loaded.push(search)).pipe(Effect.as(`page ${search.page}`)),
     })
     // The same thing at every page of its query: the key leaves the query out.
-    const board = Route.define("/board", {
+    const board = Route.define({
       id: "board",
       search: Schema.Struct({ tab: Schema.optional(Schema.Literals(["a", "b"])) }),
       key: () => "board",
@@ -22,12 +22,13 @@ it("decodes the query with the route's schema, builds it into links, and reloads
       staleTime: "1 minute",
     })
 
-    expect(list.href({ search: { page: 2, q: "a b" } })).toBe("/list?page=2&q=a+b")
-    expect(board.href()).toBe("/board")
-    expect(board.href({ search: { tab: "b" } })).toBe("/board?tab=b")
+    const tree = Route.tree([{ path: "/list", route: list }, { path: "/board", route: board }])
+    expect(tree.href(list, { search: { page: 2, q: "a b" } })).toBe("/list?page=2&q=a+b")
+    expect(tree.href(board)).toBe("/board")
+    expect(tree.href(board, { search: { tab: "b" } })).toBe("/board?tab=b")
 
     const memory = yield* Navigation.makeMemory("https://app.test/list?page=2&other=1")
-    const router = yield* Router.make({ routes: [list, board] }).pipe(
+    const router = yield* Router.make({ routes: tree }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
@@ -36,7 +37,7 @@ it("decodes the query with the route's schema, builds it into links, and reloads
     expect(loaded).toEqual([{ page: 2 }])
 
     // Only the query changes, and with it the key: it navigates and loads.
-    yield* router.navigate(list.href({ search: { page: 3, q: "x" } }))
+    yield* router.navigate(tree.href(list, { search: { page: 3, q: "x" } }))
     const second = router.snapshot().screen
     expect(second._tag === "Ready" && second.data).toBe("page 3")
     expect(second._tag === "Ready" && second.search).toEqual({ page: 3, q: "x" })
@@ -51,8 +52,8 @@ it("decodes the query with the route's schema, builds it into links, and reloads
     expect(loaded).toHaveLength(2)
 
     // The query changes, the key does not: it navigates, and the data is the one held.
-    yield* router.navigate(board.href())
-    yield* router.navigate(board.href({ search: { tab: "a" } }))
+    yield* router.navigate(tree.href(board))
+    yield* router.navigate(tree.href(board, { search: { tab: "a" } }))
     const tab = router.snapshot().screen
     expect(tab._tag === "Ready" && tab.search).toEqual({ tab: "a" })
     expect(loaded.filter((entry) => entry === "board")).toHaveLength(1)

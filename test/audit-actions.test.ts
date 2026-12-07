@@ -18,7 +18,7 @@ it("takes a run out of pending when it is interrupted while its input decodes", 
       ),
       encode: SchemaGetter.transform((value: string) => value),
     }))
-    const page = Route.define("/", {
+    const page = Route.define({
       id: "page",
       load: () => Effect.succeed(0),
       actions: ({ action }) => ({
@@ -28,7 +28,7 @@ it("takes a run out of pending when it is interrupted while its input decodes", 
         }),
       }),
     })
-    const router = yield* Router.make({ routes: [page] })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const button = { button: "save" }
     const form = new FormData()
@@ -45,13 +45,13 @@ it("takes a run out of pending when it is interrupted while its input decodes", 
 
 it("keeps no element in the page's summary of an intent", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const page = Route.define("/", {
+    const page = Route.define({
       id: "page",
       load: () => Effect.succeed(0),
       actions: ({ action }) => ({ save: action({ run: () => Effect.void }) }),
     })
-    const other = Route.define("/other", { id: "other", load: () => Effect.succeed(1) })
-    const router = yield* Router.make({ routes: [page, other] })
+    const other = Route.define({ id: "other", load: () => Effect.succeed(1) })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }, { path: "/other", route: other }]) })
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const form = new FormData()
     form.set("intent", "save")

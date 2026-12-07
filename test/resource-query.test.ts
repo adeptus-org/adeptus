@@ -20,17 +20,17 @@ function app() {
     )
   }
   // Two pages that read the same notes, each under a name of its own.
-  const detail = Route.define("/detail", {
+  const detail = Route.define({
     id: "detail",
     load: () => Effect.succeed({ artwork: "atlas" }),
     resources: ({ data }) => ({ notes: Route.query(NotesOf, { artwork: data.artwork }) }),
   })
-  const summary = Route.define("/summary", {
+  const summary = Route.define({
     id: "summary",
     load: () => Effect.succeed({ artwork: "atlas" }),
     resources: ({ data }) => ({ annotations: Route.query(NotesOf, { artwork: data.artwork }) }),
   })
-  return { fetches, notes, NotesOf, routes: [detail, summary] as const, detail, summary }
+  return { fetches, notes, NotesOf, routes: Route.tree([{ path: "/detail", route: detail }, { path: "/summary", route: summary }]), detail, summary }
 }
 
 const resourcesOf = (router: RouterService<AnyRoute>) => {

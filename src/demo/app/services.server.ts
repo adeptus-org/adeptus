@@ -1,7 +1,6 @@
 import { Boolean as Bool, Layer } from "effect"
 import { Session } from "../../router"
-import type { RouterState } from "../../router"
-import type { TreeOf } from "../../router/web"
+import type { WebRouter } from "../../router/web"
 import { ApiOrigin, HoldAlice, NextScenario, ProjectApiFake } from "../playground/api.fake"
 import type { app } from "./app"
 import { Queries } from "./services"
@@ -24,7 +23,7 @@ export const servicesForRequest = (request: Request) => {
 }
 
 /** The router's state of the app: its screens typed by its routes. */
-type AppState = RouterState<TreeOf<(typeof app)["routes"]>>
+type AppState = ReturnType<WebRouter.Of<typeof app>["snapshot"]>
 
 /** A project the server does not have is a 404; any other screen, the router's own status. */
 export const statusForScreen = (state: AppState): number | undefined =>

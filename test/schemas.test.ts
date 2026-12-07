@@ -9,15 +9,15 @@ class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
 it("publishes states its own schemas accept, through every kind of screen", () =>
   Effect.runPromise(Effect.gen(function*() {
     const count = valueQuery("test/schemas/count", Schema.Number, Effect.succeed(1))
-    const home = Route.define("/", {
+    const home = Route.define({
       id: "home",
       load: () => Effect.succeed({ title: "home" }),
       resources: () => ({ count: Route.query(count.query, {}) }),
       actions: ({ action }) => ({ save: action({ run: () => Effect.succeed(1) }) }),
     })
-    const broken = Route.define("/broken", { id: "broken", load: () => Effect.fail(new Missing()), onLoadError: "destination" })
-    const item = Route.define("/items/:n", { id: "item", params: Schema.Struct({ n: Schema.FiniteFromString }), load: () => Effect.succeed(1) })
-    const router = yield* Router.make({ routes: [home, broken, item] }).pipe(Effect.provide(count.layer))
+    const broken = Route.define({ id: "broken", load: () => Effect.fail(new Missing()), onLoadError: "destination" })
+    const item = Route.define({ id: "item", params: Schema.Struct({ n: Schema.FiniteFromString }), load: () => Effect.succeed(1) })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/broken", route: broken }, { path: "/items/:n", route: item }]) }).pipe(Effect.provide(count.layer))
     const states: Array<unknown> = []
     router.subscribe((state) => states.push(state))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))

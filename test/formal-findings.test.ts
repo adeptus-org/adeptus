@@ -48,7 +48,7 @@ it("an interrupted second run gives the word back to the first, which still runs
   Effect.runPromise(Effect.gen(function*() {
     const first = yield* Deferred.make<void, string>()
     let calls = 0
-    const page = Route.define("/p", {
+    const page = Route.define({
       id: "p",
       load: () => Effect.succeed(0),
       actions: ({ action }) => ({
@@ -56,7 +56,7 @@ it("an interrupted second run gives the word back to the first, which still runs
       }),
     })
     const memory = yield* Navigation.makeMemory("https://app.test/p")
-    const router = yield* Router.make({ routes: [page] }).pipe(
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/p", route: page }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     const button = { name: "save" }
@@ -87,16 +87,16 @@ it("Back interrupted by a link that fails at its origin still draws the URL's sc
     const gate = yield* Deferred.make<number>()
     let prevLoads = 0
     class Broken extends Schema.TaggedError<Broken>()("Broken", {}) {}
-    const prev = Route.define("/prev", {
+    const prev = Route.define({
       id: "prev",
       key: () => "prev",
       // The work in the Effect, not in the function: the router calls it to learn what it reads.
       load: () => Effect.suspend(() => ++prevLoads === 1 ? Effect.succeed(1) : Deferred.await(gate)),
     })
-    const a = Route.define("/a", { id: "a", load: () => Effect.succeed(2) })
-    const broken = Route.define("/broken", { id: "broken", load: () => Effect.fail(new Broken()) })
+    const a = Route.define({ id: "a", load: () => Effect.succeed(2) })
+    const broken = Route.define({ id: "broken", load: () => Effect.fail(new Broken()) })
     const memory = yield* Navigation.makeMemory("https://app.test/prev")
-    const router = yield* Router.make({ routes: [prev, a, broken] }).pipe(
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/prev", route: prev }, { path: "/a", route: a }, { path: "/broken", route: broken }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
@@ -119,9 +119,9 @@ it("an older screen held up in its drawing is never published over a newer one",
   Effect.runPromise(Effect.gen(function*() {
     const held = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed(0) })
-    const a = Route.define("/a", { id: "a", load: () => Effect.succeed(1) })
-    const b = Route.define("/b", { id: "b", load: () => Effect.succeed(2) })
+    const home = Route.define({ id: "home", load: () => Effect.succeed(0) })
+    const a = Route.define({ id: "a", load: () => Effect.succeed(1) })
+    const b = Route.define({ id: "b", load: () => Effect.succeed(2) })
     const renderer: Renderer.RendererShape = {
       show: (change, apply) =>
         change.to.href === "/a"
@@ -130,7 +130,7 @@ it("an older screen held up in its drawing is never published over a newer one",
       prepare: () => Effect.void,
     }
     const memory = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: [home, a, b] }).pipe(
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/a", route: a }, { path: "/b", route: b }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       Effect.provideService(Renderer.Renderer, renderer),
     )
@@ -194,9 +194,9 @@ it("a navigation aborted between its precommit and its commit is answered and le
     }
     globals.HTMLElement = class {}
     globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined }
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed(0) })
-    const a = Route.define("/a", { id: "a", load: () => Effect.succeed(1) })
-    const router = yield* Router.make({ routes: [home, a] }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+    const home = Route.define({ id: "home", load: () => Effect.succeed(0) })
+    const a = Route.define({ id: "a", load: () => Effect.succeed(1) })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/a", route: a }]) }).pipe(Effect.provide(Navigation.layerBrowser("native")))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const toA = yield* Effect.forkChild(Effect.exit(router.navigate("/a")))
     yield* Effect.promise(() => expect.poll(() => intercepted.length).toBe(1))

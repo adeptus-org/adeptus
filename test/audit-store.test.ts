@@ -42,9 +42,9 @@ it("routes whose data are queries of other types never share an entry", () =>
   Effect.runPromise(Effect.gen(function*() {
     class Count extends Query.Service<Count>()("audit/Count", { success: Schema.Number, staleTime: "1 minute" }) {}
     class Label extends Query.Service<Label>()("audit/Label", { success: Schema.String, staleTime: "1 minute" }) {}
-    const count = Route.define("/count", { id: "count", load: () => Route.query(Count, {}), persist: true })
-    const label = Route.define("/label", { id: "label", load: () => Route.query(Label, {}), persist: true })
-    const router = yield* Router.make({ routes: [count, label] }).pipe(
+    const count = Route.define({ id: "count", load: () => Route.query(Count, {}), persist: true })
+    const label = Route.define({ id: "label", load: () => Route.query(Label, {}), persist: true })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/count", route: count }, { path: "/label", route: label }]) }).pipe(
       Effect.provide(yield* Layer.build(Layer.mergeAll(Count.toLayer(() => Effect.succeed(123)), Label.toLayer(() => Effect.succeed("one two three"))))),
     )
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))

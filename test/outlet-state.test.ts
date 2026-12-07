@@ -17,13 +17,13 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
 
 it("ends the page on screen when a layout's view throws over it", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-    const member = Route.define("/team/member", { id: "member", load: () => Effect.succeed("member") })
-    const team = Route.define("/team", { id: "team", load: () => Effect.succeed("team"), children: [member] })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const member = Route.define({ id: "member", load: () => Effect.succeed("member") })
+    const team = Route.define({ id: "team", load: () => Effect.succeed("team") })
     // Each time the home page is drawn: what it was given, and what its link was told.
     const drawn: Array<{ readonly tools: ViewTools; readonly told: Array<string> }> = []
     const site = WebRouter.define({
-      routes: [home, team],
+      routes: [{ path: "/", route: home }, { path: "/team", layout: team, children: [{ path: "member", route: member }] }],
       pages: {
         home: { views: { ready: (props) => {
           const told: Array<string> = []

@@ -102,14 +102,14 @@ describe("what an entry was built from", () => {
 
   it("a screen that shows it is drawn again in place when a part changes", async () => {
     const a = api()
-    const page = Route.define("/p/:id", {
+    const page = Route.define({
       id: "p",
       params: Schema.Struct({ id: Schema.String }),
       load: ({ params }) => Route.query(a.ProjectWithOwner, { id: params.id }),
     })
     await run(a, Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/p/1")
-      const router = yield* Router.make({ routes: [page] }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/p/:id", route: page }]) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
       const before = router.snapshot().screen
       a.owners.set("atlas", "Tomás")

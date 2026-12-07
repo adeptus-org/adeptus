@@ -13,7 +13,7 @@ class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
 it("marks the button that sent an action, and only it, while it runs and when it fails", () =>
   Effect.runPromise(Effect.gen(function*() {
     const gate = yield* Deferred.make<void>()
-    const item = Route.define("/item", {
+    const item = Route.define({
       id: "item",
       load: () => Effect.succeed("item"),
       actions: ({ action }) => ({
@@ -24,7 +24,7 @@ it("marks the button that sent an action, and only it, while it runs and when it
     const states: Array<SubmitStatus> = []
     let heart!: Element
     let toggle!: Element
-    const site = WebRouter.define({ routes: [item], pages: {
+    const site = WebRouter.define({ routes: [{ path: "/item", route: item }], pages: {
       item: {
         views: {
           ready: (props) => {

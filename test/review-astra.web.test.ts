@@ -8,7 +8,7 @@ import { WebRouter } from "../src/router/web"
 
 it("a page kept across another search redraws its frame with it, and stays as it was", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const board = Route.define("/board", {
+    const board = Route.define({
       id: "board",
       search: Schema.Struct({ tab: Schema.optional(Schema.String) }),
       // One entry for every tab: the page is the same screen.
@@ -16,7 +16,7 @@ it("a page kept across another search redraws its frame with it, and stays as it
       load: () => Effect.succeed("board"),
     })
     const inputs: Array<HTMLInputElement> = []
-    const site = WebRouter.define({ routes: [board], pages: {
+    const site = WebRouter.define({ routes: [{ path: "/board", route: board }], pages: {
       board: {
         views: {
           frame: (props) => {

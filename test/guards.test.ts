@@ -26,7 +26,7 @@ function app(signedIn: { name: string } | null, refuse: "origin" | "destination"
     if (refuse) return yield* new Forbidden({ where: refuse })
     return Context.empty()
   }))
-  const users = Route.define("/admin/users", {
+  const users = Route.define({
     id: "users",
     load: () =>
       Effect.gen(function*() {
@@ -36,20 +36,19 @@ function app(signedIn: { name: string } | null, refuse: "origin" | "destination"
       }),
     actions: ({ action }) => ({ remove: action({ run: () => Effect.sync(() => log.push("run: remove")) }) }),
   })
-  const settings = Route.define("/admin/settings", {
+  const settings = Route.define({
     id: "settings",
     load: () => Effect.sync(() => (log.push("load: settings"), "settings")),
   })
-  const admin = Route.define("/admin", {
+  const admin = Route.define({
     id: "admin",
     guards: [requireUser, requireAdmin],
     load: () => Effect.sync(() => (log.push("load: admin"), "admin")),
     onLoadError: (error: Forbidden) => error.where,
-    children: [users, settings],
   })
-  const login = Route.define("/login", { id: "login", load: () => Effect.succeed("login") })
-  const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-  return { log, routes: [home, login, admin] as const, users, settings, admin, login, home }
+  const login = Route.define({ id: "login", load: () => Effect.succeed("login") })
+  const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+  return { log, routes: [{ path: "/", route: home }, { path: "/login", route: login }, { path: "/admin", layout: admin, children: [{ path: "users", route: users }, { path: "settings", route: settings }] }] as const, users, settings, admin, login, home }
 }
 
 const settle = (router: RouterService<AnyRoute>) =>
@@ -62,7 +61,7 @@ const run = <A>(start: string, a: ReturnType<typeof app>, body: (router: RouterS
   Effect.runPromise(Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`)
     // No CurrentUser from the app: the guard gives it to its branch.
-    const router = yield* Router.make({ routes: a.routes }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    const router = yield* Router.make({ routes: Route.tree(a.routes) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     yield* settle(router)
     return yield* body(router, memory)
   }).pipe(Effect.scoped, Effect.provide(Store.layerMemory)))

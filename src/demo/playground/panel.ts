@@ -116,17 +116,17 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   const told = $("#navigate-result")
   listen($("#via-navigation"), "click", () => {
     // Not the router's API: the browser's own, which the router hears like any other.
-    const move = window.navigation.navigate(project.href({ id: orbitaId }))
+    const move = window.navigation.navigate(app.href(project, { id: orbitaId }))
     move.committed?.catch(() => undefined)
     move.finished?.catch(() => undefined)
   })
   listen($("#via-location"), "click", () => {
-    location.href = project.href({ id: prismaId })
+    location.href = app.href(project, { id: prismaId })
   })
   listen($("#via-router"), "click", () => {
     told.textContent = "router.navigate(…) en curso"
     run(
-      router.navigate(project.href({ id: atlasId })).pipe(
+      router.navigate(app.href(project, { id: atlasId })).pipe(
         Effect.match({
           onSuccess: (result) => `router.navigate → ${result._tag} ${result.href}`,
           onFailure: (error) => `router.navigate → ${error._tag}: ${error.message}`,

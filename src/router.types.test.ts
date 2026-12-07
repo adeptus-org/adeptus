@@ -7,33 +7,43 @@ type ProjectId = typeof ProjectId.Type
 
 const params = Schema.Struct({ id: ProjectId })
 const useProjectId = (id: ProjectId) => Effect.succeed(id)
-const project = Route.define("/projects/:id", {
+const project = Route.define({
   id: "project",
   params,
   load: ({ params }) => useProjectId(params.id),
 })
-export const path: "/projects/:id" = project.path
 
 // This file is checked by tsc and never imported by the browser.
 export function checkProjectLinks(validatedId: ProjectId, unvalidatedId: string) {
-  project.href({ id: validatedId })
+  links.href(project, { id: validatedId })
   // @ts-expect-error A string from user input still needs to go through the decoder.
-  project.href({ id: unvalidatedId })
+  links.href(project, { id: unvalidatedId })
   const url = new URL("https://localhost/")
   const signal = new AbortController().signal
   const loaded: Effect.Effect<ProjectId, unknown> = project.load({ params: { id: validatedId }, search: {}, url, signal })
   // @ts-expect-error Manually invoking the loader has the same input contract as building a link.
   project.load({ params: { id: unvalidatedId }, search: {}, url, signal })
-  // @ts-expect-error The path requires a parameter named id.
-  project.href({ projectId: validatedId })
+  // @ts-expect-error The route's params are named id.
+  links.href(project, { projectId: validatedId })
+  const named = Route.define({ id: "named", params, load: () => Effect.void })
   // @ts-expect-error The path and schema declare different parameter names.
-  Route.define("/projects/:slug", { id: "wrong-name", params, load: () => Effect.void })
+  Route.tree([{ path: "/projects/:slug", route: named }])
   // @ts-expect-error The schema omits a parameter declared by the path.
-  Route.define("/teams/:team/projects/:id", { id: "missing-key", params, load: () => Effect.void })
+  Route.tree([{ path: "/teams/:team/projects/:id", route: named }])
+  // @ts-expect-error A param the schema names that the path does not have.
+  Route.tree([{ path: "/projects", route: named }])
+  // Inherited: a child's path is its layout's and its own, and its schema names both.
+  const team = Route.define({ id: "team", params: Schema.Struct({ team: Schema.String }), load: () => Effect.void })
+  const member = Route.define({ id: "member", params: Schema.Struct({ team: Schema.String, id: ProjectId }), load: () => Effect.void })
+  Route.tree([{ path: "/teams/:team", layout: team, children: [{ path: "members/:id", route: member }] }])
+  // @ts-expect-error The child under it names only its own, not its layout's `team`.
+  Route.tree([{ path: "/teams/:team", layout: team, children: [{ path: "members/:id", route: named }] }])
+  // @ts-expect-error An index is at its layout's path: `member` asks for an `id` it does not have.
+  Route.tree([{ path: "/teams/:team", layout: team, index: member }])
   return loaded
 }
 
-Route.define("/projects/:id", {
+Route.define({
   id: "plain-string",
   params: Schema.Struct({ id: Schema.String }),
   // @ts-expect-error A plain string schema cannot guarantee the loader a ProjectId.
@@ -41,25 +51,25 @@ Route.define("/projects/:id", {
 })
 
 // A route can decode the URL segment to a different type altogether.
-const page = Route.define("/pages/:page", {
+const page = Route.define({
   id: "page",
   params: Schema.Struct({ page: Schema.FiniteFromString }),
   load: ({ params }) => Effect.succeed(params.page.toFixed(0)),
 })
 export function checkPageLinks() {
-  page.href({ page: 2 })
+  links.href(page, { page: 2 })
   // @ts-expect-error Link builders accept the decoded type.
-  page.href({ page: "2" })
+  links.href(page, { page: "2" })
 }
 
 // Errors and services are typed from the loader to the screen.
 import { Context, Data } from "effect"
-import type { DataOf, ErrorOf, Screen, ServicesOf } from "./router"
+import type { DataOf, ErrorOf, Screen, ServicesOf, ServicesOfTree } from "./router"
 
 class NotThere extends Data.TaggedError("NotThere")<{ readonly where: "origin" | "destination" }> {}
 class Catalog extends Context.Service<Catalog, { readonly find: (id: ProjectId) => Effect.Effect<string, NotThere> }>()("Catalog") {}
 
-const typed = Route.define("/typed/:id", {
+const typed = Route.define({
   id: "typed",
   params,
   load: ({ params }) => Effect.flatMap(Catalog, (catalog) => catalog.find(params.id)),
@@ -71,7 +81,7 @@ export const typedData: DataOf<typeof typed> = "a string"
 // The loader's requirement is the route's, and so the router's.
 export const typedServices: [ServicesOf<typeof typed>] extends [Catalog] ? true : false = true
 
-Route.define("/typed/:id", {
+Route.define({
   id: "typed-wrong",
   params,
   load: ({ params }) => Effect.flatMap(Catalog, (catalog) => catalog.find(params.id)),
@@ -99,19 +109,14 @@ import type { ResourcesOf, RouterService } from "./router"
 class Gone extends Schema.TaggedError<Gone>()("Gone", { where: Schema.Literals(["origin", "destination"]) }) {}
 class LengthOf extends Query.Service<LengthOf>()("types/LengthOf", { args: { title: Schema.String }, success: Schema.Number }) {}
 class OwnerOfExtras extends Query.Service<OwnerOfExtras>()("types/OwnerOfExtras", { success: Schema.String, error: Gone }) {}
-const withExtras = Route.define("/extras/:id", {
+const withExtras = Route.define({
   id: "extras",
   params,
   load: ({ params }) => Effect.succeed({ title: String(params.id) }),
   resources: ({ data }) => ({ length: Route.query(LengthOf, { title: data.title }), owner: Route.query(OwnerOfExtras, {}) }),
 })
 // @ts-expect-error A resource is a query's entry (Route.query), never a bare Effect.
-Route.define("/extras-effect/:id", {
-  id: "extras-effect",
-  params,
-  load: () => Effect.succeed({ title: "t" }),
-  resources: () => ({ count: Effect.succeed(1) }),
-})
+Route.define({ id: "extras-effect", params, load: () => Effect.succeed({ title: "t" }), resources: () => ({ count: Effect.succeed(1) }) })
 
 // The web views of a route are typed by it too, in the table that holds them.
 export const extrasViews = Views.make<typeof withExtras>({
@@ -134,7 +139,7 @@ export const extrasViews = Views.make<typeof withExtras>({
 export const extrasResources: ResourcesOf<typeof withExtras>["length"]["_tag"] = "Loading"
 
 // persist: a policy, with no schemas: what is kept is each query's own.
-Route.define("/persisted/:id", {
+Route.define({
   id: "persisted",
   params,
   load: ({ params }) => Route.query(ItemById, { id: params.id }),
@@ -142,15 +147,10 @@ Route.define("/persisted/:id", {
   persist: true,
 })
 // @ts-expect-error No schemas in the route: a load of its own is not kept.
-Route.define("/persisted/:id", {
-  id: "persisted-schema",
-  params,
-  load: () => Effect.succeed({ title: "t" }),
-  persist: { data: Schema.Struct({ title: Schema.String }) },
-})
+Route.define({ id: "persisted-schema", params, load: () => Effect.succeed({ title: "t" }), persist: { data: Schema.Struct({ title: Schema.String }) } })
 
 // Actions: the input is what the schema decodes, the data is the route's, the error is the run's.
-Route.define("/typed-actions/:id", {
+Route.define({
   id: "typed-actions",
   params,
   load: () => Effect.succeed({ title: "t", count: 1 }),
@@ -180,9 +180,9 @@ import type { Platform, PlatformError } from "./router/web"
 import type { InvalidRoutes } from "./router"
 import { Navigation } from "./router/advanced"
 
-const inner = Route.define("/extras/:id/inner", { id: "inner", params, load: () => Effect.succeed(1) })
-const shell = Route.define("/extras/:id", { id: "shell", params, load: () => Effect.succeed({ name: "s" }), children: [inner] })
-const tree = [shell, typed] as const
+const inner = Route.define({ id: "inner", params, load: () => Effect.succeed(1) })
+const shell = Route.define({ id: "shell", params, load: () => Effect.succeed({ name: "s" }) })
+const tree = [{ path: "/extras/:id", layout: shell, children: [{ path: "inner", route: inner }] }, { path: "/typed/:id", route: typed }] as const
 
 // Inline: the props come from the route, the data, the params and the typed error.
 const app = WebRouter.define({
@@ -287,7 +287,7 @@ export function startTyped(catalog: Layer.Layer<Catalog>, language: Layer.Layer<
   // @ts-expect-error The pages need Language.
   void start(localized, { root: "#view", provide: catalog })
   // A tree that needs nothing needs no `provide`.
-  void start(WebRouter.define({ routes: [page], pages: { page: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root: "#view" })
+  void start(WebRouter.define({ routes: [{ path: "/pages/:page", route: page }], pages: { page: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root: "#view" })
 
   // The service, typed by the app.
   const program = Effect.gen(function*() {
@@ -326,7 +326,7 @@ export function platforms(options: Parameters<typeof WebRouter.platform>[0] & {}
 }
 
 // Search: the query, typed by its schema ----------------------------------------
-const listed = Route.define("/listed", {
+const listed = Route.define({
   id: "listed",
   search: Schema.Struct({ page: Schema.FiniteFromString, q: Schema.optional(Schema.String) }),
   load: ({ search }) => {
@@ -338,30 +338,30 @@ const listed = Route.define("/listed", {
   },
   key: ({ search }) => `listed:${search.page}`,
 })
-const browsed = Route.define("/browsed/:id", {
+const browsed = Route.define({
   id: "browsed",
   params,
   search: Schema.Struct({ tab: Schema.optional(Schema.Literals(["a", "b"])) }),
   load: ({ params, search }) => Effect.succeed(`${params.id} ${search.tab}`),
 })
 export function checkSearchLinks(id: ProjectId) {
-  listed.href({ search: { page: 2 } })
+  links.href(listed, { search: { page: 2 } })
   // @ts-expect-error `page` is required: the link needs its query.
-  listed.href()
+  links.href(listed)
   // @ts-expect-error The query's `page` is a number, decoded and encoded by the schema.
-  listed.href({ search: { page: "2" } })
+  links.href(listed, { search: { page: "2" } })
   // @ts-expect-error No field named `sort`.
-  listed.href({ search: { page: 1, sort: "asc" } })
+  links.href(listed, { search: { page: 1, sort: "asc" } })
   // Every field optional: the query may be left out.
-  browsed.href({ id })
-  browsed.href({ id }, { search: { tab: "b" } })
+  links.href(browsed, { id })
+  links.href(browsed, { id }, { search: { tab: "b" } })
   // @ts-expect-error "c" is not a tab.
-  browsed.href({ id }, { search: { tab: "c" } })
+  links.href(browsed, { id }, { search: { tab: "c" } })
   // @ts-expect-error A route without a search schema takes no query.
-  page.href({ page: 1 }, { search: { x: "1" } })
+  links.href(page, { page: 1 }, { search: { x: "1" } })
 }
 WebRouter.define({
-  routes: [listed],
+  routes: [{ path: "/listed", route: listed }],
   pages: {
     listed: {
       views: {
@@ -378,7 +378,7 @@ WebRouter.define({
 })
 
 // An action's schema decodes text: a field that is not text on its encoded side is refused.
-Route.define("/numbers", {
+Route.define({
   id: "numbers",
   load: () => Effect.succeed(1),
   actions: ({ action }) => ({
@@ -394,23 +394,24 @@ import type { ViewProps as Props } from "./router/web"
 const wantsOwner = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, { readonly owner: ResourceState<string, never> }>) =>
   document.createTextNode(props.resources.owner._tag)
 // @ts-expect-error `extras` declares `length` and `owner` (which can fail), not an `owner` that cannot.
-WebRouter.define({ routes: [withExtras], pages: { extras: { views: { ready: wantsOwner } } } })
+WebRouter.define({ routes: [{ path: "/extras/:id", route: withExtras }], pages: { extras: { views: { ready: wantsOwner } } } })
 const wantsExtra = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras> & { readonly extra: ResourceState<number, never> }>) =>
   document.createTextNode(props.resources.extra._tag)
 // @ts-expect-error No resource is named `extra`.
-WebRouter.define({ routes: [withExtras], pages: { extras: { views: { ready: wantsExtra } } } })
+WebRouter.define({ routes: [{ path: "/extras/:id", route: withExtras }], pages: { extras: { views: { ready: wantsExtra } } } })
 const exact = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras>>) =>
   document.createTextNode(props.data.title)
-WebRouter.define({ routes: [withExtras], pages: { extras: { views: { ready: exact } } } })
+WebRouter.define({ routes: [{ path: "/extras/:id", route: withExtras }], pages: { extras: { views: { ready: exact } } } })
 
 // The layouts around a page are typed by their routes.
 import type { RoutesOf as TreeRoutes } from "./router"
-export function readLayouts(screen: Screen<TreeRoutes<(typeof tree)[number]>>) {
+export function readLayouts(screen: Screen<TreeRoutes<typeof tree>>) {
   if (screen._tag !== "Ready") return null
   for (const layout of screen.layouts) {
-    // Only the tree's layouts can be around a page: `inner` and `typed` have no children.
-    const only: "shell" = layout.routeId
-    if (layout.routeId === only) {
+    // A layout is a route of the tree, told apart by its id.
+    // @ts-expect-error No route of the tree has this id.
+    const unknown: boolean = layout.routeId === "nowhere"
+    if (layout.routeId === "shell" && !unknown) {
       const name: string = layout.data.name
       const id: ProjectId = layout.params.id
       // @ts-expect-error The layout's data has no `title`.
@@ -422,7 +423,7 @@ export function readLayouts(screen: Screen<TreeRoutes<(typeof tree)[number]>>) {
 }
 
 // router.act: by the route and the name of one of its actions, typed by it.
-const acting = Route.define("/acting/:id", {
+const acting = Route.define({
   id: "acting",
   params,
   load: () => Effect.succeed({ title: "t" }),
@@ -433,9 +434,17 @@ const acting = Route.define("/acting/:id", {
     }),
   }),
 })
+// The routes above, each at its path: what their links are built with.
+const links = Route.tree([
+  { path: "/projects/:id", route: project },
+  { path: "/pages/:page", route: page },
+  { path: "/listed", route: listed },
+  { path: "/browsed/:id", route: browsed },
+  { path: "/acting/:id", route: acting },
+])
 export const acted = (router: RouterService<typeof acting | typeof page>, id: ProjectId) =>
   Effect.gen(function*() {
-    const length: number = yield* router.act(acting, "rename", acting.href({ id }), { title: "x" })
+    const length: number = yield* router.act(acting, "rename", links.href(acting, { id }), { title: "x" })
     return length
   }).pipe(
     Effect.catchTag("ActionFailed", (failure) => {
@@ -445,20 +454,20 @@ export const acted = (router: RouterService<typeof acting | typeof page>, id: Pr
   )
 export function actWrongly(router: RouterService<typeof acting | typeof page>, id: ProjectId) {
   // @ts-expect-error `acting` has no action named `remove`.
-  router.act(acting, "remove", acting.href({ id }))
+  router.act(acting, "remove", links.href(acting, { id }))
   // @ts-expect-error The page route declares no actions.
-  router.act(page, "rename", page.href({ page: 1 }))
+  router.act(page, "rename", links.href(page, { page: 1 }))
 }
 
 // link: the same address as href, its failure in E.
-import type { InvalidRouteParams, InvalidSearch } from "./router"
+import type { HrefError } from "./router"
 export function checkLinks(id: ProjectId) {
-  const linked: Effect.Effect<string, InvalidRouteParams | InvalidSearch> = listed.link({ search: { page: 2 } })
+  const linked: Effect.Effect<string, HrefError> = links.link(listed, { search: { page: 2 } })
   // @ts-expect-error The same input contract as href: `page` is a number.
-  listed.link({ search: { page: "2" } })
+  links.link(listed, { search: { page: "2" } })
   // @ts-expect-error And the same required params.
-  browsed.link()
-  return [linked, browsed.hrefResult({ id })]
+  links.link(browsed)
+  return [linked, links.hrefResult(browsed, { id })]
 }
 
 // A route that reads a query: its data, error and services are the query's, and it
@@ -474,20 +483,20 @@ class ItemById extends Query.Service<ItemById>()("types/ItemById", {
 }) {}
 export function checkRouteQuery() {
   // params is typed by the route's own schema, the arguments by the query's.
-  const read = Route.define("/q/:id", { id: "read", params, load: ({ params }) => Route.query(ItemById, { id: params.id }) })
+  const read = Route.define({ id: "read", params, load: ({ params }) => Route.query(ItemById, { id: params.id }) })
   const data: [DataOf<typeof read>] extends [typeof Item.Type] ? true : false = true
   const error: [ErrorOf<typeof read>] extends [QueryMissing] ? true : false = true
   const services: [ServicesOf<typeof read>] extends [ItemById] ? true : false = true
   // @ts-expect-error The route's params have no `misspelled`.
-  Route.define("/q/:id", { id: "misspelled", params, load: ({ params }) => Route.query(ItemById, { id: params.misspelled }) })
+  Route.define({ id: "misspelled", params, load: ({ params }) => Route.query(ItemById, { id: params.misspelled }) })
   // @ts-expect-error The query's args want a ProjectId, not any string.
-  Route.define("/q/:id", { id: "unbranded", params, load: ({ params }) => Route.query(ItemById, { id: String(params.id) }) })
+  Route.define({ id: "unbranded", params, load: ({ params }) => Route.query(ItemById, { id: String(params.id) }) })
   // @ts-expect-error The query's args have no `slug`.
-  Route.define("/q/:id", { id: "extra", params, load: ({ params }) => Route.query(ItemById, { id: params.id, slug: "x" }) })
+  Route.define({ id: "extra", params, load: ({ params }) => Route.query(ItemById, { id: params.id, slug: "x" }) })
   // @ts-expect-error The key is the query's entry.
-  Route.define("/q/:id", { id: "keyed", params, load: ({ params }) => Route.query(ItemById, { id: params.id }), key: () => "x" })
+  Route.define({ id: "keyed", params, load: ({ params }) => Route.query(ItemById, { id: params.id }), key: () => "x" })
   // @ts-expect-error How long it is fresh is the query's staleTime.
-  Route.define("/q/:id", { id: "timed", params, load: ({ params }) => Route.query(ItemById, { id: params.id }), staleTime: "1 second" })
+  Route.define({ id: "timed", params, load: ({ params }) => Route.query(ItemById, { id: params.id }), staleTime: "1 second" })
   return [data, error, services]
 }
 
@@ -495,11 +504,12 @@ export function checkRouteQuery() {
 // the app is not asked for it; a route outside the branch still is.
 class Viewer extends Context.Service<Viewer, string>()("types/Viewer") {}
 const giveViewer = Route.guard(Effect.succeed(Context.make(Viewer, "viewer")))
-const readsViewer = Route.define("/guarded/child", {
+const readsViewer = Route.define({
   id: "reads-viewer",
   load: () => Effect.gen(function*() { return yield* Viewer }),
 })
-const guardedLayout = Route.define("/guarded", { id: "guarded", load: () => Effect.void, guards: [giveViewer], children: [readsViewer] })
-const unguarded = Route.define("/alone", { id: "alone", load: () => Effect.gen(function*() { return yield* Viewer }) })
-export const branchGiven: [Viewer] extends [ServicesOf<typeof guardedLayout>] ? false : true = true
+const guardedLayout = Route.define({ id: "guarded", load: () => Effect.void, guards: [giveViewer] })
+const unguarded = Route.define({ id: "alone", load: () => Effect.gen(function*() { return yield* Viewer }) })
+const guardedTree = Route.tree([{ path: "/guarded", layout: guardedLayout, children: [{ path: "child", route: readsViewer }] }])
+export const branchGiven: [Viewer] extends [ServicesOfTree<typeof guardedTree>] ? false : true = true
 export const siblingAsks: [Viewer] extends [ServicesOf<typeof unguarded>] ? true : false = true
