@@ -7,20 +7,19 @@ import type { Screen } from "./Router"
  * What the router asks of whatever draws its screens: the one place where the core
  * meets a renderer.
  *
- * The router decides each navigation and loads its data before the URL moves (in the
- * Navigation API's `precommitHandler`). Once it has moved, the screen is drawn in the
- * navigation's `handler`, and that is where the router calls `show`: the renderer may
- * wrap the change in a view transition, and resolves once the new screen is in the
- * document. The browser restores the scroll and the focus after the handler settles,
- * so it finds the page drawn.
+ * The router decides each navigation and loads its data before the URL moves. Once
+ * it has moved, the router calls `show` with the change, and the renderer draws the
+ * new screen however it draws (on the web, in a view transition: see
+ * `web/Transitions`). `show` resolves once the new screen is drawn, so the history
+ * finds it there when the navigation ends.
  *
  * `apply` publishes the next state. A renderer that follows the router's state draws
  * as it is published; one that draws in a pass of its own resolves `show` once that
  * pass is done. No renderer touches the history: that is the router's alone.
  */
 
-/** Why a screen is shown. `first`: the document's first screen, which nobody moved
- * the focus to. `navigation`: a navigation committed. `arrived`: the data of an
+/** Why a screen is shown. `first`: the first screen the router draws, which nothing
+ * moved to. `navigation`: a navigation committed. `arrived`: the data of an
  * `immediate` commit came, and replaces its loading screen in place. */
 export const Cause = Schema.Literals(["first", "navigation", "arrived"])
 export type Cause = typeof Cause.Type
