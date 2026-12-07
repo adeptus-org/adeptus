@@ -867,14 +867,28 @@ export const Route = { define, query, guard, redirect }
 
 // Matching ------------------------------------------------------------------
 
-export type Match =
-  | { readonly route: AnyRoute; readonly params: Values; readonly search: Values; readonly invalid: null }
-  | {
-    readonly route: AnyRoute
-    readonly params: {}
-    readonly search: {}
-    readonly invalid: InvalidRouteParams | InvalidSearch
-  }
+/** A route an address leads to: with its address decoded, or with why it does not
+ * decode. Told apart by `_tag`, as every kind of thing here is. */
+export type Match = DecodedMatch | InvalidMatch
+
+/** A match whose address decoded: what loads. */
+export interface DecodedMatch {
+  readonly _tag: "Decoded"
+  readonly route: AnyRoute
+  readonly params: Values
+  readonly search: Values
+}
+
+/** A match whose address does not decode: nothing of it is known but why. */
+export interface InvalidMatch {
+  readonly _tag: "Invalid"
+  readonly route: AnyRoute
+  readonly params: {}
+  readonly search: {}
+  readonly error: InvalidRouteParams | InvalidSearch
+}
+
+export const isDecoded = (match: Match): match is DecodedMatch => match._tag === "Decoded"
 
 /** The name of the param a path's part stands for, if it is one (`:id`). */
 const paramName = (part: string): Option.Option<string> =>
@@ -962,7 +976,7 @@ export function sharedIntents(
 ): ReadonlyArray<{ readonly intent: string; readonly routeIds: ReadonlyArray<string> }> {
   return routes.flatMap((route) => {
     const own = Object.keys(route.actionsOf).flatMap((intent) =>
-      Arr.match(above.filter((layout) => intent in layout.actionsOf), {
+      Arr.match(above.filter((layout) => Object.hasOwn(layout.actionsOf, intent)), {
         onEmpty: () => [],
         onNonEmpty: (declaring) => [{ intent, routeIds: [...declaring, route].map((one) => one.id) }],
       }))
@@ -1001,10 +1015,6 @@ const addressIssues = (error: Schema.SchemaError, fields: Readonly<Record<string
 /** The query as a search schema reads it: the first value of each name. */
 const rawSearch = (url: URL) => bare([...url.searchParams].reverse())
 
-/** A match whose address decoded: what loads. */
-export type DecodedMatch = Match & { readonly invalid: null }
-export const isDecoded = (match: Match): match is DecodedMatch => match.invalid === null
-
 /** Decodes a route's params and its query with its schemas, which may be
  * asynchronous: the router waits for them before the loader runs. Neither needs
  * services. The first that does not decode is what the match says is invalid. */
@@ -1030,8 +1040,8 @@ const decodeAt = (selected: Selected, actual: ReadonlyArray<string>, url: URL): 
   return Effect.all({ params, search }).pipe(
     Effect.tap(({ params, search }) => route.prepareKey(params, url, search)),
     Effect.match({
-      onSuccess: ({ params, search }): Match => ({ route, params, search, invalid: null }),
-      onFailure: (invalid): Match => ({ route, params: {}, search: {}, invalid }),
+      onSuccess: ({ params, search }): Match => ({ _tag: "Decoded", route, params, search }),
+      onFailure: (error): Match => ({ _tag: "Invalid", route, params: {}, search: {}, error }),
     }),
   )
 }

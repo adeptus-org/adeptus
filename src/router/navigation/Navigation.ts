@@ -75,15 +75,15 @@ export type NavigationRequest = typeof NavigationRequest.Type
 /** What the router decided. `Cancel` is data; `Commit` carries the Effect that draws
  * the screen, which no schema describes, so the union stays a type. */
 export const Cancel = Schema.TaggedStruct("Cancel", {})
-interface Commit {
+export interface Commit {
   readonly _tag: "Commit"
   readonly render: Effect.Effect<void>
   /** Told instead of `render` when the browser never commits what was decided:
    * a navigation aborted between its resolved precommit handler and its commit. */
-  readonly abandon?: Effect.Effect<void>
+  readonly abandon: Effect.Effect<void>
   /** The screen on display is updated in place (only its query changed): the scroll
    * and the focus stay where they are. */
-  readonly inPlace?: boolean
+  readonly inPlace: boolean
 }
 export type Decision = Commit | typeof Cancel.Type
 
@@ -92,7 +92,7 @@ const isCommit = (decision: Decision): decision is Commit => decision._tag === "
 /** What a decision the browser will never commit is told: a Commit's `abandon`. */
 const abandoned = (decision: Decision): Effect.Effect<void> =>
   Match.value(decision).pipe(
-    Match.tag("Commit", (commit) => commit.abandon ?? Effect.void),
+    Match.tag("Commit", (commit) => commit.abandon),
     Match.tag("Cancel", () => Effect.void),
     Match.exhaustive,
   )
@@ -368,7 +368,7 @@ const makeBrowser = (preferred?: "native" | "emulated") =>
         const drawn = (decided: Option.Option<Decision>, event: NavigateEvent): Effect.Effect<void> =>
           Option.match(Option.filter(decided, isCommit), {
             onNone: () => scrolled(event),
-            onSome: (commit) => Effect.andThen(commit.render, Bool.match(commit.inPlace ?? false, {
+            onSome: (commit) => Effect.andThen(commit.render, Bool.match(commit.inPlace, {
               // The same screen, updated: the page stays where the reader left it.
               onTrue: () => Effect.void,
               onFalse: () => scrolled(event),
