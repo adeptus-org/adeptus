@@ -17,6 +17,7 @@ import { appServices } from "../core/services"
 import { holdsRedacted } from "../core/redacted"
 import * as Navigation from "../navigation/Navigation"
 import * as defaults from "../web/defaults"
+import { Dom } from "../web/Dom"
 import { Outlet } from "../web/Outlet"
 import type { OutletOptions } from "../web/Outlet"
 import * as Page from "../web/Page"
@@ -402,9 +403,9 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
     // client draws that screen instead.
     const draw = (into: HTMLElement) =>
       Effect.scoped(Effect.map(
-        Outlet.mount(router, into, views, { ...outletOptions, document: dom.document, base: url }),
+        Outlet.mount(router, into, views, outletOptions),
         () => into.innerHTML,
-      ))
+      )).pipe(Effect.provide(Dom.layer({ document: dom.document, base: () => url })))
     const drawn = root && drawable ? yield* Effect.exit(draw(root)) : null
     const rendered = drawn !== null && Exit.isSuccess(drawn)
     if (root) root.innerHTML = rendered ? drawn.value : ""

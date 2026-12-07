@@ -176,8 +176,22 @@ export const NotFoundScreen = Schema.TaggedStruct("NotFound", {
   error: RouteNotFound,
 })
 
-/** Any screen, as a schema: what decodes one from outside, its route's types `unknown`. */
-export const Screen = Schema.Union([LoadingScreen, ReadyScreen, FailedScreen, InvalidScreen, NotFoundScreen])
+/** Any screen, as a schema: what decodes one from outside, its route's types `unknown`.
+ * A tagged union: `Screen.match` asks for every kind of screen, and `Screen.isAnyOf`
+ * tells some of them apart, so no reader of a screen compares its `_tag` by hand. */
+export const Screen = Schema.Union([LoadingScreen, ReadyScreen, FailedScreen, InvalidScreen, NotFoundScreen]).pipe(
+  Schema.toTaggedUnion("_tag"),
+)
+
+/** The layouts around a screen's page, outermost first: only a screen whose layouts
+ * loaded has any. The one place that says which screens those are. */
+export const layoutsOf: (screen: typeof Screen.Type) => ReadonlyArray<LayoutScreen> = Screen.match({
+  Ready: (screen) => screen.layouts,
+  Failed: (screen) => screen.layouts,
+  Loading: () => [],
+  Invalid: () => [],
+  NotFound: () => [],
+})
 
 type ScreenOf<Rt, All> = Rt extends AnyRoute ?
     | Typed<typeof LoadingScreen.Type, {
@@ -1213,9 +1227,6 @@ export const make = <Rt extends AnyRoute>(
       })
 
     // Drawing ---------------------------------------------------------------
-
-    const layoutsOf = (screen: ScreenData): ReadonlyArray<LayoutScreen> =>
-      screen._tag === "Ready" || screen._tag === "Failed" ? screen.layouts : []
 
     /** Hands the next screen to the renderer, which shows it (in a view transition,
      * say) and publishes it with `apply`. The patch is worked out again as it is

@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, FiberSet, Layer, Option, Queue, Schema, Scope, Stream } from "effect"
+import { Cause, Context, Effect, Exit, FiberSet, Layer, Match, Option, Predicate, Queue, Schema, Scope, Stream } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import { NavigationUnsupported } from "../navigation/Navigation"
 import * as Renderer from "../core/Renderer"
@@ -11,6 +11,7 @@ import { InvalidRoutes } from "../core/errors"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/Router"
 import * as defaults from "./defaults"
+import { Dom } from "./Dom"
 import { Outlet } from "./Outlet"
 import type { OutletOptions } from "./Outlet"
 import type { ErrorViewProps, View } from "./View"
@@ -60,6 +61,13 @@ export interface Options<Routes extends ReadonlyArray<AnyRoute>, Pages extends R
   readonly pages: Pages & Page.Coverage<Routes[number], Pages[number]>
   /** Where the screens are drawn: the element, or a selector for it. */
   readonly root: string | HTMLElement
+  /** The document it draws in, handed to every view (`ViewTools.document`), and the
+   * one a selector for `root` and the server's payload are looked up in. Defaults to
+   * the document of `root` when that is an element, and to the page's otherwise. */
+  readonly document?: Document
+  /** What views' addresses are resolved against. Defaults to the history's own
+   * address, read as it moves. */
+  readonly base?: URL
   readonly storage?: Storage
   readonly navigationMode?: NavigationMode
   /** The history itself, in place of the browser's: `Navigation.layerMemory(url)` for
@@ -129,21 +137,76 @@ const lateEntries: Stream.Stream<LateEntry> = Stream.callback<string>((queue) =>
   ),
 )
 
-/** The payload a server's render left in the page, if it decodes and is of this address. */
-const payloadIn = (id: string): Option.Option<ServerPayload> => {
-  const text = typeof document === "undefined" ? null : document.getElementById(id)?.textContent ?? null
-  if (text === null) return Option.none()
-  return Schema.decodeUnknownOption(Schema.fromJsonString(ServerPayload))(text).pipe(
-    Option.filter((payload) => payload.href.split("#")[0] === location.pathname + location.search),
-  )
-}
+/** The script a server's render left its payload in, if the app says there was one:
+ * `true` is the default id. */
+const payloadId: (hydrate: boolean | string | undefined) => Option.Option<string> = Match.type<boolean | string | undefined>().pipe(
+  Match.when(true, () => Option.some(PAYLOAD_ID)),
+  Match.when(Match.string, (id) => Option.some(id)),
+  Match.orElse(() => Option.none()),
+)
 
-const rootOf = (root: string | HTMLElement): Effect.Effect<HTMLElement, RootNotFound> =>
-  Effect.suspend(() => {
-    if (typeof root !== "string") return Effect.succeed(root)
-    const found = typeof document === "undefined" ? null : document.querySelector<HTMLElement>(root)
-    return found ? Effect.succeed(found) : Effect.fail(new RootNotFound({ selector: root }))
+/** The payload a server's render left in the document, if it decodes and is of this address. */
+const payloadIn = (document: Document, address: URL, id: string): Option.Option<ServerPayload> =>
+  Option.fromNullishOr(document.getElementById(id)?.textContent).pipe(
+    Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(ServerPayload))),
+    Option.filter((payload) => payload.href.split("#")[0] === address.pathname + address.search),
+  )
+
+/** What the router is handed of a server's render: the entries it shipped go in the
+ * store before the first screen is decided. Nothing, with no payload. */
+const hydration = (payload: Option.Option<ServerPayload>) =>
+  Option.match(payload, {
+    onNone: () => ({}),
+    onSome: ({ entries, identity, pending, render }) => ({ hydrate: { identity, entries, render, pending, late: lateEntries } }),
   })
+
+/** Where the screens are drawn: the element given, or the one its selector finds in the document. */
+const rootIn = (document: Document, root: string | HTMLElement): Effect.Effect<HTMLElement, RootNotFound> =>
+  Match.value(root).pipe(
+    Match.when(Match.string, (selector) =>
+      Effect.mapError(Effect.fromNullishOr(document.querySelector<HTMLElement>(selector)), () => new RootNotFound({ selector }))),
+    Match.orElse((element) => Effect.succeed(element)),
+  )
+
+/** The document of the element the screens are drawn in: a selector names none. */
+const ownerOf = (root: string | HTMLElement): Option.Option<Document> =>
+  Option.liftPredicate(root, (given): given is HTMLElement => !Predicate.isString(given)).pipe(
+    Option.flatMapNullishOr((element) => element.ownerDocument),
+  )
+
+/**
+ * The document the app draws in, and what its addresses are resolved against, as the
+ * `Dom` the outlet and the transitions ask for. Decided here, once: the document
+ * given, else the root's own, else the page's; the base given, else the history's own
+ * address. With no document at all (a server, by mistake) there is nowhere to draw.
+ */
+const domOf = (options: {
+  readonly root: string | HTMLElement
+  readonly document?: Document | undefined
+  readonly base?: URL | undefined
+}): Layer.Layer<Dom, RootNotFound, Navigation.Navigation> =>
+  Layer.effect(
+    Dom,
+    Effect.gen(function*() {
+      const navigation = yield* Navigation.Navigation
+      const document = yield* Effect.fromOption(
+        Option.firstSomeOf([Option.fromNullishOr(options.document), ownerOf(options.root), Dom.page()]),
+        () => new RootNotFound({ selector: String(options.root) }),
+      )
+      const base = Option.match(Option.fromNullishOr(options.base), {
+        onNone: () => navigation.currentUrl,
+        onSome: (given) => () => given,
+      })
+      return { document, base }
+    }),
+  )
+
+/** The browser's own history, as each mode asks for it: `auto` forces neither. */
+const preferred: { readonly [M in NavigationMode]: "native" | "emulated" | undefined } = {
+  auto: undefined,
+  native: "native",
+  emulated: "emulated",
+}
 
 /**
  * The router of an app on the web, its routes drawn by its pages: what
@@ -166,30 +229,19 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
   static readonly layer = <const Routes extends ReadonlyArray<AnyRoute>, const Pages extends ReadonlyArray<Page.Any>>(
     options: Options<Routes, Pages>,
   ): Layer.Layer<WebRouter, StartError, AppServices<Routes>> => {
-    const mode = options.navigationMode ?? "auto"
-    const history = options.navigation ?? Navigation.layerBrowser(mode === "auto" ? undefined : mode)
+    const history = options.navigation ?? Navigation.layerBrowser(preferred[options.navigationMode ?? "auto"])
+    const platform = Layer.mergeAll(history, storages[options.storage ?? "session"])
     return Layer.effect(
       WebRouter,
       Effect.gen(function*() {
+        const dom = yield* Dom
+        const navigation = yield* Navigation.Navigation
         const views = yield* Page.table(options.routes, options.pages)
-        const root = yield* rootOf(options.root)
-        const renderer = yield* Transitions.make(views, options.focus ? { focus: options.focus } : {})
+        const root = yield* rootIn(dom.document, options.root)
+        const renderer = yield* Transitions.make(views, { focus: options.focus })
         // A server's render: the entries it shipped go in the store before the first screen is decided.
-        const payload = options.hydrate ? payloadIn(options.hydrate === true ? PAYLOAD_ID : options.hydrate) : Option.none()
-        const router = yield* Router.make({
-          routes: options.routes,
-          ...(Option.isSome(payload)
-            ? {
-              hydrate: {
-                identity: payload.value.identity,
-                entries: payload.value.entries,
-                render: payload.value.render,
-                pending: payload.value.pending,
-                late: lateEntries,
-              },
-            }
-            : {}),
-        }).pipe(
+        const payload = Option.flatMap(payloadId(options.hydrate), (id) => payloadIn(dom.document, navigation.currentUrl(), id))
+        const router = yield* Router.make({ routes: options.routes, ...hydration(payload) }).pipe(
           Effect.provideService(Renderer.Renderer, renderer),
         )
         yield* Outlet.mount(router, root, views, {
@@ -198,13 +250,15 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
           // Typed by the errors of the tree's routes, the only ones the outlet draws it for.
           errorView: unsafeCoerce<OutletOptions["errorView"]>(options.errorView ?? defaults.errorView),
           loadingView: options.loadingView ?? defaults.loadingView,
-          ...(options.onScreen ? { onScreen: options.onScreen } : {}),
-          ...(options.pendingAfter !== undefined ? { pendingAfter: options.pendingAfter } : {}),
+          onScreen: options.onScreen,
+          pendingAfter: options.pendingAfter,
         })
         // Held erased by the service; `WebRouter.typed(routes)` reads it typed again.
         return unsafeCoerce<RouterService<AnyRoute>>(router)
       }).pipe(Effect.withSpan("WebRouter.build")),
-    ).pipe(Layer.provide(Layer.mergeAll(history, storages[options.storage ?? "session"])))
+      // The outlet and the transitions draw in the same document: one `Dom` for both,
+      // over the same history the router hears.
+    ).pipe(Layer.provide(Layer.provideMerge(domOf(options), platform)))
   }
 
   /** The service, typed by the routes it was built with: `yield* WebRouter.typed(routes)`. */

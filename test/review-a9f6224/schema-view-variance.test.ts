@@ -4,7 +4,7 @@ import { expect, it } from "vitest"
 import { Route, Router } from "../../src/router"
 import { Navigation, Store } from "../../src/router/advanced"
 import { type ViewProps } from "../../src/router/web"
-import { Outlet, Views } from "../../src/router/web/advanced"
+import { Dom, Outlet, Views } from "../../src/router/web/advanced"
 
 // From the review of a9f6224. The view was a method, whose parameter is compared
 // both ways, so a view asking for a field the loader does not return compiled and
@@ -60,7 +60,7 @@ it("a route view is drawn with what its loader returns", async () => {
       notFound: () => document.createTextNode("not found"),
       errorView: () => document.createTextNode("error"),
       loadingView: () => document.createTextNode("loading"),
-    })
+    }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
     expect(host.textContent).toBe("ATLAS")
   })).pipe(Effect.provide(Store.layerMemory)))
 })

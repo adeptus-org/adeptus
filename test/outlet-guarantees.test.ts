@@ -1,0 +1,197 @@
+// @vitest-environment happy-dom
+// What the outlet promises a view, whichever of its paths draws it: found while
+// reducing its branching (7 Dec 2026). Each of these failed before.
+import { Effect, Exit, Layer, Scope } from "effect"
+import { expect, it } from "vitest"
+import { Route } from "../src/router"
+import { Navigation } from "../src/router/advanced"
+import { Motion, Page, WebRouter } from "../src/router/web"
+import type { ViewProps, ViewTools } from "../src/router/web"
+import { install } from "../src/router/web/Motion"
+
+const built = <A, E>(layer: Layer.Layer<A, E>) =>
+  Effect.gen(function*() {
+    const scope = yield* Scope.make()
+    const context = yield* Layer.buildWithScope(layer, scope)
+    return { context, close: Scope.close(scope, Exit.void) }
+  })
+
+it("tells a page of its content only when that changed, as a layout is", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const data = { title: "first" }
+    const route = Route.define("/p", {
+      id: "page",
+      load: () => Effect.succeed(data),
+      actions: ({ action }) => ({ save: action({ run: () => Effect.void }) }),
+    })
+    const updates: Array<unknown> = []
+    const statuses: Array<string> = []
+    const tools: Array<ViewProps<{}, { title: string }, {}, {}>> = []
+    const page = Page.of(route, { views: { ready: (props) => {
+      tools.push(props)
+      props.onUpdate((next) => updates.push(next.data))
+      props.actionState("save", (state) => statuses.push(state.status))
+      return document.createElement("p")
+    } } })
+    const app = yield* built(WebRouter.layer({
+      routes: [route], pages: [page], root: document.createElement("main"),
+      storage: "memory", navigation: Navigation.layerMemory("https://app.test/p"),
+    }))
+    const router = yield* WebRouter.typed([route]).pipe(Effect.provide(app.context))
+    yield* Effect.promise(() => expect.poll(() => tools.length).toBe(1))
+    // An action runs and ends: the router's state changes, the page's content does not.
+    yield* router.act(route, "save", "/p")
+    expect(statuses).toEqual(["idle", "pending", "idle"])
+    expect(updates).toEqual([])
+    // Its data changes: told once, with the new data.
+    tools[0]!.store.update(tools[0]!.dataKey, () => ({ title: "second" }))
+    yield* Effect.promise(() => expect.poll(() => updates).toEqual([{ title: "second" }]))
+    yield* app.close
+  })))
+
+it("ends what a page subscribed to when its view throws while it is mounted", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const broken = Route.define("/broken", { id: "broken", load: () => Effect.succeed("broken") })
+    let failed: ViewTools | undefined
+    const told: Array<string> = []
+    const pages = [
+      Page.of(home, { views: { ready: () => document.createElement("p") } }),
+      Page.of(broken, { views: { ready: (props) => {
+        failed = props
+        props.linkState("/", undefined, (state) => told.push(state.status))
+        throw new Error("the view cannot draw")
+      } } }),
+    ]
+    const app = yield* built(WebRouter.layer({
+      routes: [home, broken], pages, root: document.createElement("main"),
+      storage: "memory", navigation: Navigation.layerMemory("https://app.test/"),
+    }))
+    const router = yield* WebRouter.typed([home, broken]).pipe(Effect.provide(app.context))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    // Another reader of the same state, called after the outlet: by then the view
+    // that failed is not on screen, and nothing of it listens.
+    const seen: Array<boolean | undefined> = []
+    router.subscribe((state) => {
+      if (state.screen.routeId === "broken") seen.push(failed?.signal.aborted)
+    })
+    yield* Effect.exit(router.navigate("/broken"))
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((aborted) => aborted === true)).toBe(true)
+    const before = told.length
+    yield* Effect.exit(router.navigate("/"))
+    expect(told.length).toBe(before)
+    yield* app.close
+  })))
+
+it("ends what a page subscribed to when its frame throws around it", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const framed = Route.define("/framed", { id: "framed", load: () => Effect.succeed("framed") })
+    let inside: ViewTools | undefined
+    const pages = [
+      Page.of(home, { views: { ready: () => document.createElement("p") } }),
+      Page.of(framed, { views: {
+        frame: () => {
+          throw new Error("the frame cannot draw")
+        },
+        ready: (props) => {
+          inside = props
+          return document.createElement("p")
+        },
+      } }),
+    ]
+    const app = yield* built(WebRouter.layer({
+      routes: [home, framed], pages, root: document.createElement("main"),
+      storage: "memory", navigation: Navigation.layerMemory("https://app.test/"),
+    }))
+    const router = yield* WebRouter.typed([home, framed]).pipe(Effect.provide(app.context))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const seen: Array<boolean | undefined> = []
+    router.subscribe((state) => {
+      if (state.screen.routeId === "framed") seen.push(inside?.signal.aborted)
+    })
+    yield* Effect.exit(router.navigate("/framed"))
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((aborted) => aborted === true)).toBe(true)
+    yield* app.close
+  })))
+
+it("draws with the document and the base the app gives it", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const route = Route.define("/p", { id: "page", load: () => Effect.succeed("p") })
+    const other = document.implementation.createHTMLDocument("another document")
+    other.body.innerHTML = `<main id="view"></main>`
+    const seen: Array<{ readonly document: Document; readonly url: string }> = []
+    const page = Page.of(route, { views: { ready: (props) => {
+      seen.push({ document: props.document, url: props.url.href })
+      return props.document.createElement("p")
+    } } })
+    // A selector is looked up in the document given, and every view draws with it.
+    const given = yield* built(WebRouter.layer({
+      routes: [route], pages: [page], root: "#view", document: other, base: new URL("https://base.test/app/"),
+      storage: "memory", navigation: Navigation.layerMemory("https://app.test/p"),
+    }))
+    yield* Effect.promise(() => expect.poll(() => seen.length).toBe(1))
+    expect(seen[0]!.document).toBe(other)
+    expect(seen[0]!.url).toBe("https://base.test/p")
+    expect(other.querySelector("#view p")).not.toBeNull()
+    yield* given.close
+    // With neither, the root's own document, and the history's own address.
+    const host = other.createElement("main")
+    const derived = yield* built(WebRouter.layer({
+      routes: [route], pages: [page], root: host,
+      storage: "memory", navigation: Navigation.layerMemory("https://app.test/p"),
+    }))
+    yield* Effect.promise(() => expect.poll(() => seen.length).toBe(2))
+    expect(seen[1]!.document).toBe(other)
+    expect(seen[1]!.url).toBe("https://app.test/p")
+    yield* derived.close
+  })))
+
+it("writes a motion's CSS in each document that uses it", () => {
+  const first = document.implementation.createHTMLDocument("first")
+  const second = document.implementation.createHTMLDocument("second")
+  const motion = Motion.fadeIn({ duration: 123 })
+  install(first, motion)
+  install(first, motion)
+  install(second, motion)
+  const sheets = [first, second].map((each) => each.querySelector("style[data-effect-router-motion]")?.textContent ?? "")
+  expect(sheets[0]!.split("@keyframes").length - 1).toBe(1)
+  expect(sheets[1]!.split("@keyframes").length - 1).toBe(1)
+})
+
+it("moves a screen in the document the outlet draws in", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
+    const next = Route.define("/next", { id: "next", load: () => Effect.succeed("next") })
+    const other = document.implementation.createHTMLDocument("another document")
+    const types: Array<ReadonlyArray<string>> = []
+    // A document with no window of its own counts as hidden: this one is on screen.
+    Object.defineProperty(other, "hidden", { value: false })
+    Object.assign(other, {
+      startViewTransition: (options: { readonly types: ReadonlyArray<string>; readonly update: () => Promise<unknown> }) => {
+        types.push(options.types)
+        const done = Promise.resolve(options.update()).then(() => undefined)
+        return { ready: done, finished: done, updateCallbackDone: done }
+      },
+    })
+    const host = other.createElement("main")
+    other.body.append(host)
+    const ready = (props: ViewTools) => props.document.createElement("p")
+    const pages = [
+      Page.of(home, { views: { ready } }),
+      Page.of(next, { views: { ready }, transitions: { enter: Motion.fadeIn({ duration: 77 }) } }),
+    ]
+    const app = yield* built(WebRouter.layer({
+      routes: [home, next], pages, root: host,
+      storage: "memory", navigation: Navigation.layerMemory("https://app.test/"),
+    }))
+    const router = yield* WebRouter.typed([home, next]).pipe(Effect.provide(app.context))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    yield* router.navigate("/next")
+    expect(types).toEqual([["fade-in-77"]])
+    expect(other.querySelector("style[data-effect-router-motion]")?.textContent).toContain("fade-in-77")
+    expect(host.dataset.route).toBe("next")
+    yield* app.close
+  })))
