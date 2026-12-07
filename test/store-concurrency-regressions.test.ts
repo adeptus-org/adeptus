@@ -186,7 +186,7 @@ it("a history snapshot of a no-cache answer is drawn at once in a new document, 
   const open = Effect.fnUntraced(function*(state?: unknown) {
     const memory = yield* Navigation.makeMemory("https://app.test/v", { state, activation: "reload" })
     const store = yield* Store.make
-    const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(V.layer))
+    const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(yield* Layer.build(V.layer)))
     return { memory, router }
   })
   const first = yield* open()
@@ -213,7 +213,7 @@ it.each(["no-store"])("a revalidation that says %s removes the previous history 
     "effect-router": { data: { href: "/v", key: V.keyOf({})!, value: "public", version: "", usableUntil: 10000 } },
   } })
   const store = yield* Store.make
-  const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(V.layer))
+  const router = yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(yield* Layer.build(V.layer)))
   expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "public" })
   yield* Deferred.succeed(release, undefined)
   yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "private"))
@@ -249,7 +249,7 @@ it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old his
   const store = yield* Store.make
   const memory = yield* Navigation.makeMemory("https://app.test/v")
   yield* Router.make({ routes: [route] }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store),
-    Effect.provide(Layer.mergeAll(Doc.layer, Details.layer)))
+    Effect.provide(yield* Layer.build(Layer.mergeAll(Doc.layer, Details.layer))))
   const writer = yield* Deferred.await(encoding)
   yield* store.set(Store.key<string>(key), "new")
   yield* store.touch([key])
@@ -279,7 +279,7 @@ it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wa
   } })
   const router = yield* Router.make({ routes: [route] }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store),
-    Effect.provide(Layer.mergeAll(Doc.layer, Details.toLayer(() => Effect.as(Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)), "fresh")))),
+    Effect.provide(yield* Layer.build(Layer.mergeAll(Doc.layer, Details.toLayer(() => Effect.as(Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)), "fresh"))))),
   )
   yield* Deferred.await(started)
   expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", resources: { details: { _tag: "Loading" } } })

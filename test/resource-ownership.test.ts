@@ -68,14 +68,14 @@ it("refreshes a layout query by tag after its page commits", () =>
       id: "area", children: [leaf], load: () => Effect.void,
       resources: () => ({ label: Route.query(Label, { id: "layout" }) }),
     })
-    const router = yield* Router.make({ routes: [parent] }).pipe(Effect.provide(Label.toLayer(() => Effect.gen(function*() {
+    const router = yield* Router.make({ routes: [parent] }).pipe(Effect.provide(yield* Layer.build(Label.toLayer(() => Effect.gen(function*() {
       calls++
       if (calls === 2) {
         yield* Deferred.succeed(armed, undefined)
         yield* Deferred.await(gate)
       }
       return "value-" + calls
-    }))))
+    })))))
     const shown = (label: string) => Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => {
       const resource = screen._tag === "Ready" && screen.layouts[0]?.resources.label
       return resource && resource._tag === "Ready" && resource.value === label ? true : false
@@ -113,8 +113,8 @@ it("rebinds a resource when Store.set changes its arguments on the same screen",
       id: "changing", key: () => "selection", load: () => Effect.succeed("a"),
       resources: ({ data }) => ({ label: Route.query(Label, { id: data }) }),
     })
-    const router = yield* Router.make({ routes: [route] }).pipe(Effect.provide(Label.toLayer(({ id }) =>
-      id === "a" ? Effect.andThen(Deferred.succeed(first, undefined), Effect.as(Deferred.await(release), id)) : Effect.succeed(id))))
+    const router = yield* Router.make({ routes: [route] }).pipe(Effect.provide(yield* Layer.build(Label.toLayer(({ id }) =>
+      id === "a" ? Effect.andThen(Deferred.succeed(first, undefined), Effect.as(Deferred.await(release), id)) : Effect.succeed(id)))))
     yield* Deferred.await(first)
     // Changed before the screen commits (its resource starts with the data): the
     // committed screen draws the store's value all the same.

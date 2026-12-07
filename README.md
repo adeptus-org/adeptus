@@ -177,6 +177,13 @@ yield* ProjectById.get({ id })          // lo fresco, o lo carga (compartido)
 yield* ProjectById.invalidate({ id })   // o sin args: todas las entradas de la query
 ```
 
+La Layer de una query tiene que vivir tanto como quien la lee: alrededor del router (como arriba) o,
+en el servidor, en `requestLayer`. Al cerrarse interrumpe y espera sus fetches en curso antes de liberar
+lo que adquirió, y un fetch pedido después muere con `QueryLayerClosed`. Un fetch lee primero los
+servicios de quien lo corre (los de su rama, si un guard los da) y después los que tenía la Layer al
+construirse; lo que el fetcher adquirió al construirse queda fijo. Si un servicio cambia el valor (la
+región, el idioma), tiene que estar en los `args` de la query: inyectarlo no cambia su clave.
+
 Cuánto se reutiliza una entrada lo dice la respuesta de su API, no la query: sin `staleTime`, la query
 toma el `Cache-Control` que el fetcher pasa a `respond` (`max-age`, `stale-while-revalidate`,
 `no-cache` con `ETag`, `no-store`), y si la respuesta no dice nada, cada lectura vuelve a preguntar y

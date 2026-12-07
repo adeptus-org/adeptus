@@ -37,6 +37,17 @@ export class InvalidRoutes extends Schema.TaggedError<InvalidRoutes>()("InvalidR
   }
 }
 
+/** A query's fetcher was used after the Layer that made it had closed: what it
+ * acquired is released, so it is not run. The Layer must live as long as whatever
+ * reads the query (the router, or the request's `requestLayer` on a server). */
+export class QueryLayerClosed extends Schema.TaggedError<QueryLayerClosed>()("QueryLayerClosed", {
+  query: Schema.String,
+}) {
+  override get message() {
+    return `La Layer de la query ${this.query} ya se cerró: tiene que vivir tanto como quien la lee.`
+  }
+}
+
 /** A query was asked with arguments its `args` schema does not encode (a check
  * its type cannot say, as a number out of range): they name no entry, so nothing
  * of the store is read, written or made old. */

@@ -5,7 +5,7 @@ import { appServices } from "./services"
 import { synchronousExit } from "./synchronous"
 import * as Freshness from "./Freshness"
 import type { FreshnessMode } from "./Route"
-import { InvalidQueryArgs } from "./errors"
+import { InvalidQueryArgs, QueryLayerClosed } from "./errors"
 import { Store } from "./Store"
 import type { StoreShape } from "./Store"
 
@@ -393,8 +393,8 @@ export const Service = <Self>() =>
           // they close first: a Layer that closes interrupts and awaits those in
           // flight before it releases what they use. A reader that leaves while the
           // Layer lives does not: the store's load goes on for the others. A fetcher
-          // used once its Layer has closed (one given to `Router.make` alone, which
-          // keeps what it was given) runs as it did before, owned by its caller.
+          // used once its Layer has closed is a defect of the app's: it would run over
+          // what was released.
           const running = yield* FiberSet.make<unknown, unknown>()
           return (args: unknown, fetch: Fetch) => {
             // A fetch runs with the services of the fiber that runs it before those
@@ -406,7 +406,7 @@ export const Service = <Self>() =>
                 Match.tag("Open", () =>
                   Effect.flatMap(FiberSet.run(running, fetching), (fiber) =>
                     Effect.onInterrupt(Fiber.join(fiber), () => Fiber.interrupt(fiber)))),
-                Match.tag("Closed", () => fetching),
+                Match.tag("Closed", () => Effect.die(new QueryLayerClosed({ query: name }))),
                 Match.exhaustive,
               )
             )
