@@ -1,12 +1,13 @@
-import { Array as Arr, Cause, Duration, Effect, Equal, FiberSet, Option, Scope } from "effect"
-import type { RouteNotFound } from "../core/errors"
+import { Array as Arr, Cause, Duration, Effect, Equal, FiberSet, Option, Result } from "effect"
+import type { Scope } from "effect"
 import type { RouteId } from "../core/Ids"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
 import { key as storeKey } from "../core/Store"
-import type { ErrorViewProps, PageInfo, SubmitStatus, View, Views, ViewTools } from "./View"
+import type { PageInfo, SubmitStatus, Views, ViewTools } from "./View"
+import { actionKeyOf } from "../core/Router"
 import type { ActionRun, ActionRunStatus, LayoutScreen, Router, RouterState } from "../core/Router"
 import { detached } from "../core/services"
-import { Dom, isParent } from "./Dom"
+import { Dom, isForm, isParent, isSubmitter } from "./Dom"
 import * as Marks from "./Marks"
 import { contentOf, FramePlan, plan, Plan, told } from "./OutletPlan"
 import type { Content, Fallbacks, Mounted, MountedFrame, MountedLayout, MountedPage } from "./OutletPlan"
@@ -15,15 +16,9 @@ import type { Content, Fallbacks, Mounted, MountedFrame, MountedLayout, MountedP
  * which is the value the router keeps, before the routes type it. */
 const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState.Type => state
 
-export interface OutletOptions {
-  /** For an address no route matches (only seen on a first load). */
-  readonly notFound: View<ViewTools & { readonly error: RouteNotFound }>
-  /** For a route with no `error` view of its own, and for a view whose module did
-   * not load (`ViewUnavailable`). */
-  readonly errorView: View<ErrorViewProps<unknown>>
-  /** The first screen while its data loads, and an `immediate` commit for a route
-   * with no `loading` view of its own (or one whose module has not loaded yet). */
-  readonly loadingView: View<ViewTools>
+/** How the outlet draws: the app's own views for what a route does not draw itself
+ * (`Fallbacks`), and what it does around a screen. */
+export interface OutletOptions extends Fallbacks {
   /** After a new page is drawn: to set the title, for instance. */
   readonly onScreen?: ((outlet: HTMLElement) => void) | undefined
   /** How long a navigation waits before the element that started it says it is
@@ -90,12 +85,14 @@ const ended = <Rt extends AnyRoute>(): Listeners<Rt> => {
  */
 const mountWithListeners = <Rt extends AnyRoute, A>(mount: (own: Listeners<Rt>) => A): A => {
   const own = listeners<Rt>()
-  try {
-    return mount(own)
-  } catch (error) {
-    own.lifetime.abort()
-    throw error
-  }
+  return Result.match(Result.try(() => mount(own)), {
+    onSuccess: (mounted) => mounted,
+    // Thrown again as it was: the router fails the commit with what its drawer threw.
+    onFailure: (error) => {
+      own.lifetime.abort()
+      throw error
+    },
+  })
 }
 
 /** A layout in the document: where its page goes, and what it listens to. */
@@ -140,26 +137,35 @@ const runShown: { readonly [S in ActionRunStatus]: (run: Run) => ActionStatus } 
 
 const idle: ActionStatus = { status: "idle", input: null, message: null }
 
-const actionStatus = (run: Run | null | undefined): ActionStatus =>
-  Option.match(Option.fromNullishOr(run), { onNone: () => idle, onSome: (found) => runShown[found.status](found) })
+const actionStatus = (run: Option.Option<Run>): ActionStatus =>
+  Option.match(run, { onNone: () => idle, onSome: (found) => runShown[found.status](found) })
 
 /**
  * Sends a form again as it was sent: with the same button (`form.requestSubmit(button)`),
  * or the form itself when nothing submitted it. What a failed action's retry does.
  * False when the element is no longer in a form of the document.
  */
-export const resubmit = (source: Element): boolean => {
-  if (source instanceof HTMLFormElement) {
-    if (!source.isConnected) return false
-    source.requestSubmit()
-    return true
-  }
-  if (!(source instanceof HTMLButtonElement || source instanceof HTMLInputElement)) return false
-  const form = source.form
-  if (!form || !source.isConnected) return false
-  form.requestSubmit(source)
-  return true
-}
+export const resubmit = (source: Element): boolean =>
+  Option.liftPredicate(source, (element) => element.isConnected).pipe(
+    Option.flatMap(sending),
+    Option.match({
+      onNone: () => false,
+      onSome: (send) => {
+        send()
+        return true
+      },
+    }),
+  )
+
+/** How an element sends its form again: a form sends itself, what submits one sends
+ * its form with itself as the submitter, anything else sends nothing. */
+const sending = (source: Element): Option.Option<() => void> =>
+  Option.firstSomeOf([
+    Option.map(Option.liftPredicate(source, isForm), (form) => () => form.requestSubmit()),
+    Option.liftPredicate(source, isSubmitter).pipe(
+      Option.flatMap((submitter) => Option.map(Option.fromNullishOr(submitter.form), (form) => () => form.requestSubmit(submitter))),
+    ),
+  ])
 
 /** What trying again does for what an element sent, by how it went: only a failed one can. */
 const retryOf: { readonly [S in ActionStatus["status"]]: (element: Element) => (() => void) | null } = {
@@ -167,6 +173,9 @@ const retryOf: { readonly [S in ActionStatus["status"]]: (element: Element) => (
   pending: () => null,
   error: (element) => () => void resubmit(element),
 }
+
+/** The page under the layouts, as a layout is told of it. */
+const pageInfo = (screen: typeof RouterState.Type["screen"]): PageInfo => ({ routeId: screen.routeId, href: screen.href })
 
 // Where a view's children go -----------------------------------------------------
 
@@ -206,25 +215,26 @@ const outletMark: Mark = {
  * It draws with the document of `Dom`, handed to every view (`ViewTools.document`): a
  * server's own, one per request, or the page's. Nothing of it reads the global scope.
  */
-export const mount = <Rt extends AnyRoute>(
+export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
   router: Router<Rt>,
   outlet: HTMLElement,
   views: Views<NoInfer<Rt>>,
   options: OutletOptions,
-): Effect.Effect<void, never, Scope.Scope | Dom> =>
-  Effect.gen(function*() {
+): Effect.fn.Return<void, never, Scope.Scope | Dom> {
     const dom = yield* Dom
+    // What the app left unsaid, said once: nothing to do after a screen, 100 ms.
+    const onScreen = options.onScreen ?? (() => undefined)
+    const pendingAfter = Duration.fromInputUnsafe(options.pendingAfter ?? 100)
     // What a view asks for (a navigation, a change to the cache) runs in this
     // scope, and ends with it.
     const run = yield* detached(FiberSet.makeRuntime<never>())
     /** Runs what a view asks of the cache. Nobody waits for its fiber, so its failure
      * (a change that throws, say) is logged instead of lost. */
     const ask = (message: string, effect: Effect.Effect<unknown, unknown>) =>
-      run(Effect.tapCause(effect, (cause) => Effect.when(Effect.logError(message, cause), Effect.sync(() => !Cause.hasInterruptsOnly(cause)))))
+      run(Effect.tapCauseIf(effect, (cause) => !Cause.hasInterruptsOnly(cause), (cause) => Effect.logError(message, cause)))
     /** A warning for the app's developer, through the app's `Logger`. */
     const warn = (message: string) => void run(Effect.logWarning(message))
     const reload = () => void run(router.reload)
-    const fallbacks: Fallbacks = options
 
     // What is on screen ----------------------------------------------------------
 
@@ -235,13 +245,10 @@ export const mount = <Rt extends AnyRoute>(
     /** Where the page goes: the innermost layout's outlet, or the outlet itself. */
     const target = () => Option.match(Arr.last(levels), { onNone: () => outlet, onSome: (level) => level.outlet })
 
-    /** What is on screen, as the decision reads it. A frame that is no longer in the
-     * document (its layout drew over it) is not there to be kept. */
-    const mounted = (): Mounted => ({
-      levels,
-      page,
-      frame: Option.filter(frame, ({ slot }) => target().contains(slot)),
-    })
+    /** What is on screen, as the decision reads it. */
+    const mounted = (): Mounted => ({ levels, page, frame })
+    /** Every view on screen, with what it listens to. */
+    const drawn = () => [...levels, ...Option.toArray(frame), ...Option.toArray(page)]
 
     const dropFrame = () => {
       Option.map(frame, ({ own }) => own.lifetime.abort())
@@ -256,24 +263,25 @@ export const mount = <Rt extends AnyRoute>(
         watch.tell(router.snapshot())
         return watch
       }
+      const url = new URL(href, dom.base())
       return {
-        url: new URL(href, dom.base()),
+        url,
         document: dom.document,
         signal: own.lifetime.signal,
         submitState: (element, listener: (state: SubmitStatus) => void) => {
           follow(watching((state) => {
-            const sent = router.actionOf(state, element)
+            const sent = Option.fromNullishOr(router.actionOf(state, element))
             const shown = actionStatus(sent)
             return {
               // The run it is about, by its id: a second one that goes the same way is said again.
-              key: { status: shown.status, message: shown.message, run: sent?.id ?? null },
+              key: { status: shown.status, message: shown.message, run: Option.getOrNull(Option.map(sent, (run) => run.id)) },
               said: { ...shown, retry: retryOf[shown.status](element) },
             }
           }, listener))
         },
         actionState: (intent, listener) => {
           follow(watching((state) => {
-            const shown = actionStatus(erased(state).actions[`${new URL(href, dom.base()).pathname}#${intent}`])
+            const shown = actionStatus(Option.fromNullishOr(erased(state).actions[actionKeyOf(url, intent)]))
             return { key: shown, said: shown }
           }, listener))
         },
@@ -289,8 +297,7 @@ export const mount = <Rt extends AnyRoute>(
         navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
         onPage: (listener) => {
           own.pages.push(listener)
-          const screen = router.snapshot().screen
-          listener({ routeId: screen.routeId, href: screen.href })
+          listener(pageInfo(router.snapshot().screen))
         },
         store: {
           update: (key, change) => ask("A view's change to the cache failed", router.store.update(key, change)),
@@ -408,34 +415,28 @@ export const mount = <Rt extends AnyRoute>(
           page = Option.some({ screenId: screen.screenId, own, content })
           outlet.dataset.route = screen.routeId ?? "none"
           for (const level of levels) {
-            for (const listener of level.own.pages) listener({ routeId: screen.routeId, href: screen.href })
+            for (const listener of level.own.pages) listener(pageInfo(screen))
           }
-          options.onScreen?.(outlet)
+          onScreen(outlet)
         },
       })
 
     const draw = (state: RouterState<Rt>) => {
       const screen = erased(state).screen
-      apply(screen)(plan(mounted(), screen, views.of, fallbacks))
-      const onScreen = [...levels, ...Option.toArray(frame), ...Option.toArray(page)]
-      for (const { own } of onScreen) {
+      apply(screen)(plan(mounted(), screen, views.of, options))
+      for (const { own } of drawn()) {
         for (const watch of own.watches) watch.tell(state)
       }
     }
 
-    const marks = yield* Marks.make(router, {
-      pendingAfter: Duration.fromInputUnsafe(options.pendingAfter ?? 100),
-      run,
-    })
+    const marks = yield* Marks.make(router, { pendingAfter, run })
     const follow = (state: RouterState<Rt>) => {
       draw(state)
       marks.follow(state)
     }
-    let stop: (() => void) | undefined
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        stop?.()
-        for (const { own } of [...levels, ...Option.toArray(frame), ...Option.toArray(page)]) own.lifetime.abort()
+        for (const { own } of drawn()) own.lifetime.abort()
         marks.clear()
         // Unmounted: what it drew goes with it.
         outlet.replaceChildren()
@@ -443,7 +444,11 @@ export const mount = <Rt extends AnyRoute>(
       })
     )
     follow(router.snapshot())
-    stop = router.subscribe(follow, { render: true })
-  }).pipe(Effect.withSpan("Outlet.mount"))
+    // Followed until the scope ends, and no longer by the time the document is emptied.
+    yield* Effect.acquireRelease(
+      Effect.sync(() => router.subscribe(follow, { render: true })),
+      (stop) => Effect.sync(stop),
+    )
+})
 
 export const Outlet = { mount }
