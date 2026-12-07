@@ -2470,7 +2470,13 @@ export const make = <Rt extends AnyRoute>(
             onSuccess: (result) =>
               Effect.gen(function*() {
                 yield* settlePatch(store.keep)
-                const named = action.invalidates?.({ input, params: at.params, search: at.search, result }) ?? []
+                // Saved already: an `invalidates` that throws is logged, and the action is
+                // still done. Nothing named is made old, and what is on screen loads
+                // again behind it, as for what nobody named: it never runs again.
+                const named = yield* Effect.try(() => action.invalidates?.({ input, params: at.params, search: at.search, result }) ?? []).pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), [])),
+                )
                 const shownNow = now().screen
                 const onScreen = new Set([...layoutsOf(shownNow), ...Option.toArray(pageOf(shownNow))].map((part) => part.key))
                 yield* store.expire(named.filter((name) => !onScreen.has(name)))
