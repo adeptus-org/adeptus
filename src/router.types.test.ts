@@ -175,8 +175,8 @@ Route.define("/typed-actions/:id", {
 
 // Pages: one per route of the tree, typed by it --------------------------------
 import { Layer } from "effect"
-import { InvalidPages, Page, RootNotFound, start, WebRouter } from "./router/web"
-import type { InvalidRoutes, NavigationUnsupported } from "./router"
+import { InvalidPages, NavigationUnsupported, Page, RootNotFound, start, WebRouter } from "./router/web"
+import type { InvalidRoutes } from "./router"
 
 const inner = Route.define("/extras/:id/inner", { id: "inner", params, load: () => Effect.succeed(1) })
 const shell = Route.define("/extras/:id", { id: "shell", params, load: () => Effect.succeed({ name: "s" }), children: [inner] })

@@ -10,7 +10,6 @@
  */
 export * from "./core/errors"
 export { NavigationId, RouteId, RunId, ScreenId } from "./core/Ids"
-export { NavigationUnsupported } from "./navigation/Navigation"
 export {
   ActionFields,
   ActionStatus,

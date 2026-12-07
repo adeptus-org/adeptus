@@ -17,6 +17,7 @@ import type { InvalidRoutes, LoadError } from "../core/errors"
 import { appServices } from "../core/services"
 import { holdsRedacted } from "../core/redacted"
 import * as Navigation from "../navigation/Navigation"
+import * as Memory from "../navigation/Memory"
 import * as defaults from "../web/defaults"
 import { Dom } from "../web/Dom"
 import { Outlet } from "../web/Outlet"
@@ -147,7 +148,7 @@ export function handler<const Routes extends ReadonlyArray<AnyRoute>, const Page
     const prepare = Effect.gen(function*() {
       // A child MemoMap can reuse its parent's Store. Private layers need a new root.
       const memo = yield* Layer.makeMemoMap
-      const privateLayers = Layer.mergeAll(Navigation.layerMemory(request.url), Store.layerMemory)
+      const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Store.layerMemory)
       const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
       const reply = respond(options, request)
       return yield* Option.match(Option.fromNullishOr(options.requestLayer), {

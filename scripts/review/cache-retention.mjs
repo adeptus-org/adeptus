@@ -9,7 +9,7 @@ const vite = await createServer({ server: { middlewareMode: true, hmr: false }, 
 const Store = await vite.ssrLoadModule("/src/router/core/Store.ts")
 
 const { Route, Router } = await vite.ssrLoadModule("/src/router/index.ts")
-const Navigation = await vite.ssrLoadModule("/src/router/navigation/Navigation.ts")
+const Navigation = await vite.ssrLoadModule("/src/router/navigation/index.ts")
 const runtime = ManagedRuntime.make(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://test.local/")))
 const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
 const detail = Route.define("/item/:id", {

@@ -1,5 +1,7 @@
 import { Effect, Fiber, Layer } from "effect"
+import { Navigation } from "../../router/advanced"
 import { WebRouter } from "../../router/web"
+import type { CommitMode, NavigationMode } from "../../router/web"
 import { pages } from "../shared/pages"
 import { panel, preference, storage } from "./panel.ui"
 import { QueriesLive } from "../shared/queries"
@@ -18,12 +20,17 @@ const firstUser = userFromCookie(document.cookie)
 // The router, built and drawn: a scoped Layer. The routes' services come from the
 // project's query over the fake API, which reads the scenario the panel sets. The
 // query's entries are kept in the router's store.
+// The browser's history, as the panel asked for it: one Layer, so the router and the
+// panel, which shows how it commits, share the same history.
+const preferred: { readonly [M in NavigationMode]: CommitMode | undefined } = { auto: undefined, native: "native", emulated: "emulated" }
+const History = Navigation.layerBrowser(preferred[preference])
+
 const AppLive = WebRouter.layer({
   routes,
   pages,
   root: "#view",
   storage,
-  navigationMode: preference,
+  navigation: History,
   // Under `npm run dev:ssr` the server drew the first screen and left its payload in
   // the page: the store adopts the entries it shipped, and the screen is drawn at once.
   hydrate: true,
@@ -38,7 +45,7 @@ const AppLive = WebRouter.layer({
   Layer.provide(QueriesLive),
   Layer.provide(ProjectApiFake),
   Layer.provide(SessionLive),
-  Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer)),
+  Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer, History)),
 )
 
 const outlet = document.querySelector<HTMLElement>("#view")!
