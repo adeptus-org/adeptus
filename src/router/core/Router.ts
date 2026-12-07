@@ -1986,11 +1986,13 @@ export const make = <Rt extends AnyRoute>(
           const shownNow = loading(url, found)
           // Nothing is waited for: what the renderer does not have yet, it draws as it can.
           yield* Effect.forkIn(Effect.ignore(prepare({ routeIds: [route.id], state: "loading" })), scope)
+          // The ready views load beside the data, and only the data that came waits for
+          // them: a failure is drawn without them. Kept in the router's scope, they go
+          // on loading for a retry.
+          const preparing = yield* Effect.forkIn(Effect.ignore(prepare({ routeIds: readyIds, state: "ready" })), scope)
           const arrive = Effect.gen(function*() {
-            const [chain] = yield* Effect.all([
-              load(false),
-              Effect.ignore(prepare({ routeIds: readyIds, state: "ready" })),
-            ], { concurrency: "unbounded" })
+            const chain = yield* load(false)
+            yield* Effect.when(Fiber.join(preparing), Effect.sync(() => Result.isSuccess(chain.outcome)))
             yield* Effect.when(
               Result.match(chain.outcome, {
                 onFailure: ({ at, error }) =>
