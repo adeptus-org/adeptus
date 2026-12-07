@@ -127,6 +127,7 @@ it("an older screen held up in its drawing is never published over a newer one",
         change.to.href === "/a"
           ? Effect.andThen(Effect.andThen(Deferred.succeed(held, undefined), Deferred.await(release)), apply)
           : apply,
+      prepare: () => Effect.void,
     }
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: [home, a, b] }).pipe(

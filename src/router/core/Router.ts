@@ -716,13 +716,9 @@ export const make = <Rt extends AnyRoute>(
     const renderer = yield* Renderer
     /** What the renderer needs to draw a screen, got ready before it is committed. */
     const prepare = (target: Target): Effect.Effect<void, ViewUnavailable> =>
-      Option.match(Option.fromUndefinedOr(renderer.prepare), {
-        onNone: () => Effect.void,
-        onSome: (prepare) =>
-          Effect.suspend(() => prepare(target)).pipe(
-            Effect.withSpan("Router.prepare", { attributes: { routeIds: target.routeIds.join(" "), state: target.state } }),
-          ),
-      })
+      Effect.suspend(() => renderer.prepare(target)).pipe(
+        Effect.withSpan("Router.prepare", { attributes: { routeIds: target.routeIds.join(" "), state: target.state } }),
+      )
     // Called synchronously on each change: a renderer that draws inside the commit
     // must find the screen drawn when it returns, which a Stream's subscriber, a
     // fiber, cannot do.

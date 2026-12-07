@@ -81,7 +81,7 @@ it("propagates an initial renderer defect through firstScreen", () => run(Effect
   const bug = new Error("initial commit failed")
   const router = yield* Router.make({ routes: [home] }).pipe(
     Effect.provide(Navigation.layerMemory("https://example.test/")),
-    Effect.provideService(Renderer.Renderer, { show: () => Effect.die(bug) }),
+    Effect.provideService(Renderer.Renderer, { show: () => Effect.die(bug), prepare: () => Effect.void }),
   )
   const exit = yield* Effect.exit(router.firstScreen)
   expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(bug)
