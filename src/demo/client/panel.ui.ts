@@ -1,64 +1,27 @@
-import { Effect, Fiber, FiberSet, Layer, Option, Ref, Schema, SubscriptionRef } from "effect"
-import { Session } from "./router"
-import { WebRouter } from "./router/web"
-import { Navigation } from "./router/advanced"
-import { atlasId, ProjectId } from "./demo/api"
-import { DemoUser, HoldAlice, NextScenario, ProjectApiFake, SignedIn } from "./demo/api.fake"
-import type { Scenario } from "./demo/api.fake"
-import { pages } from "./demo/pages"
-import { QueriesLive } from "./demo/queries"
-import { project, routes } from "./demo/routes"
-import { dom } from "./demo/views"
+import { Effect, FiberSet, Option, Ref, Schema, SubscriptionRef } from "effect"
+import { Navigation } from "../../router/advanced"
+import { WebRouter } from "../../router/web"
+import type { Storage } from "../../router/web"
+import { atlasId, ProjectId } from "../shared/domain/project"
+import { project, routes } from "../shared/routes"
+import { HoldAlice, NextScenario, Scenario } from "../shared/services/project-api.fake"
+import { DemoUser, SignedIn } from "../shared/services/session"
 
-// The demo's panel chooses how the router runs; each choice is kept in localStorage
-// and takes effect on a reload.
+// The demo's panel: not part of an app, but what shows the router at work. It chooses
+// how the router runs (each choice is kept in localStorage and takes effect on a
+// reload), who is signed in, and what the next request to the server does.
 
 type Preference = "auto" | "native" | "emulated"
 const PREFERENCE_KEY = "effect-router:commit"
 const stored = localStorage.getItem(PREFERENCE_KEY)
-const preference: Preference = stored === "native" || stored === "emulated" ? stored : "auto"
-
-// Who is signed in: Alice or Bob, in a cookie the server reads too (npm run dev:ssr).
-const cookieUser = Schema.decodeUnknownOption(DemoUser)(document.cookie.match(/(?:^|; )demo-user=(\w+)/)?.[1])
-const firstUser: DemoUser = Option.getOrElse(cookieUser, () => "alice" as const)
-
-// The app's session, which the router follows: its identity is who is signed in.
-const SessionLive = Layer.effect(
-  Session.SessionIdentity,
-  Effect.map(SignedIn, (signedIn) => ({ current: SubscriptionRef.get(signedIn), changes: SubscriptionRef.changes(signedIn) })),
-)
+/** The commit mode the panel chose. */
+export const preference: Preference = stored === "native" || stored === "emulated" ? stored : "auto"
 
 // Where the store keeps what it holds besides memory.
-type Storage = "memory" | "session" | "local"
 const STORAGE_KEY = "effect-router:storage"
 const storedChoice = localStorage.getItem(STORAGE_KEY)
-const storage: Storage = storedChoice === "memory" || storedChoice === "local" ? storedChoice : "session"
-
-// The router, built and drawn: a scoped Layer. The routes' services come from the
-// project's query over the fake API, which reads the scenario the panel sets. The
-// query's entries are kept in the router's store.
-const AppLive = WebRouter.layer({
-  routes,
-  pages,
-  root: "#view",
-  storage,
-  navigationMode: preference,
-  // Under `npm run dev:ssr` the server drew the first screen and left its payload in
-  // the page: the store adopts the entries it shipped, and the screen is drawn at once.
-  hydrate: true,
-  notFound: (props) => dom(props.document).errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
-  errorView: (props) => dom(props.document).errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
-  loadingView: (props) => dom(props.document).loadingScreen(),
-  onScreen: (view) => {
-    const title = view.querySelector("h1")
-    if (title) document.title = `${title.textContent} · Effect Router`
-  },
-}).pipe(
-  Layer.provide(QueriesLive),
-  Layer.provide(ProjectApiFake),
-  Layer.provide(SessionLive),
-  Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer)),
-)
+/** The cache's storage the panel chose. */
+export const storage: Storage = storedChoice === "memory" || storedChoice === "local" ? storedChoice : "session"
 
 /** The router service, typed by the demo's routes. */
 const AppRouter = WebRouter.typed(routes)
@@ -66,14 +29,11 @@ const AppRouter = WebRouter.typed(routes)
 const orbitaId = Schema.decodeUnknownSync(ProjectId)("732215c3-80d5-42c1-b515-10842e90b860")
 const prismaId = Schema.decodeUnknownSync(ProjectId)("62f6c459-e617-40b8-8506-e77225feae2b")
 
-const outlet = document.querySelector<HTMLElement>("#view")!
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
-// The page's own building blocks, for what main draws outside the router.
-const { element, heading } = dom(document)
 
-// The page around the outlet ------------------------------------------------
-
-const program = Effect.gen(function*() {
+/** The panel beside the page, wired to the router and to the demo's services. It runs
+ * for as long as its scope: closed (a hot reload), every listener goes with it. */
+export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect.gen(function*() {
   const router = yield* AppRouter
   const scenario = yield* NextScenario
   const signedIn = yield* SignedIn
@@ -93,7 +53,10 @@ const program = Effect.gen(function*() {
     document.querySelector<HTMLInputElement>('input[name="scenario"][value="success"]')!.checked = true
   }
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="scenario"]')) {
-    listen(input, "change", () => run(Ref.set(scenario, input.value as Scenario)))
+    listen(input, "change", () => {
+      const next = Schema.decodeUnknownOption(Scenario)(input.value)
+      if (Option.isSome(next)) run(Ref.set(scenario, next.value))
+    })
   }
 
   // The session -------------------------------------------------------------
@@ -198,25 +161,3 @@ const program = Effect.gen(function*() {
   yield* Effect.acquireRelease(Effect.sync(() => router.subscribe(status)), (stop) => Effect.sync(stop))
   return yield* Effect.never
 })
-
-// Every failure of the start is typed in E: the browser has no Navigation API, the
-// pages are not one per route, or #view is not there.
-const rootFiber = Effect.runFork(
-  program.pipe(
-    Effect.provide(AppLive),
-    Effect.scoped,
-    Effect.catchTags({
-      NavigationUnsupported: (error) =>
-        Effect.sync(() => {
-          outlet.replaceChildren(heading("Navegador no compatible"), element("p", "view-description", error.message))
-        }),
-      InvalidPages: (error) => Effect.sync(() => outlet.replaceChildren(heading("Páginas incompletas"), element("p", "", error.message))),
-      RootNotFound: (error) => Effect.logError(error.message),
-    }),
-  ),
-)
-
-if (import.meta.hot) {
-  import.meta.hot.accept()
-  import.meta.hot.dispose(() => Effect.runPromise(Fiber.interrupt(rootFiber)))
-}

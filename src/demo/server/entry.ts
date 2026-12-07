@@ -1,12 +1,13 @@
-import { Effect, Layer, Option, Schema } from "effect"
+import { Effect, Layer } from "effect"
 import { parseHTML } from "linkedom"
-import { Session } from "./router"
-import { ServerRouter } from "./router/server"
-import { ApiOrigin, DemoUser, HoldAlice, NextScenario, ProjectApiFake, SignedIn } from "./demo/api.fake"
-import { pages } from "./demo/pages"
-import { QueriesLive } from "./demo/queries"
-import { routes } from "./demo/routes"
-import { dom } from "./demo/views"
+import { Session } from "../../router"
+import { ServerRouter } from "../../router/server"
+import { pages } from "../shared/pages"
+import { QueriesLive } from "../shared/queries"
+import { routes } from "../shared/routes"
+import { ApiOrigin, HoldAlice, NextScenario, ProjectApiFake } from "../shared/services/project-api.fake"
+import { SignedIn, userFromCookie } from "../shared/services/session"
+import { errorView, loadingView, notFoundView } from "../shared/ui/screens.ui"
 
 // The demo's server entry: what `server.ts` loads through Vite (ssrLoadModule) for
 // each page request. The routes and pages are the client's; the DOM is linkedom's.
@@ -22,9 +23,9 @@ export const render = (request: Request, template: string): Promise<Response> =>
     // A document of linkedom's: its window has the document and the DOM's classes.
     // Provisional: see NOTES.md (linkedom) for its limits and how to swap it.
     dom: (html) => parseHTML(html),
-    notFound: (props) => dom(props.document).errorScreen("Página no encontrada", "Ninguna ruta coincide con esta dirección.", null),
-    errorView: (props) => dom(props.document).errorScreen("No se pudo abrir esta página", props.error.message, props.retry),
-    loadingView: (props) => dom(props.document).loadingScreen(),
+    notFound: notFoundView,
+    errorView,
+    loadingView,
     // A project the server does not have is a 404; any other failure, the default 500.
     status: (state) =>
       state.screen._tag === "Failed" && state.screen.error._tag === "LoadFailed" &&
@@ -39,8 +40,7 @@ const services = (request: Request) => {
   // The API the query reads, at the request's own origin: the server has no page to be relative to.
   // Who the request is for: the demo's cookie, as the client's session writes it. The
   // render carries that identity; a client of another session adopts none of it.
-  const cookie = request.headers.get("cookie")?.match(/(?:^|; )demo-user=(\w+)/)?.[1]
-  const user = Option.getOrElse(Schema.decodeUnknownOption(DemoUser)(cookie), () => "alice" as const)
+  const user = userFromCookie(request.headers.get("cookie"))
   return QueriesLive.pipe(
     Layer.provideMerge(ProjectApiFake),
     Layer.provide(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(user), HoldAlice.layer)),

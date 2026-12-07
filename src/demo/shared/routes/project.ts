@@ -1,8 +1,8 @@
 import { Effect, Schema, SchemaGetter } from "effect"
-import { Route } from "../router"
-import type { RoutesOf } from "../router"
-import { ProjectApi, ProjectId } from "./api"
-import { InboxOf, MembersOf, NotesOf, ProjectById, ProjectWithOwner } from "./queries"
+import { Route } from "../../../router"
+import { ProjectId } from "../domain/project"
+import { MembersOf, NotesOf, ProjectById, ProjectWithOwner } from "../queries/project"
+import { ProjectApi } from "../services/project-api"
 
 const projectParams = Schema.Struct({ id: ProjectId })
 
@@ -98,37 +98,3 @@ export const projectLayout = Route.define("/projects/:id", {
   onLoadError: (error) => error.presentation,
   children: [project, projectEdit, projectOwner],
 })
-
-/** The catalog's query, typed: `/?q=atlas`. Its link is `catalog.href({ search: { q } })`,
- * and `catalog.href()` without it, since `q` is optional. */
-const catalogSearch = Schema.Struct({ q: Schema.optional(Schema.String) })
-
-export const catalog = Route.define("/", {
-  id: "catalog",
-  search: catalogSearch,
-  load: ({ search }) => Effect.flatMap(ProjectApi, (api) => api.list(search.q ?? "")),
-  // Every list, whatever it was searched for, answers to "projects".
-  tags: () => ["projects"],
-  staleTime: "10 seconds",
-})
-
-export const activity = Route.define("/activity", {
-  id: "activity",
-  // A real fetch: the browser's HTTP cache answers it when it can, and the
-  // response's Cache-Control says how long the router holds it fresh.
-  load: ({ cache, respond }) => Effect.flatMap(ProjectApi, (api) => api.activity({ cache, respond })),
-  freshness: "http",
-  commit: "immediate",
-})
-
-/** The inbox of whoever is signed in (the panel switches Alice and Bob). Its query's
- * arguments say nothing of who: the router keeps each session's entries apart. */
-export const inbox = Route.define("/inbox", {
-  id: "inbox",
-  load: () => Route.query(InboxOf, {}),
-  commit: "immediate",
-})
-
-export const routes = [catalog, projectLayout, activity, inbox] as const
-/** Every route, the layout's children included: what the router's screens are typed by. */
-export type AppRoute = RoutesOf<(typeof routes)[number]>

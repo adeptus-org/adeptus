@@ -1,6 +1,6 @@
 // The demo with its first screen rendered on the server: `npm run dev:ssr`.
 // Vite in middleware mode serves the client's modules and the demo's API, and loads
-// the server's entry (src/entry-server.ts) for each page, handed a standard Request.
+// the server's entry (src/demo/server/entry.ts) for each page, handed a standard Request.
 // Everything Node-specific is here: the router's handler takes a Request and gives a
 // Response, and would run as it is in a Worker.
 import { readFileSync } from "node:fs"
@@ -47,7 +47,7 @@ export const startSsr = async (port: number) => {
       const request = requestOf(incoming, outgoing, url)
       try {
         const template = await vite.transformIndexHtml(url.pathname, readFileSync("index.html", "utf8"))
-        const { render } = await vite.ssrLoadModule("/src/entry-server.ts")
+        const { render } = await vite.ssrLoadModule("/src/demo/server/entry.ts")
         if (request.signal.aborted) return
         const response: Response = await render(request, template)
         await send(response, outgoing, request.signal)

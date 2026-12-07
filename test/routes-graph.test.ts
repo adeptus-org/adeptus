@@ -29,8 +29,10 @@ function graph(entry: string): ReadonlySet<string> {
 }
 
 it("the demo's routes bring neither the web nor the fake API: a server can import them", () => {
-  const modules = [...graph("src/demo/routes.ts")].map((file) => file.slice(resolve("src").length + 1))
-  expect(modules).toContain("demo/api.ts")
-  expect(modules.filter((file) => file.startsWith("router/web/") || file === "demo/api.fake.ts" || file.endsWith("views.ts")))
-    .toEqual([])
+  const modules = [...graph("src/demo/shared/routes/index.ts")].map((file) => file.slice(resolve("src").length + 1))
+  expect(modules).toContain("demo/shared/services/project-api.ts")
+  expect(modules.filter((file) =>
+    file.startsWith("router/web/") || file.endsWith(".fake.ts") ||
+    file.endsWith(".ui.ts")
+  )).toEqual([])
 })
