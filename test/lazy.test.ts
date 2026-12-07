@@ -113,7 +113,7 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
     yield* close
   })))
 
-it("draws an immediate commit with the app's views while its module cannot be had, and the page on a retry", () =>
+it("fails an immediate commit whose module cannot be had, drawn by the app's views, and draws the page on a retry", () =>
   Effect.runPromise(Effect.gen(function*() {
     const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
     const feed = Route.define("/feed", { id: "feed", load: () => Effect.succeed("feed"), commit: "immediate" })
@@ -125,10 +125,14 @@ it("draws an immediate commit with the app's views while its module cannot be ha
     ]
     const { close, host, memory, router } = yield* mount([home, feed], pages, "/")
 
-    // The URL moves at once; with no module, the app's loading view, then its error view.
+    // The URL moves at once; with no module, the app's loading view, then its error
+    // view. A Ready screen has its views: this one is a failure, with the import's own.
     yield* router.navigate("/feed")
     expect(memory.entries()).toEqual(["/", "/feed"])
-    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Failed"))
+    const screen = router.snapshot().screen
+    expect(screen._tag === "Failed" && screen.error).toMatchObject({ _tag: "ViewUnavailable", routeId: "feed" })
+    expect(screen._tag === "Failed" && screen.error._tag === "ViewUnavailable" && screen.error.cause).toBeInstanceOf(Error)
     expect(host.textContent).toContain("No se pudo preparar esta página.")
     const retry = [...host.querySelectorAll("button")].find((button) => button.textContent === "Reintentar")
     expect(retry).toBeDefined()

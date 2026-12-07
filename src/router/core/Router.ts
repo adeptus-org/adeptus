@@ -160,13 +160,15 @@ export const ReadyScreen = Schema.TaggedStruct("Ready", {
   resources: Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
 })
 
-/** A route's screen whose load failed at the destination. */
+/** A route's screen whose load failed at the destination, or whose views could not
+ * be had by a navigation that could not wait at its origin (Back, a reload, an
+ * `immediate` commit): a Ready screen always has its data and its views. */
 export const FailedScreen = Schema.TaggedStruct("Failed", {
   ...screen,
   routeId: RouteId,
   params: Values,
   search: Values,
-  error: LoadError,
+  error: Schema.Union([LoadError, ViewUnavailable]),
   /** The layouts that loaded: the error is drawn inside the innermost of them. */
   layouts: Schema.Array(LayoutScreen),
 })
@@ -220,7 +222,7 @@ type ScreenOf<Rt, All> = Rt extends AnyRoute ?
       readonly routeId: Rt["id"]
       readonly params: ParamsOf<Rt>
       readonly search: SearchOf<Rt>
-      readonly error: LoadError<ErrorOf<Rt>>
+      readonly error: LoadError<ErrorOf<Rt>> | ViewUnavailable
       readonly layouts: ReadonlyArray<LayoutEntry<All>>
     }>
     | Typed<typeof InvalidScreen.Type, { readonly routeId: Rt["id"] }>
@@ -596,11 +598,12 @@ const loadErrorOf = (routeId: RouteId, cause: Cause.Cause<unknown>): LoadErrorDa
     onNone: (): LoadErrorData => new LoadDefect({ routeId, cause }),
   })
 
-/** Where a route's load error is drawn: where the route says for an error of its
- * own, at the destination for a defect. */
-const placementOf = (at: Found, error: LoadErrorData): ErrorPlacement =>
+/** Where a route's failure is drawn: where the route says for an error of its own,
+ * at the origin for views that could not be had, at the destination for a defect. */
+const placementOf = (at: Found, error: OriginErrorData): ErrorPlacement =>
   Matching.value(error).pipe(
     Matching.tag("LoadFailed", (failed) => at.route.placementOf(failed.error)),
+    Matching.tag("ViewUnavailable", (): ErrorPlacement => "origin"),
     Matching.orElse((): ErrorPlacement => "destination"),
   )
 
@@ -734,7 +737,7 @@ export const make = <Rt extends AnyRoute>(
     }
     const invalid = (url: URL, found: InvalidMatch): ScreenData =>
       ({ _tag: "Invalid", screenId: nextScreen(), href: address(url), routeId: found.route.id, error: found.error })
-    const failed = (url: URL, at: Match, error: LoadErrorData, layouts: ReadonlyArray<LayoutScreen>): ScreenData =>
+    const failed = (url: URL, at: Match, error: OriginErrorData, layouts: ReadonlyArray<LayoutScreen>): ScreenData =>
       ({ _tag: "Failed", screenId: nextScreen(), href: address(url), routeId: at.route.id, params: at.params, search: at.search, error, layouts })
 
     const initialUrl = backend.currentUrl()
@@ -1835,7 +1838,7 @@ export const make = <Rt extends AnyRoute>(
       const commit = committing(request, id, Option.some(found), branch)
       /** Whether a failure stays where the navigation started: the URL has not moved
        * yet, and its route draws that error at its origin. */
-      const staysAtOrigin = (at: Found, error: LoadErrorData) => request.deferred && placementOf(at, error) === "origin"
+      const staysAtOrigin = (at: Found, error: OriginErrorData) => request.deferred && placementOf(at, error) === "origin"
 
       // The views of the screen it leads to get ready beside its data; the commit
       // waits for both. A failure drawn at the destination needs the error's view.
@@ -1978,6 +1981,23 @@ export const make = <Rt extends AnyRoute>(
         }
       })
       type ChainLoaded = Effect.Success<ReturnType<typeof loadChain>>
+      /** What a navigation draws: the page's data with its views, or the level that
+       * failed and why (its load, or views that could not be had). */
+      type Drawable = Result.Result<CacheRead, { readonly at: Found; readonly error: OriginErrorData }>
+      /** Only data that came waits for its views: a failure is drawn without them. A
+       * navigation that can still be held does not move without all of them. One that
+       * cannot draws without a layout's (it stands aside, its page drawn in its place,
+       * until a later screen has it), never without its page's. */
+      const drawable = (chain: ChainLoaded, views: Effect.Effect<Result.Result<void, ViewUnavailable>>): Effect.Effect<Drawable> =>
+        Result.match(chain.outcome, {
+          onFailure: (failure) => Effect.succeed<Drawable>(Result.fail(failure)),
+          onSuccess: (answer) =>
+            Effect.map(views, (prepared) =>
+              Option.match(Option.filter(Result.getFailure(prepared), (error) => request.deferred || error.routeId === route.id), {
+                onNone: (): Drawable => Result.succeed(answer),
+                onSome: (error): Drawable => Result.fail({ at: found, error }),
+              })),
+        })
 
       // An immediate commit moves the URL now and loads in place. It loads what a
       // deferred one would: its layouts and its page, side by side.
@@ -1989,12 +2009,14 @@ export const make = <Rt extends AnyRoute>(
           // The ready views load beside the data, and only the data that came waits for
           // them: a failure is drawn without them. Kept in the router's scope, they go
           // on loading for a retry.
-          const preparing = yield* Effect.forkIn(Effect.ignore(prepare({ routeIds: readyIds, state: "ready" })), scope)
+          const preparing = yield* Effect.forkIn(Effect.result(prepare({ routeIds: readyIds, state: "ready" })), scope)
           const arrive = Effect.gen(function*() {
             const chain = yield* load(false)
-            yield* Effect.when(Fiber.join(preparing), Effect.sync(() => Result.isSuccess(chain.outcome)))
+            // It cannot wait at its origin: views that could not be had take the screen
+            // as a failure, never a Ready screen without them.
+            const outcome = yield* drawable(chain, Fiber.join(preparing))
             yield* Effect.when(
-              Result.match(chain.outcome, {
+              Result.match(outcome, {
                 onFailure: ({ at, error }) =>
                   Effect.gen(function*() {
                     yield* prepareError(at, chain.held)
@@ -2064,7 +2086,7 @@ export const make = <Rt extends AnyRoute>(
           return yield* Result.match(chain, {
             onFailure: (error): Effect.Effect<Decision> => failAtOrigin(error),
             onSuccess: (chain) =>
-              Result.match(chain.outcome, {
+              Effect.flatMap(drawable(chain, Effect.result(Fiber.join(preparing))), Result.match({
                 onFailure: ({ at, error }): Effect.Effect<Decision> =>
                   Bool.match(staysAtOrigin(at, error), {
                     onTrue: () => failAtOrigin(error),
@@ -2074,16 +2096,12 @@ export const make = <Rt extends AnyRoute>(
                         Effect.sync(() => commit({ screen: failed(url, at, error, chain.held) }, chain.startLayouts, false)),
                       ),
                   }),
-                // The data is here, and in the store: a retry finds it while it is fresh. A
-                // navigation that can still be held does not move without its views; one that
-                // cannot (Back, a reload) is drawn with what the renderer has.
-                onSuccess: (answer): Effect.Effect<Decision> =>
-                  Effect.flatMap(Effect.result(Fiber.join(preparing)), (prepared) =>
-                    Option.match(Option.filter(Result.getFailure(prepared), () => request.deferred), {
-                      onSome: (error): Effect.Effect<Decision> => failAtOrigin(error),
-                      onNone: () => arrived(chain, answer, fromEntry),
-                    })),
-              }),
+                // The data and its views are here; the data is in the store too, so a retry
+                // after views that could not be had finds it while it is fresh. Those keep a
+                // navigation that can still be held at its origin; one that cannot (Back, a
+                // reload) draws them as its failure.
+                onSuccess: (answer): Effect.Effect<Decision> => arrived(chain, answer, fromEntry),
+              })),
           })
         })
 

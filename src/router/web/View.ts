@@ -184,7 +184,8 @@ const missingSlot = <Props>(routeId: RouteId, state: string): Slot<Props> => ({
 
 /** A view whose module loads when a screen needs it: not here until it has. */
 const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props> => {
-  const unavailable = (reason: string) => new ViewUnavailable({ routeId, reason })
+  /** The import's own failure, kept as its cause. */
+  const unavailable = (cause: unknown) => new ViewUnavailable({ routeId, reason: reasonOf(cause), cause })
   const loaded = MutableRef.make(Option.none<View<Props>>())
   /** The import under way, and how many wait for it: shared by whoever asks meanwhile. */
   const pending = MutableRef.make(Option.none<{ readonly promise: Promise<View<Props>>; readonly readers: number }>())
@@ -194,13 +195,13 @@ const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props
       MutableRef.set(pending, Option.some({ ...attempt, readers: attempt.readers + 1 }))
       return attempt
     },
-    catch: (error) => unavailable(reasonOf(error)),
+    catch: unavailable,
   })
   const importing = Effect.acquireUseRelease(
     acquire,
     ({ promise }) =>
-      Effect.tryPromise({ try: () => promise, catch: (error) => unavailable(reasonOf(error)) }).pipe(
-        Effect.filterOrFail(Predicate.isFunction, (view) => unavailable(`the module gave ${typeof view}, not a view`)),
+      Effect.tryPromise({ try: () => promise, catch: unavailable }).pipe(
+        Effect.filterOrFail(Predicate.isFunction, (view) => new ViewUnavailable({ routeId, reason: `the module gave ${typeof view}, not a view` })),
         Effect.tap((view) => Effect.sync(() => MutableRef.set(loaded, Option.some(view)))),
       ),
     () =>

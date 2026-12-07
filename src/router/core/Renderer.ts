@@ -71,8 +71,9 @@ export const Renderer = Context.Reference<{
    * committed. The router runs it beside the data of a navigation, and the commit
    * waits for both: a `when-ready` navigation that cannot have it fails at its origin
    * with `ViewUnavailable`, and the URL does not move. What cannot wait (Back, a
-   * reload, an `immediate` commit) is drawn anyway, and the renderer draws what it
-   * has. Left out, there is nothing to get ready.
+   * reload, an `immediate` commit) takes the screen as a `Failed` one with that
+   * error when its page's view cannot be had, and is drawn without a layout's that
+   * cannot. A `Ready` screen has its views. Left out, there is nothing to get ready.
    */
   readonly prepare?: (target: Target) => Effect.Effect<void, ViewUnavailable>
 }>("effect-router/Renderer", { defaultValue: () => ({ show: (_, apply) => apply }) })
