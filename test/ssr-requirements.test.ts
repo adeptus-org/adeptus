@@ -47,3 +47,39 @@ const needing = ServerRouter.handler({
 })
 // @ts-expect-error Edition is the caller's to give.
 export const open: Effect.Effect<Response> = needing(new Request("https://ssr.test/"))
+
+class Writes extends Context.Service<Writes, { readonly save: Effect.Effect<void> }>()("ssr-requirements/Writes") {}
+class Reader extends Context.Service<Reader, string>()("ssr-requirements/Reader") {}
+
+// A route whose action writes through a service only the browser has.
+const editable = Route.define("/", {
+  id: "editable",
+  load: () => Route.query(Headline, {}),
+  actions: ({ action }) => ({ save: action({ run: () => Effect.flatMap(Writes, (writes) => writes.save) }) }),
+})
+const drawing = ServerRouter.handler({
+  routes: [editable],
+  pages: [Page.of(editable, { views: { ready: ({ document, data }) => document.createTextNode(data) } })],
+  template: "<html><body><main id=view></main></body></html>",
+  dom: (html) => parseHTML(html),
+  requestLayer: () => Headline.toLayer(() => Effect.succeed("editable")),
+})
+// The server draws it, and runs no action: nothing is asked for the action's writes.
+export const readsOnly: Effect.Effect<Response> = drawing(new Request("https://ssr.test/"))
+
+// A service a load reads is still the caller's to give.
+const reading = Route.define("/", { id: "reading", load: () => Effect.map(Reader, (reader) => reader) })
+const readingHandler = ServerRouter.handler({
+  routes: [reading],
+  pages: [Page.of(reading, { views: { ready: ({ document, data }) => document.createTextNode(data) } })],
+  template: "<html><body><main id=view></main></body></html>",
+  dom: (html) => parseHTML(html),
+})
+// @ts-expect-error Reader is read by the load.
+export const loadNeeds: Effect.Effect<Response> = readingHandler(new Request("https://ssr.test/"))
+
+it("draws a route whose action needs a service only the browser has, without it", async () => {
+  const response = await Effect.runPromise(readsOnly)
+  expect(response.status).toBe(200)
+  expect(await response.text()).toContain("editable")
+})

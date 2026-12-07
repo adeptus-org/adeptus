@@ -585,6 +585,12 @@ export interface DefinedRoute<
     readonly services:
       | Exclude<R | ResourceServices<Res> | ActionServices<Acts> | ServicesOf<Ch[number]>, GuardsGive<G> | Store | Scope.Scope>
       | Exclude<GuardsNeed<G>, Scope.Scope>
+    /** What reading the branch needs, its guards, loads and resources and its
+     * children's, without what only its actions use: what a server that draws it,
+     * and runs no action, asks for. */
+    readonly reads:
+      | Exclude<R | ResourceServices<Res> | ReadServicesOf<Ch[number]>, GuardsGive<G> | Store | Scope.Scope>
+      | Exclude<GuardsNeed<G>, Scope.Scope>
     readonly actions: Acts
     readonly children: Ch[number]
     readonly resources: ResourceStates<Res>
@@ -596,6 +602,9 @@ export type SearchOf<Rt> = Rt extends { readonly "~types": { readonly search: in
 export type DataOf<Rt> = Rt extends { readonly "~types": { readonly data: infer D } } ? D : never
 export type ErrorOf<Rt> = Rt extends { readonly "~types": { readonly error: infer E } } ? E : never
 export type ServicesOf<Rt> = Rt extends { readonly "~types": { readonly services: infer R } } ? R : never
+/** What reading a route needs (its guards, loads and resources, its children's), without
+ * what only its actions use. */
+export type ReadServicesOf<Rt> = Rt extends { readonly "~types": { readonly reads: infer R } } ? R : never
 export type ResourcesOf<Rt> = Rt extends { readonly "~types": { readonly resources: infer X } } ? X : never
 /** A route and every route under it, its layouts' children included. */
 export type TreeOf<Rt> = Rt | (Rt extends { readonly "~types": { readonly children: infer C } } ? [C] extends [never] ? never

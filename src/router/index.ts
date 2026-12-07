@@ -38,6 +38,7 @@ export type {
   IntentOf,
   LoadContext,
   ParamsOf,
+  ReadServicesOf,
   ResourcesOf,
   RoutesOf,
   SearchOf,
