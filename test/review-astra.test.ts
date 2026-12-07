@@ -1,5 +1,5 @@
 // The eight cases of the Effect 4.2.0 review of 1404368: each one as the app sees it.
-import { Clock, Context, Deferred, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect"
+import { Clock, Context, Deferred, Effect, Fiber, Layer, Schema, Stream, SubscriptionRef } from "effect"
 import type { Duration } from "effect"
 import { parseHTML } from "linkedom"
 import { KeyValueStore } from "effect/persistence"
@@ -188,5 +188,37 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
       expect(yield* w.Feed.get({})).toBe("feed #1")
       expect(w.fetches).toEqual(["feed"])
     }))
+  })
+})
+
+describe("a query's load made old while it ran, and loaded again", () => {
+  it("is timed by what the attempt that was kept said, not by the one dropped", async () => {
+    const gate = Effect.runSync(Deferred.make<void>())
+    const started = Effect.runSync(Deferred.make<void>())
+    let fetches = 0
+    class Item extends Query.Service<Item>()("test/astra/5/Item", { success: Schema.String }) {
+      static readonly layer = this.toLayer((_, { respond }) =>
+        Effect.gen(function*() {
+          fetches++
+          // The first attempt says it is good for two minutes, and is made old before it ends;
+          // the second says nothing: no read may reuse it.
+          if (fetches === 1) {
+            respond(new Headers({ "cache-control": "max-age=120" }))
+            yield* Deferred.succeed(started, undefined)
+            yield* Deferred.await(gate)
+          }
+          return `item #${fetches}`
+        })
+      )
+    }
+    await withClock(Effect.gen(function*() {
+      const first = yield* Effect.forkChild(Item.get({}))
+      yield* Deferred.await(started)
+      yield* Item.invalidate({})
+      yield* Deferred.succeed(gate, undefined)
+      expect(yield* Fiber.join(first)).toBe("item #2")
+      expect(yield* Item.get({})).toBe("item #3")
+      expect(fetches).toBe(3)
+    }), Item.layer)
   })
 })

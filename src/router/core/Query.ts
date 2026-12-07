@@ -297,8 +297,10 @@ export const read = (
       freshness: () => heard.timing(Option.some(definition)),
       tags: () => [tagOf(definition.name), ...definition.tags(args)],
       // The fetch's own signal, aborted when the fetch ends or is interrupted. A query
-      // built from others (its fetcher `get`s them) is told when they change.
-      load: Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
+      // built from others (its fetcher `get`s them) is told when they change. Each
+      // attempt is timed by its own response: one the store drops and loads again
+      // leaves nothing of what it said.
+      load: Effect.andThen(Effect.sync(heard.again), Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
         fetcher(args, {
           signal: AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]),
           cache: options.cache ?? revalidating(options.force || store.knows(key)),
@@ -306,7 +308,7 @@ export const read = (
         })))), ({ bound, data }) => {
         heard.bind(bound)
         return data
-      }),
+      })),
     })
     // Told to a load that listens: which entry it read, and whether it may be kept.
     yield* Effect.forEach(Option.toArray(reads), (listening) =>
