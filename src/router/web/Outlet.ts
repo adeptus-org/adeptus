@@ -8,7 +8,7 @@ import type { PageInfo, SubmitStatus, Views, ViewTools } from "./View"
 import { actionKeyOf, LinkState } from "../core/Router"
 import type { ActionRun, ActionRunStatus, LayoutScreen, Router, RouterState } from "../core/Router"
 import { detached } from "../core/services"
-import { Dom, isForm, isParent, isSubmitter } from "./Dom"
+import { Dom, isFocusable, isForm, isParent, isSubmitter } from "./Dom"
 import * as Marks from "./Marks"
 import { contentOf, FramePlan, plan, Plan, told } from "./OutletPlan"
 import type { Content, Fallbacks, MountedFrame, MountedLayout, MountedPage } from "./OutletPlan"
@@ -432,6 +432,30 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
       )
 
     /**
+     * Draws the route's frame again around the page that stays (its address is
+     * another: a search of the same screen). The page's nodes move into the new slot
+     * as they are, with what was typed in them, and the focus goes back where it was.
+     * If the frame throws, nothing on screen changes.
+     */
+    const reframe = (on: OnScreen<Rt>, framed: typeof FramePlan.cases.Mount.Type): Applied<Rt> => {
+      const into = targetOf(on.levels)
+      const page = Array.from(Option.match(on.frame, { onNone: () => into, onSome: (frame) => frame.slot }).childNodes)
+      const focused = Option.fromNullishOr(into.ownerDocument.activeElement).pipe(
+        Option.filter((element) => page.some((node) => node.contains(element))),
+        Option.filter(isFocusable),
+      )
+      return Result.mapBoth(mountFrame(framed, into), {
+        onSuccess: (frame): OnScreen<Rt> => {
+          frame.slot.replaceChildren(...page)
+          for (const element of Option.toArray(focused)) element.focus({ preventScroll: true })
+          end(Option.toArray(on.frame))
+          return { ...on, frame: Option.some(frame) }
+        },
+        onFailure: (error): Stopped<Rt> => ({ shown: on, error }),
+      })
+    }
+
+    /**
      * Draws the page and puts it in the document, in one mount: if its view or its
      * frame's throws, what the page subscribed to ends with it. The route's frame,
      * drawn with its params alone, stays while its state changes on the same address;
@@ -475,12 +499,18 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     /** Does what was decided: what is on screen, and the plan, to what is on screen next. */
     const apply = (on: OnScreen<Rt>, screen: ScreenShown, planned: Plan): Applied<Rt> =>
       Plan.match(planned, {
-        Keep: ({ layouts, tell }) =>
-          Result.succeed({
+        Keep: ({ layouts, tell, frame }) => {
+          const kept: OnScreen<Rt> = {
             levels: toldLevels(on.levels, layouts),
             frame: on.frame,
             page: Option.map(on.page, (page) => toldPage(page, tell)),
-          }),
+          }
+          return FramePlan.match(frame, {
+            None: () => Result.succeed(kept),
+            Keep: () => Result.succeed(kept),
+            Mount: (framed) => reframe(kept, framed),
+          })
+        },
         Mount: (mounting) => {
           // What goes: the layouts the screen does not keep, the page (the screen is
           // another's, drawn or not), and the frame unless the page is drawn in it.

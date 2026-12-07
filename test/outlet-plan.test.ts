@@ -143,6 +143,13 @@ describe("the route's frame", () => {
     expect(frameOf(ready(2, "framed"), Option.some({ routeId: "page", href: "/framed" }), views)._tag).toBe("Mount")
   })
 
+  it("is drawn again around a page that stays at another address of the same screen", () => {
+    const screen = ready(2, "framed")
+    const at = (href: string): Mounted => ({ ...showing(screen), frame: Option.some({ routeId: "framed", href }) })
+    expect(plan(at("/framed"), screen, views, fallbacks)).toMatchObject({ _tag: "Keep", frame: { _tag: "Keep" } })
+    expect(plan(at("/framed?tab=a"), screen, views, fallbacks)).toMatchObject({ _tag: "Keep", frame: { _tag: "Mount", href: "/framed" } })
+  })
+
   it("is none for a route without one, an address that does not decode, and no route", () => {
     expect(frameOf(ready(1, "plain"), Option.none(), views)._tag).toBe("None")
     expect(frameOf(invalid, Option.none(), views)._tag).toBe("None")

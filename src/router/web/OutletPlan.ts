@@ -232,11 +232,13 @@ export const frameOf = (screen: ScreenData, mounted: Option.Option<MountedFrame>
 
 /** What the outlet does for a state of the router. */
 export const Plan = Schema.Union([
-  /** The page on screen stays, under the layouts it has: nothing is mounted, and the
-   * page is told its content if that changed. */
+  /** The page on screen stays, under the layouts it has: nothing of it is mounted,
+   * and it is told its content if that changed. Its frame is drawn again around it
+   * when the address it was drawn for is another (a search of the same screen). */
   Schema.TaggedStruct("Keep", {
     layouts: Schema.Array(LayoutScreen),
     tell: Schema.Option(Content),
+    frame: FramePlan,
   }),
   /** Another page is drawn, under the first `kept` layouts on screen; the rest of
    * `layouts` are mounted anew. */
@@ -260,7 +262,8 @@ const pageContent: (screen: ScreenData) => Option.Option<Content> = Screen.match
  * Decides what the outlet does to show `screen` over what is `mounted`.
  *
  * The page stays when it is the same screen (by its id) under the same layouts: it is
- * then told its content, if that is another. Otherwise it is drawn anew, under the
+ * then told its content, if that is another, and its frame is drawn for the address
+ * it is at now, if that is another. Otherwise it is drawn anew, under the
  * layouts that stay; a layout that changes takes the frame and the page under it.
  */
 export const plan = (mounted: Mounted, screen: ScreenData, views: Lookup, fallbacks: Fallbacks): Plan => {
@@ -277,6 +280,7 @@ export const plan = (mounted: Mounted, screen: ScreenData, views: Lookup, fallba
         onNone: () => Option.some(next),
         onSome: (was) => told(was, next),
       })),
+      frame: frameOf(screen, mounted.frame, views),
     }),
     onNone: (): Plan => ({
       _tag: "Mount",
