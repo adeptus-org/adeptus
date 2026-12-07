@@ -40,8 +40,8 @@ import type { Freshness } from "./Freshness"
  *   expiry and invalidation moves its clock; a load writes only if neither its key
  *   nor a tag of its data moved since it started, so a late answer never overwrites
  *   a later one.
- * - Behind memory, `Persistence` over the `KeyValueStore` the Layer chooses (memory,
- *   `sessionStorage`, `localStorage`) keeps what a read names a schema for, with the
+ * - Behind memory, `Persistence` over the `KeyValueStore` the Layer chooses (memory
+ *   here; a storage of the platform, as `web/WebStore` gives) keeps what a read names a schema for, with the
  *   times its response allowed. Each key also has a version there: a token written
  *   with every value, which tells a snapshot in a history entry from whatever was
  *   written after it, in this tab or another.
@@ -1024,13 +1024,3 @@ export const layer: Layer.Layer<Store, never, KeyValueStore.KeyValueStore> = Lay
 
 /** Nothing outlives the document: the default for tests. */
 export const layerMemory: Layer.Layer<Store> = layer.pipe(Layer.provide(KeyValueStore.layerMemory))
-
-/** The tab's: outlives a reload, not the tab. */
-export const layerSessionStorage: Layer.Layer<Store> = layer.pipe(
-  Layer.provide(KeyValueStore.layerStorage(() => sessionStorage)),
-)
-
-/** Every tab's, and outlives the browser. */
-export const layerLocalStorage: Layer.Layer<Store> = layer.pipe(
-  Layer.provide(KeyValueStore.layerStorage(() => localStorage)),
-)

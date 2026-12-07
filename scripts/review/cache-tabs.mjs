@@ -8,6 +8,7 @@ import assert from "node:assert/strict"
 const testModule = `
 import { Effect, Schema } from "effect"
 import { Store } from "/src/router/advanced"
+import { WebStore } from "/src/router/web/advanced"
 export const write = async (value) => {
   const original = Storage.prototype.getItem;
   let armed = true;
@@ -27,7 +28,7 @@ export const write = async (value) => {
       const cache = yield* Store.Store;
       yield* cache.read("shared", { staleMillis: 60_000, force: true, load: Effect.succeed(value), schema: Schema.String });
       return yield* cache.version("shared");
-    }).pipe(Effect.provide(Store.layerLocalStorage)));
+    }).pipe(Effect.provide(WebStore.layerLocalStorage)));
   } finally { Storage.prototype.getItem = original; }
 };
 export const current = (seen) => Effect.runPromise(Effect.gen(function* () {
@@ -35,7 +36,7 @@ export const current = (seen) => Effect.runPromise(Effect.gen(function* () {
   const current = [];
   for (const token of seen) current.push(yield* cache.isCurrent("shared", token));
   return { version: yield* cache.version("shared"), current };
-}).pipe(Effect.provide(Store.layerLocalStorage)));
+}).pipe(Effect.provide(WebStore.layerLocalStorage)));
 `
 const waiters = []
 const server = await createServer({logLevel: "error", server: { host: "127.0.0.1", port: 0 }, plugins: [{
