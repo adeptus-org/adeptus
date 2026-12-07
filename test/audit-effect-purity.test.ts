@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // From the second Effect audit (route-query c3f242d): time, logs and state changes
 // go through Effect, so a test owns them.
-import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope, Option } from "effect"
 import { parseHTML } from "linkedom"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
@@ -141,18 +141,18 @@ it("the store's writes of many keys keep counting, one at a time per key", () =>
       concurrency: "unbounded",
       discard: true,
     })
-    expect(keys.map((key) => store.peek(key, Infinity)?.data)).toEqual(keys.map(() => 3))
+    expect(keys.map((key) => Option.getOrNull(store.peek(key))?.data)).toEqual(keys.map(() => 3))
   }).pipe(Effect.provide(Store.layerMemory)))))
 
 it("a value held goes stale when the TestClock says so", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const store = yield* Store.Store
     yield* store.read("k", { staleMillis: 1_000, force: false, load: Effect.succeed(1) })
-    expect(store.peek("k", 1_000)?.stale).toBe(false)
+    expect(Option.getOrNull(store.peek("k"))?.stale).toBe(false)
     yield* TestClock.adjust("999 millis")
     expect((yield* store.read("k", { staleMillis: 1_000, force: false, load: Effect.succeed(2) })).source).toBe("cache")
     yield* TestClock.adjust("1 millis")
-    expect(store.peek("k", 1_000)?.stale).toBe(true)
+    expect(Option.getOrNull(store.peek("k"))?.stale).toBe(true)
   }).pipe(Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))))
 
 it("two changes of one layout's resources at once both stay", () =>

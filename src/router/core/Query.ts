@@ -220,7 +220,7 @@ export interface Read {
  * time or than any entry it read, and not at all past one `no-store`. */
 export const boundByReads = (store: StoreShape, read: ReadonlyMap<string, Read>, ownMillis: number): Effect.Effect<Option.Option<Freshness.Freshness>> =>
   Effect.map(
-    Effect.forEach([...read.keys()], (key) => Effect.map(store.lifetime(key), Option.fromNullishOr)),
+    Effect.forEach([...read.keys()], (key) => store.lifetime(key)),
     (lifetimes) => bound([...read.values()], Arr.getSomes(lifetimes), ownMillis),
   )
 

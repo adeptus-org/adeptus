@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Schema, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Store } from "../src/router/advanced"
@@ -32,10 +32,10 @@ it("a write waiting on its version keeps the schema a read installed meanwhile",
   )
   yield* Deferred.succeed(release, undefined)
   yield* Fiber.join(writer)
-  expect(store.peek("counter", Infinity)?.data).toBe(2)
+  expect(Option.getOrNull(store.peek("counter"))?.data).toBe(2)
   // The schema is still the key's: a write that does not fit it is refused.
   const wrong = yield* Effect.exit(store.set(Store.key<string>("counter"), "two"))
   expect(Exit.isFailure(wrong) && Cause.hasDies(wrong.cause)).toBe(true)
-  expect(store.peek("counter", Infinity)?.data).toBe(2)
+  expect(Option.getOrNull(store.peek("counter"))?.data).toBe(2)
   yield* Fiber.interrupt(reader)
 })))

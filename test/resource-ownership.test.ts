@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, Schema, Stream } from "effect"
+import { Deferred, Effect, Layer, Schema, Stream, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
@@ -53,7 +53,7 @@ it("draws no-store resources in their layout and page without writing either to 
     expect(router.snapshot().screen).toMatchObject({
       resources: { label: { value: "page" } }, layouts: [{ resources: { label: { value: "layout" } } }],
     })
-    for (const id of ["layout", "page"]) expect(router.store.peek(Label.keyOf({ id })!, Infinity)).toBeNull()
+    for (const id of ["layout", "page"]) expect(Option.getOrNull(router.store.peek(Label.keyOf({ id })!))).toBeNull()
     expect(memory.backend.currentState() ?? {}).not.toHaveProperty(["effect-router", "resources", "label"])
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Label.toLayer(({ id }, fetch) =>
     Effect.sync(() => { fetch.respond(new Headers({ "cache-control": "no-store" })); return id })))))))
@@ -96,9 +96,9 @@ it("expires a resource at its HTTP max-age minus Age under must-revalidate", () 
     yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" &&
       screen.resources.label._tag === "Ready")))
     const key = Label.keyOf({ id: "timed" })!
-    expect(yield* router.store.lifetime(key)).toEqual({ freshFor: 2000, usableFor: 2000 })
+    expect(yield* router.store.lifetime(key)).toEqual(Option.some({ freshFor: 2000, usableFor: 2000 }))
     yield* TestClock.adjust("2 seconds")
-    expect(router.store.peek(key, Infinity)).toBeNull()
+    expect(Option.getOrNull(router.store.peek(key))).toBeNull()
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://app.test/"),
     Label.toLayer((_, fetch) => Effect.sync(() => {
       fetch.respond(new Headers({ "cache-control": "max-age=5, must-revalidate", age: "3" }))

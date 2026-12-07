@@ -1,6 +1,6 @@
 // What the models in specs/ found, each replayed on the code as the order of
 // events its counterexample gives: they pass now that each is fixed.
-import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { afterEach, expect, it } from "vitest"
 import { Route, Router } from "../src/router"
@@ -21,11 +21,11 @@ it("a load that lands while a patch is pending does not count the change twice",
   // The revalidation read the server after it applied the change: 1.
   yield* Deferred.succeed(answer, 1)
   expect((yield* Fiber.join(reader)).data).toBe(1)
-  expect(store.peek(fav, Infinity)?.data).toBe(1)
+  expect(Option.getOrNull(store.peek(fav))?.data).toBe(1)
   yield* store.keep(fav, 1)
-  expect(store.peek(fav, Infinity)?.data).toBe(1)
+  expect(Option.getOrNull(store.peek(fav))?.data).toBe(1)
   // Not written: what is shown is stale, and the action's refresh loads it.
-  expect(store.peek(fav, Infinity)?.stale).toBe(true)
+  expect(Option.getOrNull(store.peek(fav))?.stale).toBe(true)
   expect((yield* store.read(fav, { staleMillis: 60_000, force: true, load: Effect.succeed(1) })).data).toBe(1)
 })))
 

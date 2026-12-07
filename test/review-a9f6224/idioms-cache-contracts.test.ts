@@ -46,7 +46,7 @@ it("a slow persistence read cannot restore data over a later cache.set", () => r
   yield* cache.set(key, "edit v2")
   yield* Deferred.succeed(release, undefined)
   const result = yield* Fiber.join(read)
-  expect({ returned: result.data, inMemory: cache.peek(key, Infinity)?.data })
+  expect({ returned: result.data, inMemory: Option.getOrNull(cache.peek(key))?.data })
     .toEqual({ returned: "edit v2", inMemory: "edit v2" })
 })))
 
@@ -68,7 +68,7 @@ it("interrupting a write cannot leave updated memory and an accepted obsolete sn
   const write = yield* Effect.forkChild(cache.set(key, "v2"))
   yield* Deferred.await(started)
   yield* Fiber.interrupt(write)
-  const data = cache.peek(key, Infinity)?.data
+  const data = Option.getOrNull(cache.peek(key))?.data
   const acceptsOld = yield* cache.isCurrent(key, old)
   expect(data === "v2" && acceptsOld).toBe(false)
 })))

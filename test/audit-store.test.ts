@@ -1,5 +1,5 @@
 // From the Effect audit of 454e357: the store's shared keys.
-import { Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schema, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
@@ -32,7 +32,7 @@ it("two updates of one key, one held at the version, both count", () => run(Effe
   yield* Deferred.succeed(release, undefined)
   yield* Fiber.join(first)
   yield* Fiber.join(second)
-  expect(store.peek(counter, Infinity)?.data).toBe(2)
+  expect(Option.getOrNull(store.peek(counter))?.data).toBe(2)
 })))
 
 // Data of two types under one key was a route's own `key` with a `persist.data` each;

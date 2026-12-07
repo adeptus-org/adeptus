@@ -313,8 +313,8 @@ const entryOf = (
  * not hold, or whose value does not encode. */
 const shipped = (store: Store.StoreShape, key: string, query: AnyRouteQuery): Effect.Effect<Option.Option<ShippedEntry>> =>
   Effect.gen(function*() {
-    const held = Option.fromNullishOr(store.peek(key, Number.POSITIVE_INFINITY))
-    const lifetime = Option.fromNullishOr(yield* store.lifetime(key))
+    const held = store.peek(key)
+    const lifetime = yield* store.lifetime(key)
     return yield* Option.match(Option.all({ held, lifetime }), {
       onNone: () => Effect.succeedNone,
       onSome: ({ held, lifetime }) => Effect.gen(function*() {
@@ -457,8 +457,7 @@ const respond = <const Routes extends ReadonlyArray<AnyRoute>, const Pages exten
           Effect.option(Effect.map(Query.entryKey(one.query.source.definition, one.query.args), (key) => ({ ...one, key })))))
         const withBranch = new Set(ofBranch.map((entry) => entry.key))
         const news = Arr.dedupeWith(keyed, sameKey).filter(({ key }) => !withBranch.has(key))
-        const isFresh = ({ key, query }: { readonly key: string; readonly query: AnyRouteQuery }) =>
-          router.store.peek(key, query.source.definition.staleMillis)?.stale === false
+        const isFresh = ({ key }: { readonly key: string }) => Option.exists(router.store.peek(key), (held) => !held.stale)
         const fresh = news.filter(isFresh)
         const late = news.filter(Predicate.not(isFresh))
         const entries = Arr.getSomes(yield* Effect.forEach(fresh, ({ key, query }) => shipped(router.store, key, query)))
@@ -609,7 +608,7 @@ const lateEntry = (pending: Pending, render: string, identity: string, store: St
     return yield* Option.match(result, {
       onNone: () => Effect.succeedNone,
       onSome: (result) => Effect.gen(function*() {
-        const lifetime = (yield* store.lifetime(key)) ?? SPENT
+        const lifetime = Option.getOrElse(yield* store.lifetime(key), () => SPENT)
         const builtFrom = yield* store.dependencies(key)
         const entry: LateEntry = { render, identity, entry: entryOf(key, query, lifetime, result, builtFrom) }
         return Option.some(
