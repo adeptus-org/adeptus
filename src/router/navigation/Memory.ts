@@ -88,7 +88,7 @@ export const makeMemory = (
     const moved = (kind: "traverse" | "reload", info: RouterInfo) => {
       const { url, state } = at()
       for (const { runner } of Option.toArray(MutableRef.get(listener))) {
-        go(runner, { url, kind, deferred: false, formData: null, info, key: null, entryState: state, drawnByBrowser: false }, () => undefined)
+        go(runner, { url, kind, deferred: false, formData: null, info, key: null, entryState: state }, () => undefined)
       }
     }
 
@@ -125,7 +125,7 @@ export const makeMemory = (
             return now(commit)
           },
           onSome: ({ runner }) =>
-            go(runner, { url, kind, deferred: true, formData: null, info, key: info.key ?? null, entryState: state, drawnByBrowser: false }, commit),
+            go(runner, { url, kind, deferred: true, formData: null, info, key: info.key ?? null, entryState: state }, commit),
         })
       },
       traverse: (delta) => {

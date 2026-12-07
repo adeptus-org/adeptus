@@ -30,6 +30,25 @@ export class BrowserNavigation extends Context.Service<BrowserNavigation, {
   readonly mode: CommitMode
 }>()("effect-router/BrowserNavigation") {}
 
+/** The navigation a screen is drawn for, as a renderer of the web reads it: what
+ * started it (the link, or the form's submitter) and whether the browser drew a
+ * transition for it already (a swipe back). The browser's history provides it to
+ * the drawing of each screen it commits; elsewhere (a screen drawn by nobody's
+ * navigation, a history in memory) there is none. */
+export interface Drawing {
+  readonly source: Element | null
+  readonly drawnByBrowser: boolean
+}
+export const DrawingNavigation = Context.Reference<Option.Option<Drawing>>("effect-router/DrawingNavigation", {
+  defaultValue: () => Option.none(),
+})
+
+/** What the event that started a navigation says of its drawing. */
+const drawingOf = (event: NavigateEvent): Drawing => ({
+  source: event.sourceElement ?? null,
+  drawnByBrowser: event.hasUAVisualTransition,
+})
+
 /** What goes in `navigation.navigate(url, { info })`: the router's own, and the
  * emulation's marker. Read back from a `navigate` event, where any code may have put
  * anything, it is decoded. */
@@ -157,7 +176,7 @@ const makeBrowser = (preferred?: CommitMode) =>
         // each is for. A marker that names none of them (used already, or copied by other
         // code) is no commit, and the navigation is taken as any other.
         const commitCount = MutableRef.make(0)
-        const commits = new Map<string, { readonly decided: Commit; readonly href: string }>()
+        const commits = new Map<string, { readonly decided: Commit; readonly href: string; readonly drawing: Drawing }>()
         const takeCommit = (envelope: InfoEnvelope) =>
           Option.flatMap(Option.fromUndefinedOr(envelope.commit), (marker) => {
             const waiting = Option.fromNullishOr(commits.get(marker))
@@ -168,6 +187,8 @@ const makeBrowser = (preferred?: CommitMode) =>
           readonly request: NavigationRequest
           readonly kind: Holdable
           readonly fiber: Fiber.Fiber<Decision>
+          /** The drawing of the event that started it, which a replay carries on. */
+          readonly drawing: Drawing
         }
         // Ownership of the same decision moves from the interrupted event to
         // the replay. Its original form, source, guard and loader stay together.
@@ -230,19 +251,20 @@ const makeBrowser = (preferred?: CommitMode) =>
             onSome: ({ left, top }) => window.scrollTo({ left, top, behavior: "instant" }),
           })
         })
-        /** Draws what was decided, then puts the scroll back. Not tied to the event's
-         * signal: a screen being drawn is drawn whole. */
-        const drawn = (decided: Option.Option<Decision>, event: NavigateEvent): Effect.Effect<void> =>
+        /** Draws what was decided, with the drawing of the event that started it, then
+         * puts the scroll back. Not tied to the event's signal: a screen being drawn is
+         * drawn whole. */
+        const drawn = (decided: Option.Option<Decision>, event: NavigateEvent, drawing: Drawing): Effect.Effect<void> =>
           Option.match(Option.filter(decided, isCommit), {
             onNone: () => scrolled(event),
-            onSome: (commit) => Effect.andThen(commit.render, Bool.match(commit.inPlace, {
+            onSome: (commit) => Effect.andThen(Effect.provideService(commit.render, DrawingNavigation, Option.some(drawing)), Bool.match(commit.inPlace, {
               // The same screen, updated: the page stays where the reader left it.
               onTrue: () => Effect.void,
               onFalse: () => scrolled(event),
             })),
           })
-        const commitHandler = (decided: Option.Option<Decision>, event: NavigateEvent) =>
-          handle(drawn(decided, event))
+        const commitHandler = (decided: Option.Option<Decision>, event: NavigateEvent, drawing: Drawing) =>
+          handle(drawn(decided, event, drawing))
 
         /** Makes again the navigation whose decision is waiting, which a navigation
          * that is not the router's to decide (a fragment, an action) interrupted. */
@@ -282,7 +304,7 @@ const makeBrowser = (preferred?: CommitMode) =>
               const fiber = runner.start({ ...request, entryState: state })
               // The decision stops with the event; the screen, once decided, is drawn whole.
               runner.interruptOn(event.signal, fiber)
-              yield* drawn(Option.some(yield* Fiber.join(fiber)), event)
+              yield* drawn(Option.some(yield* Fiber.join(fiber)), event, drawingOf(event))
             })),
           })
         }
@@ -315,12 +337,14 @@ const makeBrowser = (preferred?: CommitMode) =>
         const precommitted = ({ event, request, kind, resumed }: Held) => {
           const decided = MutableRef.make(Option.none<Commit>())
           const owner = MutableRef.make(Option.none<Waiting>())
+          const drawing = MutableRef.make(drawingOf(event))
           event.intercept({
             focusReset: "manual",
             scroll: "manual",
             precommitHandler: handle(Effect.gen(function*() {
               claim(event)
-              const attempt = Option.getOrElse(resumed, (): Attempt => ({ request, kind, fiber: runner.start(request) }))
+              const attempt = Option.getOrElse(resumed, (): Attempt => ({ request, kind, fiber: runner.start(request), drawing: drawingOf(event) }))
+              MutableRef.set(drawing, attempt.drawing)
               const own = owning(attempt, event.signal)
               MutableRef.set(owner, Option.some(own))
               // The attempt's own end stops the waiting. This handler's interruption does
@@ -340,7 +364,7 @@ const makeBrowser = (preferred?: CommitMode) =>
             }), event.signal),
             handler: () => {
               for (const own of Option.toArray(MutableRef.get(owner))) own.detach()
-              return commitHandler(MutableRef.get(decided), event)()
+              return commitHandler(MutableRef.get(decided), event, MutableRef.get(drawing))()
             },
           })
         }
@@ -353,7 +377,7 @@ const makeBrowser = (preferred?: CommitMode) =>
           const fiber = runner.start(request)
           const again = (decided: Commit) => {
             const commit = `${url.href}#${MutableRef.incrementAndGet(commitCount)}`
-            commits.set(commit, { decided, href: url.href })
+            commits.set(commit, { decided, href: url.href, drawing: drawingOf(event) })
             keepPosition()
             const result = navigation.navigate(url.href, {
               history: kind,
@@ -398,7 +422,6 @@ const makeBrowser = (preferred?: CommitMode) =>
             key: info.key ?? sourceKey(event),
             source: event.sourceElement ?? null,
             entryState: event.destination.getState(),
-            drawnByBrowser: event.hasUAVisualTransition,
           }
           Option.match(holdable, {
             onNone: () => moved(event, request),
@@ -440,8 +463,8 @@ const makeBrowser = (preferred?: CommitMode) =>
           const info = envelope.effectRouter
           Option.match(Option.filter(takeCommit(envelope), (commit) => commit.href === url.href), {
             // Emulated: the second half of a navigation that is decided already.
-            onSome: ({ decided }) =>
-              event.intercept({ focusReset: "manual", scroll: "manual", handler: commitHandler(Option.some(decided), event) }),
+            onSome: ({ decided, drawing }) =>
+              event.intercept({ focusReset: "manual", scroll: "manual", handler: commitHandler(Option.some(decided), event, drawing) }),
             onNone: () => taken(event, url, info, resumed),
           })
         }

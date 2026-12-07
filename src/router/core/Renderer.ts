@@ -24,16 +24,11 @@ import type { Screen } from "./Router"
 export const Cause = Schema.Literals(["first", "navigation", "arrived"])
 export type Cause = typeof Cause.Type
 
-/** What a change of screen is, besides the screens: why, and whether the browser
- * drew it already. */
+/** What a change of screen is, besides the screens: why. What a platform knows of
+ * the navigation behind it (on the web, what was pressed) its renderer reads from
+ * the platform's own services, never from the core. */
 export const ChangeInfo = Schema.Struct({
   cause: Cause,
-  /** The browser drew a transition for it already (a swipe back). */
-  drawnByBrowser: Schema.Boolean,
-  /** What started the navigation, as the navigation layer has it (the element, on
-   * the web): what a renderer can carry into the new screen. Null when nothing did.
-   * Opaque: the core never looks into it. */
-  source: Schema.Unknown,
 })
 export type ChangeInfo = typeof ChangeInfo.Type
 
