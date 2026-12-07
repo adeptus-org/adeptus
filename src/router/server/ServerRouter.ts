@@ -564,7 +564,7 @@ const streaming = Effect.fnUntraced(function*(
     Option.none<string>(),
   )
   const late = Stream.fromIterable(loads).pipe(
-    Stream.mapEffect((fiber) => Effect.raceFirst(Fiber.join(fiber), outlived), { concurrency: "unbounded", unordered: true }),
+    Stream.mapEffect((fiber) => Effect.raceFirst(settled(fiber), outlived), { concurrency: "unbounded", unordered: true }),
     Stream.map(Option.toArray),
     Stream.flattenIterable,
   )
@@ -576,6 +576,15 @@ const streaming = Effect.fnUntraced(function*(
     last: `<script>self.${LATE_QUEUE}.end()</script>${whole.slice(end)}`,
   }
 })
+
+/** How one late entry ended, without its interruption: one interrupted on its own is
+ * left to the client, as one that failed, and the response goes on with the others.
+ * The request's own end still ends them all, with the stream that reads them. */
+const settled = (fiber: Fiber.Fiber<Option.Option<string>>) =>
+  Effect.map(Fiber.await(fiber), Exit.match({
+    onSuccess: (script) => script,
+    onFailure: () => Option.none<string>(),
+  }))
 
 /**
  * One late entry, loaded through the request's store, as the scripts that hand it to
