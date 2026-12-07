@@ -439,6 +439,11 @@ El detalle:
     porque con dos botones del mismo intent hablaría por los dos. Para eso, `submitState(botón)`. Las
     ejecuciones ya terminadas se descartan cuando se dibuja otra pantalla.
   - `tags`: nombres a los que responde el dato además de su clave (la lista del catálogo: `projects`).
+- `core/Ids.ts`: los ids del router, cada uno definido una sola vez y usado por todos los esquemas y
+  firmas que lo llevan. `RouteId` es el nombre que la app le da a la ruta (sin brand: el router tipado
+  por sus rutas lee el literal de cada una). `ScreenId`, `NavigationId` (el `id` de `origin`) y `RunId`
+  (el `id` de una ejecución de acción) son contadores del router, números con brand: el compilador no
+  deja pasar uno donde va otro, y al ejecutar siguen siendo números.
 - `core/Router.ts`: el router. Decide cada navegación, carga a través del `Store`, y publica su estado en
   un `SubscriptionRef`: la pantalla, y `origin`, la navegación en curso vista desde donde empezó, con su
   fase (`pending` mientras carga y la URL no se mueve, `committing` mientras se dibuja, `failed` si el

@@ -3,6 +3,7 @@ import { unsafeCoerce } from "../core/coerce"
 import type { CacheKey } from "../core/Store"
 import { ViewUnavailable } from "../core/errors"
 import type { InvalidRouteParams, InvalidSearch, LoadError } from "../core/errors"
+import { RouteId } from "../core/Ids"
 import type { Target } from "../core/Renderer"
 import { FormFields } from "../core/Route"
 import type { Values } from "../core/Route"
@@ -58,7 +59,7 @@ export interface ViewTools {
 
 /** Which page is drawn under a layout. */
 export const PageInfo = Schema.Struct({
-  routeId: Schema.NullOr(Schema.String),
+  routeId: Schema.NullOr(RouteId),
   href: Schema.String,
 })
 export type PageInfo = typeof PageInfo.Type
@@ -165,7 +166,7 @@ const reasonOf: (error: unknown) => string = Match.type<unknown>().pipe(
 const eagerSlot = <Props>(view: View<Props>): Slot<Props> => ({ now: () => view, load: Effect.succeed(view) })
 
 /** A view whose module loads when a screen needs it: not here until it has. */
-const lazySlot = <Props>(routeId: string, input: Lazy<View<Props>>): Slot<Props> => {
+const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props> => {
   const unavailable = (reason: string) => new ViewUnavailable({ routeId, reason })
   let loaded: View<Props> | undefined
   let pending: { readonly promise: Promise<View<Props>>; readers: number } | undefined
@@ -201,7 +202,7 @@ const lazySlot = <Props>(routeId: string, input: Lazy<View<Props>>): Slot<Props>
 
 /** One view of a route as the outlet reads it: none for a state the route does not
  * draw (or for what is no view at all, which the types refuse). */
-const slotOf = <Props>(routeId: string, input: ViewInput<Props> | undefined): Slot<Props> | undefined =>
+const slotOf = <Props>(routeId: RouteId, input: ViewInput<Props> | undefined): Slot<Props> | undefined =>
   Option.fromNullishOr(input).pipe(
     Option.flatMap((given): Option.Option<Slot<Props>> =>
       Option.orElse(
@@ -261,7 +262,7 @@ export type ViewsTable<Rt extends AnyRoute> = { readonly [R in Rt as R["id"]]: R
 /** The table as the outlet and the transitions read it, by route id. */
 export interface Views<Rt extends AnyRoute> {
   readonly "~routes"?: Rt
-  readonly of: (routeId: string | null) => DrawnRoute | undefined
+  readonly of: (routeId: RouteId | null) => DrawnRoute | undefined
   /** Loads the views a screen needs (`Renderer.prepare`). */
   readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
 }
@@ -276,9 +277,9 @@ export interface DrawnRoute {
 }
 
 /** Builds the table from entries by route id: what `make` and the pages share. */
-export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [string, AnyRouteViews]>): Views<Rt> => {
+export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [RouteId, AnyRouteViews]>): Views<Rt> => {
   // A screen of no route has no id: asked for, it has no views.
-  const byId = new Map<string | null, DrawnRoute>()
+  const byId = new Map<RouteId | null, DrawnRoute>()
   for (const [id, entry] of entries) {
     byId.set(id, {
       ready: slotOf(id, entry.view.ready)!,
@@ -290,7 +291,7 @@ export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [str
     })
   }
   /** What a route needs loaded to be drawn in a state: its view of that state, and its frame. */
-  const needed = (state: Target["state"] | "ready") => (id: string) =>
+  const needed = (state: Target["state"] | "ready") => (id: RouteId) =>
     Option.fromNullishOr(byId.get(id)).pipe(
       Option.map((drawn) => Arr.getSomes([Option.fromNullishOr(drawn[state]), Option.fromNullishOr(drawn.frame)])),
       Option.getOrElse(() => []),

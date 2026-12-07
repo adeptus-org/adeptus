@@ -1,5 +1,6 @@
 import { Array as Arr, Cause, Duration, Effect, Equal, FiberSet, Option, Scope } from "effect"
 import type { RouteNotFound } from "../core/errors"
+import type { RouteId } from "../core/Ids"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../core/Route"
 import { key as storeKey } from "../core/Store"
 import type { ErrorViewProps, PageInfo, SubmitStatus, View, Views, ViewTools } from "./View"
@@ -172,7 +173,7 @@ const retryOf: { readonly [S in ActionStatus["status"]]: (element: Element) => (
 /** An element a view marks for what the outlet puts inside it. */
 interface Mark {
   readonly attribute: string
-  readonly missing: (routeId: string) => string
+  readonly missing: (routeId: RouteId) => string
 }
 
 /** Where a route's frame puts its state. */
@@ -300,7 +301,7 @@ export const mount = <Rt extends AnyRoute>(
 
     /** The element a view marked for what goes inside it: one is added at its end,
      * with a warning, when it marked none. */
-    const markedIn = (node: Node, mark: Mark, routeId: string): HTMLElement =>
+    const markedIn = (node: Node, mark: Mark, routeId: RouteId): HTMLElement =>
       Option.liftPredicate(node, isParent).pipe(
         Option.flatMapNullishOr((parent) => parent.querySelector<HTMLElement>(`[${mark.attribute}]`)),
         Option.getOrElse(() => {

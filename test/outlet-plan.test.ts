@@ -3,6 +3,7 @@
 // the document only makes the nodes the views answer with.
 import { Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import { ScreenId } from "../src/router/core/Ids"
 import { InvalidRouteParams, LoadFailedSchema, RouteNotFound } from "../src/router/core/errors"
 import type { LayoutScreen, Screen } from "../src/router/core/Router"
 import { Views } from "../src/router/web/advanced"
@@ -48,12 +49,12 @@ const layout = (routeId: string, key = routeId, data: unknown = routeId): Layout
 const search = {}
 const resources = {}
 const ready = (screenId: number, routeId: string, layouts: ReadonlyArray<LayoutScreen> = [], data: unknown = "data"): ScreenData =>
-  ({ _tag: "Ready", screenId, href: `/${routeId}`, key: routeId, routeId, params: {}, search, data, layouts, resources })
+  ({ _tag: "Ready", screenId: ScreenId.make(screenId), href: `/${routeId}`, key: routeId, routeId, params: {}, search, data, layouts, resources })
 const loading = (screenId: number, routeId: string): ScreenData =>
-  ({ _tag: "Loading", screenId, href: `/${routeId}`, routeId, params: {}, search })
-const notFound: ScreenData = { _tag: "NotFound", screenId: 9, href: "/nowhere", routeId: null, error: new RouteNotFound({ href: "/nowhere" }) }
+  ({ _tag: "Loading", screenId: ScreenId.make(screenId), href: `/${routeId}`, routeId, params: {}, search })
+const notFound: ScreenData = { _tag: "NotFound", screenId: ScreenId.make(9), href: "/nowhere", routeId: null, error: new RouteNotFound({ href: "/nowhere" }) }
 const invalid: ScreenData = {
-  _tag: "Invalid", screenId: 8, href: "/page/x", routeId: "page",
+  _tag: "Invalid", screenId: ScreenId.make(8), href: "/page/x", routeId: "page",
   error: new InvalidRouteParams({ path: "/page/:id", fields: ["id"] }),
 }
 
@@ -104,7 +105,7 @@ describe("what draws a page", () => {
     lazy: { ready: never, loading: never, error: never },
   })
   const failed = (routeId: string): ScreenData =>
-    ({ _tag: "Failed", screenId: 7, href: `/${routeId}`, routeId, params: {}, search, layouts: [], error: new LoadFailedSchema({ routeId, error: "offline" }) })
+    ({ _tag: "Failed", screenId: ScreenId.make(7), href: `/${routeId}`, routeId, params: {}, search, layouts: [], error: new LoadFailedSchema({ routeId, error: "offline" }) })
 
   it("draws each kind of screen with the route's view of that state", () => {
     expect(drawn(pageOf(ready(1, "page"), views, fallbacks)(kit))).toBe("page:ready")
