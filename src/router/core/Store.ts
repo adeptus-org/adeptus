@@ -1,4 +1,6 @@
 import {
+  Array as Arr,
+  Boolean as Bool,
   Cause,
   Clock,
   Context,
@@ -8,12 +10,14 @@ import {
   FiberMap,
   HashMap,
   Layer,
+  Match,
+  MutableRef,
   Option,
   PrimaryKey,
   PubSub,
   Random,
+  Record,
   Ref,
-  Result,
   Schema,
   Scope,
   Semaphore,
@@ -133,14 +137,16 @@ export class Store extends Context.Service<Store, {
    * `E` of the `load` given: a load is shared, so a reader may be handed the failure
    * of the load another reader of the key started, which is typed by that reader's. */
   readonly read: (key: string, options: ReadOptions) => Effect.Effect<CacheRead, unknown>
-  /** What memory holds and may be drawn, without loading or asking the store. */
-  readonly peek: (key: string, staleMillis: number) => { readonly data: unknown; readonly stale: boolean } | null
+  /** What memory holds and may be drawn, without loading or asking the store, and
+   * whether it is past its time. None for a key it does not hold, or holds too old to draw. */
+  readonly peek: (key: string) => Option.Option<{ readonly data: unknown; readonly stale: boolean }>
   /** Whether memory remembers a previous value: its next load is a revalidation. */
   readonly knows: (key: string) => boolean
   /** Whether a read would find something to draw without loading: in memory, or in the store. */
   readonly holds: (key: string, schema?: Codec) => Effect.Effect<boolean>
-  /** Captures the version and deadline belonging to this exact committed value. */
-  readonly snapshot: (key: string, data: unknown) => SnapshotStamp | null
+  /** Captures the version and deadline belonging to this exact committed value. None
+   * if the key holds another value, or one under a pending change. */
+  readonly snapshot: (key: string, data: unknown) => Option.Option<SnapshotStamp>
   /** Restores a usable snapshot only when its version and expiry tags are still current. */
   readonly seed: (key: string, data: unknown, version: string, stamp?: Partial<SnapshotStamp>, tags?: ReadonlyArray<string>) => Effect.Effect<boolean>
   /** Puts a value as an answer of the network (a server's render shipped it): fresh
@@ -149,8 +155,9 @@ export class Store extends Context.Service<Store, {
   readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly schema?: Codec | undefined; readonly tags?: ReadonlyArray<string>; readonly ifVersion?: string }) => Effect.Effect<void>
   /** How much longer the value held under the key is fresh, and may be drawn at all,
    * from now: what a server's render ships with an entry, so the client keeps the
-   * response's own timing (`max-age`, `must-revalidate`), not a definition's. */
-  readonly lifetime: (key: string) => Effect.Effect<Lifetime | null>
+   * response's own timing (`max-age`, `must-revalidate`), not a definition's. None
+   * for a key that holds nothing to draw. */
+  readonly lifetime: (key: string) => Effect.Effect<Option.Option<Lifetime>>
   /** Whether a snapshot taken at `version` is still the latest value of the key. */
   readonly isCurrent: (key: string, version: string) => Effect.Effect<boolean>
   /** Writes a value, as a change made by the app would. A value that does not fit the
@@ -217,15 +224,16 @@ type Held = typeof Held.Type
 interface Patch {
   readonly id: number
   readonly change: (data: unknown) => unknown
-  readonly confirmed?: boolean
+  /** Kept by its action: part of what was written once every patch before it is kept too. */
+  readonly confirmed: boolean
 }
 
 interface Entry {
   readonly known: boolean
-  readonly held: Held | undefined
+  readonly held: Option.Option<Held>
   readonly patches: ReadonlyArray<Patch>
   readonly tags: ReadonlySet<string>
-  readonly schema: Codec | undefined
+  readonly schema: Option.Option<Codec>
   /** The clock when the load in flight started. */
   readonly loadedFrom: number
 }
@@ -237,7 +245,7 @@ interface State {
   readonly touched: HashMap.HashMap<string, number>
 }
 
-const emptyEntry: Entry = { known: false, held: undefined, patches: [], tags: new Set(), schema: undefined, loadedFrom: 0 }
+const emptyEntry: Entry = { known: false, held: Option.none(), patches: [], tags: new Set(), schema: Option.none(), loadedFrom: 0 }
 
 const entryOf = (state: State, name: string): Entry => Option.getOrElse(HashMap.get(state.entries, name), () => emptyEntry)
 
@@ -246,32 +254,57 @@ const withEntry = (state: State, name: string, change: (entry: Entry) => Entry):
   entries: HashMap.set(state.entries, name, change(entryOf(state, name))),
 })
 
-const touching = (state: State, names: Iterable<string>): State => {
-  let touched = state.touched
-  let clock = state.clock
-  for (const name of names) touched = HashMap.set(touched, name, ++clock)
-  return { ...state, clock, touched }
-}
+/** Each name touched now, one tick of the clock after the one before it. */
+const touching = (state: State, names: Iterable<string>): State =>
+  Arr.reduce(Arr.fromIterable(names), state, (s, name) => ({
+    ...s,
+    clock: s.clock + 1,
+    touched: HashMap.set(s.touched, name, s.clock + 1),
+  }))
 
-const touchedSince = (state: State, names: Iterable<string>, since: number) => {
-  for (const name of names) if (Option.getOrElse(HashMap.get(state.touched, name), () => 0) > since) return true
-  return false
-}
+const touchedAt = (state: State, name: string) => Option.getOrElse(HashMap.get(state.touched, name), () => 0)
+
+const touchedSince = (state: State, names: Iterable<string>, since: number) =>
+  Arr.fromIterable(names).some((name) => touchedAt(state, name) > since)
 
 const compose = (patches: ReadonlyArray<Patch>, base: unknown) => patches.reduce((data, { change }) => change(data), base)
 
-const holding = (entry: Entry, base: unknown, freshUntil: number, usableUntil: number, version: string, epochs: SnapshotStamp["epochs"]): Entry => ({
-  ...entry,
-  known: true,
-  held: { base, data: compose(entry.patches, base), freshUntil, usableUntil, version, epochs },
-})
+/** A value as it is held: what was written, and what is shown, with the pending
+ * changes over it. */
+const heldOf = (
+  patches: ReadonlyArray<Patch>, base: unknown, freshUntil: number, usableUntil: number, version: string, epochs: SnapshotStamp["epochs"],
+): Held => ({ base, data: compose(patches, base), freshUntil, usableUntil, version, epochs })
+
+const holding = (entry: Entry, held: Held): Entry => ({ ...entry, known: true, held: Option.some(held) })
 
 /** The patches changed: what is shown is worked out again from what was written. */
 const repatched = (entry: Entry, patches: ReadonlyArray<Patch>): Entry => ({
   ...entry,
   patches,
-  held: entry.held && { ...entry.held, data: compose(patches, entry.held.base) },
+  held: Option.map(entry.held, (held) => ({ ...held, data: compose(patches, held.base) })),
 })
+
+/** No longer fresh: drawn, and loaded again behind what it shows. */
+const staled = (entry: Entry): Entry => ({ ...entry, held: Option.map(entry.held, (held) => ({ ...held, freshUntil: 0 })) })
+
+/** Made old: nothing is held, but under a pending change, whose value stays to be
+ * shown and is never used as it is. */
+const expiredEntry = (entry: Entry): Entry => ({
+  ...entry,
+  held: Option.map(
+    Option.filter(entry.held, () => entry.patches.length > 0),
+    (held) => ({ ...held, freshUntil: 0, usableUntil: 0 }),
+  ),
+})
+
+/** How a pending change is settled: kept (confirmed, until every one before it is
+ * too), or taken back. */
+const settling: { readonly [How in "keep" | "unpatch"]: (patches: ReadonlyArray<Patch>, id: number) => ReadonlyArray<Patch> } = {
+  keep: (patches, id) => patches.map((patch) => ({ ...patch, confirmed: patch.confirmed || patch.id === id })),
+  unpatch: (patches, id) => patches.filter((patch) => patch.id !== id),
+}
+
+const settleSpan = { keep: "Store.keep", unpatch: "Store.unpatch" } as const
 
 // The store -------------------------------------------------------------------
 
@@ -305,10 +338,42 @@ class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {
 /** How many times a load made old in flight starts again before it settles for its answer. */
 const MAX_RELOADS = 3
 
-const finite = (n: number) => Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER
+/** A time as the storage keeps it: for ever is the greatest number JSON has. */
+const finite = (n: number) => Bool.match(Number.isFinite(n), { onTrue: () => n, onFalse: () => Number.MAX_SAFE_INTEGER })
+
+/** A time that ends, or None for ever. */
+const ending = (n: number) => Option.liftPredicate(n, Number.isFinite)
 
 const Loaded = CacheRead.mapFields(({ data, keep }) => ({ data, keep }))
 type Loaded = typeof Loaded.Type
+
+/** A key, its tags, and each prefix of the key up to a `#`: every name whose expiry
+ * makes the key old. */
+const dependencies = (name: string, tags: Iterable<string>) => {
+  const parts = name.split("#")
+  const prefixes = parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("#"))
+  return new Set([name, ...tags, ...prefixes])
+}
+
+/** No version written yet, or the one the snapshot was taken at. */
+const isLatest = (current: string, snapshot: string) => current === "" || current === snapshot
+
+/** Whether a value is of a schema's type, where there is one to ask. */
+const fits = (schema: Option.Option<Codec>, data: unknown): Effect.Effect<boolean> =>
+  Option.match(schema, {
+    onNone: () => Effect.succeed(true),
+    onSome: (schema) => Effect.isSuccess(Schema.decodeUnknownEffect(Schema.toType(schema))(data)),
+  })
+
+/** A value must fit the schema its key is read with, if it has one: a defect if not. */
+const fitting = (name: string, schema: Option.Option<Codec>, data: unknown): Effect.Effect<void> =>
+  Option.match(schema, {
+    onNone: () => Effect.void,
+    onSome: (schema) => Schema.decodeUnknownEffect(Schema.toType(schema))(data).pipe(
+      Effect.catch((error) => Effect.die(new InvalidCacheWrite({ key: name, issue: error.message }))),
+      Effect.asVoid,
+    ),
+  })
 
 // The cache -------------------------------------------------------------------
 
@@ -327,7 +392,7 @@ export const make: Effect.Effect<
   const expired = yield* PubSub.unbounded<string>()
   const open = (identity: string) => Effect.gen(function*() {
     const generationScope = yield* Scope.Scope
-    const prefix = identity === "" ? "effect-router" : `effect-router.${identity}`
+    const prefix = Bool.match(identity === "", { onTrue: () => "effect-router", onFalse: () => `effect-router.${identity}` })
     const versions = KeyValueStore.prefix(kvs, `${prefix}:version:`)
     const expiryVersions = KeyValueStore.prefix(kvs, `${prefix}:expiry:`)
     const store = yield* persistence.make({ storeId: prefix, timeToLive: () => STORED_FOR_MILLIS })
@@ -341,6 +406,11 @@ export const make: Effect.Effect<
     const access = new Map<string, number>()
     const readers = new Map<string, number>()
     const used = (name: string) => access.set(name, now())
+    /** One reader more, or one less, of a key: counted while its read lasts. */
+    const reading = (key: string, by: 1 | -1) => Effect.sync(() => {
+      const count = (readers.get(key) ?? 0) + by
+      Bool.match(count > 0, { onTrue: () => readers.set(key, count), onFalse: () => readers.delete(key) })
+    })
     const locks = yield* KeyedLock.make
     // Different keys can commit together. Tag expiry takes exclusive access to the
     // commit phase so that even a new entry cannot slip into a batch midway.
@@ -355,16 +425,20 @@ export const make: Effect.Effect<
       const watermark = (yield* Ref.get(state)).clock
       const busy = new Set(yield* locks.held)
       const canForgetTouches = readers.size === 0 && (yield* FiberMap.size(loads)) === 0 && busy.size === 0
-      yield* Ref.update(state, (s) => {
-        const entries = HashMap.filter(s.entries, (entry, key) => {
-          if (entry.patches.length || readers.has(key) || busy.has(key) || FiberMap.hasUnsafe(loads, key) || at - (access.get(key) ?? 0) < idleMillis) return true
-          for (const holds of consumers) if (holds(key)) return true
-          access.delete(key)
-          return false
-        })
-        for (const key of access.keys()) if (!HashMap.has(entries, key) && !busy.has(key)) access.delete(key)
-        return { ...s, entries, touched: canForgetTouches ? HashMap.filter(s.touched, (at) => at > watermark) : s.touched }
-      })
+      // An entry stays while something of it is going on, it was used lately, or a
+      // consumer still shows it.
+      const stays = (entry: Entry, key: string) =>
+        entry.patches.length > 0 || readers.has(key) || busy.has(key) || FiberMap.hasUnsafe(loads, key) ||
+        at - (access.get(key) ?? 0) < idleMillis || [...consumers].some((holds) => holds(key))
+      const kept = yield* Ref.updateAndGet(state, (s) => ({
+        ...s,
+        entries: HashMap.filter(s.entries, stays),
+        touched: Bool.match(canForgetTouches, {
+          onTrue: () => HashMap.filter(s.touched, (at) => at > watermark),
+          onFalse: () => s.touched,
+        }),
+      }))
+      for (const key of [...access.keys()].filter((key) => !HashMap.has(kept.entries, key) && !busy.has(key))) access.delete(key)
     })
     yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(idleMillis), collect)), generationScope)
 
@@ -377,7 +451,10 @@ export const make: Effect.Effect<
     /** Marks the load about to start for a key, and says where the clock stood: one step. */
     const markLoad = (name: string) =>
       Ref.modify(state, (s) => [s.clock, withEntry(s, name, (entry) => ({ ...entry, loadedFrom: s.clock }))] as const)
-    const tell = (name: string) => Effect.suspend(() => generationScope.state._tag === "Closed" ? Effect.void : PubSub.publish(changed, name))
+    /** Told only while this session's store is open: one that was rotated away says nothing. */
+    const whileOpen = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.asVoid(Effect.when(effect, Effect.sync(() => generationScope.state._tag !== "Closed")))
+    const tell = (name: string) => whileOpen(PubSub.publish(changed, name))
 
     // Versions: a token per write. Another tab's write gives another token, so a
     // snapshot is current only if no write, here or there, came after it. The store
@@ -388,6 +465,12 @@ export const make: Effect.Effect<
         Effect.flatMap((raw) => Schema.decodeUnknownEffect(VersionToken)(raw ?? "")),
         Effect.orElseSucceed((): VersionToken => ""),
       )
+    /** Whether the key's version is the one expected, where one is. */
+    const versionIs = (name: string, expected: Option.Option<string>) =>
+      Option.match(expected, {
+        onNone: () => Effect.succeed(true),
+        onSome: (expected) => Effect.map(version(name), (current) => current === expected),
+      })
     const nextToken = (previous: string) => `${(Number.parseInt(previous, 10) || 0) + 1}.${random.nextIntUnsafe().toString(36)}`
     const nextVersion = (name: string) => Effect.map(version(name), nextToken)
     // The storage may refuse a write (its quota, a private window): memory still holds
@@ -396,35 +479,36 @@ export const make: Effect.Effect<
     const setVersion = (name: string, token: string) =>
       versions.set(name, token).pipe(unkept("A key's version could not be written to the storage"))
 
-    const dependencies = (name: string, tags: Iterable<string>) => {
-      const names = new Set([name, ...tags])
-      for (let i = name.indexOf("#"); i >= 0; i = name.indexOf("#", i + 1)) names.add(name.slice(0, i))
-      return names
-    }
-
     const epoch = (name: string) =>
       expiryVersions.get(name).pipe(Effect.map((value) => value ?? ""), Effect.orElseSucceed(() => ""))
     const epochsOf = (names: Iterable<string>) =>
       Effect.map(Effect.forEach(names, (name) => Effect.map(epoch(name), (v) => [name, v] as const)), Object.fromEntries)
-    const currentEpochs = Effect.fnUntraced(function*(name: string, tags: Iterable<string>, stamps: SnapshotStamp["epochs"]) {
-      for (const key of dependencies(name, tags)) {
-        if ((yield* epoch(key)) !== (Object.hasOwn(stamps, key) ? stamps[key] : "")) return false
-      }
-      return true
-    })
+    /** Whether none of what makes the key old was expired since the stamps were taken. */
+    const currentEpochs = (name: string, tags: Iterable<string>, stamps: SnapshotStamp["epochs"]) =>
+      Effect.map(
+        Effect.findFirst(dependencies(name, tags), (key) =>
+          Effect.map(epoch(key), (current) => current !== Option.getOrElse(Record.get(stamps, key), () => ""))),
+        Option.isNone,
+      )
 
     const fromStore = Effect.fnUntraced(function*(name: string, schema: Codec, tagsOf?: ReadOptions["tags"]) {
-      const exit = yield* store.get(new StoreKey(name, schema)).pipe(Effect.orElseSucceed(() => undefined))
-      if (!exit || !Exit.isSuccess(exit)) return Option.none<Timed>()
-      const saved: Timed = exit.value
-      if (!(yield* currentEpochs(name, saved.tags ?? tagsOf?.(saved.value) ?? [], saved.epochs ?? {}))) return Option.none<Timed>()
-      if (saved.version !== undefined && (yield* version(name)) !== saved.version) return Option.none<Timed>()
-      return Option.some(saved)
+      const found = yield* Effect.option(store.get(new StoreKey(name, schema)))
+      const saved: Option.Option<Timed> = found.pipe(Option.flatMap(Option.fromNullishOr), Option.flatMap(Exit.getSuccess))
+      return yield* Option.match(saved, {
+        onNone: () => Effect.succeedNone,
+        onSome: (saved) => Effect.gen(function*() {
+          const current = (yield* currentEpochs(name, saved.tags ?? tagsOf?.(saved.value) ?? [], saved.epochs ?? {})) &&
+            (yield* versionIs(name, Option.fromUndefinedOr(saved.version)))
+          return Option.liftPredicate(saved, () => current)
+        }),
+      })
     })
 
     const unstore = (name: string) =>
       store.remove(new StoreKey(name, Schema.Unknown)).pipe(unkept("A key could not be removed from the storage"))
 
+    /** Writes a key's value: its version, memory and the storage, as one step. Gives
+     * what is shown of it, with the pending changes over it. */
     const write = Effect.fn("Store.write")(function*(
       name: string, base: unknown, freshUntil: number, usableUntil: number,
       update: (entry: Entry) => Entry = (entry) => entry,
@@ -435,173 +519,251 @@ export const make: Effect.Effect<
       const token = yield* nextVersion(name)
       // App codecs can suspend indefinitely. Run them before the first external
       // write, with the same JSON representation Persistence uses for this schema.
-      const encoded = entry.schema
-        ? yield* Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(entry.schema))(base))
-        : Option.none()
-      yield* Effect.uninterruptible(Effect.gen(function*() {
+      const encoded = yield* Option.match(entry.schema, {
+        onNone: () => Effect.succeedNone,
+        onSome: (schema) => Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(base)),
+      })
+      return yield* Effect.uninterruptible(Effect.gen(function*() {
         yield* setVersion(name, token)
         // Built from the entry as it is now, not as it was before the I/O above: what
         // is written outside the key's lock meanwhile (a load's `loadedFrom`, a read's
         // schema) stays. Tags and patches change only under the lock, so they still
         // are the ones the stamps and the encoding were made for.
-        yield* Ref.update(state, (s) => touching(
-          withEntry(s, name, (live) => holding(update(live), base, freshUntil, usableUntil, token, stamps)),
-          [name],
-        ))
-        if (Option.isSome(encoded)) {
+        const shown = yield* Ref.modify(state, (s) => {
+          const live = update(entryOf(s, name))
+          const held = heldOf(live.patches, base, freshUntil, usableUntil, token, stamps)
+          return [held.data, touching({ ...s, entries: HashMap.set(s.entries, name, holding(live, held)) }, [name])] as const
+        })
+        for (const value of Option.toArray(encoded)) {
           yield* store.set(new StoreKey(name, Schema.Unknown), Exit.succeed({
-            value: encoded.value, freshUntil: finite(freshUntil), usableUntil: finite(usableUntil),
+            value, freshUntil: finite(freshUntil), usableUntil: finite(usableUntil),
             version: token, epochs: stamps, tags: [...entry.tags],
           })).pipe(unkept("A key's value could not be written to the storage"))
         }
         yield* tell(name)
+        return shown
       }))
+    })
+
+    /**
+     * What becomes of a load's answer, under its key's lock: the first of these that
+     * applies. None says to load again.
+     *
+     * 1. Written since the load started, and what was written is still usable: that
+     *    write is the latest word, and this answer is dropped.
+     * 2. `no-store`: the answer is for the read that asked and nobody after it.
+     * 3. Made old while in flight (an `expire`): loaded again, a few times.
+     * 4. A change of the app's is pending over the key: the answer is not written.
+     * 5. Otherwise it is written, with the times its response allowed.
+     */
+    const commitLoad = Effect.fnUntraced(function*(
+      name: string, options: ReadOptions, data: unknown, from: number, retries: number,
+    ): Effect.fn.Return<Option.Option<Loaded>> {
+      const at = now()
+      const said = Option.flatMap(Option.fromNullishOr(options.freshness), (ask) => ask())
+      const tags = options.tags?.(data) ?? []
+      const current = yield* Ref.get(state)
+      const entry = entryOf(current, name)
+      const loadedEntry = (entry: Entry): Entry => ({
+        ...entry,
+        tags: new Set(tags),
+        schema: Option.orElse(Option.fromNullishOr(options.schema), () => entry.schema),
+      })
+      const kept = (data: unknown): Option.Option<Loaded> => Option.some({ data, keep: true })
+      const writtenSince = touchedSince(current, [name], from)
+      const latest = Option.filter(entry.held, (held) => writtenSince && held.usableUntil > at)
+
+      // no-store, whatever happened meanwhile: neither held nor stored, and never kept.
+      // A value written since is the app's, and stays (the first case).
+      const forThisReadOnly = () => Effect.gen(function*() {
+        const token = yield* nextVersion(name)
+        yield* Effect.uninterruptible(Effect.gen(function*() {
+          yield* setVersion(name, token)
+          yield* unstore(name)
+          yield* Ref.update(state, (s) => touching(withEntry(s, name, (entry) => ({ ...entry, held: Option.none() })), [name]))
+          yield* tell(name)
+        }))
+        return Option.some<Loaded>({ data: compose(entry.patches, data), keep: false })
+      })
+      // Made old while in flight: the server changed after this load asked, so its
+      // answer may not have the change. Whoever waits gets a load that starts now;
+      // only a key made old again and again settles for the answer it has, and then
+      // never as fresh.
+      const madeOld = () => Bool.match(retries < MAX_RELOADS, {
+        onTrue: () => Effect.succeedNone,
+        onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry), kept),
+      })
+      // A change of the app's is pending over the key: the server may have made it
+      // already, and this answer would then carry it under the patch that shows it,
+      // counting it twice. The value shown stays, made stale, and the action's own
+      // refresh loads it once the change is kept.
+      const underPatch = (held: Held) => Effect.as(Ref.update(state, (s) => withEntry(s, name, staled)), kept(held.data))
+      const written = () => {
+        // Fresh for as long as the response said, or the read's own time where it said nothing.
+        const freshUntil = at + Option.getOrElse(Option.flatMapNullishOr(said, (said) => said.freshFor), () => options.staleMillis)
+        const usableUntil = Option.match(said, {
+          onNone: () => Number.POSITIVE_INFINITY,
+          onSome: (said) => freshUntil + said.staleFor,
+        })
+        return Effect.map(write(name, data, freshUntil, usableUntil, loadedEntry), kept)
+      }
+
+      return yield* Option.match(latest, {
+        onSome: (held) => Effect.succeed(kept(held.data)),
+        onNone: () =>
+          Match.value({
+            noStore: Option.exists(said, (said) => !said.keep),
+            old: touchedSince(current, [name, ...tags], from),
+          }).pipe(
+            Match.when({ noStore: true }, forThisReadOnly),
+            Match.when({ old: true }, madeOld),
+            Match.orElse(() =>
+              Option.match(Option.filter(entry.held, () => entry.patches.length > 0), { onSome: underPatch, onNone: written })
+            ),
+          ),
+      })
     })
 
     /** One load of a key, in the cache's own `FiberMap`: it outlives its readers. What
      * it brings is written only if its key and its tags were left alone meanwhile. */
-    const commitLoad = Effect.fnUntraced(function*(name: string, options: ReadOptions, data: unknown, from: number, retries: number): Effect.fn.Return<Loaded | null> {
-      const at = now()
-      const said = Option.getOrUndefined(Option.flatMap(Option.fromNullishOr(options.freshness), (ask) => ask()))
-      const tags = options.tags?.(data) ?? []
-      const current = yield* Ref.get(state)
-      const loadedEntry = (entry: Entry): Entry => ({ ...entry, tags: new Set(tags), schema: options.schema ?? entry.schema })
-      const writtenSince = touchedSince(current, [name], from)
-      if (said && !said.keep) {
-        // no-store, whatever happened meanwhile: this answer is for the read that asked
-        // and nobody after it, so it is neither held nor stored, and never kept. A value
-        // written since is the app's, and stays.
-        const held = entryOf(current, name).held
-        if (writtenSince && held && held.usableUntil > at) return { data: held.data, keep: true }
-        const token = yield* nextVersion(name)
-        const shown = compose(entryOf(current, name).patches, data)
-        yield* Effect.uninterruptible(Effect.gen(function*() {
-          yield* setVersion(name, token)
-          yield* unstore(name)
-          yield* Ref.update(state, (s) => touching(withEntry(s, name, (entry) => ({ ...entry, held: undefined })), [name]))
-          yield* tell(name)
-        }))
-        return { data: shown, keep: false }
-      }
-      if (touchedSince(current, [name, ...tags], from)) {
-        const held = entryOf(current, name).held
-        // Written since: that write is the latest word, and this answer is dropped.
-        if (held && writtenSince && held.usableUntil > at) return { data: held.data, keep: true }
-        // Made old while in flight (an `expire`): the server changed after this load
-        // asked, so its answer may not have the change. Whoever waits gets a load
-        // that starts now; only a key made old again and again settles for the answer
-        // it has, and then never as fresh.
-        if (retries < MAX_RELOADS) return null
-        yield* write(name, data, 0, 0, loadedEntry)
-        return { data: (yield* entryNow(name)).held!.data, keep: true }
-      }
-      if (entryOf(current, name).patches.length > 0 && entryOf(current, name).held) {
-        // A change of the app's is pending over the key: the server may have made it
-        // already, and this answer would then carry it under the patch that shows it,
-        // counting it twice. The answer is not written; the value shown stays, made
-        // stale, and the action's own refresh loads it once the change is kept.
-        yield* Ref.update(state, (s) =>
-          withEntry(s, name, (entry) => ({ ...entry, held: entry.held && { ...entry.held, freshUntil: 0 } })))
-        return { data: (yield* entryNow(name)).held!.data, keep: true }
-      }
-      const freshUntil = at + (said?.freshFor ?? options.staleMillis)
-      yield* write(name, data, freshUntil, said ? freshUntil + said.staleFor : Number.POSITIVE_INFINITY, loadedEntry)
-      return { data: (yield* entryNow(name)).held!.data, keep: true }
-    })
-
-    const load = Effect.fn("Store.load")(function*(name: string, options: ReadOptions, from: number): Effect.fn.Return<Loaded, unknown> {
-      for (let retries = 0; ; retries++) {
+    const loadFrom = (name: string, options: ReadOptions, from: number, retries: number): Effect.Effect<Loaded, unknown> =>
+      Effect.gen(function*() {
         const data = yield* options.load
-        if (options.schema) yield* Schema.decodeUnknownEffect(Schema.toType(options.schema))(data).pipe(
-          Effect.catch((error) => Effect.die(new InvalidCacheWrite({ key: name, issue: error.message }))),
-        )
-        const result = yield* serially(name)(commitLoad(name, options, data, from, retries))
-        if (result !== null) return result
-        from = yield* markLoad(name)
-      }
-    })
+        yield* fitting(name, Option.fromNullishOr(options.schema), data)
+        const taken = yield* serially(name)(commitLoad(name, options, data, from, retries))
+        return yield* Option.match(taken, {
+          onSome: (loaded) => Effect.succeed(loaded),
+          onNone: () => Effect.flatMap(markLoad(name), (from) => loadFrom(name, options, from, retries + 1)),
+        })
+      })
+    const load = Effect.fn("Store.load")((name: string, options: ReadOptions, from: number) => loadFrom(name, options, from, 0))
 
     /** Waits for the load of a key. One replaced by a forced read is followed to the
      * load that replaced it. */
     const awaitLoad = (name: string, fiber: Fiber.Fiber<Loaded, unknown>): Effect.Effect<Loaded, unknown> =>
-      Effect.flatMap(Fiber.await(fiber), (exit) => {
-        if (!Exit.isFailure(exit) || !Cause.hasInterruptsOnly(exit.cause)) return exit
-        return Effect.flatMap(FiberMap.get(loads, name), (next) =>
-          Option.isSome(next) && next.value !== fiber ? awaitLoad(name, next.value) : exit)
+      Effect.flatMap(Fiber.await(fiber), (exit) =>
+        Bool.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
+          onFalse: () => exit,
+          onTrue: () => Effect.flatMap(FiberMap.get(loads, name), (next) =>
+            Option.match(Option.filter(next, (other) => other !== fiber), {
+              onNone: () => exit,
+              onSome: (other) => awaitLoad(name, other),
+            })),
+        }))
+
+    /** A read, from the network: the load of its key, joined or started. */
+    const fromNetwork = (name: string, options: ReadOptions, schema: Option.Option<Codec>): Effect.Effect<CacheRead, unknown> =>
+      Effect.gen(function*() {
+        // A forced read joins a load that started after the key was last written; any
+        // other read joins whatever load is in flight.
+        const running = yield* FiberMap.get(loads, name)
+        const current = yield* Ref.get(state)
+        const joined = Option.filter(running, () => !options.force || entryOf(current, name).loadedFrom >= touchedAt(current, name))
+        const fiber = yield* Option.match(joined, {
+          onSome: (fiber) => Effect.succeed(fiber),
+          onNone: () => Effect.flatMap(markLoad(name), (from) => FiberMap.run(loads, name, load(name, options, from))),
+        })
+        const result = yield* awaitLoad(name, fiber)
+        // The load is shared: its answer may be of another read's type.
+        const misfit = yield* Option.match(schema, {
+          onNone: () => Effect.succeedNone,
+          onSome: (schema) => Effect.option(Effect.flip(Schema.decodeUnknownEffect(Schema.toType(schema))(result.data))),
+        })
+        return yield* Option.match(misfit, {
+          onNone: () => Effect.succeed<CacheRead>({ data: result.data, source: "network", keep: result.keep }),
+          onSome: (issue) => Bool.match(peekEntry(name).patches.length > 0, {
+            // While a patch is live, reloading cannot replace its projected value.
+            onTrue: () => Effect.die(new InvalidCacheWrite({ key: name, issue: issue.message })),
+            onFalse: () => read(name, { ...options, force: true }),
+          }),
+        })
+      })
+
+    /** What the storage kept, put in memory: only if memory still holds nothing and
+     * nothing touched the key while the storage answered. A value written meanwhile
+     * (a `set`) is newer than anything on disk. Gives what is shown of it. */
+    const install = (name: string, options: ReadOptions, schema: Codec, saved: Timed, asked: number) => {
+      const tags = new Set(saved.tags ?? options.tags?.(saved.value) ?? [])
+      return serially(name)(Ref.modify(state, (s) => {
+        const entry = entryOf(s, name)
+        const free = Option.isNone(entry.held) && !touchedSince(s, [name, ...tags], asked) && now() < saved.usableUntil
+        const held = heldOf(entry.patches, saved.value, 0, saved.usableUntil, saved.version ?? "", saved.epochs ?? {})
+        return Bool.match(free, {
+          onFalse: () => [Option.none<unknown>(), s] as const,
+          onTrue: () =>
+            [Option.some(held.data), withEntry(s, name, (entry) => holding({ ...entry, tags, schema: Option.some(schema) }, held))] as const,
+        })
+      }))
+    }
+
+    /** A read, from the storage: what a reload, or another tab, left there. Drawn at
+     * once, and stale: the caller loads it again behind it. */
+    const fromStorage = (name: string, options: ReadOptions, schema: Codec): Effect.Effect<CacheRead, unknown> =>
+      Effect.gen(function*() {
+        const asked = (yield* Ref.get(state)).clock
+        const stored = yield* fromStore(name, schema, options.tags)
+        const touched = touchedSince(yield* Ref.get(state), [name], asked)
+        const usable = Option.filter(stored, (saved) => now() < saved.usableUntil)
+        return yield* Bool.match(touched, {
+          // Touched while the storage answered: read again, from memory.
+          onTrue: () => read(name, options),
+          onFalse: () => Option.match(usable, {
+            onNone: () => fromNetwork(name, options, Option.some(schema)),
+            onSome: (saved) => Effect.flatMap(install(name, options, schema, saved, asked), Option.match({
+              onNone: () => read(name, options),
+              onSome: (data) => Effect.succeed<CacheRead>({ data, source: "stored", keep: true }),
+            })),
+          }),
+        })
+      })
+
+    /** A read that memory does not answer: the storage is asked only for a key that is
+     * read with a schema, holds nothing and is not loading; anything else loads. */
+    const beyondMemory = (name: string, options: ReadOptions, schema: Option.Option<Codec>, held: Option.Option<Held>): Effect.Effect<CacheRead, unknown> =>
+      Effect.gen(function*() {
+        const asks = !options.force && Option.isNone(held) && !(yield* FiberMap.has(loads, name))
+        return yield* Option.match(Option.filter(schema, () => asks), {
+          onNone: () => fromNetwork(name, options, schema),
+          onSome: (schema) => fromStorage(name, options, schema),
+        })
       })
 
     const read: StoreShape["read"] = Effect.fn("Store.read")(function*(name: string, options: ReadOptions): Effect.fn.Return<CacheRead, unknown> {
       used(name)
       yield* Effect.annotateCurrentSpan({ key: name, force: options.force })
-      if (options.schema && !peekEntry(name).schema) yield* Ref.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, schema: options.schema })))
+      const schema = Option.fromNullishOr(options.schema)
+      // The first schema a key is read with is the one its writes are checked against.
+      for (const first of Option.toArray(Option.filter(schema, () => Option.isNone(peekEntry(name).schema)))) {
+        yield* Ref.update(state, (s) => withEntry(s, name, (entry) => ({ ...entry, schema: Option.some(first) })))
+      }
       const { held } = yield* entryNow(name)
       // A key is shared by routes, and held as one of them read it: what memory holds is
       // this read's only if it is of this read's type. Another type is loaded again.
-      const fits = !held || !options.schema || (yield* Effect.isSuccess(Schema.decodeUnknownEffect(Schema.toType(options.schema))(held.data)))
-      if (held !== peekEntry(name).held) return yield* read(name, options)
+      const mine = yield* Option.match(held, { onNone: () => Effect.succeed(true), onSome: (held) => fits(schema, held.data) })
+      const changed = Option.getOrUndefined(held) !== Option.getOrUndefined(peekEntry(name).held)
       const at = now()
-      if (!fits && !options.force) return yield* read(name, { ...options, force: true })
       // Fresh, and usable, until those times, not at them: an answer that is stale at once
       // (no-cache) is asked for again on every read, the same millisecond included.
-      if (!options.force && held && at < held.usableUntil) {
-        return { data: held.data, source: at >= held.freshUntil ? "stale-cache" as const : "cache" as const, keep: true }
-      }
-      if (!options.force && !held && !(yield* FiberMap.has(loads, name)) && options.schema) {
-        const asked = (yield* Ref.get(state)).clock
-        const stored = yield* fromStore(name, options.schema, options.tags)
-        if (touchedSince(yield* Ref.get(state), [name], asked)) return yield* read(name, options)
-        if (Option.isSome(stored) && now() < stored.value.usableUntil) {
-          // Drawn at once, and stale: the caller loads it again behind it. Only if memory
-          // still holds nothing and nothing touched the key while the store answered: a
-          // value written meanwhile (a `set`) is newer than anything on disk.
-          const saved = stored.value
-          const tags = new Set(saved.tags ?? options.tags?.(saved.value))
-          const installed = yield* serially(name)(Ref.modify(state, (s) => {
-            if (entryOf(s, name).held || touchedSince(s, [name, ...tags], asked) || now() >= saved.usableUntil) {
-              return [Option.none<unknown>(), s] as const
-            }
-            const next = withEntry(s, name, (entry) => holding(
-              { ...entry, tags, schema: options.schema }, saved.value, 0, saved.usableUntil, saved.version ?? "", saved.epochs ?? {},
-            ))
-            return [Option.some(entryOf(next, name).held!.data), next] as const
-          }))
-          if (Option.isNone(installed)) return yield* read(name, options)
-          return { data: installed.value, source: "stored" as const, keep: true }
-        }
-      }
-      // A forced read joins a load that started after the key was last written; any
-      // other read joins whatever load is in flight.
-      const running = yield* FiberMap.get(loads, name)
-      const current = yield* Ref.get(state)
-      const writtenAt = Option.getOrElse(HashMap.get(current.touched, name), () => 0)
-      const joining = Option.isSome(running) && (!options.force || entryOf(current, name).loadedFrom >= writtenAt)
-      const fiber = joining
-        ? running.value
-        : yield* Effect.flatMap(markLoad(name), (from) => FiberMap.run(loads, name, load(name, options, from)))
-      const result = yield* awaitLoad(name, fiber)
-      if (options.schema) {
-        const valid = yield* Effect.result(Schema.decodeUnknownEffect(Schema.toType(options.schema))(result.data))
-        if (Result.isFailure(valid)) {
-          // While a patch is live, reloading cannot replace its projected value.
-          if (peekEntry(name).patches.length) {
-            return yield* Effect.die(new InvalidCacheWrite({ key: name, issue: valid.failure.message }))
-          }
-          return yield* read(name, { ...options, force: true })
-        }
-      }
-      return { data: result.data, source: "network" as const, keep: result.keep }
+      const usable = Option.filter(held, (held) => !options.force && at < held.usableUntil)
+      return yield* Match.value({ changed, another: !mine && !options.force }).pipe(
+        // Changed while it was checked: read again.
+        Match.when({ changed: true }, () => read(name, options)),
+        Match.when({ another: true }, () => read(name, { ...options, force: true })),
+        Match.orElse(() => Option.match(usable, {
+          onSome: (held) => Effect.succeed<CacheRead>({
+            data: held.data,
+            source: Bool.match(at >= held.freshUntil, { onTrue: () => "stale-cache", onFalse: () => "cache" }),
+            keep: true,
+          }),
+          onNone: () => beyondMemory(name, options, schema, held),
+        })),
+      )
     })
 
     /** A write the app makes must fit the schema its key is read with, if it has one:
      * what is drawn and what is persisted are then always what the route declared. */
     const checked = (name: string, data: unknown) =>
-      Effect.flatMap(entryNow(name), ({ schema }) =>
-        schema
-          ? Schema.decodeUnknownEffect(Schema.toType(schema))(data).pipe(
-            Effect.catch((error) => Effect.die(new InvalidCacheWrite({ key: name, issue: error.message }))),
-            Effect.asVoid,
-          )
-          : Effect.void)
+      Effect.flatMap(entryNow(name), ({ schema }) => fitting(name, schema, data))
 
     // One write of a key at a time: an update reads, works out and writes its value
     // (the version, memory, the storage) as one step, so two at once both count. A
@@ -610,31 +772,28 @@ export const make: Effect.Effect<
       yield* checked(name, data)
       const at = now()
       const held = (yield* entryNow(name)).held
-      const freshFor = held ? Math.max(0, held.freshUntil - at) : 0
-      yield* write(name, data, at + freshFor, held?.usableUntil ?? Number.POSITIVE_INFINITY)
+      // As fresh, and as usable, as what it replaces was; over nothing, stale at once.
+      const freshUntil = Option.match(held, { onNone: () => at, onSome: (held) => Math.max(at, held.freshUntil) })
+      const usableUntil = Option.match(held, { onNone: () => Number.POSITIVE_INFINITY, onSome: (held) => held.usableUntil })
+      yield* write(name, data, freshUntil, usableUntil)
     })
 
-    const settlePatch = (name: string, id: number, confirm: boolean) => serially(name)(Effect.gen(function*() {
+    const settlePatch = (name: string, id: number, how: "keep" | "unpatch") => serially(name)(Effect.gen(function*() {
       const entry = yield* entryNow(name)
-      if (!entry.held || !entry.patches.some((patch) => patch.id === id)) return
-      const patches = confirm
-        ? entry.patches.map((patch) => patch.id === id ? { ...patch, confirmed: true } : patch)
-        : entry.patches.filter((patch) => patch.id !== id)
-      let base = entry.held.base
-      let head = 0
-      while (head < patches.length && patches[head]!.confirmed) {
-        base = patches[head]!.change(base)
-        head++
+      const patched = Option.filter(entry.held, () => entry.patches.some((patch) => patch.id === id))
+      for (const held of Option.toArray(patched)) {
+        // Those kept, up to the first still pending, become part of what was written.
+        const [kept, pending] = Arr.span(settling[how](entry.patches, id), (patch) => patch.confirmed)
+        yield* Bool.match(how === "keep" || kept.length > 0, {
+          onTrue: () => Effect.asVoid(
+            write(name, compose(kept, held.base), held.freshUntil, held.usableUntil, (current) => ({ ...current, patches: pending })),
+          ),
+          onFalse: () => Effect.uninterruptible(Effect.andThen(
+            Ref.update(state, (s) => withEntry(s, name, (current) => repatched(current, pending))), tell(name),
+          )),
+        })
       }
-      const rest = patches.slice(head)
-      if (confirm || head > 0) {
-        yield* write(name, base, entry.held.freshUntil, entry.held.usableUntil, (current) => ({ ...current, patches: rest }))
-      } else {
-        yield* Effect.uninterruptible(Effect.andThen(
-          Ref.update(state, (s) => withEntry(s, name, (current) => repatched(current, rest))), tell(name),
-        ))
-      }
-    }).pipe(Effect.withSpan(confirm ? "Store.keep" : "Store.unpatch")))
+    }).pipe(Effect.withSpan(settleSpan[how])))
 
     /** Made old because what they were built from changed: they forget it, until
      * they load again, and are expired as any key is (and what was built from them). */
@@ -645,93 +804,108 @@ export const make: Effect.Effect<
       )
 
     const shape = {
-      read: (key, options) => Effect.acquireUseRelease(
-        Effect.sync(() => readers.set(key, (readers.get(key) ?? 0) + 1)),
-        () => read(key, options),
-        () => Effect.sync(() => {
-          const count = readers.get(key)! - 1
-          if (count === 0) readers.delete(key)
-          else readers.set(key, count)
-        }),
-      ),
+      read: (key, options) => Effect.acquireUseRelease(reading(key, 1), () => read(key, options), () => reading(key, -1)),
       peek: (name) => {
         const held = peekEntry(name).held
-        if (held) used(name)
+        for (const _ of Option.toArray(held)) used(name)
         const at = now()
-        return held && at < held.usableUntil ? { data: held.data, stale: at >= held.freshUntil } : null
+        return Option.map(
+          Option.filter(held, (held) => at < held.usableUntil),
+          (held) => ({ data: held.data, stale: at >= held.freshUntil }),
+        )
       },
       knows: (name) => peekEntry(name).known,
       holds: Effect.fn("Store.holds")(function*(name: string, schema?: Codec) {
+        const asked = Option.fromNullishOr(schema)
         const held = (yield* entryNow(name)).held
-        if (held) {
-          if (schema && !(yield* Effect.isSuccess(Schema.decodeUnknownEffect(Schema.toType(schema))(held.data)))) return false
-          return now() < held.usableUntil
-        }
-        if (!schema) return false
-        const stored = yield* fromStore(name, schema)
-        return Option.isSome(stored) && now() < stored.value.usableUntil
+        return yield* Option.match(held, {
+          onSome: (held) => Effect.map(fits(asked, held.data), (mine) => mine && now() < held.usableUntil),
+          onNone: () => Option.match(asked, {
+            onNone: () => Effect.succeed(false),
+            onSome: (schema) => Effect.map(fromStore(name, schema), (stored) => Option.exists(stored, (saved) => now() < saved.usableUntil)),
+          }),
+        })
       }),
       snapshot: (name, data) => {
         const entry = peekEntry(name)
-        const held = entry.held
-        if (!held || entry.patches.length || !Object.is(data, held.base) || now() >= held.usableUntil) return null
-        return { version: held.version, usableUntil: Number.isFinite(held.usableUntil) ? held.usableUntil : null, epochs: held.epochs }
+        return Option.map(
+          Option.filter(entry.held, (held) => entry.patches.length === 0 && Object.is(data, held.base) && now() < held.usableUntil),
+          (held) => ({ version: held.version, usableUntil: Option.getOrNull(ending(held.usableUntil)), epochs: held.epochs }),
+        )
       },
       seed: (name, data, snapshot, stamp = {}, tags = []) => serially(name)(Effect.gen(function*() {
         used(name)
         const until = stamp.usableUntil ?? Number.POSITIVE_INFINITY
-        if (now() >= until || (yield* entryNow(name)).held) return false
-        const current = yield* version(name)
-        if (current !== "" && current !== snapshot) return false
-        if (!(yield* currentEpochs(name, tags, stamp.epochs ?? {})) || now() >= until) return false
-        yield* Ref.update(state, (s) => withEntry(s, name, (entry) => holding({ ...entry, tags: new Set(tags) }, data, 0, until, snapshot, stamp.epochs ?? {})))
-        return true
+        const epochs = stamp.epochs ?? {}
+        // Each asked only if the one before it holds: still usable and nothing held,
+        // no write after the snapshot, and nothing it answers to expired since.
+        const free = now() < until && Option.isNone((yield* entryNow(name)).held)
+        const latest = free && isLatest(yield* version(name), snapshot)
+        const current = latest && (yield* currentEpochs(name, tags, epochs)) && now() < until
+        yield* Effect.when(
+          Ref.update(state, (s) => withEntry(s, name, (entry) =>
+            holding({ ...entry, tags: new Set(tags) }, heldOf(entry.patches, data, 0, until, snapshot, epochs)))),
+          Effect.succeed(current),
+        )
+        return current
       }).pipe(Effect.withSpan("Store.seed"))),
       adopt: (name, data, options) =>
         serially(name)(Effect.gen(function*() {
-          if (options.ifVersion !== undefined && (yield* version(name)) !== options.ifVersion) return
+          // Only over the version asked for, where one is: another was written since.
+          const wanted = yield* versionIs(name, Option.fromUndefinedOr(options.ifVersion))
           const at = now()
           const { freshFor, usableFor } = options.lifetime
-          yield* write(name, data, at + freshFor, usableFor === null ? Number.POSITIVE_INFINITY : at + usableFor, (entry) => ({
-            ...entry, schema: options.schema ?? entry.schema, tags: new Set(options.tags ?? entry.tags),
-          }))
+          const usableUntil = Option.match(Option.fromNullOr(usableFor), {
+            onNone: () => Number.POSITIVE_INFINITY,
+            onSome: (usableFor) => at + usableFor,
+          })
+          yield* Effect.when(
+            write(name, data, at + freshFor, usableUntil, (entry) => ({
+              ...entry,
+              schema: Option.orElse(Option.fromNullishOr(options.schema), () => entry.schema),
+              tags: new Set(options.tags ?? entry.tags),
+            })),
+            Effect.succeed(wanted),
+          )
         }).pipe(Effect.withSpan("Store.adopt", { attributes: { key: name } }))),
       lifetime: Effect.fn("Store.lifetime")(function*(name: string) {
         const held = (yield* entryNow(name)).held
         const at = now()
-        if (!held || at >= held.usableUntil) return null
-        return {
-          freshFor: Math.max(0, held.freshUntil - at),
-          usableFor: Number.isFinite(held.usableUntil) ? held.usableUntil - at : null,
-        }
+        return Option.map(
+          Option.filter(held, (held) => at < held.usableUntil),
+          (held): Lifetime => ({
+            freshFor: Math.max(0, held.freshUntil - at),
+            usableFor: Option.getOrNull(Option.map(ending(held.usableUntil), (until) => until - at)),
+          }),
+        )
       }),
-      isCurrent: (name, snapshot) => Effect.map(version(name), (current) => current === "" || current === snapshot),
+      isCurrent: (name, snapshot) => Effect.map(version(name), (current) => isLatest(current, snapshot)),
       set: (name, data) => serially(name)(setValue(name, data)),
       update: (name, change) =>
         serially(name)(Effect.gen(function*() {
-          const held = (yield* entryNow(name)).held
-          if (!held) return
-          // `update<A>` takes the key's own type; the value held under it is of that type.
-          const next = change(unsafeCoerce<never>(held.base))
-          yield* checked(name, next)
-          yield* write(name, next, held.freshUntil, held.usableUntil)
+          for (const held of Option.toArray((yield* entryNow(name)).held)) {
+            // `update<A>` takes the key's own type; the value held under it is of that type.
+            const next = change(unsafeCoerce<never>(held.base))
+            yield* checked(name, next)
+            yield* write(name, next, held.freshUntil, held.usableUntil)
+          }
         }).pipe(Effect.withSpan("Store.update", { attributes: { key: name } }))),
-      invalidate: (name) => serially(name)(
-        Ref.update(state, (s) =>
-          touching(
-            withEntry(s, name, (entry) => ({ ...entry, held: entry.held && { ...entry.held, freshUntil: 0 } })),
-            [name],
-          ))),
+      invalidate: (name) => serially(name)(Ref.update(state, (s) => touching(withEntry(s, name, staled), [name]))),
       version,
       patch: (name, id, change) => serially(name)(Effect.gen(function*() {
-        if (!(yield* entryNow(name)).held) return false
-        yield* Effect.uninterruptible(Effect.andThen(
-          Ref.update(state, (s) => withEntry(s, name, (entry) => repatched(entry, [...entry.patches, { id, change }]))), tell(name),
-        ))
-        return true
+        // Only over a value memory holds.
+        const holds = Option.isSome((yield* entryNow(name)).held)
+        yield* Effect.when(
+          Effect.uninterruptible(Effect.andThen(
+            Ref.update(state, (s) => withEntry(s, name, (entry) => repatched(entry, [...entry.patches, { id, change, confirmed: false }]))),
+            tell(name),
+          )),
+          Effect.succeed(holds),
+        )
+        return holds
       }).pipe(Effect.withSpan("Store.patch"))),
-      unpatch: (name, id) => settlePatch(name, id, false),
-      keep: (name, id) => settlePatch(name, id, true),
+      unpatch: (name, id) => settlePatch(name, id, "unpatch"),
+      keep: (name, id) => settlePatch(name, id, "keep"),
       expire: (names) => TxReentrantLock.withWriteLock(commits, Effect.gen(function*() {
         const wanted = new Set(names)
         const matching = (s: State) => [...s.entries]
@@ -739,40 +913,32 @@ export const make: Effect.Effect<
           .map(([key]) => key)
         const keys = new Set([...wanted, ...matching(yield* Ref.get(state))])
         const markers = yield* Effect.forEach(wanted, (name) => Effect.map(epoch(name), (v) => [name, nextToken(v)] as const))
-        const versions = yield* Effect.forEach(keys, (name) => Effect.map(nextVersion(name), (v) => [name, v] as const))
+        const revisions = yield* Effect.forEach(keys, (name) => Effect.map(nextVersion(name), (v) => [name, v] as const))
         return yield* Effect.uninterruptible(Effect.gen(function*() {
-          for (const [name, revision] of markers) {
-            yield* expiryVersions.set(name, revision).pipe(unkept("A key's expiry could not be written to the storage"))
-          }
-          for (const [name, revision] of versions) {
-            yield* setVersion(name, revision)
-            yield* unstore(name)
-          }
+          yield* Effect.forEach(markers, ([name, revision]) =>
+            expiryVersions.set(name, revision).pipe(unkept("A key's expiry could not be written to the storage")), { discard: true })
+          yield* Effect.forEach(revisions, ([name, revision]) => Effect.andThen(setVersion(name, revision), unstore(name)), { discard: true })
           // A load can start during the storage I/O. Mark it too before releasing
           // the commit lock; its answer must observe this expiry.
           const hit = yield* Ref.modify(state, (s) => {
             const hits = matching(s)
-            let next = touching(s, [...wanted, ...hits])
-            for (const name of hits) next = withEntry(next, name, (entry) => ({
-              ...entry, held: entry.patches.length && entry.held ? { ...entry.held, freshUntil: 0, usableUntil: 0 } : undefined,
-            }))
-            return [hits, next] as const
+            return [hits, Arr.reduce(hits, touching(s, [...wanted, ...hits]), (next, name) => withEntry(next, name, expiredEntry))] as const
           })
-          if (generationScope.state._tag !== "Closed") {
-            // What was asked for too, held or not: what was built from it must hear.
-            for (const name of new Set([...hit, ...wanted])) yield* PubSub.publish(expired, name)
-          }
+          // What was asked for too, held or not: what was built from it must hear.
+          yield* whileOpen(Effect.forEach(new Set([...hit, ...wanted]), (name) => PubSub.publish(expired, name), { discard: true }))
           return hit
         }))
       }).pipe(Effect.withSpan("Store.expire"))),
       dependencies: (name) => Effect.map(Ref.get(builtFrom), (all) =>
         Option.match(HashMap.get(all, name), { onNone: () => [], onSome: (reads) => [...reads.keys()] })),
       dependOn: (name, reads) => Effect.gen(function*() {
-        yield* Ref.update(builtFrom, (all) => reads.size ? HashMap.set(all, name, reads) : HashMap.remove(all, name))
+        yield* Ref.update(builtFrom, (all) => Bool.match(reads.size > 0, {
+          onTrue: () => HashMap.set(all, name, reads),
+          onFalse: () => HashMap.remove(all, name),
+        }))
         // One of them changed after it was read, before this was said: old already.
-        for (const [dep, read] of reads) {
-          if ((yield* version(dep)) !== read) return yield* outdated([name])
-        }
+        const changed = yield* Effect.findFirst(reads, ([dep, read]) => Effect.map(version(dep), (current) => current !== read))
+        yield* Effect.when(outdated([name]), Effect.succeed(Option.isSome(changed)))
       }),
       touch: (names) => TxReentrantLock.withWriteLock(commits, Effect.gen(function*() {
         const revisions = yield* Effect.forEach(new Set(names), (name) => Effect.map(nextVersion(name), (v) => [name, v] as const))
@@ -784,10 +950,14 @@ export const make: Effect.Effect<
     // another version than the one there is now (its own load's write is not news).
     const follow = (name: string) => Effect.gen(function*() {
       const dependents = [...HashMap.filter(yield* Ref.get(builtFrom), (reads) => reads.has(name))]
-      if (dependents.length === 0) return
-      const now = yield* version(name)
-      const stale = dependents.filter(([, reads]) => reads.get(name) !== now).map(([key]) => key)
-      if (stale.length) yield* outdated(stale)
+      yield* Arr.match(dependents, {
+        onEmpty: () => Effect.void,
+        onNonEmpty: (dependents) => Effect.flatMap(version(name), (current) =>
+          Arr.match(dependents.filter(([, reads]) => reads.get(name) !== current).map(([key]) => key), {
+            onEmpty: () => Effect.void,
+            onNonEmpty: outdated,
+          })),
+      })
     })
     const heard = yield* PubSub.subscribe(changed)
     const madeOld = yield* PubSub.subscribe(expired)
@@ -800,39 +970,41 @@ export const make: Effect.Effect<
 
   const acquire = (id: string) => Effect.gen(function*() {
     const child = yield* Scope.fork(scope)
-    const service = yield* open(id).pipe(Effect.provideService(Scope.Scope, child), Effect.onExit((exit) =>
-      Exit.isFailure(exit) ? Scope.close(child, exit) : Effect.void))
+    const service = yield* open(id).pipe(
+      Effect.provideService(Scope.Scope, child),
+      Effect.onError((cause) => Scope.close(child, Exit.failCause(cause))),
+    )
     return { service, child }
   })
   const rotations = yield* Semaphore.make(1)
-  let current = yield* acquire("")
+  const current = MutableRef.make(yield* acquire(""))
+  const service = () => MutableRef.get(current).service
   // Delegate when an Effect runs, so one prepared before a rotation still reads the
   // current namespace. An operation already in progress retains its original store.
   return {
-    read: (...args) => Effect.suspend(() => current.service.read(...args)),
-    peek: (name) => current.service.peek(name),
-    knows: (key) => current.service.knows(key),
-    holds: (...args) => Effect.suspend(() => current.service.holds(...args)),
-    snapshot: (...args) => current.service.snapshot(...args),
-    seed: (...args) => Effect.suspend(() => current.service.seed(...args)),
-    adopt: (...args) => Effect.suspend(() => current.service.adopt(...args)),
-    lifetime: (key) => Effect.suspend(() => current.service.lifetime(key)),
-    isCurrent: (...args) => Effect.suspend(() => current.service.isCurrent(...args)),
-    set: (key, data) => Effect.suspend(() => current.service.set(key, data)),
-    update: (key, change) => Effect.suspend(() => current.service.update(key, change)),
-    invalidate: (key) => Effect.suspend(() => current.service.invalidate(key)),
-    version: (key) => Effect.suspend(() => current.service.version(key)),
-    patch: (...args) => Effect.suspend(() => current.service.patch(...args)),
-    keep: (...args) => Effect.suspend(() => current.service.keep(...args)),
-    unpatch: (...args) => Effect.suspend(() => current.service.unpatch(...args)),
-    expire: (keys) => Effect.suspend(() => current.service.expire(keys)),
-    touch: (keys) => Effect.suspend(() => current.service.touch(keys)),
-    dependOn: (key, reads) => Effect.suspend(() => current.service.dependOn(key, reads)),
-    dependencies: (key) => Effect.suspend(() => current.service.dependencies(key)),
+    read: (...args) => Effect.suspend(() => service().read(...args)),
+    peek: (name) => service().peek(name),
+    knows: (key) => service().knows(key),
+    holds: (...args) => Effect.suspend(() => service().holds(...args)),
+    snapshot: (...args) => service().snapshot(...args),
+    seed: (...args) => Effect.suspend(() => service().seed(...args)),
+    adopt: (...args) => Effect.suspend(() => service().adopt(...args)),
+    lifetime: (key) => Effect.suspend(() => service().lifetime(key)),
+    isCurrent: (...args) => Effect.suspend(() => service().isCurrent(...args)),
+    set: (key, data) => Effect.suspend(() => service().set(key, data)),
+    update: (key, change) => Effect.suspend(() => service().update(key, change)),
+    invalidate: (key) => Effect.suspend(() => service().invalidate(key)),
+    version: (key) => Effect.suspend(() => service().version(key)),
+    patch: (...args) => Effect.suspend(() => service().patch(...args)),
+    keep: (...args) => Effect.suspend(() => service().keep(...args)),
+    unpatch: (...args) => Effect.suspend(() => service().unpatch(...args)),
+    expire: (keys) => Effect.suspend(() => service().expire(keys)),
+    touch: (keys) => Effect.suspend(() => service().touch(keys)),
+    dependOn: (key, reads) => Effect.suspend(() => service().dependOn(key, reads)),
+    dependencies: (key) => Effect.suspend(() => service().dependencies(key)),
     rotate: (identity) => rotations.withPermits(1)(Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
       const next = yield* restore(acquire(identity))
-      const old = current
-      current = next
+      const old = MutableRef.getAndSet(current, next)
       yield* Scope.close(old.child, Exit.void)
     })).pipe(Effect.withSpan("Store.rotate"))),
     retainWhile: (holds) => Effect.asVoid(Effect.acquireRelease(

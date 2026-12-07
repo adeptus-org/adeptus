@@ -46,7 +46,7 @@ it("a late network result cannot overwrite a later explicit write", () => run(Ef
   yield* cache.set(key, "after edit")
   yield* Deferred.succeed(release, undefined)
   yield* Fiber.join(request)
-  expect(cache.peek(key, Infinity)?.data).toBe("after edit")
+  expect(Option.getOrNull(cache.peek(key))?.data).toBe("after edit")
 })))
 
 it("a no-store response opted into route.persist is absent from the browser entry", () => run(Effect.gen(function* () {

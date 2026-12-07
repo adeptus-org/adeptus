@@ -2,7 +2,7 @@
 // From the third Effect audit (route-query c4ca881, effect 4.2.0): failures nobody
 // waited for were dropped without a word. effect 4 does not log the failure of a fiber
 // nobody observes, and `Effect.ignore` says nothing unless asked: each is logged now.
-import { Deferred, Effect, Exit, Layer, Logger, Schema, Scope, Stream } from "effect"
+import { Deferred, Effect, Exit, Layer, Logger, Schema, Scope, Stream, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src/router"
@@ -29,7 +29,7 @@ it("a storage that refuses a write is said in the log, and memory keeps the valu
     const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, full))
     const counter = Store.key<number>("counter")
     yield* store.read(counter, { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.succeed(1) })
-    expect(store.peek(counter, Infinity)?.data).toBe(1)
+    expect(Option.getOrNull(store.peek(counter))?.data).toBe(1)
     expect(logged.some((line) => line.startsWith("Warn:") && line.includes("A key's version could not be written to the storage"))).toBe(true)
   }).pipe(
     Effect.scoped,

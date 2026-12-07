@@ -939,7 +939,7 @@ export const make = <Rt extends AnyRoute>(
         if (options.resources === false && (!isRouteQuery(resource) ||
           [resource.source.definition.args, resource.source.definition.success, resource.source.definition.error].some(holdsRedacted))) continue
         const read = yield* resourceRead(at, url, name, resource)
-        if (reserved.has(read.key) || into.has(read.key) || store.peek(read.key, Infinity)) continue
+        if (reserved.has(read.key) || into.has(read.key) || Option.getOrNull(store.peek(read.key))) continue
         const fiber = yield* Effect.forkIn(readKey(read.key, read.staleMillis, at, read.load, false, read.schema, read.freshness, read.tags), scope)
         into.set(read.key, fiber)
         options.onResourceStarted?.(read.key, Fiber.join(fiber))
@@ -970,7 +970,7 @@ export const make = <Rt extends AnyRoute>(
           const read = yield* resourceRead(found, url, name, resource)
           owner.resources.set(name, read.key)
           schemas.set(name, read.schema)
-          const held = store.peek(read.key, read.staleMillis)
+          const held = Option.getOrNull(store.peek(read.key))
           resources[name] = held ? { _tag: "Ready", value: held.data } : { _tag: "Loading" }
           // One started for this screen is its answer, however briefly it stays fresh.
           if (!held || held.stale) toLoad.push(loadResource(found, url, screenId, name, resource, read, held !== null && !early.has(read.key), early.get(read.key)))
@@ -1068,7 +1068,7 @@ export const make = <Rt extends AnyRoute>(
         let changed = owner.resources.size !== plan.length
         for (const { name, resource, read } of plan) {
           const same = owner.resources.get(name) === read.key
-          const held = store.peek(read.key, read.staleMillis)
+          const held = Option.getOrNull(store.peek(read.key))
           next[name] = same && current.resources[name] ? current.resources[name]!
             : held ? { _tag: "Ready", value: held.data } : { _tag: "Loading" }
           changed ||= !same
@@ -1134,11 +1134,11 @@ export const make = <Rt extends AnyRoute>(
       keep: boolean, merge: (own: OwnState, snapshot: typeof Snapshot.Type | null) => OwnState | undefined,
     ) {
       if (now().screen.screenId !== screenId || address(backend.currentUrl()) !== href) return
-      const stamp = keep && store.snapshot(key, data)
+      const stamp = keep && Option.getOrNull(store.snapshot(key, data))
       if (!stamp) {
         // A validation may revoke a previously cacheable response. A fresh document
         // with memory-only versions must not restore its old copy from this entry.
-        if (!store.peek(key, 0)) writeOwn(href, (own) => merge(own, null))
+        if (!Option.getOrNull(store.peek(key))) writeOwn(href, (own) => merge(own, null))
         return
       }
       const owner = generation
@@ -1146,7 +1146,7 @@ export const make = <Rt extends AnyRoute>(
       const value = yield* encoded(schema, data)
       if (Option.isNone(value) || !(yield* store.isCurrent(key, stamp.version))) return
       if (generation !== owner || now().screen.screenId !== screenId || backend.currentEntryId?.() !== entryId) return
-      if (store.snapshot(key, data)?.version === stamp.version) {
+      if (Option.getOrNull(store.snapshot(key, data))?.version === stamp.version) {
         writeOwn(href, (own) => merge(own, { ...stamp, value: value.value }))
       }
     })
@@ -1592,7 +1592,7 @@ export const make = <Rt extends AnyRoute>(
               for (const [name, effect] of Object.entries(effects)) {
                 const read = yield* resourceRead(layout, url, name, effect)
                 owner.resources.set(name, read.key)
-                const kept = store.peek(read.key, read.staleMillis)
+                const kept = Option.getOrNull(store.peek(read.key))
                 resources[name] = kept ? { _tag: "Ready", value: kept.data } : { _tag: "Loading" }
                 if ((!kept || kept.stale) && options.resources !== false) {
                   layoutJobs.push(loadResource(layout, url, null, name, effect, read, kept !== null && !early.has(read.key), early.get(read.key)))
@@ -1628,7 +1628,7 @@ export const make = <Rt extends AnyRoute>(
         // what a deferred one would: its layouts and its page, side by side.
         if (
           route.commitWhen === "immediate" && request.deferred && !force &&
-          !store.peek(dataKeyOf(found, url), route.staleMillis)
+          !Option.getOrNull(store.peek(dataKeyOf(found, url)))
         ) {
           const shown = loading(url, found)
           // Nothing is waited for: what the renderer does not have yet, it draws as it can.
@@ -1732,7 +1732,7 @@ export const make = <Rt extends AnyRoute>(
     // A key written anywhere (a load, a revalidation, a change the app made) reaches
     // the screen that shows it, in place.
     const onChange = Effect.fn("Router.onChange")(function*(key: string) {
-      const held = store.peek(key, Infinity)
+      const held = Option.getOrNull(store.peek(key))
       if (!held) return
       const updates: Array<Effect.Effect<void>> = []
       const refresh = (part: LayoutScreen | ReadyData, url: URL, screenId: ScreenId | null) => {

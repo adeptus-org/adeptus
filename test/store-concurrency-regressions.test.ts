@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, Fiber, Layer, PubSub, Schema, SchemaGetter, Scope, Stream } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, PubSub, Schema, SchemaGetter, Scope, Stream, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
@@ -38,7 +38,7 @@ it("a set concurrent with a network commit wins after its version write", () => 
   yield* Deferred.succeed(release, undefined)
   yield* Fiber.join(old)
   yield* Fiber.join(edit)
-  expect(store.peek(shared, Infinity)?.data).toBe(2)
+  expect(Option.getOrNull(store.peek(shared))?.data).toBe(2)
 })))
 
 it.each(["set", "update", "keep", "expire"] as const)("%s settles memory, disk and watchers when interrupted during a version write", (operation) => run(Effect.gen(function*() {
@@ -71,7 +71,7 @@ it.each(["set", "update", "keep", "expire"] as const)("%s settles memory, disk a
   expect(Exit.isFailure(yield* Fiber.await(writer))).toBe(true)
   expect(yield* PubSub.take(changes)).toBe(shared)
   expect(yield* store.version(shared)).not.toBe(before)
-  expect(store.peek(shared, Infinity)?.data).toBe(operation === "expire" ? undefined : 2)
+  expect(Option.getOrNull(store.peek(shared))?.data).toBe(operation === "expire" ? undefined : 2)
   const cold = yield* Store.make
   const read = yield* cold.read(shared, { ...timing, schema: Schema.Number, load: Effect.succeed(3) })
   expect(read).toMatchObject(operation === "expire" ? { data: 3, source: "network" } : { data: 2, source: "stored" })
@@ -92,9 +92,9 @@ it("interrupting a codec or a waiter releases the key before any commit", () => 
   yield* Fiber.interrupt(waiter)
   yield* Fiber.interrupt(writer)
   expect(yield* store.version(shared)).toBe(original)
-  expect(store.peek(shared, Infinity)?.data).toBe(1)
+  expect(Option.getOrNull(store.peek(shared))?.data).toBe(1)
   yield* store.set(shared, 4)
-  expect(store.peek(shared, Infinity)?.data).toBe(4)
+  expect(Option.getOrNull(store.peek(shared))?.data).toBe(4)
 })))
 
 it("two patch confirmations that overlap at persistence both count", () => run(Effect.gen(function*() {
@@ -109,7 +109,7 @@ it("two patch confirmations that overlap at persistence both count", () => run(E
   yield* Deferred.succeed(release, undefined)
   yield* Fiber.join(first)
   yield* Fiber.join(second)
-  expect(store.peek(shared, Infinity)?.data).toBe(2)
+  expect(Option.getOrNull(store.peek(shared))?.data).toBe(2)
 })))
 
 it("settles noncommuting patches in issue order even when the later one finishes first", () => run(Effect.gen(function*() {
@@ -118,9 +118,9 @@ it("settles noncommuting patches in issue order even when the later one finishes
   yield* store.patch(shared, 1, (v) => Number(v) + 1)
   yield* store.patch(shared, 2, (v) => Number(v) * 10)
   yield* store.keep(shared, 2)
-  expect(store.peek(shared, Infinity)?.data).toBe(20)
+  expect(Option.getOrNull(store.peek(shared))?.data).toBe(20)
   yield* store.unpatch(shared, 1)
-  expect(store.peek(shared, Infinity)?.data).toBe(10)
+  expect(Option.getOrNull(store.peek(shared))?.data).toBe(10)
 })))
 
 it("concurrent readers with different schemas receive values of their own type", () => run(Effect.gen(function*() {
@@ -142,7 +142,7 @@ it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable e
   const cold = yield* Store.make
   const opts = { ...timing, schema: Schema.String, tags: () => ["catalog"] }
   yield* writer.read("item", { ...opts, load: Effect.succeed("old") })
-  const stamp = writer.snapshot("item", "old")!
+  const stamp = Option.getOrThrow(writer.snapshot("item", "old"))
   yield* cold.expire([name])
   expect(yield* cold.seed("item", "old", stamp.version, stamp, ["catalog"])).toBe(false)
   const next = yield* cold.read("item", { ...opts, load: Effect.succeed("new") })
@@ -258,7 +258,7 @@ it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old his
   yield* Fiber.join(writer)
   const obsolete = { value: "old", version: latest }
   expect(memory.state() ?? {}).not.toMatchObject({ "effect-router": part === "data" ? { data: obsolete } : { resources: { details: obsolete } } })
-  expect(store.peek(key, Infinity)?.data).toBe("new")
+  expect(Option.getOrNull(store.peek(key))?.data).toBe("new")
 })))
 
 it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wait for validation (%j)", (stamp) => run(Effect.gen(function*() {
@@ -293,6 +293,6 @@ it("collects idle entries and preserves visible and pending keys", () => run(Eff
   yield* store.patch("pending", 1, (n) => Number(n) + 1)
   yield* TestClock.adjust("10 minutes")
   expect(store.knows("idle")).toBe(false)
-  expect(store.peek("visible", Infinity)?.data).toBe(1)
-  expect(store.peek("pending", Infinity)?.data).toBe(2)
+  expect(Option.getOrNull(store.peek("visible"))?.data).toBe(1)
+  expect(Option.getOrNull(store.peek("pending"))?.data).toBe(2)
 }).pipe(Effect.provide(TestClock.layer()))))

@@ -1,6 +1,6 @@
 // A query without a staleTime is reused for as long as its response says, and a load
 // built from queries for no longer than they are: no time of its own past theirs.
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Schema, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
@@ -104,7 +104,7 @@ describe("a load built from queries", () => {
       yield* router.navigate("/p/1")
       const shown = router.snapshot().screen
       expect(shown._tag === "Ready" && shown.data).toBe("page of item 1 #1")
-      expect(router.store.peek(shown._tag === "Ready" ? shown.key : "", Infinity)).toBeNull()
+      expect(Option.getOrNull(router.store.peek(shown._tag === "Ready" ? shown.key : ""))).toBeNull()
       yield* router.navigate("/")
       yield* router.navigate("/p/1")
       expect({ loads: loads.count, fetches: fetches.length }).toEqual({ loads: 2, fetches: 2 })

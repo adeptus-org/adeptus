@@ -1,5 +1,5 @@
 // From the third Effect audit (route-query c4ca881, effect 4.2.0): its low findings.
-import { Cause, Clock, Context, Effect, Exit, Layer, Result, Schema, SchemaGetter, Scope } from "effect"
+import { Cause, Clock, Context, Effect, Exit, Layer, Result, Schema, SchemaGetter, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
@@ -97,11 +97,11 @@ it("the store reads one clock, its own, whatever clock the fiber that asks has",
     // Written by a fiber with the other clock, asked by one with the store's.
     const first = Store.key<number>("first")
     yield* store.adopt(first, 42, { lifetime }).pipe(Effect.provideService(Clock.Clock, ahead))
-    expect(yield* store.lifetime(first)).toEqual(lifetime)
+    expect(yield* store.lifetime(first)).toEqual(Option.some(lifetime))
     // And the other way round: it has not expired a day early.
     const second = Store.key<number>("second")
     yield* store.adopt(second, 42, { lifetime })
-    expect(yield* store.lifetime(second).pipe(Effect.provideService(Clock.Clock, ahead))).toEqual(lifetime)
+    expect(yield* store.lifetime(second).pipe(Effect.provideService(Clock.Clock, ahead))).toEqual(Option.some(lifetime))
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
