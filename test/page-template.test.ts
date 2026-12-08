@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Effect, Schema } from "effect"
+import { Effect, Option, Result, Schema } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
@@ -7,7 +7,11 @@ import { ServerRouter } from "../src/router/server"
 import { Page, WebRouter, start } from "../src/router/web"
 import type { ReadyProps } from "../src/router/web"
 import { unsafeCoerce } from "../src/router/core/coerce"
+import { RenderId, viewScope } from "../src/router/renderer"
+import { renderer as templateRenderer, renderTemplate } from "../src/router/renderer/template"
+import type { TemplateView } from "../src/router/renderer/template"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 const words = Query.define("test/template/words", { args: {}, success: Schema.Array(Schema.String), fetch: () => Effect.succeed([]) })
 const route = Route.define({
@@ -26,6 +30,13 @@ const fixture = (resources: Props["resources"]) => {
   return { props, update: (next: Props["resources"], data = props.data) => update({ ...props, data, resources: next }), close: () => controller.abort() }
 }
 const loading = { _tag: "Loading" } as const
+/** A template written by a server's render, as the server router asks for it. */
+const rendered = <P>(view: TemplateView<P>, props: P, render: string) => Result.getOrThrow(renderTemplate(view, props, {
+  render: RenderId.make(render), scope: viewScope("page", Option.some("template")),
+  slots: { outlet: Option.none(), frame: Option.none() },
+}))
+/** A template adopting the element its server wrote. */
+const adopted = <P extends Props>(view: TemplateView<P>, props: P, root: Element) => templateRenderer.mount(view, props, Option.some(root))
 const ready = (value: readonly string[]) => ({ _tag: "Ready" as const, value })
 
 it("infers streamable keys and branch values from the route's resource queries", () => {
@@ -45,7 +56,7 @@ it("infers streamable keys and branch values from the route's resource queries",
     }))
   })
   const client = fixture({ left: ready(["hello", "world"]), right: loading })
-  expect(view.render(client.props, "typed").html).toContain("hello world")
+  expect(rendered(view, client.props, "typed").html).toContain("hello world")
   client.close()
 })
 
@@ -64,7 +75,7 @@ it("preserves sibling branch work, keyed nodes and edited controls during hydrat
   ))
   const left = ready(["a", "b", "c"])
   const client = fixture({ left, right: loading })
-  const server = view.render(client.props, "test")
+  const server = rendered(view, client.props, "test")
   document.body.innerHTML = server.html
   const root = document.body.firstElementChild!
   const input = root.querySelector("input")!
@@ -72,7 +83,7 @@ it("preserves sibling branch work, keyed nodes and edited controls during hydrat
   input.focus()
   input.value = "my draft"
   input.setSelectionRange(1, 4)
-  expect(view.mount(client.props, root)).toBe(root)
+  expect(adopted(view, client.props, root)).toBe(root)
   expect(leftDraws).toBe(2)
   client.update({ left, right: ready(["done"]) })
   expect(leftDraws).toBe(2)
@@ -92,14 +103,15 @@ it("escapes the payload of a late region, and rejects unsupported nested stream 
   const view = Page.template(route, (page, { el, stream }) => el("section", {}, stream(page.resources.left, {
     loading: () => "…", error: error => error.message, ready: values => el("p", { title: values[0] }, values[0]),
   })))
-  const region = view.render(client.props, "test").regions[0]!
-  expect(region.html(ready(['a < b & "x"']))).toBe('<p title="a &lt; b &amp; &quot;x&quot;">a &lt; b &amp; "x"</p>')
+  const region = rendered(view, client.props, "test").regions[0]!
+  expect(Effect.runSync(region.html(ready(['a < b & "x"'])))).toBe('<p title="a &lt; b &amp; &quot;x&quot;">a &lt; b &amp; "x"</p>')
   const nested = Page.template(route, (page, { el, stream }) => el("section", {}, stream(page.resources.left, {
     loading: () => "…", error: () => "", ready: () => el("p", {}, stream(page.resources.right, {
       loading: () => "…", error: () => "", ready: () => "",
     })),
   })))
-  expect(() => nested.render(client.props, "test").regions[0]!.html(ready([]))).toThrow("Nested stream regions")
+  expect(Effect.runSync(Effect.flip(rendered(nested, client.props, "test").regions[0]!.html(ready([])))))
+    .toMatchObject({ _tag: "InvalidTemplate", reason: "NestedRegion" })
 })
 
 it("repairs stale attributes, preserves a draft until its declared value changes, and replaces ref callbacks", () => {
@@ -108,14 +120,14 @@ it("repairs stale attributes, preserves a draft until its declared value changes
   const view = Page.template(route, (page, { el }) => el("div", {}, el("input", { type: "search", value: page.data, ref(node, _, signal) {
     node.addEventListener("change", () => calls.push(page.data), { signal })
   } }), el("input", { type: "checkbox", checked: page.data === "new" })))
-  document.body.innerHTML = view.render(client.props, "test").html
+  document.body.innerHTML = rendered(view, client.props, "test").html
   const root = document.body.firstElementChild!
   const input = root.querySelector<HTMLInputElement>("input[type=search]")!
   const check = root.querySelector<HTMLInputElement>("input[type=checkbox]")!
   input.hidden = true
   input.value = "user draft"
   check.checked = true
-  view.mount(client.props, root)
+  adopted(view, client.props, root)
   expect(input.hidden).toBe(false)
   expect(input.value).toBe("user draft")
   client.update({ left: ready(["done"]), right: loading })
@@ -139,9 +151,9 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
   const app = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: page, children: [{ path: "settings", route: sibling }] }]),
     pages: {
-      outer: { views: { ready: Page.template(layout, (p, { el }) =>
+      outer: { views: { ready: Page.template(layout, (p, { el, when }) =>
         el("section", { ref(_, tools) { tools.onPage(info => announced.push(p.data + ":" + info.routeId)) } },
-          el("textarea", {}), p.data === "updated" && el("main", {}, "updated"), el("main", { "data-router-outlet": "" }))) } },
+          el("textarea", {}), when(p.data === "updated", () => el("main", {}, "updated")), el("main", { "data-router-outlet": "" }))) } },
       detail: { views: {
         frame: Page.screen((_, { el }) => el("article", { "data-router-slot": "" })),
         ready: Page.template(page, (p, { el }) => el("h1", {}, p.data)),
@@ -151,7 +163,7 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
   })
   const href = "https://app.test/"
   const template = '<!doctype html><html><body><div id="host"> <!--router-view--> </div><!--router-tail--></body></html>'
-  const response = await Effect.runPromise(Effect.provide(ServerRouter.handler(app, { template })(new Request(href)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, {}), DocumentShell.layer(template))(new Request(href)), Session.anonymous))
   const parsed = new DOMParser().parseFromString(await response.text(), "text/html")
   document.body.innerHTML = parsed.body.innerHTML
   const state = document.getElementById("router-state")!

@@ -364,14 +364,15 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       const router = yield* Router.make({ routes: app.tree, ...(yield* hydration(dom.document, payload)) }).pipe(
         Effect.provideService(Renderer.Renderer, renderer),
       )
-      const identity = Option.isSome(payload) ? yield* (yield* SessionIdentity).current : undefined
-      const adopt = Option.getOrUndefined(Option.filter(payload, (p) =>
-        p.rendered && p.identity === identity))
+      // The server's HTML is adopted only if it drew the screen, for this session.
+      const session = yield* SessionIdentity
+      const adopt = yield* Option.match(Option.filter(payload, (shipped) => shipped.rendered), {
+        onNone: () => Effect.succeedNone,
+        onSome: (shipped) => Effect.map(session.current, (identity) => Option.filter(Option.some(shipped), (one) => one.identity === identity)),
+      })
       yield* Outlet.mount(router, root, views, {
-        adopt,
-        notFound: app.screens.notFound ?? defaults.notFound,
-        errorView: defaults.errorViewOf(app.screens.error),
-        loadingView: app.screens.loading ?? defaults.loadingView,
+        adopt: Option.getOrUndefined(adopt),
+        ...defaults.fallbacksOf(app.screens),
         onScreen: options.onScreen,
         pendingAfter: options.pendingAfter,
       })

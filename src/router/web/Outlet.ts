@@ -1,4 +1,4 @@
-import { Array as Arr, Cause, Duration, Effect, Equal, FiberSet, MutableRef, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Duration, Effect, Equal, FiberSet, MutableRef, Option, Result } from "effect"
 import type { Scope } from "effect"
 import type { ServerPayload } from "../core/ServerPayload"
 import type { RouteId } from "../core/Ids"
@@ -11,8 +11,9 @@ import { actionKeyOf, LinkState } from "../core/Router"
 import type { ActionRun, ActionRunStatus, LayoutScreen, Router, RouterState } from "../core/Router"
 import { unsafeCoerce } from "../core/coerce"
 import { detached } from "../core/services"
-import { selectedRenderer } from "../renderer/defaults"
-import { viewScope } from "../renderer/ViewRenderer"
+import { viewScope } from "../renderer/Markers"
+import type { ViewKind } from "../renderer/Markers"
+import { ViewRenderer } from "../renderer/ViewRenderer"
 import { Dom, isElement, isFocusable, isForm, isParent, isSubmitter } from "./Dom"
 import * as Marks from "./Marks"
 import { contentOf, FramePlan, plan, Plan, told } from "./OutletPlan"
@@ -242,10 +243,16 @@ const outletMark: Mark = {
   missing: (routeId) => `Layout ${routeId} has no element marked data-router-outlet; its pages go at its end.`,
 }
 
-const findMark = (node: Node | undefined, mark: Mark): HTMLElement | null => {
-  if (isElement(node) && node.hasAttribute(mark.attribute)) return node as HTMLElement
-  return node && isParent(node) ? node.querySelector<HTMLElement>(`[${mark.attribute}]`) : null
-}
+/** The element marked so: the node itself, or the first inside it. */
+const findMark = (node: Option.Option<Node>, mark: Mark): Option.Option<HTMLElement> =>
+  Option.flatMap(node, (at) =>
+    Option.orElse(
+      Option.filter(Option.liftPredicate(at, isHtmlElement), (element) => element.hasAttribute(mark.attribute)),
+      () => Option.flatMap(Option.liftPredicate(at, isParent), (parent) => Option.fromNullishOr(parent.querySelector<HTMLElement>(`[${mark.attribute}]`))),
+    ))
+
+/** An element of the page's markup, as the outlet places its pages in. */
+const isHtmlElement = (node: Node): node is HTMLElement => isElement(node)
 
 /**
  * Draws each route's `view`, `errorView` or `loadingView` into `outlet`, inside
@@ -272,7 +279,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
   options: OutletOptions,
 ): Effect.fn.Return<void, never, Scope.Scope | Dom> {
     const dom = yield* Dom
-    const renderer = yield* selectedRenderer
+    const renderer = yield* ViewRenderer
     // What the app left unsaid, said once: nothing to do after a screen, 100 ms.
     const onScreen = options.onScreen ?? (() => undefined)
     const pendingAfter = Duration.fromInputUnsafe(options.pendingAfter ?? 100)
@@ -290,18 +297,29 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     // What is on screen ----------------------------------------------------------
 
     const shown = MutableRef.make(nothing<Rt>())
-    let initial = options.adopt
+    /** The server's first screen, while the outlet may still adopt its HTML: only for
+     * the first screen it draws, and only if that is the one the server wrote. */
+    const adopting = MutableRef.make(Option.fromNullishOr(options.adopt))
 
-    const adoptFrom = (container: Element | null, kind: "layout" | "frame" | "page", id: string | null) => {
-      const root = container?.firstElementChild
-      return initial && root?.getAttribute("data-router-render") === initial.render &&
-        root.getAttribute("data-router-scope") === viewScope(kind, id) ? root : undefined
-    }
+    /** The server's HTML for a view, if the document has it: the container's first
+     * element, written by the same render for the same view. */
+    const adoptFrom = (container: Option.Option<Element>, kind: ViewKind, id: RouteId | null): Option.Option<Element> =>
+      Option.flatMap(MutableRef.get(adopting), (initial) =>
+        Option.flatMap(container, (within) => Option.fromNullishOr(within.firstElementChild)).pipe(
+          Option.filter((root) =>
+            root.getAttribute("data-router-render") === initial.render &&
+            root.getAttribute("data-router-scope") === viewScope(kind, Option.fromNullishOr(id))
+          ),
+        ))
 
     // Keep an adopted node connected even when the shell indents it with whitespace.
     const place = (container: HTMLElement, node: Node) => {
-      if (node.parentNode !== container) container.replaceChildren(node)
-      else for (const sibling of Array.from(container.childNodes)) if (sibling !== node) sibling.remove()
+      Bool.match(node.parentNode === container, {
+        onFalse: () => container.replaceChildren(node),
+        onTrue: () => {
+          for (const sibling of Array.from(container.childNodes).filter((other) => other !== node)) sibling.remove()
+        },
+      })
     }
 
     /** Where the page goes under these layouts: the innermost one's outlet, or the outlet itself. */
@@ -311,6 +329,8 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     // What a view is given -------------------------------------------------------
 
     const tools = (href: string, own: Listeners<Rt>, signal = own.lifetime.signal): ViewTools => {
+      /** The signal given, if it ends before the view: an element ref's. */
+      const shorterThanView = (given: AbortSignal) => [given].filter((one) => one !== own.lifetime.signal)
       /** A watch is told now and at each state after, until its signal ends (the
        * view's own, unless it is given a shorter one). One that has ended is never told. */
       const follow = (watch: Watch<Rt>, until?: AbortSignal) => {
@@ -318,8 +338,10 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
         own.watches.add(watch)
         watch.tell(router.snapshot())
         const stop = () => { own.watches.delete(watch) }
-        if (signal !== own.lifetime.signal) signal.addEventListener("abort", stop, { once: true })
-        if (until && signal !== until) until.addEventListener("abort", stop, { once: true, signal })
+        for (const shorter of shorterThanView(signal)) shorter.addEventListener("abort", stop, { once: true })
+        for (const shorter of Option.toArray(Option.fromNullishOr(until)).filter((one) => one !== signal)) {
+          shorter.addEventListener("abort", stop, { once: true, signal })
+        }
       }
       const url = new URL(href, dom.base())
       return {
@@ -357,7 +379,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
           if (signal.aborted) return
           const tell = (page: PageInfo) => listener(page)
           own.pages.add(tell)
-          if (signal !== own.lifetime.signal) signal.addEventListener("abort", () => own.pages.delete(tell), { once: true })
+          for (const shorter of shorterThanView(signal)) shorter.addEventListener("abort", () => own.pages.delete(tell), { once: true })
           listener(pageInfo(router.snapshot().screen))
         },
         store: {
@@ -370,7 +392,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     /** The element a view marked for what goes inside it: one is added at its end,
      * with a warning, when it marked none. */
     const markedIn = (node: Node, mark: Mark, routeId: RouteId): HTMLElement =>
-      Option.fromNullishOr(findMark(node, mark)).pipe(
+      findMark(Option.some(node), mark).pipe(
         Option.getOrElse(() => {
           warn(mark.missing(routeId))
           const added = dom.document.createElement("div")
@@ -426,7 +448,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
                 data: layout.data,
                 resources: layout.resources,
                 onUpdate: (listener) => own.updates.push(listener),
-              }, adoptFrom(into, "layout", layout.routeId)),
+              }, adoptFrom(Option.some(into), "layout", layout.routeId)),
             }),
           })
           const inner = markedIn(drawn.node, outletMark, layout.routeId)
@@ -457,7 +479,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     const mountFrame = (framed: typeof FramePlan.cases.Mount.Type, into: HTMLElement): Result.Result<Frame<Rt>, unknown> =>
       mountWithListeners((own) =>
         Result.try(() => {
-          const made = framed.draw(tools(framed.href, own), adoptFrom(into, "frame", framed.routeId))
+          const made = framed.draw(tools(framed.href, own), adoptFrom(Option.some(into), "frame", framed.routeId))
           const slot = markedIn(made, slotMark, framed.routeId)
           place(into, made)
           return { own, routeId: framed.routeId, href: framed.href, slot }
@@ -497,9 +519,11 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
      */
     const mountPage = (on: OnScreen<Rt>, screen: ScreenShown, planned: typeof Plan.cases.Mount.Type): Applied<Rt> => {
       const into = targetOf(on.levels)
-      const existingContainer = planned.frame._tag === "Mount"
-        ? findMark(adoptFrom(into, "frame", planned.frame.routeId), slotMark)
-        : Option.match(on.frame, { onNone: () => into, onSome: frame => frame.slot })
+      const existingContainer: Option.Option<Element> = FramePlan.match(planned.frame, {
+        Mount: (framed) => findMark(adoptFrom(Option.some(into), "frame", framed.routeId), slotMark),
+        Keep: () => Option.some(Option.match(on.frame, { onNone: () => into, onSome: (frame) => frame.slot })),
+        None: () => Option.some(Option.match(on.frame, { onNone: () => into, onSome: (frame) => frame.slot })),
+      })
       const adopt = adoptFrom(existingContainer, "page", screen.routeId)
       const mounted = mountWithListeners<Rt, OnScreen<Rt>>((own) =>
         Result.gen(function*() {
@@ -576,10 +600,12 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     const draw = (state: RouterState<Rt>) => {
       const screen = erased(state).screen
       const on = MutableRef.get(shown)
-      if (initial && (screen._tag !== initial.screen || screen.routeId !== initial.routeId ||
-        screen.href.split("#")[0] !== initial.href.split("#")[0])) initial = undefined
+      MutableRef.update(adopting, Option.filter((initial) =>
+        screen._tag === initial.screen && screen.routeId === initial.routeId &&
+        screen.href.split("#")[0] === initial.href.split("#")[0]
+      ))
       const applied = apply(on, screen, plan(on, screen, views.of, options, renderer))
-      initial = undefined
+      MutableRef.set(adopting, Option.none())
       // What is on screen is known either way, and kept before anything is thrown.
       MutableRef.set(shown, Result.match(applied, { onSuccess: (next) => next, onFailure: (stopped) => stopped.shown }))
       // The router fails the commit with what a view threw: thrown as it was.

@@ -1,31 +1,63 @@
-import { Effect } from "effect"
-import type { View, ViewTools } from "../../web/View"
-import type { RegionWriter, ServerViewInput, ServerViewTarget, ViewRendererShape } from "../ViewRenderer"
+import { Boolean as Bool, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Result } from "effect"
+import { unsafeCoerce } from "../../core/coerce"
+import type { AnyReadyProps, View, ViewTools } from "../../web/View"
+import type { ServerViewInput, ServerViewTarget, ViewRendererShape } from "../ViewRenderer"
+import { ViewNotRendered } from "../ViewRenderer"
+import { describe, isTemplate, renderOf, renderTemplate, scopeOf } from "./Template"
+import type { BranchCache, TemplateView, Writing } from "./Template"
+import { mountDescription } from "./TemplateDom"
 
-export const templateId = Symbol("Page.template")
+/** Whether a view's props follow its route's changes in place: a ready view's do. */
+const follows = <P extends ViewTools>(props: P): props is P & AnyReadyProps =>
+  Predicate.hasProperty(props, "onUpdate") && Predicate.isFunction(props.onUpdate)
 
-export interface TemplateRenderOptions {
-  readonly regionPrefix?: string
-  readonly slots?: ServerViewTarget["slots"]
-}
+/** The DOM edge: what failed is thrown, as a view's own code throws, for the outlet to take. */
+const atEdge = <A, E>(result: Result.Result<A, E>): A => Result.getOrThrow(result)
 
-interface TemplateView<P> {
-  readonly render: (props: ServerViewInput, render: string, options?: TemplateRenderOptions) => {
-    readonly html: string; readonly regions: readonly RegionWriter[]
+/**
+ * Mounts a template over the server's HTML for it, if the document has it, or anew;
+ * a ready view's is described again each time its route changes in place. Its kept
+ * branches belong to its data and query: another of either draws every region again.
+ */
+const mountTemplate = <P extends ViewTools>(view: TemplateView<P>, props: P, adopt: Option.Option<Element>): Node => {
+  const cache: BranchCache = MutableHashMap.empty()
+  const writing: Writing = { render: renderOf(adopt), prefix: scopeOf(adopt), cache: Option.some(cache) }
+  const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)
+  for (const ready of Option.toArray(Option.liftPredicate(props, follows))) {
+    const last = MutableRef.make({ data: ready.data, search: ready.search })
+    ready.onUpdate((next) => {
+      if (props.signal.aborted) return
+      const was = MutableRef.get(last)
+      const changed = was.data !== next.data || was.search !== next.search
+      Bool.match(changed, { onTrue: () => MutableHashMap.clear(cache), onFalse: () => undefined })
+      MutableRef.set(last, { data: next.data, search: next.search })
+      mounted.update(atEdge(describe(view.describe({ ...props, ...next }), writing)).node, changed)
+    })
   }
-  readonly mount: (props: P, existingRoot: Element) => Node
+  return mounted.root
 }
 
-const isTemplate = <P>(view: View<P>): view is View<P> & TemplateView<P> => templateId in view
-
-/** The built-in backend for Page.template, Page.screen and imperative DOM views. */
-export const templateRenderer = {
-  mount<P extends ViewTools>(view: View<P>, props: P, existing?: Element) {
-    return existing && isTemplate(view) ? view.mount(props, existing) : view(props)
-  },
-  render(view: View<never>, props: ServerViewInput, target: ServerViewTarget) {
-    return Effect.sync(() => isTemplate(view)
-      ? view.render(props, target.render, { regionPrefix: target.scope, slots: target.slots })
-      : undefined)
-  },
-} satisfies ViewRendererShape
+/** The router's own renderer: a `DomView` draws itself, a template is mounted and
+ * written here, and a view of another family is the app's renderer's. */
+export const templateRenderer: ViewRendererShape = {
+  mount: <P extends ViewTools>(view: View<P>, props: P, adopt: Option.Option<Element>): Node =>
+    Match.valueTags(view, {
+      DomView: (own) => own.draw(props),
+      DescribedView: (other) =>
+        Option.match(Option.liftPredicate(other, isTemplate), {
+          onSome: (template) => mountTemplate(template, props, adopt),
+          onNone: () => atEdge(Result.fail(new ViewNotRendered({ family: other.family }))),
+        }),
+    }),
+  render: (view: View<never>, input: ServerViewInput, target: ServerViewTarget) =>
+    Match.valueTags(view, {
+      // Its own DOM code needs a document: written by `DocumentShell.layerDom`, if at all.
+      DomView: () => Effect.succeedNone,
+      DescribedView: (other) =>
+        Option.match(Option.liftPredicate(other, isTemplate), {
+          onNone: () => Effect.succeedNone,
+          // The router hands each view its own route's input, held here as any route's.
+          onSome: (template) => Effect.asSome(Effect.fromResult(renderTemplate(template, unsafeCoerce<never>(input), target))),
+        }),
+    }),
+}

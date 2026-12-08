@@ -2,8 +2,9 @@ import { Layer } from "effect"
 import { ViewRenderer } from "../ViewRenderer"
 import { templateRenderer } from "./adapter"
 
-/** The same renderer used when the application supplies no ViewRenderer layer. */
+/** The renderer the app has when it provides none: here to put it back under another. */
 export const layer = Layer.succeed(ViewRenderer, templateRenderer)
 export { templateRenderer as renderer } from "./adapter"
-export { screen, template } from "./Template"
-export type { Attributes, TemplateElement, TemplateNode, TemplatePage, TemplateScreen, TemplateUI } from "./Template"
+export { InvalidTemplate } from "./errors"
+export { AttributeName, Description, describe, htmlOf, renderTemplate, screen, TagName, template, TemplateFamily } from "./Template"
+export type { Attributes, Child, TemplateElement, TemplateNode, TemplatePage, TemplateScreen, TemplateUI, TemplateView } from "./Template"

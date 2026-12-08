@@ -6,7 +6,7 @@ import { Route, Session } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
-import type { View } from "../src/router/web"
+import type { Draw } from "../src/router/web"
 import { routerOf } from "./support/router"
 
 class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
@@ -20,7 +20,7 @@ it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
       load: () => Effect.andThen(Effect.sleep("50 millis"), Effect.fail(new Boom())),
       commit: "immediate",
     })
-    const ready: View<Page.Props<typeof feed, "ready">> = () => text("READY")
+    const ready: Draw<Page.Props<typeof feed, "ready">> = () => text("READY")
     const pages = {
       home: { views: { ready: () => text("HOME") } },
       feed: {

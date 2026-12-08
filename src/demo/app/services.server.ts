@@ -1,4 +1,4 @@
-import { Boolean as Bool, Layer } from "effect"
+import { Layer, Option } from "effect"
 import { Session } from "../../router"
 import type { WebRouter } from "../../router/web"
 import { ApiOrigin, HoldAlice, NextScenario, ProjectApiFake } from "../playground/api.fake"
@@ -24,9 +24,10 @@ export const servicesForRequest = (request: Request) => {
 type AppState = ReturnType<WebRouter.Of<typeof app>["snapshot"]>
 
 /** A project the server does not have is a 404; any other screen, the router's own status. */
-export const statusForScreen = (state: AppState): number | undefined =>
-  Bool.match(
-    state.screen._tag === "Failed" && state.screen.error._tag === "LoadFailed" &&
-      state.screen.error.error._tag === "ProjectFailure" && state.screen.error.error.presentation === "destination",
-    { onTrue: () => 404, onFalse: () => undefined },
+export const statusForScreen = (state: AppState): Option.Option<number> =>
+  Option.as(
+    Option.liftPredicate(state.screen, (screen) =>
+      screen._tag === "Failed" && screen.error._tag === "LoadFailed" &&
+      screen.error.error._tag === "ProjectFailure" && screen.error.error.presentation === "destination"),
+    404,
   )

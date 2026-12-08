@@ -6,6 +6,7 @@ import { Query, Route, Session } from "../src/router"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 const template = "<html><body><main id=view></main></body></html>"
 const dom = (html: string) => parseHTML(html)
@@ -24,9 +25,7 @@ const site = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), 
 /** A handler whose late query never answers, and what it saw of its own end. */
 const setup = (streamTimeout?: Duration.Input) => {
   const seen = { fetchAborted: false, released: false }
-  const handle = ServerRouter.handler(site, {
-    template,
-    dom,
+  const handle = served(ServerRouter.handler(site, {
     ...(streamTimeout ? { streamTimeout } : {}),
     requestLayer: () => Layer.mergeAll(
       Headline.toLayer(() => Effect.succeed("headline")),
@@ -37,8 +36,7 @@ const setup = (streamTimeout?: Duration.Input) => {
         )),
         () => Effect.sync(() => { seen.released = true }),
       )),
-    ),
-  })
+    )}), DocumentShell.layerDom({ template, parse: dom }))
   return { handle, seen }
 }
 

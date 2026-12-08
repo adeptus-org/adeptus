@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
-import { Deferred, Effect, Layer, Schema } from "effect"
+import { Deferred, Effect, Layer, Option, Schema } from "effect"
 import { BrowserHost, Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { rendererViews, rootAttributes, ViewRenderer } from "../src/router/renderer"
-import type { ServerViewInput } from "../src/router/renderer"
+import { renderer as templateRenderer } from "../src/router/renderer/template"
 import { ServerRouter } from "../src/router/server"
 import { Page, start, WebRouter } from "../src/router/web"
 import type { ReadyProps } from "../src/router/web"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 const template = '<!doctype html><html><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>'
 const url = "https://renderer.test/"
@@ -34,7 +35,7 @@ it("installs Effect UI through a layer, hydrates its own HTML and updates the sa
   const adopted = vi.fn()
   const disposed = vi.fn()
 
-  const views = rendererViews<{ component: typeof Heading; props: { title: string } }>()
+  const views = rendererViews<{ component: typeof Heading; props: { title: string } }>("effect-ui")
   const ready = views.view<ReadyProps<typeof route>>(page => {
     expectTypeOf(page.data).toEqualTypeOf<string>()
     expectTypeOf(page).not.toHaveProperty("document")
@@ -42,43 +43,45 @@ it("installs Effect UI through a layer, hydrates its own HTML and updates the sa
     return { component: Heading, props: { title: page.data } }
   })
   const effectUi = Layer.succeed(ViewRenderer, {
-    mount(view, props, existing) {
-      const description = views.get(view, props)
-      if (!description) return view(props)
-      const host = existing ?? props.document.createElement("article")
-      const content = host.firstElementChild ?? host.appendChild(props.document.createElement("div"))
-      const state = host.querySelector("script")?.textContent
-      const { component, props: componentProps } = description
-      const mounted = state
-        ? HtmlHydrate.hydrateEffect(component, componentProps, content, JSON.parse(state), { head: false })
-        : BrowserHost.mountEffect(component, componentProps, content, { head: false })
-      Effect.runFork(Effect.gen(function*() {
-        const root = yield* mounted
-        yield* Effect.addFinalizer(() => Effect.sync(disposed))
-        if ("onUpdate" in props && typeof props.onUpdate === "function") {
-          props.onUpdate((next: Pick<ServerViewInput, "data" | "resources" | "search">) => {
-            const update = views.get(view, { ...props, ...next })
-            if (update) root.setProps(update.props)
-          })
-        }
-        yield* root.adopted
-        adopted()
-        yield* Effect.never
-      }).pipe(Effect.scoped), { signal: props.signal })
-      return host
-    },
-    render: (view, input, target) => Effect.gen(function*() {
-      const description = views.get(view, input)
-      if (!description) return undefined
-      const page = yield* HtmlServer.renderToHtml(description.component, description.props)
-      const attrs = rootAttributes(target)
-      return {
-        html: `<article data-router-render="${attrs["data-router-render"]}" data-router-scope="${attrs["data-router-scope"]}"><div>${page.html}</div><script type="application/json">${HtmlServer.serializeState(page.state)}</script></article>`,
-      }
+    mount: (view, props, existing) => Option.match(views.get(view, props), {
+      // Views of other families are the router's own renderer's.
+      onNone: () => templateRenderer.mount(view, props, existing),
+      onSome: ({ component, props: componentProps }) => {
+        const host = Option.getOrElse(existing, () => props.document.createElement("article"))
+        const content = host.firstElementChild ?? host.appendChild(props.document.createElement("div"))
+        const mounted = Option.match(Option.fromNullishOr(host.querySelector("script")?.textContent), {
+          onNone: () => BrowserHost.mountEffect(component, componentProps, content, { head: false }),
+          onSome: (state) => HtmlHydrate.hydrateEffect(component, componentProps, content, JSON.parse(state), { head: false }),
+        })
+        Effect.runFork(Effect.gen(function*() {
+          const root = yield* mounted
+          yield* Effect.addFinalizer(() => Effect.sync(disposed))
+          const tools: Partial<ReadyProps<typeof route>> = props
+          for (const onUpdate of Option.toArray(Option.fromNullishOr(tools.onUpdate))) {
+            onUpdate((next) => {
+              for (const update of Option.toArray(views.get(view, { ...props, ...next }))) root.setProps(update.props)
+            })
+          }
+          yield* root.adopted
+          adopted()
+          yield* Effect.never
+        }).pipe(Effect.scoped), { signal: props.signal })
+        return host
+      },
+    }),
+    render: (view, input, target) => Option.match(views.get(view, input), {
+      onNone: () => templateRenderer.render(view, input, target),
+      onSome: (description) => Effect.map(HtmlServer.renderToHtml(description.component, description.props), (page) => {
+        const attrs = rootAttributes(target)
+        return Option.some({
+          html: `<article data-router-render="${attrs["data-router-render"]}" data-router-scope="${attrs["data-router-scope"]}"><div>${page.html}</div><script type="application/json">${HtmlServer.serializeState(page.state)}</script></article>`,
+          regions: [],
+        })
+      }),
     }),
   })
   const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { detail: { views: { ready } } } })
-  const handle = ServerRouter.handler(app, { template })
+  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(template))
   const [custom, standard] = await Promise.all([
     Effect.runPromise(Effect.provide(handle(new Request(url)).pipe(Effect.provide(effectUi)), Session.anonymous)),
     Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous)),
@@ -121,10 +124,10 @@ it("ships late query data when the selected SSR renderer supplies HTML without s
   const ready: Page.View<typeof route> = (page) => page.document.createElement("h1")
   const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { market: { views: { ready } } } })
   const render = Layer.succeed(ViewRenderer, {
-    mount: (view, props) => view(props),
-    render: () => Effect.succeed({ html: "<h1>Market summary</h1>" }),
+    ...templateRenderer,
+    render: () => Effect.succeedSome({ html: "<h1>Market summary</h1>", regions: [] }),
   })
-  const response = await Effect.runPromise(Effect.provide(ServerRouter.handler(app, { template })(new Request(url)).pipe(Effect.provide(render)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, {}), DocumentShell.layer(template))(new Request(url)).pipe(Effect.provide(render)), Session.anonymous))
   const reader = response.body!.getReader()
   const decode = new TextDecoder()
   try {

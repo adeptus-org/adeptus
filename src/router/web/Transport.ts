@@ -24,3 +24,26 @@ export const lateQueueScript = `(function(){var q=self.${LATE_QUEUE}={items:[],e
   `take:function(s){var t={text:s.previousElementSibling.textContent,at:performance.now()};q.items.push(t);q.listeners.forEach(function(l){l(t)})},` +
   `end:function(){if(q.ended)return;q.ended=true;q.listeners.forEach(function(l){l(null)})}};` +
   `document.addEventListener("DOMContentLoaded",function(){q.end()})})()`
+
+/**
+ * The page's own part of streamed regions: puts a late `<template data-router-patch>`
+ * in the region it names, if that region is still loading in the render that wrote it.
+ * It reads only marks left by this render: a region mounted since has no server
+ * render id, even when the user visits the same address again in the same document.
+ */
+export const patchQueueScript = `self.${LATE_QUEUE}.patch=function(t){
+  var payload=document.getElementById("${PAYLOAD_ID}");
+  if(!payload)return;
+  var page=JSON.parse(payload.textContent);
+  if(page.render===t.dataset.routerRender && page.href.split("#")[0]===location.pathname+location.search){
+    for(var node of document.querySelectorAll("[data-router-region]")){
+      if(node.dataset.routerRender===page.render && node.dataset.routerRegion===t.dataset.routerPatch && node.dataset.routerState==="Loading"){
+        node.replaceChildren(t.content);
+        node.dataset.routerState=t.dataset.routerState;
+        node.dataset.state=t.dataset.routerState;
+        break;
+      }
+    }
+  }
+  t.remove();
+}`

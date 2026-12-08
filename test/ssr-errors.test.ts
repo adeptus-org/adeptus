@@ -1,7 +1,7 @@
 // A first screen that fails on a server: drawn there with its error view and the status
 // the app says, and shipped, so the client draws the same failure without loading again.
 // An error its query declares travels typed; a defect, as a bare marker.
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Option, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src/router"
@@ -9,6 +9,7 @@ import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 class NotFound extends Schema.TaggedError<NotFound>()("NotFound", { id: Schema.String, reason: Schema.String }) {}
 const fetches: Array<string> = []
@@ -42,11 +43,8 @@ const app = WebRouter.define({ router: routerOf(routes), pages: { item: { views:
     p.textContent = props.error._tag === "LoadFailed" ? `not found: ${props.error.error.reason}` : "something broke"
     return p
   } } })
-const handle = ServerRouter.handler(app, {
-  template: `<!doctype html><html><body><main id="view"></main></body></html>`,
-  dom: (html) => parseHTML(html),
-  status: (state) => state.screen._tag === "Failed" && state.screen.error._tag === "LoadFailed" ? 404 : undefined,
-})
+const handle = served(ServerRouter.handler(app, {
+  status: (state) => Option.as(Option.liftPredicate(state.screen, (screen) => screen._tag === "Failed" && screen.error._tag === "LoadFailed"), 404)}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
 
 const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {
