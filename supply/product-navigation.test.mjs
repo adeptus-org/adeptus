@@ -251,6 +251,39 @@ test("every product shows the catalog in API order after entering from a filtere
   await selected(page, last.slug)
 })
 
+test("returning to an expired SSR product keeps both arrows and thumbnails working", async t => {
+  const page = await shopper(t, { reducedMotion: "reduce" })
+  const failures = []
+  page.on("console", message => {
+    if (message.text().includes("Background screen update failed")) failures.push(message.text())
+  })
+  const initialReads = []
+  const recordRead = request => {
+    if (/^\/api\/(catalog|cart|products)\b/.test(new URL(request.url()).pathname)) initialReads.push(request.url())
+  }
+  page.on("request", recordRead)
+  await visit(page, "/products/survey-compass")
+  await productData(page, "survey-compass", "Survey Compass")
+  page.off("request", recordRead)
+  assert.deepEqual(initialReads, [])
+
+  // Only advance the wall clock used by the 30-second query cache. HTTP and
+  // frame scheduling stay real, so the router must handle its background read.
+  await page.clock.setFixedTime(new Date(Date.now() + 45_000))
+  const refresh = page.waitForResponse(r => new URL(r.url()).pathname === "/api/catalog")
+  await page.locator(`${rail} [data-next-product-link]`).click()
+  await productData(page, "signal-lamp", "Signal Lamp")
+  assert.equal((await refresh).status(), 200)
+  await page.locator(`${rail} [data-previous-product-link]`).click()
+  await productData(page, "survey-compass", "Survey Compass")
+  assert.deepEqual(failures, [])
+  await thumbnail(page, "mile-marker-tee").click()
+  await productData(page, "mile-marker-tee", "Mile Marker Tee")
+  await selected(page, "mile-marker-tee")
+  assert.equal(new URL(page.url()).pathname, "/products/mile-marker-tee")
+  assert.deepEqual(failures, [])
+})
+
 test("on touch with reduced motion the rail stays visible and the camera snaps to the tapped item", async t => {
   const page = await shopper(t, { viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" })
   await visit(page, "/products/relay-radio")

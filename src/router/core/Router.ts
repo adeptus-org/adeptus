@@ -800,13 +800,16 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
      * besides. Read and written apart, two changes at once could each write over the
      * other's. */
     type Changed<A> = readonly [said: A, patch: Option.Option<Partial<State>>]
-    const modify = Effect.fnUntraced(function*<A>(change: (state: State) => Changed<A>) {
+    const modify = Effect.fnUntraced(function*<A>(change: (state: State) => Changed<A>, afterDraw?: (result: A) => Effect.Effect<void>) {
       const [said, changed] = yield* SubscriptionRef.modifySome(ref, (state) => {
         const [said, patch] = change(state)
         const next = Option.map(patch, (patch): State => ({ ...state, ...patch }))
         return [[said, Option.isSome(next)] as const, next] as const
       })
       const drawn = yield* Bool.match(changed, { onTrue: () => drawNow, onFalse: () => Effect.succeed(nothingDrawn) })
+      // A renderer failure does not roll back the published state: its resource
+      // bindings must still start their deliveries before we propagate that failure.
+      if (afterDraw) yield* afterDraw(said)
       yield* Effect.forEach(drawn.observers, (error) => Effect.logError("Router observer failed", error), { discard: true })
       yield* Option.match(drawn.render, { onNone: () => Effect.void, onSome: (cause) => Effect.failCause(cause) })
       return said
@@ -830,12 +833,6 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       })
     /** A load behind a screen that fails leaves the screen as it is: said in the log. */
     const keepShown = Effect.ignore({ log: "Warn", message: "A screen's data could not be loaded again behind it" })
-
-    /** Changes the screen on display in place, if it is still the one given. */
-    const updateScreen = (owner: Found, screenId: ScreenId, change: (screen: ReadyData) => Partial<ReadyData>) =>
-      publishWith(({ screen }) =>
-        Option.map(shownPage(screen, owner, screenId), (screen) => ({ screen: { ...screen, ...change(screen) } }))
-      ).pipe(Effect.withSpan("Router.updateScreen"))
 
     // Where a guard led the document's first screen instead, if one did.
     const firstRedirect = MutableRef.make(Option.none<string>())
@@ -1325,7 +1322,8 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       early: Option.Option<Fiber.Fiber<CacheRead, LoadErrorData>>,
     ) => Effect.Effect<void> = Effect.fn("Router.loadResource")(function*(binding, force, early) {
       const { found, url, page, name, read } = binding
-      const bound = () => mounted.get(found.params)?.resources.get(name) === read.key
+      const bound = () => mounted.get(found.params)?.resources.get(name) === read.key && Option.isSome(partAt(now().screen, found, page))
+      if (!bound()) return
       const deliver = (value: ResourceShown) =>
         publishWith(({ screen }) =>
           Option.map(
@@ -1357,78 +1355,92 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
               }),
           }),
         )
-      yield* Arrival.match(yield* awaitShipped(read.key, read.asked, found.route.id), {
+      const shipped = yield* awaitShipped(read.key, read.asked, found.route.id)
+      if (!bound()) return
+      yield* Arrival.match(shipped, {
         Failed: ({ error }) => deliver({ _tag: "Failed", error }),
         Missing: () => answered(true),
         Adopted: () => answered(false),
       })
     })
 
-    /** Recompute bindings from the current data. An encoder may suspend while
-     * another write changes the data, so install the entire plan only if it
-     * still describes the same mounted part. */
-    const reconcileResources: (part: Part, url: URL, page: Option.Option<ScreenId>, force: boolean) => Effect.Effect<void> =
-      Effect.fn("Router.reconcileResources")(function*(part, url, page, force) {
-        for (const owner of Option.toArray(Option.filter(liveOwner(part), () => delivers))) {
-          const found = owner.found
-          const effects = Object.entries(found.route.resourcesOf({ data: part.data, params: found.params, search: found.search }))
-          yield* Effect.when(
-            Effect.gen(function*() {
-              const plan = yield* Effect.forEach(effects, ([name, resource]) =>
-                Effect.map(resourceRead(found, url, name, resource), (read) => ({ name, read })))
-              const jobs = yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> =>
-                Option.match(Option.filter(partAt(screen, found, page), (current) => Object.is(current.data, part.data)), {
-                  onNone: () => [[], Option.none()],
-                  onSome: (current): Changed<ReadonlyArray<Effect.Effect<void>>> => {
-                    const rows = plan.map(({ name, read }) => {
-                      const same = owner.resources.get(name) === read.key
-                      const held = store.peek(read.key)
-                      const shown = Option.filter(Option.fromUndefinedOr(current.resources[name]), () => same)
-                      return { name, read, same, held, shown: Option.getOrElse(shown, () => shownAs(held)) }
-                    })
-                    const jobs = rows.filter(({ same, held }) => force || (!same && !isFresh(held))).map(({ name, read, held }) =>
-                      loadResource({ found, url, page, name, read }, force || Option.isSome(held), Option.none()))
-                    const changed = owner.resources.size !== plan.length || rows.some(({ same }) => !same)
-                    const next = Object.fromEntries(rows.map(({ name, shown }) => [name, shown]))
-                    return [
-                      jobs,
-                      Option.map(
-                        Option.flatMap(Option.liftPredicate(screen, () => changed), (screen) =>
-                          withPart(screen, found, page, (part) => ({ ...part, resources: next }))),
-                        (screen) => {
-                          owner.resources.clear()
-                          for (const { name, read } of plan) owner.resources.set(name, read.key)
-                          return { screen }
-                        },
-                      ),
-                    ]
-                  },
-                })
-              )
-              yield* Effect.forEach(jobs, (job) => FiberSet.run(screenFibers, job), { discard: true })
-            }),
-            Effect.succeed(owner.resources.size > 0 || effects.length > 0),
-          )
-        }
-      })
+    interface BindingUpdate {
+      readonly owner: Owner
+      readonly apply: (part: Part) => { readonly resources: Part["resources"]; readonly jobs: ReadonlyArray<Effect.Effect<void>> }
+    }
+    // Encoding query arguments may suspend. Prepare all keys before publishing the
+    // data that declares them. Read current resource states only inside the commit.
+    const planBindings = Effect.fnUntraced(function*(owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: boolean) {
+      const found = owner.found
+      const entries = Object.entries(found.route.resourcesOf({ data, params: found.params, search: found.search }))
+      const plan = yield* Effect.forEach(entries, ([name, resource]) =>
+        Effect.map(resourceRead(found, url, name, resource), (read) => ({ name, read })))
+      return {
+        owner,
+        apply(part: Part) {
+          const rows = plan.map(({ name, read }) => {
+            const same = owner.resources.get(name) === read.key
+            const held = store.peek(read.key)
+            const shown = Option.filter(Option.fromUndefinedOr(part.resources[name]), () => same)
+            return { name, read, same, held, shown: Option.getOrElse(shown, () => shownAs(held)) }
+          })
+          const jobs = delivers ? rows.filter(({ same, held }) => force || (!same && !isFresh(held))).map(({ name, read, held }) =>
+            loadResource({ found, url, page, name, read }, force || Option.isSome(held), Option.none())) : []
+          if (owner.resources.size === rows.length && rows.every(({ same }) => same)) return { resources: part.resources, jobs }
+          owner.resources.clear()
+          for (const { name, read } of rows) owner.resources.set(name, read.key)
+          return { resources: Object.fromEntries(rows.map(({ name, shown }) => [name, shown])), jobs }
+        },
+      } satisfies BindingUpdate
+    })
+
+    const startJobs = (jobs: ReadonlyArray<Effect.Effect<void>>) =>
+      Effect.forEach(jobs, (job) => FiberSet.run(screenFibers, job), { discard: true })
+
+    // No-store reads have no Store version. Their receipts order asynchronous
+    // preparations for a mounted part, including a newer answer equal to its old data.
+    const latestRead = new WeakMap<object, object>()
+    const reconcileResources = Effect.fn("Router.reconcileResources")(function*(part: Part, url: URL, page: Option.Option<ScreenId>,
+      data: unknown, force: boolean, receipt?: object) {
+      for (const owner of Option.toArray(liveOwner(part))) {
+        const binding = yield* planBindings(owner, url, page, data, force)
+        yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
+          if (receipt && (latestRead.get(part.params) !== receipt || Option.isSome(store.peek(part.key)))) return [[], Option.none()]
+          const current = Option.getOrUndefined(partAt(screen, owner.found, page))
+          if (!current || mounted.get(current.params) !== owner || !Object.is(current.data, part.data)) return [[], Option.none()]
+          const next = binding.apply(current)
+          if (Object.is(current.data, data) && current.resources === next.resources) return [next.jobs, Option.none()]
+          return [next.jobs, Option.map(withPart(screen, owner.found, page, (part) => ({ ...part, data, resources: next.resources })),
+            (screen) => ({ screen }))]
+        }, startJobs)
+      }
+    })
 
     const refreshResources = Effect.fn("Router.refreshResources")(function*() {
       const screen = now().screen
       const url = new URL(screen.href, backend.currentUrl())
-      yield* Effect.forEach(layoutsOf(screen), (part) => reconcileResources(part, url, Option.none(), true), { discard: true })
-      yield* Effect.forEach(Option.toArray(pageOf(screen)), (page) => reconcileResources(page, url, Option.some(page.screenId), true), { discard: true })
+      yield* Effect.forEach(layoutsOf(screen), (part) => reconcileResources(part, url, Option.none(), part.data, true), { discard: true })
+      yield* Effect.forEach(Option.toArray(pageOf(screen)), (part) => reconcileResources(part, url, Option.some(part.screenId), part.data, true), { discard: true })
+    })
+
+    // Kept responses flow through the store subscription. A no-store response only
+    // belongs to the match which asked for it and has no notification to deliver it.
+    const acceptRead = Effect.fnUntraced(function*(found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) {
+      const key = dataKeyOf(found, url)
+      if (answer.keep && Option.isSome(store.peek(key))) return
+      for (const part of Option.toArray(partAt(now().screen, found, page))) {
+        const receipt = {}
+        latestRead.set(part.params, receipt)
+        if (!Object.is(part.data, answer.data)) yield* reconcileResources(part, url, page, answer.data, false, receipt)
+      }
     })
 
     /** Loads a screen's data again behind it, in the router's scope. */
     const revalidate = (found: Found, url: URL, screenId: ScreenId) =>
       read(found, url, Option.none(), true).pipe(
         Effect.tap(({ data, keep }) => persistData(found, url, screenId, dataKeyOf(found, url), data, keep)),
-        Effect.flatMap(({ data }) =>
-          Effect.andThen(
-            updateScreen(found, screenId, () => ({ data })),
-            publishWith(({ screen }) => Option.map(Option.liftPredicate(screen, isScreen(screenId)), () => ({ source: "network" as const }))),
-          )
-        ),
+        Effect.flatMap((answer) => Effect.andThen(acceptRead(found, url, Option.some(screenId), answer),
+          publishWith(({ screen }) => Option.map(Option.liftPredicate(screen, isScreen(screenId)), () => ({ source: "network" as const }))))),
         keepShown,
         Effect.catchCause(reportDrawFailure),
         Effect.forkIn(generation().scope),
@@ -1938,7 +1950,8 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
         const screen: LayoutScreen = { routeId: layout.route.id, key, params: layout.params, search: layout.search, data: answer.data, resources }
         // Loaded again behind it when stale; the cache's change reaches the layout.
         const again = Bool.match(loadedAgain[answer.source], {
-          onTrue: () => [keepShown(read(layout, url, Option.none(), true))],
+          onTrue: () => [keepShown(Effect.flatMap(read(layout, url, Option.none(), true),
+            (answer) => acceptRead(layout, url, Option.none(), answer)))],
           onFalse: () => [],
         })
         return { screen, jobs: [...loads, ...again] }
@@ -2186,54 +2199,60 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     /** A part of the screen as a key's new value leaves it: its data, if the key is
      * its own (its resources then follow from the data, bound again), and each of its
      * resources that reads the key. None if nothing of it changed. */
-    const told = <P extends Part>(part: P, url: URL, page: Option.Option<ScreenId>, key: string, data: unknown) => {
-      const arrived = Array.from(mounted.get(part.params)?.resources ?? [])
+    const told = <P extends Part>(part: P, key: string, data: unknown, plans: ReadonlyMap<object, BindingUpdate>) => {
+      const owner = mounted.get(part.params)
+      const arrived = Array.from(owner?.resources ?? [])
         .filter(([name, entry]) =>
           entry === key && !Option.exists(Option.fromUndefinedOr(part.resources[name]), (shown) => shown._tag === "Ready" && shown.value === data))
         .map(([name]) => [name, { _tag: "Ready", value: data }] as const)
-      const resources = { ...part.resources, ...Object.fromEntries(arrived) }
-      return Bool.match(part.key === key && !Object.is(part.data, data), {
-        onTrue: () => {
-          const changed = { ...part, data, resources }
-          return Option.some({ part: changed, jobs: [reconcileResources(changed, url, page, false)] })
-        },
-        onFalse: () => Option.map(Option.liftPredicate({ ...part, resources }, () => arrived.length > 0), (part) => ({ part, jobs: [] })),
-      })
+      const resources = arrived.length ? { ...part.resources, ...Object.fromEntries(arrived) } : part.resources
+      const plan = plans.get(part.params)
+      if (part.key === key && !Object.is(part.data, data) && plan && plan.owner === owner) {
+        const changed = { ...part, data, resources }
+        const update = plan.apply(changed)
+        return Option.some({ part: { ...changed, resources: update.resources }, jobs: update.jobs })
+      }
+      return Option.map(Option.liftPredicate({ ...part, resources }, () => arrived.length > 0), (part) => ({ part, jobs: [] }))
     }
 
-    const onChange = Effect.fn("Router.onChange")(function*(key: string) {
+    const onChange = Effect.fn("Router.onChange")(function*(key: string): Effect.fn.Return<void> {
       for (const held of Option.toArray(store.peek(key))) {
-        const jobs = yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> =>
-          Option.match(Option.liftPredicate(screen, hasLayouts), {
-            onNone: () => [[], Option.none()],
-            onSome: (screen): Changed<ReadonlyArray<Effect.Effect<void>>> => {
-              const url = new URL(screen.href, backend.currentUrl())
-              const layouts = screen.layouts.map((layout) => ({ layout, change: told(layout, url, Option.none(), key, held.data) }))
-              const page = Option.flatMap(pageOf(screen), (page) => told(page, url, Option.some(page.screenId), key, held.data))
-              const changes = [...layouts.flatMap(({ change }) => Option.toArray(change)), ...Option.toArray(page)]
-              const next = {
-                ...Option.match(page, { onNone: () => screen, onSome: ({ part }) => part }),
-                layouts: layouts.map(({ layout, change }) => Option.match(change, { onNone: () => layout, onSome: ({ part }) => part })),
-              }
-              return [
-                changes.flatMap(({ jobs }) => jobs),
-                Option.map(Option.liftPredicate(next, () => changes.length > 0), (screen) => ({ screen })),
-              ]
-            },
-          })
-        )
-        yield* Effect.forEach(jobs, (job) => FiberSet.run(screenFibers, job), { discard: true })
+        const shown = now().screen
+        const url = new URL(shown.href, backend.currentUrl())
+        const plans = new Map<object, BindingUpdate>()
+        const preparePart = Effect.fnUntraced(function*(part: Part, page: Option.Option<ScreenId>) {
+          if (part.key !== key || Object.is(part.data, held.data)) return
+          for (const owner of Option.toArray(liveOwner(part))) {
+            plans.set(part.params, yield* planBindings(owner, url, page, held.data, false))
+          }
+        })
+        for (const part of layoutsOf(shown)) yield* preparePart(part, Option.none())
+        for (const part of Option.toArray(pageOf(shown))) yield* preparePart(part, Option.some(part.screenId))
+        yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
+          if (!hasLayouts(screen) || !Option.exists(store.peek(key), (latest) => Object.is(latest.data, held.data))) return [[], Option.none()]
+          const layouts = screen.layouts.map((layout) => ({ layout, change: told(layout, key, held.data, plans) }))
+          const page = Option.flatMap(pageOf(screen), (page) => told(page, key, held.data, plans))
+          const changes = [...layouts.flatMap(({ change }) => Option.toArray(change)), ...Option.toArray(page)]
+          if (!changes.length) return [[], Option.none()]
+          return [changes.flatMap(({ jobs }) => jobs), Option.some({ screen: {
+            ...Option.match(page, { onNone: () => screen, onSome: ({ part }) => part }),
+            layouts: layouts.map(({ layout, change }) => Option.match(change, { onNone: () => layout, onSome: ({ part }) => part })),
+          } })]
+        }, startJobs)
       }
     })
+    // An asynchronous argument encoder for one key must not block subsequent writes
+    // (including a newer value for that key). Screen work starts immediately.
+    const followChange = (key: string) => FiberSet.run(screenFibers, onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
     /** Tells a screen just committed of what its keys hold now: its data, its layouts'
      * and its resources'. A key that did not change since it was read changes nothing. */
     const catchUp = (screen: ScreenData) => {
       const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
       const keys = new Set(parts.flatMap((part) => [part.key, ...boundKeys(part)]))
-      return Effect.forEach(keys, (key) => onChange(key), { discard: true })
+      return Effect.forEach(keys, followChange, { discard: true })
     }
     const changes = yield* store.changes
-    yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => onChange(key).pipe(Effect.catchCause(reportDrawFailure))))), scope)
+    yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), followChange))), scope)
     // A key made old by anyone (a query's `invalidate`): what the screen shows of it
     // loads again now, behind it, and its change reaches the screen in place.
     const visibleKey = (key: string) => {
@@ -2295,6 +2314,9 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
           read(at, url, Option.none(), true).pipe(
             // The entry's snapshot follows, so a reload draws what the server said.
             Effect.tap(({ data, keep }) => persistData(at, url, screen.screenId, dataKeyOf(at, url), data, keep)),
+            Effect.tap((answer) => Effect.forEach(parts.filter((part) => part.key === dataKeyOf(at, url)), (part) =>
+              Effect.forEach(Option.toArray(liveOwner(part)), (owner) => acceptRead(owner.found, url,
+                "screenId" in part ? Option.some(part.screenId) : Option.none(), answer), { discard: true }), { discard: true })),
             keepShown,
           ),
         { concurrency: "unbounded", discard: true },

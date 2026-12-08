@@ -382,29 +382,37 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
 
     // Doing what was decided -----------------------------------------------------
 
-    /** Tells a view on screen its content, if it is another: what it shows after. */
-    const toldContent = (own: Listeners<Rt>, was: Content, next: Content): Content =>
-      Option.match(told(was, next), {
-        onNone: () => was,
-        onSome: (content) => {
-          for (const listener of own.updates) listener(content)
-          return content
-        },
+    /** Deliver each content change once. Even a listener that throws has received
+     * that snapshot. A pending link must be able to navigate away from its view. */
+    const updateViews = (on: OnScreen<Rt>, planned: Plan): Applied<Rt> => {
+      let failure = Option.none<unknown>()
+      const notify = (own: Listeners<Rt>, next: Content) => {
+        for (const listener of own.updates) {
+          try {
+            listener(next)
+          } catch (error) {
+            if (Option.isNone(failure)) failure = Option.some(error)
+          }
+        }
+        return next
+      }
+      const kept = planned._tag === "Keep" ? on.levels.length : planned.kept
+      const levels = on.levels.map((level, index) => {
+        if (index >= kept) return level
+        const next = told(level.content, planned.layouts[index]!)
+        return Option.isSome(next) ? { ...level, content: notify(level.own, next.value) } : level
       })
-
-    /** The layouts that stay, each told what changed in it. */
-    const toldLevels = (levels: ReadonlyArray<Level<Rt>>, layouts: ReadonlyArray<LayoutScreen>): ReadonlyArray<Level<Rt>> =>
-      Arr.zip(levels, layouts).map(([level, layout]) => ({ ...level, content: toldContent(level.own, level.content, contentOf(layout)) }))
-
-    /** The page that stays, told its content if the plan has one to tell. */
-    const toldPage = (page: Page<Rt>, tell: Option.Option<Content>): Page<Rt> =>
-      Option.match(tell, {
-        onNone: () => page,
-        onSome: (content) => {
-          for (const listener of page.own.updates) listener(content)
-          return { ...page, content: Option.some(content) }
-        },
+      let page = on.page
+      if (planned._tag === "Keep" && Option.isSome(planned.tell) && Option.isSome(page)) {
+        const content = notify(page.value.own, planned.tell.value)
+        page = Option.some({ ...page.value, content: Option.some(content) })
+      }
+      const shown = { ...on, levels, page }
+      return Option.match(failure, {
+        onNone: () => Result.succeed(shown),
+        onSome: error => Result.fail({ shown, error }),
       })
+    }
 
     const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Result.Result<Level<Rt>, unknown> =>
       mountWithListeners((own) =>
@@ -537,18 +545,11 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     /** Does what was decided: what is on screen, and the plan, to what is on screen next. */
     const apply = (on: OnScreen<Rt>, screen: ScreenShown, planned: Plan): Applied<Rt> =>
       Plan.match(planned, {
-        Keep: ({ layouts, tell, frame }) => {
-          const kept: OnScreen<Rt> = {
-            levels: toldLevels(on.levels, layouts),
-            frame: on.frame,
-            page: Option.map(on.page, (page) => toldPage(page, tell)),
-          }
-          return FramePlan.match(frame, {
-            None: () => Result.succeed(kept),
-            Keep: () => Result.succeed(kept),
-            Mount: (framed) => reframe(kept, framed),
-          })
-        },
+        Keep: ({ frame }) => FramePlan.match(frame, {
+          None: () => Result.succeed(on),
+          Keep: () => Result.succeed(on),
+          Mount: (framed) => reframe(on, framed),
+        }),
         Mount: (mounting) => {
           // What goes: the layouts the screen does not keep, the page (the screen is
           // another's, drawn or not), and the frame unless the page is drawn in it.
@@ -561,7 +562,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
           end([...on.levels.slice(mounting.kept), ...Option.toArray(on.page), ...Option.toArray(leaving)])
           // What is on screen if nothing more gets drawn: the page of this screen, ended.
           const left: OnScreen<Rt> = {
-            levels: toldLevels(staying, mounting.layouts),
+            levels: staying,
             frame: FramePlan.match(mounting.frame, { Keep: () => on.frame, None: () => Option.none(), Mount: () => Option.none() }),
             page: Option.some({ screenId: screen.screenId, own: ended(), content: Option.none() }),
           }
@@ -578,7 +579,8 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
       const on = MutableRef.get(shown)
       if (initial && (screen._tag !== initial.screen || screen.routeId !== initial.routeId ||
         screen.href.split("#")[0] !== initial.href.split("#")[0])) initial = undefined
-      const applied = apply(on, screen, plan(on, screen, views.of, options, renderer))
+      const planned = plan(on, screen, views.of, options, renderer)
+      const applied = Result.flatMap(updateViews(on, planned), updated => apply(updated, screen, planned))
       initial = undefined
       // What is on screen is known either way, and kept before anything is thrown.
       MutableRef.set(shown, Result.match(applied, { onSuccess: (next) => next, onFailure: (stopped) => stopped.shown }))
