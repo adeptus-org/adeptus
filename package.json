@@ -3,15 +3,16 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "workspaces": ["supply/cloud/api", "supply/cloud/storefront"],
   "scripts": {
     "dev": "vite",
     "dev:ssr": "node src/demo/playground/ssr.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p supply/cloud/api/tsconfig.json",
     "test": "vitest run",
     "e2e": "node scripts/e2e.mjs",
-    "check": "tsc --noEmit && vitest run",
+    "check": "npm run typecheck && vitest run",
     "review": "for e in chromium webkit; do for m in native emulated; do ENGINE=$e MODE=$m node --test scripts/review/navigation.mjs scripts/review/browser.mjs || exit 1; done; ENGINE=$e node --test scripts/review/promises.mjs || exit 1; done && node scripts/review/cache-tabs.mjs && node --expose-gc --experimental-transform-types scripts/review/cache-retention.mjs",
     "dev:public": "vite --open /public-demo/",
     "qa:public": "node --test --test-concurrency=1 scripts/public-demo/scenarios.test.mjs scripts/public-demo/navigation.test.mjs",
@@ -19,7 +20,9 @@
     "qa:stream": "node prototypes/streamed-market/check.mjs",
     "demo:stream": "node prototypes/streamed-market/server.mjs",
     "dev:supply": "node supply/server.mjs",
-    "build:supply": "tsc --noEmit && vite build --config supply/vite.config.ts && vite build --config supply/vite.config.ts --ssr supply/entry.server.ts",
+    "build:supply": "npm run typecheck && vite build --config supply/vite.config.ts && vite build --config supply/vite.config.ts --ssr supply/entry.server.ts",
+    "deploy:supply:api": "cd supply/cloud/api && cf deploy",
+    "deploy:supply:storefront": "npm run build:supply && cd supply/cloud/storefront && cf deploy",
     "start:supply": "node supply/server.mjs --production",
     "qa:supply": "node --test supply/*.test.mjs"
   },
@@ -27,6 +30,8 @@
     "effect": "4.2.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261207.1",
+    "cf": "1.0.0-rc.9",
     "happy-dom": "^21.0.4",
     "playwright": "^1.63.0",
     "typescript": "^7.0.2",

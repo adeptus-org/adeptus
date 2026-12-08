@@ -1,11 +1,13 @@
 import { Context, Effect, Schema } from "effect"
 import { Query, Route, Router } from "../src/router"
-import { Cart, Catalog, Product } from "./data"
+import { Cart, Catalog, Product, type Profile } from "./data"
 import { FilterError, filterCatalog } from "./filter"
 
-/** The server supplies its loopback origin and the current shopper's cookie per request. */
+/** Public inventory reads can go straight to the API. The browser uses its own origin for the bag. */
 export class Transport extends Context.Service<Transport, {
   readonly origin: string
+  readonly bagOrigin?: string
+  readonly publicProfile?: () => Profile
   readonly cookie?: string
   readonly documentRequest?: boolean
 }>()("supply/Transport") {}
@@ -22,9 +24,15 @@ const request = Effect.fn("Supply.request")(function*<A>(
   const value = yield* Effect.tryPromise({
     try: async (signal) => {
       const headers = new Headers(init.headers)
-      if (transport.cookie) headers.set("cookie", transport.cookie)
-      const response = await fetch(new URL(path, transport.origin), {
-        ...init, headers, cache: query?.cache, credentials: "same-origin",
+      const bag = path === "/api/cart"
+      const url = new URL(path, bag ? transport.bagOrigin ?? transport.origin : transport.origin)
+      const publicProfile = !bag && transport.publicProfile?.()
+      if (publicProfile && publicProfile !== "real") url.searchParams.set("network", publicProfile)
+      if (transport.cookie && (bag || !transport.publicProfile)) headers.set("cookie", transport.cookie)
+      const response = await fetch(url, {
+        ...init, headers, ...(query && query.cache !== "default" && { cache: query.cache }),
+        credentials: transport.publicProfile && !bag ? "omit" : "same-origin",
+        redirect: "manual",
         signal: query ? AbortSignal.any([signal, query.signal]) : signal,
       })
       const body = await response.json()

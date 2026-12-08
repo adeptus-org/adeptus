@@ -1,21 +1,15 @@
-import { DateTime, Effect, Option, Schema } from "effect"
-import { CartChange, Email, NetworkSettings, ProductSummary, Profile, Recipient, type Cart, type Catalog, type Product } from "./data.ts"
+import { DateTime, Option, Schema } from "effect"
+import { CartChange, Email, NetworkSettings, ProductSummary, type Profile, Recipient, type Cart, type Catalog, type Product } from "./data.ts"
 import { categoryNames, collectionNames, products } from "./fixtures.ts"
 import { filterCatalog, FilterError } from "./filter.ts"
+import { applyLatency, bytesPerSecond, cookieFlags, delays, imagesName, isProfile, networkSettings, pacedBody, profileName, sessionCookie, sessionId } from "./network.ts"
 
-const sessionName = "sy_bag"
-const profileName = "sy_network"
-const imagesName = "sy_images"
-const cookieFlags = "Path=/; HttpOnly; SameSite=Lax"
-const delays: Record<Profile, number> = { fast: 35, slow: 1200, throttled: 300, offline: 100 }
-const bytesPerSecond = 4096
-const chunkSize = 512
-const decodeProfile = Schema.decodeUnknownOption(Profile)
+export { serveArt, sessionCookie } from "./network.ts"
+
 const decodeNetwork = Schema.decodeUnknownOption(NetworkSettings)
 const decodeSubscription = Schema.decodeUnknownOption(Schema.Struct({ email: Email }))
 const decodeRecipient = Schema.decodeUnknownOption(Recipient)
 const decodeCartChange = Schema.decodeUnknownOption(CartChange)
-const isSession = Schema.is(Schema.String.check(Schema.isUUID(4)))
 const bySlug = new Map(products.map((p) => [p.slug, p]))
 // Project once. A warm catalog can filter prices without fetching any PDP-only data.
 const asSummary = Schema.decodeUnknownSync(ProductSummary)
@@ -32,64 +26,6 @@ const all: Catalog = {
   maxPrice: Math.max(...summaries.flatMap(product => product.prices ?? [product.price])),
 }
 
-function cookieValue(cookies: string, name: string): string | undefined {
-  const entry = cookies.split(";").map((part) => part.trim()).find((part) => part.startsWith(name + "="))
-  return entry?.slice(name.length + 1)
-}
-
-function networkSettings(cookies: string) {
-  const profile = Option.getOrElse(decodeProfile(cookieValue(cookies, profileName)), () => "fast" as const)
-  return { profile, images: cookieValue(cookies, imagesName) === "1" }
-}
-
-/** The document handler establishes the cookie before issuing parallel SSR reads. */
-export function sessionCookie(cookies: string): string | undefined {
-  return isSession(cookieValue(cookies, sessionName)) ? undefined : `${sessionName}=${crypto.randomUUID()}; ${cookieFlags}`
-}
-
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return Effect.runPromise(Effect.sleep(ms), { signal })
-}
-
-function pacedBody(bytes: Uint8Array, requestSignal: AbortSignal) {
-  let offset = 0
-  const lifecycle = new AbortController()
-  const signal = AbortSignal.any([requestSignal, lifecycle.signal])
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const next = bytes.subarray(offset, offset + chunkSize)
-      await delay(next.byteLength * 1000 / bytesPerSecond, signal)
-      signal.throwIfAborted()
-      controller.enqueue(next)
-      offset += next.byteLength
-      if (offset === bytes.byteLength) controller.close()
-    },
-    cancel() { lifecycle.abort() },
-  })
-}
-
-async function applyLatency(profile: Profile, headers: Headers, signal: AbortSignal) {
-  headers.set("Server-Timing", `simulated;dur=${delays[profile]}`)
-  await delay(delays[profile], signal)
-  signal.throwIfAborted()
-}
-
-/** Serve the original bytes through the same response delay and per-response bandwidth model as the API. */
-export async function serveArt(request: Request, bytes: Uint8Array): Promise<Response> {
-  const { profile, images } = networkSettings(request.headers.get("cookie") ?? "")
-  const headers = new Headers({
-    "Content-Type": "image/webp", "Cache-Control": "private, no-store", "Vary": "Cookie",
-  })
-  if (images) {
-    await applyLatency(profile, headers, request.signal)
-    if (profile === "offline") return new Response(null, { status: 503, headers })
-  }
-  headers.set("Content-Length", String(bytes.byteLength))
-  if (request.method === "HEAD") return new Response(null, { headers })
-  const body = images && profile === "throttled" ? pacedBody(bytes, request.signal) : bytes.slice()
-  return new Response(body, { headers })
-}
-
 class HttpError extends Error {
   readonly status: number
   constructor(status: number, message: string) {
@@ -98,11 +34,16 @@ class HttpError extends Error {
   }
 }
 
-type CartLine = Cart["lines"][number]
-type Bag = Map<string, CartLine>
+export type CartLine = Cart["lines"][number]
+export interface Bag {
+  get(id: string): CartLine | undefined
+  set(id: string, line: CartLine): void
+  delete(id: string): void
+  values(): Iterable<CartLine>
+}
 
-function readBag(bag: Bag | undefined): Cart {
-  const lines = Array.from(bag?.values() ?? [])
+function readBag(bag: Bag): Cart {
+  const lines = Array.from(bag.values())
   return {
     lines,
     quantity: lines.reduce((sum, line) => sum + line.quantity, 0),
@@ -153,22 +94,75 @@ async function jsonInput(request: Request) {
   catch { throw new HttpError(400, "A JSON request body is required.") }
 }
 
-/** Mount once per server. The read, stock check and write form a single synchronous turn. */
-export function createSupplyBackend() {
-  const bags = new Map<string, Bag>()
+export interface CartOperation {
+  input: CartChange
+  add: boolean
+}
+
+type CartResult = { status: number, data: Cart | { error: string } }
+type CartHandler = (id: string, operation?: CartOperation) => CartResult | Promise<CartResult>
+
+/** The read, stock check and write form a single synchronous turn in either storage implementation. */
+export function handleCart(bag: Bag, operation?: CartOperation): CartResult {
+  if (operation) {
+    const product = bySlug.get(operation.input.slug)
+    if (!product) return { status: 404, data: { error: "Product not found." } }
+    try {
+      changeLine(bag, product, operation.input, operation.add)
+    } catch (error) {
+      if (error instanceof HttpError) return { status: error.status, data: { error: error.message } }
+      throw error
+    }
+  }
+  return { status: 200, data: readBag(bag) }
+}
+
+function memoryCarts(): CartHandler {
+  const bags = new Map<string, Map<string, CartLine>>()
+  return (id, operation) => {
+    const bag = bags.get(id) ?? new Map<string, CartLine>()
+    const result = handleCart(bag, operation)
+    if (bag.size) bags.set(id, bag)
+    else bags.delete(id)
+    return result
+  }
+}
+
+export function createSupplyBackend({ carts = memoryCarts(), defaultProfile = "fast" }: {
+  carts?: CartHandler
+  defaultProfile?: Profile
+} = {}) {
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url)
     const { pathname: path, searchParams } = url
+    const origin = request.headers.get("origin")
+    if ((request.method === "POST" || request.method === "PATCH") &&
+      ((origin !== null && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site")) {
+      return Response.json({ error: "Cross-origin submission refused." }, { status: 403 })
+    }
     const incoming = request.headers.get("cookie") ?? ""
-    const newCookie = sessionCookie(incoming)
-    const sessionId = cookieValue(newCookie ?? incoming, sessionName)!
-    const { profile, images } = networkSettings(incoming)
+    const publicPath = path === "/api/catalog" || path.startsWith("/api/products/")
+    const publicRead = publicPath && (request.method === "GET" || request.method === "OPTIONS")
+    const newCookie = publicRead ? undefined : sessionCookie(incoming)
+    const settings = networkSettings(incoming, defaultProfile)
+    const override = publicRead ? searchParams.get("network") : null
+    const profile = isProfile(override) ? override : settings.profile
+    const { images } = settings
     const networkControl = path === "/api/network"
     const headers = new Headers({
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "private, no-store",
       "Vary": "Cookie",
     })
+    if (publicRead) {
+      headers.set("Access-Control-Allow-Origin", "*")
+      headers.set("Timing-Allow-Origin", "*")
+      headers.set("Access-Control-Expose-Headers", "Server-Timing")
+      if (request.method === "OPTIONS") {
+        headers.set("Access-Control-Allow-Methods", "GET")
+        return new Response(null, { status: 204, headers })
+      }
+    }
     if (newCookie) headers.append("Set-Cookie", newCookie)
     const json = (value: unknown, status = 200) => {
       const bytes = new TextEncoder().encode(JSON.stringify(value))
@@ -176,6 +170,10 @@ export function createSupplyBackend() {
       return new Response(profile === "throttled" && !networkControl ? pacedBody(bytes, request.signal) : bytes, { status, headers })
     }
     try {
+      if (override !== null) {
+        if (!isProfile(override)) throw new HttpError(400, "Unknown network profile.")
+        searchParams.delete("network")
+      }
       if (networkControl) {
         let nextProfile = profile
         let nextImages = images
@@ -211,18 +209,17 @@ export function createSupplyBackend() {
         return json(product)
       }
       if (path !== "/api/cart") throw new HttpError(404, "Endpoint not found.")
-      if (request.method === "GET") return json(readBag(bags.get(sessionId)))
-      if (request.method !== "POST" && request.method !== "PATCH") throw new HttpError(405, "Use GET, POST or PATCH for the bag.")
-      const parsed = decodeCartChange(await jsonInput(request))
-      if (Option.isNone(parsed)) throw new HttpError(400, "Invalid bag change.")
+      const id = sessionId(newCookie ?? incoming)!
+      let operation: CartOperation | undefined
+      if (request.method !== "GET") {
+        if (request.method !== "POST" && request.method !== "PATCH") throw new HttpError(405, "Use GET, POST or PATCH for the bag.")
+        const parsed = decodeCartChange(await jsonInput(request))
+        if (Option.isNone(parsed)) throw new HttpError(400, "Invalid bag change.")
+        operation = { input: parsed.value, add: request.method === "POST" }
+      }
       request.signal.throwIfAborted()
-      const product = bySlug.get(parsed.value.slug)
-      if (!product) throw new HttpError(404, "Product not found.")
-      const bag = bags.get(sessionId) ?? new Map<string, CartLine>()
-      changeLine(bag, product, parsed.value, request.method === "POST")
-      if (bag.size) bags.set(sessionId, bag)
-      else bags.delete(sessionId)
-      return json(readBag(bag))
+      const result = await carts(id, operation)
+      return json(result.data, result.status)
     } catch (error) {
       if (error instanceof HttpError || error instanceof FilterError) return json({ error: error.message }, error.status)
       throw error

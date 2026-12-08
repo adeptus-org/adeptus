@@ -16,5 +16,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "test", "supply"]
+  "include": ["src", "test", "supply"],
+  "exclude": ["supply/cloud/api/worker.ts", "**/.cloudflare", "**/dist"]
 }

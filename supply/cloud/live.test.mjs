@@ -1,0 +1,78 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { chromium } from "playwright"
+import { supplyApiOrigin } from "./origin.ts"
+
+const shop = process.env.SUPPLY_STOREFRONT_ORIGIN || "https://effect-router-supply.yo-617.workers.dev"
+const api = process.env.SUPPLY_API_ORIGIN || supplyApiOrigin
+
+test("a direct product document and a cold carousel click cross the API boundary", async t => {
+  assert.notEqual(shop, api)
+  const response = await fetch(new URL("/api/catalog", api), { headers: { Origin: shop } })
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get("access-control-allow-origin"), "*")
+  assert.match(response.headers.get("server-timing"), /simulated;dur=0(?:$|,)/)
+  const { products } = await response.json()
+  const [first, second] = products
+  const detailPath = slug => "/api/products/" + slug
+  const firstDetail = await (await fetch(new URL(detailPath(first.slug), api))).json()
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ reducedMotion: "reduce" })
+  page.setDefaultTimeout(15000)
+  const documents = []
+  const reads = []
+  const errors = []
+  page.on("pageerror", err => errors.push(err.message))
+  page.on("request", request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url())
+    if (new URL(request.url()).pathname.startsWith("/api/products/")) reads.push(request.url())
+  })
+  const document = await page.goto(new URL("/products/" + first.slug, shop).href)
+  assert.equal(document.status(), 200)
+  assert.ok((await document.text()).includes(firstDetail.description), "SSR contains the full product detail")
+  await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
+  assert.equal(await page.locator("meta[name=supply-api-origin]").getAttribute("content"), api)
+  assert.deepEqual(reads, [], "hydration reuses the SSR data")
+  await page.getByText("Menu", { exact: true }).click()
+  await page.getByRole("button", { name: "Network lab" }).click()
+  await page.waitForFunction(() => !document.querySelector("#network-profile").disabled)
+  assert.equal(await page.locator("#network-profile").inputValue(), "real")
+  const setting = page.waitForResponse(r => r.url() === shop + "/api/network" && r.request().method() === "POST")
+  await page.selectOption("#network-profile", "slow")
+  assert.equal((await setting).status(), 200)
+  await page.getByRole("button", { name: "Close network settings" }).click()
+  const pending = page.waitForResponse(r => new URL(r.url()).pathname === detailPath(second.slug))
+  await page.locator(`[data-carousel-product="${second.slug}"]`).click()
+  await page.waitForURL(url => url.pathname === "/products/" + second.slug)
+  const result = await pending
+  assert.equal(result.status(), 200)
+  assert.equal(new URL(result.url()).origin, api)
+  assert.equal(new URL(result.url()).searchParams.get("network"), "slow")
+  assert.equal(await result.request().headerValue("cookie"), null)
+  assert.match(await result.headerValue("server-timing"), /simulated;dur=1200/)
+  await page.locator(`.sy-product[data-product="${second.slug}"] h1`).waitFor()
+  assert.equal(documents.length, 1, "carousel navigation stays in the current document")
+  assert.equal(reads.length, 1, "one cold navigation requests only the chosen detail")
+  assert.deepEqual(errors, [])
+  t.diagnostic(`SSR on ${shop}, carousel GET ${result.url()}`)
+})
+
+test("session mutations persist through the public storefront and its SSR renderer", async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const customer = await browser.newContext({ javaScriptEnabled: false, reducedMotion: "reduce" })
+  customer.setDefaultTimeout(15000)
+  const page = await customer.newPage()
+  assert.equal((await page.goto(shop + "/products/mile-marker-tee")).status(), 200)
+  await page.locator('.sy-product button[type="submit"]').click()
+  assert.equal(new URL(page.url()).pathname, "/cart")
+  const cart = async context => (await context.request.get(shop + "/api/cart")).json()
+  assert.equal((await cart(customer)).quantity, 1)
+  await page.reload()
+  assert.ok((await page.locator(".sy-cart-page").innerText()).includes("Mile Marker Tee"))
+  const other = await browser.newContext()
+  assert.equal((await cart(other)).quantity, 0)
+  await customer.request.post(shop + "/api/network", { data: { profile: "offline" } })
+  assert.equal((await page.goto(shop + "/products/relay-radio")).status(), 503)
+})

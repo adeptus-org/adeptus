@@ -2,6 +2,15 @@
 
 Demo de navegación comercial con Effect Router. El catálogo contiene 14 productos ficticios y 23 imágenes WebP locales. Las rutas usan `Route.define`, las lecturas usan `Query.define` y las páginas usan `Page.template`. El servidor y el navegador montan la misma definición de `WebRouter`.
 
+## Demo en Cloudflare
+
+- [Tienda y ficha de prueba](https://effect-router-supply.yo-617.workers.dev/products/survey-compass)
+- [API pública del catálogo](https://effect-router-supply-api.yo-617.workers.dev/api/catalog)
+
+Al abrir una ficha directamente, el Worker de la tienda ejecuta las queries de Effect Router contra el Worker de la API por HTTPS y entrega el detalle en el HTML inicial. La hidratación reutiliza esos datos. Al elegir otro producto, el navegador pide su detalle directamente al dominio de la API. El catálogo contiene resúmenes y las variantes, la descripción y el inventario de cada producto llegan en su respuesta de detalle.
+
+La bolsa usa una cookie propia de la tienda. El navegador envía sus cambios al Worker de la tienda, que los reenvía por HTTPS a la API. Un Durable Object con SQLite conserva cada bolsa y serializa sus cambios. Las imágenes, el CSS y el JavaScript se sirven desde el Worker de la tienda.
+
 ## Ejecutar
 
 Desde la raíz del repositorio, con Node 25 y las dependencias de `npm ci`, ejecuta:
@@ -10,12 +19,23 @@ Desde la raíz del repositorio, con Node 25 y las dependencias de `npm ci`, ejec
 npm run dev:supply
 ```
 
-La tienda se abre en [127.0.0.1:5183](http://127.0.0.1:5183). La variable `PORT` permite elegir otro puerto. Para medir tiempos, usa el build de producción:
+La tienda se abre en [127.0.0.1:5183](http://127.0.0.1:5183) y consume por defecto la API pública. `SUPPLY_API_ORIGIN` permite seleccionar otra API compatible y `PORT` cambia el puerto de la tienda. Para las pruebas sin Internet, `SUPPLY_LOCAL_API=1` inicia la API de desarrollo en el mismo proceso y conserva las bolsas en memoria. Para medir con el build de producción, ejecuta
 
 ```sh
 npm run build:supply
 npm run start:supply
 ```
+
+### Publicar ambos Workers
+
+Con una cuenta de Cloudflare autenticada por `cf auth login`, ejecuta desde la raíz
+
+```sh
+npm run deploy:supply:api
+npm run deploy:supply:storefront
+```
+
+Para otra cuenta, configura `SUPPLY_API_ORIGIN` al desplegar la tienda con la URL que imprima el primer comando. El despliegue del storefront incluye el build SSR y los assets.
 
 ## Recorridos
 
@@ -37,18 +57,19 @@ Atrás vuelve al catálogo y Adelante recupera la última ficha abierta. En móv
 
 ## Comparar con latencia
 
-Abre **Menu → Network lab**, selecciona un perfil y abre una ficha por primera vez. Para el recorrido entre fichas, observa cuándo cambia la URL, cuándo comienza el movimiento del canvas y cuándo aparece el selector de variantes del destino. Vuelve atrás y repite el clic para medir una lectura caliente. **Reload this document** inicia una nueva petición SSR con el perfil activo.
+Abre **Menu → Network lab**, selecciona un perfil y abre una ficha por primera vez. Para el recorrido entre fichas, observa cuándo cambia la URL, cuándo comienza el movimiento del canvas y cuándo aparece el selector de variantes del destino. Vuelve atrás y repite el clic para ver si el navegador solicita la ficha de nuevo. **Reload this document** inicia una nueva petición SSR con el perfil activo.
 
 | Perfil | Espera antes de responder | Transferencia |
 | --- | ---: | --- |
+| Real network (predeterminado con la API externa) | 0 ms añadidos | Red real |
 | Fast | 35 ms | Normal |
 | High latency | 1.200 ms | Normal |
 | Limited bandwidth | 300 ms | Bloques de 512 bytes a 4 KiB/s por respuesta |
 | Service unavailable | 100 ms | HTTP 503 |
 
-El perfil se guarda en cookies de la sesión. La opción **Apply to product images too** extiende el perfil a las siguientes peticiones de imágenes. El documento, el código del cliente y los controles del laboratorio siguen disponibles para recuperar la tienda. Un corte durante SSR cancela las lecturas que pertenecen a esa petición. Las lecturas de catálogo y producto del router tienen una frescura de 30 segundos.
+El perfil se guarda en cookies de la sesión. La opción **Apply to product images too** extiende el perfil a las siguientes peticiones de imágenes. El documento, el código del cliente y los controles del laboratorio siguen disponibles para recuperar la tienda. La API responde con `Cache-Control: private, no-store`. El detalle inicial viaja en el HTML y todas las miniaturas se construyen con los resúmenes del catálogo. En una ráfaga de selecciones, los GET de productos anteriores pueden completar su transferencia. El panel presenta únicamente el destino que siga seleccionado.
 
-La API local sirve peticiones HTTP reales tanto durante SSR como durante la navegación. Otro frontend puede montar el mismo `createSupplyBackend()` y usar los mismos datos, sesiones, tiempos y errores. La comparación requiere el mismo perfil, el mismo estado de caché y el mismo recorrido en ambos frontends. El sitio público de Shopify tiene otros recursos, un catálogo mayor y una CDN.
+En DevTools, filtra por el dominio de la API para ver los GET del carrusel. Cada respuesta pública expone en `Server-Timing` la demora artificial añadida. La duración observada en el navegador incluye la red y el procesamiento. Para comparar frameworks, ambos frontends pueden consumir esta misma API con el mismo perfil y recorrido. Cloudflare puede atender ambos Workers desde el mismo centro de datos. El sitio público de Shopify tiene su propia infraestructura y otros recursos.
 
 | Método y URL | Función |
 | --- | --- |
@@ -59,7 +80,7 @@ La API local sirve peticiones HTTP reales tanto durante SSR como durante la nave
 | `GET /api/network`, `POST /api/network` | Leer o cambiar el perfil. El panel funciona también durante el fallo simulado. |
 | `POST /api/newsletter` | Validar una dirección y devolver la confirmación simulada. |
 
-Las bolsas se guardan en memoria durante la vida del proceso. Las compras, la entrega de tarjetas y la suscripción son simuladas.
+En Cloudflare cada bolsa persiste en SQLite. Las compras, la entrega de tarjetas y la suscripción son simuladas.
 
 ## Referencia y alcance
 
@@ -73,6 +94,7 @@ npm run build:supply
 SUPPLY_PRODUCTION=1 npm run qa:supply
 SUPPLY_PRODUCTION=1 ENGINE=webkit node --test supply/store.test.mjs supply/product-navigation.test.mjs
 npm test
+node --test supply/cloud/live.test.mjs
 ```
 
-Las pruebas del demo arrancan su propio servidor en un puerto libre. Comprueban contenido SSR, hidratación, estados intermedios con latencia, caché e historial, transiciones, filtros, gestos de interfaz, mutaciones de la bolsa y aislamiento entre sesiones.
+Las pruebas de `qa:supply` arrancan su servidor aislado en un puerto libre. La prueba `cloud/live.test.mjs` visita los dos Workers públicos y comprueba una navegación desde el carrusel y que añadir un producto a la bolsa funciona sin JavaScript. Puedes cambiar los hosts de esta última con `SUPPLY_STOREFRONT_ORIGIN` y `SUPPLY_API_ORIGIN`. Las pruebas locales comprueban contenido SSR, hidratación, estados intermedios con latencia, caché e historial, transiciones, filtros, gestos de interfaz, mutaciones de la bolsa y aislamiento entre sesiones.
