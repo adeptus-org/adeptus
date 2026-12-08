@@ -315,7 +315,32 @@ test("every product shows the catalog in API order after entering from a filtere
   await selected(page, last.slug)
 })
 
-test("returning to an expired SSR product keeps both arrows and thumbnails working", async t => {
+test("each carousel visit reads the product again when its HTTP response forbids storage", async t => {
+  const page = await shopper(t, { reducedMotion: "reduce" })
+  const responses = []
+  page.on("response", response => {
+    if (new URL(response.url()).pathname.startsWith("/api/products/")) responses.push(response)
+  })
+  async function expectOneRead(slug) {
+    assert.deepEqual(responses.map(response => response.url()), [url("/api/products/" + slug)])
+    const response = responses.pop()
+    assert.equal(response.request().method(), "GET")
+    assert.equal(response.status(), 200)
+    assert.equal(await response.headerValue("cache-control"), "private, no-store")
+  }
+  await visit(page, "/products/relay-radio")
+  await productData(page, "relay-radio", "Relay Radio")
+  await expectOneRead("relay-radio")
+  for (const [slug, name] of [
+    ["dispatch-cap", "Dispatch Cap"], ["relay-radio", "Relay Radio"], ["dispatch-cap", "Dispatch Cap"],
+  ]) {
+    await thumbnail(page, slug).click()
+    await productData(page, slug, name)
+    await expectOneRead(slug)
+  }
+})
+
+test("revalidating the catalog beneath a product keeps both arrows and thumbnails working", async t => {
   const page = await shopper(t, { reducedMotion: "reduce" })
   const failures = []
   page.on("console", message => {
@@ -329,9 +354,9 @@ test("returning to an expired SSR product keeps both arrows and thumbnails worki
   await visit(page, "/products/survey-compass")
   await productData(page, "survey-compass", "Survey Compass")
   page.off("request", recordRead)
-  assert.deepEqual(initialReads, [])
+  assert.deepEqual(initialReads, [url("/api/products/survey-compass")])
 
-  // Only advance the wall clock used by the 30-second query cache. HTTP and
+  // Only advance the wall clock used by the 30-second catalog cache. HTTP and
   // frame scheduling stay real, so the router must handle its background read.
   await page.clock.setFixedTime(new Date(Date.now() + 45_000))
   const refresh = page.waitForResponse(r => new URL(r.url()).pathname === "/api/catalog")
