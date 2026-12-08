@@ -1,7 +1,7 @@
-import { Cause, Context, Deferred, Effect, Exit, Layer, Schema } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream, SubscriptionRef } from "effect"
 import { parseHTML } from "linkedom"
 import { expect, it } from "vitest"
-import { Query, Route } from "../src/router"
+import { Query, Route, Session } from "../src/router"
 import { Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
@@ -413,6 +413,80 @@ it("an abort before the headers reaches the load a guard waits for", async () =>
   const exit = await handled
   expect(Exit.isFailure(exit)).toBe(true)
   expect(log).toEqual(["policy interrupted"])
+})
+
+it.each(["abort the request", "cancel the reader"] as const)(
+  "%s while a session change has a guard wait on a load: the close ends that load, and the request is released",
+  async (stop) => {
+    class Held extends Context.Service<Held, {}>()("ssr-lifetime/HeldBySession") {}
+    const events: Array<string> = []
+    const entered = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    const identity = Effect.runSync(SubscriptionRef.make("alice"))
+    const Policy = Query.define("ssr-lifetime/SessionPolicy", {
+      success: Schema.String,
+      fetch: () => Effect.andThen(Effect.sync(() => entered.resolve()), Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => events.push("policy interrupted"))))),
+    })
+    const Head = Query.define("ssr-lifetime/SessionHead", { success: Schema.String, fetch: () => Effect.succeed("first") })
+    const Pending = Query.define("ssr-lifetime/SessionPending", { success: Schema.String, fetch: () => Effect.never })
+    let passes = 0
+    const page = Route.define({
+      id: "session-guarded",
+      // Run again by the session's change: the second time, it waits on a load.
+      guards: [Route.guard(Effect.gen(function*() {
+        passes += 1
+        if (passes > 1) yield* Effect.orDie(Policy.get({}))
+        return Context.empty()
+      }))],
+      load: () => Route.query(Head, {}),
+      resources: () => ({ late: Route.query(Pending, {}) }),
+    })
+    const sessionApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { "session-guarded": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+    const handle = ServerRouter.handler(sessionApp, {
+      ...options,
+      requestLayer: () => Layer.merge(
+        Session.fromRef(identity),
+        Layer.effect(Held, Effect.acquireRelease(Effect.succeed({}), () => Effect.sync(() => { events.push("request released"); released.resolve() }))),
+      ),
+    })
+    const controller = new AbortController()
+    const response = await Effect.runPromise(handle(new Request(url, { signal: controller.signal })))
+    const reader = response.body!.getReader()
+    await Effect.runPromise(SubscriptionRef.set(identity, "bob"))
+    await entered.promise
+    const stops = { "abort the request": () => Promise.resolve(controller.abort()), "cancel the reader": () => reader.cancel() }
+    const ended = stops[stop]()
+    await released.promise
+    await ended
+    expect(events).toEqual(["policy interrupted", "request released"])
+  },
+)
+
+it("releases the requestLayer's services even when stopping the render's router fails, and says how the close ended", async () => {
+  const events: Array<string> = []
+  const Head = Query.define("ssr-lifetime/FailingHead", { success: Schema.String, fetch: () => Effect.succeed("page") })
+  const page = Route.define({ id: "failing-observer", load: () => Route.query(Head, {}) })
+  const failingApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { "failing-observer": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const observed = new WeakSet<Scope.Scope>()
+  // The session's identity, read where the router follows it: its scope's finalizer fails.
+  const current = Effect.gen(function*() {
+    const scope = yield* Effect.serviceOption(Scope.Scope)
+    for (const owner of Option.toArray(Option.filter(scope, (one) => !observed.has(one)))) {
+      observed.add(owner)
+      yield* Scope.addFinalizer(owner, Effect.die(new Error("the observer could not stop")))
+    }
+    return ""
+  })
+  const handle = ServerRouter.handler(failingApp, {
+    ...options,
+    requestLayer: () => Layer.effect(Session.SessionIdentity, Effect.acquireRelease(
+      Effect.succeed({ current, changes: Stream.empty }),
+      () => Effect.sync(() => { events.push("request service released") }),
+    )),
+  })
+  const exit = await Effect.runPromiseExit(handle(new Request(url)))
+  expect(Exit.isSuccess(exit)).toBe(true)
+  expect(events).toEqual(["request service released"])
 })
 
 it("runs each guard once and supplies its Context to its owner's streamed resources", async () => {

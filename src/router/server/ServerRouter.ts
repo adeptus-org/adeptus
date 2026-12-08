@@ -149,25 +149,36 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
 ) {
   return (request: Request) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
     const scope = yield* Scope.make()
-    // The router of the render, in a scope of its own: closing the request stops it
-    // first, so nothing makes it load again (a key made old in a finalizer) while the
+    // The router of the render, in a scope of its own: closing the request stops it,
+    // so nothing makes it load again (a key made old in a finalizer) while the
     // request's services go.
     const routerScope = yield* Scope.fork(scope)
     // The loads under way in the request's store use what its guards and its
     // `requestLayer` gave. Closing the request, once, whatever says so first (the body
-    // ending or cancelled, an abort, the backstop, an error), stops the router, ends
-    // those loads (interrupted, and awaited, finalizers included, also those another
-    // load replaced or a finalizer started), and only then releases the services, in
-    // the order they were acquired: the guards', the `requestLayer`'s, and the store
-    // last, still there for their own finalizers. A second signal waits for it.
+    // ending or cancelled, an abort, the backstop, an error), stops the router and
+    // ends those loads at the same time: what the router follows (a session's
+    // identity, a guard run again) may be waiting on one of them, and would wait for
+    // ever for the other. Then it ends whatever load started meanwhile (interrupted,
+    // and awaited, finalizers included, also those another load replaced or a
+    // finalizer started), and releases the services, in the order they were
+    // acquired: the guards', the `requestLayer`'s, and the store last, still there for
+    // their own finalizers; this last also if what came before failed. A second
+    // signal waits for it, and gets how it ended, a failure included.
     const loads = MutableRef.make<Effect.Effect<void>>(Effect.void)
-    const drain = Effect.andThen(Scope.close(routerScope, Exit.void), Effect.suspend(() => MutableRef.get(loads)))
+    const endLoads = Effect.suspend(() => MutableRef.get(loads))
+    const drain = Effect.all([
+      Effect.exit(Scope.close(routerScope, Exit.void)),
+      Effect.exit(endLoads),
+    ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll), Effect.ensuring(endLoads))
     const closing = MutableRef.make(Option.none<Deferred.Deferred<void>>())
     const close = (exit: Exit.Exit<unknown, unknown>) =>
       Effect.uninterruptible(Effect.flatMap(Deferred.make<void>(), (mine) =>
         Option.match(MutableRef.getAndSet(closing, Option.some(Option.getOrElse(MutableRef.get(closing), () => mine))), {
           onSome: (first) => Deferred.await(first),
-          onNone: () => Effect.ensuring(Effect.andThen(drain, Scope.close(scope, exit)), Deferred.succeed(mine, undefined)),
+          onNone: () => Effect.onExit(
+            Effect.ensuring(drain, Scope.close(scope, exit)),
+            (result) => Effect.asVoid(Deferred.done(mine, result)),
+          ),
         })))
     const prepare = Effect.gen(function*() {
       // A child MemoMap can reuse its parent's Store. Private layers need a new root.
@@ -455,7 +466,7 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
         }),
       ).pipe(
         Effect.provideService(Renderer.Renderer, renderer),
-        // Its own scope: the request's close stops it before anything else.
+        // Acquire the router's subscriptions in the render scope.
         Effect.provideService(Scope.Scope, routerScope),
       )
       yield* router.firstScreen
