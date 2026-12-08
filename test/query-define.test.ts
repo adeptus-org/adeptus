@@ -176,7 +176,46 @@ describe("who keeps a service alive during a shared load", () => {
     }).pipe(Effect.provide(Store.layerMemory)))
     expect(result).toBe("A:true")
     // One fetch, its connection open when used, and closed only after.
-    expect(log).toEqual(["start A", "use A open=true", "release A", "release B"])
+    expect(log.slice(0, 2)).toEqual(["start A", "use A open=true"])
+    expect([...log.slice(2)].sort()).toEqual(["release A", "release B"])
+  })
+
+  it("the loan lasts the whole shared load: a load made old in flight starts again on the same services, still lent", async () => {
+    const log: Array<string> = []
+    const result = await Effect.runPromise(Effect.gen(function*() {
+      const started = [yield* Deferred.make<void>(), yield* Deferred.make<void>()] as const
+      const proceed = [yield* Deferred.make<void>(), yield* Deferred.make<void>()] as const
+      let attempts = 0
+      const Retried = Query.define("query-define/retried", {
+        success: Schema.String,
+        fetch: () => Effect.gen(function*() {
+          const opened = yield* Connection
+          const attempt = attempts++
+          log.push(`start ${attempt + 1} ${opened.who} open=${opened.open}`)
+          yield* Deferred.succeed(started[attempt]!, undefined)
+          yield* Deferred.await(proceed[attempt]!)
+          log.push(`use ${attempt + 1} ${opened.who} open=${opened.open}`)
+          return `${opened.who}:${opened.open}`
+        }),
+      })
+      const a = yield* Effect.forkChild(Retried.get({}).pipe(Effect.provide(connection("A", log))))
+      yield* Deferred.await(started[0])
+      const b = yield* Effect.forkChild(Retried.get({}).pipe(Effect.provide(connection("B", log))))
+      yield* Effect.yieldNow
+      // Made old in flight: the store drops the first answer and loads again.
+      yield* Retried.invalidate({})
+      yield* Deferred.succeed(proceed[0], undefined)
+      yield* Deferred.await(started[1])
+      // A leaves between the attempts' answers: the second still has its connection.
+      const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
+      yield* Effect.yieldNow
+      yield* Deferred.succeed(proceed[1], undefined)
+      const answer = yield* Fiber.join(b)
+      yield* Fiber.join(leaving)
+      return answer
+    }).pipe(Effect.provide(Store.layerMemory)))
+    expect(result).toBe("A:true")
+    expect(log.indexOf("use 2 A open=true")).toBeLessThan(log.indexOf("release A"))
   })
 
   it("a reader that leaves while the service lives on leaves its load to the reader still waiting", async () => {
