@@ -10,6 +10,7 @@ import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import type { AnyRoute, RouterService } from "../src/router"
+import { routerOf } from "./support/router"
 
 class NoOwner extends Schema.TaggedError<NoOwner>()("NoOwner", { id: Schema.String }) {}
 
@@ -81,7 +82,7 @@ function app(options: { readonly ownerFails?: boolean } = {}) {
   const services = Layer.mergeAll(Viewer.layer, ProjectById.layer, OwnerOf.layer)
 
   const text = (document: Document, value: string) => document.createTextNode(value)
-  const app = WebRouter.define({ routes, pages: {
+  const app = WebRouter.define({ router: routerOf(routes), pages: {
     home: { views: { ready: (props) => text(props.document, props.data) } },
     layout: {
       views: {

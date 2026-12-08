@@ -7,10 +7,11 @@ import { Query, Route, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 class Headline extends Query.Service<Headline>()("ssr-requirements/Headline", { success: Schema.String }) {}
 const page = Route.define({ id: "home", load: () => Route.query(Headline, {}) })
-const site = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+const site = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
 
 /** A request Layer built over the request's own store and history: it says which it got. */
 const handle = ServerRouter.handler(site, {
@@ -53,7 +54,7 @@ const editable = Route.define({
   load: () => Route.query(Headline, {}),
   actions: ({ action }) => ({ save: action({ run: () => Effect.flatMap(Writes, (writes) => writes.save) }) }),
 })
-const drawing = ServerRouter.handler(WebRouter.define({ routes: [{ path: "/", route: editable }], pages: { editable: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } }), {
+const drawing = ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/", route: editable }]), pages: { editable: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } }), {
   template: "<html><body><main id=view></main></body></html>",
   dom: (html) => parseHTML(html),
   requestLayer: () => Headline.toLayer(() => Effect.succeed("editable")).pipe(Layer.merge(Session.anonymous)),
@@ -64,7 +65,7 @@ export const readsOnly: Effect.Effect<Response> = drawing(new Request("https://s
 // A service a load reads is still the caller's to give.
 const reading = Route.define({ id: "reading", load: () => Effect.map(Reader, (reader) => reader) })
 const readingHandler = ServerRouter.handler(
-  WebRouter.define({ routes: [{ path: "/", route: reading }], pages: { reading: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } }),
+  WebRouter.define({ router: routerOf([{ path: "/", route: reading }]), pages: { reading: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } }),
   { template: "<html><body><main id=view></main></body></html>", dom: (html) => parseHTML(html) },
 )
 // @ts-expect-error Reader is read by the load.

@@ -8,6 +8,7 @@ import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 /** A logger that keeps each line as `Level: message`, and the Layer that installs it. */
 const capturing = () => {
@@ -87,7 +88,7 @@ it("what a view asks of the cache and fails is logged", () => {
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     yield* Layer.buildWithScope(
-      WebRouter.layer(WebRouter.define({ routes: [{ path: "/", route: home }], pages: {
+      WebRouter.layer(WebRouter.define({ router: routerOf([{ path: "/", route: home }]), pages: {
         home: {
           views: {
             ready: (props) => {

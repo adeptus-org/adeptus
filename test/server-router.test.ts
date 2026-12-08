@@ -6,6 +6,7 @@ import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const Project = Schema.Struct({ id: Schema.String, title: Schema.String })
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
@@ -39,7 +40,7 @@ const element = (document: Document, tag: string, text: string) => {
   made.textContent = text
   return made
 }
-const app = WebRouter.define({ routes, pages: {
+const app = WebRouter.define({ router: routerOf(routes), pages: {
   home: { views: { ready: (props) => element(props.document, "p", props.data) } },
   layout: {
     views: {

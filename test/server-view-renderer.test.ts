@@ -6,6 +6,7 @@ import { renderer as templateRenderer } from "../src/router/renderer/template"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { parseHTML } from "./support/html"
+import { routerOf } from "./support/router"
 
 const template = '<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>'
 const url = "https://renderer.test/"
@@ -14,7 +15,7 @@ const title = Query.define("server-view/title", { success: Schema.String, fetch:
 it("interrupts an asynchronous view renderer when its request aborts before the first byte", async () => {
   const route = Route.define({ id: "inventory", load: () => Route.query(title, {}) })
   const app = WebRouter.define({
-    routes: [{ path: "/", route }],
+    router: routerOf([{ path: "/", route }]),
     pages: { inventory: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
   })
   const started = Promise.withResolvers<void>()
@@ -47,7 +48,7 @@ it("round-trips renderer-selected region ids as HTML attributes on late patches"
     resources: () => ({ quantity: Route.query(quantity, {}) }),
   })
   const app = WebRouter.define({
-    routes: [{ path: "/", route }],
+    router: routerOf([{ path: "/", route }]),
     pages: { inventory: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
   })
   const id = 'Quantity "Q&A"'

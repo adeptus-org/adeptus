@@ -178,16 +178,25 @@ import { Layer } from "effect"
 import { BrowserNavigation, InvalidPages, NavigationUnsupported, NoDocument, Page, RootNotFound, start, WebRouter } from "./router/web"
 import type { Platform, PlatformError } from "./router/web"
 import type { InvalidRoutes } from "./router"
-import { Session } from "./router"
+import { Session, Router } from "./router"
+import type { TreeEntry, ValidEntries } from "./router"
 import { Navigation } from "./router/advanced"
+
+// Each app names its router: a service of its own, typed by its tree.
+let made = 0
+const routerOf = <const Entries extends ReadonlyArray<TreeEntry>>(entries: Entries & ValidEntries<Entries>) => {
+  class TypesRouter extends Router.Service<TypesRouter>()(`types/router/${made++}`, Route.tree<Entries>(entries)) {}
+  return TypesRouter
+}
 
 const inner = Route.define({ id: "inner", params, load: () => Effect.succeed(1) })
 const shell = Route.define({ id: "shell", params, load: () => Effect.succeed({ name: "s" }) })
 const tree = [{ path: "/extras/:id", layout: shell, children: [{ path: "inner", route: inner }] }, { path: "/typed/:id", route: typed }] as const
+class App extends Router.Service<App>()("types/App", Route.tree(tree)) {}
 
 // Inline: the props come from the route, the data, the params and the typed error.
 const app = WebRouter.define({
-  routes: tree,
+  router: App,
   pages: {
     shell: {
       views: {
@@ -233,35 +242,35 @@ const shellReady: Page.View<typeof shell, "ready"> = (props) => document.createT
 const innerReady: Page.View<typeof inner> = (props) => document.createTextNode(String(props.data))
 const typedReady: Page.View<typeof typed> = (props) => document.createTextNode(props.data)
 const pages = { shell: { views: { ready: shellReady } }, inner: { views: { ready: innerReady } }, typed: { views: { ready: typedReady } } }
-WebRouter.define({ routes: tree, pages })
-WebRouter.define({ routes: tree, pages: { ...pages, shell: { views: { ready: Page.lazy(() => Promise.resolve(shellReady)) } } } })
+WebRouter.define({ router: App, pages })
+WebRouter.define({ router: App, pages: { ...pages, shell: { views: { ready: Page.lazy(() => Promise.resolve(shellReady)) } } } })
 
 // A view that asks for what the loader does not give is refused, given at once or lazily.
 const wantsTitle = (props: { readonly data: { readonly title: string } }) => document.createTextNode(props.data.title)
 // @ts-expect-error `shell` gives { name }, not { title }.
-WebRouter.define({ routes: tree, pages: { ...pages, shell: { views: { ready: wantsTitle } } } })
+WebRouter.define({ router: App, pages: { ...pages, shell: { views: { ready: wantsTitle } } } })
 // @ts-expect-error The same, through a module loaded later.
-WebRouter.define({ routes: tree, pages: { ...pages, shell: { views: { ready: Page.lazy(() => Promise.resolve(wantsTitle)) } } } })
+WebRouter.define({ router: App, pages: { ...pages, shell: { views: { ready: Page.lazy(() => Promise.resolve(wantsTitle)) } } } })
 // @ts-expect-error Another route's view, whose props are not this route's.
-WebRouter.define({ routes: tree, pages: { ...pages, inner: { views: { ready: typedReady } } } })
+WebRouter.define({ router: App, pages: { ...pages, inner: { views: { ready: typedReady } } } })
 
 // Every route of the tree has its page, the layout's child included, and no other.
 const { inner: _innerPage, ...withoutInner } = pages
 // @ts-expect-error The child `inner` has no page.
-WebRouter.define({ routes: tree, pages: withoutInner })
+WebRouter.define({ router: App, pages: withoutInner })
 // @ts-expect-error `page` is not a route of the tree: written in the record.
-WebRouter.define({ routes: tree, pages: { ...pages, page: { views: { ready: () => document.createTextNode("") } } } })
+WebRouter.define({ router: App, pages: { ...pages, page: { views: { ready: () => document.createTextNode("") } } } })
 const stray = { page: { views: { ready: () => document.createTextNode("") } } }
 // @ts-expect-error Nor brought in by a spread.
-WebRouter.define({ routes: tree, pages: { ...pages, ...stray } })
+WebRouter.define({ router: App, pages: { ...pages, ...stray } })
 const withStray = { ...pages, ...stray }
 // @ts-expect-error Nor in a variable.
-WebRouter.define({ routes: tree, pages: withStray })
+WebRouter.define({ router: App, pages: withStray })
 
 // Pages made by an Effect: what it asks for is the app's to provide, inline views typed alike.
 class Language extends Context.Service<Language, { readonly greet: (name: string) => string }>()("test/Language") {}
 const localized = WebRouter.define({
-  routes: tree,
+  router: App,
   pages: Effect.map(Language, (language) => ({
     shell: { views: { ready: (props) => document.createTextNode(language.greet(props.data.name)) } },
     inner: { views: { ready: (props) => document.createTextNode(props.data.toFixed(0)) } },
@@ -273,15 +282,15 @@ export function startTyped(catalog: Layer.Layer<Catalog>, language: Layer.Layer<
   const ok = WebRouter.layer(app, { root: "#view" }).pipe(Layer.provide(WebRouter.platform()))
   // The layer needs what the loaders need and the session it follows, and fails with
   // what starting can fail with.
-  const services: Layer.Layer<WebRouter, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound, Catalog | Session.SessionIdentity> = ok
+  const services: Layer.Layer<App, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound, Catalog | Session.SessionIdentity> = ok
   // @ts-expect-error Without Catalog it is not a whole app.
-  const whole: Layer.Layer<WebRouter, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound> = ok
+  const whole: Layer.Layer<App, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound> = ok
   // Pages made by an Effect: what they ask for is asked of the mount too.
-  const withLanguage: Layer.Layer<WebRouter, MountErrors, Platform | Session.SessionIdentity | Catalog | Language> = WebRouter.layer(localized, { root: "#view" })
+  const withLanguage: Layer.Layer<App, MountErrors, Platform | Session.SessionIdentity | Catalog | Language> = WebRouter.layer(localized, { root: "#view" })
   // @ts-expect-error Language is asked for.
-  const withoutLanguage: Layer.Layer<WebRouter, MountErrors, Platform | Session.SessionIdentity | Catalog> = WebRouter.layer(localized, { root: "#view" })
+  const withoutLanguage: Layer.Layer<App, MountErrors, Platform | Session.SessionIdentity | Catalog> = WebRouter.layer(localized, { root: "#view" })
   // @ts-expect-error The session is asked for: a router never follows one by default.
-  const withoutSession: Layer.Layer<WebRouter, MountErrors, Platform | Catalog | Language> = WebRouter.layer(localized, { root: "#view" })
+  const withoutSession: Layer.Layer<App, MountErrors, Platform | Catalog | Language> = WebRouter.layer(localized, { root: "#view" })
 
   // start: the loaders' and the pages' services are required, and typed.
   void start(app, { root: "#view", provide: catalog })
@@ -291,11 +300,11 @@ export function startTyped(catalog: Layer.Layer<Catalog>, language: Layer.Layer<
   // @ts-expect-error The pages need Language.
   void start(localized, { root: "#view", provide: catalog })
   // A tree that needs nothing needs no `provide`.
-  void start(WebRouter.define({ routes: [{ path: "/pages/:page", route: page }], pages: { page: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root: "#view" })
+  void start(WebRouter.define({ router: routerOf([{ path: "/pages/:page", route: page }]), pages: { page: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root: "#view" })
 
-  // The service, typed by the app.
+  // The service is the router's own class, typed by its tree: no page is imported.
   const program = Effect.gen(function*() {
-    const router = yield* WebRouter.typed(app)
+    const router = yield* App
     const screen = router.snapshot().screen
     if (screen._tag === "Ready" && screen.routeId === "inner") {
       const value: number = screen.data
@@ -365,7 +374,7 @@ export function checkSearchLinks(id: ProjectId) {
   links.href(page, { page: 1 }, { search: { x: "1" } })
 }
 WebRouter.define({
-  routes: [{ path: "/listed", route: listed }],
+  router: routerOf([{ path: "/listed", route: listed }]),
   pages: {
     listed: {
       views: {
@@ -398,14 +407,14 @@ import type { ViewProps as Props } from "./router/web"
 const wantsOwner = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, { readonly owner: ResourceState<string, never> }>) =>
   document.createTextNode(props.resources.owner._tag)
 // @ts-expect-error `extras` declares `length` and `owner` (which can fail), not an `owner` that cannot.
-WebRouter.define({ routes: [{ path: "/extras/:id", route: withExtras }], pages: { extras: { views: { ready: wantsOwner } } } })
+WebRouter.define({ router: routerOf([{ path: "/extras/:id", route: withExtras }]), pages: { extras: { views: { ready: wantsOwner } } } })
 const wantsExtra = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras> & { readonly extra: ResourceState<number, never> }>) =>
   document.createTextNode(props.resources.extra._tag)
 // @ts-expect-error No resource is named `extra`.
-WebRouter.define({ routes: [{ path: "/extras/:id", route: withExtras }], pages: { extras: { views: { ready: wantsExtra } } } })
+WebRouter.define({ router: routerOf([{ path: "/extras/:id", route: withExtras }]), pages: { extras: { views: { ready: wantsExtra } } } })
 const exact = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras>>) =>
   document.createTextNode(props.data.title)
-WebRouter.define({ routes: [{ path: "/extras/:id", route: withExtras }], pages: { extras: { views: { ready: exact } } } })
+WebRouter.define({ router: routerOf([{ path: "/extras/:id", route: withExtras }]), pages: { extras: { views: { ready: exact } } } })
 
 // The layouts around a page are typed by their routes.
 import type { RoutesOfApp } from "./router/web"

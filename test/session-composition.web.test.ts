@@ -7,6 +7,9 @@ import { expect, expectTypeOf, it } from "vitest"
 import { Query, Route, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { Dom, start, WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
+
+type InboxRouter = Effect.Success<typeof inboxApp>["app"]["router"]["Identifier"]
 
 const platformAt = (start: string) =>
   Layer.mergeAll(
@@ -23,7 +26,7 @@ const inboxApp = Effect.gen(function*() {
   }
   const inbox = Route.define({ id: "inbox", load: () => Route.query(Inbox, {}) })
   const app = WebRouter.define({
-    routes: [{ path: "/", route: inbox }],
+    router: routerOf([{ path: "/", route: inbox }]),
     pages: { inbox: { views: { ready: (props) => props.document.createTextNode(props.data) } } },
   })
   const root = document.createElement("main")
@@ -49,9 +52,9 @@ it("the same session left beside the router's Layer leaves the router asking for
     const beside = Layer.merge(w.mounted, w.session)
     // Given, nothing is left to provide. Beside, the router still asks for it: the
     // graph does not run until it is given to the router.
-    expectTypeOf(given).toExtend<Layer.Layer<WebRouter, unknown, never>>()
+    expectTypeOf(given).toExtend<Layer.Layer<InboxRouter, unknown, never>>()
     expectTypeOf(beside).not.toExtend<Layer.Layer<unknown, unknown, never>>()
-    expectTypeOf(beside).toExtend<Layer.Layer<WebRouter | Session.SessionIdentity, unknown, Session.SessionIdentity>>()
+    expectTypeOf(beside).toExtend<Layer.Layer<InboxRouter | Session.SessionIdentity, unknown, Session.SessionIdentity>>()
     // @ts-expect-error The router's session is still asked for.
     const run = (): Promise<unknown> => Effect.runPromise(Effect.scoped(Layer.build(beside)))
     expect(run).toBeTypeOf("function")

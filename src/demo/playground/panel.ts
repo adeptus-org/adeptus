@@ -1,10 +1,10 @@
 import { Effect, FiberSet, Option, Ref, Schema, SubscriptionRef } from "effect"
 import { Navigation, Store } from "../../router/advanced"
-import { BrowserNavigation, NavigationMode, Storage, WebRouter } from "../../router/web"
-import { app } from "../app/app"
+import { BrowserNavigation, NavigationMode, Storage } from "../../router/web"
 import { atlasId, ProjectId } from "../app/projects/domain"
 import { ProjectById } from "../app/projects/queries"
 import { project } from "../app/projects/routes"
+import { AppRouter } from "../app/router"
 import { DemoUser, SignedIn } from "../app/session"
 import { HoldAlice, NextScenario, Scenario } from "./api.fake"
 
@@ -25,9 +25,6 @@ export const navigationMode: NavigationMode = kept(PREFERENCE_KEY, NavigationMod
 const STORAGE_KEY = "effect-router:storage"
 /** The cache's storage the panel chose. */
 export const storage: Storage = kept(STORAGE_KEY, Storage, "session")
-
-/** The router service, typed by the demo's app. */
-const AppRouter = WebRouter.typed(app)
 
 const orbitaId = Schema.decodeUnknownSync(ProjectId)("732215c3-80d5-42c1-b515-10842e90b860")
 const prismaId = Schema.decodeUnknownSync(ProjectId)("62f6c459-e617-40b8-8506-e77225feae2b")
@@ -116,17 +113,17 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   const told = $("#navigate-result")
   listen($("#via-navigation"), "click", () => {
     // Not the router's API: the browser's own, which the router hears like any other.
-    const move = window.navigation.navigate(app.href(project, { id: orbitaId }))
+    const move = window.navigation.navigate(AppRouter.tree.href(project, { id: orbitaId }))
     move.committed?.catch(() => undefined)
     move.finished?.catch(() => undefined)
   })
   listen($("#via-location"), "click", () => {
-    location.href = app.href(project, { id: prismaId })
+    location.href = AppRouter.tree.href(project, { id: prismaId })
   })
   listen($("#via-router"), "click", () => {
     told.textContent = "router.navigate(…) en curso"
     run(
-      router.navigate(app.href(project, { id: atlasId })).pipe(
+      router.navigate(AppRouter.tree.href(project, { id: atlasId })).pipe(
         Effect.match({
           onSuccess: (result) => `router.navigate → ${result._tag} ${result.href}`,
           onFailure: (error) => `router.navigate → ${error._tag}: ${error.message}`,

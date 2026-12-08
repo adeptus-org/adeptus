@@ -10,6 +10,7 @@ import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const counts = { project: 0, owner: 0, detail: 0 }
 const owners = new Map<string, string>()
@@ -55,7 +56,7 @@ const detail = Route.define({
   load: ({ params }) => Route.query(ProjectDetail, { id: params.id }),
 })
 const routes = [{ path: "/projects/:id", route: detail }] as const
-const app = WebRouter.define({ routes, pages: { detail: { views: { ready: (props) => props.document.createTextNode(`${props.data.title} by ${props.data.owner}`) } } } })
+const app = WebRouter.define({ router: routerOf(routes), pages: { detail: { views: { ready: (props) => props.document.createTextNode(`${props.data.title} by ${props.data.owner}`) } } } })
 const services = Layer.provideMerge(ProjectDetail.layer, Layer.mergeAll(ProjectById.layer, OwnerOf.layer))
 
 const handle = ServerRouter.handler(app, {

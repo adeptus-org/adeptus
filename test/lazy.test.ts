@@ -6,6 +6,7 @@ import type { AnyRoute, RouterService } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
 import type { Definition, View } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -20,8 +21,8 @@ const flakyModule = <V>(view: V) => {
 }
 
 /** Builds the app's router over a history in memory, drawn into `host`. */
-const mount = <Routes extends AnyRoute, Services, Reads>(
-  app: Definition<Routes, Services, Reads>,
+const mount = <Routes extends AnyRoute, Services, Reads, Layouts extends AnyRoute, Self>(
+  app: Definition<Routes, Services, Reads, never, Layouts, Self>,
   start: string,
 ) =>
   Effect.gen(function*() {
@@ -32,7 +33,7 @@ const mount = <Routes extends AnyRoute, Services, Reads>(
       WebRouter.layer(app, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
       scope,
     )
-    const router: RouterService<AnyRoute> = yield* Effect.provide(WebRouter.typed(app), context)
+    const router: RouterService<AnyRoute> = yield* Effect.provide(app.router, context)
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     return { host, memory, router, close: Scope.close(scope, Exit.void) }
   })
@@ -68,7 +69,7 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
       return box
     }
     const app = WebRouter.define({
-      routes: [{ path: "/", route: home }, { path: "/target", route: target }],
+      router: routerOf([{ path: "/", route: home }, { path: "/target", route: target }]),
       pages: { home: { views: { ready: homeView } }, target: { views: { ready: Page.lazy(lazy.load) } } },
     })
     const { close, host, memory, router } = yield* mount(app, "/")
@@ -113,7 +114,7 @@ it("fails an immediate commit whose module cannot be had, drawn by the app's vie
     const ready = flakyModule<View<Page.Props<typeof feed, "ready">>>((props) => text(`ready ${props.data}`))
     const loading = flakyModule<View<Page.Props<typeof feed, "loading">>>(() => text("feed skeleton"))
     const app = WebRouter.define({
-      routes: [{ path: "/", route: home }, { path: "/feed", route: feed }],
+      router: routerOf([{ path: "/", route: home }, { path: "/feed", route: feed }]),
       pages: {
         home: { views: { ready: (props) => text(`ready ${props.data}`) } },
         feed: { views: { ready: Page.lazy(ready.load), loading: Page.lazy(loading.load) } },

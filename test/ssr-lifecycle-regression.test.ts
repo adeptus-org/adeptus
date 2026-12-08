@@ -5,6 +5,7 @@ import { Query, Route, Session } from "../src/router"
 import { Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const template = "<html><body><main id=view></main></body></html>"
 const dom = (html: string) => parseHTML(html)
@@ -18,7 +19,7 @@ const page = Route.define({
   load: () => Route.query(Headline, {}),
   resources: () => ({ detail: Route.query(Detail, {}) }),
 })
-const app = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+const app = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
 const options = { template, dom }
 
 it("aborting before headers interrupts the first query and closes the request scope", async () => {
@@ -112,7 +113,7 @@ it("keeps a request's service alive for a defined query's late resource until it
   })
   const Head = Query.define("ssr-lifetime/Head", { success: Schema.String, fetch: () => Effect.succeed("headline") })
   const page = Route.define({ id: "late", load: () => Route.query(Head, {}), resources: () => ({ late: Route.query(Late, {}) }) })
-  const lateApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { late: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const lateApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { late: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
   const handle = ServerRouter.handler(lateApp, {
     ...options,
     requestLayer: () => Layer.effect(Connection, Effect.acquireRelease(
@@ -144,7 +145,7 @@ it.each(["abort the request", "cancel the reader"] as const)(
       )),
     })
     const page = Route.define({ id: "cancelled", load: () => Route.query(Head, {}), resources: () => ({ late: Route.query(Late, {}) }) })
-    const cancelled = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { cancelled: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+    const cancelled = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { cancelled: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
     const handle = ServerRouter.handler(cancelled, {
       ...options,
       requestLayer: () => Layer.effect(Connection, Effect.acquireRelease(
@@ -172,7 +173,7 @@ it("lets a requestLayer finalizer read a query, with the request's store still t
   const Head = Query.define("ssr-lifetime/ClosingHead", { success: Schema.String, fetch: () => Effect.succeed("headline") })
   const Closing = Query.define("ssr-lifetime/Closing", { success: Schema.String, fetch: () => Effect.sync(() => (events.push("fetch"), "ok")) })
   const page = Route.define({ id: "closing", load: () => Route.query(Head, {}) })
-  const closing = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { closing: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const closing = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { closing: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
   const handle = ServerRouter.handler(closing, {
     ...options,
     requestLayer: () => Layer.effect(Held, Effect.acquireRelease(Effect.succeed({}), () => Effect.gen(function*() {
@@ -211,7 +212,7 @@ it.each(["abort the request", "cancel the reader"] as const)(
       load: () => Route.query(Head, {}),
       resources: () => ({ late: Route.query(Late, {}) }),
     })
-    const guardedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { "guarded-late": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+    const guardedApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { "guarded-late": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
     const handle = ServerRouter.handler(guardedApp, options)
     const controller = new AbortController()
     const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
@@ -257,7 +258,7 @@ it("keeps the request's service through the cleanup of a load another load of it
   const late = Promise.withResolvers<string>()
   const Pending = Query.define("ssr-lifetime/ReplacedPending", { success: Schema.String, fetch: () => Effect.promise(() => late.promise) })
   const page = Route.define({ id: "replaced", load: () => Route.query(Head, {}), resources: () => ({ pending: Route.query(Pending, {}) }) })
-  const replacedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { replaced: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const replacedApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { replaced: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
   let refresh: Effect.Effect<void, unknown> = Effect.void
   const handle = ServerRouter.handler(replacedApp, {
     ...options,
@@ -308,7 +309,7 @@ it("stops the render's router when the request closes: a key made old in a final
     }))),
   })
   const page = Route.define({ id: "closing-screen", load: () => Route.query(Head, {}), resources: () => ({ pending: Route.query(Pending, {}) }) })
-  const closingApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { "closing-screen": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const closingApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { "closing-screen": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
   const handle = ServerRouter.handler(closingApp, {
     ...options,
     requestLayer: () => Layer.effect(Connection, Effect.acquireRelease(
@@ -338,7 +339,7 @@ it("closes a request once: a second signal waits, and a requestLayer finalizer's
     fetch: () => Effect.andThen(Effect.sync(() => started.resolve()), Effect.promise(() => allow.promise)),
   })
   const page = Route.define({ id: "twice", load: () => Route.query(Head, {}), resources: () => ({ pending: Route.query(Pending, {}) }) })
-  const twiceApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { twice: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const twiceApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { twice: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
   const handle = ServerRouter.handler(twiceApp, {
     ...options,
     // The backstop closes the request first: nobody reads the body.
@@ -374,7 +375,7 @@ it("ends a load a fetch's cleanup starts as the request closes, rather than wait
     ),
   })
   const page = Route.define({ id: "nested", load: () => Route.query(Outer, {}) })
-  const nestedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { nested: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const nestedApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { nested: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
   const handle = ServerRouter.handler(nestedApp, {
     ...options,
     requestLayer: () => Layer.effect(Connection, Effect.acquireRelease(
@@ -404,7 +405,7 @@ it.each(["request", "handler"] as const)("interrupting the %s before headers rel
     guards: [Route.guard(Effect.as(Effect.orDie(Policy.get({})), Context.empty()))],
     load: () => Route.query(Head, {}),
   })
-  const policedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { policed: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const policedApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { policed: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
   const handle = ServerRouter.handler(policedApp, {
     ...options,
     requestLayer: () => Layer.effectDiscard(Effect.acquireRelease(
@@ -470,7 +471,7 @@ it.each(["abort the request", "cancel the reader"] as const)(
       load: () => Route.query(Head, {}),
       resources: () => ({ late: Route.query(Pending, {}) }),
     })
-    const sessionApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { "session-guarded": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+    const sessionApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { "session-guarded": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
     const handle = ServerRouter.handler(sessionApp, {
       ...options,
       requestLayer: () => Layer.merge(
@@ -495,7 +496,7 @@ it("releases the requestLayer's services even when stopping the render's router 
   const events: Array<string> = []
   const Head = Query.define("ssr-lifetime/FailingHead", { success: Schema.String, fetch: () => Effect.succeed("page") })
   const page = Route.define({ id: "failing-observer", load: () => Route.query(Head, {}) })
-  const failingApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { "failing-observer": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const failingApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { "failing-observer": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
   const observed = new WeakSet<Scope.Scope>()
   // The session's identity, read where the router follows it: its scope's finalizer fails.
   const current = Effect.gen(function*() {
@@ -531,7 +532,7 @@ it("runs each guard once and supplies its Context to its owner's streamed resour
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const handle = ServerRouter.handler(WebRouter.define({
-    routes: [{ path: "/", route: home }],
+    router: routerOf([{ path: "/", route: home }]),
     pages: { guarded: { views: { ready: ({ data, document }) => document.createTextNode(data) } } },
   }), {
     template,
@@ -554,7 +555,7 @@ it("allocates isolated stores when the ambient runtime has memoized that same la
     load: () => Effect.succeed("client only"),
   })
   const handle = ServerRouter.handler(
-    WebRouter.define({ routes: [{ path: "/", route: home }], pages: { isolated: { views: { ready: ({ document }) => document.createElement("p") } } } }),
+    WebRouter.define({ router: routerOf([{ path: "/", route: home }]), pages: { isolated: { views: { ready: ({ document }) => document.createElement("p") } } } }),
     { dom, template },
   )
   await Effect.runPromise(Effect.gen(function*() {
@@ -575,7 +576,7 @@ it("renders an initial URL with a BigInt parameter and ships the query value", a
     load: ({ params }) => Route.query(Count, params),
   })
   const handle = ServerRouter.handler(WebRouter.define({
-    routes: [{ path: "/count/:count", route: route }],
+    router: routerOf([{ path: "/count/:count", route: route }]),
     pages: { count: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
   }), {
     template, dom, requestLayer: () => Count.toLayer(({ count }) => Effect.succeed("Count " + count)),
@@ -608,7 +609,7 @@ it("keeps the guard's branch scope open for the streamed request", async () => {
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const handle = ServerRouter.handler(WebRouter.define({
-    routes: [{ path: "/", route: guarded }],
+    router: routerOf([{ path: "/", route: guarded }]),
     pages: { guarded: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
   }), {
     ...options,

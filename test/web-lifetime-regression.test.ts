@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { catalogView } from "../src/demo/app/catalog/catalog.view"
 import { atlasId, ProjectId, type ProjectCard } from "../src/demo/app/projects/domain"
@@ -7,27 +7,28 @@ import { app } from "../src/demo/app/app"
 import { project } from "../src/demo/app/projects/routes"
 import { Route, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
-import { Page, RoutesMismatch, WebRouter } from "../src/router/web"
+import { Page, WebRouter } from "../src/router/web"
 import type { ViewTools } from "../src/router/web"
 import { Views } from "../src/router/web/advanced"
+import { routerOf } from "./support/router"
 
 it("refuses a tree that mounts one route twice, and reads the router only by its own tree", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const a = Route.define({ id: "a", load: () => Effect.succeed("a") })
     const b = Route.define({ id: "b", load: () => Effect.succeed("b") })
     const ready = () => document.createElement("p")
-    const site = WebRouter.define({ routes: [{ path: "/a", route: a }, { path: "/b", route: b }], pages: {
+    const site = WebRouter.define({ router: routerOf([{ path: "/a", route: a }, { path: "/b", route: b }]), pages: {
       a: { views: { ready } },
       b: { views: { ready } },
     } })
     const built = yield* Layer.build(WebRouter.layer(site, { root: document.createElement("main") }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/b"), storage: "memory" }))))
     // The same route twice is no tree: a link to it could not say where.
-    expect(() => WebRouter.define({ routes: [{ path: "/a", route: a }, { path: "/c", route: a }], pages: { a: { views: { ready } } } }))
+    expect(() => WebRouter.define({ router: routerOf([{ path: "/a", route: a }, { path: "/c", route: a }]), pages: { a: { views: { ready } } } }))
       .toThrow(expect.objectContaining({ _tag: "InvalidTree", repeated: ["a"] }))
-    // The same routes, another tree: not the one the router was built from.
-    const another = WebRouter.define({ routes: [{ path: "/a", route: a }, { path: "/b", route: b }], pages: { a: { views: { ready } }, b: { views: { ready } } } })
-    const exit = yield* Effect.exit(WebRouter.typed(another).pipe(Effect.provide(built)))
-    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(RoutesMismatch)
+    // The same routes under another router: another service, not in this mount.
+    const another = WebRouter.define({ router: routerOf([{ path: "/a", route: a }, { path: "/b", route: b }]), pages: { a: { views: { ready } }, b: { views: { ready } } } })
+    expect(Option.isNone(Context.getOption(built, another.router))).toBe(true)
+    expect(Option.isSome(Context.getOption(built, site.router))).toBe(true)
   }).pipe(Effect.scoped), Session.anonymous)))
 
 it("keeps a fragment frame's subscriptions through Loading → Ready and ends them on unmount", () =>
@@ -41,7 +42,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     })
     const statuses: Array<string> = []
     const frames: Array<AbortSignal> = []
-    const site = WebRouter.define({ routes: [{ path: "/p", route: route }], pages: { page: { views: {
+    const site = WebRouter.define({ router: routerOf([{ path: "/p", route: route }]), pages: { page: { views: {
       frame: (props) => {
         frames.push(props.signal)
         props.actionState("save", (state) => statuses.push(state._tag))
@@ -58,7 +59,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     } } } })
     const scope = yield* Scope.make()
     const built = yield* Layer.buildWithScope(WebRouter.layer(site, { root: document.createElement("main") }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))), scope)
-    const router = yield* WebRouter.typed(site).pipe(Effect.provide(built))
+    const router = yield* site.router.pipe(Effect.provide(built))
     expect(router.snapshot().screen._tag).toBe("Loading")
     yield* Deferred.succeed(loaded, undefined)
     yield* Effect.promise(() => ready.promise)

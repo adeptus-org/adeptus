@@ -2,16 +2,11 @@ import { WebRouter } from "../router/web"
 import { catalogView } from "./catalog.view"
 import { detailView } from "./detail.view"
 import { liveView } from "./live.view"
-import { catalog, catalogRedirect, detail, live } from "./routes"
+import { MarketRouter } from "./routes"
 import { errorView, loadingView, notFoundView } from "./ui"
 
 export const app = WebRouter.define({
-  routes: [
-    { path: "/public-demo", route: catalogRedirect },
-    { path: "/public-demo/", route: catalog },
-    { path: "/public-demo/item/:id", route: detail },
-    { path: "/public-demo/live/:id", route: live },
-  ],
+  router: MarketRouter,
   pages: {
     "market-canonical": { views: { ready: loadingView } },
     "market-catalog": { views: { ready: catalogView } },

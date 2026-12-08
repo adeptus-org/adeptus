@@ -4,6 +4,7 @@ import { expect, it } from "vitest"
 import { Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -14,7 +15,7 @@ const page = Route.define({
   id: "page",
   load: () => Effect.as(Effect.promise(() => gate), "atlas"),
 })
-const site = WebRouter.define({ routes: [{ path: "/p", route: page }], pages: {
+const site = WebRouter.define({ router: routerOf([{ path: "/p", route: page }]), pages: {
   page: {
     views: {
       frame: () => {
@@ -41,7 +42,7 @@ it("draws the route's frame once around its loading and ready states, and takes 
         WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))),
         scope,
       )
-      const router = yield* WebRouter.typed(site).pipe(Effect.provide(built))
+      const router = yield* site.router.pipe(Effect.provide(built))
       expect(router.snapshot().screen._tag).toBe("Loading")
       expect(host.querySelector(".frame [data-router-slot]")?.textContent).toBe("cargando")
       open()

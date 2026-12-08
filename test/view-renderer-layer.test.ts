@@ -9,6 +9,7 @@ import type { ServerViewInput } from "../src/router/renderer"
 import { ServerRouter } from "../src/router/server"
 import { Page, start, WebRouter } from "../src/router/web"
 import type { ReadyProps } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const template = '<!doctype html><html><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>'
 const url = "https://renderer.test/"
@@ -76,7 +77,7 @@ it("installs Effect UI through a layer, hydrates its own HTML and updates the sa
       }
     }),
   })
-  const app = WebRouter.define({ routes: [{ path: "/", route }], pages: { detail: { views: { ready } } } })
+  const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { detail: { views: { ready } } } })
   const handle = ServerRouter.handler(app, { template })
   const [custom, standard] = await Promise.all([
     Effect.runPromise(Effect.provide(handle(new Request(url)).pipe(Effect.provide(effectUi)), Session.anonymous)),
@@ -118,7 +119,7 @@ it("ships late query data when the selected SSR renderer supplies HTML without s
     id: "market", load: () => Route.query(summary, {}), resources: () => ({ trades: Route.query(trades, {}) }),
   })
   const ready: Page.View<typeof route> = (page) => page.document.createElement("h1")
-  const app = WebRouter.define({ routes: [{ path: "/", route }], pages: { market: { views: { ready } } } })
+  const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { market: { views: { ready } } } })
   const render = Layer.succeed(ViewRenderer, {
     mount: (view, props) => view(props),
     render: () => Effect.succeed({ html: "<h1>Market summary</h1>" }),

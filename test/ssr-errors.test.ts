@@ -8,6 +8,7 @@ import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 class NotFound extends Schema.TaggedError<NotFound>()("NotFound", { id: Schema.String, reason: Schema.String }) {}
 const fetches: Array<string> = []
@@ -35,7 +36,7 @@ const item = Route.define({
   onLoadError: () => "destination",
 })
 const routes = [{ path: "/items/:id", route: item }] as const
-const app = WebRouter.define({ routes, pages: { item: { views: { ready: (props) => props.document.createTextNode(props.data.id) } } }, screens: { error: (props) => {
+const app = WebRouter.define({ router: routerOf(routes), pages: { item: { views: { ready: (props) => props.document.createTextNode(props.data.id) } } }, screens: { error: (props) => {
     const p = props.document.createElement("p")
     p.className = "error"
     p.textContent = props.error._tag === "LoadFailed" ? `not found: ${props.error.error.reason}` : "something broke"

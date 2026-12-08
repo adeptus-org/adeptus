@@ -5,6 +5,7 @@ import { expect, it } from "vitest"
 import { Route, Router, Session, ViewUnavailable } from "../src/router"
 import { Navigation, Renderer, Store } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 it("fails a when-ready navigation at its origin as soon as its views fail, without waiting for its data", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -37,7 +38,7 @@ it("loads a route's lazy error view before it draws the address that does not de
       params: Schema.Struct({ n: Schema.FiniteFromString }),
       load: () => Effect.succeed(1),
     })
-    const site = WebRouter.define({ routes: [{ path: "/items/:n", route: item }], pages: {
+    const site = WebRouter.define({ router: routerOf([{ path: "/items/:n", route: item }]), pages: {
       item: {
         views: {
           ready: () => document.createTextNode("item"),

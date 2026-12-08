@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Route } from "../router"
+import { Route, Router } from "../router"
 import { MarketDetail, MarketId, MarketList, MarketTrades, StatsByMarket } from "./data"
 
 const params = Schema.Struct({ id: MarketId })
@@ -44,3 +44,11 @@ export const live = Route.define({
   load: ({ params }) => Effect.succeed(params.id),
   commit: "immediate",
 })
+
+/** The public demo's router: its markets, each at its address. */
+export class MarketRouter extends Router.Service<MarketRouter>()("public-demo/MarketRouter", Route.tree([
+  { path: "/public-demo", route: catalogRedirect },
+  { path: "/public-demo/", route: catalog },
+  { path: "/public-demo/item/:id", route: detail },
+  { path: "/public-demo/live/:id", route: live },
+])) {}

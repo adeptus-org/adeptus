@@ -8,8 +8,7 @@ import * as Session from "../core/Session"
 import { SessionIdentity } from "../core/Session"
 import { Router } from "../core/Router"
 import type { ActionRunOf, Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
-import { flatten } from "../core/Route"
-import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, MountedRoute } from "../core/Route"
+import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf } from "../core/Route"
 import { InvalidRoutes } from "../core/errors"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/Router"
@@ -28,20 +27,6 @@ import { unsafeCoerce } from "../core/coerce"
 import { LateEntry, ServerPayload } from "../core/ServerPayload"
 import type { ReceivedLate } from "../core/ServerPayload"
 import { LATE_QUEUE, PAYLOAD_ID } from "./Transport"
-
-/** Each route of a tree at its path, as `RoutesMismatch` says them. */
-const placesOf = (mounted: ReadonlyArray<MountedRoute>) => flatten(mounted).map((route) => `${route.id} ${route.path}`)
-
-/** `WebRouter.typed` was asked for an app the router was not built from: another
- * tree, also of the same routes at other paths. Each route is said with its path. */
-export class RoutesMismatch extends Schema.TaggedError<RoutesMismatch>()("RoutesMismatch", {
-  asked: Schema.Array(Schema.String),
-  built: Schema.Array(Schema.String),
-}) {
-  override get message() {
-    return `El router se construyó con otras rutas (${this.built.join(", ")}), no con ${this.asked.join(", ")}.`
-  }
-}
 
 /** Where the store keeps what it holds besides memory: `session` (the default) is
  * the tab's, `local` is shared by the tabs of the origin, `memory` goes with the page. */
@@ -336,11 +321,69 @@ function platform(options: PlatformOptions = {}): Layer.Layer<Platform | Browser
 }
 
 /**
- * The router of an app on the web, its routes drawn by its pages: what
- * `WebRouter.layer` builds and `start` hands over. Typed by the routes with
- * `WebRouter.typed(app)` (or the type `WebRouter.Of<typeof app>`).
+ * The app's router, built and drawn on its platform: a scoped Layer of its router's
+ * own service, which whoever needs it asks for (`yield* Shop`). Built, the outlet is
+ * in `root` and the router hears every navigation (the first screen may still be
+ * loading). Its scope closed, the outlet is taken out of the document, and every
+ * listener and fiber stops. It needs the history (`Navigation`), the store (`Store`)
+ * and the document (`Dom`), the app's own or `WebRouter.platform`'s, the session it
+ * follows (`SessionIdentity`), the services the loaders, resources and actions of the
+ * tree ask for, and what making the app's pages asks for. Each mount makes its pages
+ * of its own. It fails, typed, when the pages are not one per route, or `root` is
+ * not there.
+ *
+ * ```ts
+ * const AppLive = WebRouter.layer(app, { root: "#view" }).pipe(
+ *   Layer.provide(ProjectApi.layer),
+ *   Layer.provideMerge(WebRouter.platform({ storage: "session" })),
+ * )
+ * ```
  */
-export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute>>()("effect-router/web/WebRouter") {
+const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
+  options: Options<Routes>,
+): Layer.Layer<Self, MountError, Platform | SessionIdentity | Services | PR> =>
+  Layer.effect(
+    app.router,
+    Effect.gen(function*() {
+      const dom = yield* Dom
+      const navigation = yield* Navigation.Navigation
+      // One table for the mount: the outlet and the renderer read the same lazy imports.
+      const views = yield* tableOf(app.tree, yield* app.pages)
+      const payload = yield* Option.match(payloadId(options.hydrate), {
+        onNone: () => Effect.succeed(Option.none<ServerPayload>()),
+        onSome: id => initialPayload(dom.document, navigation.currentUrl, id, options.root),
+      })
+      const root = yield* rootIn(dom.document, options.root)
+      const transitions = yield* Transitions.make(views, { focus: options.focus })
+      const renderer = Option.match(Option.fromNullishOr(options.renderer), {
+        onNone: () => transitions,
+        onSome: (decorate) => decorate(views, transitions),
+      })
+      // A server's render: the entries it shipped go in the store before the first screen is decided.
+      const router = yield* Router.make({ routes: app.tree, ...(yield* hydration(dom.document, payload)) }).pipe(
+        Effect.provideService(Renderer.Renderer, renderer),
+      )
+      const identity = Option.isSome(payload) ? yield* (yield* SessionIdentity).current : undefined
+      const adopt = Option.getOrUndefined(Option.filter(payload, (p) =>
+        p.rendered && p.identity === identity))
+      yield* Outlet.mount(router, root, views, {
+        adopt,
+        notFound: app.screens.notFound ?? defaults.notFound,
+        errorView: defaults.errorViewOf(app.screens.error),
+        loadingView: app.screens.loading ?? defaults.loadingView,
+        onScreen: options.onScreen,
+        pendingAfter: options.pendingAfter,
+      })
+      return router
+    }).pipe(Effect.withSpan("WebRouter.build")),
+  )
+
+/**
+ * The web: the app (`define`: its router, a page for each route, its screens), its
+ * router drawn on a platform (`layer`), and the default platform (`platform`).
+ */
+export const WebRouter = {
   /**
    * The default platform of a router on the web: the browser's history (or the one
    * given), a store of its own over the storage asked for, and the document it draws
@@ -350,82 +393,10 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
    * browser's history it also says how that history commits (`BrowserNavigation`);
    * over a history of the app's own (`navigation`), it cannot.
    */
-  static readonly platform = platform
-
-  /** The app: its routes, a page for each, and its own screens (`Definition`). */
-  static readonly define = define
-
-  /**
-   * The app's router, built and drawn on its platform: a scoped Layer. Built, the
-   * outlet is in `root` and the router hears every navigation (the first screen may
-   * still be loading). Its scope closed, the outlet is taken out of the document, and
-   * every listener and fiber stops. It needs the history (`Navigation`), the store
-   * (`Store`) and the document (`Dom`), the app's own or `WebRouter.platform`'s, the
-   * services the loaders, resources and actions of the tree ask for, and what making
-   * the app's pages asks for. Each mount makes its pages of its own. It fails, typed,
-   * when the pages are not one per route, or `root` is not there.
-   *
-   * ```ts
-   * const AppLive = WebRouter.layer(app, { root: "#view" }).pipe(
-   *   Layer.provide(ProjectApi.layer),
-   *   Layer.provideMerge(WebRouter.platform({ storage: "session" })),
-   * )
-   * ```
-   */
-  static readonly layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
-    app: Definition<Routes, Services, Reads, PR, Layouts>,
-    options: Options<Routes>,
-  ): Layer.Layer<WebRouter, MountError, Platform | SessionIdentity | Services | PR> =>
-    Layer.effect(
-      WebRouter,
-      Effect.gen(function*() {
-        const dom = yield* Dom
-        const navigation = yield* Navigation.Navigation
-        // One table for the mount: the outlet and the renderer read the same lazy imports.
-        const views = yield* tableOf(app.tree, yield* app.pages)
-        const payload = yield* Option.match(payloadId(options.hydrate), {
-          onNone: () => Effect.succeed(Option.none<ServerPayload>()),
-          onSome: id => initialPayload(dom.document, navigation.currentUrl, id, options.root),
-        })
-        const root = yield* rootIn(dom.document, options.root)
-        const transitions = yield* Transitions.make(views, { focus: options.focus })
-        const renderer = Option.match(Option.fromNullishOr(options.renderer), {
-          onNone: () => transitions,
-          onSome: (decorate) => decorate(views, transitions),
-        })
-        // A server's render: the entries it shipped go in the store before the first screen is decided.
-        const router = yield* Router.make({ routes: app.tree, ...(yield* hydration(dom.document, payload)) }).pipe(
-          Effect.provideService(Renderer.Renderer, renderer),
-        )
-        const identity = Option.isSome(payload) ? yield* (yield* SessionIdentity).current : undefined
-        const adopt = Option.getOrUndefined(Option.filter(payload, (p) =>
-          p.rendered && p.identity === identity))
-        yield* Outlet.mount(router, root, views, {
-          adopt,
-          notFound: app.screens.notFound ?? defaults.notFound,
-          errorView: defaults.errorViewOf(app.screens.error),
-          loadingView: app.screens.loading ?? defaults.loadingView,
-          onScreen: options.onScreen,
-          pendingAfter: options.pendingAfter,
-        })
-        // Held erased by the service; `WebRouter.typed(app)` reads it typed again.
-        return unsafeCoerce<RouterService<AnyRoute>>(router)
-      }).pipe(Effect.withSpan("WebRouter.build")),
-    )
-
-  /** The service, typed by the app it was built from: `yield* WebRouter.typed(app)`. */
-  static readonly typed = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
-    app: Definition<Routes, Services, Reads, PR, Layouts>,
-  ): Effect.Effect<RouterService<Routes | AsLayout<Layouts>>, never, WebRouter> =>
-    Effect.flatMap(WebRouter, (router: RouterService<AnyRoute>) =>
-      // Typed by this app only if it was built from it: its tree, the same routes at the
-      // same paths. Any other is a bug of the app's, a defect, also with the same routes
-      // under other paths.
-      Bool.match(router.tree === app.tree, {
-        onFalse: () => Effect.die(new RoutesMismatch({ asked: placesOf(app.tree.mounted), built: placesOf(router.tree.mounted) })),
-        // The same tree: read typed by it.
-        onTrue: () => Effect.succeed(unsafeCoerce<RouterService<Routes | AsLayout<Layouts>>>(router)),
-      }))
+  platform,
+  /** The app: its router, a page for each route, and its own screens (`Definition`). */
+  define,
+  layer,
 }
 
 export declare namespace WebRouter {
@@ -503,8 +474,8 @@ export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed"
  * await running.navigate(project.href({ id }))
  * ```
  */
-export const start = async <Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never>(
-  app: Definition<Routes, Services, Reads, PR, Layouts>,
+export const start = async <Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: StartOptions<Routes, Services, PR>,
 ): Promise<App<Routes | AsLayout<Layouts>>> => {
   // `Provide` made it required when the routes or the pages need services; Layer.empty when they need none.
@@ -519,8 +490,7 @@ export const start = async <Routes extends AnyRoute, Services, Reads, PR = never
     ),
   )
   const context = await Effect.runPromise(runtime.contextEffect.pipe(Effect.onError(() => runtime.disposeEffect)))
-  // Built from these routes: read typed by them.
-  const router = unsafeCoerce<RouterService<Routes | AsLayout<Layouts>>>(Context.get(context, WebRouter))
+  const router = Context.get(context, app.router)
   // What is asked after the app is disposed rejects with AppDisposed.
   const disposed = MutableRef.make(false)
   /** What a command rejects with: interrupted by the app's own closing, it says so. */

@@ -7,6 +7,7 @@ import { ServerRouter } from "../src/router/server"
 import { Page, WebRouter, start } from "../src/router/web"
 import type { ReadyProps } from "../src/router/web"
 import { unsafeCoerce } from "../src/router/core/coerce"
+import { routerOf } from "./support/router"
 
 const words = Query.define("test/template/words", { args: {}, success: Schema.Array(Schema.String), fetch: () => Effect.succeed([]) })
 const route = Route.define({
@@ -136,7 +137,7 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
   const sibling = Route.define({ id: "settings", load: () => Effect.succeed("settings") })
   const announced: string[] = []
   const app = WebRouter.define({
-    routes: [{ path: "/", layout, index: page, children: [{ path: "settings", route: sibling }] }],
+    router: routerOf([{ path: "/", layout, index: page, children: [{ path: "settings", route: sibling }] }]),
     pages: {
       outer: { views: { ready: Page.template(layout, (p, { el }) =>
         el("section", { ref(_, tools) { tools.onPage(info => announced.push(p.data + ":" + info.routeId)) } },

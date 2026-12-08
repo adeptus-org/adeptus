@@ -8,6 +8,7 @@ import type { ServicesOf } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable", {}) {}
 const Card = Schema.Struct({ id: Schema.String, title: Schema.String })
@@ -406,7 +407,7 @@ describe("in a router", () => {
       load: ({ search }) => Route.query(Price, { region: search.region }),
     })
     const app = WebRouter.define({
-      routes: [{ path: "/", route: priced }],
+      router: routerOf([{ path: "/", route: priced }]),
       pages: { priced: { views: { ready: (props) => props.document.createTextNode(`[${props.data}]`) } } },
     })
     const handle = ServerRouter.handler(app, {

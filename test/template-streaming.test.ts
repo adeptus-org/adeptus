@@ -4,6 +4,7 @@ import { Query, Route, Session } from "../src/router"
 import { Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { Page, WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const shell = "<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>"
 
@@ -32,7 +33,7 @@ it("streams two aliases of a query from its decoded answer without constructing 
     }
     return ui.el("section", {}, page.data, ui.stream(page.resources.count, branches), ui.stream(page.resources.second, branches))
   })
-  const app = WebRouter.define({ routes: [{ path: "/", route }], pages: { project: { views: { ready } } } })
+  const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { project: { views: { ready } } } })
   const head = "<head><script>const suffix = '</main></body>'</script></head>"
   const trailing = "<script>const example = '</body>'</script></body></html>"
   const marked = shell.replace("<body>", head + "<body>").replace("</body></html>", trailing)
@@ -90,7 +91,7 @@ it("composes the page, frame and layout and routes reverse-order results to thei
     error: (error: { routeId: string }) => "failed for " + error.routeId,
   }
   const app = WebRouter.define({
-    routes: [{ path: "/", layout, index: page }],
+    router: routerOf([{ path: "/", layout, index: page }]),
     pages: {
       outer: { views: { ready: Page.template(layout, (props, ui) =>
         ui.el("div", {}, ui.stream(props.resources.info, branches), ui.el("main", { "data-router-outlet": "" }))) } },
@@ -132,7 +133,7 @@ it("writes loading, invalid, not-found and typed error views with the status and
   const failing = Route.define({ id: "item", params: Schema.Struct({ id: Schema.FiniteFromString }), load: () => Route.query(gated, {}) })
   const client = Route.define({ id: "client", load: () => Effect.succeed("only on the client") })
   const app = WebRouter.define({
-    routes: [{ path: "/items/:id", route: failing }, { path: "/client", route: client }],
+    router: routerOf([{ path: "/items/:id", route: failing }, { path: "/client", route: client }]),
     pages: {
       item: { views: {
         ready: Page.template(failing, (props, ui) => ui.el("p", {}, props.data)),
@@ -178,7 +179,7 @@ it("renders the same resource value it encoded if a concurrent write lands durin
   const ready = Page.template(route, (props, ui) => ui.el("article", {}, ui.stream(props.resources.detail, {
     loading: () => "pending", ready: (value) => ui.el("strong", {}, value), error: () => "failed",
   })))
-  const app = WebRouter.define({ routes: [{ path: "/", route }], pages: { snapshot: { views: { ready } } } })
+  const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { snapshot: { views: { ready } } } })
   let store: Store.StoreShape
   const handle = ServerRouter.handler(app, {
     template: shell, requestLayer: () => Layer.effectDiscard(Effect.gen(function*() {
@@ -221,7 +222,7 @@ it("emits neither a typed entry nor a patch for uncacheable or unencodable late 
     const branches = { ready: (value: string) => value, loading: () => "pending", error: () => "failed" }
     return ui.el("div", {}, ui.stream(props.resources.private, branches), ui.stream(props.resources.invalid, branches))
   })
-  const app = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { restricted: { views: { ready } } } })
+  const app = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { restricted: { views: { ready } } } })
   const response = await Effect.runPromise(Effect.provide(ServerRouter.handler(app, { template: shell })(new Request("https://fixture.test/")), Session.anonymous))
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   const html = await response.text()
@@ -239,7 +240,7 @@ it("renders the public defect from hydration and logs the original server cause"
   })
   const page = Route.define({ id: "broken", load: () => Route.query(broken, {}) })
   const app = WebRouter.define({
-    routes: [{ path: "/", route: page }],
+    router: routerOf([{ path: "/", route: page }]),
     pages: { broken: { views: {
       ready: Page.template(page, (props, ui) => ui.el("p", {}, props.data)),
       error: Page.screen<Page.Props<typeof page, "error">>(({ error }, ui) => ui.el("p", {},

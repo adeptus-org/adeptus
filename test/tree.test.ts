@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The app's tree: each route at the path the app gives it, checked once, and one map
 // for matching and for linking, on the client and on a server.
-import { Effect, Exit, Layer, Option, Schema, Scope } from "effect"
+import { Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
 import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
 import { InvalidTree, Query, Route, Router, Session } from "../src/router"
@@ -9,8 +9,9 @@ import type { AnyRoute, TreeEntry } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { matchChain } from "../src/router/core/Route"
 import { ServerRouter } from "../src/router/server"
-import { RoutesMismatch, WebRouter } from "../src/router/web"
+import { WebRouter } from "../src/router/web"
 import type { Definition, Page } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const params = Schema.Struct({ id: Schema.String })
 const catalog = Route.define({ id: "catalog", load: () => Effect.succeed("catalog") })
@@ -133,16 +134,16 @@ const linkingPages = {
   "titled-edit": { views: { ready: (props: Page.Props<typeof titledEdit, "ready">) => props.document.createTextNode(props.data) } },
 }
 const appA = WebRouter.define({
-  routes: [{ path: "/projects/:id", layout: titled, index: titledIndex, children: [{ path: "editar", route: titledEdit }] }],
+  router: routerOf([{ path: "/projects/:id", layout: titled, index: titledIndex, children: [{ path: "editar", route: titledEdit }] }]),
   pages: linkingPages,
 })
 const appB = WebRouter.define({
-  routes: [{ path: "/archive/:id", layout: titled, index: titledIndex, children: [{ path: "editar", route: titledEdit }] }],
+  router: routerOf([{ path: "/archive/:id", layout: titled, index: titledIndex, children: [{ path: "editar", route: titledEdit }] }]),
   pages: linkingPages,
 })
 
 /** An app mounted in a document of its own, over a history at `url`. */
-const mounted = <Routes extends AnyRoute, Reads>(app: Definition<Routes, Title, Reads>, url: string, host: HTMLElement, scope: Scope.Scope) =>
+const mounted = <Routes extends AnyRoute, Reads, Layouts extends AnyRoute, Self>(app: Definition<Routes, Title, Reads, never, Layouts, Self>, url: string, host: HTMLElement, scope: Scope.Scope) =>
   Layer.buildWithScope(
     WebRouter.layer(app, { root: host }).pipe(
       Layer.provide(Title.layer),
@@ -157,10 +158,10 @@ it("links one route at the path each app gives it, and reads each router only by
     expect(appB.href(titledEdit, { id: "7" })).toBe("/archive/7/editar")
     const scope = yield* Scope.make()
     const context = yield* mounted(appA, "https://app.test/projects/7", document.createElement("main"), scope)
-    const own = yield* Effect.exit(Effect.provide(WebRouter.typed(appA), context))
+    const own = yield* Effect.exit(Effect.provide(appA.router, context))
     expect(Exit.isSuccess(own)).toBe(true)
-    const other = yield* Effect.exit(Effect.provide(WebRouter.typed(appB), context))
-    expect(Exit.isFailure(other) && other.cause.reasons[0]?._tag === "Die" && other.cause.reasons[0].defect).toBeInstanceOf(RoutesMismatch)
+    // Each app has a router of its own: the other's is not in this mount.
+    expect(Option.isNone(Context.getOption(context, appB.router))).toBe(true)
     yield* Scope.close(scope, Exit.void)
   }), Session.anonymous)))
 
@@ -201,7 +202,7 @@ it("redirects to a route where the router's tree mounts it, typed by the route, 
     expect(router.snapshot().screen.routeId).toBe("login")
 
     const app = WebRouter.define({
-      routes: [{ path: "/entrar", route: login }, { path: "/privado/:id", route: guarded }],
+      router: routerOf([{ path: "/entrar", route: login }, { path: "/privado/:id", route: guarded }]),
       pages: { login: { views: { ready: (props) => props.document.createTextNode(props.data) } }, guarded: { views: { ready: (props) => props.document.createTextNode(props.data) } } },
     })
     const handle = ServerRouter.handler(app, { template: `<!doctype html><html><body><main id="view"></main></body></html>`, dom: parseHTML })

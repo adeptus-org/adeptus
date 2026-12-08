@@ -9,6 +9,7 @@ import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { parseHTML, payloadText } from "./support/html"
 import type { AnyRoute, RouterService } from "../src/router"
+import { routerOf } from "./support/router"
 
 /** A query over a fake HTTP API: each answer carries the Cache-Control it is given. */
 function api(cacheControl: string | null) {
@@ -163,7 +164,7 @@ describe("a no-cache answer shipped by a server's render", () => {
     const page = Route.define({ id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const routes = [{ path: "/", route: home }, { path: "/p/:id", route: page }] as const
-    const handle = ServerRouter.handler(WebRouter.define({ routes, pages: {
+    const handle = ServerRouter.handler(WebRouter.define({ router: routerOf(routes), pages: {
       home: { views: { ready: (props) => props.document.createTextNode(props.data) } },
       p: { views: { ready: (props) => props.document.createTextNode(props.data) } },
     } }), {

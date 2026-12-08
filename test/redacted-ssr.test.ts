@@ -7,6 +7,7 @@ import { Query, Route, Session } from "../src/router"
 import { Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const SECRET = "s3cr3t-token-value"
 const fetches = { account: 0, token: 0 }
@@ -33,7 +34,7 @@ const settings = Route.define({
 const tokenPage = Route.define({ id: "token", load: () => Route.query(ApiToken, {}) })
 const routes = [{ path: "/settings", route: settings }, { path: "/token", route: tokenPage }] as const
 const text = (document: Document, value: string) => document.createTextNode(value)
-const app = WebRouter.define({ routes, pages: {
+const app = WebRouter.define({ router: routerOf(routes), pages: {
   settings: { views: { ready: (props) => text(props.document, props.data.name) } },
   token: { views: { ready: (props) => text(props.document, Redacted.value(props.data.token)) } },
 } })
