@@ -147,7 +147,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
   app: Definition<Routes, Services, Reads, PR, Layouts>,
   options: HandlerOptions<Routes> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
-  return (request: Request) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
+  return (request: Request) => Effect.gen(function*() {
     const scope = yield* Scope.make()
     // The router of the render, in a scope of its own: closing the request stops it,
     // so nothing makes it load again (a key made old in a finalizer) while the
@@ -204,11 +204,20 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       })
     }).pipe(Effect.provideService(Scope.Scope, scope), Effect.provideService(CurrentRequest, request))
 
-    return yield* Effect.gen(function*() {
+    // Keep cleanup outside the mask so a pending interruption during response setup
+    // still closes the scope before the handler hands the response to its caller.
+    return yield* Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
       yield* Effect.when(Effect.interrupt, Effect.sync(() => request.signal.aborted))
-      // An abort before the headers ends the loads first: a guard or a load waiting on
-      // one (lending it its services) is then let go, and the render with it.
-      const reply = yield* restore(Effect.raceFirst(prepare, Effect.andThen(aborted(request.signal), Effect.andThen(drain, Effect.interrupt))))
+      // A guard can be lending its services to a store-owned load. Keep a handle to
+      // preparation so either interruption can stop the reader and its load together.
+      const preparation = yield* Effect.forkChild(prepare)
+      const reply = yield* restore(Effect.raceFirst(
+        Fiber.join(preparation),
+        Effect.andThen(aborted(request.signal), Effect.interrupt),
+      )).pipe(Effect.onInterrupt(() => Effect.all([
+        Effect.exit(Fiber.interrupt(preparation)),
+        Effect.exit(drain),
+      ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll))))
       const said = new Headers(options.headers?.(request))
       return yield* Match.value(reply).pipe(
         Match.tag("Done", ({ response }) =>
@@ -240,8 +249,8 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         })),
         Match.exhaustive,
       )
-    }).pipe(Effect.onError((cause) => close(Exit.failCause(cause))))
-  })).pipe(
+    })).pipe(Effect.onError((cause) => close(Exit.failCause(cause))))
+  }).pipe(
     Effect.catchCause(unlessInterrupted((cause) =>
       Effect.as(
         Effect.logError("The server could not render the page.", cause),
