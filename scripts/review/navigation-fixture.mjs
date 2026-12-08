@@ -1,5 +1,5 @@
 import { Context, Deferred, Effect } from "effect"
-import { Route, Router } from "/src/router/index.ts"
+import { Route, Router, Session } from "/src/router/index.ts"
 import { Navigation, Store } from "/src/router/advanced.ts"
 
 const mode = new URL(location.href).searchParams.get("mode")
@@ -33,4 +33,9 @@ Effect.runFork(Effect.gen(function*() {
   })
   window.postProbe = Object.assign(probe, { release: () => Effect.runPromise(Deferred.succeed(release, undefined)) })
   return yield* Effect.never
-}).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerBrowser(mode))))
+}).pipe(
+  Effect.scoped,
+  Effect.provide(Session.anonymous),
+  Effect.provide(Store.layerMemory),
+  Effect.provide(Navigation.layerBrowser(mode)),
+))
