@@ -1,7 +1,7 @@
 import { Layer } from "effect"
 import { Session } from "../src/router"
 import { start } from "../src/router/web"
-import { app, rememberArtwork } from "./app"
+import { app } from "./app"
 import { Transport } from "./routes"
 
 const events = new AbortController()
@@ -11,11 +11,6 @@ const selector = dialog.querySelector<HTMLSelectElement>("select")!
 const includeImages = dialog.querySelector<HTMLInputElement>("#network-images")!
 const description = dialog.querySelector<HTMLElement>("#network-description")!
 const feedback = document.querySelector<HTMLElement>("#navigation-feedback")!
-document.addEventListener("click", event => {
-  const anchor = (event.target as Element).closest<HTMLAnchorElement>('a[href^="/products/"]')
-  if (anchor) rememberArtwork(anchor)
-}, { signal, capture: true })
-
 async function network(method: "GET" | "POST") {
   selector.disabled = includeImages.disabled = true
   try {

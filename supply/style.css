@@ -77,7 +77,7 @@ dialog::backdrop { background: #0c243a59; backdrop-filter: blur(3px) }
 .search-group a span { flex:1 }
 .search-group img { object-fit:contain }
 .product-pending { display:grid; place-content:center; justify-items:center; min-height:calc(100svh - var(--supply-header-height)); font:13px/1.5 ui-monospace,monospace }
-.pending-art img { width:min(42vh,70vw); aspect-ratio:1; object-fit:contain }
+.pending-art img { view-transition-name: product-art; width:min(42vh,70vw); aspect-ratio:1; object-fit:contain }
 .sheet-scene { position:relative; min-height:calc(100svh - var(--supply-header-height)) }
 .sheet-backdrop { position:absolute; inset:0; overflow:hidden; pointer-events:none; opacity:.38 }
 ::view-transition-group(product-art) { animation-duration:650ms; animation-timing-function:cubic-bezier(.22,.70,.23,1) }
@@ -90,7 +90,7 @@ dialog::backdrop { background: #0c243a59; backdrop-filter: blur(3px) }
 }
 @media(max-width:375px) { .sy-brand b { display:none } }
 @media(prefers-reduced-motion:reduce) {
-  *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; transition-duration:.01ms !important }
+  *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; transition:none !important }
 }
 #signup-panel { padding: 28px; width:min(390px,calc(100vw - 24px)); border-radius:8px }
 #signup-panel h2 { font-size:30px; letter-spacing:-.05em; margin:0 0 24px }

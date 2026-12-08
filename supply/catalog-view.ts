@@ -64,15 +64,10 @@ function catalogRef(href: string, products: Catalog["products"]) {
   return ref
 }
 
-export function catalogView(data: Catalog, url: URL, el: El): Page.TemplateElement {
-  const [section, slug] = url.pathname.split("/").filter(Boolean)
-  const facet = (section === "categories" ? data.categories : data.collections).find(f => f.slug === slug)
-  const title = section === "stickers" ? "Stickers" : facet?.name ?? "Supply floor"
-  const count = data.products.length
-  const total = count + (count === 1 ? " object" : " objects")
+function floorWorld(el: El, data: Catalog, title: string, total: string, section: string | undefined, includeCollections: boolean) {
   const products = data.products.flatMap((item, index) => {
     const tile = productTile(el, item)
-    if (section || url.search || index < 5 || (index - 5) % 2 !== 0) return [tile]
+    if (!includeCollections || index < 5 || (index - 5) % 2 !== 0) return [tile]
     const collection = data.collections[(index - 5) / 2]
     if (!collection) return [tile]
     const href = collection.slug === "stickers" ? "/stickers" : "/collections/" + encodeURIComponent(collection.slug)
@@ -80,6 +75,21 @@ export function catalogView(data: Catalog, url: URL, el: El): Page.TemplateEleme
       el("small", {}, "Collection"), el("strong", {}, collection.name, el("span", { "aria-hidden": "true" }, " ↗")),
       el("span", {}, collection.count + " objects"))]
   })
+  return el("div", { class: "sy-world" },
+    el("div", { class: "sy-sheet" },
+      el("div", { class: "sy-floor-title" },
+        el("div", { class: "sy-location" }, el("i", { "aria-hidden": "true" }), section === "categories" ? "Category" : section ? "Collection" : "Object catalog"),
+        el("h1", {}, title, el("span", { "aria-hidden": "true" }, ".")),
+        el("p", {}, total)),
+      ...products), el("div", { class: "sy-mirror-host", "aria-hidden": "true" }))
+}
+
+export function catalogView(data: Catalog, url: URL, el: El): Page.TemplateElement {
+  const [section, slug] = url.pathname.split("/").filter(Boolean)
+  const facet = (section === "categories" ? data.categories : data.collections).find(f => f.slug === slug)
+  const title = section === "stickers" ? "Stickers" : facet?.name ?? "Supply floor"
+  const count = data.products.length
+  const total = count + (count === 1 ? " object" : " objects")
   const groups = data.collections.map(f => ({ ...f, items: data.products.filter(item => item.collection === f.slug) }))
     .filter(f => f.items.length > 0)
   const families = new Set(groups.map(g => g.slug))
@@ -92,13 +102,7 @@ export function catalogView(data: Catalog, url: URL, el: El): Page.TemplateEleme
         ...(["surface", "rows"] as const).map(mode => el("button", { type: "button", "data-mode-button": mode,
           "aria-pressed": String(mode === "surface") }, el("i", { class: "sy-mode-icon sy-icon-" + mode, "aria-hidden": "true" }), mode === "surface" ? "Surface" : "Rows")))),
     count > 0 && el("div", { class: "sy-floor", tabindex: 0, role: "region", "aria-label": title + ". Drag or use arrow keys to explore. Use plus and minus to zoom." },
-      el("div", { class: "sy-world" },
-        el("div", { class: "sy-sheet" },
-          el("div", { class: "sy-floor-title" },
-            el("div", { class: "sy-location" }, el("i", { "aria-hidden": "true" }), section === "categories" ? "Category" : section ? "Collection" : "Object catalog"),
-            el("h1", {}, title, el("span", { "aria-hidden": "true" }, ".")),
-            el("p", {}, total)),
-          ...products), el("div", { class: "sy-mirror-host", "aria-hidden": "true" }))),
+      floorWorld(el, data, title, total, section, !section && !url.search)),
     count > 0 && el("div", { class: "sy-rows", tabindex: -1, "aria-label": "Catalog rows" },
       el("div", { class: "sy-rows-title" }, el("h1", {}, title), el("span", {}, total)),
       ...groups.map(f => el("section", { class: "sy-row", "aria-label": f.name },
@@ -187,29 +191,13 @@ function rearrange(root: HTMLElement, previous: Map<string, ArtPosition>, signal
   return finish
 }
 
-function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, key: string) {
-  if (root.closest("[inert]")) return
-  const { document: doc } = tools
-  const win = doc.defaultView!
-  const floor = root.querySelector<HTMLElement>(".sy-floor")
-  const world = root.querySelector<HTMLElement>(".sy-world")
-  const sheet = root.querySelector<HTMLElement>(".sy-sheet")
-  const mirrorHost = root.querySelector<HTMLElement>(".sy-mirror-host")
-  const incoming = arriving.get(doc)?.href === key ? arriving.get(doc) : undefined
+const wrap = (n: number, size: number) => n - Math.round(n / size) * size
 
-  const camera = { ...incoming?.camera ?? cameras.get(key) ?? { x: 0, y: 0, zoom: 1 } }
-  const zoomLabel = root.querySelector<HTMLElement>("[data-zoom=home]")
-  const menu = root.querySelector<HTMLDetailsElement>(".sy-filters")!
-  const modeButtons = root.querySelectorAll<HTMLButtonElement>("[data-mode-button]")
-  const abort = { signal }
-  let mode: Mode = "surface"
-  try { if (win.localStorage.getItem("switchyard-mode") === "rows") mode = "rows" } catch { /* storage may be disabled */ }
-
+function floorPainter(floor: HTMLElement, world: HTMLElement, sheet: HTMLElement, mirrorHost: HTMLElement, signal: AbortSignal) {
   const mirrors = new Map<string, HTMLElement>()
   // Mirror only sheets that intersect the lens. A one-object filtered sheet
   // can repeat many times vertically; the full catalog usually needs one copy.
   function tileViewport(x: number, y: number, width: number, height: number) {
-    if (!world || !floor || !sheet || !mirrorHost) return
     const needed = new Set<string>()
     const firstCol = Math.floor(-x / width), firstRow = Math.floor(-y / height)
     const lastCol = Math.ceil((floor.clientWidth - x) / width)
@@ -234,10 +222,10 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
       if (!needed.has(position)) { mirror.remove(); mirrors.delete(position) }
     }
   }
-  const paint = (wrapCamera = true) => {
-    if (!floor || !world || !sheet || !sheet.offsetWidth || !sheet.offsetHeight) return
+  signal.addEventListener("abort", () => { for (const mirror of mirrors.values()) mirror.remove() }, { once: true })
+  return (camera: Camera, wrapCamera = true) => {
+    if (!sheet.offsetWidth || !sheet.offsetHeight) return
     // Keep the live tile nearest the lens; adjacent copies fill its exposed edges.
-    const wrap = (n: number, size: number) => n - Math.round(n / size) * size
     const width = sheet.offsetWidth * camera.zoom, height = sheet.offsetHeight * camera.zoom
     const x = wrapCamera ? wrap(camera.x, width) : camera.x
     const y = wrapCamera ? wrap(camera.y, height) : camera.y
@@ -245,6 +233,165 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
     world.style.transform = `translate3d(${x}px,${y}px,0) scale(${camera.zoom})`
     floor.style.backgroundPosition = `${x}px ${y}px`
     floor.style.backgroundSize = `${24 * camera.zoom}px ${24 * camera.zoom}px`
+  }
+}
+
+// The same tile can appear on either side of the wrapping floor. Keep its
+// actual screen position so entering a product can continue from the visible copy.
+const pickedOnFloor = new WeakMap<Document, { slug: string; zoom: number; x: number; y: number }>()
+
+const closingFloor = new WeakMap<Document, { slug: string; zoom: number; art: ArtPosition }>()
+
+export function productBackdrop(data: Catalog, el: El, initialSlug?: string): Page.TemplateElement {
+  const initial = data.products.find(item => item.slug === initialSlug)
+  const total = data.products.length + (data.products.length === 1 ? " object" : " objects")
+  return el("div", { class: "sy-catalog sy-product-backdrop", inert: true, "aria-hidden": "true", ref: mountProductBackdrop },
+    el("div", { class: "sy-floor" }, floorWorld(el, data, "Supply floor", total, undefined, true),
+      el("span", { class: "sy-camera-focus" },
+        initial && el("img", { class: "sy-first-art", src: initial.image, alt: "", fetchpriority: "high" }))))
+}
+
+export function selectCatalogArtwork(source: HTMLElement, slug: string, image: string, detail: boolean) {
+  const backdrop = source.ownerDocument.querySelector<HTMLElement>(".sy-product-backdrop")
+  if (backdrop?.dataset.cameraProduct !== slug) return
+  for (const tile of backdrop.querySelectorAll<HTMLElement>("[data-product]")) {
+    if (tile.dataset.product !== slug) continue
+    const img = tile.querySelector<HTMLImageElement>(".sy-photo img")!
+    img.dataset.overview ??= img.getAttribute("src")!
+    img.setAttribute("src", image)
+    img.toggleAttribute("data-detail", detail)
+  }
+}
+
+function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: AbortSignal) {
+  const win = tools.document.defaultView!
+  const floor = root.querySelector<HTMLElement>(".sy-floor")!
+  const anchor = floor.querySelector<HTMLElement>(".sy-camera-focus")!
+  const world = floor.querySelector<HTMLElement>(".sy-world")!
+  const sheet = world.querySelector<HTMLElement>(".sy-sheet")!
+  const draw = floorPainter(floor, world, sheet, world.querySelector(".sy-mirror-host")!, signal)
+  const camera: Camera = { x: 0, y: 0, zoom: 1 }
+  const motion = win.matchMedia("(prefers-reduced-motion: reduce)")
+  let frame = 0
+  let selected: HTMLElement | undefined
+  let positioned = false
+  let dimensions = ""
+
+  function stop() {
+    win.cancelAnimationFrame(frame)
+    delete root.dataset.cameraMoving
+  }
+
+  function focus(animate: boolean) {
+    if (!selected || !floor.clientWidth || !sheet.offsetHeight) return
+    stop()
+    dimensions = [floor.clientWidth, floor.clientHeight, sheet.offsetWidth, sheet.offsetHeight].join(",")
+    const target = anchor.getBoundingClientRect()
+    const picked = pickedOnFloor.get(tools.document)
+    const origin = !positioned && picked?.slug === selected.dataset.product ? picked : undefined
+    if (picked) pickedOnFloor.delete(tools.document)
+    if (origin) camera.zoom = origin.zoom
+    root.style.setProperty("--sy-camera-zoom", String(camera.zoom))
+    draw(camera)
+    const photo = selected.querySelector(".sy-photo")!
+    const width = sheet.offsetWidth * camera.zoom, height = sheet.offsetHeight * camera.zoom
+    function offsetTo(x: number, y: number) {
+      const art = photo.getBoundingClientRect()
+      return {
+        x: wrap(x - art.left - art.width / 2, width),
+        y: wrap(y - art.top - art.height / 2, height),
+      }
+    }
+    if (origin) {
+      const shift = offsetTo(origin.x, origin.y)
+      camera.x += shift.x
+      camera.y += shift.y
+      draw(camera)
+    }
+    // Travel to the nearest periodic copy of this product from the current frame.
+    const fromX = camera.x, fromY = camera.y
+    const { x: dx, y: dy } = offsetTo(target.left, target.top)
+    const travel = animate && (positioned || !!origin) && !motion.matches && Math.hypot(dx, dy) > 1
+    positioned = true
+    function paint(progress: number) {
+      camera.x = fromX + dx * progress
+      camera.y = fromY + dy * progress
+      draw(camera)
+    }
+    root.dataset.cameraReady = ""
+    if (!travel) { paint(1); return }
+    root.dataset.cameraMoving = ""
+    const start = win.performance.now()
+    function tick(now: number) {
+      const progress = Math.min(1, (now - start) / 740)
+      paint(1 - (1 - progress) ** 3)
+      if (progress < 1) frame = win.requestAnimationFrame(tick)
+      else delete root.dataset.cameraMoving
+    }
+    frame = win.requestAnimationFrame(tick)
+  }
+
+  tools.onPage(page => {
+    const path = new URL(page.href, tools.url).pathname.replace(/\/$/, "")
+    const tile = Array.from(sheet.querySelectorAll<HTMLElement>("[data-product]"))
+      .find(node => node.getAttribute("href") === path)
+    if (tile === selected) return
+    for (const img of root.querySelectorAll<HTMLImageElement>("img[data-overview]")) {
+      img.setAttribute("src", img.dataset.overview!)
+      delete img.dataset.overview
+      img.removeAttribute("data-detail")
+    }
+    stop()
+    for (const existing of world.querySelectorAll<HTMLElement>("[data-featured]")) existing.removeAttribute("data-featured")
+    if (tile) for (const copy of world.querySelectorAll<HTMLElement>("[data-product]")) {
+      if (copy.dataset.product === tile.dataset.product) copy.setAttribute("data-featured", "")
+    }
+    selected = tile
+    if (!tile) { delete root.dataset.cameraProduct; return }
+    root.dataset.cameraProduct = tile.dataset.product!
+    focus(true)
+  })
+  tools.document.addEventListener("click", event => {
+    const target = (event.target as Element).closest<HTMLAnchorElement>("a[href]")
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+      target?.pathname !== "/" || !selected) return
+    const slug = selected.dataset.product!
+    const art = artworkAt(root).get(slug)
+    if (art) closingFloor.set(tools.document, { slug, zoom: camera.zoom, art })
+  }, { capture: true, signal })
+  // A template ref can run before the layout is attached to the document.
+  // The first measurement also covers adoption of server-rendered product pages.
+  const observer = new ResizeObserver(() => {
+    const next = [floor.clientWidth, floor.clientHeight, sheet.offsetWidth, sheet.offsetHeight].join(",")
+    if (next !== dimensions) focus(!positioned)
+  })
+  observer.observe(floor)
+  observer.observe(sheet)
+  motion.addEventListener("change", () => { if (motion.matches) focus(false) }, { signal })
+  signal.addEventListener("abort", () => { observer.disconnect(); stop() }, { once: true })
+}
+
+function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, key: string) {
+  if (root.closest("[inert]")) return
+  const { document: doc } = tools
+  const win = doc.defaultView!
+  const floor = root.querySelector<HTMLElement>(".sy-floor")
+  const world = root.querySelector<HTMLElement>(".sy-world")
+  const sheet = root.querySelector<HTMLElement>(".sy-sheet")
+  const mirrorHost = root.querySelector<HTMLElement>(".sy-mirror-host")
+  const incoming = arriving.get(doc)?.href === key ? arriving.get(doc) : undefined
+
+  const camera = { ...incoming?.camera ?? cameras.get(key) ?? { x: 0, y: 0, zoom: 1 } }
+  const zoomLabel = root.querySelector<HTMLElement>("[data-zoom=home]")
+  const menu = root.querySelector<HTMLDetailsElement>(".sy-filters")!
+  const modeButtons = root.querySelectorAll<HTMLButtonElement>("[data-mode-button]")
+  const abort = { signal }
+  let mode: Mode = "surface"
+  try { if (win.localStorage.getItem("switchyard-mode") === "rows") mode = "rows" } catch { /* storage may be disabled */ }
+
+  const draw = floor && world && sheet && mirrorHost ? floorPainter(floor, world, sheet, mirrorHost, signal) : undefined
+  const paint = (wrapCamera = true) => {
+    draw?.(camera, wrapCamera)
     if (zoomLabel) zoomLabel.textContent = Math.round(camera.zoom * 100) + "%"
   }
   function setMode(next: Mode) {
@@ -275,6 +422,11 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   root.addEventListener("click", e => {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     const link = (e.target as Element).closest<HTMLAnchorElement>("a[href]")
+    if (link?.dataset.product && mode === "surface") {
+      const art = link.querySelector(".sy-photo")!.getBoundingClientRect()
+      pickedOnFloor.set(doc, { slug: link.dataset.product, zoom: camera.zoom,
+        x: art.left + art.width / 2, y: art.top + art.height / 2 })
+    }
     if (!link || !/^\/(?:$|collections\/|categories\/)/.test(link.pathname)) return
     preserveFloor(link.pathname + link.search, link.matches(":focus-visible") ? "filter" : undefined)
   }, abort)
@@ -344,7 +496,26 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   form.addEventListener("submit", event => { event.preventDefault(); applyPrice(event) }, abort)
   if (!floor || !world || !sheet) return
 
-  const observer = new ResizeObserver(() => paint())
+  const closing = key === "/" ? closingFloor.get(doc) : undefined
+  closingFloor.delete(doc)
+  let returned = false
+  const observer = new ResizeObserver(() => {
+    paint()
+    if (returned || !closing || mode !== "surface") return
+    returned = true
+    root.dataset.returningProduct = ""
+    const tile = Array.from(sheet.querySelectorAll<HTMLElement>("[data-product]")).find(node => node.dataset.product === closing.slug)
+    if (!tile) return
+    camera.zoom = closing.zoom
+    paint()
+    const box = tile.querySelector(".sy-photo")!.getBoundingClientRect()
+    camera.x += wrap(closing.art.left + closing.art.width / 2 - box.left - box.width / 2, sheet.offsetWidth * camera.zoom)
+    camera.y += wrap(closing.art.top + closing.art.height / 2 - box.top - box.height / 2, sheet.offsetHeight * camera.zoom)
+    paint()
+    if (!win.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      endMotion = rearrange(root, new Map([[closing.slug, closing.art]]), signal)
+    }
+  })
   observer.observe(sheet)
   observer.observe(floor)
   sheet.addEventListener("focusin", event => {
@@ -359,7 +530,6 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   }, abort)
   signal.addEventListener("abort", () => {
     observer.disconnect()
-    for (const mirror of mirrors.values()) mirror.remove()
     cameras.delete(key)
     cameras.set(key, { ...camera })
     if (cameras.size > 40) cameras.delete(cameras.keys().next().value!)

@@ -53,6 +53,11 @@ const ui = {
   el(tag: keyof HTMLElementTagNameMap, attrs: Attributes, ...children: readonly TemplateNode[]): TemplateElement {
     return { tag, attrs, children }
   },
+  /** Read a resource in the surrounding template. Later values update the view
+   * during client reconciliation without introducing a streamed HTML region. */
+  read<S extends State>(resource: ResourceRef<S>): S {
+    return resource[resourceId]
+  },
   stream<S extends State>(resource: ResourceRef<S>, branches: Branches<S>, attrs: Attributes = {}): Region {
     return {
       resource, attrs,

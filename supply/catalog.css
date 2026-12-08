@@ -161,3 +161,40 @@
 .sy-mirror-host { position:absolute; inset:0; pointer-events:none; }
 .sy-mirror-host .sy-sheet { pointer-events:auto; }
 .sy-motion-host { position:absolute; inset:0; z-index:2; pointer-events:none; overflow:hidden; }
+
+/* The product layout keeps the floor in the viewport while its detail scrolls. */
+.sy-product-backdrop {
+  position: fixed;
+  inset: var(--supply-header-height, 68px) 0 0;
+  z-index: 0;
+  display: block;
+  height: auto;
+  min-height: 0;
+  pointer-events: none;
+  --sy-feature-size: min(calc(100vw - var(--scene-width, 50vw) - 3 * var(--scene-gap, 12px)), calc(100dvh - var(--supply-header-height) - 48px));
+}
+.sy-product-backdrop > .sy-floor { height: 100%; }
+.sy-product-backdrop .sy-sheet > .sy-object, .sy-catalog[data-returning-product] .sy-sheet > .sy-object { animation: none; }
+.sy-camera-focus { position: absolute; left: calc((100% - var(--scene-width, 50%) - var(--scene-gap, 0px)) / 2); top: 50%; width: 0; height: 0; }
+.sy-product-backdrop .sy-sheet > * { opacity: .14; transition: opacity .4s ease; }
+.sy-product-backdrop .sy-sheet > [data-featured] { opacity: 1; z-index: 1; }
+.sy-product-backdrop .sy-caption { visibility: hidden; }
+.sy-product-backdrop .sy-photo { position: relative; }
+.sy-product-backdrop .sy-photo img, .sy-first-art {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  object-fit: contain;
+}
+.sy-first-art { width: var(--sy-feature-size); height: var(--sy-feature-size); }
+.sy-product-backdrop[data-camera-ready] .sy-first-art { display: none; }
+.sy-product-backdrop .sy-sheet [data-featured] .sy-photo img {
+  width: calc(var(--sy-feature-size) / var(--sy-camera-zoom, 1));
+  height: calc(var(--sy-feature-size) / var(--sy-camera-zoom, 1));
+}
+.sy-product-backdrop[data-camera-moving] .sy-photo img {
+  transition: width .64s cubic-bezier(.2,.7,.22,1), height .64s cubic-bezier(.2,.7,.22,1);
+}
+.sy-product-backdrop .sy-photo img[data-detail] { transform: scale(1.85) translateY(3%); clip-path: inset(23%); }
+@media (max-width: 740px) {
+  .sy-product-backdrop { --sy-feature-size: min(65vw, 19dvh, 172px); }
+  .sy-camera-focus { left: 50%; top: min(15dvh, 135px); }
+}

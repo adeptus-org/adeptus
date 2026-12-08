@@ -32,13 +32,16 @@ async function setProfile(page, profile) {
 }
 const add = page => page.getByRole("button", { name: /Add to bag/ }).click({ noWaitAfter: true })
 
-// Native Navigation API actions cancel the document POST. Playwright may still wait for
-// that navigation on the next locator. Hit-test a visible drawer control before pressing it.
+// Native Navigation API actions cancel the document POST. In Chromium, locator
+// actions can still wait for that navigation. Press once the control is stable.
 async function pressInDrawer(page, selector) {
-  const position = await page.waitForFunction(selector => {
+  const position = await page.waitForFunction(async selector => {
     const control = document.querySelector("#bag-drawer[open] " + selector)
     if (!control || control.disabled) return false
+    const start = control.getBoundingClientRect()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const rect = control.getBoundingClientRect()
+    if (!control.isConnected || start.x !== rect.x || start.y !== rect.y || start.width !== rect.width || start.height !== rect.height) return false
     const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2
     return control.contains(document.elementFromPoint(x, y)) ? { x, y } : false
   }, selector)
@@ -55,7 +58,11 @@ test("direct URLs include their content in the HTML and hydration reuses the shi
   for (const [path, status] of [["/missing", 404], ["/products/unknown", 404], ["/collections/unknown",404], ["/categories/apparel", 200], ["/faq",200], ["/cart",200]]) {
     const response = await fetch(url(path))
     assert.equal(response.status, status, path)
-    await response.arrayBuffer()
+    if (path === "/categories/apparel") {
+      const html = await response.text()
+      assert.match(html, /data-inventory=/)
+      assert.doesNotMatch(html, /data-router-region=/, "a late server patch must not replace the catalog controls")
+    } else await response.arrayBuffer()
   }
   const page = await shopper(t)
   const reads = []
@@ -182,7 +189,7 @@ test("warm collection projects its catalog before the HTTP confirmation complete
   await page.locator('.sy-catalog[data-catalog-theme="field-kit"]').waitFor()
   assert.equal(confirmed, false)
   await confirmation
-  await page.locator('[data-state="ready"] .sy-catalog, [data-router-state="Ready"] .sy-catalog').first().waitFor()
+  await page.locator('[data-inventory="Ready"] .sy-catalog').waitFor()
 })
 
 test("sticker folder, information sheet, theme and newsletter work from the shell", async t => {
@@ -238,7 +245,7 @@ test("product navigation animates the selected artwork and respects reduced moti
     await page.getByRole("heading", { name: "Relay Radio" }).waitFor()
     const motion = await page.locator("html").getAttribute("data-observed-motion")
     if (available && prefersMotion) {
-      assert.match(motion, /fade-in/)
+      assert.match(motion, /fade-out/)
       assert.equal(await page.locator(".sy-plate img").evaluate(image => getComputedStyle(image).viewTransitionName), "product-art")
     } else assert.equal(motion, null)
   }

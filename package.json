@@ -21,7 +21,7 @@
     "dev:supply": "node supply/server.mjs",
     "build:supply": "tsc --noEmit && vite build --config supply/vite.config.ts && vite build --config supply/vite.config.ts --ssr supply/entry.server.ts",
     "start:supply": "node supply/server.mjs --production",
-    "qa:supply": "node --test supply/backend.test.mjs supply/store.test.mjs"
+    "qa:supply": "node --test supply/*.test.mjs"
   },
   "dependencies": {
     "effect": "4.2.0"
