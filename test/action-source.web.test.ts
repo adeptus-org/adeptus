@@ -5,6 +5,7 @@ import { Route, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { WebRouter } from "../src/router/web"
 import type { SubmitStatus } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
 
@@ -24,7 +25,7 @@ it("marks the button that sent an action, and only it, while it runs and when it
     const states: Array<SubmitStatus> = []
     let heart!: Element
     let toggle!: Element
-    const site = WebRouter.define({ routes: [{ path: "/item", route: item }], pages: {
+    const site = WebRouter.define({ router: routerOf([{ path: "/item", route: item }]), pages: {
       item: {
         views: {
           ready: (props) => {
@@ -44,7 +45,7 @@ it("marks the button that sent an action, and only it, while it runs and when it
     const host = document.createElement("main")
     const memory = yield* Navigation.makeMemory("https://app.test/item")
     const context = yield* Layer.build(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))))
-    const router = yield* Effect.provide(WebRouter.typed(site), context)
+    const router = yield* Effect.provide(site.router, context)
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const data = new FormData()
     data.set("intent", "favorite")

@@ -78,7 +78,7 @@ export {
   Screen,
   Source,
 } from "./core/Router"
-export type { ActionRunOf, LayoutScreenOf, LayoutsOf, Router as RouterService, RouterOptions } from "./core/Router"
+export type { ActionRunOf, LayoutScreenOf, LayoutsOf, Router as RouterService, RouterOptions, ServiceClass as RouterClass } from "./core/Router"
 export type { CacheKey } from "./core/Store"
 export type { RouteQuery } from "./core/RouteQuery"
 /** The router's own queries: data loaded by its arguments and shared, kept in its store. */

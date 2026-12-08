@@ -136,19 +136,19 @@ const unlessInterrupted = <A, E, R>(otherwise: (cause: Cause.Cause<unknown>) => 
 type Built = Navigation.Navigation | Store.Store | Scope.Scope
 
 
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Out, E, In>(
-  app: Definition<Routes, Services, Reads, PR, Layouts>,
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes> & {
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
 ): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | SessionIdentity, Out | Built> | Exclude<In, Built>>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
-  app: Definition<Routes, Services, Reads, PR, Layouts>,
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes>,
 ): (request: Request) => Effect.Effect<Response, never, Reads | SessionIdentity | Exclude<PR, Built>>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Out, E, In>(
-  app: Definition<Routes, Services, Reads, PR, Layouts>,
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
   return (request: Request) => Effect.gen(function*() {
@@ -471,8 +471,8 @@ const writeScreen = Effect.fnUntraced(function*(
  * or refuses (403, 500); its data is not all a query's (the client loads it); and
  * otherwise the screen is loaded and drawn here.
  */
-const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
-  app: Definition<Routes, Services, Reads, PR, Layouts>,
+const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes>,
   request: Request,
   routerScope: Scope.Scope,

@@ -9,6 +9,7 @@ import { Navigation, Store } from "../src/router/advanced"
 import { LateEntry, ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import type { AnyRoute, RouterService } from "../src/router"
+import { routerOf } from "./support/router"
 
 class NotesMissing extends Schema.TaggedError<NotesMissing>()("NotesMissing", { artwork: Schema.String }) {}
 
@@ -49,7 +50,7 @@ function app() {
   })
   const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
   const routes = [{ path: "/p/:id", route: project }, { path: "/other", route: other }] as const
-  const app = WebRouter.define({ routes, pages: {
+  const app = WebRouter.define({ router: routerOf(routes), pages: {
     project: { views: { ready: (props) => props.document.createTextNode(`project ${props.data.id}`) } },
     other: { views: { ready: (props) => props.document.createTextNode(props.data) } },
   } })

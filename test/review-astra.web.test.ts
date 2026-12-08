@@ -5,6 +5,7 @@ import { expect, it } from "vitest"
 import { Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 it("a page kept across another search redraws its frame with it, and stays as it was", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -16,7 +17,7 @@ it("a page kept across another search redraws its frame with it, and stays as it
       load: () => Effect.succeed("board"),
     })
     const inputs: Array<HTMLInputElement> = []
-    const site = WebRouter.define({ routes: [{ path: "/board", route: board }], pages: {
+    const site = WebRouter.define({ router: routerOf([{ path: "/board", route: board }]), pages: {
       board: {
         views: {
           frame: (props) => {
@@ -41,7 +42,7 @@ it("a page kept across another search redraws its frame with it, and stays as it
     document.body.append(host)
     const scope = yield* Scope.make()
     const built = yield* Layer.buildWithScope(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/board?tab=a") }))), scope)
-    const router = yield* WebRouter.typed(site).pipe(Effect.provide(built))
+    const router = yield* site.router.pipe(Effect.provide(built))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     expect(host.querySelector(".frame h1")?.textContent).toBe("tab a")
     const input = inputs[0]!

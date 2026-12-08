@@ -12,6 +12,7 @@ import type { AnyRoute, RouterService } from "../src/router"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { parseHTML, payloadText } from "./support/html"
+import { routerOf } from "./support/router"
 
 /** Who is signed in, and an inbox whose fetches wait on a gate for whoever is named. */
 const world = Effect.gen(function*() {
@@ -112,7 +113,7 @@ describe("two routers over one store and one session", () => {
 
 describe("a server's request", () => {
   const page = Route.define({ id: "page", load: () => Effect.succeed("page") })
-  const site = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { page: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const site = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
   const template = "<html><body><main id=view></main></body></html>"
   const identityOf = (response: Response) =>
     Effect.map(Effect.promise(() => response.text()), (html) =>

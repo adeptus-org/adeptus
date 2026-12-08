@@ -1,6 +1,8 @@
 import { Array as Arr, Boolean as Bool, Effect, Option, Result } from "effect"
-import type { AnyRoute, AsLayout, ErrorOf, HrefArgs, HrefError, LayoutsIn, ReadServicesIn, RoutesOf, RouteTree, ServicesIn, TreeEntry, ValidEntries } from "../core/Route"
-import { flatten, Route } from "../core/Route"
+import type { Context } from "effect"
+import type { AnyRoute, AsLayout, ErrorOf, HrefArgs, HrefError, RouteTree } from "../core/Route"
+import { flatten } from "../core/Route"
+import type { Router as RouterService, ServiceClass } from "../core/Router"
 import type { RouteId } from "../core/Ids"
 import { unsafeCoerce } from "../core/coerce"
 import type { OutletOptions } from "./Outlet"
@@ -32,16 +34,18 @@ export interface Screens<Routes extends AnyRoute> {
 }
 
 /**
- * An app on the web: its routes, each at its path (`Route.tree`), a page for each, and
- * its own screens. What `WebRouter.define` gives, and what the client
- * (`WebRouter.layer`, `start`) and the server (`ServerRouter.handler`) mount. Its tree
- * is resolved once; each mount, and each request on a server, makes its pages of its
- * own (the state of its lazy imports included). `Services` is what its routes ask of
- * the app, `Reads` what reading them does, and `PR` what making its pages asks for,
- * when they are an Effect.
+ * An app on the web: its router (`Router.Service`, which holds its tree), a page for
+ * each route, and its own screens. What `WebRouter.define` gives, and what the client
+ * (`WebRouter.layer`, `start`) and the server (`ServerRouter.handler`) mount. Each
+ * mount, and each request on a server, makes its pages of its own (the state of its
+ * lazy imports included). `Services` is what its routes ask of the app, `Reads` what
+ * reading them does, `PR` what making its pages asks for, when they are an Effect, and
+ * `Self` its router's identity in the graph.
  */
-export interface Definition<Routes extends AnyRoute, Services = unknown, Reads = unknown, PR = never, Layouts extends AnyRoute = AnyRoute> {
+export interface Definition<Routes extends AnyRoute, Services = unknown, Reads = unknown, PR = never, Layouts extends AnyRoute = AnyRoute, Self = unknown> {
   readonly _tag: "WebRouterDefinition"
+  /** Its router: what the client's Layer builds, and whoever needs it asks for. */
+  readonly router: Context.Service<Self, RouterService<Routes | AsLayout<Layouts>>>
   /** Its routes, each at its path: what the router matches and links with. */
   readonly tree: RouteTree<Routes, Services, Reads, Layouts>
   /** The pages, made for each mount or request. */
@@ -56,7 +60,7 @@ export interface Definition<Routes extends AnyRoute, Services = unknown, Reads =
 
 /** The routes of an app, its layouts marked as its tree mounts them: what its router
  * is typed by. */
-export type RoutesOfApp<D> = D extends Definition<infer Routes, infer _S, infer _R, infer _PR, infer Layouts> ? Routes | AsLayout<Layouts> : never
+export type RoutesOfApp<D> = D extends Definition<infer Routes, infer _S, infer _R, infer _PR, infer Layouts, infer _Self> ? Routes | AsLayout<Layouts> : never
 
 /** Whether the pages are the Effect that makes them, not the pages themselves. */
 const isMaking = <P, PR>(pages: P | Effect.Effect<P, never, PR>): pages is Effect.Effect<P, never, PR> => Effect.isEffect(pages)
@@ -68,22 +72,22 @@ const making = <P, PR>(pages: P | Effect.Effect<P, never, PR>): Effect.Effect<P,
 }
 
 /**
- * The app: its routes, each at its path, one page for each route of the tree by its
- * id, and its own screens. Paths at the top are absolute; under a layout, relative to
- * it, its `index` at its own. The tree is resolved here, once (`Route.tree`): a path
- * whose params are not its route's does not compile, and two pages that claim the
- * same URLs throw `InvalidTree`, also of entries the types could not see. A view
- * written inline is typed by its route and state. A page missing, one under an id no
- * route has, or a view whose props are not its route's does not compile. The pages
- * can be an Effect that makes them, with services of its own (a request's language,
- * on a server): made for each mount, and for each request.
+ * The app: its router (`Router.Service`, its routes each at its path), one page for
+ * each route of its tree by its id, and its own screens. A view written inline is
+ * typed by its route and state. A page missing, one under an id no route has, or a
+ * view whose props are not its route's does not compile. The pages can be an Effect
+ * that makes them, with services of its own (a request's language, on a server): made
+ * for each mount, and for each request. Whoever only navigates asks for the router
+ * (`yield* Shop`), never for the pages.
  *
  * ```ts
+ * export class Shop extends Router.Service<Shop>()("app/Shop", Route.tree([
+ *   { path: "/", route: catalog },
+ *   { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "editar", route: projectEdit }] },
+ * ])) {}
+ *
  * export const app = WebRouter.define({
- *   routes: [
- *     { path: "/", route: catalog },
- *     { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "editar", route: projectEdit }] },
- *   ],
+ *   router: Shop,
  *   pages: {
  *     catalog: { views: { ready: catalogView } },
  *     "project-layout": { views: { ready: projectLayoutView } },
@@ -96,21 +100,27 @@ const making = <P, PR>(pages: P | Effect.Effect<P, never, PR>): Effect.Effect<P,
  * ```
  */
 export const define = <
-  const Entries extends ReadonlyArray<TreeEntry>,
-  const P extends PagesOf<RoutesOf<Entries>>,
+  Self,
+  const Id extends string,
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  Layouts extends AnyRoute,
+  const P extends PagesOf<Routes>,
   PR = never,
 >(
   definition: {
-    readonly routes: Entries & ValidEntries<Entries>
-    readonly pages: (P & NoExtra<RoutesOf<Entries>, P>) | Effect.Effect<P & NoExtra<RoutesOf<Entries>, P>, never, PR>
-    readonly screens?: Screens<RoutesOf<Entries>>
+    readonly router: ServiceClass<Self, Id, Routes, Services, Reads, Layouts>
+    readonly pages: (P & NoExtra<Routes, P>) | Effect.Effect<P & NoExtra<Routes, P>, never, PR>
+    readonly screens?: Screens<Routes>
   },
-): Definition<RoutesOf<Entries>, ServicesIn<Entries>, ReadServicesIn<Entries>, PR, LayoutsIn<Entries>> => {
-  const tree = Route.tree<Entries>(definition.routes)
+): Definition<Routes, Services, Reads, PR, Layouts, Self> => {
+  const tree = definition.router.tree
   return {
     _tag: "WebRouterDefinition",
+    router: definition.router,
     tree,
-    pages: Effect.map(making(definition.pages), (pages): PagesOf<RoutesOf<Entries>> => pages),
+    pages: Effect.map(making(definition.pages), (pages): PagesOf<Routes> => pages),
     screens: definition.screens ?? {},
     href: tree.href,
     hrefResult: tree.hrefResult,

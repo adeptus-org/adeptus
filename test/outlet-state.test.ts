@@ -7,6 +7,7 @@ import { Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { WebRouter } from "../src/router/web"
 import type { ViewTools } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const built = <A, E>(layer: Layer.Layer<A, E>) =>
   Effect.gen(function*() {
@@ -23,7 +24,7 @@ it("ends the page on screen when a layout's view throws over it", () =>
     // Each time the home page is drawn: what it was given, and what its link was told.
     const drawn: Array<{ readonly tools: ViewTools; readonly told: Array<string> }> = []
     const site = WebRouter.define({
-      routes: [{ path: "/", route: home }, { path: "/team", layout: team, children: [{ path: "member", route: member }] }],
+      router: routerOf([{ path: "/", route: home }, { path: "/team", layout: team, children: [{ path: "member", route: member }] }]),
       pages: {
         home: { views: { ready: (props) => {
           const told: Array<string> = []
@@ -39,7 +40,7 @@ it("ends the page on screen when a layout's view throws over it", () =>
     })
     const app = yield* built(Layer.provide(WebRouter.layer(site, { root: document.createElement("main") })
       .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))), Session.anonymous))
-    const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
+    const router = yield* site.router.pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(1))
     const first = drawn[0]!
     expect(first.tools.signal.aborted).toBe(false)

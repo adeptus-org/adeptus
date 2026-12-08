@@ -6,6 +6,7 @@ import type { RoutesOf, TreeEntry } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { InvalidPages, RootNotFound, WebRouter } from "../src/router/web"
 import type { PagesOf } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const text = (value: string) => () => document.createTextNode(value)
 const child = Route.define({ id: "child", load: () => Effect.succeed("child") })
@@ -36,7 +37,7 @@ const build = (
   tree: ReadonlyArray<TreeEntry> = routes,
 ) =>
   Effect.runPromise(Effect.provide(Effect.exit(Effect.scoped(Layer.build(
-    WebRouter.layer(WebRouter.define({ routes: tree, pages: pages as PagesOf<RoutesOf<typeof tree>> }), { root })
+    WebRouter.layer(WebRouter.define({ router: routerOf(tree), pages: pages as PagesOf<RoutesOf<typeof tree>> }), { root })
       .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))),
   ))), Session.anonymous))
 

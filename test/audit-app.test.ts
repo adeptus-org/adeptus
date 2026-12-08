@@ -5,6 +5,7 @@ import { expect, it } from "vitest"
 import { Route } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { AppDisposed, start, WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 it("interrupts what is under way when the app is disposed, and refuses what comes after", async () => {
   let open: () => void = () => undefined
@@ -17,7 +18,7 @@ it("interrupts what is under way when the app is disposed, and refuses what come
       save: action({ run: () => Effect.andThen(Effect.promise(() => gate), Effect.sync(() => (written = true))) }),
     }),
   })
-  const app = await start(WebRouter.define({ routes: [{ path: "/", route: page }], pages: { page: { views: { ready: () => document.createTextNode("page") } } } }), {
+  const app = await start(WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: () => document.createTextNode("page") } } } }), {
     root: document.createElement("main"),
     storage: "memory",
     navigation: Navigation.layerMemory("https://app.test/"),

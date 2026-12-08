@@ -11,6 +11,7 @@ import * as KeyedLock from "../src/router/core/KeyedLock"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { valueQuery } from "./support/value-query"
+import { routerOf } from "./support/router"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -37,7 +38,7 @@ it("an element says it is pending after `pendingAfter` on the app's clock, not t
       const host = document.createElement("main")
       const link = document.createElement("a")
       const scope = yield* Scope.make()
-      const site = WebRouter.define({ routes: [{ path: "/", route: home }, { path: "/slow", route: slow }], pages: {
+      const site = WebRouter.define({ router: routerOf([{ path: "/", route: home }, { path: "/slow", route: slow }]), pages: {
         home: { views: { ready: (props) => text(props.data) } },
         slow: { views: { ready: (props) => text(props.data) } },
       } })
@@ -45,7 +46,7 @@ it("an element says it is pending after `pendingAfter` on the app's clock, not t
         WebRouter.layer(site, { root: host, pendingAfter: 100 }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: fromSource("https://app.test/", link) }))),
         scope,
       )
-      const router = yield* WebRouter.typed(site).pipe(Effect.provide(built))
+      const router = yield* site.router.pipe(Effect.provide(built))
       yield* drain
       const going = yield* Effect.forkChild(router.navigate("/slow"))
       yield* drain
@@ -78,7 +79,7 @@ it("a layout without its outlet warns through the app's Logger", () =>
       const host = document.createElement("main")
       const scope = yield* Scope.make()
       yield* Layer.buildWithScope(
-        WebRouter.layer(WebRouter.define({ routes: [{ path: "/", layout: shell, children: [{ path: "inside", route: child }] }], pages: {
+        WebRouter.layer(WebRouter.define({ router: routerOf([{ path: "/", layout: shell, children: [{ path: "inside", route: child }] }]), pages: {
           // No element marked data-router-outlet: the router adds one, and says so.
           shell: { views: { ready: () => document.createElement("section") } },
           inside: { views: { ready: (props) => text(props.data) } },
@@ -188,7 +189,7 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
       params,
       load: ({ params }) => Route.query(ItemById, { id: params.id }),
     })
-    const handle = ServerRouter.handler(WebRouter.define({ routes: [{ path: "/items/:id", layout: shell, index: item }], pages: {
+    const handle = ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/items/:id", layout: shell, index: item }]), pages: {
       // No element marked data-router-outlet: the outlet adds one, and warns.
       shell: { views: { ready: (props) => props.document.createElement("section") } },
       item: { views: { ready: (props) => props.document.createTextNode(props.data.id) } },
@@ -216,7 +217,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
       const told: Array<unknown> = []
       const host = document.createElement("main")
       const scope = yield* Scope.make()
-      const site = WebRouter.define({ routes: [{ path: "/item", route: item }], pages: {
+      const site = WebRouter.define({ router: routerOf([{ path: "/item", route: item }]), pages: {
         item: {
           views: {
             ready: (props) => {
@@ -230,7 +231,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
         WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/item") }))),
         scope,
       )
-      const router = yield* WebRouter.typed(site).pipe(Effect.provide(built))
+      const router = yield* site.router.pipe(Effect.provide(built))
       yield* drain
       while (router.snapshot().screen._tag !== "Ready") yield* Effect.yieldNow
       yield* drain

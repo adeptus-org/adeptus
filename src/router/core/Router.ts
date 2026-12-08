@@ -11,6 +11,7 @@ import {
   Fiber,
   FiberSet,
   Iterable,
+  Layer,
   Match as Matching,
   MutableHashMap,
   MutableRef,
@@ -2843,4 +2844,39 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     return router
   }).pipe(Effect.withSpan("Router.make"))
 
-export const Router = { make }
+/**
+ * A router with an identity of its own in the graph: a service class, typed by its
+ * tree, that whoever needs it asks for (`yield* Shop`) without its pages. Two routers
+ * of one graph have two ids, of one tree or of two. `layer` builds it on its own, with
+ * nothing drawing it (a test, a process with no document); on the web,
+ * `WebRouter.define({ router: Shop, pages })` mounts it with its views.
+ *
+ * ```ts
+ * class Shop extends Router.Service<Shop>()("app/Shop", Route.tree([
+ *   { path: "/", route: catalog },
+ *   { path: "/products/:id", route: product },
+ * ])) {}
+ * ```
+ */
+export interface ServiceClass<Self, Id extends string, Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>
+  extends Context.ServiceClass<Self, Id, Router<Rt | AsLayout<Layouts>>>
+{
+  /** Its routes, each at its path. */
+  readonly tree: RouteTree<Rt, Services, Reads, Layouts>
+  /** The router on its own, closed with the Layer's scope. */
+  readonly layer: Layer.Layer<Self, InvalidRoutes, Navigation | Store | SessionIdentity | Services>
+}
+
+export const Service = <Self>() =>
+<const Id extends string, Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
+  id: Id,
+  tree: RouteTree<Rt, Services, Reads, Layouts>,
+): ServiceClass<Self, Id, Rt, Services, Reads, Layouts> => {
+  const Base = Context.Service<Self, Router<Rt | AsLayout<Layouts>>>()(id)
+  return class extends Base {
+    static readonly tree = tree
+    static readonly layer = Layer.effect(Base, make({ routes: tree }))
+  }
+}
+
+export const Router = { make, Service }

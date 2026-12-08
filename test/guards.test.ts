@@ -8,6 +8,7 @@ import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import type { AnyRoute, RouterService } from "../src/router"
+import { routerOf } from "./support/router"
 
 class CurrentUser extends Context.Service<CurrentUser, { readonly name: string }>()("test/guards/CurrentUser") {}
 class Forbidden extends Schema.TaggedError<Forbidden>()("Forbidden", { where: Schema.Literals(["origin", "destination"]) }) {}
@@ -143,7 +144,7 @@ describe("guards", () => {
     const a = app(null)
     const text = (document: Document, value: string) => document.createTextNode(value)
     const site = WebRouter.define({
-      routes: a.routes,
+      router: routerOf(a.routes),
       pages: {
         home: { views: { ready: (props) => text(props.document, props.data) } },
         login: { views: { ready: (props) => text(props.document, props.data) } },

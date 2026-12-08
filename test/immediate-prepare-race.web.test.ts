@@ -7,6 +7,7 @@ import type { AnyRoute, RouterService } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
 import type { View } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
 const text = (value: string) => document.createTextNode(value)
@@ -33,12 +34,12 @@ it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
     const host = document.createElement("main")
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const scope = yield* Scope.make()
-    const site = WebRouter.define({ routes: [{ path: "/", route: home }, { path: "/feed", route: feed }], pages: pages as never })
+    const site = WebRouter.define({ router: routerOf([{ path: "/", route: home }, { path: "/feed", route: feed }]), pages: pages as never })
     const context = yield* Layer.buildWithScope(
       WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
       scope,
     )
-    const router = (yield* Effect.provide(WebRouter.typed(site), context)) as RouterService<AnyRoute>
+    const router = (yield* Effect.provide(site.router, context)) as RouterService<AnyRoute>
     yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("HOME"))
     const seen: Array<string> = []
     const record = () => { if (seen.at(-1) !== host.textContent) seen.push(host.textContent ?? "") }

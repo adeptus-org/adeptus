@@ -5,6 +5,7 @@ import { expect, it } from "vitest"
 import { Query, Route, Session } from "../src/router"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 const template = "<html><body><main id=view></main></body></html>"
 const dom = (html: string) => parseHTML(html)
@@ -18,7 +19,7 @@ const page = Route.define({
   load: () => Route.query(Headline, {}),
   resources: () => ({ slow: Route.query(Slow, {}) }),
 })
-const site = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+const site = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
 
 /** A handler whose late query never answers, and what it saw of its own end. */
 const setup = (streamTimeout?: Duration.Input) => {

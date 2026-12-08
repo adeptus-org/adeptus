@@ -6,6 +6,7 @@ import { expect, it } from "vitest"
 import { Query, Route, Session } from "../src/router"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
+import { routerOf } from "./support/router"
 
 class I18n extends Context.Service<I18n, { readonly instance: number; readonly hello: string }>()("ssr-request-pages/I18n") {}
 
@@ -27,8 +28,9 @@ const i18nFor = (request: Request) =>
   ))
 
 // The pages, made with the request's I18n: each view captures the instance its request has.
+const HomeRouter = routerOf([{ path: "/", route: home }])
 const app = WebRouter.define({
-  routes: [{ path: "/", route: home }],
+  router: HomeRouter,
   pages: Effect.map(I18n, (i18n) => ({
     home: { views: { ready: ({ document, data }) => document.createTextNode(`[${data}|view#${i18n.instance}]`) } },
   })),
@@ -59,7 +61,7 @@ it("serves two languages at once, each view with the instance its query read", a
 
 class Theme extends Context.Service<Theme, string>()("ssr-request-pages/Theme") {}
 const themed = WebRouter.define({
-  routes: [{ path: "/", route: home }],
+  router: HomeRouter,
   pages: Effect.map(Theme, (theme) => ({ home: { views: { ready: ({ document }) => document.createTextNode(theme) } } })),
 })
 const needing = ServerRouter.handler(themed, {
