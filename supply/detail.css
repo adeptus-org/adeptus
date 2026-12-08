@@ -50,18 +50,6 @@
 .sy-product {
   padding: 0 clamp(18px, 2.3vw, 36px) 26px;
 }
-.sy-product-outlet .product-pending {
-  min-height: min(55dvh, 320px);
-}
-.sy-product-outlet .pending-art img { width: min(20dvh, 150px); }
-.sy-product-outlet .product-pending.has-previous { display: block; }
-.product-pending.has-previous .pending-art { display: none; }
-.product-pending.has-previous > [role='status'] {
-  position: sticky; bottom: 8px; width: fit-content; margin: -32px 12px 8px auto;
-  padding: 5px 10px; border-radius: 3px; background: var(--ink); color: var(--paper);
-  font: 11px/1.4 ui-monospace, monospace;
-}
-.product-pending.has-previous .sy-product * { animation: none; }
 .sy-product-carousel {
   bottom: var(--scene-gap); height: var(--scene-rail);
   display: flex; align-items: center; gap: 4px; padding: 6px;
@@ -86,6 +74,14 @@
   content: ''; position: absolute; height: 3px; bottom: -1px; left: 8px; right: 8px; background: var(--orange);
 }
 .sy-carousel-track a:hover { border-color: var(--ink); }
+.sy-carousel-track a[aria-busy='true'] { border: 2px dashed var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .sy-carousel-track a[aria-busy='true'] img { animation: sy-carousel-pulse 850ms ease-in-out infinite alternate; }
+}
+@keyframes sy-carousel-pulse {
+  from { opacity: 1; }
+  to { opacity: .38; }
+}
 .sy-carousel-step {
   flex: none; display: grid; place-items: center; width: 40px; min-height: 44px;
   color: var(--ink); text-decoration: none; font: 20px/1 ui-monospace, monospace;

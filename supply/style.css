@@ -76,8 +76,6 @@ dialog::backdrop { background: #0c243a59; backdrop-filter: blur(3px) }
 .search-group a { border-bottom:1px solid var(--line); text-decoration:none; padding:8px 0 }
 .search-group a span { flex:1 }
 .search-group img { object-fit:contain }
-.product-pending { display:grid; place-content:center; justify-items:center; min-height:calc(100svh - var(--supply-header-height)); font:13px/1.5 ui-monospace,monospace }
-.pending-art img { view-transition-name: product-art; width:min(42vh,70vw); aspect-ratio:1; object-fit:contain }
 .sheet-scene { position:relative; min-height:calc(100svh - var(--supply-header-height)) }
 .sheet-backdrop { position:absolute; inset:0; overflow:hidden; pointer-events:none; opacity:.38 }
 ::view-transition-group(product-art) { animation-duration:650ms; animation-timing-function:cubic-bezier(.22,.70,.23,1) }

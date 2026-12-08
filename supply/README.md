@@ -51,9 +51,9 @@ Para otra cuenta, configura `SUPPLY_API_ORIGIN` al desplegar la tienda con la UR
 
 ### Del canvas a otra ficha
 
-Desde `/`, abre **Relay Radio** y elige **Mile Marker Tee** en la banda inferior. La URL cambia y la cámara viaja hasta la camiseta en el mismo canvas. Mientras llega la respuesta HTTP, la ficha de la radio sigue visible con sus controles inactivos. Al llegar los datos entran la fotografía, el título, la descripción y las variantes del nuevo producto. Todas las fichas comparten la misma banda de productos, en el orden del catálogo. Las flechas recorren toda la tienda y conectan el último producto con el primero. En pantallas estrechas puedes deslizar la banda para ver más miniaturas.
+Desde `/`, abre **Relay Radio** y elige **Mile Marker Tee** en la banda inferior. Con **High latency**, la miniatura de la camiseta pulsa mientras la URL y la ficha siguen en la radio. Si eliges otro producto durante la espera, el indicador pasa a esa miniatura. Cuando llega el detalle del último producto elegido, cambia la URL, la cámara viaja hasta él y se muestran sus datos. Si la petición falla, puedes volver a intentar desde el mismo carrusel. Todas las fichas comparten la misma banda de productos, en el orden del catálogo. Las flechas recorren toda la tienda y conectan el último producto con el primero. En pantallas estrechas puedes deslizar la banda para ver más miniaturas.
 
-Atrás vuelve al catálogo y Adelante recupera la última ficha abierta. En móvil el panel ocupa la parte inferior y el carrusel permanece accesible mientras se desplaza el detalle. Con movimiento reducido, la cámara se posiciona directamente.
+Atrás vuelve al catálogo y Adelante recupera la última ficha abierta. En móvil el panel ocupa la parte inferior y el carrusel permanece accesible mientras se desplaza el detalle. Con movimiento reducido, la miniatura pendiente tiene un indicador fijo y la cámara se posiciona directamente.
 
 ## Comparar con latencia
 

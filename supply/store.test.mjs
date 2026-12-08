@@ -89,21 +89,20 @@ test("rows, zoom and browser history return the shopper to their catalog", async
   await page.getByRole("heading", { name: "Relay Radio" }).waitFor()
 })
 
-test("a slow product link commits its URL and preview before detail, a later navigation wins", async t => {
+test("the catalog stays on screen while a cold product loads, and a later link wins", async t => {
   const page = await shopper(t)
   await visit(page, "/")
   await setProfile(page, "slow")
-  const target = page.locator('.sy-sheet:not(.sy-mirror) a[href="/products/relay-radio"]')
-  await target.click({ noWaitAfter: true })
-  await page.waitForURL(url("/products/relay-radio"))
-  await page.getByRole("status", { name: "Loading product" }).waitFor()
-  assert.equal(await page.getByRole("heading", { name: "Relay Radio" }).count(), 0)
-  assert.equal(await page.locator(".pending-art img").count(), 1)
-  await page.getByRole("link", { name: "Switchyard Supply home" }).click()
-  await page.locator(".sy-catalog").waitFor()
-  // Wait beyond the backend latency to catch a late result overwriting the catalog.
-  await page.waitForTimeout(1350)
+  const request = page.waitForRequest(url("/api/products/relay-radio"))
+  await page.locator('.sy-sheet:not(.sy-mirror) a[href="/products/relay-radio"]').click({ noWaitAfter: true })
+  await request
   assert.equal(page.url(), url("/"))
+  assert.equal(await page.locator(".sy-product").count(), 0)
+  assert.equal(await page.locator(".sy-catalog").isVisible(), true)
+  await page.getByRole("link", { name: "Search", exact: true }).click()
+  await page.getByRole("searchbox").waitFor()
+  await page.waitForTimeout(1350)
+  assert.equal(page.url(), url("/search"))
   assert.equal(await page.locator(".sy-product").count(), 0)
 })
 
