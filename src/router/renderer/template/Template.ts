@@ -1,6 +1,9 @@
-import type { AnyRoute, ResourceState } from "../core/Route"
-import { unsafeCoerce } from "../core/coerce"
-import type { ReadyProps, View, ViewTools } from "./View"
+import type { AnyRoute, ResourceState } from "../../core/Route"
+import { unsafeCoerce } from "../../core/coerce"
+import type { ReadyProps, ViewTools } from "../../web/View"
+import { regionAttributes, rootAttributes } from "../ViewRenderer"
+import type { RegionWriter, ServerViewInput } from "../ViewRenderer"
+import { templateId, type TemplateRenderOptions } from "./adapter"
 import { mountDescription } from "./TemplateDom"
 
 type Attr = string | number | boolean | null | undefined
@@ -65,50 +68,7 @@ const ui = {
 }
 export type TemplateUI = typeof ui
 
-export interface TemplateInput {
-  readonly href: ViewTools["href"]
-  readonly url: URL
-  readonly params?: unknown
-  readonly search?: unknown
-  readonly data?: unknown
-  readonly dataKey?: unknown
-  readonly resources?: unknown
-  readonly error?: unknown
-  readonly retry?: (() => void) | null
-}
-
 export type TemplateScreen<P extends ViewTools> = Omit<P, keyof ViewTools> & Pick<ViewTools, "url" | "href">
-
-export interface TemplateRenderOptions {
-  readonly regionPrefix?: string
-  /** Only the renderer supplies these already-escaped child views. */
-  readonly slots?: { readonly outlet?: string; readonly frame?: string }
-}
-
-export const templateScope = (kind: "layout" | "frame" | "page", id: string | null) =>
-  kind + ":" + encodeURIComponent(id ?? "")
-
-export interface RegionWriter {
-  readonly name: string
-  readonly id: string
-  readonly html: (state: State) => string
-}
-
-export interface TemplateView<P = never> {
-  readonly render: (props: TemplateInput, render: string, options?: TemplateRenderOptions) => { readonly html: string; readonly regions: readonly RegionWriter[] }
-  readonly mount: (props: P, existingRoot: Element) => Node
-}
-
-const templateId = Symbol("Page.template")
-export function isTemplate<P>(view: View<P>): view is View<P> & TemplateView<P>
-export function isTemplate(view: unknown): view is TemplateView
-export function isTemplate(view: unknown): boolean {
-  return typeof view === "function" && templateId in view
-}
-
-export function drawInto<P extends ViewTools>(view: View<P>, props: P, adopt?: Element): Node {
-  return adopt && isTemplate(view) ? view.mount(props, adopt) : view(props)
-}
 
 /** What the writer and the DOM agree to put on the wire. */
 export interface ElementDescription {
@@ -179,8 +139,7 @@ function describe(root: TemplateElement, render: string, prefix: string, cache?:
       used.add(id)
       const drawBranch = (next: State) => childrenOf([node.draw(next)], child => visit(child, true))
       regions.push({ name, id, html: next => drawBranch(next).map(child => htmlOf(child)).join("") })
-      const wrapper = visit(ui.el("div", { ...node.attrs, "data-router-region": id, "data-router-state": state._tag,
-        "data-state": state._tag, "data-router-render": render && state._tag === "Loading" ? render : null })) as ElementDescription
+      const wrapper = visit(ui.el("div", { ...node.attrs, ...regionAttributes(render, id, state._tag) })) as ElementDescription
       const old = cache?.get(id)
       if (old && sameState(old.state, state)) {
         return { ...wrapper, children: old.children }
@@ -207,7 +166,7 @@ function describe(root: TemplateElement, render: string, prefix: string, cache?:
 }
 
 function renderView(node: ElementDescription, regions: readonly RegionWriter[], render: string, options?: TemplateRenderOptions) {
-  const attributes = { ...node.attributes, "data-router-render": render, "data-router-scope": options?.regionPrefix ?? "" }
+  const attributes = { ...node.attributes, ...rootAttributes({ render, scope: options?.regionPrefix ?? "" }) }
   const slots = new Map<string, string>(Object.entries(options?.slots ?? {}))
   const html = htmlOf({ ...node, attributes }, slots)
   if (slots.size) throw new Error("Missing template slot for " + [...slots.keys()].join(", "))
@@ -216,7 +175,7 @@ function renderView(node: ElementDescription, regions: readonly RegionWriter[], 
 
 /** A route owns the data and resource keys. Its template can be evaluated before a DOM exists. */
 export function template<R extends AnyRoute>(_route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateElement) {
-  const tree = (input: TemplateInput, render: string, prefix: string, cache?: Map<string, CachedBranch>) => {
+  const tree = (input: ServerViewInput, render: string, prefix: string, cache?: Map<string, CachedBranch>) => {
     const states = unsafeCoerce<Record<string, State>>(input.resources)
     const resources = Object.fromEntries(Object.entries(states).map(([name, state]) => [name, { [resourceId]: state, name }]))
     return describe(draw(unsafeCoerce<TemplatePage<R>>({ ...input, resources }), ui), render, prefix, cache)
@@ -241,7 +200,7 @@ export function template<R extends AnyRoute>(_route: R, draw: (page: TemplatePag
   return Object.assign((props: ReadyProps<R>) => mount(props), {
     [templateId]: true,
     mount,
-    render(props: TemplateInput, render: string, options?: TemplateRenderOptions) {
+    render(props: ServerViewInput, render: string, options?: TemplateRenderOptions) {
       const { node, regions } = tree(props, render, options?.regionPrefix ?? "")
       return renderView(node, regions, render, options)
     },
@@ -255,7 +214,7 @@ export function screen<P extends ViewTools = ViewTools>(draw: (page: TemplateScr
   return Object.assign((props: P) => mount(props), {
     [templateId]: true,
     mount,
-    render(props: TemplateInput, render: string, options?: TemplateRenderOptions) {
+    render(props: ServerViewInput, render: string, options?: TemplateRenderOptions) {
       const { node, regions } = describe(draw(unsafeCoerce<TemplateScreen<P>>(props), ui), render, options?.regionPrefix ?? "")
       return renderView(node, regions, render, options)
     },

@@ -5,6 +5,7 @@ import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src/router"
 import { Navigation } from "../src/router/advanced"
+import { ViewRenderer } from "../src/router/renderer"
 import { Motion, WebRouter } from "../src/router/web"
 import type { ViewProps, ViewTools } from "../src/router/web"
 import { install } from "../src/router/web/Motion"
@@ -15,6 +16,44 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
     const context = yield* Layer.buildWithScope(layer, scope)
     return { context, close: Scope.close(scope, Exit.void) }
   })
+
+it("mounts each nested layout, frame and page using the layer provided to WebRouter", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const team = Route.define({ id: "team", load: () => Effect.succeed("Team") })
+    const child = Route.define({ id: "member", load: () => Effect.succeed("Ada") })
+    const site = WebRouter.define({
+      routes: [{ path: "/team", layout: team, children: [{ path: "member", route: child }] }],
+      pages: {
+        team: { views: { ready: ({ document }) => {
+          const layout = document.createElement("section")
+          layout.dataset.routerOutlet = ""
+          return layout
+        } } },
+        member: { views: {
+          frame: ({ document }) => {
+            const frame = document.createElement("article")
+            frame.dataset.routerSlot = ""
+            return frame
+          },
+          ready: ({ document, data }) => document.createTextNode(data),
+        } },
+      },
+    })
+    const renderer = Layer.succeed(ViewRenderer, {
+      mount(view, props) {
+        const wrapper = props.document.createElement("div")
+        wrapper.className = "rendered"
+        wrapper.append(view(props))
+        return wrapper
+      },
+    })
+    const root = document.createElement("main")
+    const platform = WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/team/member") })
+    yield* Layer.build(WebRouter.layer(site, { root }).pipe(Layer.provide(Layer.merge(platform, renderer))))
+    yield* Effect.promise(() => expect.poll(() =>
+      root.querySelector(".rendered > section > .rendered > article > .rendered")?.textContent,
+    ).toBe("Ada"))
+  }))))
 
 it("tells a page of its content only when that changed, as a layout is", () =>
   Effect.runPromise(Effect.gen(function*() {

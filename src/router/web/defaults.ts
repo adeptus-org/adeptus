@@ -1,7 +1,7 @@
 import { Option } from "effect"
 import { unsafeCoerce } from "../core/coerce"
 import type { RouteNotFound } from "../core/errors"
-import { screen, type TemplateUI } from "./Template"
+import { screen, type TemplateUI } from "../renderer/template/Template"
 import type { ErrorViewProps, View, ViewTools } from "./View"
 
 /**
