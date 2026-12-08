@@ -33,7 +33,7 @@ import { CacheSource, SnapshotStamp, VersionToken } from "./Store"
 import type { CacheRead, Codec, StoreShape } from "./Store"
 import * as Query from "./Query"
 import { holdsRedacted } from "./redacted"
-import type { ReceivedLate, ShippedEntry } from "./ServerPayload"
+import type { InitialDatum, ReceivedLate, ShippedEntry } from "./ServerPayload"
 import { SessionIdentity } from "./Session"
 import * as Freshness from "./Freshness"
 import { NavigationId, RouteId, RunId, ScreenId } from "./Ids"
@@ -384,6 +384,9 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
   readonly onResourceStarted?: (key: string, answer: Effect.Effect<CacheRead, LoadErrorData>) => void
   /** Contexts already acquired by the server for this request's initial branch. */
   readonly initialGuards?: ReadonlyMap<MountedRoute, Context.Context<never>>
+  /** Told, as a Ready screen is decided, of the read each of its levels was drawn with
+   * (outermost first): a server ships the `no-store` ones the screen it drew read. */
+  readonly onScreenReads?: (screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void
   /** Entries a server's render shipped (`ServerPayload.entries`): those the first
    * screen reads are put in the store as answers of the network, before it is
    * decided, so it is drawn from them at once. */
@@ -400,7 +403,21 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
     readonly pending?: ReadonlyArray<{ readonly key: string; readonly query: string }>
     /** Each with when it arrived, if the page said: from when the router took it otherwise. */
     readonly late?: Stream.Stream<ReceivedLate>
+    /** The `no-store` answers the server drew the first screen with
+     * (`ServerPayload.initialData`): each answers its key for the first decision only,
+     * for every level that reads it, and is never kept (not in the store, its storage
+     * or the history entry). One that does not decode is loaded as any other. */
+    readonly initialData?: ReadonlyArray<InitialDatum>
   }
+}
+
+/** The read a level of a Ready screen was drawn with: its key, its value, and whether
+ * anybody may keep it (false for a `no-store` answer). */
+export interface LevelRead {
+  readonly routeId: RouteId
+  readonly key: string
+  readonly data: unknown
+  readonly keep: boolean
 }
 
 export interface Router<Rt extends AnyRoute> {
@@ -1133,6 +1150,10 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     // The first screen's failure as a server's render shipped it: that screen draws it
     // (its error view, its retry) instead of loading again. A retry or the next visit loads.
     const failedForFirst = new Map<string, LoadErrorData>()
+    // The `no-store` answers a server's render drew the first screen with: each answers
+    // its key for every level of the first decision that reads it, and goes when that
+    // decision ends (however it ends). Never in the store: the next visit asks.
+    const onceForFirst = new Map<string, { readonly value: unknown }>()
 
     /** A reserved entry that came, taken as its query reads it. */
     const taken = (key: string, asked: AnyRouteQuery, routeId: RouteId, received: Received, version: string): Effect.Effect<Arrival> =>
@@ -1922,10 +1943,17 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
        * under one key), on that screen only: a retry or the next visit loads. */
       const reading = (at: Found, formData: Option.Option<FormData>, force: boolean, early: Started) => {
         const key = dataKeyOf(at, url)
+        // The server's own answer: what it drew this screen with, even on a reload of
+        // the document (a new document, a new render). A form posted is not it.
+        const shipped = Option.filter(Option.fromUndefinedOr(onceForFirst.get(key)), () => first && Option.isNone(formData))
         return Effect.result(
           Option.match(Option.filter(Option.fromUndefinedOr(failedForFirst.get(key)), () => first), {
             onSome: (failure) => Effect.fail(failure),
-            onNone: () => read(at, url, formData, force),
+            onNone: () =>
+              Option.match(shipped, {
+                onSome: ({ value }) => Effect.succeed<CacheRead>({ data: value, source: "network", keep: false }),
+                onNone: () => read(at, url, formData, force),
+              }),
           }),
         ).pipe(
           Effect.map(Result.map((answer): CacheRead =>
@@ -1977,9 +2005,13 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
           reading(found, request.formData, pageForce, early),
         ], { concurrency: "unbounded" })
         // The layouts that loaded, down to the first that did not.
-        const levels = yield* Effect.forEach(Arr.takeWhile(layoutReads, Result.isSuccess), ({ success }) =>
-          layoutLevel(success.layout, success.answer, early))
+        const loaded = Arr.takeWhile(layoutReads, Result.isSuccess)
+        const levels = yield* Effect.forEach(loaded, ({ success }) => layoutLevel(success.layout, success.answer, early))
         return {
+          /** The read each layout drawn was drawn with. */
+          reads: loaded.map(({ success: { layout, answer } }): LevelRead => ({
+            routeId: layout.route.id, key: dataKeyOf(layout, url), data: answer.data, keep: answer.keep,
+          })),
           held: levels.map((level) => level.screen),
           startLayouts: Effect.forEach(levels.flatMap((level) => level.jobs), (job) => FiberSet.run(screenFibers, job), { discard: true }),
           early,
@@ -2023,6 +2055,12 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
             Effect.map(views, Result.mapBoth({ onSuccess: () => answer, onFailure: (error) => ({ at: found, error }) })),
         })
 
+      /** Tells whoever asked (a server) which read each level of a Ready screen is drawn with. */
+      const tellReads = (screenId: ScreenId, chain: ChainLoaded, answer: CacheRead) =>
+        Effect.sync(() =>
+          options.onScreenReads?.(screenId, [...chain.reads, { routeId: route.id, key: pageKey, data: answer.data, keep: answer.keep }])
+        )
+
       // An immediate commit moves the URL now and loads in place. It loads what a
       // deferred one would: its layouts and its page, side by side.
       const immediate = (load: (pageForce: boolean) => Effect.Effect<ChainLoaded>): Effect.Effect<Decision> =>
@@ -2054,6 +2092,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
                       screenId: nextScreen(),
                       early: chain.early,
                     })
+                    yield* tellReads(ready.screen.screenId, chain, answer)
                     // The loading view goes, and the focus it held with it: the renderer moves it to the page.
                     yield* show("arrived", () => ({ screen: ready.screen, source: answer.source }), arrival)
                     yield* chain.startLayouts
@@ -2150,6 +2189,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
             screenId: Option.match(inPlace, { onNone: nextScreen, onSome: (shownNow) => shownNow.screenId }),
             early: chain.early,
           })
+          yield* tellReads(ready.screen.screenId, chain, answer)
           const behind = Bool.match(again, { onTrue: () => revalidate(found, url, ready.screen.screenId), onFalse: () => Effect.void })
           return commit(
             { screen: ready.screen, source },
@@ -2537,6 +2577,10 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
           Effect.scopedWith((actionScope) => performAction(actionScope, url, intent, form, route, Option.fromNullishOr(source)))))
       })
 
+    // The first screen of the document is numbered before anything can be heard: a
+    // navigation the history hands over while the server's answers are still being
+    // decoded (a click) is newer than it, and the first never takes the screen after it.
+    const firstId = nextNavigation()
     yield* backend.listen({
       acts: (url, formData, _key, source) => {
         const claimed = Option.filter(intentOf(formData), (intent) => hasAction(url, intent))
@@ -2574,16 +2618,65 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       }
     })
 
+    /** Its resources that are queries, shipped fresh with a level's data: adopted too. */
+    const adoptResourcesOf = (entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, at: Found, value: unknown) =>
+      Effect.forEach(
+        Object.values(at.route.resourcesOf({ data: value, params: at.params, search: at.search })).filter(isRouteQuery),
+        (resource) => adoptResource(entries, receivedAt, resource),
+        { discard: true },
+      )
+
+    /**
+     * A level's `no-store` answer, as the server drew the first screen with it: kept for
+     * the first decision alone, never in the store. A copy this client held of the key
+     * (memory, its storage, a history entry's snapshot) is older: revoked, as a `no-store`
+     * read here would revoke it, so it is neither drawn nor seeded nor read the next time.
+     * Only while the key is at the version it had before the answer was decoded, and the
+     * session is the render's: a write made meanwhile (the app's, or another session's
+     * store) is newer, and the level reads that instead.
+     */
+    const onceLevel = (shipped: Shipped, at: Found, key: string, asked: AnyRouteQuery, datum: InitialDatum) =>
+      Effect.gen(function*() {
+        const version = yield* store.version(key)
+        const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), datum.value)
+        // The session now, as the app says it (the router may not have heard a change yet).
+        const mine = Effect.map(session.current, (now) => now === shipped.identity && MutableRef.get(identity) === shipped.identity)
+        for (const one of Option.toArray(value)) {
+          const revoked = (yield* mine) && (yield* store.revoke(key, version))
+          yield* Effect.when(
+            Effect.andThen(
+              Effect.sync(() => {
+                onceForFirst.set(key, { value: one })
+              }),
+              adoptResourcesOf(shipped.entries, Option.fromUndefinedOr(shipped.receivedAt), at, one),
+            ),
+            Effect.map(mine, (still) => revoked && still),
+          )
+        }
+      })
+
     /** One level of the first screen: what the server shipped for the query it reads. */
-    const adoptLevel = (entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, at: Found) => {
+    const adoptLevel = (shipped: Shipped, at: Found) => {
+      const { entries } = shipped
+      const receivedAt = Option.fromUndefinedOr(shipped.receivedAt)
       const key = dataKeyOf(at, initialUrl)
-      const shipped = Option.flatMap(queryAt(at, initialUrl), (asked) =>
+      const cached = Option.flatMap(queryAt(at, initialUrl), (asked) =>
         Option.map(
           Arr.findFirst(entries, (entry) => entry.key === key && entry.query === asked.source.definition.name),
           (entry) => ({ asked, entry }),
         ))
-      return Option.match(shipped, {
-        onNone: () => Effect.void,
+      // Read by a layout and its page alike: taken once.
+      const once = Option.flatMap(Option.filter(queryAt(at, initialUrl), () => !onceForFirst.has(key)), (asked) =>
+        Option.map(
+          Arr.findFirst(shipped.initialData ?? [], (datum) => datum.key === key && datum.query === asked.source.definition.name),
+          (datum) => ({ asked, datum }),
+        ))
+      return Option.match(cached, {
+        onNone: () =>
+          Option.match(once, {
+            onNone: () => Effect.void,
+            onSome: ({ asked, datum }) => onceLevel(shipped, at, key, asked, datum),
+          }),
         onSome: ({ asked, entry }) =>
           Matching.valueTags(entry.result, {
             Defect: () =>
@@ -2601,23 +2694,18 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
                   Effect.gen(function*() {
                     yield* adopt(key, asked, { entry, receivedAt }, value, Option.none())
                     shippedForFirst.add(key)
-                    // Its resources that are queries, shipped fresh with it: adopted too.
-                    yield* Effect.forEach(
-                      Object.values(at.route.resourcesOf({ data: value, params: at.params, search: at.search })).filter(isRouteQuery),
-                      (resource) => adoptResource(entries, receivedAt, resource),
-                      { discard: true },
-                    )
+                    yield* adoptResourcesOf(entries, receivedAt, at, value)
                   }),
               })),
           }),
       })
     }
 
-    const adoptFirst = (entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>) =>
+    const adoptFirst = (shipped: Shipped) =>
       Effect.flatMap(matchChain(routes, initialUrl), (chain) =>
         Effect.forEach(
           Option.getOrElse(Option.flatMap(chain, branchOf), (): ReadonlyArray<Found> => []),
-          (at) => adoptLevel(entries, receivedAt, at),
+          (at) => adoptLevel(shipped, at),
           { discard: true },
         ))
 
@@ -2653,7 +2741,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     // Shipped for another session (the page was rendered for Alice, Bob is here now): left out.
     for (const shipped of Option.toArray(Option.filter(Option.fromUndefinedOr(options.hydrate), (shipped) => shipped.identity === MutableRef.get(identity)))) {
-      yield* Effect.when(adoptFirst(shipped.entries, Option.fromUndefinedOr(shipped.receivedAt)), Effect.succeed(shipped.entries.length > 0))
+      yield* Effect.when(adoptFirst(shipped), Effect.succeed(shipped.entries.length + (shipped.initialData ?? []).length > 0))
       yield* Effect.when(reserveLate(shipped), Effect.succeed((shipped.pending ?? []).length > 0))
     }
 
@@ -2663,17 +2751,30 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     // With nothing kept (an address typed or followed from elsewhere) the router
     // starts on the Loading screen, which an outlet draws as the route's
     // loadingView, and the data replaces it when it comes.
-    // Numbered now, before anything else can start: whatever comes after it is newer.
-    const firstId = nextNavigation()
+    // Numbered before the history was listened to (`firstId`): whatever came after it is newer.
     const firstDrawn = yield* Deferred.make<void>()
-    yield* Effect.addFinalizer(() => Deferred.interrupt(firstDrawn))
+    yield* Effect.addFinalizer(() => Effect.andThen(Effect.sync(() => onceForFirst.clear()), Deferred.interrupt(firstDrawn)))
 
     const first = decideAs({ ...ownRequest(backend.activation()), url: initialUrl, initial: true }, firstId).pipe(
       Effect.flatMap(rendering),
-      Effect.onExit((exit) => Deferred.done(firstDrawn, exit)),
+      // The server's no-store answers were for this decision alone: they go however it ends.
+      Effect.onExit((exit) => Effect.andThen(Effect.sync(() => onceForFirst.clear()), Deferred.done(firstDrawn, exit))),
     )
     // Kept: in the entry, or in the store's storage (a reload over sessionStorage
     // or localStorage). Either is drawn without the network, so it is waited for.
+    /** Whether every level of the first screen's branch can be drawn without the network. */
+    const branchAtHand = Effect.flatMap(matchChain(routes, initialUrl), (chain) =>
+      Effect.forEach(Option.getOrElse(Option.flatMap(chain, branchOf), (): ReadonlyArray<Found> => []), (at) => {
+        const key = dataKeyOf(at, initialUrl)
+        return Bool.match(onceForFirst.has(key) || failedForFirst.has(key), {
+          onTrue: () => Effect.succeed(true),
+          onFalse: () =>
+            Option.match(dataCodecOf(at, initialUrl), {
+              onNone: () => Effect.succeed(false),
+              onSome: (codec) => store.holds(key, codec),
+            }),
+        })
+      })).pipe(Effect.map(Arr.every((held) => held)))
     const kept = yield* Option.match(Option.filter(yield* match(routes, initialUrl), isDecoded), {
       onNone: () => Effect.succeed(false),
       onSome: (found) =>
@@ -2681,6 +2782,9 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
           return Option.isSome(yield* keptData(found, initialUrl, backend.currentState())) ||
             // Its failure, shipped by a server's render: drawn without the network too.
             failedForFirst.has(dataKeyOf(found, initialUrl)) ||
+            // The server's no-store answer, with every level of the branch at hand: the
+            // first screen is decided from them, so the first drawing is that screen.
+            (onceForFirst.has(dataKeyOf(found, initialUrl)) && (yield* branchAtHand)) ||
             // In the store already (hydrated from a server's render), or in its storage.
             ((found.route.persists || Option.isSome(queryAt(found, initialUrl))) &&
               (yield* store.holds(dataKeyOf(found, initialUrl), Option.getOrUndefined(dataCodecOf(found, initialUrl)))))
@@ -2708,6 +2812,8 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       yield* Effect.when(
         Effect.gen(function*() {
           MutableRef.set(identity, next)
+          // What a server's render answered was for the session before.
+          onceForFirst.clear()
           // What guards let open was for the session before: they run again. What a
           // server's render was still sending was for it too: released, never adopted.
           const previous = generation()

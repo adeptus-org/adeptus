@@ -11,19 +11,19 @@ import { DocumentShell } from "./Shell"
 import type { DocumentParts } from "./Shell"
 import { LoadDefect, LoadFailed, RouteNotFound } from "../core/errors"
 import { Router, Screen } from "../core/Router"
-import type { FailedScreen, LayoutScreen, ReadyScreen, RouterState } from "../core/Router"
-import type { RouteId } from "../core/Ids"
+import type { FailedScreen, LayoutScreen, LevelRead, ReadyScreen, RouterState } from "../core/Router"
+import type { RouteId, ScreenId } from "../core/Ids"
 import { CurrentTree, matchChain, runGuards } from "../core/Route"
 import type { AnyRoute, DecodedMatch, MountedRoute, ResourceState, RouteTree } from "../core/Route"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
-import { LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
+import { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
 import { LATE_QUEUE, PAYLOAD_ID } from "../web/Transport"
 import { SessionIdentity } from "../core/Session"
 import * as Query from "../core/Query"
 import { isRouteQuery } from "../core/RouteQuery"
 import type { AnyRouteQuery } from "../core/RouteQuery"
-export { LateEntry, PAYLOAD_ID, ServerPayload, ShippedEntry }
+export { InitialDatum, LateEntry, PAYLOAD_ID, ServerPayload, ShippedEntry }
 import { unsafeCoerce } from "../core/coerce"
 import type { InvalidRoutes, LoadError } from "../core/errors"
 import { appServices } from "../core/services"
@@ -121,6 +121,17 @@ const unlessInterrupted = <A, E, R>(otherwise: (cause: Cause.Cause<unknown>) => 
  * A screen whose data is not all a query's (the client could not draw it without the
  * network), or whose views cannot run on the server, is left to the client: the
  * template goes with the payload alone.
+ *
+ * A level whose answer said `no-store` (nobody may keep it) still goes with the screen
+ * drawn from it, once (`ServerPayload.initialData`): the browser decides that first
+ * screen with it, adopts the HTML as it is, and asks the network the next time. It is
+ * never written to the client's store, its storage or the history entry.
+ *
+ * What ships is the query's value encoded with its `success` codec: **every field
+ * `success` encodes can reach the browser, even one no view draws.** A route's query
+ * returns what its user may see: if a service reads the whole record, the query maps
+ * it to that user's view of it. A query whose schemas hold a `Schema.Redacted` never
+ * ships, and one whose value does not encode is loaded by the client.
  */
 /** What the handler builds for each request before its `requestLayer`, which may
  * use them: the request's own history and store, and its scope. Never the caller's. */
@@ -343,12 +354,13 @@ const tellRedacted = (said: MutableHashSet.MutableHashSet<string>, queries: Read
     Effect.logWarning(`The query ${name} holds a Schema.Redacted: it is never shipped from the server, and the client loads it.`), { discard: true })
 })
 
+/** A query's value encoded with its JSON codec (`success`). None if it does not encode. */
+const encodedSuccess = (query: AnyRouteQuery, data: unknown): Effect.Effect<Option.Option<unknown>> =>
+  Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(data))
+
 /** A query's value as the entry's result, encoded with its JSON codec. None if it does not encode. */
 const successOf = (query: AnyRouteQuery, data: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
-  Effect.option(Effect.map(
-    Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(data),
-    (value): ShippedEntry["result"] => ({ _tag: "Success", value }),
-  ))
+  Effect.map(encodedSuccess(query, data), Option.map((value): ShippedEntry["result"] => ({ _tag: "Success", value })))
 
 /** An error a query declares, as the entry's result, encoded with its `error`. None if it does not encode. */
 const failureOf = (query: AnyRouteQuery, error: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
@@ -383,6 +395,32 @@ const shipped = (store: Store.StoreShape, key: string, query: AnyRouteQuery) =>
       }),
     })
   })
+
+/**
+ * The no-store answers a Ready screen was decided with: each key whose every reader got
+ * the same answer, and none of them may keep it, encoded with its query's `success`.
+ * Not one the store holds (it ships as an entry), nor one that does not encode.
+ */
+const onceAnswers = (
+  reads: ReadonlyArray<LevelRead>, branch: ReadonlyArray<Queried>, cached: ReadonlySet<string>,
+): Effect.Effect<ReadonlyArray<InitialDatum>> =>
+  Effect.map(
+    Effect.forEach(Object.values(Arr.groupBy(reads, (read) => read.key)), (readers) => {
+      const [first] = readers
+      const eligible = !cached.has(first.key) && readers.every((read) => !read.keep && Object.is(read.data, first.data))
+      const level = Option.filter(Arr.findFirst(branch, ({ at }) => at.route.id === first.routeId), () => eligible)
+      return Option.match(level, {
+        onNone: () => Effect.succeedNone,
+        onSome: ({ query }) =>
+          Effect.map(encodedSuccess(query, first.data), Option.map((value): InitialDatum => ({
+            key: first.key,
+            query: query.source.definition.name,
+            value,
+          }))),
+      })
+    }),
+    Arr.getSomes,
+  )
 
 type ScreenFields<S> = S extends unknown ? Omit<S, "screenId" | "href"> : never
 type DocumentScreen = ScreenFields<typeof Screen.Type>
@@ -589,6 +627,9 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
       // The resources that are queries start as soon as their route's data is here,
       // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
       const started = new Map<string, Effect.Effect<Store.CacheRead, typeof LoadError.Type>>()
+      // The read each level of a Ready screen was decided with, by screen: the one drawn
+      // says which of its answers nobody may keep.
+      const readsOf = new Map<ScreenId, ReadonlyArray<LevelRead>>()
       // Built for one render, which runs no action: what only the routes' actions use
       // is never read, so the server asks for what reading them needs alone.
       const router = yield* unsafeCoerce<Effect.Effect<Router<Routes>, InvalidRoutes, Store.Store | Navigation.Navigation | SessionIdentity | Scope.Scope | Reads>>(
@@ -597,6 +638,7 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
           resources: false,
           initialGuards: given,
           onResourceStarted: (key, answer) => started.set(key, answer),
+          onScreenReads: (screenId, reads) => readsOf.set(screenId, reads),
         }),
       ).pipe(
         Effect.provideService(Renderer.Renderer, drawing),
@@ -622,6 +664,21 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
         Arr.dedupeWith(branch.map((level) => ({ key: keyAt(level), query: level.query })), sameKey),
         ({ key, query }) => shipped(router.store, key, query),
       ))
+
+      // The no-store answers the Ready screen was decided with, each under its query's key,
+      // encoded with its `success` codec: shipped once, for that screen, if it is drawn.
+      // A key two levels read with different answers is left out (neither is the one):
+      // the client loads it. One the store holds (cacheable) goes as an entry instead.
+      const initialData = yield* Screen.match({
+        Ready: (ready) => onceAnswers(readsOf.get(ready.screenId) ?? [], branch, new Set(ofBranch.map(({ entry }) => entry.key))),
+        Failed: () => Effect.succeed<ReadonlyArray<InitialDatum>>([]),
+        Loading: () => Effect.succeed<ReadonlyArray<InitialDatum>>([]),
+        Invalid: () => Effect.succeed<ReadonlyArray<InitialDatum>>([]),
+        NotFound: () => Effect.succeed<ReadonlyArray<InitialDatum>>([]),
+      })(screen)
+      /** What goes with a payload whose screen is drawn: the no-store answers it was drawn with. */
+      const drawnWith = (drawn: boolean) =>
+        Bool.match(drawn && initialData.length > 0, { onTrue: () => ({ initialData }), onFalse: () => ({}) })
 
       // A first screen whose load failed: the failure of the level that failed goes with it, so
       // the client draws the same error view without asking again. An error its query
@@ -724,7 +781,7 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
               regions,
               parts: Shell.write(marked, {
                 html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
-                payload: serializePayload({ ...payload, rendered: Option.isSome(drawn) }),
+                payload: serializePayload({ ...payload, rendered: Option.isSome(drawn), ...drawnWith(Option.isSome(drawn)) }),
                 tail: Shell.tailOf(late.length > 0, regions.length > 0),
               }),
             }
@@ -756,7 +813,7 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
           for (const into of Option.toArray(root)) into.innerHTML = Option.getOrElse(html, () => "")
           return {
             regions: [] as ReadonlyArray<RouteRegion>,
-            parts: Shell.writeParsed(dom, serializePayload({ ...payload, rendered: Option.isSome(html) }), late.length > 0),
+            parts: Shell.writeParsed(dom, serializePayload({ ...payload, rendered: Option.isSome(html), ...drawnWith(Option.isSome(html)) }), late.length > 0),
           }
         }),
       })
