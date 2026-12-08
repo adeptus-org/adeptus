@@ -3,7 +3,7 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
-import { Query, Route } from "../src/router"
+import { Query, Route, Session } from "../src/router"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 
@@ -37,7 +37,7 @@ const app = WebRouter.define({
 const handle = ServerRouter.handler(app, {
   template: "<html><body><main id=view></main></body></html>",
   dom: (html) => parseHTML(html),
-  requestLayer: (request) => Greeting.layer.pipe(Layer.provideMerge(i18nFor(request))),
+  requestLayer: (request) => Greeting.layer.pipe(Layer.provideMerge(i18nFor(request)), Layer.merge(Session.anonymous)),
 })
 
 // The request Layer gives what the pages are made with: nothing is left for the caller.
@@ -45,8 +45,8 @@ export const closed: (request: Request) => Effect.Effect<Response> = handle
 
 it("serves two languages at once, each view with the instance its query read", async () => {
   const [es, en] = await Promise.all([
-    Effect.runPromise(handle(new Request("https://ssr.test/?lang=es"))).then((response) => response.text()),
-    Effect.runPromise(handle(new Request("https://ssr.test/?lang=en"))).then((response) => response.text()),
+    Effect.runPromise(Effect.provide(handle(new Request("https://ssr.test/?lang=es")), Session.anonymous)).then((response) => response.text()),
+    Effect.runPromise(Effect.provide(handle(new Request("https://ssr.test/?lang=en")), Session.anonymous)).then((response) => response.text()),
   ])
   const drawn = (html: string) => html.match(/\[(\w+)#(\d+)\|view#(\d+)\]/)!
   const [, esWord, esQuery, esView] = drawn(es)
@@ -65,7 +65,7 @@ const themed = WebRouter.define({
 const needing = ServerRouter.handler(themed, {
   template: "<html><body><main id=view></main></body></html>",
   dom: (html) => parseHTML(html),
-  requestLayer: (request) => Greeting.layer.pipe(Layer.provideMerge(i18nFor(request))),
+  requestLayer: (request) => Greeting.layer.pipe(Layer.provideMerge(i18nFor(request)), Layer.merge(Session.anonymous)),
 })
 // @ts-expect-error What the pages need and the request Layer does not give is the caller's.
 export const open: (request: Request) => Effect.Effect<Response> = needing

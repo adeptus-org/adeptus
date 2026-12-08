@@ -3,7 +3,7 @@
 // a load, a guard or an action as captured, they took the place of the running fiber's.
 import { Context, Effect, Layer, Option, Schema, Scope, Tracer } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
@@ -21,7 +21,7 @@ const namesOver = (span: Tracer.AnySpan): ReadonlyArray<string> => {
 }
 
 it("releases what a loader acquires when its load ends, not when the router stops", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const events: Array<string> = []
     const item = Route.define({
       id: "item",
@@ -41,10 +41,10 @@ it("releases what a loader acquires when its load ends, not when the router stop
     expect(events).toEqual(["open 1", "close 1", "open 2", "close 2", "open 3", "close 3"])
     yield* Scope.close(routerScope, yield* Effect.exit(Effect.void))
     expect(events).toHaveLength(6)
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
 
 it("a loader's span hangs from its load's span, never from the span the router was made in", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const seen: Array<ReadonlyArray<string>> = []
     const item = Route.define({
       id: "item",
@@ -61,10 +61,10 @@ it("a loader's span hangs from its load's span, never from the span the router w
     expect(names.slice(1, 4)).toEqual(["Store.load", "Store.read", "Router.load"])
     // The navigation is the root of its own trace.
     expect(names.at(-1)).toBe("Router.decideAttempt")
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
 
 it("a guard's span hangs from the navigation that runs it", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const seen: Array<ReadonlyArray<string>> = []
     const guarded = Route.define({
       id: "guarded",
@@ -82,10 +82,10 @@ it("a guard's span hangs from the navigation that runs it", () =>
     expect(seen[0]![1]).toBe("Route.runGuards")
     expect(seen[0]).not.toContain("Router.make")
     expect(seen[0]).not.toContain("app.start")
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
 
 it("releases what an action acquires when the action ends, under the action's span", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const events: Array<string> = []
     const seen: Array<ReadonlyArray<string>> = []
     const page = Route.define({
@@ -111,7 +111,7 @@ it("releases what an action acquires when the action ends, under the action's sp
     expect(seen[0]![1]).toBe("Router.performAction")
     expect(seen[0]).not.toContain("Router.make")
     expect(seen[0]).not.toContain("app.start")
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
 
 it("a query's fetcher runs under its reader's span, not its Layer's", () =>
   Effect.runPromise(Effect.gen(function*() {

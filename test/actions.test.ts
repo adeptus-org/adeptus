@@ -2,7 +2,7 @@ import { Data, Effect, Fiber, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Store, Navigation } from "../src/router/advanced"
 import type { RouterService, RoutesOfTree } from "../src/router"
 
@@ -68,7 +68,7 @@ const run = <A>(body: (router: RouterService<R>, f: F, entries: () => Array<stri
     yield* Effect.sleep("10 millis")
     return yield* body(router, f, memory.entries)
   })
-  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer()))
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 

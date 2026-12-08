@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
-import { InvalidSearch, Route, Router } from "../src/router"
+import { InvalidSearch, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 const ListSearch = Schema.Struct({ page: Schema.FiniteFromString, q: Schema.optional(Schema.String) })
@@ -57,4 +57,4 @@ it("decodes the query with the route's schema, builds it into links, and reloads
     const tab = router.snapshot().screen
     expect(tab._tag === "Ready" && tab.search).toEqual({ tab: "a" })
     expect(loaded.filter((entry) => entry === "board")).toHaveLength(1)
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))

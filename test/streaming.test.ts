@@ -4,7 +4,7 @@ import { Deferred, Effect, Layer, Queue, Schema, Stream } from "effect"
 import type { Cause } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { LateEntry, ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
@@ -96,12 +96,12 @@ const client = (a: ReturnType<typeof app>, payload: ServerPayload, late: Queue.Q
   })
 
 const runClient = <A>(a: ReturnType<typeof app>, body: Effect.Effect<A, unknown, any>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, a.services))) as Effect.Effect<A, unknown, never>)
+  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, a.services))) as Effect.Effect<A, unknown, never>)
 
 describe("streaming a first screen's resources", () => {
   it("a) the page arrives before its notes, the notes follow in the same response, loaded once, on the server", async () => {
     const a = app()
-    const response = await Effect.runPromise(a.handle(new Request("https://app.test/p/1")))
+    const response = await Effect.runPromise(Effect.provide(a.handle(new Request("https://app.test/p/1")), Session.anonymous))
     const body = chunks(response)
     const first = (await body.next())!
     // The page is drawn, its notes pending: nothing waited for them.
@@ -138,7 +138,7 @@ describe("streaming a first screen's resources", () => {
     const a = app()
     a.failNotes()
     Effect.runSync(Deferred.succeed(a.gate, undefined))
-    const response = await Effect.runPromise(a.handle(new Request("https://app.test/p/2")))
+    const response = await Effect.runPromise(Effect.provide(a.handle(new Request("https://app.test/p/2")), Session.anonymous))
     const html = await response.text()
     const payload = payloadIn(html)
     const [late] = lateIn(html)
@@ -156,7 +156,7 @@ describe("streaming a first screen's resources", () => {
 
   it("c) a late entry that arrives once the page was left does not touch the new screen", async () => {
     const a = app()
-    const response = await Effect.runPromise(a.handle(new Request("https://app.test/p/3")))
+    const response = await Effect.runPromise(Effect.provide(a.handle(new Request("https://app.test/p/3")), Session.anonymous))
     const body = chunks(response)
     let html = (await body.next())!
     Effect.runSync(Deferred.succeed(a.gate, undefined))
@@ -178,7 +178,7 @@ describe("streaming a first screen's resources", () => {
 
   it("d) a response cut before an entry came: the client loads it itself, once the stream ends", async () => {
     const a = app()
-    const response = await Effect.runPromise(a.handle(new Request("https://app.test/p/4")))
+    const response = await Effect.runPromise(Effect.provide(a.handle(new Request("https://app.test/p/4")), Session.anonymous))
     const body = chunks(response)
     const payload = payloadIn((await body.next())!)
     // The notes load on the server (started with the response, not when it is read)...
@@ -202,7 +202,7 @@ describe("streaming a first screen's resources", () => {
 
   it("a late entry of another render is not adopted", async () => {
     const a = app()
-    const response = await Effect.runPromise(a.handle(new Request("https://app.test/p/5")))
+    const response = await Effect.runPromise(Effect.provide(a.handle(new Request("https://app.test/p/5")), Session.anonymous))
     const body = chunks(response)
     // Let go once the page went out: notes here before it would go with it, not late.
     let html = (await body.next())!

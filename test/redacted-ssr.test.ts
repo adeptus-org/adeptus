@@ -3,7 +3,7 @@
 import { Effect, Layer, Logger, Redacted, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route } from "../src/router"
+import { Query, Route, Session } from "../src/router"
 import { Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
@@ -49,7 +49,7 @@ const render = (path: string, warnings: Array<string>) =>
     const raw = payloadText(html)
     return { html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
   }).pipe(
-    Effect.provide(Store.layerMemory),
+    Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)),
     Effect.provide(Logger.layer([Logger.make(({ message }) => warnings.push(String(message)))])),
   ))
 

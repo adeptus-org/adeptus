@@ -2,7 +2,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, PubSub, Schema, SchemaGetter, Sco
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
@@ -149,7 +149,7 @@ it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable e
   expect(next).toMatchObject({ data: "new", source: "network" })
 })))
 
-it("the adopted route entry can be expired by query name before a network read", () => run(Effect.gen(function*() {
+it("the adopted route entry can be expired by query name before a network read", () => run(Effect.provide(Effect.gen(function*() {
   class Feed extends Query.Service<Feed>()("audit/Feed", { success: Schema.String }) {}
   const route = Route.define({ id: "feed", load: () => Route.query(Feed, {}) })
   const service = yield* Store.make
@@ -166,10 +166,10 @@ it("the adopted route entry can be expired by query name before a network read",
     expect(calls).toBeGreaterThan(0)
   })
   yield* program.pipe(Effect.provide(Navigation.layerMemory("https://app.test/")), Effect.provide(Feed.toLayer(() => Effect.sync(() => { calls++; return "fresh" }))), Effect.provideService(Store.Store, service))
-})))
+}), Session.anonymous)))
 
 // A decision (NOTES.md, frescura por HTTP): no-cache is drawn while it is validated.
-it("a history snapshot of a no-cache answer is drawn at once in a new document, and validated behind it", () => run(Effect.gen(function*() {
+it("a history snapshot of a no-cache answer is drawn at once in a new document, and validated behind it", () => run(Effect.provide(Effect.gen(function*() {
   let reload = false
   const entered = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
@@ -197,9 +197,9 @@ it("a history snapshot of a no-cache answer is drawn at once in a new document, 
   expect(second.router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "old" })
   yield* Deferred.succeed(release, undefined)
   yield* Stream.runHead(Stream.filter(second.router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "new"))
-})))
+}), Session.anonymous)))
 
-it.each(["no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) => run(Effect.gen(function*() {
+it.each(["no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) => run(Effect.provide(Effect.gen(function*() {
   const release = yield* Deferred.make<void>()
   class V extends Query.Service<V>()("audit/PrivateV", { success: Schema.String }) {
     static readonly layer = this.toLayer((_, { respond }) => Effect.gen(function*() {
@@ -218,9 +218,9 @@ it.each(["no-store"])("a revalidation that says %s removes the previous history 
   yield* Deferred.succeed(release, undefined)
   yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "private"))
   expect(memory.state()).not.toHaveProperty(["effect-router", "data"])
-}).pipe(Effect.provide(TestClock.layer()))))
+}).pipe(Effect.provide(TestClock.layer())), Session.anonymous)))
 
-it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old history data with the new version", (part) => run(Effect.gen(function*() {
+it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old history data with the new version", (part) => run(Effect.provide(Effect.gen(function*() {
   const encoding = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>()
   const release = yield* Deferred.make<void>()
   // The first encoding writes the durable record. The second writes browser history.
@@ -259,9 +259,9 @@ it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old his
   const obsolete = { value: "old", version: latest }
   expect(memory.state() ?? {}).not.toMatchObject({ "effect-router": part === "data" ? { data: obsolete } : { resources: { details: obsolete } } })
   expect(Option.getOrNull(store.peek(key))?.data).toBe("new")
-})))
+}), Session.anonymous)))
 
-it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wait for validation (%j)", (stamp) => run(Effect.gen(function*() {
+it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wait for validation (%j)", (stamp) => run(Effect.provide(Effect.gen(function*() {
   class Details extends Query.Service<Details>()("audit/Details", { success: Schema.String, freshness: "http" }) {}
   class Doc extends Query.Service<Doc>()("audit/LegacyDoc", { success: Schema.String, staleTime: "1 minute" }) {
     static readonly layer = this.toLayer(() => Effect.succeed("document"))
@@ -284,7 +284,7 @@ it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wa
   yield* Deferred.await(started)
   expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", resources: { details: { _tag: "Loading" } } })
   yield* Deferred.succeed(release, undefined)
-}).pipe(Effect.provide(TestClock.layer()))))
+}).pipe(Effect.provide(TestClock.layer())), Session.anonymous)))
 
 it("collects idle entries and preserves visible and pending keys", () => run(Effect.gen(function*() {
   const store = yield* Store.make

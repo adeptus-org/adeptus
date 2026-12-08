@@ -2,13 +2,13 @@
 // From the Effect audit of 454e357: a layout drawn without its view is replaced.
 import { Effect, Layer, Scope, Exit } from "effect"
 import { expect, it } from "vitest"
-import { Route } from "../src/router"
+import { Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
 import type { View } from "../src/router/web"
 
 it("draws a layout's view on a reload once its module loads, though route and key are the same", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const child = Route.define({ id: "members", load: () => Effect.succeed("members") })
     const team = Route.define({ id: "team", load: () => Effect.succeed("team") })
     let works = false
@@ -38,10 +38,10 @@ it("draws a layout's view on a reload once its module loads, though route and ke
     yield* router.reload
     yield* Effect.promise(() => expect.poll(() => host.querySelector(".team")?.textContent).toBe("teammembers"))
     yield* Scope.close(scope, Exit.void)
-  })))
+  }), Session.anonymous)))
 
 it("a first screen waits for its page's view though a layout's import failed first, and draws the page", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const child = Route.define({ id: "members", load: () => Effect.succeed("members") })
     const team = Route.define({ id: "team", load: () => Effect.succeed("team") })
     const page: View<Page.Props<typeof child, "ready">> = (props) => document.createTextNode(`page ${props.data}`)
@@ -61,4 +61,4 @@ it("a first screen waits for its page's view though a layout's import failed fir
     // Ready means the page's view is here: drawn, the layout standing aside.
     expect(host.textContent).toBe("page members")
     yield* Scope.close(scope, Exit.void)
-  })))
+  }), Session.anonymous)))

@@ -2,7 +2,7 @@
 import { Deferred, Effect, Fiber, Layer, Schema, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
@@ -51,4 +51,4 @@ it("routes whose data are queries of other types never share an entry", () =>
     yield* router.navigate("/label")
     const screen = router.snapshot().screen
     expect(screen._tag === "Ready" && screen.routeId === "label" && screen.data).toBe("one two three")
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerMemory("https://app.test/count")))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/count")))))

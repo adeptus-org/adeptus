@@ -6,7 +6,7 @@ import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
 import type { Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import type { AnyRoute, RouteTree } from "../src/router"
 
@@ -80,7 +80,7 @@ const routerOf = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute
 
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 
-const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Scope.Scope>>> = {
+const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Session.SessionIdentity | Scope.Scope>>> = {
   "a query's `get`": (source) =>
     Effect.gen(function*() {
       const Feed = feedOf(source, "get")
@@ -122,7 +122,7 @@ const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, 
 /** The entry's first load is made old in flight, and the store makes it again: how
  * long the entry is then fresh, once the second answer is the one it holds. */
 const freshAfterRetry = (
-  entry: (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Scope.Scope>,
+  entry: (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Session.SessionIdentity | Scope.Scope>,
   later: Option.Option<string>,
   lateWord = false,
 ) =>
@@ -145,7 +145,7 @@ const freshAfterRetry = (
         freshFor: Option.getOrUndefined(Option.map(lifetime, (left) => left.freshFor)),
         unsaid,
       }
-    }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())),
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())),
   )
 
 describe.each(Object.entries(entries))("a load made again after its key was made old in flight, read as %s", (_, entry) => {

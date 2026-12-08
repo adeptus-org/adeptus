@@ -1,7 +1,7 @@
 import { Effect, Layer, Option } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Store, Freshness, Navigation } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
@@ -87,7 +87,7 @@ describe("a route with freshness: http", () => {
       yield* Effect.sleep("20 millis")
       return yield* body(router, modes)
     })
-    const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+    const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous))
     return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, never, never>)
   }
 

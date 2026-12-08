@@ -5,7 +5,7 @@ import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { valueQuery } from "./support/value-query"
 import type { AnyRoute, RouterService } from "../src/router"
@@ -151,7 +151,7 @@ const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Server | KeyValueS
 
 describe("Route.query", () => {
   it("a) the detail, the editor and the layout share one fetch when they ask for the same project at once", () =>
-    run(Effect.gen(function*() {
+    run(Effect.provide(Effect.gen(function*() {
       const server = yield* Server
       const { router } = yield* open("/")
       // The detail and its layout load together; the editor, asked meanwhile, joins them.
@@ -165,10 +165,10 @@ describe("Route.query", () => {
       yield* router.navigate("/projects/1")
       expect(server.fetches).toEqual(["1"])
       expect(router.snapshot().source).toBe("cache")
-    })))
+    }), Session.anonymous)))
 
   it("b) with onLoadError origin, the failure is shown on the link and the URL does not move", () =>
-    run(Effect.gen(function*() {
+    run(Effect.provide(Effect.gen(function*() {
       const server = yield* Server
       server.failing.set("2", new ProjectFailure({ presentation: "origin", message: "offline" }))
       const { memory, router } = yield* open("/")
@@ -183,10 +183,10 @@ describe("Route.query", () => {
       server.failing.delete("2")
       yield* router.navigate("/projects/2")
       expect(memory.backend.currentUrl().pathname).toBe("/projects/2")
-    })))
+    }), Session.anonymous)))
 
   it("c) a confirmed change reaches the layout and the detail, shown at once and never twice", () =>
-    run(Effect.gen(function*() {
+    run(Effect.provide(Effect.gen(function*() {
       const server = yield* Server
       const { router } = yield* open("/projects/1")
       const before = screenOf(router).id
@@ -200,10 +200,10 @@ describe("Route.query", () => {
       expect(server.projects.get("1")!.favorite).toBe(true)
       expect(screenOf(router)).toMatchObject({ id: before, data: { favorite: true }, layout: { favorite: true } })
       expect(server.fetches).toEqual(["1", "1"])
-    })))
+    }), Session.anonymous)))
 
   it("c) a change the server refuses is taken back on both", () =>
-    run(Effect.gen(function*() {
+    run(Effect.provide(Effect.gen(function*() {
       const server = yield* Server
       server.refuse.add("1")
       const { router } = yield* open("/projects/1/edit")
@@ -212,10 +212,10 @@ describe("Route.query", () => {
       expect(screenOf(router)).toMatchObject({ data: { title: "Uno" }, layout: { title: "Uno" } })
       yield* Fiber.await(acting)
       expect(screenOf(router)).toMatchObject({ data: { title: "One" }, layout: { title: "One" } })
-    })))
+    }), Session.anonymous)))
 
   it("c) the query's entry invalidated by anyone reaches the mounted screen in place", () =>
-    run(Effect.gen(function*() {
+    run(Effect.provide(Effect.gen(function*() {
       const server = yield* Server
       const { cache, router } = yield* open("/projects/1")
       const before = screenOf(router).id
@@ -223,10 +223,10 @@ describe("Route.query", () => {
       yield* ProjectById.invalidate({ id: "1" }).pipe(Effect.provide(cache))
       yield* Effect.sleep("50 millis")
       expect(screenOf(router)).toMatchObject({ id: before, data: { title: "Uno" }, layout: { title: "Uno" } })
-    })))
+    }), Session.anonymous)))
 
   it("d) slow notes and members do not hold the page's commit", () =>
-    run(Effect.gen(function*() {
+    run(Effect.provide(Effect.gen(function*() {
       const { router } = yield* open("/")
       const started = yield* TestClockNow
       yield* router.navigate("/projects/1")
@@ -239,10 +239,10 @@ describe("Route.query", () => {
         notes: { _tag: "Ready", value: ["a note"] },
         members: { _tag: "Ready", value: ["a member"] },
       })
-    })))
+    }), Session.anonymous)))
 
   it("e) read 1, leave, change it to 2 and invalidate the query, come back: 2 is shown", () =>
-    run(Effect.gen(function*() {
+    run(Effect.provide(Effect.gen(function*() {
       const server = yield* Server
       const { cache, router } = yield* open("/projects/1")
       expect(screenOf(router).data).toMatchObject({ title: "One" })
@@ -258,10 +258,10 @@ describe("Route.query", () => {
       yield* router.back
       yield* settle(router)
       expect(screenOf(router)).toMatchObject({ routeId: "detail", data: { title: "Three" }, layout: { title: "Three" } })
-    })))
+    }), Session.anonymous)))
 
   it("only the query changing updates the screen in place: no fetch, the same screen, its layout kept", () =>
-    run(Effect.gen(function*() {
+    run(Effect.provide(Effect.gen(function*() {
       const server = yield* Server
       const { memory, router } = yield* open("/projects/1")
       const before = router.snapshot().screen
@@ -275,10 +275,10 @@ describe("Route.query", () => {
       // Another project is another screen.
       yield* router.navigate("/projects/2?open=notes")
       expect(router.snapshot().screen.screenId).not.toBe(before.screenId)
-    })))
+    }), Session.anonymous)))
 
   it("F5 draws the entry's snapshot at once and fetches behind it; one taken before a change is dropped", () =>
-    run(Effect.gen(function*() {
+    run(Effect.provide(Effect.gen(function*() {
       const server = yield* Server
       const first = yield* open("/projects/1")
       const kept = first.memory.backend.currentState()
@@ -300,7 +300,7 @@ describe("Route.query", () => {
       yield* Effect.sleep("40 millis")
       expect(after.router.snapshot().source).toBe("network")
       expect(screenOf(after.router).data).toMatchObject({ favorite: true })
-    })))
+    }), Session.anonymous)))
 })
 
 const screenTitle = (router: RouterService<AnyRoute>) => {

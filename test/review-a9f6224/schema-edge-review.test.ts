@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Option, Schema } from "effect"
+import { Cause, Effect, Exit, Layer, Option, Schema } from "effect"
 import { EventEmitter } from "node:events"
 import { afterEach, expect, it, vi } from "vitest"
 import { ProjectApi } from "../../src/demo/app/api"
@@ -6,7 +6,7 @@ import { atlasId, Project } from "../../src/demo/app/projects/domain"
 import { SignedIn } from "../../src/demo/app/session"
 import { HoldAlice, NextScenario, ProjectApiFake } from "../../src/demo/playground/api.fake"
 import { projectsApi } from "../../src/demo/playground/backend/projects"
-import { Query, Route, Router } from "../../src/router"
+import { Query, Route, Router, Session } from "../../src/router"
 import { Store, Navigation } from "../../src/router/advanced"
 import { LoadDefect, LoadFailed } from "../../src/router/core/errors"
 
@@ -89,7 +89,7 @@ it("una escritura de caché incompatible no debe romper una ruta persistida", as
     }).pipe(
       Effect.scoped,
       Effect.provide(Count.toLayer(() => Effect.succeed(7))),
-      Effect.provide(Store.layerMemory),
+      Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)),
       Effect.provide(Navigation.layerMemory("https://example.test/")),
     ),
   )

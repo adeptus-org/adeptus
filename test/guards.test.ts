@@ -3,7 +3,7 @@
 import { Context, Effect, Exit, Layer, Schema } from "effect"
 import { parseHTML } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
@@ -64,7 +64,7 @@ const run = <A>(start: string, a: ReturnType<typeof app>, body: (router: RouterS
     const router = yield* Router.make({ routes: Route.tree(a.routes) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     yield* settle(router)
     return yield* body(router, memory)
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
 
 describe("guards", () => {
   it("give their branch what it reads with, each guard using what the one before gave", () => {
@@ -156,7 +156,7 @@ describe("guards", () => {
       template: `<!doctype html><html><body><main id="view"></main></body></html>`,
       dom: (html) => parseHTML(html),
     })
-    const response = await Effect.runPromise(handle(new Request("https://app.test/admin/users")))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/admin/users")), Session.anonymous))
     expect(response.status).toBe(302)
     expect(response.headers.get("location")).toBe("https://app.test/login")
     expect(a.log.filter((line) => line.startsWith("load"))).toEqual([])

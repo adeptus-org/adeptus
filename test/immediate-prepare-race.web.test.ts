@@ -2,7 +2,7 @@
 // The same race, drawn: what the document shows, in order.
 import { Effect, Exit, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route } from "../src/router"
+import { Route, Session } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
@@ -12,7 +12,7 @@ class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
 const text = (value: string) => document.createTextNode(value)
 
 it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const feed = Route.define({
       id: "feed",
@@ -51,4 +51,4 @@ it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
     record()
     expect(seen).toEqual(["LOADING", "ERROR"])
     yield* Scope.close(scope, Exit.void)
-  })))
+  }), Session.anonymous)))

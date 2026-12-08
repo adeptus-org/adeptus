@@ -648,7 +648,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
   options: RouterOptions<Rt, Services, Reads, Layouts>,
   // The routes of the tree: their screens, and the services every loader, resource and
   // action of the whole tree needs, but what a layout's guards give the routes under it.
-): Effect.Effect<Router<Rt | AsLayout<Layouts>>, InvalidRoutes, Navigation | Store | Scope.Scope | Services> =>
+): Effect.Effect<Router<Rt | AsLayout<Layouts>>, InvalidRoutes, Navigation | Store | SessionIdentity | Scope.Scope | Services> =>
   Effect.gen(function*() {
     // An intent names one action on a branch: a form says no route, and an action's
     // state is told by address and intent. Refused before anything starts.

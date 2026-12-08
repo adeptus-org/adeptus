@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
-import { LinkStatus, Route } from "../src/router"
+import { LinkStatus, Route, Session } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
@@ -38,7 +38,7 @@ const mount = <Routes extends AnyRoute, Services, Reads>(
   })
 
 it("keeps a when-ready navigation at its origin when its view's module fails, and retries with the data still fresh", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     let targetLoads = 0
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const target = Route.define({
@@ -104,10 +104,10 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
     expect(lazy.module.loads).toBe(2)
     expect(host.textContent).toBe("ready target")
     yield* close
-  })))
+  }), Session.anonymous)))
 
 it("fails an immediate commit whose module cannot be had, drawn by the app's views, and draws the page on a retry", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const feed = Route.define({ id: "feed", load: () => Effect.succeed("feed"), commit: "immediate" })
     const ready = flakyModule<View<Page.Props<typeof feed, "ready">>>((props) => text(`ready ${props.data}`))
@@ -139,4 +139,4 @@ it("fails an immediate commit whose module cannot be had, drawn by the app's vie
     yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("ready feed"))
     expect(memory.entries()).toEqual(["/", "/feed"])
     yield* close
-  })))
+  }), Session.anonymous)))

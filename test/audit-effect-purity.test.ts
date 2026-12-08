@@ -5,7 +5,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope, Option } f
 import { parseHTML } from "./support/html"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import * as KeyedLock from "../src/router/core/KeyedLock"
 import { ServerRouter } from "../src/router/server"
@@ -30,7 +30,7 @@ const drain = Effect.repeat(Effect.yieldNow, { times: 20 })
 
 it("an element says it is pending after `pendingAfter` on the app's clock, not the machine's", () =>
   Effect.runPromise(
-    Effect.gen(function*() {
+    Effect.provide(Effect.gen(function*() {
       const gate = yield* Deferred.make<void>()
       const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
       const slow = Route.define({ id: "slow", load: () => Effect.as(Deferred.await(gate), "slow") })
@@ -63,12 +63,12 @@ it("an element says it is pending after `pendingAfter` on the app's clock, not t
       expect(host.textContent).toBe("slow")
       expect(link.getAttribute("data-navigation")).toBeNull()
       yield* Scope.close(scope, Exit.void)
-    }).pipe(Effect.provide(TestClock.layer())),
+    }).pipe(Effect.provide(TestClock.layer())), Session.anonymous),
   ))
 
 it("a layout without its outlet warns through the app's Logger", () =>
   Effect.runPromise(
-    Effect.gen(function*() {
+    Effect.provide(Effect.gen(function*() {
       const logged: Array<string> = []
       const capture = Logger.make(({ message, logLevel }) => {
         logged.push(`${logLevel}: ${String(message)}`)
@@ -88,7 +88,7 @@ it("a layout without its outlet warns through the app's Logger", () =>
       yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("inside"))
       expect(logged.some((line) => line.includes("has no element marked data-router-outlet"))).toBe(true)
       yield* Scope.close(scope, Exit.void)
-    }),
+    }), Session.anonymous),
   ))
 
 it("a key's write lock lives only while a write holds it or waits for it", () =>
@@ -130,7 +130,7 @@ it("the store's writes of many keys keep counting, one at a time per key", () =>
       discard: true,
     })
     expect(keys.map((key) => Option.getOrNull(store.peek(key))?.data)).toEqual(keys.map(() => 3))
-  }).pipe(Effect.provide(Store.layerMemory)))))
+  }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))))
 
 it("a value held goes stale when the TestClock says so", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -141,7 +141,7 @@ it("a value held goes stale when the TestClock says so", () =>
     expect((yield* store.read("k", { staleMillis: 1_000, force: false, load: Effect.succeed(2) })).source).toBe("cache")
     yield* TestClock.adjust("1 millis")
     expect(Option.getOrNull(store.peek("k"))?.stale).toBe(true)
-  }).pipe(Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))))
+  }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())))))
 
 it("two changes of one layout's resources at once both stay", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -167,12 +167,12 @@ it("two changes of one layout's resources at once both stay", () =>
       }).toEqual({ a: { _tag: "Ready", value: "A" }, b: { _tag: "Ready", value: "B" } })
     )
   }).pipe(
-    Effect.provide(Store.layerMemory),
+    Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)),
     Effect.provide(Navigation.layerMemory("https://app.test/p")),
   ))))
 
 it("a screen drawn on the server logs through the request's own Logger", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const logged: Array<string> = []
     const capture = Logger.make(({ message }) => {
       logged.push(String(message))
@@ -202,11 +202,11 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
     )
     expect(yield* Effect.promise(() => response.text())).toMatch(/<section><div[^>]*data-router-outlet[^>]*>7<\/div><\/section>/)
     expect(logged.some((line) => line.includes("has no element marked data-router-outlet"))).toBe(true)
-  })))
+  }), Session.anonymous)))
 
 it("a view is told of its action when that changes, and not of changes elsewhere", () =>
   Effect.runPromise(
-    Effect.gen(function*() {
+    Effect.provide(Effect.gen(function*() {
       const release = yield* Deferred.make<void>()
       const item = Route.define({
         id: "item",
@@ -252,5 +252,5 @@ it("a view is told of its action when that changes, and not of changes elsewhere
         { _tag: "Idle" },
       ])
       yield* Scope.close(scope, Exit.void)
-    }).pipe(Effect.provide(TestClock.layer())),
+    }).pipe(Effect.provide(TestClock.layer())), Session.anonymous),
   ))

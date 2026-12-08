@@ -2,7 +2,7 @@
 // From the Effect audit of 454e357: a route's identity, from the routes to the views.
 import { Effect, Exit, Layer } from "effect"
 import { expect, it } from "vitest"
-import { Route } from "../src/router"
+import { Route, Session } from "../src/router"
 import type { RoutesOf, TreeEntry } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { InvalidPages, RoutesMismatch, WebRouter } from "../src/router/web"
@@ -22,8 +22,8 @@ it("reads the router typed only by the app it was built from: the same route obj
   // Another tree with the same ids: not the one the router was built with.
   const other = WebRouter.define({ routes: [{ path: "/", route: record }], pages: { n: { views: { ready: (props) => text(props.data.title) } } } })
   const layer = WebRouter.layer(built, { root: document.createElement("main") }).pipe(Layer.provide(platform("https://app.test/")))
-  expect(Exit.isSuccess(await build(layer, WebRouter.typed(built)))).toBe(true)
-  const mismatch = await build(layer, WebRouter.typed(other))
+  expect(Exit.isSuccess(await build(Layer.provide(layer, Session.anonymous), WebRouter.typed(built)))).toBe(true)
+  const mismatch = await build(Layer.provide(layer, Session.anonymous), WebRouter.typed(other))
   expect(Exit.isFailure(mismatch) && mismatch.cause.reasons[0]?._tag === "Die" && mismatch.cause.reasons[0].defect).toBeInstanceOf(RoutesMismatch)
 })
 
@@ -36,8 +36,8 @@ it("refuses two routes of the tree with one id, children included", async () => 
   const routes: ReadonlyArray<TreeEntry> = [{ path: "/a", layout, children: [{ path: "b", route: child }] }, { path: "/c", route: top }]
   const pages = { layout: { views: { ready: () => text("layout") } }, same: { views: { ready: () => text("same") } } }
   const exit = await build(
-    WebRouter.layer(WebRouter.define({ routes, pages: pages as PagesOf<RoutesOf<typeof routes>> }), { root: document.createElement("main") })
-      .pipe(Layer.provide(platform("https://app.test/c"))),
+    Layer.provide(WebRouter.layer(WebRouter.define({ routes, pages: pages as PagesOf<RoutesOf<typeof routes>> }), { root: document.createElement("main") })
+      .pipe(Layer.provide(platform("https://app.test/c"))), Session.anonymous),
     Effect.void,
   )
   const failure = Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" ? exit.cause.reasons[0].error : null

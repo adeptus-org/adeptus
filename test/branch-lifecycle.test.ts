@@ -46,7 +46,7 @@ it.each(["act", "submit"] as const)("ends a pending %s and its form state with i
   }).pipe(Effect.scoped, Effect.provide(application))))
 
 it("keeps each guard's services through a concurrent action's asynchronous input decoder", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     class Marker extends Context.Service<Marker, number>()("regression/actions/marker") {}
     const entered = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
@@ -70,10 +70,10 @@ it("keeps each guard's services through a concurrent action's asynchronous input
     const second = yield* router.act(target, "read", "/target", { value: "second" })
     yield* Deferred.succeed(release, undefined)
     expect([yield* Fiber.join(first), second]).toEqual([1, 2])
-  }).pipe(Effect.scoped, Effect.provide(application))))
+  }).pipe(Effect.scoped, Effect.provide(application)), Session.anonymous)))
 
 it("decodes BigInt params on initial navigation and closes the guard scope after the renderer commits", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const order: string[] = []
     const finalized = yield* Deferred.make<void>()
     const page = Route.define({
@@ -95,10 +95,10 @@ it("decodes BigInt params on initial navigation and closes the guard scope after
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", params: { id: 42n }, data: 42n })
     expect(order.indexOf("draw")).toBeGreaterThan(order.indexOf("load"))
     expect(order.indexOf("Success")).toBeGreaterThan(order.indexOf("draw"))
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/n/42"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/n/42")))), Session.anonymous)))
 
 it("reports a parent guard refusal and an action redirect as distinct typed failures", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const target = Route.define({
       id: "edit", load: () => Effect.void,
       actions: ({ action }) => ({ save: action({ run: () => Effect.die("guard bypassed") }) }),
@@ -113,7 +113,7 @@ it("reports a parent guard refusal and an action redirect as distinct typed fail
     expect(refused).toMatchObject({ _tag: "ActionGuardFailed", intent: "save", routeId: "area", error: "denied" })
     const redirect = yield* Effect.flip(router.act(target, "save", "/area/edit?redirect"))
     expect(redirect).toMatchObject({ _tag: "ActionRedirected", intent: "save", href: "/" })
-  }).pipe(Effect.scoped, Effect.provide(application))))
+  }).pipe(Effect.scoped, Effect.provide(application)), Session.anonymous)))
 
 it("interrupts an older navigation during its guard and still rotates after a renderer error", () =>
   Effect.runPromise(Effect.gen(function*() {

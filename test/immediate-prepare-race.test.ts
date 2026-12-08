@@ -4,7 +4,7 @@ import { Clock, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 import { ViewUnavailable } from "../src/router/core/errors"
 import { RouteId } from "../src/router/core/Ids"
@@ -46,7 +46,8 @@ const run = (prepareMillis: number) =>
     return { screens, prepared }
   }).pipe(
     Effect.scoped,
-    Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer()))),
+    Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+    Effect.provide(Session.anonymous),
     Effect.runPromise,
   )
 
@@ -91,7 +92,7 @@ const withMissingView = <A>(missing: string, start: string, body: (router: Route
     return yield* body(router as RouterService<AnyRoute>)
   }).pipe(
     Effect.scoped,
-    Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer()))),
+    Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
     (program) => Effect.runPromise(program as Effect.Effect<A, unknown, never>),
   )
 

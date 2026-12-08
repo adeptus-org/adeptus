@@ -3,7 +3,7 @@
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Match, Schema } from "effect"
 import { parseHTML } from "./support/html"
 import { describe, expect, expectTypeOf, it, vi } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import type { ServicesOf } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
@@ -173,7 +173,7 @@ describe("who keeps a service alive during a shared load", () => {
       const answer = yield* Fiber.join(b)
       yield* Fiber.join(leaving)
       return answer
-    }).pipe(Effect.provide(Store.layerMemory)))
+    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
     expect(result).toBe("A:true")
     // One fetch, its connection open when used, and closed only after.
     expect(log.slice(0, 2)).toEqual(["start A", "use A open=true"])
@@ -213,7 +213,7 @@ describe("who keeps a service alive during a shared load", () => {
       const answer = yield* Fiber.join(b)
       yield* Fiber.join(leaving)
       return answer
-    }).pipe(Effect.provide(Store.layerMemory)))
+    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
     expect(result).toBe("A:true")
     expect(log.indexOf("use 2 A open=true")).toBeLessThan(log.indexOf("release A"))
   })
@@ -257,7 +257,7 @@ describe("who keeps a service alive during a shared load", () => {
         yield* Deferred.succeed(resume, undefined)
         yield* Fiber.join(leaving)
         yield* Fiber.join(other)
-      }).pipe(Effect.provide(Store.layerMemory)))
+      }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
       expect(log).toEqual(["cleanup A", "cleanup used A open=true", "release A"])
     },
   )
@@ -287,7 +287,7 @@ describe("who keeps a service alive during a shared load", () => {
       const answer = yield* Fiber.join(b)
       yield* Fiber.join(leaving)
       return answer
-    }).pipe(Effect.provide(Store.layerMemory)))
+    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
     expect(result).toBe("A:true")
     expect(log.indexOf("use A open=true")).toBeLessThan(log.indexOf("release A"))
   })
@@ -328,7 +328,7 @@ describe("who keeps a service alive during a shared load", () => {
       expect(log).toEqual(["start A", "release B"])
       yield* Deferred.succeed(gate, undefined)
       expect(yield* Fiber.join(a)).toBe("A:true")
-    }).pipe(Effect.provide(Store.layerMemory)))
+    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
   })
 })
 
@@ -366,7 +366,7 @@ describe("in a router", () => {
         const screen = router.snapshot().screen
         return screen._tag === "Ready" && screen.resources.notes._tag
       }).toBe("Ready"))
-    }).pipe(Effect.scoped, Effect.provide(Store.layerMemory)))
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
   })
 
   it("reads what a guard gave the branch", async () => {
@@ -385,12 +385,12 @@ describe("in a router", () => {
     // The guard gives the language: the app is not asked for it.
     const tree = Route.tree([{ path: "/", route: greeted }])
     expectTypeOf(tree).toEqualTypeOf<import("../src/router").RouteTree<typeof greeted, never, never, never>>()
-    await Effect.runPromise(Effect.gen(function*() {
+    await Effect.runPromise(Effect.provide(Effect.gen(function*() {
       const router = yield* Router.make({ routes: tree })
       yield* router.firstScreen
       const screen = router.snapshot().screen
       expect(screen._tag === "Ready" && screen.data).toBe("hola in es")
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://app.test/")))))
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous))
   })
 
   it("draws on a server with each request's own services, two at once", async () => {
@@ -415,7 +415,7 @@ describe("in a router", () => {
       requestLayer: (request) => Layer.succeed(Region, new URL(request.url).searchParams.get("region") ?? "none"),
     })
     const [eu, us] = await Promise.all(["eu", "us"].map((region) =>
-      Effect.runPromise(Effect.flatMap(handle(new Request(`https://app.test/?region=${region}`)), (response) => Effect.promise(() => response.text())))))
+      Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request(`https://app.test/?region=${region}`)), (response) => Effect.promise(() => response.text())), Session.anonymous))))
     expect(eu).toContain("[eu:eu]")
     expect(us).toContain("[us:us]")
     expect(eu).toContain('"rendered":true')

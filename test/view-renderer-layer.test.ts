@@ -2,7 +2,7 @@
 import { Deferred, Effect, Layer, Schema } from "effect"
 import { BrowserHost, Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, expectTypeOf, it, vi } from "vitest"
-import { Query, Route } from "../src/router"
+import { Query, Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { rendererViews, rootAttributes, ViewRenderer } from "../src/router/renderer"
 import type { ServerViewInput } from "../src/router/renderer"
@@ -79,8 +79,8 @@ it("installs Effect UI through a layer, hydrates its own HTML and updates the sa
   const app = WebRouter.define({ routes: [{ path: "/", route }], pages: { detail: { views: { ready } } } })
   const handle = ServerRouter.handler(app, { template })
   const [custom, standard] = await Promise.all([
-    Effect.runPromise(handle(new Request(url)).pipe(Effect.provide(effectUi))),
-    Effect.runPromise(handle(new Request(url))),
+    Effect.runPromise(Effect.provide(handle(new Request(url)).pipe(Effect.provide(effectUi)), Session.anonymous)),
+    Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous)),
   ])
   const standardDoc = new DOMParser().parseFromString(await standard.text(), "text/html")
   expect(standardDoc.querySelector("#host")!.childElementCount).toBe(0)
@@ -123,7 +123,7 @@ it("ships late query data when the selected SSR renderer supplies HTML without s
     mount: (view, props) => view(props),
     render: () => Effect.succeed({ html: "<h1>Market summary</h1>" }),
   })
-  const response = await Effect.runPromise(ServerRouter.handler(app, { template })(new Request(url)).pipe(Effect.provide(render)))
+  const response = await Effect.runPromise(Effect.provide(ServerRouter.handler(app, { template })(new Request(url)).pipe(Effect.provide(render)), Session.anonymous))
   const reader = response.body!.getReader()
   const decode = new TextDecoder()
   try {

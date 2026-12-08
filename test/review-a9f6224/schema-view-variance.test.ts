@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Layer } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router } from "../../src/router"
+import { Route, Router, Session } from "../../src/router"
 import { Navigation, Store } from "../../src/router/advanced"
 import { type ViewProps } from "../../src/router/web"
 import { Dom, Outlet, Views } from "../../src/router/web/advanced"
@@ -62,5 +62,5 @@ it("a route view is drawn with what its loader returns", async () => {
       loadingView: () => document.createTextNode("loading"),
     }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
     expect(host.textContent).toBe("ATLAS")
-  })).pipe(Effect.provide(Store.layerMemory)))
+  })).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
 })

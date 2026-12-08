@@ -35,7 +35,7 @@ it("aborting before headers interrupts the first query and closes the request sc
       Detail.toLayer(() => Effect.succeed("detail")),
     ),
   })
-  const finished = Effect.runPromiseExit(handle(new Request(url, { signal: controller.signal })))
+  const finished = Effect.runPromiseExit(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
   const signal = await began.promise
   controller.abort()
   const exit = await finished
@@ -64,7 +64,7 @@ it.each(["abort without pulling", "cancel the reader"] as const)(
         )),
       ),
     })
-    const response = await Effect.runPromise(handle(new Request(url, { signal: controller.signal })))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
     const signal = await began.promise
     expect(released).toBe(false)
     expect(response.headers.get("cache-control")).toBe("private, no-store")
@@ -93,7 +93,7 @@ it("keeps the request layer alive until a late query finishes and the body drain
       )),
     ),
   })
-  const response = await Effect.runPromise(handle(new Request(url)))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
   expect(response.headers.get("cache-control")).toBe("public, max-age=10")
   expect(closed).toBe(false)
   await Effect.runPromise(Deferred.succeed(gate, undefined))
@@ -120,7 +120,7 @@ it("keeps a request's service alive for a defined query's late resource until it
       (connection) => Effect.sync(() => { connection.open = false; closed = true }),
     )),
   })
-  const response = await Effect.runPromise(handle(new Request(url)))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
   expect(closed).toBe(false)
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   expect(await response.text()).toContain('"value":"available"')
@@ -153,7 +153,7 @@ it.each(["abort the request", "cancel the reader"] as const)(
       )),
     })
     const controller = new AbortController()
-    const response = await Effect.runPromise(handle(new Request(url, { signal: controller.signal })))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
     await started.promise
     if (stop === "abort the request") controller.abort()
     else {
@@ -180,7 +180,7 @@ it("lets a requestLayer finalizer read a query, with the request's store still t
       events.push(`read ${yield* Closing.get({}).pipe(Effect.orDie)}`)
     }))),
   })
-  const response = await Effect.runPromise(handle(new Request(url)))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
   expect(response.status).toBe(200)
   await response.text()
   expect(events).toEqual(["release", "fetch", "read ok"])
@@ -214,7 +214,7 @@ it.each(["abort the request", "cancel the reader"] as const)(
     const guardedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { "guarded-late": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
     const handle = ServerRouter.handler(guardedApp, options)
     const controller = new AbortController()
-    const response = await Effect.runPromise(handle(new Request(url, { signal: controller.signal })))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
     await started.promise
     if (stop === "abort the request") controller.abort()
     else {
@@ -271,7 +271,7 @@ it("keeps the request's service through the cleanup of a load another load of it
       )
     })),
   })
-  const response = await Effect.runPromise(handle(new Request(url)))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
   const reader = response.body!.getReader()
   await reader.read()
   await Effect.runPromise(refresh)
@@ -316,7 +316,7 @@ it("stops the render's router when the request closes: a key made old in a final
       (connection) => Effect.sync(() => { connection.open = false; events.push("release"); released.resolve() }),
     )),
   })
-  const response = await Effect.runPromise(handle(new Request(url)))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
   const reader = response.body!.getReader()
   await reader.read()
   await pendingStarted.promise
@@ -346,7 +346,7 @@ it("closes a request once: a second signal waits, and a requestLayer finalizer's
     requestLayer: () => Layer.effect(Held, Effect.acquireRelease(Effect.succeed({}), () =>
       Effect.flatMap(Effect.exit(Closing.get({})), (exit) => Effect.sync(() => ended.resolve(exit._tag))))),
   })
-  const response = await Effect.runPromise(handle(new Request(url)))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
   await started.promise
   // The second signal, while the first close waits for the finalizer's query.
   const cancelled = response.body!.cancel()
@@ -383,7 +383,7 @@ it("ends a load a fetch's cleanup starts as the request closes, rather than wait
     )),
   })
   const controller = new AbortController()
-  const handled = Effect.runPromiseExit(handle(new Request(url, { signal: controller.signal })))
+  const handled = Effect.runPromiseExit(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
   await started.promise
   controller.abort()
   await released.promise
@@ -413,7 +413,7 @@ it.each(["request", "handler"] as const)("interrupting the %s before headers rel
     )),
   })
   const controller = new AbortController()
-  const handled = Effect.runFork(handle(new Request(url, { signal: controller.signal })))
+  const handled = Effect.runFork(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
   await started.promise
   if (owner === "request") controller.abort()
   else await Effect.runPromise(Fiber.interrupt(handled))
@@ -438,7 +438,7 @@ it("releases the request when the caller is interrupted while constructing the r
       )),
     ),
   })
-  const exit = await Effect.runPromiseExit(handle(request), { signal: caller.signal })
+  const exit = await Effect.runPromiseExit(Effect.provide(handle(request), Session.anonymous), { signal: caller.signal })
   expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
   expect(request.signal.aborted).toBe(false)
   expect(releases).toBe(1)
@@ -538,7 +538,7 @@ it("runs each guard once and supplies its Context to its owner's streamed resour
     dom,
     requestLayer: () => Headline.toLayer(() => Effect.succeed("headline")),
   })
-  const response = await Effect.runPromise(handle(new Request(url, { headers: { "x-request": "from guard" } })))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { headers: { "x-request": "from guard" } })), Session.anonymous))
   expect(await response.text()).toContain('"value":"from guard"')
   expect(guards).toBe(1)
 })
@@ -563,7 +563,7 @@ it("allocates isolated stores when the ambient runtime has memoized that same la
     expect(responses.map((response) => response.headers.get("cache-control"))).toEqual(["private, no-store", "private, no-store"])
     expect(seen).toHaveLength(2)
     expect(new Set([ambient, ...seen]).size).toBe(3)
-  }).pipe(Effect.provide(Store.layerMemory)))
+  }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
 })
 
 it("renders an initial URL with a BigInt parameter and ships the query value", async () => {
@@ -580,7 +580,7 @@ it("renders an initial URL with a BigInt parameter and ships the query value", a
   }), {
     template, dom, requestLayer: () => Count.toLayer(({ count }) => Effect.succeed("Count " + count)),
   })
-  const response = await Effect.runPromise(handle(new Request(url + "count/42")))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url + "count/42")), Session.anonymous))
   const { document } = parseHTML(await response.text())
   expect(response.status).toBe(200)
   expect(document.querySelector("#view")?.textContent).toBe("Count 42")
@@ -621,7 +621,7 @@ it("keeps the guard's branch scope open for the streamed request", async () => {
       })),
     ),
   })
-  const response = await Effect.runPromise(handle(new Request(url)))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
   await started.promise
   expect(live).toBe(true)
   unblock.resolve()

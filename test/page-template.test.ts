@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Schema } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
-import { Query, Route } from "../src/router"
+import { Query, Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { Page, WebRouter, start } from "../src/router/web"
@@ -150,7 +150,7 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
   })
   const href = "https://app.test/"
   const template = '<!doctype html><html><body><div id="host"> <!--router-view--> </div><!--router-tail--></body></html>'
-  const response = await Effect.runPromise(ServerRouter.handler(app, { template })(new Request(href)))
+  const response = await Effect.runPromise(Effect.provide(ServerRouter.handler(app, { template })(new Request(href)), Session.anonymous))
   const parsed = new DOMParser().parseFromString(await response.text(), "text/html")
   document.body.innerHTML = parsed.body.innerHTML
   const state = document.getElementById("router-state")!

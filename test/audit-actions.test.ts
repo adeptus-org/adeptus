@@ -1,13 +1,13 @@
 // From the Effect audit of 454e357: an action's run, from its pending on.
 import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 const services = Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://app.test/"))
 
 it("takes a run out of pending when it is interrupted while its input decodes", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const decoding = yield* Deferred.make<void>()
     const never = yield* Deferred.make<string>()
     let ran = false
@@ -41,10 +41,10 @@ it("takes a run out of pending when it is interrupted while its input decodes", 
     expect(router.actionOf(router.snapshot(), button)).toBeNull()
     expect(router.snapshot().actions["/#save"]).toBeUndefined()
     expect(ran).toBe(false)
-  }).pipe(Effect.scoped, Effect.provide(services))))
+  }).pipe(Effect.scoped, Effect.provide(services)), Session.anonymous)))
 
 it("keeps no element in the page's summary of an intent", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const page = Route.define({
       id: "page",
       load: () => Effect.succeed(0),
@@ -59,4 +59,4 @@ it("keeps no element in the page's summary of an intent", () =>
     yield* router.navigate("/other")
     expect(router.snapshot().runs).toEqual([])
     expect(router.snapshot().actions["/#save"]?.source).toBeNull()
-  }).pipe(Effect.scoped, Effect.provide(services))))
+  }).pipe(Effect.scoped, Effect.provide(services)), Session.anonymous)))

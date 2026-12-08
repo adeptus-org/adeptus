@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { Cause, Effect, Scope } from "effect"
+import { Cause, Effect, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router } from "../../src/router"
+import { Route, Router, Session } from "../../src/router"
 import { Store, Navigation } from "../../src/router/advanced"
-const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Navigation.Navigation | Scope.Scope>) =>
-  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerMemory("https://app.test/"))))
+const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Session.SessionIdentity | Navigation.Navigation | Scope.Scope>) =>
+  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/"))))
 const fulfilled = (read: () => boolean) => Effect.promise(() => expect.poll(read, { interval: 5, timeout: 400 }).toBe(true))
 
 it("an action ending in pure interruption keeps interruption out of the application failure channel", () => run(Effect.gen(function* () {

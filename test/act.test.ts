@@ -1,6 +1,6 @@
 import { Effect, Exit, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", { reason: Schema.String }) {}
@@ -38,4 +38,4 @@ it("runs a route's action by its name, typed by what it gives and fails with", (
     expect(Exit.isFailure(elsewhere) && elsewhere.cause.reasons[0]?._tag === "Fail" && elsewhere.cause.reasons[0].error._tag)
       .toBe("RouteNotFound")
     expect(count).toBe(6)
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))

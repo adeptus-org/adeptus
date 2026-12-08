@@ -15,7 +15,7 @@ const withClock = <A, R>(body: Effect.Effect<A, unknown, R>, layer: Layer.Layer<
   Effect.runPromise(Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     return yield* body
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, layer)), Effect.provide(TestClock.layer())) as Effect.Effect<A, unknown, never>)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, layer)), Effect.provide(TestClock.layer())) as Effect.Effect<A, unknown, never>)
 
 describe("a query built from one that must be revalidated at once", () => {
   it("is not reused past it: the next read asks the origin again", async () => {
@@ -103,7 +103,7 @@ describe("a streamed resource that is interrupted on its own", () => {
       // Held until the body ends: a late resource's fetch outlives the handler's Effect.
       requestLayer: () => Layer.mergeAll(Shell.layer, Broken.layer, Sound.layer),
     })
-    const response = await Effect.runPromise(handle(new Request("https://app.test/")))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/")), Session.anonymous))
     const reader = response.body!.getReader()
     const decoder = new TextDecoder()
     const first = await reader.read()
@@ -155,7 +155,7 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
       return router
     })
   const run = (w: ReturnType<typeof world>, body: Effect.Effect<void, unknown, any>) =>
-    Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, w.Feed.layer, w.Shell.layer)), Effect.provide(TestClock.layer())) as Effect.Effect<void, unknown, never>)
+    Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, w.Feed.layer, w.Shell.layer)), Effect.provide(TestClock.layer())) as Effect.Effect<void, unknown, never>)
 
   it("within its max-age: drawn and read without the origin", () => {
     const w = world()
@@ -225,7 +225,7 @@ describe("a query's load made old while it ran, and loaded again", () => {
 
 describe("an action saved once whose invalidates throws", () => {
   it("is done, not pending, and the screen is loaded again without running it twice", () =>
-    Effect.runPromise(Effect.gen(function*() {
+    Effect.runPromise(Effect.provide(Effect.gen(function*() {
       let writes = 0
       let loads = 0
       const home = Route.define({
@@ -248,7 +248,7 @@ describe("an action saved once whose invalidates throws", () => {
       yield* Effect.sleep("20 millis")
       expect(writes).toBe(1)
       expect(loads).toBe(2)
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/"))))))
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
 })
 
 describe("a route whose own key throws", () => {

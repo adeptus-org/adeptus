@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import { Session } from "../router"
 import { ServerRouter } from "../router/server"
 import { app } from "./app"
 
@@ -13,5 +14,6 @@ export function render(request: Request, template: string): Promise<Response> {
       return error.kind === "timeout" ? 504 : 502
     },
   })
-  return Effect.runPromise(handle(request))
+  // The public demo has no session: every request is the same anonymous reader.
+  return Effect.runPromise(handle(request).pipe(Effect.provide(Session.anonymous)))
 }
