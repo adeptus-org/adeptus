@@ -186,6 +186,108 @@ it("lets a requestLayer finalizer read a query, with the request's store still t
   expect(events).toEqual(["release", "fetch", "read ok"])
 })
 
+it.each(["abort the request", "cancel the reader"] as const)(
+  "%s: a fetch using a guard's service ends, cleanup included, before the guard's service is released",
+  async (stop) => {
+    class Connection extends Context.Service<Connection, { open: boolean }>()("ssr-lifetime/GuardConnection") {}
+    const events: Array<string> = []
+    const started = Promise.withResolvers<void>()
+    const finalized = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    const Head = Query.define("ssr-lifetime/GuardHead", { success: Schema.String, fetch: () => Effect.succeed("headline") })
+    const Late = Query.define("ssr-lifetime/GuardLate", {
+      success: Schema.String,
+      fetch: () => Effect.flatMap(Connection, (connection) => Effect.ensuring(
+        Effect.andThen(Effect.sync(() => { events.push(`start open=${connection.open}`); started.resolve() }), Effect.never),
+        Effect.sync(() => { events.push(`cleanup open=${connection.open}`); finalized.resolve() }),
+      )),
+    })
+    const page = Route.define({
+      id: "guarded-late",
+      guards: [Route.guard(() => Effect.map(Effect.acquireRelease(
+        Effect.sync((): { open: boolean } => ({ open: true })),
+        (connection) => Effect.sync(() => { connection.open = false; events.push("release"); released.resolve() }),
+      ), (connection) => Context.make(Connection, connection)))],
+      load: () => Route.query(Head, {}),
+      resources: () => ({ late: Route.query(Late, {}) }),
+    })
+    const guardedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { "guarded-late": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+    const handle = ServerRouter.handler(guardedApp, options)
+    const controller = new AbortController()
+    const response = await Effect.runPromise(handle(new Request(url, { signal: controller.signal })))
+    await started.promise
+    if (stop === "abort the request") controller.abort()
+    else {
+      const reader = response.body!.getReader()
+      await reader.read()
+      await reader.cancel()
+    }
+    await Promise.all([finalized.promise, released.promise])
+    expect(events).toEqual(["start open=true", "cleanup open=true", "release"])
+  },
+)
+
+it("keeps the request's service through the cleanup of a load another load of its key replaced", async () => {
+  class Connection extends Context.Service<Connection, { open: boolean }>()("ssr-lifetime/ReplacedConnection") {}
+  const trace: Array<string> = []
+  const started = Promise.withResolvers<void>()
+  const reloaded = Promise.withResolvers<void>()
+  const cleaning = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const cleaned = Promise.withResolvers<void>()
+  const released = Promise.withResolvers<void>()
+  let fetches = 0
+  const Head = Query.define("ssr-lifetime/ReplacedHead", {
+    success: Schema.String,
+    staleTime: 0,
+    fetch: () => Effect.flatMap(Connection, (connection) => {
+      fetches += 1
+      if (fetches === 1) return Effect.succeed("first")
+      if (fetches > 2) return Effect.sync(() => (reloaded.resolve(), "fresh"))
+      started.resolve()
+      // The second load hangs: the third replaces it, and its cleanup still runs.
+      return Effect.ensuring(Effect.never, Effect.gen(function*() {
+        cleaning.resolve()
+        yield* Effect.promise(() => resume.promise)
+        trace.push(`replaced cleanup open=${connection.open}`)
+        cleaned.resolve()
+      }))
+    }),
+  })
+  const late = Promise.withResolvers<string>()
+  const Pending = Query.define("ssr-lifetime/ReplacedPending", { success: Schema.String, fetch: () => Effect.promise(() => late.promise) })
+  const page = Route.define({ id: "replaced", load: () => Route.query(Head, {}), resources: () => ({ pending: Route.query(Pending, {}) }) })
+  const replacedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { replaced: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  let refresh: Effect.Effect<void, unknown> = Effect.void
+  const handle = ServerRouter.handler(replacedApp, {
+    ...options,
+    requestLayer: () => Layer.effect(Connection, Effect.gen(function*() {
+      // What makes the visible query old from within the request, as an action would.
+      const services = yield* Effect.context<Store.Store>()
+      refresh = Effect.provide(Head.invalidate({}), services)
+      return yield* Effect.acquireRelease(
+        Effect.sync((): { open: boolean } => ({ open: true })),
+        (connection) => Effect.sync(() => { connection.open = false; trace.push("release"); released.resolve() }),
+      )
+    })),
+  })
+  const response = await Effect.runPromise(handle(new Request(url)))
+  const reader = response.body!.getReader()
+  await reader.read()
+  await Effect.runPromise(refresh)
+  await started.promise
+  await Effect.runPromise(refresh)
+  await reloaded.promise
+  await cleaning.promise
+  // The body ends while the replaced load is still cleaning up.
+  late.resolve("done")
+  const drained = (async () => { while (!(await reader.read()).done) { /* drain */ } })()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  resume.resolve()
+  await Promise.all([cleaned.promise, released.promise, drained])
+  expect(trace).toEqual(["replaced cleanup open=true", "release"])
+})
+
 it("runs each guard once and supplies its Context to its owner's streamed resources", async () => {
   let guards = 0
   const home = Route.define({

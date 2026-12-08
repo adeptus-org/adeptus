@@ -262,6 +262,36 @@ describe("who keeps a service alive during a shared load", () => {
     },
   )
 
+  it("the store tells the read of its load's fiber as it starts it: a read that leaves at once still lends", async () => {
+    const log: Array<string> = []
+    const result = await Effect.runPromise(Effect.gen(function*() {
+      const entered = yield* Deferred.make<void>()
+      const gate = yield* Deferred.make<void>()
+      const Early = Query.define("query-define/early", {
+        success: Schema.String,
+        fetch: () => Effect.gen(function*() {
+          const opened = yield* Connection
+          yield* Deferred.succeed(entered, undefined)
+          yield* Deferred.await(gate)
+          log.push(`use ${opened.who} open=${opened.open}`)
+          return `${opened.who}:${opened.open}`
+        }),
+      })
+      const a = yield* Effect.forkChild(Early.get({}).pipe(Effect.provide(connection("A", log))), { startImmediately: true })
+      // A leaves as soon as it has started: before its load has run a step.
+      const leaving = yield* Effect.forkChild(Fiber.interrupt(a), { startImmediately: true })
+      yield* Deferred.await(entered)
+      const b = yield* Effect.forkChild(Early.get({}).pipe(Effect.provide(connection("B", log))))
+      yield* Effect.yieldNow
+      yield* Deferred.succeed(gate, undefined)
+      const answer = yield* Fiber.join(b)
+      yield* Fiber.join(leaving)
+      return answer
+    }).pipe(Effect.provide(Store.layerMemory)))
+    expect(result).toBe("A:true")
+    expect(log.indexOf("use A open=true")).toBeLessThan(log.indexOf("release A"))
+  })
+
   it("a reader that leaves while the service lives on leaves its load to the reader still waiting", async () => {
     const log: Array<string> = []
     const result = await Effect.runPromise(Effect.gen(function*() {

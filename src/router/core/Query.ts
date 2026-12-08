@@ -329,12 +329,9 @@ export const read = (
     // load or the session has moved to another store. What the load uses is released
     // after its last use, and the readers that joined it get its answer. A read that
     // only joined a load lends nothing, and leaves at once.
+    // The store tells this read of the fiber as it starts it, before anything can
+    // interrupt the read in between.
     const borrowers = new Set<Fiber.Fiber<unknown, unknown>>()
-    const lending = <A, E, R>(load: Effect.Effect<A, E, R>) =>
-      Effect.withFiber((fiber) => {
-        borrowers.add(fiber)
-        return load
-      })
     const got = yield* Effect.onInterrupt(store.read(key, {
       staleMillis: definition.staleMillis,
       force: options.force,
@@ -345,7 +342,8 @@ export const read = (
       // built from others (its fetcher `get`s them) is told when they change. Each
       // attempt is timed by its own response: one the store drops and loads again
       // leaves nothing of what it said.
-      load: lending(Effect.andThen(Effect.sync(heard.again), Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
+      onLoad: (fiber) => borrowers.add(fiber),
+      load: Effect.andThen(Effect.sync(heard.again), Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
         withServices(fetcher(args, {
           signal: AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]),
           cache: options.cache ?? revalidating(options.force || store.knows(key)),
@@ -353,7 +351,7 @@ export const read = (
         }))))), ({ bound, data }) => {
         heard.bind(bound)
         return data
-      }))),
+      })),
     }), () => Effect.when(Effect.forEach(borrowers, (fiber) => Fiber.await(fiber), { discard: true }), Effect.sync(() => options.lends === true)))
     // Told to a load that listens: which entry it read, and whether it may be kept.
     yield* Effect.forEach(Option.toArray(reads), (listening) =>
