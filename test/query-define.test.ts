@@ -1,6 +1,6 @@
 // Queries made with `define`: their fetch is their own, its services read where the
 // query is read. No Layer per query, no list of them for the app to keep.
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Match, Schema } from "effect"
 import { parseHTML } from "linkedom"
 import { describe, expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route, Router } from "../src/router"
@@ -217,6 +217,50 @@ describe("who keeps a service alive during a shared load", () => {
     expect(result).toBe("A:true")
     expect(log.indexOf("use 2 A open=true")).toBeLessThan(log.indexOf("release A"))
   })
+
+  it.each(["another load takes the key", "the session moves to another store"] as const)(
+    "the loan follows the fiber that got the service when %s: its cleanup still has it",
+    async (how) => {
+      const log: Array<string> = []
+      await Effect.runPromise(Effect.gen(function*() {
+        const started = yield* Deferred.make<void>()
+        const cleaning = yield* Deferred.make<void>()
+        const resume = yield* Deferred.make<void>()
+        const Owned = Query.define(`query-define/owned-${how}`, {
+          success: Schema.String,
+          fetch: () => Effect.flatMap(Connection, (opened) => Effect.ensuring(
+            Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
+            Effect.gen(function*() {
+              log.push(`cleanup ${opened.who}`)
+              yield* Deferred.succeed(cleaning, undefined)
+              yield* Deferred.await(resume)
+              log.push(`cleanup used ${opened.who} open=${opened.open}`)
+            }),
+          )),
+        })
+        const store = yield* Store.Store
+        const a = yield* Effect.forkChild(Owned.get({}).pipe(Effect.provide(connection("A", log))))
+        yield* Deferred.await(started)
+        const other = yield* Effect.forkChild(Match.value(how).pipe(
+          Match.when("another load takes the key", () => Effect.gen(function*() {
+            // A forced read of the same key: its load replaces A's, which is interrupted.
+            yield* Owned.invalidate({})
+            const key = yield* Owned.keyOfEffect({})
+            yield* store.read(key, { force: true, staleMillis: 0, load: Effect.succeed("other") })
+          })),
+          Match.orElse(() => store.rotate("someone else")),
+        ))
+        yield* Deferred.await(cleaning)
+        // A leaves while its load's cleanup still runs on A's connection.
+        const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
+        yield* Effect.yieldNow
+        yield* Deferred.succeed(resume, undefined)
+        yield* Fiber.join(leaving)
+        yield* Fiber.join(other)
+      }).pipe(Effect.provide(Store.layerMemory)))
+      expect(log).toEqual(["cleanup A", "cleanup used A open=true", "release A"])
+    },
+  )
 
   it("a reader that leaves while the service lives on leaves its load to the reader still waiting", async () => {
     const log: Array<string> = []
