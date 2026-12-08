@@ -61,6 +61,23 @@ async function selected(page, slug) {
   assert.equal(await page.locator(`${rail} [aria-current="page"]`).count(), 1)
 }
 
+// While WebKit is deferring a Navigation API commit, locator auto-wait waits for the
+// navigation to finish. Sample the live document to observe the intermediate state.
+async function pendingThumbnail(page, slug) {
+  const snapshot = await page.waitForFunction(slug => {
+    const nodes = document.querySelectorAll("[data-carousel-product][aria-busy=true]")
+    if (nodes.length !== 1 || nodes[0].dataset.carouselProduct !== slug) return false
+    return {
+      path: location.pathname,
+      selected: document.querySelector("[data-carousel-product][aria-current=page]")?.dataset.carouselProduct,
+      panel: document.querySelector(".sy-product")?.dataset.product,
+      camera: document.querySelector(".sy-product-backdrop")?.dataset.cameraProduct,
+      animation: getComputedStyle(nodes[0].querySelector("img")).animationName,
+    }
+  }, slug)
+  return snapshot.jsonValue()
+}
+
 async function catalogProducts(page) {
   const response = await page.request.get(url("/api/catalog"))
   assert.equal(response.status(), 200)
@@ -99,7 +116,7 @@ async function observeDataMotion(page) {
   })
 }
 
-test("the carousel moves the same world before detail arrives and replaces its history entry", async t => {
+test("the carousel pulses the destination before moving the same world and replacing its history entry", async t => {
   const page = await shopper(t, { reducedMotion: "no-preference" })
   await visit(page, "/")
   await page.locator('.sy-sheet:not(.sy-mirror) a[href="/products/relay-radio"]').click()
@@ -118,14 +135,15 @@ test("the carousel moves the same world before detail arrives and replaces its h
   const response = page.waitForResponse(r => r.url() === url("/api/products/mile-marker-tee"))
   response.then(() => { received = true })
   await thumbnail(page, "mile-marker-tee").click({ noWaitAfter: true })
-  await page.waitForURL(u => u.pathname === "/products/mile-marker-tee", { waitUntil: "commit" })
-  await selected(page, "mile-marker-tee")
-  await page.waitForFunction(({ world, startTransform }) => world.isConnected && getComputedStyle(world).transform !== startTransform,
-    { world, startTransform })
-  assert.equal(received, false, "camera travel should start before the destination HTTP response")
-  assert.equal(await panel(page, "relay-radio").locator("h1").filter({ hasText: "Relay Radio" }).isVisible(), true)
-  assert.equal(await panel(page, "mile-marker-tee").count(), 0)
+  const pending = await pendingThumbnail(page, "mile-marker-tee")
+  assert.equal(received, false)
+  assert.deepEqual(pending, { path: "/products/relay-radio", selected: "relay-radio", panel: "relay-radio",
+    camera: "relay-radio", animation: "sy-carousel-pulse" })
+  assert.equal(await world.evaluate(node => getComputedStyle(node).transform), startTransform)
   assert.equal((await response).status(), 200)
+  await page.waitForURL(url("/products/mile-marker-tee"))
+  await selected(page, "mile-marker-tee")
+  assert.equal(await page.locator(`${rail} [aria-busy="true"]`).count(), 0)
   await productData(page, "mile-marker-tee", "Mile Marker Tee")
   await focused(page, "mile-marker-tee")
   assert.equal(await world.evaluate((node, selector) => node === document.querySelector(selector), `${scene} .sy-world`), true)
@@ -189,8 +207,11 @@ test("another carousel selection supersedes an in-flight detail request", async 
   try {
     await thumbnail(page, "transit-tote").click({ noWaitAfter: true })
     await toteRequest
-    await selected(page, "transit-tote")
-    await thumbnail(page, "survey-compass").click({ noWaitAfter: true })
+    await pendingThumbnail(page, "transit-tote")
+    await page.evaluate(() => document.querySelector('[data-carousel-product="survey-compass"]').click())
+    const pending = await pendingThumbnail(page, "survey-compass")
+    assert.equal(pending.selected, "relay-radio")
+    assert.equal(pending.path, "/products/relay-radio")
     await page.waitForURL(u => u.pathname === "/products/survey-compass")
     await productData(page, "survey-compass", "Survey Compass")
   } finally { release() }
@@ -201,6 +222,29 @@ test("another carousel selection supersedes an in-flight detail request", async 
   assert.equal(new URL(page.url()).pathname, "/products/survey-compass")
 })
 
+test("two quick Next clicks move the pending thumbnail while the committed selection stays put", async t => {
+  const page = await shopper(t, { reducedMotion: "reduce" })
+  await visit(page, "/products/relay-radio")
+  const [first, second, third] = await catalogProducts(page)
+  assert.equal(first.slug, "relay-radio")
+  await setProfile(page, "slow")
+  const next = page.locator(`${rail} [data-next-product-link]`)
+  const rect = await next.boundingBox()
+  assert.ok(rect)
+  const advance = () => page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  await advance()
+  await pendingThumbnail(page, second.slug)
+  await advance()
+  const pending = await pendingThumbnail(page, third.slug)
+  assert.equal(pending.animation, "none")
+  assert.equal(pending.selected, first.slug)
+  assert.equal(pending.path, "/products/" + first.slug)
+  await productData(page, third.slug, third.name)
+  await selected(page, third.slug)
+  assert.equal(page.url(), url("/products/" + third.slug))
+  assert.equal(await page.locator(`${rail} [aria-busy="true"]`).count(), 0)
+})
+
 test("a failed product request keeps other product routes reachable", async t => {
   const page = await shopper(t)
   await visit(page, "/products/relay-radio")
@@ -208,9 +252,19 @@ test("a failed product request keeps other product routes reachable", async t =>
   const failure = page.waitForResponse(url("/api/products/transit-tote"))
   await thumbnail(page, "transit-tote").click({ noWaitAfter: true })
   assert.equal((await failure).status(), 503)
-  await page.getByRole("alert").filter({ hasText: /couldn.t open|couldn.t load/i }).first().waitFor()
+  await page.waitForFunction(() => {
+    const feedback = document.querySelector("#navigation-feedback")
+    return !feedback.hidden && /couldn.t load/i.test(feedback.textContent)
+  })
+  assert.equal(page.url(), url("/products/relay-radio"))
+  const origin = await page.evaluate(() => ({
+    selected: document.querySelector("[data-carousel-product][aria-current=page]")?.dataset.carouselProduct,
+    panel: document.querySelector(".sy-product")?.dataset.product,
+    busy: document.querySelectorAll("[data-carousel-product][aria-busy=true]").length,
+  }))
+  assert.deepEqual(origin, { selected: "relay-radio", panel: "relay-radio", busy: 0 })
   await setProfile(page, "fast")
-  await thumbnail(page, "mile-marker-tee").click()
+  await page.evaluate(() => document.querySelector('[data-carousel-product="mile-marker-tee"]').click())
   await productData(page, "mile-marker-tee", "Mile Marker Tee")
   await selected(page, "mile-marker-tee")
   await focused(page, "mile-marker-tee")

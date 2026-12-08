@@ -67,17 +67,9 @@ const facetConfirmation = Query.define("supply/confirm-facet", {
         message: error instanceof Error ? error.message : "Could not filter the catalog." }) })
   }),
 })
-const readProduct = ({ slug }: { slug: string }, ctx: Query.Fetch) =>
-  request("/api/products/" + encodeURIComponent(slug), Product, {}, ctx)
 const productQuery = Query.define("supply/product", {
-  args: { slug: Schema.String }, staleTime: "30 seconds", success: Product, error: SupplyError, fetch: readProduct,
-})
-// A direct document needs the HTTP status and a usable form in its first HTML.
-// A client navigation has a canvas and a thumbnail already and can commit at once.
-const documentProduct = Query.define("supply/document-product", {
-  args: { slug: Schema.String }, staleTime: "30 seconds", success: Schema.NullOr(Product), error: SupplyError,
-  fetch: (args, ctx) => Effect.flatMap(Transport, transport =>
-    transport.documentRequest ? readProduct(args, ctx) : Effect.succeed(null)),
+  args: { slug: Schema.String }, staleTime: "30 seconds", whenStale: "wait", success: Product, error: SupplyError,
+  fetch: ({ slug }, ctx) => request("/api/products/" + encodeURIComponent(slug), Product, {}, ctx),
 })
 const bagQuery = Query.define("supply/bag", {
   success: Cart, error: SupplyError, staleTime: "30 seconds", tags: () => ["bag"],
@@ -112,10 +104,6 @@ export const category = Route.define({ id: "category", params: slug, search: fil
   resources: ({ params }) => ({ confirmed: Route.query(facetConfirmation, facetArgs("category", params.slug)) }) })
 export const stickers = Route.define({ id: "stickers", load: () => catalogAt() })
 export const productScene = Route.define({ id: "product-scene", load: () => catalogAt() })
-const detailOf = (slug: string) => Route.query(productQuery, { slug })
-function productResources({ data, params }: { data: Product | null; params: { slug: string } }): Readonly<Record<string, ReturnType<typeof detailOf>>> {
-  return data ? {} : { detail: detailOf(params.slug) }
-}
 export const product = Route.define({ id: "product", params: slug,
   guards: [Route.guard(({ url }) => {
     if (url.pathname !== "/products/digital-gift-card" || url.searchParams.has("Value") || url.searchParams.has("variant")) return Effect.succeed(Context.empty())
@@ -124,8 +112,8 @@ export const product = Route.define({ id: "product", params: slug,
     return Route.redirect(canonical.pathname + canonical.search + canonical.hash)
   })],
   search: Schema.Struct({ Size: optional, Color: optional, Finish: optional, Value: optional, variant: optional }),
-  load: ({ params }) => Route.query(documentProduct, params),
-  resources: productResources,
+  commit: "when-ready",
+  load: ({ params }) => Route.query(productQuery, params),
 })
 export const checkout = Route.define({ id: "checkout", load: () => Route.query(bagQuery, {}) })
 export const bag = Route.define({ id: "bag", load: () => Route.query(bagQuery, {}) })

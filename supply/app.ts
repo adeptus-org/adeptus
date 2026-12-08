@@ -126,45 +126,8 @@ const productSceneView = Page.template(productScene, (page, { el }) => {
     productCarousel(page.data, slug, el))
 })
 
-// During a rail navigation the outgoing article remains visible until the new HTTP
-// read settles. It is inert once its URL no longer owns the form. The canvas and
-// carousel belong to the parent layout and remain live throughout.
-function drawPending(pending: HTMLElement, tools: ViewTools) {
-  const previous = tools.document.querySelector<HTMLElement>(".sy-product-outlet .sy-product")
-  if (previous && !pending.contains(previous)) {
-    pending.querySelector("[data-previous-product]")!.append(previous)
-    pending.classList.add("has-previous")
-    return
-  }
-  const tile = Array.from(tools.document.querySelectorAll<HTMLAnchorElement>(".sy-product-backdrop .sy-sheet:not(.sy-mirror) a[data-product]"))
-    .find(link => link.pathname === tools.url.pathname)
-  const source = tile?.querySelector<HTMLImageElement>("img")
-  if (source) {
-    const image = tools.document.createElement("img")
-    image.alt = ""
-    image.src = source.currentSrc || source.src
-    pending.querySelector(".pending-art")!.append(image)
-  }
-}
-const productDetail = Page.template(product, (page, { el, stream }) => {
-  const url = currentUrl(page.url, page.search)
-  if (page.data) return productView(page.data, url, el)
-  return el("div", { class: "sy-product-detail" }, stream(page.resources.detail, {
-    loading: () => el("div", { class: "product-pending", ref: drawPending },
-      el("div", { "data-previous-product": "", inert: true }),
-      el("div", { class: "pending-art" }),
-      el("p", { role: "status", "aria-label": "Loading product" }, "Loading product…")),
-    ready: detail => productView(detail, url, el),
-    error: problem => el("section", { class: "route-notice", role: "alert" },
-      el("h1", { tabindex: -1, "data-router-focus": "" }, "Couldn’t open this product"),
-      el("p", {}, problem.message),
-      el("button", { type: "button", ref(node, tools, signal) {
-        node.addEventListener("click", () => tools.navigate(url.href, { history: "replace" }), { signal })
-      } }, "Try again"),
-      el("button", { type: "button", on: { click: openNetwork } }, "Network lab"),
-      el("a", { href: "/" }, "Back to the store")),
-  }))
-})
+const productDetail = Page.template(product, (page, { el }) =>
+  productView(page.data, currentUrl(page.url, page.search), el))
 
 const error = Page.screen<ErrorViewProps<SupplyError>>((page, { el }) =>
   el("section", { class: "route-notice", role: "alert" },
