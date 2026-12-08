@@ -11,7 +11,8 @@ import { actionKeyOf, LinkState } from "../core/Router"
 import type { ActionRun, ActionRunStatus, LayoutScreen, Router, RouterState } from "../core/Router"
 import { unsafeCoerce } from "../core/coerce"
 import { detached } from "../core/services"
-import { drawInto, templateScope } from "./Template"
+import { selectedRenderer } from "../renderer/defaults"
+import { viewScope } from "../renderer/ViewRenderer"
 import { Dom, isElement, isFocusable, isForm, isParent, isSubmitter } from "./Dom"
 import * as Marks from "./Marks"
 import { contentOf, FramePlan, plan, Plan, told } from "./OutletPlan"
@@ -271,6 +272,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
   options: OutletOptions,
 ): Effect.fn.Return<void, never, Scope.Scope | Dom> {
     const dom = yield* Dom
+    const renderer = yield* selectedRenderer
     // What the app left unsaid, said once: nothing to do after a screen, 100 ms.
     const onScreen = options.onScreen ?? (() => undefined)
     const pendingAfter = Duration.fromInputUnsafe(options.pendingAfter ?? 100)
@@ -293,7 +295,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     const adoptFrom = (container: Element | null, kind: "layout" | "frame" | "page", id: string | null) => {
       const root = container?.firstElementChild
       return initial && root?.getAttribute("data-router-render") === initial.render &&
-        root.getAttribute("data-router-scope") === templateScope(kind, id) ? root : undefined
+        root.getAttribute("data-router-scope") === viewScope(kind, id) ? root : undefined
     }
 
     // Keep an adopted node connected even when the shell indents it with whitespace.
@@ -416,7 +418,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
             },
             onSome: (view): LayoutDrawn => ({
               standIn: false,
-              node: drawInto(view, {
+              node: renderer.mount(view, {
                 ...tools(href, own),
                 dataKey: storeKey(layout.key),
                 params: layout.params,
@@ -576,7 +578,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
       const on = MutableRef.get(shown)
       if (initial && (screen._tag !== initial.screen || screen.routeId !== initial.routeId ||
         screen.href.split("#")[0] !== initial.href.split("#")[0])) initial = undefined
-      const applied = apply(on, screen, plan(on, screen, views.of, options))
+      const applied = apply(on, screen, plan(on, screen, views.of, options, renderer))
       initial = undefined
       // What is on screen is known either way, and kept before anything is thrown.
       MutableRef.set(shown, Result.match(applied, { onSuccess: (next) => next, onFailure: (stopped) => stopped.shown }))

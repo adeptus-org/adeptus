@@ -1,7 +1,8 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, MutableRef, Option, Predicate, Result, Schema, Scope, Stream } from "effect"
-import { isTemplate, templateScope } from "../web/Template"
-import type { RegionWriter, TemplateInput } from "../web/Template"
-import type { ViewTools, Views } from "../web/View"
+import { selectedRenderer } from "../renderer/defaults"
+import { viewScope } from "../renderer/ViewRenderer"
+import type { RegionWriter, ServerViewInput, ServerViewTarget, ViewRendererShape } from "../renderer/ViewRenderer"
+import type { View, ViewTools, Views } from "../web/View"
 import { splitShell, type DocumentParts } from "./Shell"
 import { LoadDefect, LoadFailed, RouteNotFound } from "../core/errors"
 import { Router, Screen } from "../core/Router"
@@ -33,8 +34,8 @@ import type { Definition } from "../web/Definition"
 import type { InvalidPages } from "../web/Page"
 
 /**
- * A document provided by an optional adapter for imperative views. Template views
- * are serialized directly and need no DOM implementation in the server runtime.
+ * A document provided by an optional adapter for imperative views. A view renderer
+ * with a server implementation can supply HTML directly.
  */
 export interface ServerDom {
   readonly document: Document
@@ -45,7 +46,7 @@ export interface HandlerOptions<Routes extends AnyRoute> {
   /** Response headers. Personalized documents are private and uncached by default. */
   readonly headers?: (request: Request) => HeadersInit
   /** Put <!--router-view--> inside the outlet and <!--router-tail--> before the closing body
-   * to write template views into this document without constructing a server DOM. */
+   * to insert HTML from the selected view renderer into this document. */
   readonly template: string
   /** That element, by selector. Defaults to `#view`. */
   readonly root?: string
@@ -116,8 +117,8 @@ const unlessInterrupted = <A, E, R>(otherwise: (cause: Cause.Cause<unknown>) => 
  * Each request gets a router of its own: its history in memory at the request's URL,
  * an empty store, and a renderer that draws at once. The branch's guards run first (a
  * redirect is a 302). The first screen settles (its data and its views' code), and is
- * drawn into the template with the same views the client has, over the request's own
- * document. The entries of the queries it read go with it, for the client to adopt.
+ * drawn into the document by the request's view renderer. The entries of the queries
+ * it read go with it, for the client to adopt.
  *
  * Its resources that are queries are loaded on the server too, never waited for: the
  * first screen is sent at once, with them pending, and each follows in the same
@@ -394,22 +395,26 @@ const loadingResources = (part: LayoutScreen): ResourceStates =>
   Object.fromEntries(Object.keys(part.resources).map((name) => [name, { _tag: "Loading" }]))
 
 /** Compose the same page, frame and outer layouts that the browser mounts. Only
- * the resource states whose query values can ship are visible to the templates. */
-function writeScreen(
+ * the resource states whose query values can ship are visible to the renderer. */
+const writeScreen = Effect.fnUntraced(function*(
+  renderer: ViewRendererShape,
   screen: DocumentScreen, views: Views<AnyRoute>, fallbacks: OutletOptions,
   tools: Pick<ViewTools, "href" | "url">, render: string,
   resources?: ReadonlyMap<RouteId, ResourceStates>,
 ) {
   const regions: RouteRegion[] = []
-  const draw = (
-    view: unknown, kind: "page" | "layout" | "frame", routeId: RouteId | null,
-    props: Omit<TemplateInput, "url" | "href">, slots?: { outlet?: string; frame?: string },
-  ) => {
-    if (!isTemplate(view)) return undefined
-    const result = view.render({ ...tools, ...props }, render, { slots, regionPrefix: templateScope(kind, routeId) })
-    if (routeId !== null) for (const region of result.regions) regions.push({ ...region, routeId })
+  const draw = Effect.fnUntraced(function*(
+    view: View<never> | undefined, kind: "page" | "layout" | "frame", routeId: RouteId | null,
+    props: Omit<ServerViewInput, "url" | "href">, slots?: ServerViewTarget["slots"],
+  ) {
+    if (!view || !renderer.render) return undefined
+    const result = yield* renderer.render(view, { ...tools, ...props }, { render, scope: viewScope(kind, routeId), slots })
+    if (!result) return undefined
+    if (routeId !== null && result.regions) {
+      for (const region of result.regions) regions.push({ ...region, routeId })
+    }
     return result.html
-  }
+  })
   const ready = (part: LayoutScreen, kind: "page" | "layout", slots?: { outlet: string }) => {
     const view = Option.getOrUndefined(Option.flatMap(views.of(part.routeId), (drawn) => drawn.ready.now()))
     return draw(view, kind, part.routeId, {
@@ -420,44 +425,44 @@ function writeScreen(
   const drawn = screen.routeId === null ? undefined : Option.getOrUndefined(views.of(screen.routeId))
   const optional = (slot: "loading" | "error" | "frame") => {
     const selected = drawn?.[slot]
-    return selected?._tag === "Some" ? Option.getOrUndefined<unknown>(selected.value.now()) : undefined
+    return selected?._tag === "Some" ? Option.getOrUndefined<View<never>>(selected.value.now()) : undefined
   }
   let html: string | undefined
   switch (screen._tag) {
     case "NotFound":
-      html = draw(fallbacks.notFound, "page", null, { error: screen.error })
+      html = yield* draw(fallbacks.notFound, "page", null, { error: screen.error })
       break
     case "Invalid":
     case "Failed": {
       const own = screen.error._tag !== "ViewUnavailable" ? optional("error") : undefined
-      html = draw(own ?? fallbacks.errorView, "page", screen.routeId, {
+      html = yield* draw(own ?? fallbacks.errorView, "page", screen.routeId, {
         error: screen.error._tag === "LoadDefect" ? LoadDefect.fromServer(screen.routeId) : screen.error,
         retry: screen._tag === "Invalid" ? null : () => {},
       })
       break
     }
     case "Loading":
-      html = draw(optional("loading") ?? fallbacks.loadingView, "page", screen.routeId, {
+      html = yield* draw(optional("loading") ?? fallbacks.loadingView, "page", screen.routeId, {
         params: screen.params, search: screen.search,
       })
       break
     case "Ready":
-      html = ready(screen, "page")
+      html = yield* ready(screen, "page")
       break
   }
   if (html === undefined) return undefined
   if (screen._tag !== "Invalid" && screen._tag !== "NotFound") {
     const frame = optional("frame")
-    if (frame) html = draw(frame, "frame", screen.routeId, { params: screen.params, search: screen.search }, { frame: html })
+    if (frame) html = yield* draw(frame, "frame", screen.routeId, { params: screen.params, search: screen.search }, { frame: html })
   }
   if (screen._tag === "Ready" || screen._tag === "Failed") {
     for (const layout of screen.layouts.toReversed()) {
       if (html === undefined) return undefined
-      html = ready(layout, "layout", { outlet: html })
+      html = yield* ready(layout, "layout", { outlet: html })
     }
   }
   return html === undefined ? undefined : { html, regions }
-}
+})
 
 /**
  * The page for a request, run in the request's scope, with its history and its store.
@@ -491,14 +496,15 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
       errorView: defaults.errorViewOf(app.screens.error),
       loadingView: app.screens.loading ?? defaults.loadingView,
     }
-    const drawTemplates = (screen: DocumentScreen, resources?: ReadonlyMap<RouteId, ResourceStates>) =>
-      Effect.try(() => writeScreen(screen, views, outletOptions, {
+    const renderer = yield* selectedRenderer
+    const drawViews = (screen: DocumentScreen, resources?: ReadonlyMap<RouteId, ResourceStates>) =>
+      writeScreen(renderer, screen, views, outletOptions, {
         url, href: unsafeCoerce<ViewTools["href"]>(app.tree.href),
-      }, render, resources)).pipe(
-        Effect.tapError((error) => Effect.logWarning("The template could not be drawn on the server.", error)),
-        Effect.catch(() => Effect.succeed(undefined)),
+      }, render, resources).pipe(
+        Effect.catchCause(unlessInterrupted((cause) =>
+          Effect.as(Effect.logWarning("The view could not be drawn on the server.", cause), undefined))),
       )
-    /** The client will load its own data. An available template can still show the first screen. */
+    /** The client will load its own data. The selected renderer can still draw the initial screen. */
     const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: RouteId | null, initial?: DocumentScreen) => {
       const payload: ServerPayload = {
         href: url.pathname + url.search,
@@ -511,7 +517,7 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
         entries: [],
         pending: [],
       }
-      if (shell) return Effect.map(initial ? drawTemplates(initial) : Effect.succeed(undefined), (drawn) =>
+      if (shell) return Effect.map(initial ? drawViews(initial) : Effect.succeed(undefined), (drawn) =>
         complete(shell(drawn?.html ?? "", serializePayload({ ...payload, rendered: !!drawn }), false), status))
       return Effect.map(legacyDom(), (dom) => complete(legacyDocument(dom, payload), status))
     }
@@ -671,10 +677,10 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
         pending: beyond.pending.map(({ key, query }) => ({ key, query: query.source.definition.name })),
       }
       let parts: DocumentParts
-      const drawn = shell && beyond.drawable ? yield* drawTemplates(screen, beyond.resources) : undefined
+      const drawn = shell && beyond.drawable ? yield* drawViews(screen, beyond.resources) : undefined
       const regions = drawn?.regions ?? []
       if (shell && drawn) {
-        parts = shell(drawn.html, serializePayload({ ...payload, rendered: true }), beyond.pending.length > 0)
+        parts = shell(drawn.html, serializePayload({ ...payload, rendered: true }), beyond.pending.length > 0, regions.length > 0)
       } else if (shell && !options.dom) {
         parts = shell("", serializePayload(payload), beyond.pending.length > 0)
       } else {
@@ -763,6 +769,9 @@ const settled = (fiber: Fiber.Fiber<Option.Option<string>>) =>
     onFailure: () => Option.none<string>(),
   }))
 
+const escapeAttribute = (value: string) =>
+  value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+
 /**
  * One late entry, loaded through the request's store, as the scripts that hand it to
  * the page's queue: its result encoded with its query's JSON codecs, success or typed
@@ -807,7 +816,7 @@ const lateEntry = (
         const patches = yield* Effect.forEach(regions, (region) =>
           Effect.try(() => {
             const value = state(region.routeId)
-            return `<template data-router-patch="${region.id}" data-router-render="${render}" data-router-state="${value._tag}">${region.html(value)}</template>` +
+            return `<template data-router-patch="${escapeAttribute(region.id)}" data-router-render="${render}" data-router-state="${value._tag}">${region.html(value)}</template>` +
               `<script>self.${LATE_QUEUE}.patch(document.currentScript.previousElementSibling)</script>`
           }).pipe(
             Effect.catch((error) => Effect.as(Effect.logWarning("A streamed region could not be drawn; the client draws it.", error), "")),

@@ -170,9 +170,9 @@ await running.dispose()                        // cierra el scope: lo que estaba
 ```
 
 `provide` es obligatorio cuando las rutas o las páginas piden servicios. Las opciones del montaje son
-`root`, `hydrate`, `onScreen`, `pendingAfter`, `focus` y `renderer`. `renderer` recibe la tabla de
-vistas del montaje y las transiciones hechas sobre ella, y devuelve el renderer que usa el router: uno
-que sólo cambia cómo se mueve una pantalla conserva `prepare: views.prepare`.
+`root`, `hydrate`, `onScreen`, `pendingAfter`, `focus` y `renderer`. La opción `renderer` personaliza
+la preparación y la transición del commit. Para conservar la carga de módulos lazy se usa
+`prepare: views.prepare`. El servicio que dibuja las vistas se elige en la composición de capas.
 
 Las de `WebRouter.platform`: `storage` (`session` por defecto, `local`, `memory`), `navigationMode`
 (`auto` por defecto, `native`, `emulated`), `navigation`, que reemplaza el historial del navegador (por
@@ -199,6 +199,54 @@ const AppLive = WebRouter.layer(app, { root: "#view" }).pipe(
 
 Lo que la Layer cose (`Navigation`, `Store`, `Renderer`, `Dom`, `Outlet`, `Transitions`, `Views`) sigue disponible en
 `src/router/advanced` y `src/router/web/advanced`, y `Router.make` sigue sirviendo para tests en memoria.
+
+### Elegir el renderer de vistas
+
+`ViewRenderer` es el servicio que usan tanto el outlet del navegador como el handler del servidor.
+El módulo `renderer/template` implementa `Page.template`, `Page.screen` y la adopción de su HTML.
+Es el renderer predeterminado. Una aplicación puede declarar su propia capa y usarla en ambos puntos de entrada.
+
+```ts
+import { Layer } from "effect"
+import { ViewRenderer } from "effect-router/renderer"
+import { renderer } from "./my-views"
+
+export const ViewsLive = Layer.succeed(ViewRenderer, renderer)
+
+// entry.client.ts
+const ClientLive = WebRouter.layer(app, { root: "#view", hydrate: true }).pipe(
+  Layer.provide(ViewsLive),
+)
+
+// entry.server.ts
+const handle = ServerRouter.handler(app, { template, requestLayer: () => ViewsLive })
+```
+
+Con la API de Promises, `start(app, { root: "#view", hydrate: true, provide: ViewsLive })`
+instala la misma capa. Si las rutas también necesitan servicios, se combinan con `Layer.mergeAll`.
+Un renderer con dependencias puede adquirirlas en `Layer.effect`. En el servidor, `requestLayer`
+mantiene vivos esos servicios hasta que termina o se cancela el cuerpo de la respuesta.
+
+- **Montaje.** `mount(view, props, existing)` devuelve un nodo. Si el HTML del servidor corresponde
+  a esta vista, recibe su raíz en `existing`. Un framework con montaje asíncrono puede devolver un
+  contenedor estable, suscribirse a `props.onUpdate` en las vistas listas y liberar su instancia
+  al abortarse `props.signal`. Los layouts y frames deben exponer sus puntos de inserción al devolver el nodo.
+- **SSR opcional.** `render(view, input, target)` devuelve un Effect con el HTML. Para adoptar la raíz
+  se incluyen los atributos de `rootAttributes(target)`. Un layout coloca `target.slots.outlet` en
+  su elemento `data-router-outlet` y un frame coloca `target.slots.frame` en `data-router-slot`.
+  Un renderer que necesita un estado de hidratación propio puede serializarlo junto al HTML.
+- **Recursos tardíos.** La entrada de la query viaja al Store por el transporte del router.
+  Si el renderer quiere enviar HTML tardío, marca el contenedor con los atributos de
+  `regionAttributes(target.render, id, "Loading")` y devuelve en `regions` el nombre del recurso,
+  ese mismo `id` y la función que dibuja su contenido. Un renderer que devuelve solo `{ html }`
+  recibe las actualizaciones de datos en el cliente a través de la ruta.
+
+Para escribir vistas con la sintaxis de otro framework, `rendererViews<Descripción>()` enlaza
+cada vista con una descripción que el renderer reconoce y conserva los tipos de la ruta.
+El [ejemplo con Effect UI](test/view-renderer-layer.test.ts) usa `HtmlServer.renderToHtml`,
+`HtmlHydrate.hydrateEffect` y `root.setProps` sobre la misma ficha. Si se mezclan familias de
+vistas, el adaptador puede delegar las que no reconoce al `renderer` de `renderer/template`,
+incluidas las pantallas predeterminadas del router.
 
 ### Vistas lazy
 
@@ -527,13 +575,15 @@ dato: funciones, Effects, servicios, Layers, nodos del DOM y los tipos que se ca
 
 ## Qué hay
 
-Tres capas, cada una en su carpeta de `src/router`:
+Las responsabilidades se distribuyen en `src/router`.
 
 - `navigation/`: la historia. Lo único que toca la Navigation API.
 - `core/`: qué es una dirección, qué carga, dónde se guardan los datos y cuándo se hace el commit. No
   dibuja nada: llama a un `Renderer` dentro del `handler` de la navegación.
-- `web/`: el renderer del documento, con su propia entrada (`src/router/web`). Otros renderers irían
-  al lado.
+- `web/` monta las páginas y sus layouts en el navegador, gestiona el foco y coordina las transiciones.
+- `server/` prepara la respuesta HTTP y envía la primera pantalla y los recursos tardíos.
+- `renderer/` define el contrato que conecta ambas plataformas con las vistas.
+  La implementación de templates y la reconciliación de sus nodos viven en `renderer/template/`.
 
 El detalle:
 

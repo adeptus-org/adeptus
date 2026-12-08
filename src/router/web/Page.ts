@@ -85,5 +85,5 @@ export class InvalidPages extends Schema.TaggedError<InvalidPages>()("InvalidPag
   }
 }
 
-export { screen, template } from "./Template"
-export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, Attributes as TemplateAttributes } from "./Template"
+export { screen, template } from "../renderer/template/Template"
+export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, Attributes as TemplateAttributes } from "../renderer/template/Template"

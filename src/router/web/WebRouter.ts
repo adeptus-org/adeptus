@@ -69,16 +69,15 @@ export interface Options<Routes extends AnyRoute>
 {
   /** Where the screens are drawn: the element, or a selector for it in the `Dom`'s document. */
   readonly root: string | HTMLElement
-  /** Adopt the server's query results and matching template nodes for the initial
+  /** Adopt the server's query results and offer matching DOM nodes to the view renderer for the initial
    * screen. Pass `true` for the `router-state` script or supply its id. While the
    * document is parsing, mounting starts as soon as the outlet and complete payload
    * arrive. If the document ends without a valid payload for this address, the
    * router starts from its own store. */
   readonly hydrate?: boolean | string
-  /** How screens are drawn, in place of the View Transitions alone: given the views
-   * table the outlet reads (one per mount, with the state of its lazy imports) and
-   * the transitions made over it, the renderer the router calls. One that only
-   * changes how a screen moves keeps `prepare: views.prepare`. */
+  /** Controls screen preparation and the transition that commits each navigation.
+   * Keep `prepare: views.prepare` to load lazy views. The outlet mounts views
+   * using the `ViewRenderer` supplied to the application's Layer. */
   readonly renderer?: (views: ViewsTable<Routes>, transitions: Renderer.RendererShape) => Renderer.RendererShape
 }
 

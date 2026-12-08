@@ -19,8 +19,8 @@ export function splitShell(template: string) {
   const before = template.slice(0, view)
   const after = template.slice(view + VIEW.length, tail)
   const last = template.slice(tail + TAIL.length)
-  return (html: string, payload: string, pending: boolean): DocumentParts => ({
-    first: before + html + after + (pending ? `<script>${lateQueueScript};${patchQueueScript}</script>` : "") +
+  return (html: string, payload: string, pending: boolean, patches = false): DocumentParts => ({
+    first: before + html + after + (pending ? `<script>${patches ? lateQueueScript + ";" + patchQueueScript : lateQueueScript}</script>` : "") +
       `<script type="application/json" id="${PAYLOAD_ID}">${payload}</script>`,
     last,
   })

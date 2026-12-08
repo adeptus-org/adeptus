@@ -1,8 +1,9 @@
 import { Array as Arr, Boolean as Bool, Option, Predicate, Schema } from "effect"
-import { drawInto } from "./Template"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
 import type { RouteId } from "../core/Ids"
+import { defaultRenderer } from "../renderer/defaults"
+import type { ViewRendererShape } from "../renderer/ViewRenderer"
 import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../core/Router"
 import { key as storeKey } from "../core/Store"
 import type { AnyFrameProps, AnyReadyProps, DrawnRoute, ErrorViewProps, Slot, View, ViewTools } from "./View"
@@ -137,7 +138,7 @@ export interface Fallbacks {
   readonly loadingView: View<ViewTools>
 }
 
-const drawReady = (screen: ReadyData, views: Lookup, fallbacks: Fallbacks): PageDraw =>
+const drawReady = (screen: ReadyData, views: Lookup, fallbacks: Fallbacks, renderer: ViewRendererShape): PageDraw =>
   Option.match(views(screen.routeId), {
     onNone: () => ({ tools }) => tools.document.createComment(`route ${screen.routeId} has no view`),
     onSome: (drawn) =>
@@ -145,7 +146,7 @@ const drawReady = (screen: ReadyData, views: Lookup, fallbacks: Fallbacks): Page
         // A lazy view whose module is not here (it failed to load, or a screen that
         // could not wait for it) is drawn by the app's own view, which can try again.
         onNone: () => ({ tools, reload, adopt }) =>
-          drawInto(fallbacks.errorView, {
+          renderer.mount(fallbacks.errorView, {
             ...tools,
             error: new ViewUnavailable({ routeId: screen.routeId, reason: "its view is not loaded" }),
             retry: reload,
@@ -160,7 +161,7 @@ const drawReady = (screen: ReadyData, views: Lookup, fallbacks: Fallbacks): Page
             resources: screen.resources,
             onUpdate,
           }
-          return drawInto(view, props, adopt)
+          return renderer.mount(view, props, adopt)
         },
       }),
   })
@@ -170,12 +171,14 @@ const drawReady = (screen: ReadyData, views: Lookup, fallbacks: Fallbacks): Page
  * if its code is here, the app's own otherwise, with the props that state gives it.
  * Every kind of screen is answered: a new one does not compile until it is drawn.
  */
-export const pageOf = (screen: ScreenData, views: Lookup, fallbacks: Fallbacks): PageDraw =>
+export const pageOf = (
+  screen: ScreenData, views: Lookup, fallbacks: Fallbacks, renderer: ViewRendererShape = defaultRenderer,
+): PageDraw =>
   Screen.match(screen, {
-    NotFound: (found): PageDraw => ({ tools, adopt }) => drawInto(fallbacks.notFound, { ...tools, error: found.error }, adopt),
+    NotFound: (found): PageDraw => ({ tools, adopt }) => renderer.mount(fallbacks.notFound, { ...tools, error: found.error }, adopt),
     Loading: (loading): PageDraw => {
       const view: View<AnyFrameProps> = Option.getOrElse(viewOf(views, loading.routeId, (drawn) => drawn.loading), () => fallbacks.loadingView)
-      return ({ tools, adopt }) => drawInto(view, { ...tools, params: loading.params, search: loading.search }, adopt)
+      return ({ tools, adopt }) => renderer.mount(view, { ...tools, params: loading.params, search: loading.search }, adopt)
     },
     // Only a load that failed can be tried again: an address that does not decode
     // fails the same way every time. Views that could not be had are the app's to
@@ -185,13 +188,13 @@ export const pageOf = (screen: ScreenData, views: Lookup, fallbacks: Fallbacks):
         Option.filter(() => !Predicate.isTagged(failed.error, "ViewUnavailable")),
         Option.getOrElse(() => fallbacks.errorView),
       )
-      return ({ tools, reload, adopt }) => drawInto(view, { ...tools, error: failed.error, retry: reload }, adopt)
+      return ({ tools, reload, adopt }) => renderer.mount(view, { ...tools, error: failed.error, retry: reload }, adopt)
     },
     Invalid: (invalid): PageDraw => {
       const view = Option.getOrElse(viewOf(views, invalid.routeId, (drawn) => drawn.error), () => fallbacks.errorView)
-      return ({ tools, adopt }) => drawInto(view, { ...tools, error: invalid.error, retry: null }, adopt)
+      return ({ tools, adopt }) => renderer.mount(view, { ...tools, error: invalid.error, retry: null }, adopt)
     },
-    Ready: (ready): PageDraw => drawReady(ready, views, fallbacks),
+    Ready: (ready): PageDraw => drawReady(ready, views, fallbacks, renderer),
   })
 
 // The route's frame --------------------------------------------------------------
@@ -214,7 +217,9 @@ export type FramePlan = typeof FramePlan.Type
  * that is no route's, or that does not decode, has none. */
 const framed = Screen.isAnyOf(["Loading", "Ready", "Failed"])
 
-export const frameOf = (screen: ScreenData, mounted: Option.Option<MountedFrame>, views: Lookup): FramePlan =>
+export const frameOf = (
+  screen: ScreenData, mounted: Option.Option<MountedFrame>, views: Lookup, renderer: ViewRendererShape = defaultRenderer,
+): FramePlan =>
   Option.liftPredicate(screen, framed).pipe(
     Option.flatMap((own) =>
       Option.map(viewOf(views, own.routeId, (drawn) => drawn.frame), (view) =>
@@ -224,7 +229,7 @@ export const frameOf = (screen: ScreenData, mounted: Option.Option<MountedFrame>
             _tag: "Mount",
             routeId: own.routeId,
             href: own.href,
-            draw: (tools, adopt) => drawInto(view, { ...tools, params: own.params, search: own.search }, adopt),
+            draw: (tools, adopt) => renderer.mount(view, { ...tools, params: own.params, search: own.search }, adopt),
           }),
         })
       )
@@ -270,7 +275,9 @@ const pageContent: (screen: ScreenData) => Option.Option<Content> = Screen.match
  * it is at now, if that is another. Otherwise it is drawn anew, under the
  * layouts that stay; a layout that changes takes the frame and the page under it.
  */
-export const plan = (mounted: Mounted, screen: ScreenData, views: Lookup, fallbacks: Fallbacks): Plan => {
+export const plan = (
+  mounted: Mounted, screen: ScreenData, views: Lookup, fallbacks: Fallbacks, renderer: ViewRendererShape = defaultRenderer,
+): Plan => {
   const layouts = layoutsOf(screen)
   const kept = keptLayouts(mounted.levels, layouts, views)
   const sameLayouts = kept === mounted.levels.length && kept === layouts.length
@@ -284,15 +291,15 @@ export const plan = (mounted: Mounted, screen: ScreenData, views: Lookup, fallba
         onNone: () => Option.some(next),
         onSome: (was) => told(was, next),
       })),
-      frame: frameOf(screen, mounted.frame, views),
+      frame: frameOf(screen, mounted.frame, views, renderer),
     }),
     onNone: (): Plan => ({
       _tag: "Mount",
       layouts,
       kept,
       // A layout that changed took the frame with it.
-      frame: frameOf(screen, Option.filter(mounted.frame, () => sameLayouts), views),
-      draw: pageOf(screen, views, fallbacks),
+      frame: frameOf(screen, Option.filter(mounted.frame, () => sameLayouts), views, renderer),
+      draw: pageOf(screen, views, fallbacks, renderer),
       content,
     }),
   })

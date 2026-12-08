@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import { ScreenId } from "../src/router/core/Ids"
 import { InvalidRouteParams, LoadFailedSchema, RouteNotFound } from "../src/router/core/errors"
 import type { LayoutScreen, Screen } from "../src/router/core/Router"
+import type { ViewRendererShape } from "../src/router/renderer/ViewRenderer"
 import { Views } from "../src/router/web/advanced"
 import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../src/router/web/OutletPlan"
 import type { Fallbacks, Lookup, Mounted, PageKit } from "../src/router/web/OutletPlan"
@@ -128,6 +129,22 @@ describe("what draws a page", () => {
     expect(drawn(pageOf(ready(1, "lazy"), views, fallbacks)(kit))).toBe("app:error:ViewUnavailable:retry")
   })
 
+  it("mounts route and fallback views with the selected renderer and the candidate to adopt", () => {
+    const adopt = document.createElement("section")
+    const renderer: ViewRendererShape = {
+      mount(view, props, existing) {
+        expect(existing).toBe(adopt)
+        adopt.replaceChildren(view(props))
+        return adopt
+      },
+    }
+    for (const screen of [ready(1, "page"), loading(2, "page"), failed("page"), invalid, notFound,
+      loading(3, "bare"), failed("bare"), ready(4, "lazy")]) {
+      const result = plan(nothing, screen, views, fallbacks, renderer)
+      expect(result._tag === "Mount" && result.draw({ ...kit, adopt })).toBe(adopt)
+    }
+  })
+
   it("leaves a note in place of a route that has no views at all", () => {
     expect(drawn(pageOf(ready(1, "unknown"), views, fallbacks)(kit))).toBe("route unknown has no view")
   })
@@ -149,6 +166,16 @@ describe("the route's frame", () => {
     const at = (href: string): Mounted => ({ ...showing(screen), frame: Option.some({ routeId: "framed", href }) })
     expect(plan(at("/framed"), screen, views, fallbacks)).toMatchObject({ _tag: "Keep", frame: { _tag: "Keep" } })
     expect(plan(at("/framed?tab=a"), screen, views, fallbacks)).toMatchObject({ _tag: "Keep", frame: { _tag: "Mount", href: "/framed" } })
+  })
+
+  it("mounts a frame with the selected renderer on both a new page and a retained one", () => {
+    const adopt = document.createElement("section")
+    const screen = ready(2, "framed")
+    const renderer: ViewRendererShape = { mount: (view, props, existing) => existing ?? view(props) }
+    for (const mounted of [nothing, showing(screen)]) {
+      const result = plan(mounted, screen, views, fallbacks, renderer)
+      expect(result.frame._tag === "Mount" && result.frame.draw(tools, adopt)).toBe(adopt)
+    }
   })
 
   it("is none for a route without one, an address that does not decode, and no route", () => {

@@ -1,6 +1,6 @@
 import type { Description, ElementDescription } from "./Template"
-import type { ViewTools } from "./View"
-import { withLifetime } from "./View"
+import type { ViewTools } from "../../web/View"
+import { withLifetime } from "../../web/View"
 
 const elementOf = (node: Node | null): HTMLElement | null =>
   node?.nodeType === 1 ? node as HTMLElement : null

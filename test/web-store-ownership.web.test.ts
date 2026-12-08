@@ -11,8 +11,6 @@ import type { Renderer } from "../src/router/advanced"
 import { Window } from "happy-dom"
 import { unsafeCoerce } from "../src/router/core/coerce"
 
-const settle = Effect.sleep("100 millis")
-
 const mount = (text: string, root: HTMLElement) => {
   const home = Route.define({ id: "home", load: () => Effect.succeed(text) })
   return WebRouter.layer(WebRouter.define({ routes: [{ path: "/", route: home }], pages: { home: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/"), storage: "memory" })))
@@ -33,8 +31,7 @@ it("two web routers built over one MemoMap each read from a store of their own",
     const scope = yield* Effect.scope
     yield* Layer.buildWithMemoMap(mount("uno", one), memo, scope)
     yield* Layer.buildWithMemoMap(mount("dos", two), memo, scope)
-    yield* settle
-    expect([one.textContent, two.textContent]).toEqual(["uno", "dos"])
+    yield* Effect.promise(() => expect.poll(() => [one.textContent, two.textContent]).toEqual(["uno", "dos"]))
   }).pipe(Effect.scoped)))
 
 it("two routers given one store share its entries, and so does whoever else reads it", () =>
@@ -54,8 +51,7 @@ it("two routers given one store share its entries, and so does whoever else read
     const context = yield* Layer.build(
       Layer.merge(Layer.fresh(app(one)), Layer.fresh(app(two))).pipe(Layer.provideMerge(Layer.merge(Store.layerMemory, Greeting.layer))),
     )
-    yield* settle
-    expect([one.textContent, two.textContent, fetches]).toEqual(["hola 1", "hola 1", 1])
+    yield* Effect.promise(() => expect.poll(() => [one.textContent, two.textContent, fetches]).toEqual(["hola 1", "hola 1", 1]))
     // A panel given the same store reads the entry the routers loaded, without a fetch.
     expect(yield* Greeting.get({}).pipe(Effect.provide(context))).toBe("hola 1")
     expect(fetches).toBe(1)
@@ -78,7 +74,7 @@ it("a renderer made over the mount's views table draws every screen", () =>
     } })
     const context = yield* Layer.build(WebRouter.layer(site, { root, renderer }).pipe(Layer.provide(Layer.merge(platformOf("https://app.test/"), Store.layerMemory))))
     const router = yield* WebRouter.typed(site).pipe(Effect.provide(context))
-    yield* settle
+    yield* router.firstScreen
     yield* router.navigate("/otra")
     expect(root.textContent).toBe("otra")
     expect(calls).toEqual(["prepare home", "show first", "prepare other", "show navigation"])
@@ -98,7 +94,6 @@ it("a router drawn in another window's document keeps what it holds in that wind
       // The other window's document: its history and storage are the router's.
       Layer.provide(WebRouter.platform({ document: unsafeCoerce<Document>(other.document), navigation: Navigation.layerMemory("https://app.test/"), storage: "session" })),
     ))
-    yield* settle
-    expect(root.textContent).toBe("guardado")
+    yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("guardado"))
     expect([other.sessionStorage.length > 0, sessionStorage.length]).toEqual([true, 0])
   }).pipe(Effect.scoped)))
