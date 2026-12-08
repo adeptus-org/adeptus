@@ -89,6 +89,47 @@ it("tells a page of its content only when that changed, as a layout is", () =>
     yield* app.close
   })))
 
+it("leaves a page whose onUpdate failed without retrying the same content during navigation", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const origin = Route.define({ id: "origin", load: () => Effect.succeed("first") })
+    const destination = Route.define({ id: "destination", load: () => Effect.succeed("next") })
+    const attempts: string[] = []
+    const observed: string[] = []
+    const site = WebRouter.define({
+      router: routerOf([{ path: "/", route: origin }, { path: "/next", route: destination }]),
+      pages: {
+        origin: { views: { ready: props => {
+          const text = document.createTextNode(props.data)
+          props.onUpdate(({ data }) => {
+            attempts.push(data)
+            if (data === "broken") throw new Error("Cannot draw this update")
+            text.data = data
+          })
+          props.onUpdate(({ data }) => observed.push(data))
+          return text
+        } } },
+        destination: { views: { ready: props => document.createTextNode(props.data) } },
+      },
+    })
+    const root = document.createElement("main")
+    const url = new URL("https://app.test/")
+    const platform = WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory(url.href) })
+    const context = yield* Layer.build(WebRouter.layer(site, { root }).pipe(Layer.provide(platform), Layer.provide(Session.anonymous)))
+    const router = yield* site.router.pipe(Effect.provide(context))
+    yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("first"))
+    const key = origin.cacheKey({ params: {}, url })
+    yield* router.store.update(key, () => "broken")
+    yield* Effect.promise(() => expect.poll(() => observed).toEqual(["broken"]))
+    yield* router.store.update(key, () => "recovered")
+    yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("recovered"))
+    yield* router.store.update(key, () => "broken")
+    yield* Effect.promise(() => expect.poll(() => observed).toEqual(["broken", "recovered", "broken"]))
+
+    yield* router.navigate("/next")
+    expect(root.textContent).toBe("next")
+    expect(attempts).toEqual(["broken", "recovered", "broken"])
+  }))))
+
 it("ends what a page subscribed to when its view throws while it is mounted", () =>
   Effect.runPromise(Effect.gen(function*() {
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
