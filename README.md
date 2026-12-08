@@ -20,6 +20,8 @@ npm run demo:stream  # ficha con controles para liberar las operaciones en local
 
 `npm run e2e` usa los navegadores de Playwright: `npx playwright install chromium webkit` la primera vez.
 
+El demo de comercio Switchyard Supply se abre con `npm run dev:supply`. Incluye navegación, SSR y perfiles de red reproducibles. [Guía del demo](supply/README.md)
+
 ## Cómo se usa
 
 Una app es un valor: `WebRouter.define` junta el mapa de sus URLs (qué ruta hay en cada path, qué layout
