@@ -4,6 +4,7 @@ import * as Browser from "../navigation/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/Browser"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
+import * as Session from "../core/Session"
 import { SessionIdentity } from "../core/Session"
 import { Router } from "../core/Router"
 import type { ActionRunOf, Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
@@ -374,7 +375,7 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
   static readonly layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
     app: Definition<Routes, Services, Reads, PR, Layouts>,
     options: Options<Routes>,
-  ): Layer.Layer<WebRouter, MountError, Platform | Services | PR> =>
+  ): Layer.Layer<WebRouter, MountError, Platform | SessionIdentity | Services | PR> =>
     Layer.effect(
       WebRouter,
       Effect.gen(function*() {
@@ -442,6 +443,10 @@ export type StartOptions<Routes extends AnyRoute, Services = never, PR = never> 
   & Options<Routes>
   & PlatformOptions
   & Provide<Services | PR>
+  & {
+    /** The session the router follows (`Session.fromRef`, say). None: `Session.anonymous`. */
+    readonly session?: Layer.Layer<SessionIdentity, unknown, never>
+  }
 
 /** What `navigate` rejects with: the navigation was replaced, or failed at its origin. */
 export type NavigateError<Rt extends AnyRoute> = NavigationAborted | OriginError<ErrorOf<Rt>>
@@ -487,7 +492,8 @@ export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed"
 /**
  * `WebRouter.layer` with Promises, for an app that does not use Effect: builds the
  * layer on `WebRouter.platform` (its options are the same), in a scope of its own,
- * with `provide`'s services, and resolves once the
+ * with `provide`'s services and the `session` given (none: `Session.anonymous`), and
+ * resolves once the
  * outlet is mounted and the router hears navigations. Rejects with a `StartError`
  * (a `NavigationUnsupported` when the browser has no Navigation API: the app draws
  * what it likes in its place).
@@ -506,7 +512,11 @@ export const start = async <Routes extends AnyRoute, Services, Reads, PR = never
   // The app's runtime: what it is asked runs in it, and disposing it interrupts what
   // is under way. A start that fails lets go of whatever it built.
   const runtime = ManagedRuntime.make(
-    WebRouter.layer(app, options).pipe(Layer.provide(services), Layer.provide(WebRouter.platform(options))),
+    WebRouter.layer(app, options).pipe(
+      Layer.provide(services),
+      Layer.provide(options.session ?? Session.anonymous),
+      Layer.provide(WebRouter.platform(options)),
+    ),
   )
   const context = await Effect.runPromise(runtime.contextEffect.pipe(Effect.onError(() => runtime.disposeEffect)))
   // Built from these routes: read typed by them.

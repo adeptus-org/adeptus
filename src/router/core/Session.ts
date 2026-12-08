@@ -14,22 +14,27 @@ import { Context, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect"
 export const Identity = Schema.String
 export type Identity = typeof Identity.Type
 
-/** The identity now, and every change of it. Without a session it is one identity
- * (""), which never changes: the default. */
-export const SessionIdentity = Context.Reference<{
+/**
+ * The identity now, and every change of it: a service the router asks the app for,
+ * as it asks for its history and its store. It is read once, as the router is built,
+ * and followed from then on: given to the router's Layer, never beside it. An app
+ * with no session says so with `anonymous`; `start` does it for one that gives none.
+ */
+export class SessionIdentity extends Context.Service<SessionIdentity, {
   readonly current: Effect.Effect<Identity>
   readonly changes: Stream.Stream<Identity>
-}>("effect-router/SessionIdentity", {
-  defaultValue: () => ({ current: Effect.succeed(""), changes: Stream.empty }),
-})
+}>()("effect-router/SessionIdentity") {}
 
-/** What a session's identity is: the reference's own shape, derived from it. */
+/** What a session's identity is: the service's own shape, derived from it. */
 export type SessionIdentityShape = typeof SessionIdentity.Service
 
 /** The session's identity from a `SubscriptionRef` the app's session writes. */
-export const fromRef = (ref: SubscriptionRef.SubscriptionRef<Identity>): Layer.Layer<never> =>
+export const fromRef = (ref: SubscriptionRef.SubscriptionRef<Identity>): Layer.Layer<SessionIdentity> =>
   Layer.succeed(SessionIdentity, { current: SubscriptionRef.get(ref), changes: SubscriptionRef.changes(ref) })
 
 /** One identity for the whole run: a server's request, say. */
-export const fixed = (identity: Identity): Layer.Layer<never> =>
+export const fixed = (identity: Identity): Layer.Layer<SessionIdentity> =>
   Layer.succeed(SessionIdentity, { current: Effect.succeed(identity), changes: Stream.empty })
+
+/** No session: one identity (""), which never changes. */
+export const anonymous: Layer.Layer<SessionIdentity> = fixed("")

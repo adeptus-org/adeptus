@@ -2,7 +2,7 @@ import { Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Store, Navigation } from "../src/router/advanced"
 import type { AnyRoute, RoutesOfTree, RouterService } from "../src/router"
 
@@ -94,7 +94,7 @@ async function withRouter<A>(
     // goes on with them.
   }).pipe(Effect.provide(f.queries))
   // The cache over a store the test can see: KeyValueStore in memory, on the test's clock.
-  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer()))
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 

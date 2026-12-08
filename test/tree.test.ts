@@ -4,7 +4,7 @@
 import { Effect, Exit, Layer, Option, Schema, Scope } from "effect"
 import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
-import { InvalidTree, Query, Route, Router } from "../src/router"
+import { InvalidTree, Query, Route, Router, Session } from "../src/router"
 import type { AnyRoute, TreeEntry } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { matchChain } from "../src/router/core/Route"
@@ -100,7 +100,7 @@ it("keeps the layout, and its key, while its pages change", () =>
     expect(screen.routeId).toBe("project-edit")
     expect(screen._tag === "Ready" && screen.layouts.map((layout) => [layout.routeId, layout.key])).toEqual([["counted", "counted:7"]])
     expect(layoutLoads).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
 
 class Title extends Query.Service<Title>()("tree/Title", { args: { id: Schema.String }, success: Schema.String }) {
   static readonly layer = this.toLayer(({ id }) => Effect.succeed(`title ${id}`))
@@ -152,7 +152,7 @@ const mounted = <Routes extends AnyRoute, Reads>(app: Definition<Routes, Title, 
   )
 
 it("links one route at the path each app gives it, and reads each router only by its own app", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     expect(appA.href(titledEdit, { id: "7" })).toBe("/projects/7/editar")
     expect(appB.href(titledEdit, { id: "7" })).toBe("/archive/7/editar")
     const scope = yield* Scope.make()
@@ -162,10 +162,10 @@ it("links one route at the path each app gives it, and reads each router only by
     const other = yield* Effect.exit(Effect.provide(WebRouter.typed(appB), context))
     expect(Exit.isFailure(other) && other.cause.reasons[0]?._tag === "Die" && other.cause.reasons[0].defect).toBeInstanceOf(RoutesMismatch)
     yield* Scope.close(scope, Exit.void)
-  })))
+  }), Session.anonymous)))
 
 it("draws the same links on a server and in the browser, from the same app", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const handle = ServerRouter.handler(appB, { template: `<!doctype html><html><body><main id="view"></main></body></html>`, dom: parseHTML })
     const response = yield* handle(new Request("https://app.test/archive/7")).pipe(Effect.provide(Title.layer))
     const server = parseHTML(yield* Effect.promise(() => response.text())).document.querySelector("#view a")?.getAttribute("href")
@@ -177,7 +177,7 @@ it("draws the same links on a server and in the browser, from the same app", () 
     expect(server).toBe("/archive/7/editar")
     expect(host.querySelector("a")?.getAttribute("href")).toBe(server)
     yield* Scope.close(scope, Exit.void)
-  })))
+  }), Session.anonymous)))
 
 it("redirects to a route where the router's tree mounts it, typed by the route, on the client and on a server", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -208,7 +208,7 @@ it("redirects to a route where the router's tree mounts it, typed by the route, 
     const response = yield* handle(new Request("https://app.test/privado/7"))
     expect(response.status).toBe(302)
     expect(response.headers.get("location")).toBe("https://app.test/entrar?next=%2Fprivado%2F7")
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
 
 it("a redirect to a route the tree does not mount is a bug of the app's: a defect, not a navigation", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -221,4 +221,4 @@ it("a redirect to a route the tree does not mount is a bug of the app's: a defec
     yield* Effect.exit(router.navigate("/lost"))
     expect(memory.entries()).not.toContain("/elsewhere")
     expect(router.snapshot().screen.routeId).not.toBe("elsewhere")
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))

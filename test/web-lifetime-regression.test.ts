@@ -5,14 +5,14 @@ import { catalogView } from "../src/demo/app/catalog/catalog.view"
 import { atlasId, ProjectId, type ProjectCard } from "../src/demo/app/projects/domain"
 import { app } from "../src/demo/app/app"
 import { project } from "../src/demo/app/projects/routes"
-import { Route } from "../src/router"
+import { Route, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { Page, RoutesMismatch, WebRouter } from "../src/router/web"
 import type { ViewTools } from "../src/router/web"
 import { Views } from "../src/router/web/advanced"
 
 it("refuses a tree that mounts one route twice, and reads the router only by its own tree", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const a = Route.define({ id: "a", load: () => Effect.succeed("a") })
     const b = Route.define({ id: "b", load: () => Effect.succeed("b") })
     const ready = () => document.createElement("p")
@@ -28,10 +28,10 @@ it("refuses a tree that mounts one route twice, and reads the router only by its
     const another = WebRouter.define({ routes: [{ path: "/a", route: a }, { path: "/b", route: b }], pages: { a: { views: { ready } }, b: { views: { ready } } } })
     const exit = yield* Effect.exit(WebRouter.typed(another).pipe(Effect.provide(built)))
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(RoutesMismatch)
-  }).pipe(Effect.scoped)))
+  }).pipe(Effect.scoped), Session.anonymous)))
 
 it("keeps a fragment frame's subscriptions through Loading → Ready and ends them on unmount", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const loaded = yield* Deferred.make<void>()
     const ready = Promise.withResolvers<void>()
     const route = Route.define({
@@ -68,7 +68,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     expect(statuses).toEqual(["Idle", "Pending", "Idle"])
     yield* Scope.close(scope, Exit.void)
     expect(frames[0]!.aborted).toBe(true)
-  })))
+  }), Session.anonymous)))
 
 it("abandons an unmounted lazy import and allows a live reader to install its own result", () =>
   Effect.runPromise(Effect.gen(function*() {

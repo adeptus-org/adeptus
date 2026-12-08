@@ -2,12 +2,12 @@
 // The cases of the Effect 4.2.0 review of 1404368 that need a document.
 import { Effect, Exit, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route } from "../src/router"
+import { Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { WebRouter } from "../src/router/web"
 
 it("a page kept across another search redraws its frame with it, and stays as it was", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const board = Route.define({
       id: "board",
       search: Schema.Struct({ tab: Schema.optional(Schema.String) }),
@@ -56,4 +56,4 @@ it("a page kept across another search redraws its frame with it, and stays as it
     expect(document.activeElement).toBe(input)
     yield* Scope.close(scope, Exit.void)
     host.remove()
-  })))
+  }), Session.anonymous)))

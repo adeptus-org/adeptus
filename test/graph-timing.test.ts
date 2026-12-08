@@ -5,7 +5,7 @@ import { Clock, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { parseHTML } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
@@ -144,7 +144,7 @@ const navigateTo = (
     const layoutResources = ((screen) => screen._tag === "Ready" ? screen.layouts.map((layout) => layout.resources) : [])(router.snapshot().screen)
     if (options.then) yield* Effect.orDie(options.then(router))
     return { committed, log: relative, owner: ownerOf(router), shownWhenCommitted, resources, layoutResources, raw: a.log }
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())))
 }
 
 /** A server answering `href`: when each chunk of its body went out, and the log. */
@@ -166,7 +166,7 @@ const serve = (href: string) => {
       chunks.push({ at: yield* Clock.currentTimeMillis, text: decoder.decode(chunk.value) })
     }
     return { answered, chunks, log: a.log }
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())))
 }
 
 describe("a value read from another: when it starts", () => {

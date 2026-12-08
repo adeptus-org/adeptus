@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Result, Schema, SchemaGetter, Option } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
-import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, type ServicesOf } from "../src/router"
+import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, Session, type ServicesOf } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { match, type Match } from "../src/router/core/Route"
 
@@ -31,7 +31,7 @@ it("reads a single canonical store entry for the route and Query.get with an asy
     id: "by-name", params: Schema.Struct({ name: Schema.String }),
     load: ({ params }) => Route.query(ByName, { name: params.name }),
   })
-  return Effect.runPromise(Effect.gen(function*() {
+  return Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const expected = yield* ByName.keyOfEffect({ name: "ada" })
     expect(ByName.keyOf({ name: "ada" })).toBeNull()
     const address = { params: { name: "ada" }, url: new URL("https://app.test/p/ada") }
@@ -46,7 +46,7 @@ it("reads a single canonical store entry for the route and Query.get with an asy
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
     Navigation.layerMemory("https://app.test/p/ada"), Store.layerMemory,
     ByName.toLayer(() => Effect.sync(() => "loaded " + ++loads)),
-  ))))
+  ))), Session.anonymous))
 })
 
 class Needed extends Context.Service<Needed, string>()("effectful-address/Needed") {}
@@ -99,7 +99,7 @@ it("preserves all validation paths and messages for both an address and an actio
       }),
     }),
   })
-  return Effect.runPromise(Effect.gen(function*() {
+  return Effect.runPromise(Effect.provide(Effect.gen(function*() {
     // Adapted: a match says whether it decoded by its `_tag`; an Invalid one holds why not.
     const tree = Route.tree([{ path: "/p/:id/:slug", route: address }])
     const whyNot = (found: Option.Option<Match>) =>
@@ -123,5 +123,5 @@ it("preserves all validation paths and messages for both an address and an actio
     })
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(
     Navigation.layerMemory("https://app.test/p/1/slug?rows=1&tag=tag"), Store.layerMemory,
-  ))))
+  ))), Session.anonymous))
 })

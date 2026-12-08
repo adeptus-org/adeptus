@@ -40,7 +40,7 @@ it("a storage that refuses a write is said in the log, and memory keeps the valu
 
 it("a load behind a screen that fails is said in the log, and the screen stays", () => {
   const { logged, layer } = capturing()
-  return Effect.runPromise(Effect.gen(function*() {
+  return Effect.runPromise(Effect.provide(Effect.gen(function*() {
     let loads = 0
     const page = Route.define({
       id: "page",
@@ -57,7 +57,7 @@ it("a load behind a screen that fails is said in the log, and the screen stays",
     Effect.scoped,
     Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))),
     Effect.provide(layer),
-  ))
+  ), Session.anonymous))
 })
 
 it("a session whose stream of identities breaks is logged, not lost with its fiber", () => {
@@ -81,7 +81,7 @@ it("a session whose stream of identities breaks is logged, not lost with its fib
 
 it("what a view asks of the cache and fails is logged", () => {
   const { logged, layer } = capturing()
-  return Effect.runPromise(Effect.gen(function*() {
+  return Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const asked = yield* Deferred.make<void>()
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const host = document.createElement("main")
@@ -106,5 +106,5 @@ it("what a view asks of the cache and fails is logged", () => {
     yield* Effect.promise(() => expect.poll(() => logged.some((line) =>
       line.startsWith("Error:") && line.includes("A view's change to the cache failed"))).toBe(true))
     yield* Scope.close(scope, Exit.void)
-  }).pipe(Effect.provide(layer)))
+  }).pipe(Effect.provide(layer)), Session.anonymous))
 })

@@ -1,11 +1,11 @@
-import { Context, Deferred, Effect, Schema, Option } from "effect"
+import { Context, Deferred, Effect, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../../src/router"
+import { Route, Router, Session } from "../../src/router"
 import { Store, Navigation } from "../../src/router/advanced"
 import { matchChain, selectRoute } from "../../src/router/core/Route"
 
-const scope = <A,E>(program: Effect.Effect<A,E,Store.Store | Navigation.Navigation | import("effect/Scope").Scope>) =>
-  Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(Navigation.layerMemory("https://app.test/"))))
+const scope = <A,E>(program: Effect.Effect<A,E,Store.Store | Session.SessionIdentity | Navigation.Navigation | import("effect/Scope").Scope>) =>
+  Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/"))))
 
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 const layoutKeys = (screen: { _tag: string; layouts?: ReadonlyArray<{ key: string }> }) =>
@@ -75,7 +75,7 @@ describe("regresiones del contrato de navegación", () => {
       const router = yield* Router.make({routes:Route.tree([{ path: "/p", layout: layout, children: [{ path: "c", route: child }] }])})
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).not.toBe("Loading"))
       return router.snapshot().screen._tag
-    }).pipe(Effect.scoped, Effect.provide(Navigation.layerMemory("https://app.test/p/c")), Effect.provide(Store.layerMemory))
+    }).pipe(Effect.scoped, Effect.provide(Navigation.layerMemory("https://app.test/p/c")), Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))
     // Adapted to the fix: the type now requires ChildStore, so leaving it out does not compile.
     // @ts-expect-error The child's ChildStore is part of what Router.make needs.
     const unchecked: Effect.Effect<string, never, never> = program

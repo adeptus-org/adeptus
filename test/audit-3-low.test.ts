@@ -3,7 +3,7 @@ import { Cause, Clock, Context, Effect, Exit, Layer, Result, Schema, SchemaGette
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { AsyncQueryKey, InvalidQueryArgs, Query, QueryKeyDefect, RedirectLoop, Route, Router } from "../src/router"
+import { AsyncQueryKey, InvalidQueryArgs, Query, QueryKeyDefect, RedirectLoop, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import * as KeyedLock from "../src/router/core/KeyedLock"
 
@@ -68,7 +68,7 @@ it("a route's key is a Result for code that will not throw: its three failures b
 })
 
 it("guards that lead round fail the route with a RedirectLoop, told apart by its tag", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const home = Route.define({ id: "home", load: () => Effect.void })
     const a = Route.define({ id: "a", load: () => Effect.void, guards: [Route.guard(Route.redirect("/b"))] })
     const b = Route.define({ id: "b", load: () => Effect.void, guards: [Route.guard(Route.redirect("/a"))] })
@@ -81,7 +81,7 @@ it("guards that lead round fail the route with a RedirectLoop, told apart by its
     const defect = Cause.findDefect(screen.error.cause)
     expect(Result.isSuccess(defect) && defect.success).toBeInstanceOf(RedirectLoop)
     expect(Result.isSuccess(defect) && defect.success).toMatchObject({ _tag: "RedirectLoop" })
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
 
 it("the store reads one clock, its own, whatever clock the fiber that asks has", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -108,7 +108,7 @@ it("the store reads one clock, its own, whatever clock the fiber that asks has",
   )))
 
 it("a context handed back by a guard never gives its Scope to the loads after it", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     class Token extends Context.Service<Token, string>()("audit3/Token") {}
     const events: Array<string> = []
     const page = Route.define({
@@ -127,4 +127,4 @@ it("a context handed back by a guard never gives its Scope to the loads after it
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "t" })
     // With the load, not with the branch the guard's Scope belongs to.
     expect(events).toEqual(["released"])
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))

@@ -6,7 +6,7 @@ import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
@@ -65,7 +65,7 @@ const handle = ServerRouter.handler(app, {
 
 const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {
-    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(services))
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.merge(services, Session.anonymous)))
     const html = yield* Effect.promise(() => response.text())
     const raw = payloadText(html)
     return { status: response.status, html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
@@ -97,7 +97,7 @@ describe("a query built from others, on a server's render", () => {
   it("is adopted by the client, drawn at once without loading, and a change to a part there reaches it", async () => {
     const { payload } = await render("/projects/3")
     const before = { ...counts }
-    const seen = await Effect.runPromise(Effect.gen(function*() {
+    const seen = await Effect.runPromise(Effect.provide(Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const memory = yield* Navigation.makeMemory("https://app.test/projects/3")
       const router = yield* Router.make({ routes: Route.tree(routes), hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
@@ -109,7 +109,7 @@ describe("a query built from others, on a server's render", () => {
       yield* OwnerOf.invalidate({ id: "o-3" })
       yield* Effect.sleep("20 millis")
       return { first, drawnWithout, after: router.snapshot().screen }
-    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, services)), Effect.provide(TestClock.layer()), Effect.scoped))
+    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, services)), Effect.provide(TestClock.layer()), Effect.scoped), Session.anonymous))
     expect(seen.first).toMatchObject({ _tag: "Ready", routeId: "detail", data: { title: "Project 3", owner: "Owner o-3" } })
     expect(seen.drawnWithout).toEqual(before)
     expect(seen.after).toMatchObject({ _tag: "Ready", data: { title: "Project 3", owner: "Someone else" } })

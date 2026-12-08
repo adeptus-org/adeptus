@@ -4,7 +4,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
@@ -49,14 +49,14 @@ const handle = ServerRouter.handler(app, {
 
 const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {
-    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(ItemById.layer))
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.merge(ItemById.layer, Session.anonymous)))
     const html = yield* Effect.promise(() => response.text())
     const raw = payloadText(html)
     return { status: response.status, html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
   }))
 
 const hydrate = (path: string, payload: ServerPayload) =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory(`https://app.test${path}`)
     const router = yield* Router.make({ routes: Route.tree(routes), hydrate: { identity: payload.identity, entries: payload.entries } }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
@@ -68,7 +68,7 @@ const hydrate = (path: string, payload: ServerPayload) =>
     yield* Effect.exit(router.reload)
     yield* Effect.sleep("20 millis")
     return { first, fetchesBefore, fetchesAfterRetry: fetches.length }
-  }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ItemById.layer)), Effect.scoped))
+  }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ItemById.layer)), Effect.scoped), Session.anonymous))
 
 describe("a first screen that fails on the server", () => {
   it("an error its query declares: drawn with its status, shipped typed, adopted without loading again", async () => {

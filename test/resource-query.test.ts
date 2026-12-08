@@ -3,7 +3,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
@@ -49,7 +49,7 @@ const run = <A>(a: ReturnType<typeof app>, body: (router: RouterService<AnyRoute
     )
     yield* Effect.sleep("40 millis")
     return yield* body(router)
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())))
 
 describe("a resource read from a query", () => {
   it("two routes that name it apart share one entry and one fetch", () => {

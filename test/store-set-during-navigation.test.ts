@@ -3,7 +3,7 @@
 // one its load answered before the change.
 import { Deferred, Effect, Fiber, Layer } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 it("a store.set between the page's load and the commit is what the committed screen draws", () =>
@@ -29,4 +29,4 @@ it("a store.set between the page's load and the commit is what the committed scr
     yield* Fiber.join(going)
     const screen = router.snapshot().screen
     expect(screen._tag === "Ready" && screen.data).toBe("changed meanwhile")
-  }).pipe(Effect.provide(Store.layerMemory), Effect.scoped)))
+  }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.scoped)))

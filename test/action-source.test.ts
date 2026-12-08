@@ -1,6 +1,6 @@
 import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
@@ -92,5 +92,5 @@ it("keeps a state for each source of one intent, and the latest run of one sourc
     })()))
     expect(router.snapshot().runs.map((run) => run.source)).toEqual([heart, toggle])
     expect(router.snapshot().actions["/item#favorite"]?.status).toBe("done")
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
 

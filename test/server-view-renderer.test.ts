@@ -1,6 +1,6 @@
 import { Cause, Deferred, Effect, Exit, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route } from "../src/router"
+import { Query, Route, Session } from "../src/router"
 import { regionAttributes, ViewRenderer } from "../src/router/renderer"
 import { renderer as templateRenderer } from "../src/router/renderer/template"
 import { ServerRouter } from "../src/router/server"
@@ -28,7 +28,7 @@ it("interrupts an asynchronous view renderer when its request aborts before the 
   })
   const controller = new AbortController()
   const request = new Request(url, { signal: controller.signal })
-  const result = Effect.runPromiseExit(ServerRouter.handler(app, { template })(request).pipe(Effect.provide(renderer)))
+  const result = Effect.runPromiseExit(Effect.provide(ServerRouter.handler(app, { template })(request).pipe(Effect.provide(renderer)), Session.anonymous))
   await started.promise
   controller.abort()
   await stopped.promise
@@ -68,7 +68,7 @@ it("round-trips renderer-selected region ids as HTML attributes on late patches"
       }
     }),
   })
-  const response = await Effect.runPromise(ServerRouter.handler(app, { template })(new Request(url)).pipe(Effect.provide(renderer)))
+  const response = await Effect.runPromise(Effect.provide(ServerRouter.handler(app, { template })(new Request(url)).pipe(Effect.provide(renderer)), Session.anonymous))
   expect(released).toBe(false)
   const text = response.text()
   await Effect.runPromise(Deferred.succeed(gate, undefined))

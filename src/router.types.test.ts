@@ -178,6 +178,7 @@ import { Layer } from "effect"
 import { BrowserNavigation, InvalidPages, NavigationUnsupported, NoDocument, Page, RootNotFound, start, WebRouter } from "./router/web"
 import type { Platform, PlatformError } from "./router/web"
 import type { InvalidRoutes } from "./router"
+import { Session } from "./router"
 import { Navigation } from "./router/advanced"
 
 const inner = Route.define({ id: "inner", params, load: () => Effect.succeed(1) })
@@ -270,14 +271,17 @@ const localized = WebRouter.define({
 
 export function startTyped(catalog: Layer.Layer<Catalog>, language: Layer.Layer<Language>) {
   const ok = WebRouter.layer(app, { root: "#view" }).pipe(Layer.provide(WebRouter.platform()))
-  // The layer needs what the loaders need, and fails with what starting can fail with.
-  const services: Layer.Layer<WebRouter, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound, Catalog> = ok
+  // The layer needs what the loaders need and the session it follows, and fails with
+  // what starting can fail with.
+  const services: Layer.Layer<WebRouter, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound, Catalog | Session.SessionIdentity> = ok
   // @ts-expect-error Without Catalog it is not a whole app.
   const whole: Layer.Layer<WebRouter, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound> = ok
   // Pages made by an Effect: what they ask for is asked of the mount too.
-  const withLanguage: Layer.Layer<WebRouter, MountErrors, Platform | Catalog | Language> = WebRouter.layer(localized, { root: "#view" })
+  const withLanguage: Layer.Layer<WebRouter, MountErrors, Platform | Session.SessionIdentity | Catalog | Language> = WebRouter.layer(localized, { root: "#view" })
   // @ts-expect-error Language is asked for.
-  const withoutLanguage: Layer.Layer<WebRouter, MountErrors, Platform | Catalog> = WebRouter.layer(localized, { root: "#view" })
+  const withoutLanguage: Layer.Layer<WebRouter, MountErrors, Platform | Session.SessionIdentity | Catalog> = WebRouter.layer(localized, { root: "#view" })
+  // @ts-expect-error The session is asked for: a router never follows one by default.
+  const withoutSession: Layer.Layer<WebRouter, MountErrors, Platform | Catalog | Language> = WebRouter.layer(localized, { root: "#view" })
 
   // start: the loaders' and the pages' services are required, and typed.
   void start(app, { root: "#view", provide: catalog })
@@ -299,7 +303,7 @@ export function startTyped(catalog: Layer.Layer<Catalog>, language: Layer.Layer<
     }
     return 0
   })
-  return [services, whole, withLanguage, withoutLanguage, program]
+  return [services, whole, withLanguage, withoutLanguage, withoutSession, program]
 }
 
 // The router's type, named by the app.

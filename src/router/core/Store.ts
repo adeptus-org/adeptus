@@ -212,7 +212,8 @@ export class Store extends Context.Service<Store, {
   readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
   /** Moves the store to another session: every load under way is interrupted (its
    * answer, however late, is never written), memory is emptied, its changes and its
-   * patches dropped, and its storage and versions become the session's own. */
+   * patches dropped, and its storage and versions become the session's own. To the
+   * session it already follows, it does nothing. */
   readonly rotate: (identity: string) => Effect.Effect<void>
 }>()("effect-router/Store") {}
 
@@ -1018,7 +1019,7 @@ export const make: Effect.Effect<
       Effect.provideService(Scope.Scope, child),
       Effect.onError((cause) => Scope.close(child, Exit.failCause(cause))),
     )
-    return { service, child }
+    return { identity: id, service, child }
   })
   const rotations = yield* Semaphore.make(1)
   const current = MutableRef.make(yield* acquire(""))
@@ -1047,11 +1048,17 @@ export const make: Effect.Effect<
     touch: (keys) => Effect.suspend(() => service().touch(keys)),
     dependOn: (key, reads) => Effect.suspend(() => service().dependOn(key, reads)),
     dependencies: (key) => Effect.suspend(() => service().dependencies(key)),
-    rotate: (identity) => rotations.withPermits(1)(Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
-      const next = yield* restore(acquire(identity))
-      const old = MutableRef.getAndSet(current, next)
-      yield* Scope.close(old.child, Exit.void)
-    })).pipe(Effect.withSpan("Store.rotate"))),
+    // Moved only to another session: two routers over one store that follow one
+    // session both hear its change, and the second finds the store already the
+    // session's, with what the first loaded for it.
+    rotate: (identity) => rotations.withPermits(1)(Effect.uninterruptibleMask((restore) => Effect.when(
+      Effect.gen(function*() {
+        const next = yield* restore(acquire(identity))
+        const old = MutableRef.getAndSet(current, next)
+        yield* Scope.close(old.child, Exit.void)
+      }),
+      Effect.sync(() => MutableRef.get(current).identity !== identity),
+    ))).pipe(Effect.asVoid, Effect.withSpan("Store.rotate")),
     retainWhile: (holds) => Effect.asVoid(Effect.acquireRelease(
       Effect.sync(() => { consumers.add(holds) }),
       () => Effect.sync(() => { consumers.delete(holds) }),

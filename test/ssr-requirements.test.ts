@@ -1,9 +1,9 @@
 // What ServerRouter.handler asks its caller for: the routes' services and what the
 // request Layer needs, but never the store and history it builds for each request.
-import { Context, Effect, Schema } from "effect"
+import { Context, Effect, Layer, Schema } from "effect"
 import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
-import { Query, Route } from "../src/router"
+import { Query, Route, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
@@ -21,7 +21,7 @@ const handle = ServerRouter.handler(site, {
       const store = yield* Store.Store
       const navigation = yield* Navigation.Navigation
       return () => Effect.succeed(`${navigation.currentUrl().pathname} ${typeof store.read}`)
-    })),
+    })).pipe(Layer.merge(Session.anonymous)),
 })
 
 // Nothing left for the caller: the store and the history are the handler's own.
@@ -56,7 +56,7 @@ const editable = Route.define({
 const drawing = ServerRouter.handler(WebRouter.define({ routes: [{ path: "/", route: editable }], pages: { editable: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } }), {
   template: "<html><body><main id=view></main></body></html>",
   dom: (html) => parseHTML(html),
-  requestLayer: () => Headline.toLayer(() => Effect.succeed("editable")),
+  requestLayer: () => Headline.toLayer(() => Effect.succeed("editable")).pipe(Layer.merge(Session.anonymous)),
 })
 // The server draws it, and runs no action: nothing is asked for the action's writes.
 export const readsOnly: Effect.Effect<Response> = drawing(new Request("https://ssr.test/"))

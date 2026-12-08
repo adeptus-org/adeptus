@@ -4,7 +4,7 @@ import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
@@ -84,7 +84,7 @@ const run = <A>(body: (router: RouterService<typeof counter | typeof reordered>)
       return yield* body(router)
     }).pipe(
       Effect.scoped,
-      Effect.provide(Layer.mergeAll(Store.layer, Server.layer).pipe(
+      Effect.provide(Layer.mergeAll(Store.layer, Server.layer, Session.anonymous).pipe(
         Layer.provideMerge(KeyValueStore.layerMemory),
         Layer.provideMerge(TestClock.layer()),
       )),

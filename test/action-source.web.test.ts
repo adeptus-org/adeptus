@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Route } from "../src/router"
+import { Route, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { WebRouter } from "../src/router/web"
 import type { SubmitStatus } from "../src/router/web"
@@ -61,4 +61,4 @@ it("marks the button that sent an action, and only it, while it runs and when it
     expect(states[0]).toEqual({ _tag: "Idle" })
     expect(states[1]).toEqual({ _tag: "Pending", input: {} })
     expect(states[2]).toMatchObject({ _tag: "Failed", retry: expect.any(Function) })
-  }).pipe(Effect.scoped, Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))

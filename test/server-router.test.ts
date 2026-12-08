@@ -2,7 +2,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
@@ -61,7 +61,7 @@ const handle = ServerRouter.handler(app, { template, dom: (html) => parseHTML(ht
 
 const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {
-    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(ProjectById.layer))
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.merge(ProjectById.layer, Session.anonymous)))
     const html = yield* Effect.promise(() => response.text())
     const raw = payloadText(html)
     const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw)
@@ -109,11 +109,11 @@ describe("ServerRouter.handler", () => {
     const served = await render("/")
     expect(served.payload).toMatchObject({ screen: "Loading", rendered: false, entries: [] })
     expect(homeLoads).toBe(0)
-    await Effect.runPromise(Effect.gen(function*() {
+    await Effect.runPromise(Effect.provide(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/")
       const router = yield* Router.make({ routes: Route.tree(routes) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
-    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped))
+    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped), Session.anonymous))
     expect(homeLoads).toBe(1)
   })
 
@@ -129,7 +129,7 @@ describe("ServerRouter.handler", () => {
       const first = router.snapshot()
       return { first: first.screen, source: first.source }
     }).pipe(
-      Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)),
+      Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer, Session.anonymous)),
       Effect.scoped,
     ))
     expect(screen.first).toMatchObject({ _tag: "Ready", routeId: "detail", data: { title: "Project 2 <b>&</b>" } })
@@ -140,13 +140,13 @@ describe("ServerRouter.handler", () => {
   it("a render shipped for another session is not adopted: the client loads its own", async () => {
     const { payload } = await render("/projects/3")
     fetches.length = 0
-    await Effect.runPromise(Effect.gen(function*() {
+    await Effect.runPromise(Effect.provide(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/projects/3")
       const router = yield* Router.make({ routes: Route.tree(routes), hydrate: { identity: "someone else", entries: payload.entries } }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* router.firstScreen
-    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped))
+    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped), Session.anonymous))
     expect(fetches).toEqual(["3"])
   })
 

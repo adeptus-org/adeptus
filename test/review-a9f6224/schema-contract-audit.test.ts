@@ -1,6 +1,6 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
-import { ActionFailed, LoadDefect, LoadFailed, Route, Router } from "../../src/router"
+import { ActionFailed, LoadDefect, LoadFailed, Route, Router, Session } from "../../src/router"
 import type { AnyRoute } from "../../src/router"
 import { Store, Navigation } from "../../src/router/advanced"
 import { match } from "../../src/router/core/Route"
@@ -20,7 +20,7 @@ const runRouter = <A>(path: string, page: AnyRoute, body: (router: any) => Effec
       Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
     return yield* body(router)
-  })).pipe(Effect.provide(Store.layerMemory)))
+  })).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
 
 it("accepts a legitimate asynchronous param decoder just as effectful decode does", async () => {
   const params = Schema.Struct({ value: asyncText })
@@ -53,7 +53,7 @@ it("settles a POST that uses a valid asynchronous field decoder", async () => {
     const exit = yield* Effect.exit(router.submit("/", form))
     return { value: Exit.isSuccess(exit) ? exit.value : Cause.pretty(exit.cause), status: router.snapshot().actions["/#save"]?.status }
   })
-  const observation = await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Store.layerMemory)))
+  const observation = await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
   expect(observation).toEqual({ value: "abc", status: "done" })
 })
 
@@ -118,7 +118,7 @@ it("a no-schema action receives the form's fields, as strings", async () => {
     form.set("amount", "42")
     return yield* router.submit("/", form)
   })
-  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Store.layerMemory)))).toBe("42")
+  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))).toBe("42")
 })
 
 class Extra extends Context.Service<Extra, { s: string }>()("Extra") {}

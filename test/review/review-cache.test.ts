@@ -1,7 +1,7 @@
 import { Deferred, Effect, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Query, Route, Router } from "../../src/router"
+import { Query, Route, Router, Session } from "../../src/router"
 import { Store, Freshness, Navigation } from "../../src/router/advanced"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
@@ -49,7 +49,7 @@ it("a late network result cannot overwrite a later explicit write", () => run(Ef
   expect(Option.getOrNull(cache.peek(key))?.data).toBe("after edit")
 })))
 
-it("a no-store response opted into route.persist is absent from the browser entry", () => run(Effect.gen(function* () {
+it("a no-store response opted into route.persist is absent from the browser entry", () => run(Effect.provide(Effect.gen(function* () {
   const secret = "private response"
   class Account extends Query.Service<Account>()("review/Account", { success: Schema.String }) {
     static readonly layer = this.toLayer((_, { respond }) => Effect.sync(() => { respond(new Headers({ "cache-control": "no-store" })); return secret }))
@@ -64,7 +64,7 @@ it("a no-store response opted into route.persist is absent from the browser entr
   yield* Effect.yieldNow
   // `?? null`: once fixed, the entry may hold no state at all.
   expect(JSON.stringify(memory.state() ?? null)).not.toContain(secret)
-})))
+}), Session.anonymous)))
 
 it("an expired must-revalidate value cannot be returned as stored in a fresh document", () => run(Effect.gen(function* () {
   const first = yield* Store.make
@@ -129,7 +129,7 @@ it("overlapping version writes in two independent tabs cannot accept the same ol
   expect(yield* a.isCurrent(key, final)).toBe(true)
 })))
 
-it("on a cold reload, a resource found only in durable storage is also revalidated", () => run(Effect.gen(function* () {
+it("on a cold reload, a resource found only in durable storage is also revalidated", () => run(Effect.provide(Effect.gen(function* () {
   const previousTab = yield* Store.make
   let mainRequests = 0, resourceRequests = 0
   class Feed extends Query.Service<Feed>()("review/Feed", { success: Schema.String, staleTime: "1 minute" }) {
@@ -155,14 +155,14 @@ it("on a cold reload, a resource found only in durable storage is also revalidat
   expect(mainRequests).toBe(1)
   expect({ resourceRequests, resource: screen._tag === "Ready" && screen.resources.detail })
     .toEqual({ resourceRequests: 1, resource: { _tag: "Ready", value: "new resource" } })
-})))
+}), Session.anonymous)))
 
 it.each([
   ["HTTP window exhausted", "max-age=0", "exhausted"],
   ["key explicitly expired", "max-age=3600", "expire"],
   ["HTTP SWR", "max-age=0, stale-while-revalidate=60", "swr"],
   ["key marked stale", "max-age=3600", "invalidate"],
-])("%s: refreshing known data asks the fetch to revalidate", (_, cacheControl, step) => run(Effect.gen(function* () {
+])("%s: refreshing known data asks the fetch to revalidate", (_, cacheControl, step) => run(Effect.provide(Effect.gen(function* () {
   const secondRead = yield* Deferred.make<void>()
   const modes: Array<RequestCache | undefined> = []
   const route = Route.define({ id: "docs", key: () => "doc", freshness: "http",
@@ -186,4 +186,4 @@ it.each([
   yield* router.navigate("/docs")
   yield* Deferred.await(secondRead)
   expect(modes).toEqual(["default", "no-cache"])
-})))
+}), Session.anonymous)))

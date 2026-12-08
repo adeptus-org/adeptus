@@ -4,7 +4,7 @@
 // when the app gives it to both.
 import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route } from "../src/router"
+import { Query, Route, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { Dom, WebRouter } from "../src/router/web"
 import type { Renderer } from "../src/router/advanced"
@@ -24,7 +24,7 @@ const platformOf = (start: string) =>
   )
 
 it("two web routers built over one MemoMap each read from a store of their own", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const one = document.createElement("main")
     const two = document.createElement("main")
     const memo = yield* Layer.makeMemoMap
@@ -32,10 +32,10 @@ it("two web routers built over one MemoMap each read from a store of their own",
     yield* Layer.buildWithMemoMap(mount("uno", one), memo, scope)
     yield* Layer.buildWithMemoMap(mount("dos", two), memo, scope)
     yield* Effect.promise(() => expect.poll(() => [one.textContent, two.textContent]).toEqual(["uno", "dos"]))
-  }).pipe(Effect.scoped)))
+  }).pipe(Effect.scoped), Session.anonymous)))
 
 it("two routers given one store share its entries, and so does whoever else reads it", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     let fetches = 0
     class Greeting extends Query.Service<Greeting>()("test/web-platform/Greeting", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.sync(() => `hola ${++fetches}`))
@@ -55,10 +55,10 @@ it("two routers given one store share its entries, and so does whoever else read
     // A panel given the same store reads the entry the routers loaded, without a fetch.
     expect(yield* Greeting.get({}).pipe(Effect.provide(context))).toBe("hola 1")
     expect(fetches).toBe(1)
-  }).pipe(Effect.scoped)))
+  }).pipe(Effect.scoped), Session.anonymous)))
 
 it("a renderer made over the mount's views table draws every screen", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const calls: Array<string> = []
     const home = Route.define({ id: "home", load: () => Effect.succeed("casa") })
     const other = Route.define({ id: "other", load: () => Effect.succeed("otra") })
@@ -78,10 +78,10 @@ it("a renderer made over the mount's views table draws every screen", () =>
     yield* router.navigate("/otra")
     expect(root.textContent).toBe("otra")
     expect(calls).toEqual(["prepare home", "show first", "prepare other", "show navigation"])
-  }).pipe(Effect.scoped)))
+  }).pipe(Effect.scoped), Session.anonymous)))
 
 it("a router drawn in another window's document keeps what it holds in that window's storage", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     class Kept extends Query.Service<Kept>()("test/web-platform/Kept", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.succeed("guardado"))
     }
@@ -96,4 +96,4 @@ it("a router drawn in another window's document keeps what it holds in that wind
     ))
     yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("guardado"))
     expect([other.sessionStorage.length > 0, sessionStorage.length]).toEqual([true, 0])
-  }).pipe(Effect.scoped)))
+  }).pipe(Effect.scoped), Session.anonymous)))

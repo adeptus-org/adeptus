@@ -4,7 +4,7 @@
 // newer one was drawn, and leave the screen behind the state.
 import { Effect, Fiber, Layer, References } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
@@ -43,7 +43,7 @@ const staleDraws = (budget: number) =>
 it("a state is drawn only while it is the router's, whenever a fiber yields", async () => {
   const wrong: Array<number> = []
   for (let budget = 1; budget <= 400; budget++) {
-    const { stale, behind } = await Effect.runPromise(staleDraws(budget))
+    const { stale, behind } = await Effect.runPromise(Effect.provide(staleDraws(budget), Session.anonymous))
     if (stale > 0 || behind) wrong.push(budget)
   }
   expect(wrong).toEqual([])

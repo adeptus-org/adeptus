@@ -1,7 +1,7 @@
 import { Deferred, Effect, Layer, Schema, Stream, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 class Label extends Query.Service<Label>()("regression/label", {
@@ -9,7 +9,7 @@ class Label extends Query.Service<Label>()("regression/label", {
 }) {}
 
 it("publishes updates to the visible query when two pages share their data key and resource name", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const makePage = (id: string) => Route.define({
       id, key: () => "shared-data", load: () => Effect.succeed("initial"),
       resources: () => ({ label: Route.query(Label, { id }) }),
@@ -32,10 +32,10 @@ it("publishes updates to the visible query when two pages share their data key a
     yield* ready("updated-b")
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
     Navigation.layerMemory("https://app.test/a"), Store.layerMemory, Label.toLayer(({ id }) => Effect.succeed(id)),
-  )))))
+  ))), Session.anonymous)))
 
 it("draws no-store resources in their layout and page without writing either to cache or history", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const child = Route.define({
       id: "child", load: () => Effect.succeed("child"),
       resources: () => ({ label: Route.query(Label, { id: "page" }) }),
@@ -56,10 +56,10 @@ it("draws no-store resources in their layout and page without writing either to 
     for (const id of ["layout", "page"]) expect(Option.getOrNull(router.store.peek(Label.keyOf({ id })!))).toBeNull()
     expect(memory.backend.currentState() ?? {}).not.toHaveProperty(["effect-router", "resources", "label"])
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Label.toLayer(({ id }, fetch) =>
-    Effect.sync(() => { fetch.respond(new Headers({ "cache-control": "no-store" })); return id })))))))
+    Effect.sync(() => { fetch.respond(new Headers({ "cache-control": "no-store" })); return id }))))), Session.anonymous)))
 
 it("refreshes a layout query by tag after its page commits", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const gate = yield* Deferred.make<void>()
     const armed = yield* Deferred.make<void>()
     let calls = 0
@@ -86,10 +86,10 @@ it("refreshes a layout query by tag after its page commits", () =>
     yield* Deferred.await(armed)
     yield* Deferred.succeed(gate, undefined)
     yield* shown("value-2")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/area/leaf"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/area/leaf")))), Session.anonymous)))
 
 it("expires a resource at its HTTP max-age minus Age under must-revalidate", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const page = Route.define({ id: "cached", load: () => Effect.void,
       resources: () => ({ label: Route.query(Label, { id: "timed" }) }),
     })
@@ -104,10 +104,10 @@ it("expires a resource at its HTTP max-age minus Age under must-revalidate", () 
     Label.toLayer((_, fetch) => Effect.sync(() => {
       fetch.respond(new Headers({ "cache-control": "max-age=5, must-revalidate", age: "3" }))
       return "timed"
-    })))), Effect.provide(TestClock.layer()))))
+    })))), Effect.provide(TestClock.layer())), Session.anonymous)))
 
 it("rebinds a resource when Store.set changes its arguments on the same screen", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const first = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
     const route = Route.define({
@@ -128,4 +128,4 @@ it("rebinds a resource when Store.set changes its arguments on the same screen",
     yield* router.store.set(Store.key<string>(Label.keyOf({ id: "b" })!), "right")
     yield* visible("right")
     expect(router.snapshot().screen).toMatchObject({ data: "b", resources: { label: { value: "right" } } })
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))

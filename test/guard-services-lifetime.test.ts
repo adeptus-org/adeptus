@@ -1,6 +1,6 @@
 import { Context, Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 class Connection extends Context.Service<Connection, { open: boolean }>()("test/branch/connection") {}
@@ -9,7 +9,7 @@ const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://examp
 const home = Route.define({ id: "home", load: () => Effect.void })
 
 it("holds the mounted layout's service across siblings and releases it after an action still using it", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const opened: Array<{ open: boolean }> = []
     const entered = yield* Deferred.make<void>()
     const allow = yield* Deferred.make<void>()
@@ -56,10 +56,10 @@ it("holds the mounted layout's service across siblings and releases it after an 
     yield* router.navigate("/group/a")
     yield* router.navigate("/")
     expect(opened).toEqual([{ open: false }, { open: false }])
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
 
 it("holds scoped services for a shared resource finishing after its page unmounts", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const entered = yield* Deferred.make<void>()
     const allow = yield* Deferred.make<void>()
     const closed = yield* Deferred.make<void>()
@@ -96,10 +96,10 @@ it("holds scoped services for a shared resource finishing after its page unmount
     yield* Deferred.succeed(allow, undefined)
     expect(yield* Deferred.await(observed)).toBe(true)
     yield* Deferred.await(closed)
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
 
 it("holds a branch's service for a defined query's resource finishing after its page unmounts", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const entered = yield* Deferred.make<void>()
     const allow = yield* Deferred.make<void>()
     const closed = yield* Deferred.make<void>()
@@ -137,10 +137,10 @@ it("holds a branch's service for a defined query's resource finishing after its 
     yield* Deferred.succeed(allow, undefined)
     expect(yield* Deferred.await(observed)).toBe(true)
     yield* Deferred.await(closed)
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
 
 it("releases a branch whose navigation is superseded inside its guard", () =>
-  Effect.runPromise(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const entered = yield* Deferred.make<void>()
     const closed = yield* Deferred.make<void>()
     const blocked = Route.define({
@@ -158,4 +158,4 @@ it("releases a branch whose navigation is superseded inside its guard", () =>
     yield* router.navigate("/")
     expect(yield* Fiber.join(pending)).toMatchObject({ _tag: "NavigationAborted" })
     yield* Deferred.await(closed)
-  }).pipe(Effect.scoped, Effect.provide(app))))
+  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))

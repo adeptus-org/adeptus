@@ -3,7 +3,7 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import type { Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router } from "../src/router"
+import { Query, Route, Router, Session } from "../src/router"
 import type { ServicesOf } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
@@ -53,5 +53,5 @@ describe("the router's own scopes", () => {
       for (const name of ["load", "fetch", "action"]) {
         expect(events).toContain(`close ${name}`)
       }
-    }).pipe(Effect.scoped, Effect.provide(Notes.layer), Effect.provide(Store.layerMemory))))
+    }).pipe(Effect.scoped, Effect.provide(Notes.layer), Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
 })

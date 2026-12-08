@@ -1,7 +1,7 @@
 import { Data, Deferred, Effect, Fiber, Layer, Queue, Schema, Stream } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Store, Navigation } from "../src/router/advanced"
 import type { AnyRoute, RouterService } from "../src/router"
 
@@ -56,7 +56,7 @@ const run = <A>(body: (router: RouterService<R>, t: T) => Effect.Effect<A, unkno
     yield* router.firstScreen
     return yield* body(router, t)
   })
-  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
 

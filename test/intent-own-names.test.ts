@@ -1,7 +1,7 @@
 import { Effect, Layer, Result } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Route, Router } from "../src/router"
+import { Route, Router, Session } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 
 // An intent is a name the page's form sends: whatever it says. Only an action the
@@ -31,7 +31,7 @@ it("an intent that only names something every object has is no route's action", 
     }
     expect(yield* send("save")).toEqual(Result.succeed("saved"))
   })
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))))
+  return Effect.runPromise(Effect.provide(Effect.scoped(Effect.provide(program, Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), Session.anonymous))
 })
 
 it("an action named as something every object has is shared with no layout", () => {
@@ -49,5 +49,5 @@ it("an action named as something every object has is shared with no layout", () 
     yield* router.firstScreen
     expect(yield* router.act(page, "toString", "/page")).toBe("said")
   })
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))))
+  return Effect.runPromise(Effect.provide(Effect.scoped(Effect.provide(program, Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), Session.anonymous))
 })

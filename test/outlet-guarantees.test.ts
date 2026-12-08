@@ -3,7 +3,7 @@
 // reducing its branching (7 Dec 2026). Each of these failed before.
 import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route } from "../src/router"
+import { Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { ViewRenderer } from "../src/router/renderer"
 import { Motion, WebRouter } from "../src/router/web"
@@ -18,7 +18,7 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
   })
 
 it("mounts each nested layout, frame and page using the layer provided to WebRouter", () =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+  Effect.runPromise(Effect.provide(Effect.scoped(Effect.gen(function*() {
     const team = Route.define({ id: "team", load: () => Effect.succeed("Team") })
     const child = Route.define({ id: "member", load: () => Effect.succeed("Ada") })
     const site = WebRouter.define({
@@ -53,7 +53,7 @@ it("mounts each nested layout, frame and page using the layer provided to WebRou
     yield* Effect.promise(() => expect.poll(() =>
       root.querySelector(".rendered > section > .rendered > article > .rendered")?.textContent,
     ).toBe("Ada"))
-  }))))
+  })), Session.anonymous)))
 
 it("tells a page of its content only when that changed, as a layout is", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -72,8 +72,8 @@ it("tells a page of its content only when that changed, as a layout is", () =>
       props.actionState("save", (state) => statuses.push(state._tag))
       return document.createElement("p")
     } } } } })
-    const app = yield* built(WebRouter.layer(site, { root: document.createElement("main") })
-      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
+    const app = yield* built(Layer.provide(WebRouter.layer(site, { root: document.createElement("main") })
+      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))), Session.anonymous))
     const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => tools.length).toBe(1))
     // An action runs and ends: the router's state changes, the page's content does not.
@@ -103,8 +103,8 @@ it("ends what a page subscribed to when its view throws while it is mounted", ()
         } } },
       },
     })
-    const app = yield* built(WebRouter.layer(site, { root: document.createElement("main") })
-      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
+    const app = yield* built(Layer.provide(WebRouter.layer(site, { root: document.createElement("main") })
+      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))), Session.anonymous))
     const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     // Another reader of the same state, called after the outlet: by then the view
@@ -142,8 +142,8 @@ it("ends what a page subscribed to when its frame throws around it", () =>
         } },
       },
     })
-    const app = yield* built(WebRouter.layer(site, { root: document.createElement("main") })
-      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
+    const app = yield* built(Layer.provide(WebRouter.layer(site, { root: document.createElement("main") })
+      .pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))), Session.anonymous))
     const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const seen: Array<boolean | undefined> = []
@@ -167,7 +167,7 @@ it("draws with the document and the base the app gives it", () =>
       return props.document.createElement("p")
     } } } } })
     // A selector is looked up in the document given, and every view draws with it.
-    const given = yield* built(WebRouter.layer(site, { root: "#view" }).pipe(Layer.provide(WebRouter.platform({ document: other, base: new URL("https://base.test/app/"), storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
+    const given = yield* built(Layer.provide(WebRouter.layer(site, { root: "#view" }).pipe(Layer.provide(WebRouter.platform({ document: other, base: new URL("https://base.test/app/"), storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))), Session.anonymous))
     yield* Effect.promise(() => expect.poll(() => seen.length).toBe(1))
     expect(seen[0]!.document).toBe(other)
     expect(seen[0]!.url).toBe("https://base.test/p")
@@ -175,7 +175,7 @@ it("draws with the document and the base the app gives it", () =>
     yield* given.close
     // With no base, the history's own address.
     const host = other.createElement("main")
-    const derived = yield* built(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))))
+    const derived = yield* built(Layer.provide(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))), Session.anonymous))
     yield* Effect.promise(() => expect.poll(() => seen.length).toBe(2))
     expect(seen[1]!.document).toBe(other)
     expect(seen[1]!.url).toBe("https://app.test/p")
@@ -219,7 +219,7 @@ it("moves a screen in the document the outlet draws in", () =>
         next: { views: { ready }, transitions: { enter: Motion.fadeIn({ duration: 77 }) } },
       },
     })
-    const app = yield* built(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))))
+    const app = yield* built(Layer.provide(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ document: other, storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))), Session.anonymous))
     const router = yield* WebRouter.typed(site).pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     yield* router.navigate("/next")

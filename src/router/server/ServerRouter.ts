@@ -142,11 +142,11 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR, Out | Built> | Exclude<In, Built>>
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | SessionIdentity, Out | Built> | Exclude<In, Built>>
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute>(
   app: Definition<Routes, Services, Reads, PR, Layouts>,
   options: HandlerOptions<Routes>,
-): (request: Request) => Effect.Effect<Response, never, Reads | Exclude<PR, Built>>
+): (request: Request) => Effect.Effect<Response, never, Reads | SessionIdentity | Exclude<PR, Built>>
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Out, E, In>(
   app: Definition<Routes, Services, Reads, PR, Layouts>,
   options: HandlerOptions<Routes> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
@@ -476,11 +476,12 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
   options: HandlerOptions<Routes>,
   request: Request,
   routerScope: Scope.Scope,
-): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | Store.Store | Navigation.Navigation | Scope.Scope> =>
+): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | SessionIdentity | Store.Store | Navigation.Navigation | Scope.Scope> =>
   Effect.gen(function*() {
     const url = new URL(request.url)
     const render = crypto.randomUUID()
-    // The session the request is for, as the app provides it (SessionIdentity.fixed, say).
+    // The session the request is for, as the app provides it (`Session.fixed`, say): its
+    // `requestLayer`'s, before the caller's.
     const identity = yield* (yield* SessionIdentity).current
     // The app's pages, made now, in the request's scope and with its services: a table
     // of this request's own.
@@ -573,7 +574,7 @@ const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends A
       const started = new Map<string, Effect.Effect<Store.CacheRead, typeof LoadError.Type>>()
       // Built for one render, which runs no action: what only the routes' actions use
       // is never read, so the server asks for what reading them needs alone.
-      const router = yield* unsafeCoerce<Effect.Effect<Router<Routes>, InvalidRoutes, Store.Store | Navigation.Navigation | Scope.Scope | Reads>>(
+      const router = yield* unsafeCoerce<Effect.Effect<Router<Routes>, InvalidRoutes, Store.Store | Navigation.Navigation | SessionIdentity | Scope.Scope | Reads>>(
         Router.make({
           routes: app.tree,
           resources: false,
