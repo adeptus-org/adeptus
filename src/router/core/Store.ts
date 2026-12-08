@@ -137,10 +137,11 @@ export class Store extends Context.Service<Store, {
    * `E` of the `load` given: a load is shared, so a reader may be handed the failure
    * of the load another reader of the key started, which is typed by that reader's. */
   readonly read: (key: string, options: ReadOptions) => Effect.Effect<CacheRead, unknown>
-  /** Waits for the load of a key in flight, if there is one, however it ends: its
-   * retries included (a load made old while in flight starts again in it), and the
-   * load that replaced it if a forced read did. At once when none is in flight. */
-  readonly settled: (key: string) => Effect.Effect<void>
+  /** Ends every load in flight, and waits for each to end, its finalizers included.
+   * The store stays as it was otherwise: what it holds, and later reads, which load
+   * again. What a server's request does before it releases the services those loads
+   * used, while those services and the store are still there for its own finalizers. */
+  readonly interruptLoads: Effect.Effect<void>
   /** What memory holds and may be drawn, without loading or asking the store, and
    * whether it is past its time. None for a key it does not hold, or holds too old to draw. */
   readonly peek: (key: string) => Option.Option<{ readonly data: unknown; readonly stale: boolean }>
@@ -811,12 +812,7 @@ export const make: Effect.Effect<
 
     const shape = {
       read: (key, options) => Effect.acquireUseRelease(reading(key, 1), () => read(key, options), () => reading(key, -1)),
-      settled: (name) =>
-        Effect.flatMap(FiberMap.get(loads, name), (running) =>
-          Option.match(running, {
-            onNone: () => Effect.void,
-            onSome: (fiber) => Effect.asVoid(Effect.exit(awaitLoad(name, fiber))),
-          })),
+      interruptLoads: FiberMap.clear(loads),
       peek: (name) => {
         const held = peekEntry(name).held
         for (const _ of Option.toArray(held)) used(name)
@@ -995,7 +991,7 @@ export const make: Effect.Effect<
   // current namespace. An operation already in progress retains its original store.
   return {
     read: (...args) => Effect.suspend(() => service().read(...args)),
-    settled: (...args) => Effect.suspend(() => service().settled(...args)),
+    interruptLoads: Effect.suspend(() => service().interruptLoads),
     peek: (name) => service().peek(name),
     knows: (key) => service().knows(key),
     holds: (...args) => Effect.suspend(() => service().holds(...args)),

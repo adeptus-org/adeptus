@@ -166,6 +166,26 @@ it.each(["abort the request", "cancel the reader"] as const)(
   },
 )
 
+it("lets a requestLayer finalizer read a query, with the request's store still there, and answers", async () => {
+  class Held extends Context.Service<Held, {}>()("ssr-lifetime/Held") {}
+  const events: Array<string> = []
+  const Head = Query.define("ssr-lifetime/ClosingHead", { success: Schema.String, fetch: () => Effect.succeed("headline") })
+  const Closing = Query.define("ssr-lifetime/Closing", { success: Schema.String, fetch: () => Effect.sync(() => (events.push("fetch"), "ok")) })
+  const page = Route.define({ id: "closing", load: () => Route.query(Head, {}) })
+  const closing = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { closing: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const handle = ServerRouter.handler(closing, {
+    ...options,
+    requestLayer: () => Layer.effect(Held, Effect.acquireRelease(Effect.succeed({}), () => Effect.gen(function*() {
+      events.push("release")
+      events.push(`read ${yield* Closing.get({}).pipe(Effect.orDie)}`)
+    }))),
+  })
+  const response = await Effect.runPromise(handle(new Request(url)))
+  expect(response.status).toBe(200)
+  await response.text()
+  expect(events).toEqual(["release", "fetch", "read ok"])
+})
+
 it("runs each guard once and supplies its Context to its owner's streamed resources", async () => {
   let guards = 0
   const home = Route.define({
