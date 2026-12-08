@@ -173,6 +173,7 @@ test("the carousel pulses the destination before moving the same world and repla
   assert.equal(await page.evaluate(() => history.length), historyLength)
   await page.goBack()
   await page.waitForURL(url("/"))
+  await page.locator('.sy-catalog[data-mode="surface"]').waitFor()
   await page.goForward()
   await page.waitForURL(url("/products/mile-marker-tee?Size=Medium"))
   await productData(page, "mile-marker-tee", "Mile Marker Tee")
