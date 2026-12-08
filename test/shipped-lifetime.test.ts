@@ -9,6 +9,7 @@ import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 let fetches = 0
 class Feed extends Query.Service<Feed>()("test/lifetime/Feed", { success: Schema.String, freshness: "http" }) {
@@ -25,10 +26,7 @@ const routes = [{ path: "/feed", route: feed }] as const
 const app = WebRouter.define({ router: routerOf(routes), pages: { feed: { views: { ready: (props) => props.document.createTextNode(props.data) } } } })
 
 it("an adopted entry is fresh for what its response said (max-age=2), not the query's 30 seconds", async () => {
-  const handle = ServerRouter.handler(app, {
-    template: `<!doctype html><html><body><main id="view"></main></body></html>`,
-    dom: (html) => parseHTML(html),
-  })
+  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
   const html = await Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request("https://app.test/feed")), (response) => Effect.promise(() => response.text())).pipe(Effect.provide(Feed.layer)), Session.anonymous))
   const raw = payloadText(html)
   const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw)

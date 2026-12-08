@@ -1,19 +1,24 @@
-import { Effect } from "effect"
+import { Effect, Layer, Match, Option } from "effect"
 import { Session } from "../router"
-import { ServerRouter } from "../router/server"
+import { DocumentShell, ServerRouter } from "../router/server"
 import { app } from "./app"
 
 export function render(request: Request, template: string): Promise<Response> {
   const handle = ServerRouter.handler(app, {
-    template,
-    status: ({ screen }) => {
-      if (screen._tag !== "Failed" || screen.error._tag !== "LoadFailed") return
-      const error = screen.error.error
-      if (error._tag !== "MarketError") return
-      if (error.status === 404 || error.status === 429) return error.status
-      return error.kind === "timeout" ? 504 : 502
-    },
+    // A market's own failure says its status: not found and too many requests as they
+    // are, a timeout 504, anything else 502. Any other screen has the default.
+    status: ({ screen }) =>
+      Option.liftPredicate(screen, (one) => one._tag === "Failed").pipe(
+        Option.flatMap((failed) => Option.liftPredicate(failed.error, (error) => error._tag === "LoadFailed")),
+        Option.flatMap((failed) => Option.liftPredicate(failed.error, (error) => error._tag === "MarketError")),
+        Option.map((error) =>
+          Match.value(error).pipe(
+            Match.when({ status: (status: number) => status === 404 || status === 429 }, ({ status }) => status),
+            Match.when({ kind: "timeout" }, () => 504),
+            Match.orElse(() => 502),
+          )),
+      ),
   })
   // The public demo has no session: every request is the same anonymous reader.
-  return Effect.runPromise(handle(request).pipe(Effect.provide(Session.anonymous)))
+  return Effect.runPromise(handle(request).pipe(Effect.provide(Layer.merge(Session.anonymous, DocumentShell.layer(template)))))
 }

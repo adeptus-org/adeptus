@@ -116,11 +116,58 @@ export interface ErrorViewProps<in out E> extends ViewTools {
   /** `ViewUnavailable` only reaches the app's own `errorView`: a route's view that
    * could not be loaded is drawn by it. */
   readonly error: LoadError<E> | InvalidRouteParams | InvalidSearch | ViewUnavailable
-  /** Loads the page again; null when trying again cannot help (a bad URL). */
-  readonly retry: (() => void) | null
+  /** Loads the page again; none when trying again cannot help (a bad URL). */
+  readonly retry: Option.Option<() => void>
 }
 
-export type View<Props> = (props: Props) => Node
+// What a view is ----------------------------------------------------------------
+
+/** A function that draws a view's DOM by itself: what an app writes for an imperative view. */
+export type Draw<Props> = (props: Props) => Node
+
+/** Which renderer describes a view: the family's own name (`effect-router/template`). */
+export const RendererFamily = Schema.NonEmptyString.pipe(Schema.brand("RendererFamily"))
+export type RendererFamily = typeof RendererFamily.Type
+
+/** A view whose own code draws its DOM. */
+export interface DomView<in Props> {
+  readonly _tag: "DomView"
+  readonly draw: Draw<Props>
+}
+
+/** A view a renderer draws from what `describe` says of the route's input: a template,
+ * a component of another library. Only the renderer of its family can draw it. */
+export interface DescribedView<in Props, out Description = unknown> {
+  readonly _tag: "DescribedView"
+  readonly family: RendererFamily
+  readonly describe: (page: Props) => Description
+}
+
+/**
+ * A view of a route, told apart by its tag, never by what is attached to a function:
+ * the renderer draws a `DomView` by calling it, and a `DescribedView` of its own family
+ * from its description. What the app gives as a bare function is a `DomView`.
+ */
+export type View<Props> = DomView<Props> | DescribedView<Props>
+
+/** A view drawn by its own DOM code. */
+export const dom = <Props>(draw: Draw<Props>): DomView<Props> => ({ _tag: "DomView", draw })
+
+/** A view described for a renderer's family. */
+export const described = <Props, Description>(
+  family: RendererFamily, describe: (page: Props) => Description,
+): DescribedView<Props, Description> => ({ _tag: "DescribedView", family, describe })
+
+/** A view as the app gives it: a bare function is its own DOM code. */
+export const viewOf = <Props>(given: View<Props> | Draw<Props>): View<Props> =>
+  Match.value(given).pipe(
+    Match.when(Predicate.isFunction, (draw): View<Props> => dom(draw)),
+    Match.orElse((view) => view),
+  )
+
+/** Whether something is a view: a function, or a value with a view's tag. */
+const isViewLike = (value: unknown): value is View<never> | Draw<never> =>
+  Predicate.isFunction(value) || Predicate.isTagged(value, "DomView") || Predicate.isTagged(value, "DescribedView")
 
 // Views whose code loads when it is needed -------------------------------------
 
@@ -130,14 +177,14 @@ export interface Lazy<V> {
   readonly load: () => Promise<V>
 }
 
-/** A view given at once, or one to load first. */
-export type ViewInput<Props> = View<Props> | Lazy<View<Props>>
+/** A view given at once (a bare function, or a tagged view), or one to load first. */
+export type ViewInput<Props> = View<Props> | Draw<Props> | Lazy<View<Props> | Draw<Props>>
 
 /** Marks a view to load when its route is about to be drawn, in a module of its own:
  * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`. */
 export const lazy = <V>(load: () => Promise<V>): Lazy<V> => ({ _tag: "LazyView", load })
 
-const isLazy = <V>(input: V | Lazy<V>): input is Lazy<V> => Predicate.isTagged(input, "LazyView")
+const isLazy = (input: unknown): input is Lazy<unknown> => Predicate.isTagged(input, "LazyView")
 
 /** One view of a route, as the outlet reads it: there now, or not yet. */
 export interface Slot<Props> {
@@ -191,12 +238,12 @@ const missingSlot = <Props>(routeId: RouteId, state: string): Slot<Props> => ({
 })
 
 /** A view whose module loads when a screen needs it: not here until it has. */
-const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props> => {
+const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props> | Draw<Props>>): Slot<Props> => {
   /** The import's own failure, kept as its cause. */
   const unavailable = (cause: unknown) => new ViewUnavailable({ routeId, reason: reasonOf(cause), cause })
   const loaded = MutableRef.make(Option.none<View<Props>>())
   /** The import under way, and how many wait for it: shared by whoever asks meanwhile. */
-  const pending = MutableRef.make(Option.none<{ readonly promise: Promise<View<Props>>; readonly readers: number }>())
+  const pending = MutableRef.make(Option.none<{ readonly promise: Promise<View<Props> | Draw<Props>>; readonly readers: number }>())
   const acquire = Effect.try({
     try: () => {
       const attempt = Option.getOrElse(MutableRef.get(pending), () => ({ promise: input.load(), readers: 0 }))
@@ -209,7 +256,8 @@ const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props>>): Slot<Props
     acquire,
     ({ promise }) =>
       Effect.tryPromise({ try: () => promise, catch: unavailable }).pipe(
-        Effect.filterOrFail(Predicate.isFunction, (view) => new ViewUnavailable({ routeId, reason: `the module gave ${typeof view}, not a view` })),
+        Effect.filterOrFail(isViewLike, (view) => new ViewUnavailable({ routeId, reason: `the module gave ${typeof view}, not a view` })),
+        Effect.map((given) => viewOf<Props>(given)),
         Effect.tap((view) => Effect.sync(() => MutableRef.set(loaded, Option.some(view)))),
       ),
     () =>
@@ -233,8 +281,14 @@ const slotOf = <Props>(routeId: RouteId, input: ViewInput<Props> | undefined): O
   Option.fromNullishOr(input).pipe(
     Option.flatMap((given): Option.Option<Slot<Props>> =>
       Option.orElse(
-        Option.map(Option.liftPredicate(given, isLazy<View<Props>>), (lazy) => lazySlot(routeId, lazy)),
-        () => Option.map(Option.liftPredicate(given, (view): view is View<Props> => Predicate.isFunction(view)), eagerSlot),
+        Option.map(
+          Option.liftPredicate(given, (value): value is Lazy<View<Props> | Draw<Props>> => isLazy(value)),
+          (lazy) => lazySlot(routeId, lazy),
+        ),
+        () => Option.map(
+          Option.liftPredicate(given, (value): value is View<Props> | Draw<Props> => isViewLike(value)),
+          (view) => eagerSlot(viewOf(view)),
+        ),
       )
     ),
   )

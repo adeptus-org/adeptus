@@ -8,6 +8,7 @@ import { Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 const SECRET = "s3cr3t-token-value"
 const fetches = { account: 0, token: 0 }
@@ -38,10 +39,7 @@ const app = WebRouter.define({ router: routerOf(routes), pages: {
   settings: { views: { ready: (props) => text(props.document, props.data.name) } },
   token: { views: { ready: (props) => text(props.document, Redacted.value(props.data.token)) } },
 } })
-const handle = ServerRouter.handler(app, {
-  template: `<!doctype html><html><body><main id="view"></main></body></html>`,
-  dom: (html) => parseHTML(html),
-})
+const handle = served(ServerRouter.handler(app, {}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
 
 const render = (path: string, warnings: Array<string>) =>
   Effect.runPromise(Effect.gen(function*() {
