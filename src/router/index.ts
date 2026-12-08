@@ -54,6 +54,11 @@ export type {
   ServicesIn,
   ServicesOf,
   TreeEntry,
+  TreeMatch,
+  Matched,
+  InvalidAddress,
+  UnknownAddress,
+  LayoutMatch,
   ValidEntries,
 } from "./core/Route"
 export {
