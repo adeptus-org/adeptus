@@ -101,6 +101,24 @@ async function carouselFitsSheet(page) {
   assert.ok(carousel.y >= sheet.y + sheet.height - 1, "the carousel sits below the sheet")
 }
 
+// Installed before the document: the product title the HTML arrived with, and whether
+// a loading screen was ever drawn, so adoption is told apart from an equal re-render.
+async function watchHydration(page) {
+  await page.addInitScript(() => {
+    const seen = window.__supplyHydration = { title: null, loading: false }
+    new MutationObserver(() => {
+      seen.title ??= document.querySelector(".sy-product h1")
+      if ([...document.querySelectorAll(".route-notice[role=status]")].some(node => node.textContent.includes("Loading"))) seen.loading = true
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+  })
+}
+async function adopted(page) {
+  return page.evaluate(() => {
+    const seen = window.__supplyHydration
+    return { sameTitle: seen.title !== null && seen.title === document.querySelector(".sy-product h1"), loading: seen.loading }
+  })
+}
+
 async function productData(page, slug, name) {
   await panel(page, slug).getByRole("heading", { name, exact: true }).waitFor()
   assert.equal(await panel(page, slug).locator(".sy-plate img").getAttribute("src"), `/art/${slug}.webp`)
@@ -315,8 +333,9 @@ test("every product shows the catalog in API order after entering from a filtere
   await selected(page, last.slug)
 })
 
-test("each carousel visit reads the product again when its HTTP response forbids storage", async t => {
+test("hydration reads no product; each carousel visit reads it again since its HTTP response forbids storage", async t => {
   const page = await shopper(t, { reducedMotion: "reduce" })
+  await watchHydration(page)
   const responses = []
   page.on("response", response => {
     if (new URL(response.url()).pathname.startsWith("/api/products/")) responses.push(response)
@@ -330,7 +349,9 @@ test("each carousel visit reads the product again when its HTTP response forbids
   }
   await visit(page, "/products/relay-radio")
   await productData(page, "relay-radio", "Relay Radio")
-  await expectOneRead("relay-radio")
+  // The server's render answered the first screen: the browser adopted it as it was.
+  assert.deepEqual(responses.map(response => response.url()), [])
+  assert.deepEqual(await adopted(page), { sameTitle: true, loading: false })
   for (const [slug, name] of [
     ["dispatch-cap", "Dispatch Cap"], ["relay-radio", "Relay Radio"], ["dispatch-cap", "Dispatch Cap"],
   ]) {
@@ -338,6 +359,27 @@ test("each carousel visit reads the product again when its HTTP response forbids
     await productData(page, slug, name)
     await expectOneRead(slug)
   }
+})
+
+test("Back to the first product in the same document reads it again", async t => {
+  const page = await shopper(t, { reducedMotion: "reduce" })
+  const reads = []
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/products/")) reads.push(request.url())
+  })
+  await visit(page, "/products/relay-radio")
+  await productData(page, "relay-radio", "Relay Radio")
+  // The carousel replaces its entry: a plain link pushes one, which Back returns from.
+  await page.evaluate(() => {
+    const link = Object.assign(document.createElement("a"), { href: "/products/dispatch-cap", textContent: "Dispatch Cap link" })
+    link.id = "pushed-link"
+    document.body.append(link)
+  })
+  await page.locator("#pushed-link").click()
+  await productData(page, "dispatch-cap", "Dispatch Cap")
+  await page.goBack()
+  await productData(page, "relay-radio", "Relay Radio")
+  assert.deepEqual(reads, [url("/api/products/dispatch-cap"), url("/api/products/relay-radio")])
 })
 
 test("revalidating the catalog beneath a product keeps both arrows and thumbnails working", async t => {
@@ -354,7 +396,7 @@ test("revalidating the catalog beneath a product keeps both arrows and thumbnail
   await visit(page, "/products/survey-compass")
   await productData(page, "survey-compass", "Survey Compass")
   page.off("request", recordRead)
-  assert.deepEqual(initialReads, [url("/api/products/survey-compass")])
+  assert.deepEqual(initialReads, [])
 
   // Only advance the wall clock used by the 30-second catalog cache. HTTP and
   // frame scheduling stay real, so the router must handle its background read.
