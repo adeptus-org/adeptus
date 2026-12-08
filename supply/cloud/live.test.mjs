@@ -15,11 +15,22 @@ test("a direct product document and a cold carousel click cross the API boundary
   const { products } = await response.json()
   const [first, second] = products
   const detailPath = slug => "/api/products/" + slug
-  const firstDetail = await (await fetch(new URL(detailPath(first.slug), api))).json()
+  const firstAnswer = await fetch(new URL(detailPath(first.slug), api))
+  assert.equal(firstAnswer.headers.get("cache-control"), "private, no-store")
+  const firstDetail = await firstAnswer.json()
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage({ reducedMotion: "reduce" })
   page.setDefaultTimeout(15000)
+  // Installed before the document: the title the HTML arrived with, and whether a
+  // loading screen was ever drawn, so adoption is told apart from an equal re-render.
+  await page.addInitScript(() => {
+    const seen = window.__supplyHydration = { title: null, loading: false }
+    new MutationObserver(() => {
+      seen.title ??= document.querySelector(".sy-product h1")
+      if ([...document.querySelectorAll(".route-notice[role=status]")].some(node => node.textContent.includes("Loading"))) seen.loading = true
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+  })
   const documents = []
   const reads = []
   const errors = []
@@ -28,17 +39,16 @@ test("a direct product document and a cold carousel click cross the API boundary
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url())
     if (new URL(request.url()).pathname.startsWith("/api/products/")) reads.push(request.url())
   })
-  const firstProductUrl = new URL(detailPath(first.slug), api).href
-  const hydration = page.waitForResponse(firstProductUrl)
   const document = await page.goto(new URL("/products/" + first.slug, shop).href)
   assert.equal(document.status(), 200)
   assert.ok((await document.text()).includes(firstDetail.description), "SSR contains the full product detail")
   await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
   assert.equal(await page.locator("meta[name=supply-api-origin]").getAttribute("content"), api)
-  const hydratedProduct = await hydration
-  assert.equal(hydratedProduct.status(), 200)
-  assert.equal(await hydratedProduct.headerValue("cache-control"), "private, no-store")
-  assert.deepEqual(reads, [firstProductUrl], "hydration reads the uncacheable product once")
+  assert.deepEqual(reads, [], "hydration adopts the server's render of the uncacheable product without reading it")
+  assert.deepEqual(await page.evaluate(() => {
+    const seen = window.__supplyHydration
+    return { sameTitle: seen.title !== null && seen.title === document.querySelector(".sy-product h1"), loading: seen.loading }
+  }), { sameTitle: true, loading: false })
   await page.getByText("Menu", { exact: true }).click()
   await page.getByRole("button", { name: "Network lab" }).click()
   await page.waitForFunction(() => !document.querySelector("#network-profile").disabled)
@@ -60,11 +70,12 @@ test("a direct product document and a cold carousel click cross the API boundary
   assert.equal(new URL(result.url()).searchParams.get("network"), "slow")
   assert.equal(await result.request().headerValue("cookie"), null)
   assert.match(await result.headerValue("server-timing"), /simulated;dur=1200/)
+  assert.equal(await result.headerValue("cache-control"), "private, no-store")
   await page.locator(`.sy-product[data-product="${second.slug}"] h1`).waitFor()
   assert.equal(await thumbnail.getAttribute("aria-current"), "page")
   assert.equal(await page.locator('[data-carousel-product][aria-busy="true"]').count(), 0)
   assert.equal(documents.length, 1, "carousel navigation stays in the current document")
-  assert.deepEqual(reads, [firstProductUrl, result.url()], "one detail read for hydration and one for the carousel")
+  assert.deepEqual(reads, [result.url()], "no detail read for hydration and one for the carousel")
   assert.deepEqual(errors, [])
   t.diagnostic(`SSR on ${shop}, carousel GET ${result.url()}`)
 })

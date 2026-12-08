@@ -51,7 +51,10 @@ test("a cold PDP renders from the API and establishes its first-party session be
   assert.ok(html.includes('name="supply-api-origin" content="' + api + '"'))
   const paired = cookie.split(";")[0]
   assert.ok(!html.includes(paired.split("=")[1]))
-  assert.ok(reads.some(r => new URL(r.url).pathname === "/api/products/relay-radio"))
+  // One detail read for the document, before any other request of this test: the
+  // browser takes the same answer from the payload instead of reading it again.
+  assert.deepEqual(reads.filter(r => new URL(r.url).pathname.startsWith("/api/products/")).map(r => new URL(r.url).pathname), ["/api/products/relay-radio"])
+  assert.match(html, /"initialData":\[\{"key":/)
   assert.equal(reads.find(r => new URL(r.url).pathname === "/api/cart")?.headers.get("cookie"), paired)
   assert.ok(reads.every(r => !r.headers.get("cookie")?.includes("other_app")))
   const head = await request("/products/relay-radio", { method: "HEAD", headers: { cookie: paired } })

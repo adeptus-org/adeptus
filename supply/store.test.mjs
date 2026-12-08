@@ -49,7 +49,7 @@ async function pressInDrawer(page, selector) {
   await page.mouse.click(x, y)
 }
 
-test("direct URLs include their content in the HTML and hydration fetches the no-store product once", async t => {
+test("direct URLs include their content in the HTML and hydration adopts the no-store product without reading it", async t => {
   const direct = await fetch(url("/products/mile-marker-tee?Size=Medium"))
   assert.equal(direct.status, 200)
   const html = await direct.text()
@@ -65,10 +65,23 @@ test("direct URLs include their content in the HTML and hydration fetches the no
     } else await response.arrayBuffer()
   }
   const page = await shopper(t)
+  // The title the HTML arrived with, and whether a loading screen was ever drawn.
+  await page.addInitScript(() => {
+    const seen = window.__supplyHydration = { title: null, loading: false }
+    new MutationObserver(() => {
+      seen.title ??= document.querySelector(".sy-product h1")
+      if ([...document.querySelectorAll(".route-notice[role=status]")].some(node => node.textContent.includes("Loading"))) seen.loading = true
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+  })
   const reads = []
-  page.on("request", r => { if (/\/api\/(cart|products|catalog)\b/.test(r.url())) reads.push(r.url()) })
+  page.on("request", r => { if (/\/api\/products\//.test(r.url())) reads.push(r.url()) })
   await visit(page, "/products/relay-radio")
-  assert.deepEqual(reads, [url("/api/products/relay-radio")])
+  await page.waitForTimeout(200)
+  assert.deepEqual(reads, [])
+  assert.deepEqual(await page.evaluate(() => {
+    const seen = window.__supplyHydration
+    return { sameTitle: seen.title !== null && seen.title === document.querySelector(".sy-product h1"), loading: seen.loading }
+  }), { sameTitle: true, loading: false })
 })
 
 test("rows, zoom and browser history return the shopper to their catalog", async t => {
