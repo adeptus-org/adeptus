@@ -127,6 +127,45 @@ it("keeps a request's service alive for a defined query's late resource until it
   expect(closed).toBe(true)
 })
 
+it.each(["abort the request", "cancel the reader"] as const)(
+  "%s: a defined query's late resource ends, cleanup included, before the request's service is released",
+  async (stop) => {
+    class Connection extends Context.Service<Connection, { open: boolean }>()("ssr-lifetime/CancelledConnection") {}
+    const events: Array<string> = []
+    const started = Promise.withResolvers<void>()
+    const finalized = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    const Head = Query.define("ssr-lifetime/CancelledHead", { success: Schema.String, fetch: () => Effect.succeed("headline") })
+    const Late = Query.define("ssr-lifetime/CancelledLate", {
+      success: Schema.String,
+      fetch: () => Effect.flatMap(Connection, (connection) => Effect.ensuring(
+        Effect.andThen(Effect.sync(() => { events.push(`start open=${connection.open}`); started.resolve() }), Effect.never),
+        Effect.sync(() => { events.push(`cleanup open=${connection.open}`); finalized.resolve() }),
+      )),
+    })
+    const page = Route.define({ id: "cancelled", load: () => Route.query(Head, {}), resources: () => ({ late: Route.query(Late, {}) }) })
+    const cancelled = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { cancelled: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+    const handle = ServerRouter.handler(cancelled, {
+      ...options,
+      requestLayer: () => Layer.effect(Connection, Effect.acquireRelease(
+        Effect.sync((): { open: boolean } => ({ open: true })),
+        (connection) => Effect.sync(() => { connection.open = false; events.push("release"); released.resolve() }),
+      )),
+    })
+    const controller = new AbortController()
+    const response = await Effect.runPromise(handle(new Request(url, { signal: controller.signal })))
+    await started.promise
+    if (stop === "abort the request") controller.abort()
+    else {
+      const reader = response.body!.getReader()
+      await reader.read()
+      await reader.cancel()
+    }
+    await Promise.all([finalized.promise, released.promise])
+    expect(events).toEqual(["start open=true", "cleanup open=true", "release"])
+  },
+)
+
 it("runs each guard once and supplies its Context to its owner's streamed resources", async () => {
   let guards = 0
   const home = Route.define({

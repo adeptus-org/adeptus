@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, FiberSet, Layer, Match, MutableRef, Option, Order, Predicate, Ref, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Duration, Effect, Exit, Fiber, FiberSet, Layer, Match, MutableRef, Option, Order, Predicate, Ref, Schema } from "effect"
 import type { Scope } from "effect"
 import { unsafeCoerce } from "./coerce"
 import { appServices } from "./services"
@@ -323,15 +323,16 @@ export const read = (
       unsafeCoerce<Effect.Effect<unknown, unknown, never>>(Effect.updateContext(effect, (own: Context.Context<unknown>) => Context.merge(services, own)))
     // A load this read starts runs with this read's services, which the read's own
     // scope may release (a Layer it was provided). It lends them: a read that leaves
-    // while its load runs waits for that load before it goes, so what the load uses
-    // is released after its last use, and the readers that joined it get its answer.
-    // A read that only joined a load lends nothing, and leaves at once.
-    const lent = yield* Deferred.make<void>()
+    // while its load runs waits for that load to settle before it goes, its every
+    // attempt included (one made old in flight starts again with the same services),
+    // so what the load uses is released after its last use, and the readers that
+    // joined it get its answer. A read that only joined a load lends nothing, and
+    // leaves at once.
     const started = MutableRef.make(false)
     const lending = <A, E, R>(load: Effect.Effect<A, E, R>) =>
       Effect.suspend(() => {
         MutableRef.set(started, true)
-        return Effect.ensuring(load, Deferred.succeed(lent, undefined))
+        return load
       })
     const got = yield* Effect.onInterrupt(store.read(key, {
       staleMillis: definition.staleMillis,
@@ -352,7 +353,7 @@ export const read = (
         heard.bind(bound)
         return data
       }))),
-    }), () => Effect.when(Deferred.await(lent), Effect.sync(() => options.lends === true && MutableRef.get(started))))
+    }), () => Effect.when(store.settled(key), Effect.sync(() => options.lends === true && MutableRef.get(started))))
     // Told to a load that listens: which entry it read, and whether it may be kept.
     yield* Effect.forEach(Option.toArray(reads), (listening) =>
       Effect.flatMap(store.version(key), (version) =>

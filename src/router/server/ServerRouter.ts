@@ -153,12 +153,20 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // A child MemoMap can reuse its parent's Store. Private layers need a new root.
       const memo = yield* Layer.makeMemoMap
       const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Store.layerMemory)
-      const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
+      // The request's own store and history, in a scope of their own: the loads under
+      // way in that store use the request's services, so closing the request ends them
+      // first (interrupted, and awaited), and only then releases what its `requestLayer`
+      // acquired, which was built after them and would otherwise go first.
+      const stores = yield* Scope.fork(scope)
+      const local = yield* Layer.buildWithMemoMap(privateLayers, memo, stores)
       const reply = respond(app, options, request)
       return yield* Option.match(Option.fromNullishOr(options.requestLayer), {
         onNone: () => Effect.provide(reply, local),
         onSome: (layer) => Effect.flatMap(
-          Layer.buildWithMemoMap(layer(request), memo, scope).pipe(Effect.provide(local)),
+          Layer.buildWithMemoMap(layer(request), memo, scope).pipe(
+            Effect.provide(local),
+            Effect.tap(() => Scope.addFinalizerExit(scope, (exit) => Scope.close(stores, exit))),
+          ),
           (services) => Effect.provide(reply, Context.merge(services, local)),
         ),
       })
