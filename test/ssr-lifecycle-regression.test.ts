@@ -288,6 +288,133 @@ it("keeps the request's service through the cleanup of a load another load of it
   expect(trace).toEqual(["replaced cleanup open=true", "release"])
 })
 
+it("stops the render's router when the request closes: a key made old in a finalizer is not loaded again over released services", async () => {
+  class Connection extends Context.Service<Connection, { open: boolean }>()("ssr-lifetime/ClosingConnection") {}
+  const events: Array<string> = []
+  const pendingStarted = Promise.withResolvers<void>()
+  const released = Promise.withResolvers<void>()
+  let fetches = 0
+  const Head = Query.define("ssr-lifetime/ClosingScreen", {
+    success: Schema.String,
+    staleTime: 0,
+    fetch: () => Effect.flatMap(Connection, (connection) => Effect.sync(() => (events.push(`head ${++fetches} open=${connection.open}`), "head"))),
+  })
+  const Pending = Query.define("ssr-lifetime/ClosingPending", {
+    success: Schema.String,
+    fetch: () => Effect.andThen(Effect.sync(() => pendingStarted.resolve()), Effect.ensuring(Effect.never, Effect.gen(function*() {
+      // A finalizer makes the visible query old: no router is there to load it again.
+      yield* Effect.orDie(Head.invalidate({}))
+      yield* Effect.yieldNow
+    }))),
+  })
+  const page = Route.define({ id: "closing-screen", load: () => Route.query(Head, {}), resources: () => ({ pending: Route.query(Pending, {}) }) })
+  const closingApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { "closing-screen": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const handle = ServerRouter.handler(closingApp, {
+    ...options,
+    requestLayer: () => Layer.effect(Connection, Effect.acquireRelease(
+      Effect.sync((): { open: boolean } => ({ open: true })),
+      (connection) => Effect.sync(() => { connection.open = false; events.push("release"); released.resolve() }),
+    )),
+  })
+  const response = await Effect.runPromise(handle(new Request(url)))
+  const reader = response.body!.getReader()
+  await reader.read()
+  await pendingStarted.promise
+  await reader.cancel()
+  await released.promise
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(events).toEqual(["head 1 open=true", "release"])
+})
+
+it("closes a request once: a second signal waits, and a requestLayer finalizer's query still answers", async () => {
+  class Held extends Context.Service<Held, {}>()("ssr-lifetime/HeldTwice") {}
+  const started = Promise.withResolvers<void>()
+  const allow = Promise.withResolvers<string>()
+  const ended = Promise.withResolvers<string>()
+  const Head = Query.define("ssr-lifetime/TwiceHead", { success: Schema.String, fetch: () => Effect.succeed("first") })
+  const Pending = Query.define("ssr-lifetime/TwicePending", { success: Schema.String, fetch: () => Effect.never })
+  const Closing = Query.define("ssr-lifetime/TwiceClosing", {
+    success: Schema.String,
+    fetch: () => Effect.andThen(Effect.sync(() => started.resolve()), Effect.promise(() => allow.promise)),
+  })
+  const page = Route.define({ id: "twice", load: () => Route.query(Head, {}), resources: () => ({ pending: Route.query(Pending, {}) }) })
+  const twiceApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { twice: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const handle = ServerRouter.handler(twiceApp, {
+    ...options,
+    // The backstop closes the request first: nobody reads the body.
+    streamTimeout: "50 millis",
+    requestLayer: () => Layer.effect(Held, Effect.acquireRelease(Effect.succeed({}), () =>
+      Effect.flatMap(Effect.exit(Closing.get({})), (exit) => Effect.sync(() => ended.resolve(exit._tag))))),
+  })
+  const response = await Effect.runPromise(handle(new Request(url)))
+  await started.promise
+  // The second signal, while the first close waits for the finalizer's query.
+  const cancelled = response.body!.cancel()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  allow.resolve("ok")
+  expect(await ended.promise).toBe("Success")
+  await cancelled
+})
+
+it("ends a load a fetch's cleanup starts as the request closes, rather than waiting for it", async () => {
+  class Connection extends Context.Service<Connection, { open: boolean }>()("ssr-lifetime/NestedConnection") {}
+  const events: Array<string> = []
+  const started = Promise.withResolvers<void>()
+  const released = Promise.withResolvers<void>()
+  const Inner = Query.define("ssr-lifetime/NestedInner", {
+    success: Schema.String,
+    // Ends only when interrupted.
+    fetch: () => Effect.flatMap(Connection, (connection) => Effect.andThen(Effect.sync(() => events.push(`inner open=${connection.open}`)), Effect.never)),
+  })
+  const Outer = Query.define("ssr-lifetime/NestedOuter", {
+    success: Schema.String,
+    fetch: () => Effect.ensuring(
+      Effect.andThen(Effect.sync(() => started.resolve()), Effect.never),
+      Effect.andThen(Effect.exit(Inner.get({})), Effect.sync(() => events.push("outer cleanup ended"))),
+    ),
+  })
+  const page = Route.define({ id: "nested", load: () => Route.query(Outer, {}) })
+  const nestedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { nested: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const handle = ServerRouter.handler(nestedApp, {
+    ...options,
+    requestLayer: () => Layer.effect(Connection, Effect.acquireRelease(
+      Effect.sync((): { open: boolean } => ({ open: true })),
+      (connection) => Effect.sync(() => { connection.open = false; events.push("release"); released.resolve() }),
+    )),
+  })
+  const controller = new AbortController()
+  const handled = Effect.runPromiseExit(handle(new Request(url, { signal: controller.signal })))
+  await started.promise
+  controller.abort()
+  await released.promise
+  await handled
+  expect(events).toEqual(["inner open=true", "outer cleanup ended", "release"])
+})
+
+it("an abort before the headers reaches the load a guard waits for", async () => {
+  const log: Array<string> = []
+  const started = Promise.withResolvers<void>()
+  const Policy = Query.define("ssr-lifetime/GuardPolicy", {
+    success: Schema.String,
+    fetch: () => Effect.andThen(Effect.sync(() => started.resolve()), Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => log.push("policy interrupted"))))),
+  })
+  const Head = Query.define("ssr-lifetime/GuardPolicyHead", { success: Schema.String, fetch: () => Effect.succeed("ok") })
+  const page = Route.define({
+    id: "policed",
+    guards: [Route.guard(Effect.as(Effect.orDie(Policy.get({})), Context.empty()))],
+    load: () => Route.query(Head, {}),
+  })
+  const policedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { policed: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+  const handle = ServerRouter.handler(policedApp, options)
+  const controller = new AbortController()
+  const handled = Effect.runPromiseExit(handle(new Request(url, { signal: controller.signal })))
+  await started.promise
+  controller.abort()
+  const exit = await handled
+  expect(Exit.isFailure(exit)).toBe(true)
+  expect(log).toEqual(["policy interrupted"])
+})
+
 it("runs each guard once and supplies its Context to its owner's streamed resources", async () => {
   let guards = 0
   const home = Route.define({

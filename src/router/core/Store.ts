@@ -141,10 +141,11 @@ export class Store extends Context.Service<Store, {
    * `E` of the `load` given: a load is shared, so a reader may be handed the failure
    * of the load another reader of the key started, which is typed by that reader's. */
   readonly read: (key: string, options: ReadOptions) => Effect.Effect<CacheRead, unknown>
-  /** Ends every load in flight, and waits for each to end, its finalizers included.
-   * The store stays as it was otherwise: what it holds, and later reads, which load
-   * again. What a server's request does before it releases the services those loads
-   * used, while those services and the store are still there for its own finalizers. */
+  /** Ends every load in flight, and waits for each to end, its finalizers included:
+   * again, until none is left, also one a load's finalizer started as it ended. The
+   * store stays as it was otherwise: what it holds, and later reads, which load again.
+   * What a server's request does before it releases the services those loads used,
+   * while those services and the store are still there for their own finalizers. */
   readonly interruptLoads: Effect.Effect<void>
   /** What memory holds and may be drawn, without loading or asking the store, and
    * whether it is past its time. None for a key it does not hold, or holds too old to draw. */
@@ -411,6 +412,10 @@ export const make: Effect.Effect<
     // Every load still running, also one another load of its key replaced, which the
     // map no longer names but may still be running its finalizers.
     const running = new Set<Fiber.Fiber<Loaded, unknown>>()
+    // While loads are being ended (`interruptLoads`), one that starts then, a load's
+    // finalizer reading another key, say, is ended too, at once: else the finalizer
+    // that waits for it would wait for ever, and the load ending with it.
+    const endingLoads = MutableRef.make(0)
     /** Starts the load of a key, telling the read that started it and keeping it
      * among those running, all at once: nothing can come between. */
     const started = (name: string, options: ReadOptions) =>
@@ -420,7 +425,10 @@ export const make: Effect.Effect<
             running.add(fiber)
             fiber.addObserver(() => running.delete(fiber))
             options.onLoad?.(fiber)
-          }))))
+          }).pipe(Effect.andThen(Effect.when(
+            Effect.forkDetach(Fiber.interrupt(fiber)),
+            Effect.sync(() => MutableRef.get(endingLoads) > 0),
+          ))))))
     const state = yield* Ref.make<State>({ clock: 0, entries: HashMap.empty(), touched: HashMap.empty() })
 
     // The clock is the one the store was built with (a `TestClock` in tests): read
@@ -827,9 +835,20 @@ export const make: Effect.Effect<
         Effect.suspend(() => Effect.asVoid(shape.expire(names))),
       )
 
+    const endAll: Effect.Effect<void> = Effect.suspend(() =>
+      Bool.match(running.size === 0, {
+        onTrue: () => Effect.void,
+        onFalse: () => Effect.andThen(Fiber.interruptAll([...running]), endAll),
+      }))
+    const interruptLoads = Effect.acquireUseRelease(
+      Effect.sync(() => MutableRef.update(endingLoads, (n) => n + 1)),
+      () => endAll,
+      () => Effect.sync(() => MutableRef.update(endingLoads, (n) => n - 1)),
+    )
+
     const shape = {
       read: (key, options) => Effect.acquireUseRelease(reading(key, 1), () => read(key, options), () => reading(key, -1)),
-      interruptLoads: Effect.suspend(() => Fiber.interruptAll([...running])),
+      interruptLoads,
       peek: (name) => {
         const held = peekEntry(name).held
         for (const _ of Option.toArray(held)) used(name)
