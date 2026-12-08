@@ -1,6 +1,7 @@
 import type { Page, ViewTools } from "../src/router/web"
 import { selectCatalogArtwork } from "./catalog-view"
 import type { Cart, Catalog, Product } from "./data"
+import { nothing, when } from "./optional"
 
 type El = Page.TemplateUI["el"]
 
@@ -128,7 +129,7 @@ function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal)
 
 export function productCarousel(catalog: Catalog, slug: string | undefined, el: El) {
   const products = catalog.products
-  if (!products.length) return null
+  if (!products.length) return nothing
   const index = Math.max(0, products.findIndex(product => product.slug === slug))
   const route = (item: Catalog["products"][number]) => {
     const path = "/products/" + encodeURIComponent(item.slug)
@@ -277,16 +278,16 @@ export function productView(product: Product, url: URL, el: El) {
           el("p", { class: "sy-price" }, amount)),
         gallery(el, product),
         el("p", { class: "sy-description" }, product.description),
-        selected && el("fieldset", { class: "sy-variants" },
+        when(selected, () => el("fieldset", { class: "sy-variants" },
           el("legend", {}, option, el("span", {}, selected.label)),
           ...variants.map(v => el("a", {
             key: v.id, class: "sy-option", href: `${url.pathname}?${new URLSearchParams({ [option]: v.label })}`,
             "aria-current": v.id === selected.id ? "true" : undefined, "data-stock": v.stock > 0 ? "available" : "sold-out",
             "aria-label": v.stock > 0 ? v.label : `${v.label} — Sold out`, ref: replaceVariant,
-          }, v.label))),
+          }, v.label)))),
         el("form", { method: "post", class: "sy-buy", ref: mountMutation },
           ...mutationFields(el, product, selected?.id ?? "", "add"),
-          gift && giftFields(el),
+          when(gift, () => giftFields(el)),
           el("input", { type: "hidden", name: "quantity", value: 1 }),
           el("button", { class: "sy-primary", type: "submit", value: "add", disabled: !available, "data-unavailable": String(!available) },
             el("span", {}, available ? "Add to bag" : "Sold out"), el("span", {}, amount)),
@@ -306,7 +307,7 @@ function cartLine(el: El, line: Cart["lines"][number]) {
     el("div", { class: "sy-cart-line-main" },
       el("div", { class: "sy-cart-line-title" }, el("a", { href }, product.name), el("span", {}, price.format(unitPrice * quantity))),
       el("p", {}, variant?.label ?? variantId),
-      recipient && el("p", { class: "sy-recipient" }, `For ${recipient.name} · ${recipient.email}`, recipient.sendOn && ` · ${recipient.sendOn}`),
+      when(recipient, () => el("p", { class: "sy-recipient" }, `For ${recipient!.name} · ${recipient!.email}`, when(recipient!.sendOn, () => ` · ${recipient!.sendOn}`))),
       el("form", { method: "post", class: "sy-cart-form", ref: mountMutation },
         ...mutationFields(el, product, variantId, "update"),
         el("input", { type: "hidden", name: "lineId", value: lineId }),
@@ -350,7 +351,7 @@ export function checkoutView(cart: Cart, el: El) {
           el("div", { class: "sy-cart-line-main" },
             el("div", { class: "sy-cart-line-title" }, el("strong", {}, product.name), el("span", {}, price.format(unitPrice * quantity))),
             el("p", {}, `${variant?.label ?? variantId} · Qty ${quantity}`),
-            recipient && el("p", {}, `For ${recipient.name} · ${recipient.email}`, recipient.sendOn && ` · ${recipient.sendOn}`)))
+            when(recipient, () => el("p", {}, `For ${recipient!.name} · ${recipient!.email}`, when(recipient!.sendOn, () => ` · ${recipient!.sendOn}`)))))
       })),
       el("div", { class: "sy-cart-total" }, el("span", {}, "Total"), el("strong", {}, price.format(cart.total))),
       el("p", { class: "sy-cart-note" }, "USD"))

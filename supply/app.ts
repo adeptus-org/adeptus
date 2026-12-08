@@ -1,3 +1,4 @@
+import { Option } from "effect"
 import { Motion, Page, WebRouter } from "../src/router/web"
 import type { ErrorViewProps, ViewTools } from "../src/router/web"
 import { catalogView, productBackdrop, stickerView } from "./catalog-view"
@@ -7,6 +8,7 @@ import type { SupplyError } from "./routes"
 import { searchView } from "./search"
 import { filterCatalog } from "./filter"
 import type { Catalog } from "./data"
+import { nothing, when } from "./optional"
 
 const openNetwork = () => document.querySelector<HTMLDialogElement>("#network-panel")?.showModal()
 const brand = (el: Page.TemplateUI["el"]) => el("a", { class: "sy-brand", href: "/", "aria-label": "Switchyard Supply home" },
@@ -80,8 +82,8 @@ const catalogs = <R extends typeof collection | typeof category>(route: R) =>
     const inventory = read(page.resources.confirmed)
     return el("div", { class: "catalog-route", "data-inventory": inventory._tag },
       priced(inventory._tag === "Ready" ? inventory.value : page.data, url, el),
-      inventory._tag === "Failed" && el("p", { class: "catalog-stale", role: "status" },
-        "Showing saved catalog data. Inventory could not be refreshed."))
+      when(inventory._tag === "Failed", () => el("p", { class: "catalog-stale", role: "status" },
+        "Showing saved catalog data. Inventory could not be refreshed.")))
   })
 const info = <R extends typeof about | typeof faq | typeof terms>(route: R) =>
   Page.template(route, (page, { el }) => el("div", { class: "sheet-scene" },
@@ -133,7 +135,7 @@ const error = Page.screen<ErrorViewProps<SupplyError>>((page, { el }) =>
   el("section", { class: "route-notice", role: "alert" },
     el("h1", { tabindex: -1, "data-router-focus": "" }, "Couldn’t open this page"),
     el("p", {}, page.error._tag === "LoadFailed" ? page.error.error.message : page.error.message),
-    page.retry && el("button", { type: "button", on: { click: page.retry } }, "Try again"),
+    Option.match(page.retry, { onNone: () => nothing, onSome: (retry) => el("button", { type: "button", on: { click: retry } }, "Try again") }),
     el("button", { type: "button", on: { click: openNetwork } }, "Network lab"), el("a", { href: "/" }, "Back to the store")))
 const notFound = Page.screen<ViewTools>((_, { el }) => el("section", { class: "route-notice" },
   el("h1", { tabindex: -1, "data-router-focus": "" }, "Page not found"), el("a", { href: "/" }, "Back to the store")))
