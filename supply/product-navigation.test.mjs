@@ -75,6 +75,15 @@ async function fullCarousel(page, products) {
   assert.deepEqual(paths, products.map(product => `/products/${product.slug}`))
 }
 
+async function carouselFitsSheet(page) {
+  const sheet = await page.locator(".sy-product-outlet").boundingBox()
+  const carousel = await page.locator(rail).boundingBox()
+  assert.ok(sheet && carousel)
+  assert.deepEqual([carousel.x, carousel.x + carousel.width], [sheet.x, sheet.x + sheet.width],
+    "the carousel and product sheet share their left and right edges")
+  assert.ok(carousel.y >= sheet.y + sheet.height - 1, "the carousel sits below the sheet")
+}
+
 async function productData(page, slug, name) {
   await panel(page, slug).getByRole("heading", { name, exact: true }).waitFor()
   assert.equal(await panel(page, slug).locator(".sy-plate img").getAttribute("src"), `/art/${slug}.webp`)
@@ -232,6 +241,7 @@ test("every product shows the catalog in API order after entering from a filtere
   await page.locator('.sy-rows a[href="/products/relay-radio"]').click()
   await productData(page, "relay-radio", "Relay Radio")
   await fullCarousel(page, products)
+  await carouselFitsSheet(page)
 
   // A catalog link can cross collection boundaries. Every destination must still
   // expose the same routes, including products outside the originating filter.
@@ -298,6 +308,9 @@ test("on touch with reduced motion the rail stays visible and the camera snaps t
   }, scene)
   const visibleRail = await page.locator(rail).boundingBox()
   assert.ok(visibleRail && visibleRail.y >= 0 && visibleRail.y + visibleRail.height <= 845, "product links fit the initial viewport")
+  await carouselFitsSheet(page)
+  const products = await catalogProducts(page)
+  await fullCarousel(page, products)
   await thumbnail(page, "transit-tote").tap()
   await productData(page, "transit-tote", "Transit Tote")
   await selected(page, "transit-tote")
@@ -305,4 +318,16 @@ test("on touch with reduced motion the rail stays visible and the camera snaps t
   const state = await page.evaluate(() => ({ scroll: scrollY, overflow: document.documentElement.scrollWidth > innerWidth,
     cameraAnimated: window.cameraAnimated, arrivals: window.productArrivals }))
   assert.deepEqual(state, { scroll: 0, overflow: false, cameraAnimated: false, arrivals: [] })
+
+  const track = page.locator(`${rail} .sy-carousel-track`)
+  await track.evaluate(node => node.scrollTo({ left: node.scrollWidth, behavior: "instant" }))
+  const last = products.at(-1)
+  const lastItem = thumbnail(page, last.slug)
+  const itemBox = await lastItem.boundingBox()
+  const trackBox = await track.boundingBox()
+  assert.ok(itemBox && trackBox && itemBox.x >= trackBox.x && itemBox.x + itemBox.width <= trackBox.x + trackBox.width + 1,
+    "horizontal scrolling exposes the entire last thumbnail")
+  await lastItem.tap()
+  await productData(page, last.slug, last.name)
+  await selected(page, last.slug)
 })
