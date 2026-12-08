@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../../src/router"
 import { Navigation, Store } from "../../src/router/advanced"
-import { type ViewProps } from "../../src/router/web"
+import { dom, type ViewProps } from "../../src/router/web"
 import { Dom, Outlet, Views } from "../../src/router/web/advanced"
 
 // From the review of a9f6224. The view was a method, whose parameter is compared
@@ -57,9 +57,9 @@ it("a route view is drawn with what its loader returns", async () => {
     yield* router.firstScreen
     const host = document.createElement("div")
     yield* Outlet.mount(router, host, views, {
-      notFound: () => document.createTextNode("not found"),
-      errorView: () => document.createTextNode("error"),
-      loadingView: () => document.createTextNode("loading"),
+      notFound: dom(() => document.createTextNode("not found")),
+      errorView: dom(() => document.createTextNode("error")),
+      loadingView: dom(() => document.createTextNode("loading")),
     }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
     expect(host.textContent).toBe("ATLAS")
   })).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))

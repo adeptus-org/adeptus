@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 // What the outlet promises a view, whichever of its paths draws it: found while
 // reducing its branching (7 Dec 2026). Each of these failed before.
-import { Effect, Exit, Layer, Scope } from "effect"
+import { Effect, Exit, Layer, Option, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { ViewRenderer } from "../src/router/renderer"
+import { renderer as templateRenderer } from "../src/router/renderer/template"
 import { Motion, WebRouter } from "../src/router/web"
 import type { ViewProps, ViewTools } from "../src/router/web"
 import { install } from "../src/router/web/Motion"
@@ -41,10 +42,11 @@ it("mounts each nested layout, frame and page using the layer provided to WebRou
       },
     })
     const renderer = Layer.succeed(ViewRenderer, {
+      ...templateRenderer,
       mount(view, props) {
         const wrapper = props.document.createElement("div")
         wrapper.className = "rendered"
-        wrapper.append(view(props))
+        wrapper.append(templateRenderer.mount(view, props, Option.none()))
         return wrapper
       },
     })

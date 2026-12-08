@@ -7,6 +7,7 @@ import { Query, Route, Session } from "../src/router"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 class I18n extends Context.Service<I18n, { readonly instance: number; readonly hello: string }>()("ssr-request-pages/I18n") {}
 
@@ -36,11 +37,8 @@ const app = WebRouter.define({
   })),
 })
 
-const handle = ServerRouter.handler(app, {
-  template: "<html><body><main id=view></main></body></html>",
-  dom: (html) => parseHTML(html),
-  requestLayer: (request) => Greeting.layer.pipe(Layer.provideMerge(i18nFor(request)), Layer.merge(Session.anonymous)),
-})
+const handle = served(ServerRouter.handler(app, {
+  requestLayer: (request) => Greeting.layer.pipe(Layer.provideMerge(i18nFor(request)), Layer.merge(Session.anonymous))}), DocumentShell.layerDom({ template: "<html><body><main id=view></main></body></html>", parse: (html) => parseHTML(html) }))
 
 // The request Layer gives what the pages are made with: nothing is left for the caller.
 export const closed: (request: Request) => Effect.Effect<Response> = handle
@@ -64,10 +62,7 @@ const themed = WebRouter.define({
   router: HomeRouter,
   pages: Effect.map(Theme, (theme) => ({ home: { views: { ready: ({ document }) => document.createTextNode(theme) } } })),
 })
-const needing = ServerRouter.handler(themed, {
-  template: "<html><body><main id=view></main></body></html>",
-  dom: (html) => parseHTML(html),
-  requestLayer: (request) => Greeting.layer.pipe(Layer.provideMerge(i18nFor(request)), Layer.merge(Session.anonymous)),
-})
+const needing = served(ServerRouter.handler(themed, {
+  requestLayer: (request) => Greeting.layer.pipe(Layer.provideMerge(i18nFor(request)), Layer.merge(Session.anonymous))}), DocumentShell.layerDom({ template: "<html><body><main id=view></main></body></html>", parse: (html) => parseHTML(html) }))
 // @ts-expect-error What the pages need and the request Layer does not give is the caller's.
 export const open: (request: Request) => Effect.Effect<Response> = needing

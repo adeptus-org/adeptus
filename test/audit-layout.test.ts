@@ -5,7 +5,7 @@ import { expect, it } from "vitest"
 import { Route, Session } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
-import type { View } from "../src/router/web"
+import type { Draw } from "../src/router/web"
 import { routerOf } from "./support/router"
 
 it("draws a layout's view on a reload once its module loads, though route and key are the same", () =>
@@ -13,7 +13,7 @@ it("draws a layout's view on a reload once its module loads, though route and ke
     const child = Route.define({ id: "members", load: () => Effect.succeed("members") })
     const team = Route.define({ id: "team", load: () => Effect.succeed("team") })
     let works = false
-    const frame: View<Page.Props<typeof team, "ready">> = (props) => {
+    const frame: Draw<Page.Props<typeof team, "ready">> = (props) => {
       const element = document.createElement("section")
       element.className = "team"
       element.textContent = props.data
@@ -45,7 +45,7 @@ it("a first screen waits for its page's view though a layout's import failed fir
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const child = Route.define({ id: "members", load: () => Effect.succeed("members") })
     const team = Route.define({ id: "team", load: () => Effect.succeed("team") })
-    const page: View<Page.Props<typeof child, "ready">> = (props) => document.createTextNode(`page ${props.data}`)
+    const page: Draw<Page.Props<typeof child, "ready">> = (props) => document.createTextNode(`page ${props.data}`)
     const site = WebRouter.define({ router: routerOf([{ path: "/team", layout: team, children: [{ path: "members", route: child }] }]), pages: {
       // The layout's import fails at once; the page's comes later.
       team: { views: { ready: Page.lazy(() => Promise.reject(new Error("offline"))) } },

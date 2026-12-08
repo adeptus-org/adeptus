@@ -10,6 +10,7 @@ import { LateEntry, ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import type { AnyRoute, RouterService } from "../src/router"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 class NotesMissing extends Schema.TaggedError<NotesMissing>()("NotesMissing", { artwork: Schema.String }) {}
 
@@ -55,12 +56,9 @@ function app() {
     other: { views: { ready: (props) => props.document.createTextNode(props.data) } },
   } })
   const services = Layer.mergeAll(ProjectOf.layer, NotesOf.layer)
-  const handle = ServerRouter.handler(app, {
-    template: `<!doctype html><html><body><main id="view"></main><script type="module" src="/main.js"></script></body></html>`,
-    dom: (html) => parseHTML(html),
+  const handle = served(ServerRouter.handler(app, {
     // Held until the body ends: a late resource's fetch outlives the handler's Effect.
-    requestLayer: () => services,
-  })
+    requestLayer: () => services}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main><script type="module" src="/main.js"></script></body></html>`, parse: (html) => parseHTML(html) }))
   return { fetches, gate, failNotes: () => (failNotes = true), NotesOf, routes, handle, services }
 }
 

@@ -25,7 +25,7 @@ import * as Transitions from "./Transitions"
 import * as WebStore from "./WebStore"
 import { unsafeCoerce } from "../core/coerce"
 import { LateEntry, ServerPayload } from "../core/ServerPayload"
-import type { ReceivedLate } from "../core/ServerPayload"
+import type { InitialDatum, ReceivedLate } from "../core/ServerPayload"
 import { LATE_QUEUE, PAYLOAD_ID } from "./Transport"
 
 /** Where the store keeps what it holds besides memory: `session` (the default) is
@@ -238,15 +238,44 @@ const initialPayload = (document: Document, address: () => URL, id: string, root
     return Effect.sync(cleanup)
   })
 
+/** The renders of each document whose one-shot answers a router has taken. */
+const takenRenders = new WeakMap<Document, Set<string>>()
+
+/**
+ * The one-shot answers of a server's render (`ServerPayload.initialData`), for the first
+ * router of the document that may take them: of the render's session. Taken by it alone,
+ * even if it later fails or is unmounted: another router over the same document (and the
+ * same payload) asks the network, as any later visit does.
+ */
+const takeInitialData = (document: Document, payload: ServerPayload, identity: string): ReadonlyArray<InitialDatum> => {
+  const taken = takenRenders.get(document) ?? new Set<string>()
+  takenRenders.set(document, taken)
+  return Bool.match(payload.identity === identity && (payload.initialData ?? []).length > 0 && !taken.has(payload.render), {
+    onFalse: () => [],
+    onTrue: () => {
+      taken.add(payload.render)
+      return payload.initialData ?? []
+    },
+  })
+}
+
 /** What the router is handed of a server's render: the entries it shipped go in the
- * store before the first screen is decided. Nothing, with no payload. */
-const hydration = (document: Document, payload: Option.Option<ServerPayload>) =>
+ * store before the first screen is decided, and its one-shot answers, if this router
+ * took them, answer that screen. Nothing, with no payload. */
+const hydration = (document: Document, payload: Option.Option<ServerPayload>, identity: string) =>
   Option.match(payload, {
     onNone: () => Effect.succeed({}),
-    onSome: ({ entries, identity, pending, render }) =>
-      Effect.map(arrivedAt(document, responseStarted(document)), (receivedAt) => ({
-        hydrate: { identity, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late: lateEntriesIn(document) },
-      })),
+    onSome: (shipped) =>
+      Effect.map(arrivedAt(document, responseStarted(document)), (receivedAt) => {
+        const { entries, identity: rendered, pending, render } = shipped
+        const initialData = takeInitialData(document, shipped, identity)
+        return {
+          hydrate: {
+            identity: rendered, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late: lateEntriesIn(document),
+            ...Arr.match(initialData, { onEmpty: () => ({}), onNonEmpty: (initialData) => ({ initialData }) }),
+          },
+        }
+      }),
   })
 
 /** Where the screens are drawn: the element given, or the one its selector finds in the document. */
@@ -360,18 +389,21 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
         onNone: () => transitions,
         onSome: (decorate) => decorate(views, transitions),
       })
+      // The session the router starts in: a server's render is taken only for its own.
+      const session = yield* SessionIdentity
+      const identity = yield* session.current
       // A server's render: the entries it shipped go in the store before the first screen is decided.
-      const router = yield* Router.make({ routes: app.tree, ...(yield* hydration(dom.document, payload)) }).pipe(
+      const router = yield* Router.make({ routes: app.tree, ...(yield* hydration(dom.document, payload, identity)) }).pipe(
         Effect.provideService(Renderer.Renderer, renderer),
       )
-      const identity = Option.isSome(payload) ? yield* (yield* SessionIdentity).current : undefined
-      const adopt = Option.getOrUndefined(Option.filter(payload, (p) =>
-        p.rendered && p.identity === identity))
+      // The server's HTML is adopted only if it drew the screen, for this session.
+      const adopt = yield* Option.match(Option.filter(payload, (shipped) => shipped.rendered), {
+        onNone: () => Effect.succeedNone,
+        onSome: (shipped) => Effect.map(session.current, (identity) => Option.filter(Option.some(shipped), (one) => one.identity === identity)),
+      })
       yield* Outlet.mount(router, root, views, {
-        adopt,
-        notFound: app.screens.notFound ?? defaults.notFound,
-        errorView: defaults.errorViewOf(app.screens.error),
-        loadingView: app.screens.loading ?? defaults.loadingView,
+        adopt: Option.getOrUndefined(adopt),
+        ...defaults.fallbacksOf(app.screens),
         onScreen: options.onScreen,
         pendingAfter: options.pendingAfter,
       })

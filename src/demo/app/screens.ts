@@ -1,11 +1,12 @@
+import { Option } from "effect"
 import { Page } from "../../router/web"
 import type { ViewTools } from "../../router/web"
 import { errorScreen } from "./ui/template"
 
-export const notFoundView = Page.screen((_, { el }) =>
-  errorScreen(el, "Página no encontrada", "Ninguna ruta coincide con esta dirección.", null))
+export const notFoundView = Page.screen((_, ui) =>
+  errorScreen(ui, "Página no encontrada", "Ninguna ruta coincide con esta dirección.", Option.none()))
 
-export const errorView = Page.screen<ViewTools & { readonly error: { readonly message: string }; readonly retry: (() => void) | null }>(({ error, retry }, { el }) =>
-  errorScreen(el, "No se pudo abrir esta página", error.message, retry))
+export const errorView = Page.screen<ViewTools & { readonly error: { readonly message: string }; readonly retry: Option.Option<() => void> }>(({ error, retry }, ui) =>
+  errorScreen(ui, "No se pudo abrir esta página", error.message, retry))
 
 export const loadingView = Page.screen((_, { el }) => el("p", { class: "view-loading", role: "status" }, "Cargando…"))

@@ -5,6 +5,7 @@ import { Route, Router, Session } from "../../src/router"
 import { Navigation, Store } from "../../src/router/advanced"
 import { Dom, Outlet, Views } from "../../src/router/web/advanced"
 import { valueQuery } from "../support/value-query"
+import { dom } from "../../src/router/web"
 
 // Comprobación positiva del tipado. La vista por nombre requiere más de lo que retorna el loader.
 interface Project { title?: string }
@@ -36,7 +37,7 @@ it("un layout recibe el recurso que su propia vista tiene garantizado por tipos"
   return Effect.runPromise(Effect.gen(function*() {
     const router=yield* Router.make({routes:Route.tree([{ path: "/p", layout: layout, children: [{ path: "c", route: child }] }])}).pipe(Effect.provide(label.layer))
     yield* Effect.promise(()=>expect.poll(()=>router.snapshot().screen._tag).toBe("Ready"))
-    yield* Outlet.mount(router,document.createElement("main"),views,{loadingView:()=>document.createTextNode("…"),errorView:()=>document.createTextNode("error"),notFound:()=>document.createTextNode("404")}).pipe(Effect.provide(Dom.layer({document,base:()=>new URL("https://app.test/")})))
+    yield* Outlet.mount(router,document.createElement("main"),views,{loadingView:dom(()=>document.createTextNode("…")),errorView:dom(()=>document.createTextNode("error")),notFound:dom(()=>document.createTextNode("404"))}).pipe(Effect.provide(Dom.layer({document,base:()=>new URL("https://app.test/")})))
     expect(renders[0]).toBeDefined()
   }).pipe(Effect.scoped,Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)),Effect.provide(Navigation.layerMemory("https://app.test/p/c"))))
 })

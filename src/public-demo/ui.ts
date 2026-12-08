@@ -37,11 +37,11 @@ export function marketHeading(el: ElementBuilder, text: string) {
   return el("h1", { class: "view-title", tabindex: -1, "data-router-focus": "" }, text)
 }
 
-export const errorView = Page.screen<ErrorViewProps<MarketError>>((page, { el }) =>
+export const errorView = Page.screen<ErrorViewProps<MarketError>>((page, { el, option }) =>
   el("section", { class: "panel message", "data-testid": "route-error", role: "alert" },
     marketHeading(el, "Mercado no disponible"),
     el("p", {}, page.error.message),
-    page.retry && el("button", { type: "button", on: { click: page.retry } }, "Reintentar"),
+    option(page.retry, (retry) => el("button", { type: "button", on: { click: () => retry() } }, "Reintentar")),
     marketLink(el, page.href(catalog), "← Todos los mercados", "mercados", "back")))
 
 export const loadingView = Page.screen<ViewTools>((_, { el }) =>

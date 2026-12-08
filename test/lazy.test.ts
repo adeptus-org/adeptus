@@ -5,7 +5,7 @@ import { LinkStatus, Route, Session } from "../src/router"
 import type { AnyRoute, RouterService } from "../src/router"
 import { Navigation } from "../src/router/advanced"
 import { Page, WebRouter } from "../src/router/web"
-import type { Definition, View } from "../src/router/web"
+import type { Definition, Draw } from "../src/router/web"
 import { routerOf } from "./support/router"
 
 const text = (value: string) => document.createTextNode(value)
@@ -47,7 +47,7 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
       load: () => Effect.sync(() => ++targetLoads).pipe(Effect.as("target")),
       staleTime: "1 minute",
     })
-    const lazy = flakyModule<View<Page.Props<typeof target, "ready">>>((props) => text(`ready ${props.data}`))
+    const lazy = flakyModule<Draw<Page.Props<typeof target, "ready">>>((props) => text(`ready ${props.data}`))
 
     // The origin draws a link and what its navigation says, with a retry.
     const homeView: Page.View<typeof home> = (props) => {
@@ -111,8 +111,8 @@ it("fails an immediate commit whose module cannot be had, drawn by the app's vie
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const feed = Route.define({ id: "feed", load: () => Effect.succeed("feed"), commit: "immediate" })
-    const ready = flakyModule<View<Page.Props<typeof feed, "ready">>>((props) => text(`ready ${props.data}`))
-    const loading = flakyModule<View<Page.Props<typeof feed, "loading">>>(() => text("feed skeleton"))
+    const ready = flakyModule<Draw<Page.Props<typeof feed, "ready">>>((props) => text(`ready ${props.data}`))
+    const loading = flakyModule<Draw<Page.Props<typeof feed, "loading">>>(() => text("feed skeleton"))
     const app = WebRouter.define({
       router: routerOf([{ path: "/", route: home }, { path: "/feed", route: feed }]),
       pages: {

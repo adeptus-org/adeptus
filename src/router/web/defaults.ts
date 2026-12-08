@@ -2,7 +2,14 @@ import { Option } from "effect"
 import { unsafeCoerce } from "../core/coerce"
 import type { RouteNotFound } from "../core/errors"
 import { screen, type TemplateUI } from "../renderer/template/Template"
-import type { ErrorViewProps, View, ViewTools } from "./View"
+import type { AnyRoute } from "../core/Route"
+import type { Screens } from "./Definition"
+import type { Fallbacks } from "./OutletPlan"
+import { viewOf } from "./View"
+import type { Draw, ErrorViewProps, View, ViewTools } from "./View"
+
+/** What the not-found view is given. */
+export type NotFoundProps = ViewTools & { readonly error: RouteNotFound }
 
 /**
  * The screens an app gets unless it gives its own: an address no route matches, a
@@ -13,7 +20,7 @@ import type { ErrorViewProps, View, ViewTools } from "./View"
 const heading = (ui: TemplateUI, title: string) =>
   ui.el("h1", { tabindex: -1, "data-router-focus": "" }, title)
 
-export const notFound = screen<ViewTools & { readonly error: RouteNotFound }>((_, ui) =>
+export const notFound = screen<NotFoundProps>((_, ui) =>
   ui.el("section", { class: "router-screen" },
     heading(ui, "Página no encontrada"),
     ui.el("p", {}, "Ninguna ruta coincide con esta dirección."),
@@ -22,8 +29,8 @@ export const notFound = screen<ViewTools & { readonly error: RouteNotFound }>((_
 export const errorView = screen<ErrorViewProps<unknown>>(({ error, retry }, ui) =>
   ui.el("section", { class: "router-screen", role: "alert" },
     heading(ui, "No se pudo abrir esta página"),
-    error.message ? ui.el("p", {}, error.message) : null,
-    retry ? ui.el("button", { type: "button", on: { click: retry } }, "Reintentar") : null,
+    ui.option(Option.liftPredicate(error.message, (message) => message !== ""), (message) => ui.el("p", {}, message)),
+    ui.option(retry, (again) => ui.el("button", { type: "button", on: { click: () => again() } }, "Reintentar")),
   ))
 
 export const loadingView = screen((_, ui) =>
@@ -32,8 +39,23 @@ export const loadingView = screen((_, ui) =>
 /** The outlet's error view: the app's, read as any route's (typed by the errors of the
  * tree's routes, the only ones the outlet draws it for), or this one. The one place
  * the app's error view loses its type. */
-export const errorViewOf = <E>(given: View<ErrorViewProps<E>> | undefined): View<ErrorViewProps<unknown>> =>
+export const errorViewOf = <E>(given: View<ErrorViewProps<E>> | Draw<ErrorViewProps<E>> | undefined): View<ErrorViewProps<unknown>> =>
   Option.match(Option.fromUndefinedOr(given), {
     onNone: () => errorView,
-    onSome: (view) => unsafeCoerce<View<ErrorViewProps<unknown>>>(view),
+    onSome: (view) => unsafeCoerce<View<ErrorViewProps<unknown>>>(viewOf(view)),
   })
+
+/** The app's view for an address no route has, or this one. */
+export const notFoundOf = (given: View<NotFoundProps> | Draw<NotFoundProps> | undefined): View<NotFoundProps> =>
+  Option.match(Option.fromUndefinedOr(given), { onNone: () => notFound, onSome: viewOf })
+
+/** The app's loading view, or this one. */
+export const loadingViewOf = (given: View<ViewTools> | Draw<ViewTools> | undefined): View<ViewTools> =>
+  Option.match(Option.fromUndefinedOr(given), { onNone: () => loadingView, onSome: viewOf })
+
+/** The app's own screens, each its own or the router's: what the outlet falls back on. */
+export const fallbacksOf = <Routes extends AnyRoute>(screens: Screens<Routes>): Fallbacks => ({
+  notFound: notFoundOf(screens.notFound),
+  errorView: errorViewOf(screens.error),
+  loadingView: loadingViewOf(screens.loading),
+})

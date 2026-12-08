@@ -11,6 +11,7 @@ import type { AnyRoute, RouterOptions } from "../src/router"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 const withClock = <A, R>(body: Effect.Effect<A, unknown, R>, layer: Layer.Layer<any>) =>
   Effect.runPromise(Effect.gen(function*() {
@@ -98,12 +99,9 @@ describe("a streamed resource that is interrupted on its own", () => {
       load: () => Route.query(Shell, {}),
       resources: () => ({ broken: Route.query(Broken, {}), sound: Route.query(Sound, {}) }),
     })
-    const handle = ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), {
-      template: `<!doctype html><html><body><main id="view"></main></body></html>`,
-      dom: (html) => parseHTML(html),
+    const handle = served(ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), {
       // Held until the body ends: a late resource's fetch outlives the handler's Effect.
-      requestLayer: () => Layer.mergeAll(Shell.layer, Broken.layer, Sound.layer),
-    })
+      requestLayer: () => Layer.mergeAll(Shell.layer, Broken.layer, Sound.layer)}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
     const response = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/")), Session.anonymous))
     const reader = response.body!.getReader()
     const decoder = new TextDecoder()
