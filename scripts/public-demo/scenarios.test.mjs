@@ -1,0 +1,136 @@
+import assert from "node:assert/strict"
+import { it } from "node:test"
+import { apiOrigin, feed, trade } from "../../test/support/coinbase.ts"
+import { catalog, click, detail, inBrowsers, live } from "./browser.mjs"
+import { fixtures } from "./fixtures.mjs"
+
+inBrowsers((current) => {
+  it("filtra el catálogo en memoria, conserva la URL de origen y entrega el recurso después del detalle", async () => {
+    const { page, base } = current()
+    const critical = Promise.withResolvers()
+    const secondary = Promise.withResolvers()
+    const calls = await fixtures(page, async (url) => {
+      if (url.pathname.endsWith("/stats")) await critical.promise
+      if (url.pathname.endsWith("/trades")) await secondary.promise
+    })
+    try {
+      await page.goto(base + catalog)
+      const list = page.getByTestId("catalog")
+      await list.waitFor()
+      await list.locator('input[name="q"]').fill("imposible")
+      await click(list.getByRole("button", { name: "Filtrar" }))
+      await page.getByTestId("empty").waitFor()
+      assert.match(page.url(), /[?&]q=imposible/)
+      await page.evaluate(() => void navigation.back())
+      await list.locator(`a[href="${detail}"]`).first().waitFor()
+      assert.deepEqual(calls, ["/products"])
+      const originUrl = page.url()
+      const request = page.waitForRequest(apiOrigin + "/products/BTC-USD/stats")
+      await click(list.locator(`a[href="${detail}"]`).first())
+      await request
+      assert.equal(page.url(), originUrl)
+      assert.equal(await list.isVisible(), true)
+      critical.resolve()
+      await page.getByTestId("detail").waitFor()
+      await page.locator('[data-testid=trades][data-state=Loading]').waitFor()
+      secondary.resolve()
+      await page.locator('[data-testid=trades][data-state=Ready] [data-trade-id="97"]').waitFor()
+      const before = [...calls]
+      await page.evaluate(() => void navigation.back())
+      await list.waitFor()
+      await page.evaluate(() => void navigation.forward())
+      await page.getByTestId("detail").waitFor()
+      assert.deepEqual(calls, before, "back/forward should reuse fresh values")
+    } finally {
+      critical.resolve()
+      secondary.resolve()
+    }
+  })
+
+  it("muestra un fallo HTTP en la primera pantalla y reintenta la lectura", async () => {
+    const { page, base } = current()
+    let offline = true
+    const calls = await fixtures(page, (url) => {
+      if (offline && url.pathname === "/products") {
+        return { status: 503, json: { message: "Service unavailable" } }
+      }
+    })
+    await page.goto(base + catalog)
+    await page.getByTestId("route-error").waitFor()
+    assert.deepEqual(calls, ["/products"])
+    offline = false
+    await click(page.getByRole("button", { name: "Reintentar", exact: true }))
+    await page.getByTestId("catalog").waitFor()
+    assert.equal(calls.filter((path) => path === "/products").length, 2)
+  })
+
+  it("aísla un recurso fallido de los datos críticos y permite refrescar la lectura", async () => {
+    const { page, base } = current()
+    let unavailable = true
+    let failRefresh = false
+    const release = Promise.withResolvers()
+    const calls = await fixtures(page, async (url) => {
+      if (unavailable && url.pathname.endsWith("/trades")) return { status: 503 }
+      if (failRefresh && url.pathname.endsWith("/stats")) {
+        await release.promise
+        return { status: 503 }
+      }
+    })
+    await page.goto(base + detail)
+    await page.getByTestId("detail").waitFor()
+    await page.locator('[data-testid=trades][data-state=Failed]').waitFor()
+    const history = await page.evaluate(() => navigation.entries().length)
+    failRefresh = true
+    // The router cancels a POST navigation to run its action in place. Locator
+    // auto-wait can then wait for a document navigation that never commits.
+    const state = (testid, tag) => page.waitForFunction(([id, expected]) =>
+      document.querySelector(`[data-testid="${id}"]`)?.dataset.state === expected, [testid, tag])
+    try {
+      await page.getByRole("button", { name: "Actualizar cotización" }).click({ noWaitAfter: true })
+      await state("action-feedback", "Pending")
+      release.resolve()
+      await state("action-feedback", "Failed")
+      unavailable = false
+      failRefresh = false
+      await page.evaluate(() => document.querySelector('[data-testid="retry-action"]').click())
+      await state("action-feedback", "Idle")
+      await state("trades", "Ready")
+      assert.equal(await page.evaluate(() => navigation.entries().length), history)
+      assert.equal(new URL(page.url()).pathname, detail)
+      assert.ok(calls.filter((path) => path.endsWith("/stats")).length >= 3)
+    } finally {
+      release.resolve()
+    }
+  })
+
+  it("filtra el canal, actualiza el DOM, reconecta y cierra la suscripción al salir", { timeout: 25000 }, async () => {
+    const { page, base } = current()
+    await fixtures(page)
+    const subscriptions = []
+    const closed = Promise.withResolvers()
+    await page.routeWebSocket((url) => url.origin === feed, (ws) => {
+      ws.onClose(() => { if (subscriptions.length === 2) closed.resolve() })
+      ws.onMessage((message) => {
+        subscriptions.push(JSON.parse(message))
+        const tick = (id, product_id) => JSON.stringify({ ...trade(id), type: "ticker", product_id })
+        ws.send(JSON.stringify({ type: "subscriptions", channels: [] }))
+        ws.send(tick(24, "SOL-USD"))
+        ws.send(tick(25, "BTC-USD"))
+        ws.send(tick(26, "BTC-USD"))
+        if (subscriptions.length === 1) ws.close({ code: 1000, reason: "Fin de la prueba" })
+      })
+    })
+    await page.goto(base + live)
+    await page.locator('[data-testid=live][data-state=failed]').waitFor()
+    await click(page.getByRole("button", { name: "Reconectar" }))
+    const active = page.locator('[data-testid=live][data-state=live][data-count="2"]')
+    await active.waitFor()
+    assert.equal(await active.locator('[data-trade-id="24"]').count(), 0)
+    assert.equal(await active.locator('[data-trade-id="26"]').count(), 1)
+    assert.equal(subscriptions.length, 2)
+    assert.deepEqual(subscriptions[1].product_ids, ["BTC-USD"])
+    await click(page.locator(`a[href="${detail}"]`).first())
+    await page.getByTestId("detail").waitFor()
+    await closed.promise
+  })
+})

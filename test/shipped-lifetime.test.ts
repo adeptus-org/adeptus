@@ -1,7 +1,7 @@
 // An entry shipped from a server's render keeps the timing its answer had: a query
 // fresh by HTTP for 2 seconds is not fresh for the query's default once adopted.
 import { Effect, Layer, Schema } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML, payloadText } from "./support/html"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
@@ -29,7 +29,7 @@ it("an adopted entry is fresh for what its response said (max-age=2), not the qu
     dom: (html) => parseHTML(html),
   })
   const html = await Effect.runPromise(Effect.flatMap(handle(new Request("https://app.test/feed")), (response) => Effect.promise(() => response.text())).pipe(Effect.provide(Feed.layer)))
-  const raw = html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? ""
+  const raw = payloadText(html)
   const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw)
   expect(payload.entries[0]?.lifetime.freshFor).toBeLessThanOrEqual(2000)
   expect(payload.entries[0]?.lifetime.usableFor).toBeLessThanOrEqual(2000)

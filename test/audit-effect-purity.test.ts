@@ -2,7 +2,7 @@
 // From the second Effect audit (route-query c3f242d): time, logs and state changes
 // go through Effect, so a test owns them.
 import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope, Option } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"

@@ -2,7 +2,7 @@
 // The app's tree: each route at the path the app gives it, checked once, and one map
 // for matching and for linking, on the client and on a server.
 import { Effect, Exit, Layer, Option, Schema, Scope } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
 import { InvalidTree, Query, Route, Router } from "../src/router"
 import type { AnyRoute, TreeEntry } from "../src/router"

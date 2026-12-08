@@ -163,11 +163,13 @@ it.each([
   ["HTTP SWR", "max-age=0, stale-while-revalidate=60", "swr"],
   ["key marked stale", "max-age=3600", "invalidate"],
 ])("%s: refreshing known data asks the fetch to revalidate", (_, cacheControl, step) => run(Effect.gen(function* () {
+  const secondRead = yield* Deferred.make<void>()
   const modes: Array<RequestCache | undefined> = []
   const route = Route.define({ id: "docs", key: () => "doc", freshness: "http",
-    load: ({ cache, respond }) => Effect.sync(() => {
+    load: ({ cache, respond }) => Effect.gen(function* () {
       modes.push(cache)
       respond?.(new Headers({ "cache-control": cacheControl }))
+      if (modes.length === 2) yield* Deferred.succeed(secondRead, undefined)
       return modes.length
     }),
   })
@@ -182,6 +184,6 @@ it.each([
   if (step === "expire") yield* cache.expire(["doc"])
   if (step === "invalidate") yield* cache.invalidate("doc")
   yield* router.navigate("/docs")
-  yield* Effect.sleep("10 millis")
+  yield* Deferred.await(secondRead)
   expect(modes).toEqual(["default", "no-cache"])
 })))

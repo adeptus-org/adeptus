@@ -1,7 +1,7 @@
 // Pages made for each request: a view captures the same instance of a request's
 // service as the queries of that request read.
 import { Context, Effect, Layer, Schema } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src/router"
 import { ServerRouter } from "../src/router/server"

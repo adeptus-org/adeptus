@@ -31,9 +31,14 @@ const AppLive = WebRouter.layer(app, {
   Layer.provideMerge(WebRouter.platform({ storage, navigationMode })),
 )
 
-const outlet = document.querySelector<HTMLElement>("#view")!
 // The page's own building blocks, for what is drawn outside the router.
 const { element, heading } = dom(document)
+
+function showStartupError(title: string, message: string) {
+  const show = () => document.querySelector("#view")?.replaceChildren(heading(title), element("p", "view-description", message))
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show, { once: true })
+  else show()
+}
 
 // Every failure of the start is typed in E: the browser has no Navigation API, the
 // pages are not one per route, or #view is not there.
@@ -42,11 +47,8 @@ const rootFiber = Effect.runFork(
     Effect.provide(AppLive),
     Effect.scoped,
     Effect.catchTags({
-      NavigationUnsupported: (error) =>
-        Effect.sync(() => {
-          outlet.replaceChildren(heading("Navegador no compatible"), element("p", "view-description", error.message))
-        }),
-      InvalidPages: (error) => Effect.sync(() => outlet.replaceChildren(heading("Páginas incompletas"), element("p", "", error.message))),
+      NavigationUnsupported: (error) => Effect.sync(() => showStartupError("Navegador no compatible", error.message)),
+      InvalidPages: (error) => Effect.sync(() => showStartupError("Páginas incompletas", error.message)),
       RootNotFound: (error) => Effect.logError(error.message),
       NoDocument: (error) => Effect.logError(error.message),
     }),

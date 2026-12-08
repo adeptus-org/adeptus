@@ -29,14 +29,16 @@ export interface LinkStateOptions {
   readonly until?: AbortSignal
 }
 
+/** Internal to the web renderer. An element ref can disappear while its page stays mounted. */
+export const withLifetime = Symbol("ViewTools.withLifetime")
+
 /** What every view is given besides its own data. */
 export interface ViewTools {
+  readonly [withLifetime]?: (signal: AbortSignal) => ViewTools
   readonly url: URL
-  /** Aborted when this page, frame or layout is unmounted. */
+  /** Aborted when this view, or the element ref receiving these tools, is unmounted. */
   readonly signal: AbortSignal
-  /** The document to draw with: the page's in a browser, the request's own on a
-   * server. A view makes its nodes with it, never with the global `document`, so the
-   * same view draws in either, and two requests drawn at once never share one. */
+  /** The browser document used for imperative views and element refs. */
   readonly document: Document
   /** Calls `listener` now and whenever the state of a link changes, for as long
    * as the view is on screen. */

@@ -1,127 +1,67 @@
-import { Array as Arr, Option } from "effect"
-import { SubmitStatus } from "../../../router/web"
-import type { Page } from "../../../router/web"
-import { dom } from "../ui/dom"
+import { SubmitStatus, Page } from "../../../router/web"
+import type { ViewTools } from "../../../router/web"
 import { project } from "./routes"
 import type { ProjectSection } from "./routes"
 
-/** Its notes and its team, each as it arrives: typed by the route's `resources`. */
-type ProjectResources = Page.Props<typeof project, "ready">["resources"]
-
-/** The page's address with these sections open, where the app mounts it: none open, no `?open=`. */
-const hrefWith = (props: Page.Props<typeof project, "ready">, open: ReadonlyArray<ProjectSection>) =>
-  props.href(project, { id: props.params.id }, { search: { open: Option.getOrUndefined(Option.liftPredicate(open, Arr.isReadonlyArrayNonEmpty)) } })
-
-/** "Detalles", under the project's layout. */
-export const projectView: Page.View<typeof project> = (props) => {
-  const { element, fragment, section, showList } = dom(props.document)
-  const data = props.data
-  const body = element("div", "detail-body")
-  const meta = element("dl", "detail-meta")
-  const year = element("div", "")
-  year.append(element("dt", "meta-label", "Año"), element("dd", "meta-value", String(data.year)))
-  const favorite = element("div", "")
-  const favoriteValue = element("dd", "meta-value", data.favorite ? "Sí" : "No")
-  favorite.append(element("dt", "meta-label", "Favorito"), favoriteValue)
-  meta.append(year, favorite)
-
-  // An action: a plain POST form whose button is named `intent`. The router runs the
-  // route's `favorite` action; the URL and the history stay where they are. Two
-  // buttons send the same intent, and each says how its own submission goes: the
-  // router knows which one sent it (the navigate event's sourceElement), marks it
-  // (aria-busy, data-router-action) and offers to send it again.
-  const form = element("form", "search favorite-form")
-  form.method = "post"
-  form.action = props.url.pathname
-  // The intent of a submission with no button (form.requestSubmit()).
-  const intent = element("input", "")
-  intent.type = "hidden"
-  intent.name = "intent"
-  intent.value = "favorite"
-  // The first button is the form's default: Enter in the note sends it.
-  const heart = element("button", "favorite-heart", data.favorite ? "♥" : "♡")
-  heart.name = "intent"
-  heart.value = "favorite"
-  heart.setAttribute("aria-label", "Favorito")
-  const note = element("input", "")
-  note.name = "note"
-  note.placeholder = "Nota (Enter envía con ♥)"
-  note.setAttribute("aria-label", "Nota")
-  const toggle = element("button", "favorite-toggle", data.favorite ? "Quitar de favoritos" : "Marcar como favorito")
-  toggle.name = "intent"
-  toggle.value = "favorite"
-  form.append(intent, heart, note, toggle)
-  // Each button says how its own submission goes, and only its own: "Guardando…"
-  // beside the one that sent it, its error, and a retry that sends it again. Nothing
-  // is said by the page for the intent as a whole, so one never speaks for the other.
-  // (Sent with no button, by form.requestSubmit(), the form itself is marked.)
-  for (const [name, button] of [["heart", heart], ["toggle", toggle]] as const) {
-    const status = element("span", "action-status source-status", "")
-    status.setAttribute("role", "status")
-    status.dataset.for = name
-    const retry = element("button", "source-retry", "Reintentar")
-    retry.type = "button"
-    retry.hidden = true
-    retry.dataset.for = name
-    button.after(status, retry)
-    props.submitState(button, (state) => {
-      status.textContent = SubmitStatus.match(state, {
-        Idle: () => "",
-        Pending: () => "Guardando…",
-        Failed: ({ message }) => message,
-      })
-      status.toggleAttribute("data-error", SubmitStatus.guards.Failed(state))
-      // Only a failed one can be sent again: the button is there for it alone.
-      retry.hidden = !SubmitStatus.guards.Failed(state)
-      retry.onclick = SubmitStatus.match(state, { Idle: () => null, Pending: () => null, Failed: ({ retry }) => retry })
+function bindSubmitters(form: HTMLElement, tools: ViewTools) {
+  for (const name of ["heart", "toggle"]) {
+    const button = form.querySelector<HTMLButtonElement>(`.favorite-${name}`)!
+    const status = form.querySelector<HTMLElement>(`.source-status[data-for="${name}"]`)!
+    const retry = form.querySelector<HTMLButtonElement>(`.source-retry[data-for="${name}"]`)!
+    tools.submitState(button, state => {
+      status.textContent = SubmitStatus.match(state, { Idle: () => "", Pending: () => "Guardando…", Failed: ({ message }) => message })
+      status.toggleAttribute("data-error", state._tag === "Failed")
+      retry.hidden = state._tag !== "Failed"
+      retry.onclick = state._tag === "Failed" ? state.retry : null
     })
   }
-  const summaryHeading = element("h2", "detail-heading", "Resumen")
-  summaryHeading.tabIndex = -1
-  summaryHeading.dataset.routerFocus = ""
-  body.append(summaryHeading, element("p", "detail-summary", data.summary), meta, form)
-
-  // Resources: drawn as they arrive. Which sections are open is the page's query
-  // (?open=notes,members): a toggle replaces the entry's address, which updates this
-  // screen in place, so a link, F5, Back and Forward and the server all find them open.
-  const sections: Record<ProjectSection, { details: HTMLDetailsElement; content: HTMLElement }> = {
-    notes: section("Notas del proyecto"),
-    members: section("Equipo"),
-  }
-  const names = Object.keys(sections) as Array<ProjectSection>
-  let open = new Set(props.search.open ?? [])
-  const showOpen = () => {
-    // As an attribute too, so the server's HTML draws them open.
-    for (const name of names) sections[name].details.toggleAttribute("open", open.has(name))
-  }
-  for (const name of names) {
-    const { details } = sections[name]
-    details.dataset.section = name
-    details.addEventListener("toggle", () => {
-      const now = names.filter((key) => sections[key].details.open)
-      if (now.length === open.size && now.every((key) => open.has(key))) return
-      open = new Set(now)
-      props.navigate(hrefWith(props, now), { history: "replace" })
-    })
-  }
-  showOpen()
-
-  const showResources = (resources: ProjectResources) => {
-    showList(sections.notes.content, resources.notes, "Cargando notas…")
-    showList(sections.members.content, resources.members, "Cargando equipo…")
-  }
-  showResources(props.resources)
-  props.onUpdate((next) => {
-    // The data can change in place too: loaded again behind what was kept, or
-    // changed under its key by another route.
-    favoriteValue.textContent = next.data.favorite ? "Sí" : "No"
-    toggle.textContent = next.data.favorite ? "Quitar de favoritos" : "Marcar como favorito"
-    heart.textContent = next.data.favorite ? "♥" : "♡"
-    showResources(next.resources)
-    // Its query changed (Back or Forward, or another link to it): the sections follow.
-    open = new Set(next.search.open ?? [])
-    showOpen()
-  })
-
-  return fragment(body, sections.notes.details, sections.members.details)
 }
+
+export const projectView = Page.template(project, (page, ui) => {
+  const { el } = ui
+  const { data } = page
+  const names: readonly ProjectSection[] = ["notes", "members"]
+  const section = (name: ProjectSection, title: string, pending: string) => el("details", {
+    class: "notes-section", "data-section": name, open: (page.search.open ?? []).includes(name),
+  }, el("summary", { class: "notes-title" }, title), ui.stream(page.resources[name], {
+    loading: () => el("span", { class: "resource-state" }, pending),
+    error: error => el("span", { class: "resource-state", "data-error": "" }, error.message),
+    ready: items => el("ul", { class: "note-list" }, ...items.map(item => el("li", { class: "note-item" }, item))),
+  }, { class: "notes-content", "aria-live": "polite" }))
+
+  function feedback(name: string) {
+    return [
+      el("span", { class: "action-status source-status", role: "status", "data-for": name }),
+      el("button", { class: "source-retry", type: "button", hidden: true, "data-for": name }, "Reintentar"),
+    ]
+  }
+
+  return el("section", {
+    "data-open": (page.search.open ?? []).join(","),
+    ref: (root, tools, signal) => {
+      // Toggle is also delivered when history restores the reflected open attribute.
+      root.addEventListener("toggle", () => {
+        const open = names.filter(name => root.querySelector<HTMLDetailsElement>(`[data-section="${name}"]`)?.open)
+        const selected = (root.dataset.open || "").split(",").filter(Boolean)
+        if (selected.length === open.length && open.every(name => selected.includes(name))) return
+        const href = page.href(project, { id: page.params.id }, { search: { open: open.length ? open : undefined } })
+        tools.navigate(href, { history: "replace" })
+      }, { capture: true, signal })
+    },
+  },
+  el("div", { class: "detail-body" },
+    el("h2", { class: "detail-heading", tabindex: -1, "data-router-focus": "" }, "Resumen"),
+    el("p", { class: "detail-summary" }, data.summary),
+    el("dl", { class: "detail-meta" },
+      el("div", {}, el("dt", { class: "meta-label" }, "Año"), el("dd", { class: "meta-value" }, data.year)),
+      el("div", {}, el("dt", { class: "meta-label" }, "Favorito"), el("dd", { class: "meta-value" }, data.favorite ? "Sí" : "No"))),
+    el("form", { class: "search favorite-form", method: "post", action: page.href(project, { id: page.params.id }), ref: bindSubmitters },
+      el("input", { type: "hidden", name: "intent", value: "favorite" }),
+      el("button", { class: "favorite-heart", name: "intent", value: "favorite", "aria-label": "Favorito" }, data.favorite ? "♥" : "♡"),
+      ...feedback("heart"),
+      el("input", { name: "note", placeholder: "Nota (Enter envía con ♥)", "aria-label": "Nota" }),
+      el("button", { class: "favorite-toggle", name: "intent", value: "favorite" }, data.favorite ? "Quitar de favoritos" : "Marcar como favorito"),
+      ...feedback("toggle"))),
+  section("notes", "Notas del proyecto", "Cargando notas…"),
+  section("members", "Equipo", "Cargando equipo…"))
+})

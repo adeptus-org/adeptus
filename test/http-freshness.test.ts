@@ -7,7 +7,7 @@ import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
 import { ServerPayload, ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
-import { parseHTML } from "linkedom"
+import { parseHTML, payloadText } from "./support/html"
 import type { AnyRoute, RouterService } from "../src/router"
 
 /** A query over a fake HTTP API: each answer carries the Cache-Control it is given. */
@@ -29,20 +29,17 @@ function api(cacheControl: string | null) {
 }
 
 const withClock = <A, R>(body: Effect.Effect<A, unknown, R>, layer: Layer.Layer<any>) =>
-  Effect.runPromise(Effect.gen(function*() {
-    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-    return yield* body
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, layer)), Effect.provide(TestClock.layer())) as Effect.Effect<A, unknown, never>)
+  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, layer)), Effect.provide(TestClock.layer())) as Effect.Effect<A, unknown, never>)
 
 describe("a query without a staleTime", () => {
   it("is fresh for what its response's max-age says", async () => {
     const { fetches, Item } = api("max-age=10")
     await withClock(Effect.gen(function*() {
       yield* Item.get({ id: "1" })
-      yield* Effect.sleep("5 seconds")
+      yield* TestClock.adjust("5 seconds")
       yield* Item.get({ id: "1" })
       expect(fetches).toEqual(["1"])
-      yield* Effect.sleep("6 seconds")
+      yield* TestClock.adjust("6 seconds")
       yield* Item.get({ id: "1" })
       expect(fetches).toEqual(["1", "1"])
     }), Item.layer)
@@ -89,10 +86,10 @@ describe("a load built from queries", () => {
       yield* router.navigate("/p/1")
       expect({ loads: loads.count, fetches: fetches.length }).toEqual({ loads: 1, fetches: 1 })
       yield* router.navigate("/")
-      yield* Effect.sleep("6 seconds")
+      yield* TestClock.adjust("6 seconds")
       // Past them, though the page's own minute is not over: built again, and the item asked again.
       yield* router.navigate("/p/1")
-      yield* Effect.sleep("10 millis")
+      yield* TestClock.adjust("10 millis")
       expect(fetches.length).toBe(2)
       expect(loads.count).toBe(2)
     }))
@@ -137,7 +134,7 @@ describe("a no-cache answer, back on its page", () => {
       yield* router.navigate("/")
       yield* router.navigate("/p/1")
       const drawn = router.snapshot().screen
-      yield* Effect.sleep("10 millis")
+      yield* TestClock.adjust("10 millis")
       const after = router.snapshot().screen
       return { drawn: drawn._tag === "Ready" ? drawn.data : null, after: after._tag === "Ready" ? after.data : null, fetches }
     }), Item.layer)
@@ -174,7 +171,7 @@ describe("a no-cache answer shipped by a server's render", () => {
       dom: (html) => parseHTML(html),
     })
     const html = await Effect.runPromise(Effect.flatMap(handle(new Request("https://app.test/p/1")), (r) => Effect.promise(() => r.text())).pipe(Effect.provide(Item.layer)))
-    const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)![1]!)
+    const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html))
     expect(fetches).toBe(1)
     const seen = await withClock(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/p/1")
@@ -182,11 +179,11 @@ describe("a no-cache answer shipped by a server's render", () => {
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* router.firstScreen
-      yield* Effect.sleep("10 millis")
+      yield* TestClock.adjust("10 millis")
       const onFirst = fetches
       yield* router.navigate("/")
       yield* router.navigate("/p/1")
-      yield* Effect.sleep("10 millis")
+      yield* TestClock.adjust("10 millis")
       return { onFirst, afterVisit: fetches, source: router.snapshot().source }
     }), Item.layer)
     // The first screen is the server's answer; coming back, it is drawn and validated behind it.

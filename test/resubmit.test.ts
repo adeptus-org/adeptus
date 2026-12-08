@@ -2,7 +2,7 @@
 // Sending a form again: with the button that sent it, or the form itself, and only
 // while it is in a document. Told by what the element is, not by a class of the
 // global scope: an element of another document (a frame's, a server's) is none of them.
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { describe, expect, it, vi } from "vitest"
 import { resubmit } from "../src/router/web"
 
@@ -46,10 +46,17 @@ describe("sending a form again", () => {
   it("sends a form of another document, whose classes are not the global ones", () => {
     const other = parseHTML("<html><body><form></form></body></html>").document
     const form = other.querySelector("form")!
-    expect(form instanceof HTMLFormElement).toBe(false)
+    expect(form.ownerDocument).not.toBe(document)
+    // The test DOM shares element classes between windows. Give this realm a distinct form class.
+    vi.stubGlobal("HTMLFormElement", class LocalForm {})
     const sent = vi.fn()
     form.requestSubmit = sent
-    expect(resubmit(form)).toBe(true)
-    expect(sent).toHaveBeenCalledWith()
+    try {
+      expect(form instanceof HTMLFormElement).toBe(false)
+      expect(resubmit(form)).toBe(true)
+      expect(sent).toHaveBeenCalledWith()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

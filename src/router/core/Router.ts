@@ -2573,7 +2573,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
           Matching.valueTags(entry.result, {
             Defect: () =>
               Effect.sync(() => {
-                failedForFirst.set(key, new LoadDefect({ routeId: at.route.id, cause: Cause.die("The server could not load this screen.") }))
+                failedForFirst.set(key, LoadDefect.fromServer(at.route.id))
               }),
             Failure: ({ error }) =>
               Effect.map(decoded(Schema.toCodecJson(asked.source.definition.error), error), (error) => {

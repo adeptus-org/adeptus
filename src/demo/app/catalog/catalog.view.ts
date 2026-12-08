@@ -1,84 +1,50 @@
-import type { Page } from "../../../router/web"
-import type { ProjectCard } from "../projects/domain"
+import { LinkStatus } from "../../../router"
+import { Page } from "../../../router/web"
+import type { ViewTools } from "../../../router/web"
 import { project } from "../projects/routes"
-import { dom } from "../ui/dom"
-import type { catalog } from "./routes"
+import { heading, projectArt } from "../ui/template"
+import { catalog } from "./routes"
 
-/** The list of projects, searched by the address's `?q=`. Each links to its project's
- * page where the app mounts it (`props.href`). */
-export const catalogView: Page.View<typeof catalog> = (props) => {
-  const { element, heading, fragment, projectArt, link, arrow, withFeedback } = dom(props.document)
-  const intro = element("header", "view-heading")
-  intro.append(heading("Proyectos"), element("p", "view-description", "Selecciona un proyecto para abrir su ficha."))
-
-  // A GET form: its submission is a navigate event like any link.
-  const form = element("form", "search")
-  form.method = "get"
-  form.action = "/"
-  const input = element("input", "")
-  input.name = "q"
-  input.placeholder = "Buscar por título"
-  input.value = props.search.q ?? ""
-  form.append(input, element("button", "", "Buscar"))
-
-  const list = element("ul", "project-list")
-  const makeRow = (card: ProjectCard) => {
-    const item = element("li", "project-card")
-    const lifetime = new AbortController()
-    item.dataset.project = card.artwork
-    const anchor = link(props.href(project, { id: card.id }), `catalogo-${card.artwork}`, "project-link")
-    const copy = element("span", "project-copy")
-    const title = element("strong", "project-title", card.title)
-    const subtitle = element("span", "project-subtitle", card.discipline)
-    copy.append(title, subtitle)
-    const art = projectArt(card.artwork)
-    art.dataset.routerFlight = "project-art"
-    anchor.append(art, copy, arrow())
-    item.append(anchor)
-    withFeedback(props, item, anchor, lifetime.signal)
-    return { item, title, subtitle, lifetime }
-  }
-  const rows = new Map<string, ReturnType<typeof makeRow>>()
-  const empty = element("li", "view-description", "Ningún proyecto coincide.")
-  const show = (cards: ReadonlyArray<ProjectCard>) => {
-    const ids = new Set<string>(cards.map((card) => card.id))
-    for (const [id, row] of rows) {
-      if (ids.has(id)) continue
-      row.lifetime.abort()
-      row.item.remove()
-      rows.delete(id)
-    }
-    if (cards.length) empty.remove()
-    else if (!empty.parentNode) list.append(empty)
-    for (const [index, card] of cards.entries()) {
-      let row = rows.get(card.id)
-      if (!row || row.item.dataset.project !== card.artwork) {
-        row?.lifetime.abort()
-        row?.item.remove()
-        row = makeRow(card)
-        rows.set(card.id, row)
-      }
-      if (row.title.textContent !== card.title) row.title.textContent = card.title
-      if (row.subtitle.textContent !== card.discipline) row.subtitle.textContent = card.discipline
-      const at = list.children.item(index)
-      if (at !== row.item) list.insertBefore(row.item, at)
-    }
-  }
-  props.signal.addEventListener("abort", () => {
-    for (const row of rows.values()) row.lifetime.abort()
-  }, { once: true })
-  show(props.data)
-  props.onUpdate((next) => show(next.data))
-
-  // Anchors: a jump within the page while a project loads must not stop the load.
-  const anchors = element("nav", "anchors")
-  anchors.append(link("#final", "ancla-final", "", "Ir al final de la página ↓"))
-  const filler = element("section", "filler")
-  for (let i = 1; i <= 12; i++) {
-    filler.append(element("p", "", `Párrafo ${i} de relleno, para que la página sea larga y el scroll se note al volver con Atrás.`))
-  }
-  const end = element("h2", "detail-heading", "Final de la página")
-  end.id = "final"
-  filler.append(end, link("#", "ancla-arriba", "", "Volver arriba ↑"))
-  return fragment(intro, form, list, anchors, filler)
+function bindCard(item: HTMLElement, tools: ViewTools, signal: AbortSignal) {
+  const anchor = item.querySelector("a")!
+  const href = anchor.getAttribute("href")!
+  const key = anchor.dataset.routerLink!
+  const feedback = item.querySelector<HTMLElement>(".card-feedback")!
+  const message = item.querySelector<HTMLElement>(".feedback-message")!
+  const retry = item.querySelector("button")!
+  retry.addEventListener("click", () => tools.navigate(href, { key }), { signal })
+  tools.linkState(href, state => {
+    const failed = state._tag === "Failed"
+    item.dataset.status = failed ? "error" : state._tag === "Loading" ? "loading" : "idle"
+    message.textContent = LinkStatus.match(state, { Idle: () => "", Loading: () => "Cargando proyecto…", Failed: ({ message }) => message })
+    message.toggleAttribute("data-error", failed)
+    feedback.toggleAttribute("data-idle", state._tag === "Idle")
+    if (!failed && item.ownerDocument.activeElement === retry) anchor.focus({ preventScroll: true })
+    retry.style.visibility = failed ? "visible" : "hidden"
+  }, { key, until: signal })
 }
+
+// Keying by id and artwork keeps a card's link feedback with its route after a search.
+export const catalogView = Page.template(catalog, (page, { el }) => {
+  const cards = page.data.map(card => {
+    const key = `catalogo-${card.artwork}`
+    return el("li", { class: "project-card", key: `${card.id}:${card.artwork}`, "data-project": card.artwork, "data-status": "idle", ref: bindCard },
+      el("a", { href: page.href(project, { id: card.id }), "data-router-link": key, "aria-describedby": `status-${key}`, class: "project-link" },
+        projectArt(el, card.artwork, { "data-router-flight": "project-art" }),
+        el("span", { class: "project-copy" }, el("strong", { class: "project-title" }, card.title), el("span", { class: "project-subtitle" }, card.discipline)),
+        el("span", { class: "project-action", "aria-hidden": "true" }, "→")),
+      el("div", { class: "card-feedback", "data-idle": "" },
+        el("span", { class: "feedback-message", role: "status", id: `status-${key}` }),
+        el("button", { class: "retry-button", type: "button", style: "visibility: hidden" }, "Reintentar")))
+  })
+  return el("section", {},
+    el("header", { class: "view-heading" }, heading(el, "Proyectos"), el("p", { class: "view-description" }, "Selecciona un proyecto para abrir su ficha.")),
+    el("form", { class: "search", action: "/", method: "get" }, el("input", { name: "q", placeholder: "Buscar por título", value: page.search.q ?? "" }),
+      el("button", {}, "Buscar")),
+    el("ul", { class: "project-list" }, ...cards, !cards.length && el("li", { class: "view-description" }, "Ningún proyecto coincide.")),
+    el("nav", { class: "anchors" }, el("a", { href: "#final", "data-router-link": "ancla-final" }, "Ir al final de la página ↓")),
+    el("section", { class: "filler" }, ...Array.from({ length: 12 }, (_, i) =>
+      el("p", {}, `Párrafo ${i + 1} de relleno, para que la página sea larga y el scroll se note al volver con Atrás.`)),
+    el("h2", { class: "detail-heading", id: "final" }, "Final de la página"),
+    el("a", { href: "#", "data-router-link": "ancla-arriba" }, "Volver arriba ↑")))
+})

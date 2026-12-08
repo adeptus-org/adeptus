@@ -14,9 +14,10 @@
             <a class="brand" href="/">Effect Router</a>
             <a href="/activity" data-router-link="nav-activity">Actividad</a>
             <a href="/inbox" data-router-link="nav-inbox">Bandeja</a>
+            <a href="/public-demo/">Mercados en vivo</a>
           </nav>
         </header>
-        <main id="view" tabindex="-1"></main>
+        <main id="view" tabindex="-1"><!--router-view--></main>
       </div>
 
       <!-- The demo's controls. Fixed beside the page: what they say changes as
@@ -85,5 +86,6 @@
          resources arrive; the app starts as soon as its code is here, not when the
          response ends. -->
     <script type="module" async src="/src/demo/entry.client.ts"></script>
+    <!--router-tail-->
   </body>
 </html>

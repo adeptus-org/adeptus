@@ -1,7 +1,7 @@
 // Guards: run before anything of their branch loads, give it services, refuse, or
 // lead elsewhere.
 import { Context, Effect, Exit, Layer, Schema } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"

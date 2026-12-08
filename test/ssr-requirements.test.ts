@@ -1,7 +1,7 @@
 // What ServerRouter.handler asks its caller for: the routes' services and what the
 // request Layer needs, but never the store and history it builds for each request.
 import { Context, Effect, Schema } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"

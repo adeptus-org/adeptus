@@ -4,6 +4,7 @@ import * as Browser from "../navigation/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/Browser"
 import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
+import { SessionIdentity } from "../core/Session"
 import { Router } from "../core/Router"
 import type { ActionRunOf, Committed, DocumentLoad, Router as RouterService, RouterState } from "../core/Router"
 import { flatten } from "../core/Route"
@@ -68,11 +69,11 @@ export interface Options<Routes extends AnyRoute>
 {
   /** Where the screens are drawn: the element, or a selector for it in the `Dom`'s document. */
   readonly root: string | HTMLElement
-  /** The page was rendered by a server (`ServerRouter.handler`): its payload is read
-   * from the script with this id (`true`: the default, `router-state`), the entries
-   * of the queries it shipped put in the store as answers of the network, and the first screen
-   * drawn at once from them, in place of the server's HTML, without the network. A
-   * payload that is missing, does not decode, or is of another address is ignored. */
+  /** Adopt the server's query results and matching template nodes for the initial
+   * screen. Pass `true` for the `router-state` script or supply its id. While the
+   * document is parsing, mounting starts as soon as the outlet and complete payload
+   * arrive. If the document ends without a valid payload for this address, the
+   * router starts from its own store. */
   readonly hydrate?: boolean | string
   /** How screens are drawn, in place of the View Transitions alone: given the views
    * table the outlet reads (one per mount, with the state of its lazy imports) and
@@ -223,6 +224,35 @@ const payloadIn = (document: Document, address: URL, id: string): Option.Option<
     Option.filter((payload) => payload.href.split("#")[0] === address.pathname + address.search),
   )
 
+/** An async client bundle can run before the parser has finished the payload's text node. */
+const initialPayload = (document: Document, address: () => URL, id: string, root: string | HTMLElement) =>
+  Effect.callback<Option.Option<ServerPayload>>((resume) => {
+    const available = () => payloadIn(document, address(), id)
+    const first = available()
+    const hasRoot = () => typeof root !== "string" || document.querySelector(root) !== null
+    if (document.readyState !== "loading" || (Option.isSome(first) && hasRoot())) {
+      resume(Effect.succeed(first))
+      return
+    }
+    const Observer = document.defaultView?.MutationObserver
+    const observer = Observer && new Observer(() => {
+      const next = available()
+      if (Option.isSome(next) && hasRoot()) finish(next)
+    })
+    const done = () => finish(available())
+    const cleanup = () => {
+      observer?.disconnect()
+      document.removeEventListener("DOMContentLoaded", done)
+    }
+    const finish = (payload: Option.Option<ServerPayload>) => {
+      cleanup()
+      resume(Effect.succeed(payload))
+    }
+    observer?.observe(document, { subtree: true, childList: true, characterData: true })
+    document.addEventListener("DOMContentLoaded", done, { once: true })
+    return Effect.sync(cleanup)
+  })
+
 /** What the router is handed of a server's render: the entries it shipped go in the
  * store before the first screen is decided. Nothing, with no payload. */
 const hydration = (document: Document, payload: Option.Option<ServerPayload>) =>
@@ -353,6 +383,10 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
         const navigation = yield* Navigation.Navigation
         // One table for the mount: the outlet and the renderer read the same lazy imports.
         const views = yield* tableOf(app.tree, yield* app.pages)
+        const payload = yield* Option.match(payloadId(options.hydrate), {
+          onNone: () => Effect.succeed(Option.none<ServerPayload>()),
+          onSome: id => initialPayload(dom.document, navigation.currentUrl, id, options.root),
+        })
         const root = yield* rootIn(dom.document, options.root)
         const transitions = yield* Transitions.make(views, { focus: options.focus })
         const renderer = Option.match(Option.fromNullishOr(options.renderer), {
@@ -360,11 +394,14 @@ export class WebRouter extends Context.Service<WebRouter, RouterService<AnyRoute
           onSome: (decorate) => decorate(views, transitions),
         })
         // A server's render: the entries it shipped go in the store before the first screen is decided.
-        const payload = Option.flatMap(payloadId(options.hydrate), (id) => payloadIn(dom.document, navigation.currentUrl(), id))
         const router = yield* Router.make({ routes: app.tree, ...(yield* hydration(dom.document, payload)) }).pipe(
           Effect.provideService(Renderer.Renderer, renderer),
         )
+        const identity = Option.isSome(payload) ? yield* (yield* SessionIdentity).current : undefined
+        const adopt = Option.getOrUndefined(Option.filter(payload, (p) =>
+          p.rendered && p.identity === identity))
         yield* Outlet.mount(router, root, views, {
+          adopt,
           notFound: app.screens.notFound ?? defaults.notFound,
           errorView: defaults.errorViewOf(app.screens.error),
           loadingView: app.screens.loading ?? defaults.loadingView,

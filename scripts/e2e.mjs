@@ -1,12 +1,17 @@
 // Drives the demo in real browsers, in both commit modes: `npm run e2e`.
 // Starts its own Vite server; needs Playwright's browsers (npx playwright install chromium webkit).
-import { chromium, webkit } from "playwright"
+import { chromium, firefox, webkit } from "playwright"
 import { createServer } from "vite"
 import { startSsr } from "../src/demo/playground/ssr.ts"
 
 // Ports of its own, unless E2E_PORT says others (another checkout running its e2e at once).
+const engineName = process.env.E2E_ENGINE
+const engines = engineName === undefined
+  ? [chromium, webkit]
+  : [chromium, firefox, webkit].filter((engine) => engine.name() === engineName)
+if (engines.length === 0) throw new Error("E2E_ENGINE must be chromium, firefox or webkit")
 const PORT = Number(process.env.E2E_PORT ?? 5199)
-const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: "error" })
+const server = await createServer({ cacheDir: "node_modules/.vite-demo-e2e", server: { port: PORT, strictPort: true }, logLevel: "error" })
 await server.listen()
 const BASE = `http://localhost:${PORT}`
 const ORBITA = "/projects/732215c3-80d5-42c1-b515-10842e90b860"
@@ -380,8 +385,17 @@ async function anotherTab(type) {
 // Activity goes by its response's Cache-Control (max-age=3, stale-while-revalidate=20):
 // fresh, then stale and revalidated with a conditional request that gets a 304.
 async function httpFreshness(type) {
-  const browser = await type.launch()
-  const page = await browser.newPage()
+  // WebKit's ephemeral contexts bypass the native HTTP cache. Playwright creates
+  // a temporary, isolated profile for an empty directory name.
+  const context = await type.launchPersistentContext("")
+  try {
+    await checkHttpFreshness(type, await context.newPage())
+  } finally {
+    await context.close()
+  }
+}
+
+async function checkHttpFreshness(type, page) {
   const stats = async () => (await page.request.get(BASE + "/api/stats")).json()
   const source = () => page.evaluate(() => document.querySelector("#source").textContent)
   // Start right after the endpoint's content changes (every 5 seconds).
@@ -403,20 +417,8 @@ async function httpFreshness(type) {
   check("vencido pero dentro de stale-while-revalidate: se pinta al instante", (await source()).includes("revalidando"), await source())
   await until(page, () => document.querySelector("#source").textContent === "red")
   const after = await stats()
-  // The 304 needs the browser's own HTTP cache, which Playwright's WebKit runs without
-  // (a second identical fetch reaches the server): there the request is a full one.
-  const withCache = await page.evaluate(async () => {
-    const before = await (await fetch("/api/stats", { cache: "no-store" })).json()
-    await fetch("/api/activity")
-    const middle = await (await fetch("/api/stats", { cache: "no-store" })).json()
-    return middle.full === before.full
-  })
-  if (withCache) {
-    check("la revalidación es condicional (no-cache + ETag) y recibe un 304", after.notModified === first.notModified + 1, { first, after })
-  } else {
-    console.log("  · 304 no comprobado: este navegador de prueba no tiene cache HTTP")
-  }
-  await browser.close()
+  check("la revalidación es condicional (no-cache + ETag) y recibe un 304",
+    after.notModified === first.notModified + 1 && after.full === first.full, { first, after })
 }
 
 // The session: Alice's inbox, Bob signs in on the same page while her answer is held,
@@ -459,6 +461,17 @@ async function sessionSwitch(type) {
 // drawn and the payload with the query's entry; the client hydrates the cache with it
 // and draws the same screen without asking the API for the project again.
 const SSR = `http://localhost:${PORT - 1}`
+// Parse the response as HTML without executing the application or its streaming scripts.
+const serverMarkup = (page, html) => page.evaluate(markup => {
+  const document = new DOMParser().parseFromString(markup, "text/html")
+  return {
+    payload: JSON.parse(document.querySelector('script#router-state[type="application/json"]')?.textContent ?? "null"),
+    open: [...document.querySelectorAll("details[open]")].map(node => node.dataset.section),
+    patches: [...document.querySelectorAll("template[data-router-patch]")].map(node => ({
+      id: node.dataset.routerPatch, rows: node.content.querySelectorAll("li.note-item").length,
+    })),
+  }
+}, html)
 async function serverRendered(type) {
   const browser = await type.launch()
   const page = await browser.newPage()
@@ -466,7 +479,7 @@ async function serverRendered(type) {
   console.log(`${type.name()}, primera pantalla del servidor`)
   const html = await (await page.request.get(SSR + ATLAS, { headers: { accept: "text/html" } })).text()
   const view = html.slice(html.indexOf('<main id="view"'), html.indexOf("</main>"))
-  const payload = JSON.parse(html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  const { payload } = await serverMarkup(page, html)
   check(
     "SSR: el HTML trae la ficha pintada y el payload con la entrada de la query",
     view.includes('<h1 class="view-title">Atlas</h1>') && view.includes("Diseño editorial") && payload?.rendered === true &&
@@ -480,25 +493,28 @@ async function serverRendered(type) {
   const reader = streamed.body.getReader()
   const decoder = new TextDecoder()
   const firstChunk = decoder.decode((await reader.read()).value)
-  const firstPayload = JSON.parse(firstChunk.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  const { payload: firstPayload } = await serverMarkup(page, firstChunk)
   let restChunks = ""
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) restChunks += decoder.decode(chunk.value)
+  const { patches } = await serverMarkup(page, firstChunk + restChunks)
   check(
     "SSR en streaming: la ficha llega antes que sus notas y miembros, que siguen en la misma respuesta",
     firstChunk.includes('<h1 class="view-title">Atlas</h1>') && !firstChunk.includes("data-router-late") &&
       firstPayload?.pending?.map((one) => one.query).sort().join() === "demo/MembersOf,demo/NotesOf" &&
-      (restChunks.match(/data-router-late/g) ?? []).length === 2 && restChunks.endsWith("</html>"),
-    { pending: firstPayload?.pending, late: (restChunks.match(/data-router-late/g) ?? []).length },
+      (restChunks.match(/data-router-late/g) ?? []).length === 2 && restChunks.trimEnd().endsWith("</html>") &&
+      patches.length === 2 && new Set(patches.map(patch => patch.id)).size === 2 && patches.every(patch => patch.rows > 0),
+    { pending: firstPayload?.pending, patches },
   )
   const asked = []
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/projects")) asked.push(request.url())
+    const path = new URL(request.url()).pathname
+    if (path.startsWith("/api/projects")) asked.push({ method: request.method(), path })
   })
   const openHtml = await (await page.request.get(SSR + ATLAS + "?open=members", { headers: { accept: "text/html" } })).text()
+  const { open } = await serverMarkup(page, openHtml)
   check(
     "SSR: la sección abierta en la URL (?open=members) llega abierta en el HTML",
-    /<details open[^>]*data-section="members"/.test(openHtml) && !/<details open[^>]*data-section="notes"/.test(openHtml),
-    openHtml.match(/<details[^>]*>/g),
+    open.length === 1 && open[0] === "members", open,
   )
   await page.goto(SSR + ATLAS, { waitUntil: "commit" })
   // The server's HTML first: the title is there before the client runs.
@@ -528,17 +544,22 @@ async function serverRendered(type) {
   check("SSR en streaming: la página navega antes del último trozo", openBefore, null)
   await early.close()
   // And from there it is the client's router: an action goes to the API as always.
+  const beforeAction = asked.length
   await press(page, ".favorite-heart")
   await until(page, () => document.querySelector(".detail-meta")?.textContent.includes("Sí"))
   // The change (a POST) and the screen's refresh after it (a GET of the project).
-  for (let i = 0; i < 100 && asked.length < 2; i++) await page.waitForTimeout(50)
-  check("SSR: después, la acción y su revalidación van a la API", asked.length === 2 && asked[1].endsWith(ATLAS.slice("/projects".length)), asked)
+  for (let i = 0; i < 100 && asked.length < beforeAction + 2; i++) await page.waitForTimeout(50)
+  const actionRequests = asked.slice(beforeAction)
+  check("SSR: después, la acción y su revalidación van a la API",
+    actionRequests.length === 2 &&
+    actionRequests[0].method === "POST" && actionRequests[0].path === "/api" + ATLAS + "/favorite" &&
+    actionRequests[1].method === "GET" && actionRequests[1].path === "/api" + ATLAS, actionRequests)
 
   // A query built from two others: "Responsable" is drawn on the server from the
   // project and its owner, and only that query's entry crosses; the client draws it
   // without asking for it again.
   const ownerHtml = await (await page.request.get(SSR + ATLAS + "/responsable", { headers: { accept: "text/html" } })).text()
-  const ownerPayload = JSON.parse(ownerHtml.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  const { payload: ownerPayload } = await serverMarkup(page, ownerHtml)
   check(
     "SSR con query compuesta: Responsable sale en el HTML, con solo su entrada",
     ownerHtml.includes('<p class="owner-name">Lucía Ferrer</p>') && ownerPayload?.rendered === true &&
@@ -570,7 +591,7 @@ async function serverRendered(type) {
   const MISSING = "/projects/00000000-0000-4000-8000-000000000000"
   const missingResponse = await page.request.get(SSR + MISSING, { headers: { accept: "text/html" } })
   const missingHtml = await missingResponse.text()
-  const missingPayload = JSON.parse(missingHtml.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? "null")
+  const { payload: missingPayload } = await serverMarkup(page, missingHtml)
   check(
     "SSR de un error: 404, la vista de error en el HTML y la falla en el payload",
     missingResponse.status() === 404 && missingPayload?.screen === "Failed" && missingPayload?.rendered === true &&
@@ -593,8 +614,8 @@ async function serverRendered(type) {
 const ssr = await startSsr(PORT - 1)
 
 try {
-  for (const type of [chromium, webkit]) await serverRendered(type)
-  for (const type of [chromium, webkit]) {
+  for (const type of engines) await serverRendered(type)
+  for (const type of engines) {
     for (const mode of ["native", "emulated"]) await scenario(type, mode)
     await anotherTab(type)
     await sessionSwitch(type)

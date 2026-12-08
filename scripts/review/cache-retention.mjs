@@ -1,18 +1,18 @@
 import assert from "node:assert/strict"
 import { setImmediate as nextTurn } from "node:timers/promises"
-import { Effect, Exit, Layer, ManagedRuntime, Schema, Scope } from "effect"
-import { parseHTML } from "linkedom"
+import { Effect, Exit, Layer, ManagedRuntime, Option, Schema, Scope } from "effect"
+import { parseHTML } from "../../test/support/html.ts"
 import { createServer } from "vite"
 
 // Loaded through Vite, which resolves the router's own extensionless imports.
-const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "error" })
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error" })
 const Store = await vite.ssrLoadModule("/src/router/core/Store.ts")
 
 const { Route, Router } = await vite.ssrLoadModule("/src/router/index.ts")
 const Navigation = await vite.ssrLoadModule("/src/router/navigation/index.ts")
 const runtime = ManagedRuntime.make(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://test.local/")))
-const home = Route.define("/", { id: "home", load: () => Effect.succeed("home") })
-const detail = Route.define("/item/:id", {
+const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+const detail = Route.define({
   id: "item",
   params: Schema.Struct({ id: Schema.String }),
   load: () => Effect.succeed("item"),
@@ -20,7 +20,8 @@ const detail = Route.define("/item/:id", {
 })
 // Keep the router alive when collecting: its per-intent summary outlives the page.
 const routerScope = await Effect.runPromise(Scope.make())
-const router = await runtime.runPromise(Router.make({ routes: [home, detail] }).pipe(Scope.provide(routerScope)))
+const routes = Route.tree([{ path: "/", route: home }, { path: "/item/:id", route: detail }])
+const router = await runtime.runPromise(Router.make({ routes }).pipe(Scope.provide(routerScope)))
 await runtime.runPromise(router.firstScreen)
 const buttons = []
 const subject = [], control = []
@@ -36,7 +37,7 @@ await runtime.runPromise(Effect.gen(function* () {
       force: false, staleMillis: 0,
       // The result contains only the number; the parameter object can only be retained by the loader.
       load: Effect.sync(() => params.id),
-      freshness: () => ({ keep: false, freshFor: 0, staleFor: 0 }),
+      freshness: () => Option.some({ keep: false, freshFor: 0, staleFor: 0 }),
     })
   }
 }))

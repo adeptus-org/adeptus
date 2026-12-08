@@ -14,7 +14,7 @@ const sideways = { enter: Motion.slideIn({ from: "end" }), exit: Motion.slideOut
 /**
  * How each route of the demo is drawn, by its state, and how it comes and goes: one
  * page for each route of `app.ts`'s map, under its id, the layout's included. Each
- * view is typed by its route where it is written (`Page.View<typeof route>`); passed
+ * view is typed by its route where it is written (`Page.template(route, ...)`); passed
  * to `WebRouter.define`, a page missing, one no route has, or a view of another
  * route does not compile.
  */

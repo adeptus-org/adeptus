@@ -1,0 +1,194 @@
+// @vitest-environment happy-dom
+import { Effect, Schema } from "effect"
+import { expect, expectTypeOf, it, vi } from "vitest"
+import { Query, Route } from "../src/router"
+import { Navigation } from "../src/router/advanced"
+import { ServerRouter } from "../src/router/server"
+import { Page, WebRouter, start } from "../src/router/web"
+import type { ReadyProps } from "../src/router/web"
+import { unsafeCoerce } from "../src/router/core/coerce"
+
+const words = Query.define("test/template/words", { args: {}, success: Schema.Array(Schema.String), fetch: () => Effect.succeed([]) })
+const route = Route.define({
+  id: "template", load: () => Effect.succeed("title"),
+  resources: () => ({ left: Route.query(words, {}), right: Route.query(words, {}) }),
+})
+type Props = ReadyProps<typeof route>
+type Update = Parameters<Props["onUpdate"]>[0]
+const fixture = (resources: Props["resources"]) => {
+  const controller = new AbortController()
+  let update: Update
+  const props: Props = unsafeCoerce({
+    data: "title", resources, params: {}, search: {}, document, signal: controller.signal,
+    href: () => "/", onUpdate: (run: Update) => { update = run },
+  })
+  return { props, update: (next: Props["resources"], data = props.data) => update({ ...props, data, resources: next }), close: () => controller.abort() }
+}
+const loading = { _tag: "Loading" } as const
+const ready = (value: readonly string[]) => ({ _tag: "Ready" as const, value })
+
+it("infers streamable keys and branch values from the route's resource queries", () => {
+  const view = Page.template(route, (page, { el, stream }) => {
+    expectTypeOf<keyof typeof page.resources>().toEqualTypeOf<"left" | "right">()
+    expectTypeOf(page.data).not.toMatchTypeOf<typeof page.resources.left>()
+    return el("section", {}, stream(page.resources.left, {
+      loading: () => "pending",
+      ready(words) {
+        expectTypeOf(words).toEqualTypeOf<readonly string[]>()
+        return words.join(" ")
+      },
+      error(problem) {
+        expectTypeOf(problem).toEqualTypeOf<Extract<Props["resources"]["left"], { _tag: "Failed" }>["error"]>()
+        return problem.message
+      },
+    }))
+  })
+  const client = fixture({ left: ready(["hello", "world"]), right: loading })
+  expect(view.render(client.props, "typed").html).toContain("hello world")
+  client.close()
+})
+
+it("preserves sibling branch work, keyed nodes and edited controls during hydration and updates", () => {
+  let leftDraws = 0
+  const clicked = vi.fn()
+  const view = Page.template(route, (page, { el, stream }) => el("section", {},
+    el("input", { name: "note", value: "server" }),
+    stream(page.resources.left, {
+      loading: () => "…", error: error => error.message, ready: values => {
+        leftDraws++
+        return el("ul", {}, ...values.map((value, index) => el("li", { key: value, on: { click: () => clicked(index) } }, value)))
+      },
+    }),
+    stream(page.resources.right, { loading: () => "…", error: error => error.message, ready: values => values.join(",") }),
+  ))
+  const left = ready(["a", "b", "c"])
+  const client = fixture({ left, right: loading })
+  const server = view.render(client.props, "test")
+  document.body.innerHTML = server.html
+  const root = document.body.firstElementChild!
+  const input = root.querySelector("input")!
+  const row = root.querySelector("li")!
+  input.focus()
+  input.value = "my draft"
+  input.setSelectionRange(1, 4)
+  expect(view.mount(client.props, root)).toBe(root)
+  expect(leftDraws).toBe(2)
+  client.update({ left, right: ready(["done"]) })
+  expect(leftDraws).toBe(2)
+  client.update({ left: ready(["c", "a", "b"]), right: ready(["done"]) })
+  expect(root.querySelectorAll("li")[1]).toBe(row)
+  row.click()
+  expect(clicked).toHaveBeenLastCalledWith(1)
+  expect(root.querySelector("input")).toBe(input)
+  expect([document.activeElement, input.value, input.selectionStart, input.selectionEnd]).toEqual([input, "my draft", 1, 4])
+  client.close()
+  row.click()
+  expect(clicked).toHaveBeenCalledTimes(1)
+})
+
+it("escapes the payload of a late region, and rejects unsupported nested stream regions", () => {
+  const client = fixture({ left: loading, right: loading })
+  const view = Page.template(route, (page, { el, stream }) => el("section", {}, stream(page.resources.left, {
+    loading: () => "…", error: error => error.message, ready: values => el("p", { title: values[0] }, values[0]),
+  })))
+  const region = view.render(client.props, "test").regions[0]!
+  expect(region.html(ready(['a < b & "x"']))).toBe('<p title="a &lt; b &amp; &quot;x&quot;">a &lt; b &amp; "x"</p>')
+  const nested = Page.template(route, (page, { el, stream }) => el("section", {}, stream(page.resources.left, {
+    loading: () => "…", error: () => "", ready: () => el("p", {}, stream(page.resources.right, {
+      loading: () => "…", error: () => "", ready: () => "",
+    })),
+  })))
+  expect(() => nested.render(client.props, "test").regions[0]!.html(ready([]))).toThrow("Nested stream regions")
+})
+
+it("repairs stale attributes, preserves a draft until its declared value changes, and replaces ref callbacks", () => {
+  const calls: string[] = []
+  const client = fixture({ left: loading, right: loading })
+  const view = Page.template(route, (page, { el }) => el("div", {}, el("input", { type: "search", value: page.data, ref(node, _, signal) {
+    node.addEventListener("change", () => calls.push(page.data), { signal })
+  } }), el("input", { type: "checkbox", checked: page.data === "new" })))
+  document.body.innerHTML = view.render(client.props, "test").html
+  const root = document.body.firstElementChild!
+  const input = root.querySelector<HTMLInputElement>("input[type=search]")!
+  const check = root.querySelector<HTMLInputElement>("input[type=checkbox]")!
+  input.hidden = true
+  input.value = "user draft"
+  check.checked = true
+  view.mount(client.props, root)
+  expect(input.hidden).toBe(false)
+  expect(input.value).toBe("user draft")
+  client.update({ left: ready(["done"]), right: loading })
+  expect(input.value).toBe("user draft")
+  check.checked = false
+  client.update({ left: loading, right: loading }, "new")
+  expect([input.value, check.checked]).toEqual(["new", true])
+  input.dispatchEvent(new Event("change"))
+  client.close()
+  input.dispatchEvent(new Event("change"))
+  expect(calls).toEqual(["new"])
+})
+
+it("waits for a split payload, adopts a nested layout, frame and page, and keeps the edited layout on navigation", async () => {
+  const query = Query.define("test/template-adopt/layout", { staleTime: "1 minute", success: Schema.String, fetch: () => Effect.succeed("layout") })
+  const title = Query.define("test/template-adopt/page", { staleTime: "1 minute", success: Schema.String, fetch: () => Effect.succeed("page") })
+  const layout = Route.define({ id: "outer", load: () => Route.query(query, {}) })
+  const page = Route.define({ id: "detail", load: () => Route.query(title, {}) })
+  const sibling = Route.define({ id: "settings", load: () => Effect.succeed("settings") })
+  const announced: string[] = []
+  const app = WebRouter.define({
+    routes: [{ path: "/", layout, index: page, children: [{ path: "settings", route: sibling }] }],
+    pages: {
+      outer: { views: { ready: Page.template(layout, (p, { el }) =>
+        el("section", { ref(_, tools) { tools.onPage(info => announced.push(p.data + ":" + info.routeId)) } },
+          el("textarea", {}), p.data === "updated" && el("main", {}, "updated"), el("main", { "data-router-outlet": "" }))) } },
+      detail: { views: {
+        frame: Page.screen((_, { el }) => el("article", { "data-router-slot": "" })),
+        ready: Page.template(page, (p, { el }) => el("h1", {}, p.data)),
+      } },
+      settings: { views: { ready: Page.template(sibling, (p, { el }) => el("h2", {}, p.data)) } },
+    },
+  })
+  const href = "https://app.test/"
+  const template = '<!doctype html><html><body><div id="host"> <!--router-view--> </div><!--router-tail--></body></html>'
+  const response = await Effect.runPromise(ServerRouter.handler(app, { template })(new Request(href)))
+  const parsed = new DOMParser().parseFromString(await response.text(), "text/html")
+  document.body.innerHTML = parsed.body.innerHTML
+  const state = document.getElementById("router-state")!
+  state.id = "custom-state"
+  const payload = state.textContent!
+  state.textContent = payload.slice(0, -1)
+  const host = document.getElementById("host")!
+  const outer = host.querySelector("section")!
+  const frame = host.querySelector("article")!
+  const heading = host.querySelector("h1")!
+  const draft = host.querySelector("textarea")!
+  draft.value = "pre-hydration"
+  draft.focus()
+  const parsing = vi.spyOn(document, "readyState", "get").mockReturnValue("loading")
+  const boot = start(app, { root: "#host", hydrate: "custom-state", storage: "memory", navigation: Navigation.layerMemory(href) })
+  try {
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(announced).toEqual([])
+    state.firstChild!.textContent += payload.slice(-1)
+    const mounted = await boot
+    try {
+      expect(host.querySelector("section")).toBe(outer)
+      expect(host.querySelector("article")).toBe(frame)
+      expect(host.querySelector("h1")).toBe(heading)
+      expect(document.activeElement).toBe(draft)
+      await Effect.runPromise(mounted.router.store.update(layout.cacheKey({ params: {}, url: new URL(href) }), () => "updated"))
+      await expect.poll(() => announced).toContain("updated:detail")
+      expect(host.querySelector("h1")).toBe(heading)
+      announced.length = 0
+      await mounted.navigate("/settings")
+      expect(new Set(announced)).toEqual(new Set(["updated:settings"]))
+      expect(host.querySelector("textarea")).toBe(draft)
+      expect(draft.value).toBe("pre-hydration")
+      expect(host.querySelector("article")).toBeNull()
+      expect(host.querySelector("h2")?.textContent).toBe("settings")
+    } finally { await mounted.dispose() }
+  } finally {
+    parsing.mockRestore()
+    document.body.replaceChildren()
+  }
+})
