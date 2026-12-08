@@ -1,6 +1,6 @@
 // The first screen rendered on a server, and drawn by the client from what it shipped.
 import { Effect, Layer, Schema } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
@@ -63,7 +63,7 @@ const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {
     const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(ProjectById.layer))
     const html = yield* Effect.promise(() => response.text())
-    const raw = html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? ""
+    const raw = payloadText(html)
     const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw)
     return { status: response.status, html, view: html.slice(html.indexOf("<main"), html.indexOf("</main>")), payload }
   }))
@@ -90,8 +90,9 @@ describe("ServerRouter.handler", () => {
 
   it("keeps the payload safe inside its script", async () => {
     const { html } = await render("/projects/x")
-    const script = html.slice(html.indexOf('<script id="router-state"'))
-    expect(script.slice(0, script.indexOf("</script>"))).not.toMatch(/<b>/)
+    const script = payloadText(html)
+    expect(script).not.toContain("<b>")
+    expect(script).toContain("\\u003c")
   })
 
   it("leaves to the client a screen whose data is not a query's, and says each status", async () => {

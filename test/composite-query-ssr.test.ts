@@ -4,7 +4,7 @@
 // hears a later change to a part.
 import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { parseHTML } from "linkedom"
+import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
@@ -67,7 +67,7 @@ const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {
     const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(services))
     const html = yield* Effect.promise(() => response.text())
-    const raw = html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? ""
+    const raw = payloadText(html)
     return { status: response.status, html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
   }))
 

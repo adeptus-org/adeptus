@@ -10,7 +10,9 @@ let server, browser, base
 const engine = process.env.ENGINE || 'chromium'
 const mode = process.env.MODE || 'native'
 before(async () => {
-  server = await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error',plugins:[{
+  // node --test runs this custom transform beside the browser fixture's Vite.
+  // Optimizers with different plugin hashes replace one another's cache.
+  server = await createServer({cacheDir:'node_modules/.vite-review-navigation',server:{host:'127.0.0.1',port:0},logLevel:'error',plugins:[{
     name:'navigation-review-public-api',enforce:'pre',
     transform(code,id) {
       if (!id.endsWith('/src/demo/playground/panel.ts')) return
@@ -136,15 +138,37 @@ test('Back supersedes an in-flight project even if the traversed entry differs o
   assert.equal(actual.results[A]?.outcome,'NavigationAborted',JSON.stringify(actual))
 })
 
-test('a same-origin POST action on the current screen does not restart another pending route loader',async t=>{
-  const p=await pageFor(t,A);await waitReady(p)
-  const endpoint='/api/projects/'+B.split('/').pop()
-  const requests=[]
-  p.on('request',req=>{if(new URL(req.url()).pathname===endpoint)requests.push(req.url())})
-  await begin(p,B);await waitPending(p,B);await pause(100)
-  await p.evaluate(()=>document.querySelector('button[value=favorite]').click());
-  await pause(1700)
-  assert.equal(requests.length,1,JSON.stringify({requests,...await state(p)}))
+test('a same-origin POST action on the current screen does not restart another pending route loader', async t => {
+  const p = await pageFor(t, A)
+  await waitReady(p)
+  const origin = '/api' + A
+  const endpoint = '/api' + B
+  const requests = []
+  const isDestination = request => new URL(request.url()).pathname === endpoint
+  p.on('request', request => {
+    if (isDestination(request)) requests.push(request.url())
+  })
+  // Complete the POST and start its normal refresh of the *current* screen
+  // while the other load is still pending. Once B commits, refreshing B is valid.
+  const gate = Promise.withResolvers()
+  await p.route('**' + endpoint, async route => {
+    await gate.promise
+    await route.continue().catch(() => {})
+  })
+  try {
+    const started = p.waitForRequest(isDestination)
+    await begin(p, B)
+    await started
+    await waitPending(p, B)
+    const refresh = p.waitForRequest(request => new URL(request.url()).pathname === origin && request.method() === 'GET')
+    await p.evaluate(() => document.querySelector('button[value=favorite]').click())
+    await refresh
+    assert.equal((await state(p)).path, A)
+  } finally {
+    gate.resolve()
+  }
+  await p.waitForFunction(B => window.navResults[B]?.outcome === 'Committed', B)
+  assert.equal(requests.length, 1, JSON.stringify({ requests, ...await state(p) }))
 })
 
 test('a cold initial view respects focus already moved to a test panel',async t=>{

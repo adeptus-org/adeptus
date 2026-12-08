@@ -3,7 +3,7 @@
 // project says. Measured on the test's clock, in the client and on the server.
 import { Clock, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"

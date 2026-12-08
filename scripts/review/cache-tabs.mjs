@@ -39,7 +39,7 @@ export const current = (seen) => Effect.runPromise(Effect.gen(function* () {
 }).pipe(Effect.provide(WebStore.layerLocalStorage)));
 `
 const waiters = []
-const server = await createServer({logLevel: "error", server: { host: "127.0.0.1", port: 0 }, plugins: [{
+const server = await createServer({cacheDir: "node_modules/.vite-review-tabs", logLevel: "error", server: { host: "127.0.0.1", port: 0 }, plugins: [{
   name: "review-cache-two-tabs",
   resolveId(id) { if (id === "/review-cache-client.js") return "\0review-cache-client" },
   load(id) { if (id === "\0review-cache-client") return testModule },

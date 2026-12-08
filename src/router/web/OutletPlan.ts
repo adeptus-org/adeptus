@@ -1,4 +1,5 @@
 import { Array as Arr, Boolean as Bool, Option, Predicate, Schema } from "effect"
+import { drawInto } from "./Template"
 import { ViewUnavailable } from "../core/errors"
 import type { RouteNotFound } from "../core/errors"
 import type { RouteId } from "../core/Ids"
@@ -108,6 +109,7 @@ export const keptLayouts = (levels: ReadonlyArray<MountedLayout>, layouts: Reado
 
 /** What the outlet gives a page's drawing besides the view's tools. */
 export interface PageKit {
+  readonly adopt?: Element
   readonly tools: ViewTools
   /** Loads the page again. */
   readonly reload: () => void
@@ -120,7 +122,7 @@ export type PageDraw = (kit: PageKit) => Node
 const PageDraw = Schema.declare((value): value is PageDraw => Predicate.isFunction(value))
 
 /** A route's frame ready to be drawn, with the params and query of its screen. */
-export type FrameDraw = (tools: ViewTools) => Node
+export type FrameDraw = (tools: ViewTools, adopt?: Element) => Node
 const FrameDraw = Schema.declare((value): value is FrameDraw => Predicate.isFunction(value))
 
 /** The app's own views, for what a route does not draw itself. */
@@ -142,14 +144,14 @@ const drawReady = (screen: ReadyData, views: Lookup, fallbacks: Fallbacks): Page
       Option.match(drawn.ready.now(), {
         // A lazy view whose module is not here (it failed to load, or a screen that
         // could not wait for it) is drawn by the app's own view, which can try again.
-        onNone: () => ({ tools, reload }) =>
-          fallbacks.errorView({
+        onNone: () => ({ tools, reload, adopt }) =>
+          drawInto(fallbacks.errorView, {
             ...tools,
             error: new ViewUnavailable({ routeId: screen.routeId, reason: "its view is not loaded" }),
             retry: reload,
-          }),
-        onSome: (view) => ({ tools, onUpdate }) =>
-          view({
+          }, adopt),
+        onSome: (view) => ({ tools, onUpdate, adopt }) => {
+          const props = {
             ...tools,
             dataKey: storeKey(screen.key),
             params: screen.params,
@@ -157,7 +159,9 @@ const drawReady = (screen: ReadyData, views: Lookup, fallbacks: Fallbacks): Page
             data: screen.data,
             resources: screen.resources,
             onUpdate,
-          }),
+          }
+          return drawInto(view, props, adopt)
+        },
       }),
   })
 
@@ -168,10 +172,10 @@ const drawReady = (screen: ReadyData, views: Lookup, fallbacks: Fallbacks): Page
  */
 export const pageOf = (screen: ScreenData, views: Lookup, fallbacks: Fallbacks): PageDraw =>
   Screen.match(screen, {
-    NotFound: (found): PageDraw => ({ tools }) => fallbacks.notFound({ ...tools, error: found.error }),
+    NotFound: (found): PageDraw => ({ tools, adopt }) => drawInto(fallbacks.notFound, { ...tools, error: found.error }, adopt),
     Loading: (loading): PageDraw => {
       const view: View<AnyFrameProps> = Option.getOrElse(viewOf(views, loading.routeId, (drawn) => drawn.loading), () => fallbacks.loadingView)
-      return ({ tools }) => view({ ...tools, params: loading.params, search: loading.search })
+      return ({ tools, adopt }) => drawInto(view, { ...tools, params: loading.params, search: loading.search }, adopt)
     },
     // Only a load that failed can be tried again: an address that does not decode
     // fails the same way every time. Views that could not be had are the app's to
@@ -181,11 +185,11 @@ export const pageOf = (screen: ScreenData, views: Lookup, fallbacks: Fallbacks):
         Option.filter(() => !Predicate.isTagged(failed.error, "ViewUnavailable")),
         Option.getOrElse(() => fallbacks.errorView),
       )
-      return ({ tools, reload }) => view({ ...tools, error: failed.error, retry: reload })
+      return ({ tools, reload, adopt }) => drawInto(view, { ...tools, error: failed.error, retry: reload }, adopt)
     },
     Invalid: (invalid): PageDraw => {
       const view = Option.getOrElse(viewOf(views, invalid.routeId, (drawn) => drawn.error), () => fallbacks.errorView)
-      return ({ tools }) => view({ ...tools, error: invalid.error, retry: null })
+      return ({ tools, adopt }) => drawInto(view, { ...tools, error: invalid.error, retry: null }, adopt)
     },
     Ready: (ready): PageDraw => drawReady(ready, views, fallbacks),
   })
@@ -220,7 +224,7 @@ export const frameOf = (screen: ScreenData, mounted: Option.Option<MountedFrame>
             _tag: "Mount",
             routeId: own.routeId,
             href: own.href,
-            draw: (tools) => view({ ...tools, params: own.params, search: own.search }),
+            draw: (tools, adopt) => drawInto(view, { ...tools, params: own.params, search: own.search }, adopt),
           }),
         })
       )

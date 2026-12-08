@@ -1,6 +1,7 @@
 import { Option } from "effect"
 import { unsafeCoerce } from "../core/coerce"
 import type { RouteNotFound } from "../core/errors"
+import { screen, type TemplateUI } from "./Template"
 import type { ErrorViewProps, View, ViewTools } from "./View"
 
 /**
@@ -9,59 +10,24 @@ import type { ErrorViewProps, View, ViewTools } from "./View"
  * the heading marked as where the focus goes, so they read well before any style.
  */
 
-/** What a screen says besides its title, when it says it. */
-interface Said {
-  readonly role: Option.Option<"alert" | "status">
-  readonly detail: Option.Option<string>
-}
+const heading = (ui: TemplateUI, title: string) =>
+  ui.el("h1", { tabindex: -1, "data-router-focus": "" }, title)
 
-const paragraph = (document: Document, text: string): HTMLElement => {
-  const made = document.createElement("p")
-  made.textContent = text
-  return made
-}
+export const notFound = screen<ViewTools & { readonly error: RouteNotFound }>((_, ui) =>
+  ui.el("section", { class: "router-screen" },
+    heading(ui, "Página no encontrada"),
+    ui.el("p", {}, "Ninguna ruta coincide con esta dirección."),
+  ))
 
-const screen = (document: Document, title: string, said: Said) => {
-  const section = document.createElement("section")
-  section.className = "router-screen"
-  for (const role of Option.toArray(said.role)) section.setAttribute("role", role)
-  const heading = document.createElement("h1")
-  heading.tabIndex = -1
-  heading.dataset.routerFocus = ""
-  heading.textContent = title
-  section.append(heading, ...Option.toArray(Option.map(said.detail, (text) => paragraph(document, text))))
-  return section
-}
+export const errorView = screen<ErrorViewProps<unknown>>(({ error, retry }, ui) =>
+  ui.el("section", { class: "router-screen", role: "alert" },
+    heading(ui, "No se pudo abrir esta página"),
+    error.message ? ui.el("p", {}, error.message) : null,
+    retry ? ui.el("button", { type: "button", on: { click: retry } }, "Reintentar") : null,
+  ))
 
-export const notFound: View<ViewTools & { readonly error: RouteNotFound }> = (props) =>
-  screen(props.document, "Página no encontrada", {
-    role: Option.none(),
-    detail: Option.some("Ninguna ruta coincide con esta dirección."),
-  })
-
-const retryButton = (document: Document, retry: () => void): HTMLElement => {
-  const button = document.createElement("button")
-  button.type = "button"
-  button.textContent = "Reintentar"
-  button.addEventListener("click", retry)
-  return button
-}
-
-export const errorView: View<ErrorViewProps<unknown>> = (props) => {
-  const section = screen(props.document, "No se pudo abrir esta página", {
-    role: Option.some("alert"),
-    detail: Option.liftPredicate(props.error.message, (message) => message !== ""),
-  })
-  // Only a failure that can be tried again offers it.
-  section.append(...Option.toArray(Option.map(Option.fromNullishOr(props.retry), (retry) => retryButton(props.document, retry))))
-  return section
-}
-
-export const loadingView: View<ViewTools> = (props) => {
-  const section = screen(props.document, "Cargando…", { role: Option.some("status"), detail: Option.none() })
-  section.setAttribute("aria-busy", "true")
-  return section
-}
+export const loadingView = screen((_, ui) =>
+  ui.el("section", { class: "router-screen", role: "status", "aria-busy": "true" }, heading(ui, "Cargando…")))
 
 /** The outlet's error view: the app's, read as any route's (typed by the errors of the
  * tree's routes, the only ones the outlet draws it for), or this one. The one place

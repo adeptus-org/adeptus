@@ -1,7 +1,7 @@
 // What a schema says is a secret (Schema.Redacted) never leaves a server's render: not
 // in the HTML, not in its payload, not streamed. The client loads it. Said once.
 import { Effect, Layer, Logger, Redacted, Schema } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route } from "../src/router"
 import { Store } from "../src/router/advanced"
@@ -46,7 +46,7 @@ const render = (path: string, warnings: Array<string>) =>
   Effect.runPromise(Effect.gen(function*() {
     const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.mergeAll(Account.layer, ApiToken.layer)))
     const html = yield* Effect.promise(() => response.text())
-    const raw = html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)?.[1] ?? ""
+    const raw = payloadText(html)
     return { html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
   }).pipe(
     Effect.provide(Store.layerMemory),

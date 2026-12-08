@@ -1,7 +1,7 @@
 // Queries made with `define`: their fetch is their own, its services read where the
 // query is read. No Layer per query, no list of them for the app to keep.
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Match, Schema } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { describe, expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import type { ServicesOf } from "../src/router"

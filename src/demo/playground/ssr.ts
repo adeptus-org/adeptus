@@ -11,7 +11,7 @@ import { createServer } from "vite"
 
 /** The Node request as a standard one: what the router's handler takes, on any runtime.
  * Aborted when the client goes away before the response has ended. */
-const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL) => {
+export const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL) => {
   const headers = new Headers()
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value)
@@ -26,7 +26,7 @@ const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL
 
 /** Sends a standard response's body as it comes: a streamed page's chunks are written
  * as the server has them, not once it has all of them. */
-const send = async (response: Response, outgoing: ServerResponse, signal: AbortSignal) => {
+export const send = async (response: Response, outgoing: ServerResponse, signal: AbortSignal) => {
   outgoing.statusCode = response.status
   response.headers.forEach((value, name) => outgoing.setHeader(name, value))
   if (!response.body) return outgoing.end()
@@ -35,7 +35,6 @@ const send = async (response: Response, outgoing: ServerResponse, signal: AbortS
 
 /** Starts the server on a port; resolves once it listens, with what closes it. */
 export const startSsr = async (port: number) => {
-  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "error" })
   const server = createHttpServer((incoming, outgoing) => {
     // Vite's own middlewares first (the client's modules, the demo's API); a page after.
     vite.middlewares(incoming, outgoing, async () => {
@@ -46,8 +45,11 @@ export const startSsr = async (port: number) => {
       }
       const request = requestOf(incoming, outgoing, url)
       try {
-        const template = await vite.transformIndexHtml(url.pathname, readFileSync("index.html", "utf8"))
-        const { render } = await vite.ssrLoadModule("/src/demo/entry.server.ts")
+        const publicDemo = /^\/public-demo(?:\/|$)/.test(url.pathname)
+        const htmlFile = publicDemo ? "public-demo/index.html" : "index.html"
+        const entry = publicDemo ? "/src/public-demo/entry.server.ts" : "/src/demo/entry.server.ts"
+        const template = await vite.transformIndexHtml(url.pathname, readFileSync(htmlFile, "utf8"))
+        const { render } = await vite.ssrLoadModule(entry)
         if (request.signal.aborted) return
         const response: Response = await render(request, template)
         await send(response, outgoing, request.signal)
@@ -61,8 +63,10 @@ export const startSsr = async (port: number) => {
       }
     })
   })
+  const vite = await createServer({ server: { middlewareMode: true, ws: { server } }, appType: "custom", logLevel: "error" })
   await new Promise<void>((resolve) => server.listen(port, resolve))
   return {
+    port: (server.address() as import("node:net").AddressInfo).port,
     close: async () => {
       server.close()
       await vite.close()

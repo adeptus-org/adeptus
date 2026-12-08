@@ -84,3 +84,6 @@ export class InvalidPages extends Schema.TaggedError<InvalidPages>()("InvalidPag
     return `Las páginas no son una por ruta. ${said.join("; ")}.`
   }
 }
+
+export { screen, template } from "./Template"
+export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, Attributes as TemplateAttributes } from "./Template"

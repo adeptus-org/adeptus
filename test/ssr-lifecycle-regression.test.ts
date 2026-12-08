@@ -1,5 +1,5 @@
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream, SubscriptionRef } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
 import { Query, Route, Session } from "../src/router"
 import { Store } from "../src/router/advanced"

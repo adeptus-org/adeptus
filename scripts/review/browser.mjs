@@ -9,7 +9,7 @@ let base
 const engine = process.env.ENGINE ?? "chromium"
 const mode = process.env.MODE ?? "native"
 before(async () => {
-  server = await createServer({server:{host:"127.0.0.1",port:0},logLevel:"error"})
+  server = await createServer({cacheDir:"node_modules/.vite-review-browser",server:{host:"127.0.0.1",port:0},logLevel:"error"})
   await server.listen()
   base = "http://127.0.0.1:" + server.httpServer.address().port
   browser = await ({chromium,webkit})[engine].launch(engine==="chromium" ? {ignoreDefaultArgs:["--disable-back-forward-cache"]} : {})

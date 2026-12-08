@@ -1,6 +1,6 @@
 import { Duration, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src/router"
 import { ServerRouter } from "../src/router/server"

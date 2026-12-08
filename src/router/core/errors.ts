@@ -1,4 +1,4 @@
-import { Boolean as Bool, Match, Option, Predicate, Schema, SchemaIssue } from "effect"
+import { Boolean as Bool, Cause, Match, Option, Predicate, Schema, SchemaIssue } from "effect"
 import { unsafeCoerce } from "./coerce"
 import { RouteId } from "./Ids"
 
@@ -235,6 +235,11 @@ export class LoadDefect extends Schema.TaggedError<LoadDefect>()("LoadDefect", {
   routeId: RouteId,
   cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
 }) {
+  /** The public defect represented by a server payload's bare Defect marker. */
+  static fromServer(routeId: RouteId): LoadDefect {
+    return new LoadDefect({ routeId, cause: Cause.die("The server could not load this screen.") })
+  }
+
   override get message() {
     return "Algo salió mal al cargar esta página."
   }

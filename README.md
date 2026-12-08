@@ -11,7 +11,11 @@ npm run dev        # la demo en http://localhost:5173
 npm run dev:ssr    # la misma, con la primera pantalla renderizada en el servidor: http://localhost:5174
 npm run check      # tipos (tsc) y tests unitarios (vitest), incluidos los de las revisiones (test/review, test/review-a9f6224); lo que una revisión mostró que compilaba sin deber es ahí un test negativo de tipos (`@ts-expect-error`)
 npm run e2e        # la demo en Chromium y WebKit, en los dos modos de commit, y su primera pantalla renderizada en el servidor
-npm run review     # las pruebas de navegador de la revisión adversarial (scripts/review)
+npm run review     # pruebas de navegador, caché y liberación de recursos
+npm run qa:public  # escenarios de la demo de mercados con datos controlados
+npm run qa:public:live  # REST y WebSocket reales de Coinbase, en Chromium y WebKit
+npm run qa:stream  # orden de llegada del HTML, hidratación, foco y navegación
+npm run demo:stream  # ficha con controles para liberar las operaciones en localhost:4187
 ```
 
 `npm run e2e` usa los navegadores de Playwright: `npx playwright install chromium webkit` la primera vez.
@@ -419,26 +423,62 @@ se guarda como la entrada de la query, compartida por cualquier ruta que la lea 
 
 ### Primera pantalla en el servidor
 
-`ServerRouter.handler(app, { template, dom })` (en `src/router/server`) monta la misma app que el cliente y es
-`(request: Request) => Effect<Response>`, sin nada de Node: podría correr en un Worker. Primero mira
-las rutas, sin cargar nada: una dirección sin ruta es 404, una que no decodifica 400, y una cuya
-pantalla tiene un nivel que no es una query va al cliente sin cargar
-nada en el servidor (200, el cliente la carga una vez). Si sí, crea por petición su historia en memoria en la URL pedida, un `Store` vacío y un
-renderer que dibuja al instante; espera `router.firstScreen` (la primera pantalla asentada, con el
-código de sus vistas lazy), y si es `Ready` la dibuja con las mismas vistas del cliente sobre el DOM
-del servidor que le da la app (`dom: parseHTML`, linkedom en la demo). Debajo deja un
-`<script type="application/json" id="router-state">` con la pantalla y solo las entradas de las
-queries que lee (`entries`: clave, query, resultado codificado con el JSON de su `success`, y con
-qué se armó si es compuesta), escapado
-como `HtmlServer.serializeState` de effect/ui. Si las vistas no corren en el servidor, sale sin dibujar
-y la pinta el cliente. Status: `Failed` 500, `Ready` 200, o el que diga `status` (la demo da 404 a un
-proyecto que no existe). Una primera pantalla que falla también se dibuja en el servidor, con su vista
-de error, y su falla viaja en `entries`: un error que su query declara, codificado con su `error`; un
-defecto, como un marcador `Defect` sin mensaje ni stack (que quedan en el log del servidor). El cliente
-dibuja esa misma pantalla de error sin volver a pedir nada; su reintento, o la siguiente visita, sí
-carga. Los resources que son queries arrancan también en el servidor, en
-cuanto están los datos de su ruta: los que llegan antes de dibujar van con la primera pantalla, y el
-resto, en streaming.
+`ServerRouter.handler(app, { template })` recibe un `Request` y devuelve un
+`Effect<Response>`. La demo de proyectos y la de mercados comparten sus vistas entre
+servidor y navegador. Para dibujar la ficha, la ruta declara la query en `resources`
+y la vista selecciona qué HTML se ve en cada estado.
+
+```ts
+const detailView = Page.template(detail, (page, ui) =>
+  ui.el("section", {},
+    ui.el("h1", {}, page.data.market.id),
+    ui.stream(page.resources.trades, {
+      loading: () => ui.el("p", { role: "status" }, "Cargando operaciones…"),
+      ready: trades => tradesTable(ui.el, page.data.market, trades),
+      error: error => ui.el("p", { role: "alert" }, error.message),
+    }),
+  ),
+)
+```
+
+`trades`, el argumento de `ready` y el de `error` se infieren de la ruta. El
+servidor escribe los elementos como HTML y escapa el texto y los atributos. Si
+la query ya terminó, la tabla viaja en la primera pantalla. Si sigue pendiente,
+el servidor manda la ficha con su indicador de carga y mantiene abierta la
+respuesta. Al resolver la query, envía un `<template data-router-patch>` con la
+tabla y la entrada JSON tipada para el Store. El pequeño script del documento
+inserta el fragmento aunque el módulo de la app todavía esté descargándose.
+Con `hydrate: true`, el router enlaza la vista con los nodos existentes y adopta
+la entrada. Las ramas de error y las listas vacías también pueden enviar HTML.
+Cada región de `ui.stream` crea un `div`. En la ficha, la región contiene la
+tabla completa y cada fila tiene como clave el ID de la operación. Se pueden
+declarar varias regiones hermanas. Anidar una región dentro de otra rama de
+streaming no está soportado. La ficha completa está en [detail.view.ts](src/public-demo/detail.view.ts).
+
+La plantilla del documento necesita dos puntos de inserción. El segundo queda
+dentro de `body`, después de los elementos que deben estar disponibles con la primera pantalla.
+
+```html
+<main id="view"><!--router-view--></main>
+<script type="module" async src="/src/demo/entry.client.ts"></script>
+<!--router-tail-->
+```
+
+Un layout declara el contenedor del hijo con `data-router-outlet`. Un frame
+declara `data-router-slot` para su contenido. `Page.screen` permite usar el mismo
+constructor de elementos en las vistas de carga, error, frame y página no
+encontrada. Los eventos, las suscripciones y el trabajo de navegador se conectan
+al montar mediante `on` o `ref`. El servidor puede seguir ejecutando vistas
+imperativas cuando la aplicación proporciona un adaptador `dom`.
+
+Cada petición tiene su Store, historial y scope. Una dirección sin ruta devuelve
+404 y los parámetros inválidos devuelven 400. Si los datos de un nivel provienen
+de un Effect exclusivo del cliente, el servidor entrega la pantalla de carga.
+Cuando el loader es una query que puede enviarse, el servidor carga la primera
+pantalla y transmite sus entradas con el codec de la query. Una falla declarada
+viaja tipada. Para un defecto solo viaja un marcador y los detalles quedan en el
+log del servidor. La opción `status` permite traducir el error de la ruta a un
+código HTTP, como el 404 de un proyecto inexistente.
 
 Una dependencia adquirida por petición, por ejemplo una conexión usada por un resource tardío, se
 declara en `requestLayer: (request) => layer`. El handler la libera al terminar o cancelar el body,
@@ -462,32 +502,17 @@ documento termina normalmente y el cliente la carga, sin error. Al doble de ese 
 petición (con su `requestLayer`) se cierra aunque nadie lea, cancele ni aborte el body, por ejemplo
 una respuesta que un middleware descartó.
 
-En el cliente, `WebRouter.layer(app, { root, hydrate: true })` lee ese script; si es de esta dirección, el `Store`
-adopta esas entradas como respuesta de red (`Store.adopt`, frescas por el `staleTime` de su query, y
-ganan sobre lo guardado) y la primera pantalla sale `Ready` al construirse la Layer, reemplazando el
-HTML del servidor, sin loading y sin red. Cada entrada viaja suelta y el payload lleva un id de render,
-pensando en el streaming.
+Al hidratar, el router comprueba el render, la dirección y la sesión, reserva las
+queries pendientes y conserva la frescura de las entradas enviadas. Si el
+usuario navega mientras llega una respuesta, un fragmento anterior solo puede
+dibujarse en la región que todavía pertenece a ese render. Si se corta el
+stream, el cliente vuelve a pedir las entradas pendientes.
 
-Lo provisional (linkedom, el store por sesión, `persist`) está en [NOTES.md](NOTES.md), con lo que haría
-falta para cambiarlo.
-
-`npm run dev:ssr` corre `src/demo/playground/ssr.ts`: Vite en `middlewareMode`, que convierte cada petición en un
-`Request` estándar y carga `src/demo/entry.server.ts` con `ssrLoadModule`.
-
-**Streaming de resources.** Si la primera pantalla tiene resources que son queries, el servidor los
-carga empezando con la respuesta pero no los espera: manda la página entera al instante (con esos
-resources en `Loading` y el payload diciendo cuáles siguen) y cada uno después, en la misma respuesta,
-cuando termina (`<script type="application/json" data-router-late>`). Un script clásico en línea los
-guarda al llegar; el router del cliente reserva los pendientes (no los pide), los adopta en su Store
-como respuesta de red o muestra su fallo tipado, y si la respuesta se corta pide lo que falte. Los
-La respuesta es un `ReadableStream` cuyo
-fin, cancelación o aborto interrumpe lo que siga cargando; `src/demo/playground/ssr.ts` la escribe a medida que llega, y
-el módulo de la app es `async` para arrancar antes del último trozo. Las vistas dibujan con
-`props.document` (`ViewTools.document`), nunca con el `document` global, así que dos peticiones a la vez
-no comparten DOM.
-
-Pendiente: acciones tipadas en las vistas, dibujar en el servidor las pantallas de error, resources
-dependientes (ver [NOTES.md](NOTES.md)).
+`npm run dev:ssr` abre la demo de proyectos en `/` y la de mercados en
+`/public-demo/`. Para inspeccionar la ficha sin depender de Coinbase, ejecuta
+`npm run demo:stream` y abre [la ficha BTC-USD](http://127.0.0.1:4187/public-demo/item/BTC-USD).
+Pulsa **Liberar operaciones** antes o después de **Arrancar cliente**.
+En ambos órdenes debe aparecer una sola tabla, con una lectura en el servidor.
 
 ## Schemas primero
 

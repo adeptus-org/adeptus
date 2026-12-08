@@ -1,7 +1,7 @@
 // The eight cases of the Effect 4.2.0 review of 1404368: each one as the app sees it.
 import { Clock, Context, Deferred, Effect, Fiber, Layer, Result, Schema, Stream, SubscriptionRef } from "effect"
 import type { Duration } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML } from "./support/html"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"

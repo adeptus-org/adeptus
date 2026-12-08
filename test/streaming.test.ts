@@ -2,7 +2,7 @@
 // queries after it in the same response, adopted by the client instead of fetched.
 import { Deferred, Effect, Layer, Queue, Schema, Stream } from "effect"
 import type { Cause } from "effect"
-import { parseHTML } from "linkedom"
+import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src/router"
 import { Navigation, Store } from "../src/router/advanced"
@@ -73,7 +73,7 @@ const chunks = (response: Response) => {
   }
 }
 const payloadIn = (html: string) =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(html.match(/<script id="router-state" type="application\/json">(.*?)<\/script>/s)![1]!)
+  Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html))
 const lateIn = (html: string) =>
   [...html.matchAll(/<script type="application\/json" data-router-late>(.*?)<\/script>/gs)].map((m) =>
     Schema.decodeUnknownSync(Schema.fromJsonString(LateEntry))(m[1]!)
