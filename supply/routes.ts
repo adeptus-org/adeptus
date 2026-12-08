@@ -68,7 +68,7 @@ const facetConfirmation = Query.define("supply/confirm-facet", {
   }),
 })
 const productQuery = Query.define("supply/product", {
-  args: { slug: Schema.String }, staleTime: "30 seconds", whenStale: "wait", success: Product, error: SupplyError,
+  args: { slug: Schema.String }, whenStale: "wait", success: Product, error: SupplyError,
   fetch: ({ slug }, ctx) => request("/api/products/" + encodeURIComponent(slug), Product, {}, ctx),
 })
 const bagQuery = Query.define("supply/bag", {

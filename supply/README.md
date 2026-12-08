@@ -7,7 +7,7 @@ Demo de navegación comercial con Effect Router. El catálogo contiene 14 produc
 - [Tienda y ficha de prueba](https://effect-router-supply.yo-617.workers.dev/products/survey-compass)
 - [API pública del catálogo](https://effect-router-supply-api.yo-617.workers.dev/api/catalog)
 
-Al abrir una ficha directamente, el Worker de la tienda ejecuta las queries de Effect Router contra el Worker de la API por HTTPS y entrega el detalle en el HTML inicial. La hidratación reutiliza esos datos. Al elegir otro producto, el navegador pide su detalle directamente al dominio de la API. El catálogo contiene resúmenes y las variantes, la descripción y el inventario de cada producto llegan en su respuesta de detalle.
+Al abrir una ficha directamente, el Worker de la tienda ejecuta las queries de Effect Router contra el Worker de la API por HTTPS y entrega el detalle en el HTML inicial. Al hidratar, el cliente reutiliza el catálogo y la bolsa. Para la ficha hace un GET adicional porque la respuesta del producto indica `private, no-store`. Al elegir otro producto, el navegador pide su detalle directamente al dominio de la API. El catálogo contiene resúmenes y las variantes, la descripción y el inventario de cada producto llegan en su respuesta de detalle.
 
 La bolsa usa una cookie propia de la tienda. El navegador envía sus cambios al Worker de la tienda, que los reenvía por HTTPS a la API. Un Durable Object con SQLite conserva cada bolsa y serializa sus cambios. Las imágenes, el CSS y el JavaScript se sirven desde el Worker de la tienda.
 
@@ -57,7 +57,7 @@ Atrás vuelve al catálogo y Adelante recupera la última ficha abierta. En móv
 
 ## Comparar con latencia
 
-Abre **Menu → Network lab**, selecciona un perfil y abre una ficha por primera vez. Para el recorrido entre fichas, observa cuándo cambia la URL, cuándo comienza el movimiento del canvas y cuándo aparece el selector de variantes del destino. Vuelve atrás y repite el clic para ver si el navegador solicita la ficha de nuevo. **Reload this document** inicia una nueva petición SSR con el perfil activo.
+Abre **Menu → Network lab**, selecciona un perfil y abre una ficha por primera vez. Para el recorrido entre fichas, observa cuándo cambia la URL, cuándo comienza el movimiento del canvas y cuándo aparece el selector de variantes del destino. Usa las miniaturas para ir de A a B, volver a A y elegir B de nuevo. Cada clic hace un GET del producto, incluso cuando acabas de visitarlo. **Reload this document** inicia una nueva petición SSR con el perfil activo.
 
 | Perfil | Espera antes de responder | Transferencia |
 | --- | ---: | --- |
@@ -67,7 +67,7 @@ Abre **Menu → Network lab**, selecciona un perfil y abre una ficha por primera
 | Limited bandwidth | 300 ms | Bloques de 512 bytes a 4 KiB/s por respuesta |
 | Service unavailable | 100 ms | HTTP 503 |
 
-El perfil se guarda en cookies de la sesión. La opción **Apply to product images too** extiende el perfil a las siguientes peticiones de imágenes. El documento, el código del cliente y los controles del laboratorio siguen disponibles para recuperar la tienda. La API responde con `Cache-Control: private, no-store`. El detalle inicial viaja en el HTML y todas las miniaturas se construyen con los resúmenes del catálogo. En una ráfaga de selecciones, los GET de productos anteriores pueden completar su transferencia. El panel presenta únicamente el destino que siga seleccionado.
+El perfil se guarda en cookies de la sesión. La opción **Apply to product images too** extiende el perfil a las siguientes peticiones de imágenes. El documento, el código del cliente y los controles del laboratorio siguen disponibles para recuperar la tienda. La query de producto usa la política HTTP de la API, `Cache-Control: private, no-store`. El catálogo y la bolsa tienen un `staleTime` de 30 segundos. Las miniaturas se construyen con los resúmenes del catálogo. En una ráfaga de selecciones, los GET de productos anteriores pueden completar su transferencia. El panel presenta únicamente el destino que siga seleccionado.
 
 En DevTools, filtra por el dominio de la API para ver los GET del carrusel. Cada respuesta pública expone en `Server-Timing` la demora artificial añadida. La duración observada en el navegador incluye la red y el procesamiento. Para comparar frameworks, ambos frontends pueden consumir esta misma API con el mismo perfil y recorrido. Cloudflare puede atender ambos Workers desde el mismo centro de datos. El sitio público de Shopify tiene su propia infraestructura y otros recursos.
 

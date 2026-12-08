@@ -49,7 +49,7 @@ async function pressInDrawer(page, selector) {
   await page.mouse.click(x, y)
 }
 
-test("direct URLs include their content in the HTML and hydration reuses the shipped reads", async t => {
+test("direct URLs include their content in the HTML and hydration fetches the no-store product once", async t => {
   const direct = await fetch(url("/products/mile-marker-tee?Size=Medium"))
   assert.equal(direct.status, 200)
   const html = await direct.text()
@@ -68,7 +68,7 @@ test("direct URLs include their content in the HTML and hydration reuses the shi
   const reads = []
   page.on("request", r => { if (/\/api\/(cart|products|catalog)\b/.test(r.url())) reads.push(r.url()) })
   await visit(page, "/products/relay-radio")
-  assert.deepEqual(reads, [])
+  assert.deepEqual(reads, [url("/api/products/relay-radio")])
 })
 
 test("rows, zoom and browser history return the shopper to their catalog", async t => {
