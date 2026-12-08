@@ -191,33 +191,77 @@ const whenStale: { readonly [W in Definition["whenStale"]]: (said: Option.Option
 }
 
 /**
- * What one load says of how long its entry lasts, heard as it runs: what the response
- * handed to `respond` said (only for a source that goes by HTTP), and what the entries
- * the load read allow. The one way a read of the store is timed, a route's, a
- * resource's or `get`'s.
+ * What times the loads of an entry: how it goes (`http`, or by its own time), its own
+ * time, and its query when it is a query's entry (its timing is then read as the
+ * query says: `whenStale`).
  */
-export interface Heard {
-  readonly respond: (response: Response | Headers) => void
-  /** What the entries the load read allow (`tracking`'s `bound`). */
-  readonly bind: (bound: Option.Option<Freshness.Freshness>) => void
-  /** Another load of the same read: what the last response said is not this one's. */
-  readonly again: () => void
-  /** The entry's timing: as its query reads it (`whenStale`) when it is a query's. */
-  readonly timing: (query: Option.Option<Definition>) => Option.Option<Freshness.Freshness>
+export interface LoadTiming {
+  readonly mode: FreshnessMode
+  readonly ownMillis: number
+  readonly query: Option.Option<Definition>
 }
 
-export const hearing = (mode: FreshnessMode): Heard => {
-  const said = MutableRef.make(Option.none<Freshness.Freshness>())
-  const bound = MutableRef.make(Option.none<Freshness.Freshness>())
+/** A query's entry is timed as its query says. */
+export const queryTiming = (definition: Definition): LoadTiming => ({
+  mode: definition.freshness,
+  ownMillis: ownMillisOf(definition),
+  query: Option.some(definition),
+})
+
+/**
+ * The loads of one read of the store, timed: the one way a read is timed, a route's,
+ * a resource's or `get`'s.
+ *
+ * The store may make a load more than once (its key was made old in flight). Each
+ * `attempt` is heard by itself: what its response says (handed to the `respond` it is
+ * given, for a source that goes by HTTP) and what the entries it reads allow
+ * (`tracking`). `freshness` is what the store asks as it commits an answer: the
+ * timing of the attempt that brought it. What an attempt the store dropped said of
+ * its timing is never the next one's, whenever it says it.
+ */
+export interface TimedLoad {
+  readonly attempt: <A, E, R>(run: (respond: Fetch["respond"]) => Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly freshness: () => Option.Option<Freshness.Freshness>
+}
+
+/** What one attempt heard of how long its entry lasts. */
+interface Hearing {
+  /** What its response said. */
+  readonly said: MutableRef.MutableRef<Option.Option<Freshness.Freshness>>
+  /** What the entries it read allow (`tracking`'s `bound`). */
+  readonly bound: MutableRef.MutableRef<Option.Option<Freshness.Freshness>>
+}
+
+const hearing = (): Hearing => ({
+  said: MutableRef.make(Option.none<Freshness.Freshness>()),
+  bound: MutableRef.make(Option.none<Freshness.Freshness>()),
+})
+
+/** The loads of one read of `key`, each attempt heard by itself. */
+export const timedLoad = (store: StoreShape, key: string, timing: LoadTiming): TimedLoad => {
+  const latest = MutableRef.make(hearing())
   return {
-    respond: (response) => MutableRef.set(said, Option.filter(Freshness.fromResponse(response), () => mode === "http")),
-    bind: (allowed) => MutableRef.set(bound, allowed),
-    again: () => MutableRef.set(said, Option.none()),
-    timing: (query) =>
-      Freshness.combined(
-        Option.match(query, { onNone: () => MutableRef.get(said), onSome: (definition) => timingOf(definition, MutableRef.get(said)) }),
-        MutableRef.get(bound),
-      ),
+    attempt: (run) =>
+      Effect.suspend(() => {
+        // Heard by itself: an attempt writes what it hears where only it does.
+        const mine = hearing()
+        MutableRef.set(latest, mine)
+        const respond: Fetch["respond"] = (response) => {
+          MutableRef.set(mine.said, Option.filter(Freshness.fromResponse(response), () => timing.mode === "http"))
+        }
+        return Effect.map(tracking(store, key, timing.ownMillis, run(respond)), ({ bound, data }) => {
+          MutableRef.set(mine.bound, bound)
+          return data
+        })
+      }),
+    freshness: () => {
+      const heard = MutableRef.get(latest)
+      const said = MutableRef.get(heard.said)
+      return Freshness.combined(
+        Option.match(timing.query, { onNone: () => said, onSome: (definition) => timingOf(definition, said) }),
+        MutableRef.get(heard.bound),
+      )
+    },
   }
 }
 
@@ -313,7 +357,7 @@ export const read = (
     const store = yield* Store
     const key = yield* entryKey(definition, args)
     const reads = yield* Reads
-    const heard = hearing(definition.freshness)
+    const timed = timedLoad(store, key, queryTiming(definition))
     // The reader's services, for a fetch that reads them where it is read (`define`):
     // what the types asked the read for. Without its Scope and its span: the load runs
     // in one of its own, and goes on for the other readers if this one leaves.
@@ -336,22 +380,20 @@ export const read = (
       staleMillis: definition.staleMillis,
       force: options.force,
       schema: definition.success,
-      freshness: () => heard.timing(Option.some(definition)),
+      freshness: timed.freshness,
       tags: () => [tagOf(definition.name), ...definition.tags(args)],
       // The fetch's own signal, aborted when the fetch ends or is interrupted. A query
       // built from others (its fetcher `get`s them) is told when they change. Each
       // attempt is timed by its own response: one the store drops and loads again
       // leaves nothing of what it said.
       onLoad: (fiber) => borrowers.add(fiber),
-      load: Effect.andThen(Effect.sync(heard.again), Effect.map(tracking(store, key, ownMillisOf(definition), Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
-        withServices(fetcher(args, {
-          signal: AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]),
-          cache: options.cache ?? revalidating(options.force || store.knows(key)),
-          respond: heard.respond,
-        }))))), ({ bound, data }) => {
-        heard.bind(bound)
-        return data
-      })),
+      load: timed.attempt((respond) =>
+        Effect.scoped(Effect.flatMap(Effect.abortSignal, (own) =>
+          withServices(fetcher(args, {
+            signal: AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]),
+            cache: options.cache ?? revalidating(options.force || store.knows(key)),
+            respond,
+          }))))),
     }), () => Effect.when(Effect.forEach(borrowers, (fiber) => Fiber.await(fiber), { discard: true }), Effect.sync(() => options.lends === true)))
     // Told to a load that listens: which entry it read, and whether it may be kept.
     yield* Effect.forEach(Option.toArray(reads), (listening) =>

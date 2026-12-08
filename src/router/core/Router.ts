@@ -1042,38 +1042,36 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       // tags and schema: the store is the one cache.
       const asked = queryAt(found, url)
       const query = Option.map(asked, (asked) => asked.source.definition)
-      // What the response says of its timing (for a route that goes by HTTP), and
-      // what the queries a load of its own read allow, if it read any.
-      const heard = Query.hearing(Option.match(query, { onNone: () => found.route.freshness, onSome: (query) => query.freshness }))
       const key = dataKeyOf(found, url)
+      // Each load timed by itself: by what its response says (for a route that goes by
+      // HTTP) and by what the queries it read allow, if it read any. A query's entry
+      // is timed as its query reads it (`whenStale`).
+      const timed = Query.timedLoad(store, key, Option.match(query, {
+        onNone: (): Query.LoadTiming => ({ mode: found.route.freshness, ownMillis: found.route.staleMillis, query: Option.none() }),
+        onSome: Query.queryTiming,
+      }))
       // A load of data memory has held is a revalidation.
       const cache = Query.revalidating(force || store.knows(key))
       return readKey(found, {
         key,
         staleMillis: Option.match(query, { onNone: () => found.route.staleMillis, onSome: (query) => query.staleMillis }),
-        load: (signal) => {
-          // The route's own services, erased by `AnyRoute`: the tree's, which the app provides.
-          const run = unsafeCoerce<(context: LoadContext) => Effect.Effect<unknown, unknown, Services>>(found.route[runLoader])({
-            params: found.params,
-            search: found.search,
-            url,
-            signal,
-            formData: Option.getOrNull(formData),
-            cache,
-            respond: heard.respond,
-          })
-          // What it reads (a load of its own, or a query built from others): the store
-          // hears it, so a later change to one of them makes this old, and it is
-          // kept for no longer than they are (`no-store` in one: by nobody).
-          const ownMillis = Option.match(query, { onNone: () => found.route.staleMillis, onSome: Query.ownMillisOf })
-          return Effect.map(Query.tracking(store, key, ownMillis, run), (tracked) => {
-            heard.bind(tracked.bound)
-            return tracked.data
-          })
-        },
+        // What it reads (a load of its own, or a query built from others): the store
+        // hears it, so a later change to one of them makes this old, and it is
+        // kept for no longer than they are (`no-store` in one: by nobody).
+        load: (signal) =>
+          timed.attempt((respond) =>
+            // The route's own services, erased by `AnyRoute`: the tree's, which the app provides.
+            unsafeCoerce<(context: LoadContext) => Effect.Effect<unknown, unknown, Services>>(found.route[runLoader])({
+              params: found.params,
+              search: found.search,
+              url,
+              signal,
+              formData: Option.getOrNull(formData),
+              cache,
+              respond,
+            })),
         schema: Option.map(query, (query) => query.success),
-        // A query's entry is timed as its query reads it (`whenStale`).
-        freshness: () => heard.timing(query),
+        freshness: timed.freshness,
         // What the data answers to besides its key, for an action's `invalidates`. A
         // query's entries answer to the query (`invalidate()`) and to its own tags.
         tags: (data) =>
@@ -1194,7 +1192,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       const query = asked.source.definition
       const encodedKey = yield* Effect.result(Query.entryKey(query, asked.args))
       const key = Result.getOrElse(encodedKey, () => resourceKeyOf(dataKeyOf(owner, url), name))
-      const heard = Query.hearing(query.freshness)
+      const timed = Query.timedLoad(store, key, Query.queryTiming(query))
       const read: ResourceRead = {
         key,
         staleMillis: query.staleMillis,
@@ -1202,21 +1200,15 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
         codec: query.success,
         asked,
         tags: () => queryTags(asked),
-        freshness: () => heard.timing(Option.some(query)),
+        freshness: timed.freshness,
         load: (signal) =>
           Effect.gen(function*() {
             // Arguments that do not encode name no entry: nothing is loaded for them.
             yield* Effect.orDie(Effect.fromResult(encodedKey))
-            heard.again()
             const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>, never, Services>>(asked.source.fetcher)
             // A query built from others: told when they change, as any read of it is.
-            const tracked = yield* Query.tracking(store, key, Query.ownMillisOf(query), fetcher(asked.args, {
-              signal,
-              cache: Query.revalidating(store.knows(key)),
-              respond: heard.respond,
-            }))
-            heard.bind(tracked.bound)
-            return tracked.data
+            return yield* timed.attempt((respond) =>
+              fetcher(asked.args, { signal, cache: Query.revalidating(store.knows(key)), respond }))
           }),
       }
       return read
