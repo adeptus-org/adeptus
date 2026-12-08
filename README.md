@@ -562,6 +562,12 @@ stream, el cliente vuelve a pedir las entradas pendientes.
 Pulsa **Liberar operaciones** antes o después de **Arrancar cliente**.
 En ambos órdenes debe aparecer una sola tabla, con una lectura en el servidor.
 
+Para comparar renderers, abre [BTC-USD con Page.template en el servidor y Effect UI en el cliente](http://127.0.0.1:4187/public-demo/item/BTC-USD?renderer=effect-ui).
+Pulsa **Liberar operaciones** y espera a que aparezcan las filas antes de **Arrancar cliente**.
+El panel compara por identidad la tabla y las filas antes y después del montaje, y muestra cuántas
+consultas hizo cada lado. **Repetir prueba** permite invertir el orden. `npm run qa:stream`
+comprueba ambos recorridos en Chromium y WebKit con los mismos datos de prueba.
+
 ## Schemas primero
 
 Todo dato del router es un `Schema` y su tipo sale de él (`typeof X.Type`), con el mismo nombre para
