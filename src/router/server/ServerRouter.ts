@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, Option, Predicate, Result, Schema, Scope, Stream } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, MutableRef, Option, Predicate, Result, Schema, Scope, Stream } from "effect"
 import { Router, Screen } from "../core/Router"
 import type { FailedScreen, ReadyScreen, RouterState } from "../core/Router"
 import type { RouteId } from "../core/Ids"
@@ -149,6 +149,13 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
 ) {
   return (request: Request) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
     const scope = yield* Scope.make()
+    // The loads under way in the request's store use what its guards and its
+    // `requestLayer` gave: closing the request ends them first (interrupted, and
+    // awaited, finalizers included, also those another load replaced), and only then
+    // releases those services, in the order they were acquired, the store last, still
+    // there for their own finalizers.
+    const draining = MutableRef.make<Effect.Effect<void>>(Effect.void)
+    const close = (exit: Exit.Exit<unknown, unknown>) => Effect.andThen(Effect.suspend(() => MutableRef.get(draining)), Scope.close(scope, exit))
     const prepare = Effect.gen(function*() {
       // A child MemoMap can reuse its parent's Store. Private layers need a new root.
       const memo = yield* Layer.makeMemoMap
@@ -156,17 +163,12 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // The request's own store and history, built first: what its `requestLayer` is
       // built over, and so released last, after the services it gave.
       const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
+      MutableRef.set(draining, Context.get(local, Store.Store).interruptLoads)
       const reply = respond(app, options, request)
       return yield* Option.match(Option.fromNullishOr(options.requestLayer), {
         onNone: () => Effect.provide(reply, local),
         onSome: (layer) => Effect.flatMap(
-          Layer.buildWithMemoMap(layer(request), memo, scope).pipe(
-            Effect.provide(local),
-            // Closing the request ends the loads under way in its store first, which use
-            // these services (interrupted, and awaited, finalizers included); then these
-            // are released, with the store still there for their own finalizers.
-            Effect.tap(() => Scope.addFinalizer(scope, Context.get(local, Store.Store).interruptLoads)),
-          ),
+          Layer.buildWithMemoMap(layer(request), memo, scope).pipe(Effect.provide(local)),
           (services) => Effect.provide(reply, Context.merge(services, local)),
         ),
       })
@@ -178,13 +180,13 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const said = new Headers(options.headers?.(request))
       return yield* Match.value(reply).pipe(
         Match.tag("Done", ({ response }) =>
-          Effect.as(Scope.close(scope, Exit.void), headed(response, withDefaults(said, PRIVATE)))),
+          Effect.as(close(Exit.void), headed(response, withDefaults(said, PRIVATE)))),
         Match.tag("Streamed", (streamed) => Effect.gen(function*() {
           const body = Stream.make(streamed.first).pipe(
             Stream.concat(streamed.late),
             Stream.concat(Stream.make(streamed.last)),
             Stream.encodeText,
-            Stream.onExit((exit) => Scope.close(scope, exit)),
+            Stream.onExit(close),
           )
           const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), { signal: request.signal })
           // The backstop: a body nobody reads, cancels or aborts (a response dropped by a
@@ -196,7 +198,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
               Effect.sleep(lifetime),
               Effect.uninterruptible(Effect.andThen(
                 Effect.logWarning("A streamed response outlived its lifetime; its request scope is closed."),
-                Scope.close(scope, Exit.interrupt()),
+                close(Exit.interrupt()),
               )),
             ),
             { uninterruptible: false },
@@ -206,7 +208,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         })),
         Match.exhaustive,
       )
-    }).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))))
+    }).pipe(Effect.onError((cause) => close(Exit.failCause(cause))))
   })).pipe(
     Effect.catchCause(unlessInterrupted((cause) =>
       Effect.as(

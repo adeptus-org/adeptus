@@ -118,6 +118,10 @@ export type ReadTiming = typeof ReadTiming.Type
  * ends), which are Effects and functions, not data. */
 export interface ReadOptions extends ReadTiming {
   readonly load: Effect.Effect<unknown, unknown>
+  /** Told of the fiber this read's `load` runs in, as the read starts it, before
+   * anything else can happen: not when the read joins a load another started. What a
+   * read that lends that load its services (a query's `define`) waits for. */
+  readonly onLoad?: ((fiber: Fiber.Fiber<unknown, unknown>) => void) | undefined
   /** Keeps the value in the store too, encoded with this schema. */
   readonly schema?: Codec | undefined
   /** Asked once a load ends: what the response said of its timing. */
@@ -404,6 +408,19 @@ export const make: Effect.Effect<
     const expiryVersions = KeyValueStore.prefix(kvs, `${prefix}:expiry:`)
     const store = yield* persistence.make({ storeId: prefix, timeToLive: () => STORED_FOR_MILLIS })
     const loads = yield* FiberMap.make<string, Loaded, unknown>()
+    // Every load still running, also one another load of its key replaced, which the
+    // map no longer names but may still be running its finalizers.
+    const running = new Set<Fiber.Fiber<Loaded, unknown>>()
+    /** Starts the load of a key, telling the read that started it and keeping it
+     * among those running, all at once: nothing can come between. */
+    const started = (name: string, options: ReadOptions) =>
+      Effect.uninterruptible(Effect.flatMap(markLoad(name), (from) =>
+        Effect.tap(FiberMap.run(loads, name, load(name, options, from)), (fiber) =>
+          Effect.sync(() => {
+            running.add(fiber)
+            fiber.addObserver(() => running.delete(fiber))
+            options.onLoad?.(fiber)
+          }))))
     const state = yield* Ref.make<State>({ clock: 0, entries: HashMap.empty(), touched: HashMap.empty() })
 
     // The clock is the one the store was built with (a `TestClock` in tests): read
@@ -668,7 +685,7 @@ export const make: Effect.Effect<
         const joined = Option.filter(running, () => !options.force || entryOf(current, name).loadedFrom >= touchedAt(current, name))
         const fiber = yield* Option.match(joined, {
           onSome: (fiber) => Effect.succeed(fiber),
-          onNone: () => Effect.flatMap(markLoad(name), (from) => FiberMap.run(loads, name, load(name, options, from))),
+          onNone: () => started(name, options),
         })
         const result = yield* awaitLoad(name, fiber)
         // The load is shared: its answer may be of another read's type.
@@ -812,7 +829,7 @@ export const make: Effect.Effect<
 
     const shape = {
       read: (key, options) => Effect.acquireUseRelease(reading(key, 1), () => read(key, options), () => reading(key, -1)),
-      interruptLoads: FiberMap.clear(loads),
+      interruptLoads: Effect.suspend(() => Fiber.interruptAll([...running])),
       peek: (name) => {
         const held = peekEntry(name).held
         for (const _ of Option.toArray(held)) used(name)
