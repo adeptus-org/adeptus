@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
+import { createSupplyBackend } from "./backend.ts"
+import { supplyCookies } from "./network.ts"
 import { startSupply } from "./server.mjs"
 import { filterCatalog, FilterError } from "./filter.ts"
 
@@ -34,6 +36,36 @@ test("facet URLs, product data, empty matches and validation use the HTTP contra
   assert.equal((await api("products/missing")).status, 404)
   const radio = await (await api("products/relay-radio")).json()
   assert.equal(radio.variants[0].stock, 9)
+})
+
+test("the external catalog supports credential-free reads, resource timing and optional network profiles", async () => {
+  const service = createSupplyBackend({ defaultProfile: "real" })
+  const crossOrigin = (path, init) => service(new Request("https://api.example.test/api/" + path, {
+    headers: { Origin: "https://shop.example.test" }, ...init,
+  }))
+  const catalog = await crossOrigin("catalog?collection=stickers")
+  assert.equal(catalog.headers.get("server-timing"), "simulated;dur=0")
+  assert.equal(catalog.headers.get("access-control-allow-origin"), "*")
+  assert.equal(catalog.headers.get("timing-allow-origin"), "*")
+  assert.equal(catalog.headers.get("access-control-allow-credentials"), null)
+  assert.equal(catalog.headers.get("set-cookie"), null)
+  assert.ok((await catalog.json()).products.every(row => row.collection === "stickers"))
+
+  const offline = await crossOrigin("products/relay-radio?network=offline")
+  assert.equal(offline.status, 503)
+  assert.equal(offline.headers.get("access-control-allow-origin"), "*")
+  const restored = await crossOrigin("products/relay-radio?network=real", { headers: { Cookie: "sy_network=offline" } })
+  assert.equal(restored.status, 200)
+  assert.equal(restored.headers.get("server-timing"), "simulated;dur=0")
+  const invalid = await crossOrigin("catalog?network=unrecognized")
+  assert.equal(invalid.status, 400)
+  for (const path of ["cart", "network", "newsletter"]) {
+    const response = await crossOrigin(path)
+    assert.equal(response.headers.get("access-control-allow-origin"), null)
+    assert.equal((await crossOrigin(path, { method: "POST", body: "{}" })).status, 403)
+  }
+  assert.equal(supplyCookies("analytics=10; sy_network=slow; sy_test=ignored; sy_bag=id; sy_images=1"),
+    "sy_bag=id; sy_network=slow; sy_images=1")
 })
 
 test("newsletter validates the email and returns a simulated acknowledgement", async () => {

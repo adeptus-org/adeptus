@@ -3,13 +3,22 @@ import { Session } from "../src/router"
 import { ServerRouter } from "../src/router/server"
 import { app } from "./app"
 import { Transport } from "./routes"
+import { networkSettings, supplyCookies } from "./network"
 
-export async function render(request: Request, template: string, session: string) {
+export async function render(request: Request, template: string, session: string, apiOrigin?: string) {
+  const storefront = new URL(request.url).origin
+  const origin = apiOrigin ? new URL(apiOrigin).origin : storefront
+  const remote = origin !== storefront
+  const cookie = supplyCookies(request.headers.get("cookie") ?? "")
+  const { profile } = networkSettings(cookie, remote ? "real" : "fast")
   const handle = ServerRouter.handler(app, {
-    template: template.replace("__SUPPLY_SESSION__", session),
+    template: template.replace("__SUPPLY_SESSION__", session)
+      .replace("__SUPPLY_API_ORIGIN__", origin)
+      .replace("__SUPPLY_NETWORK__", profile),
     requestLayer: () => Layer.merge(
       Session.fixed(session),
-      Layer.succeed(Transport, { origin: new URL(request.url).origin, documentRequest: true, cookie: request.headers.get("cookie") ?? "" }),
+      Layer.succeed(Transport, { origin, cookie, documentRequest: true,
+        publicProfile: remote ? () => profile : undefined }),
     ),
     status: ({ screen }) => {
       if (screen._tag === "Failed" && screen.error._tag === "LoadFailed") return screen.error.error.status

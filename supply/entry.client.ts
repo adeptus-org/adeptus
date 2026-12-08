@@ -3,6 +3,7 @@ import { Session } from "../src/router"
 import { start } from "../src/router/web"
 import { app } from "./app"
 import { Transport } from "./routes"
+import type { Profile } from "./data"
 
 const events = new AbortController()
 const { signal } = events
@@ -11,6 +12,8 @@ const selector = dialog.querySelector<HTMLSelectElement>("select")!
 const includeImages = dialog.querySelector<HTMLInputElement>("#network-images")!
 const description = dialog.querySelector<HTMLElement>("#network-description")!
 const feedback = document.querySelector<HTMLElement>("#navigation-feedback")!
+const apiOrigin = document.querySelector<HTMLMetaElement>('meta[name="supply-api-origin"]')!.content
+let profile = document.querySelector<HTMLMetaElement>('meta[name="supply-network"]')!.content as Profile
 async function network(method: "GET" | "POST") {
   selector.disabled = includeImages.disabled = true
   try {
@@ -19,9 +22,11 @@ async function network(method: "GET" | "POST") {
     })
     if (!response.ok) throw new Error("Could not read network settings.")
     const settings = await response.json()
-    selector.value = settings.profile
+    profile = settings.profile
+    selector.value = profile
     includeImages.checked = settings.images
     description.textContent = settings.profile === "offline" ? "The API returns HTTP 503. The network controls stay available."
+      : profile === "real" ? "Requests use the actual network without an added delay."
       : settings.profile === "throttled" ? `Responses wait ${settings.latencyMs} ms and arrive in chunks.`
       : `Each API request waits ${settings.latencyMs} ms before responding.`
   } catch (error) { if (!signal.aborted) description.textContent = String(error) }
@@ -54,7 +59,8 @@ signupForm.addEventListener("submit", async event => {
 
 const mounted = start(app, {
   root: "#view", hydrate: true,
-  provide: Layer.succeed(Transport, { origin: location.origin }),
+  provide: Layer.succeed(Transport, { origin: apiOrigin, bagOrigin: location.origin,
+    publicProfile: apiOrigin !== location.origin ? () => profile : undefined }),
   session: Session.fixed(document.querySelector<HTMLMetaElement>('meta[name="supply-session"]')!.content),
   onScreen(view) {
     const heading = [...view.querySelectorAll("h1")].find(node => !node.closest("[inert], [aria-hidden=true]"))?.textContent?.trim()

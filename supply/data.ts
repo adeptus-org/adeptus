@@ -78,6 +78,6 @@ export const CartChange = Schema.Struct({
 })
 export type CartChange = typeof CartChange.Type
 
-export const Profile = Schema.Literals(["fast", "slow", "throttled", "offline"])
+export const Profile = Schema.Literals(["real", "fast", "slow", "throttled", "offline"])
 export type Profile = typeof Profile.Type
 export const NetworkSettings = Schema.Struct({ profile: Schema.optional(Profile), images: Schema.optional(Schema.Boolean) })

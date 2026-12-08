@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e3ebee">
   <meta name="supply-session" content="__SUPPLY_SESSION__">
+  <meta name="supply-api-origin" content="__SUPPLY_API_ORIGIN__">
+  <meta name="supply-network" content="__SUPPLY_NETWORK__">
   <title>Switchyard Supply</title>
   <link rel="icon" href="data:,">
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("supply-theme")||"light"}catch{}</script>
@@ -30,6 +32,7 @@
     <h2 id="network-title">Network lab</h2>
     <label for="network-profile">API connection</label>
     <select id="network-profile">
+      <option value="real">Real network</option>
       <option value="fast">Fast</option><option value="slow">High latency</option>
       <option value="throttled">Limited bandwidth</option><option value="offline">Service unavailable</option>
     </select>

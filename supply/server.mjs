@@ -4,14 +4,16 @@ import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
-import { createSupplyBackend, serveArt, sessionCookie } from "./backend.ts"
+import { serveArt, sessionCookie, supplyCookies } from "./network.ts"
+import { proxyApi } from "./cloud/proxy.ts"
+import { supplyApiOrigin } from "./cloud/origin.ts"
 
 const repository = new URL("../", import.meta.url)
 const contentTypes = { css: "text/css", js: "text/javascript", webp: "image/webp", png: "image/png", woff2: "font/woff2", svg: "image/svg+xml" }
 const text = (message, status) => new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8" } })
 
-export async function startSupply({ port = 5183, production = false } = {}) {
-  const backend = createSupplyBackend()
+export async function startSupply({ port = 5183, production = false, apiOrigin } = {}) {
+  const backend = apiOrigin ? request => proxyApi(request, apiOrigin) : (await import("./backend.ts")).createSupplyBackend()
   const built = new URL("supply/dist/", repository)
   const entry = production ? await import(new URL("server/entry.server.js", built)) : undefined
   const template = await readFile(production ? new URL("client/supply/index.html", built) : new URL("supply/index.html", repository), "utf8")
@@ -21,7 +23,7 @@ export async function startSupply({ port = 5183, production = false } = {}) {
     const controller = new AbortController()
     outgoing.once("close", () => { if (!outgoing.writableFinished) controller.abort() })
     const path = incoming.url ?? "/"
-    // The SSR transport only talks to this listener. Client-supplied hosts are never API destinations.
+    // Keep the document origin independent of client-supplied Host headers.
     const url = new URL(origin)
     const address = new URL(path, origin)
     url.pathname = address.pathname
@@ -38,7 +40,7 @@ export async function startSupply({ port = 5183, production = false } = {}) {
       result = await backend(request)
     } else if (method === "GET" && /^\/art\/[a-z0-9-]+\.webp$/.test(url.pathname)) {
       const art = production ? new URL("client" + url.pathname, built) : new URL("supply/public" + url.pathname, repository)
-      try { result = await serveArt(request, await readFile(art)) }
+      try { result = await serveArt(request, await readFile(art), apiOrigin ? "real" : "fast") }
       catch (error) { if (error.code !== "ENOENT") throw error; result = text("File not found", 404) }
     } else if (production && (method === "GET" || method === "HEAD") && /^\/assets\/[a-zA-Z0-9_.-]+$/.test(url.pathname)) {
       const type = contentTypes[url.pathname.split(".").at(-1)] ?? "application/octet-stream"
@@ -65,7 +67,7 @@ export async function startSupply({ port = 5183, production = false } = {}) {
     } else if (method === "GET" || method === "HEAD") {
       if (!/text\/html|\*\/\*/.test(headers.get("accept") ?? "*/*") || /\.[a-z0-9]+$/i.test(url.pathname)) result = text("Not found", 404)
       else {
-        const existing = headers.get("cookie") ?? ""
+        const existing = supplyCookies(headers.get("cookie") ?? "")
         cookie = sessionCookie(existing)
         if (cookie) headers.set("cookie", [cookie.split(";")[0], existing].filter(Boolean).join("; "))
         request = new Request(url, { headers, signal: controller.signal })
@@ -73,7 +75,7 @@ export async function startSupply({ port = 5183, production = false } = {}) {
         const { render } = entry ?? await vite.ssrLoadModule("/supply/entry.server.ts")
         // An opaque cache namespace for hydration, distinct from the credential accepted by the API.
         const session = createHash("sha256").update(headers.get("cookie") ?? "").digest("hex")
-        result = await render(request, html, session)
+        result = await render(request, html, session, apiOrigin)
       }
     } else result = text("Method not allowed", 405)
     if (controller.signal.aborted) return
@@ -110,6 +112,7 @@ export async function startSupply({ port = 5183, production = false } = {}) {
 }
 
 if (import.meta.main) {
-  const { origin } = await startSupply({ port: Number(process.env.PORT ?? 5183), production: process.argv.includes("--production") })
-  console.log("Switchyard Supply is running at " + origin)
+  const apiOrigin = process.env.SUPPLY_LOCAL_API === "1" ? undefined : process.env.SUPPLY_API_ORIGIN || supplyApiOrigin
+  const { origin } = await startSupply({ port: Number(process.env.PORT ?? 5183), production: process.argv.includes("--production"), apiOrigin })
+  console.log("Switchyard Supply is running at " + origin + " with API " + (apiOrigin || origin))
 }
