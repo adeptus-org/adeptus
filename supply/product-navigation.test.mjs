@@ -1,0 +1,253 @@
+import assert from "node:assert/strict"
+import { after, before, test } from "node:test"
+import { chromium, webkit } from "playwright"
+import { startSupply } from "./server.mjs"
+
+let shop, browser
+before(async () => {
+  shop = await startSupply({ port: 0, production: process.env.SUPPLY_PRODUCTION === "1" })
+  browser = await (process.env.ENGINE === "webkit" ? webkit : chromium).launch()
+})
+after(async () => {
+  await browser?.close()
+  await shop?.close()
+})
+
+const scene = ".sy-product-backdrop"
+const rail = "[data-product-carousel]"
+const url = path => new URL(path, shop.origin).href
+const thumbnail = (page, slug) => page.locator(`${rail} [data-carousel-product="${slug}"]`)
+const panel = (page, slug) => page.locator(`.sy-product[data-product="${slug}"]`)
+
+async function shopper(t, options = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...options })
+  const page = await context.newPage()
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  t.after(async () => {
+    await context.close()
+    assert.deepEqual(errors, [])
+  })
+  page.setDefaultTimeout(8000)
+  return page
+}
+
+async function visit(page, path) {
+  const response = await page.goto(url(path))
+  assert.equal(response.status(), 200)
+  await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
+}
+
+async function setProfile(page, profile) {
+  assert.equal((await page.request.post(url("/api/network"), { data: { profile } })).status(), 200)
+}
+
+async function focused(page, slug) {
+  // Tiled copies wrap at the edges of the surface. Whichever copy arrived must be at the anchor.
+  await page.waitForFunction(({ scene, slug }) => {
+    const surface = document.querySelector(scene)
+    if (surface?.dataset.cameraProduct !== slug || surface.hasAttribute("data-camera-moving")) return false
+    const focus = surface.querySelector(".sy-camera-focus")?.getBoundingClientRect()
+    if (!focus) return false
+    return [...surface.querySelectorAll(`[data-product="${slug}"] .sy-photo`)].some(photo => {
+      const rect = photo.getBoundingClientRect()
+      return rect.width > 0 && Math.hypot(rect.x + rect.width / 2 - focus.x, rect.y + rect.height / 2 - focus.y) < 3
+    })
+  }, { scene, slug })
+}
+
+async function selected(page, slug) {
+  await page.locator(`${rail} [data-carousel-product="${slug}"][aria-current="page"]`).waitFor()
+  assert.equal(await page.locator(`${rail} [aria-current="page"]`).count(), 1)
+}
+
+async function productData(page, slug, name) {
+  await panel(page, slug).getByRole("heading", { name, exact: true }).waitFor()
+  assert.equal(await panel(page, slug).locator(".sy-plate img").getAttribute("src"), `/art/${slug}.webp`)
+}
+
+async function observeDataMotion(page) {
+  await page.evaluate(() => {
+    window.productArrivals = []
+    document.addEventListener("animationstart", event => {
+      const product = event.target.closest(".sy-product")
+      if (product && event.animationName === "sy-product-arrive") window.productArrivals.push(product.dataset.product)
+    })
+  })
+}
+
+test("the carousel moves the same world before detail arrives and replaces its history entry", async t => {
+  const page = await shopper(t, { reducedMotion: "no-preference" })
+  await visit(page, "/")
+  await page.locator('.sy-sheet:not(.sy-mirror) a[href="/products/relay-radio"]').click()
+  await productData(page, "relay-radio", "Relay Radio")
+  await focused(page, "relay-radio")
+  const world = await page.locator(`${scene} .sy-world`).elementHandle()
+  await panel(page, "relay-radio").getByRole("button", { name: "Next view" }).click()
+  assert.equal(await panel(page, "relay-radio").locator(".sy-plate img").getAttribute("src"), "/art/relay-radio-detail.webp")
+  assert.equal(await page.locator(`${scene} [data-product="relay-radio"] .sy-photo img`).first().getAttribute("src"), "/art/relay-radio-detail.webp")
+  const startTransform = await world.evaluate(node => getComputedStyle(node).transform)
+  const historyLength = await page.evaluate(() => history.length)
+  await setProfile(page, "slow")
+  await observeDataMotion(page)
+
+  let received = false
+  const response = page.waitForResponse(r => r.url() === url("/api/products/mile-marker-tee"))
+  response.then(() => { received = true })
+  await thumbnail(page, "mile-marker-tee").click({ noWaitAfter: true })
+  await page.waitForURL(u => u.pathname === "/products/mile-marker-tee", { waitUntil: "commit" })
+  await selected(page, "mile-marker-tee")
+  await page.waitForFunction(({ world, startTransform }) => world.isConnected && getComputedStyle(world).transform !== startTransform,
+    { world, startTransform })
+  assert.equal(received, false, "camera travel should start before the destination HTTP response")
+  assert.equal(await panel(page, "relay-radio").locator("h1").filter({ hasText: "Relay Radio" }).isVisible(), true)
+  assert.equal(await panel(page, "mile-marker-tee").count(), 0)
+  assert.equal((await response).status(), 200)
+  await productData(page, "mile-marker-tee", "Mile Marker Tee")
+  await focused(page, "mile-marker-tee")
+  assert.equal(await world.evaluate((node, selector) => node === document.querySelector(selector), `${scene} .sy-world`), true)
+  await page.waitForFunction(() => window.productArrivals.includes("mile-marker-tee"))
+
+  await page.getByRole("link", { name: "Medium", exact: true }).click()
+  await page.waitForURL(url("/products/mile-marker-tee?Size=Medium"))
+  assert.equal(await panel(page, "mile-marker-tee").locator('[name="variantId"]').inputValue(), "m")
+  assert.equal(await page.evaluate(() => history.length), historyLength)
+  await page.goBack()
+  await page.waitForURL(url("/"))
+  await page.goForward()
+  await page.waitForURL(url("/products/mile-marker-tee?Size=Medium"))
+  await productData(page, "mile-marker-tee", "Mile Marker Tee")
+  await selected(page, "mile-marker-tee")
+  await focused(page, "mile-marker-tee")
+})
+
+test("closing the last product returns to its catalog entry and Forward reopens the selection", async t => {
+  const page = await shopper(t, { reducedMotion: "reduce" })
+  const origin = "/collections/field-kit?filter.v.price.lte=80"
+  await visit(page, origin)
+  await page.getByRole("button", { name: "Rows", exact: true }).click()
+  await page.locator('.sy-rows a[href="/products/relay-radio"]').click()
+  await productData(page, "relay-radio", "Relay Radio")
+  await thumbnail(page, "transit-tote").click()
+  await productData(page, "transit-tote", "Transit Tote")
+  const historyLength = await page.evaluate(() => history.length)
+  for (const close of [
+    () => page.keyboard.press("Escape"),
+    () => page.getByRole("link", { name: "Close Transit Tote" }).click(),
+    () => page.locator(".sy-product-dismiss").click({ position: { x: 12, y: 110 } }),
+  ]) {
+    await close()
+    await page.waitForURL(url(origin))
+    await page.locator('.sy-catalog[data-mode="rows"]').waitFor()
+    assert.equal(await page.evaluate(() => history.length), historyLength)
+    await page.goForward()
+    await productData(page, "transit-tote", "Transit Tote")
+    await selected(page, "transit-tote")
+  }
+})
+
+test("another carousel selection supersedes an in-flight detail request", async t => {
+  const page = await shopper(t)
+  await visit(page, "/products/relay-radio")
+  await setProfile(page, "slow")
+  // Release B *after* C has rendered, including on machines with a very fast loopback.
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const toteRequest = page.waitForRequest(url("/api/products/transit-tote"))
+  let delivered
+  const handled = new Promise(resolve => { delivered = resolve })
+  await page.route(url("/api/products/transit-tote"), async route => {
+    try {
+      const response = await route.fetch()
+      await gate
+      await route.fulfill({ response })
+    } finally { delivered() }
+  })
+  try {
+    await thumbnail(page, "transit-tote").click({ noWaitAfter: true })
+    await toteRequest
+    await selected(page, "transit-tote")
+    await thumbnail(page, "survey-compass").click({ noWaitAfter: true })
+    await page.waitForURL(u => u.pathname === "/products/survey-compass")
+    await productData(page, "survey-compass", "Survey Compass")
+  } finally { release() }
+  await handled
+  await focused(page, "survey-compass")
+  await selected(page, "survey-compass")
+  assert.equal(await panel(page, "transit-tote").count(), 0)
+  assert.equal(new URL(page.url()).pathname, "/products/survey-compass")
+})
+
+test("a failed product request keeps other product routes reachable", async t => {
+  const page = await shopper(t)
+  await visit(page, "/products/relay-radio")
+  await setProfile(page, "offline")
+  const failure = page.waitForResponse(url("/api/products/transit-tote"))
+  await thumbnail(page, "transit-tote").click({ noWaitAfter: true })
+  assert.equal((await failure).status(), 503)
+  await page.getByRole("alert").filter({ hasText: /couldn.t open|couldn.t load/i }).first().waitFor()
+  await setProfile(page, "fast")
+  await thumbnail(page, "mile-marker-tee").click()
+  await productData(page, "mile-marker-tee", "Mile Marker Tee")
+  await selected(page, "mile-marker-tee")
+  await focused(page, "mile-marker-tee")
+})
+
+test("a product deep link ships its variants, carousel links and background without JavaScript", async t => {
+  const page = await shopper(t, { javaScriptEnabled: false })
+  const response = await page.goto(url("/products/mile-marker-tee?Size=Medium"))
+  assert.equal(response.status(), 200)
+  await productData(page, "mile-marker-tee", "Mile Marker Tee")
+  assert.equal(await panel(page, "mile-marker-tee").locator('[name="variantId"]').inputValue(), "m")
+  assert.equal(await page.locator(`${scene} .sy-world [data-product="mile-marker-tee"]`).count() > 0, true)
+  await selected(page, "mile-marker-tee")
+  assert.equal(new URL(await thumbnail(page, "transit-tote").getAttribute("href"), shop.origin).pathname, "/products/transit-tote")
+  await thumbnail(page, "transit-tote").click()
+  await productData(page, "transit-tote", "Transit Tote")
+})
+
+test("the rail cycles through its collection and the gift card uses the objects category", async t => {
+  const page = await shopper(t, { reducedMotion: "reduce" })
+  await visit(page, "/products/relay-radio")
+  const { products } = await (await page.request.get(url("/api/catalog"))).json()
+  const visibleSlugs = () => page.locator(`${rail} [data-carousel-product]:visible`).evaluateAll(links =>
+    links.map(link => link.dataset.carouselProduct))
+  const group = await visibleSlugs()
+  assert.deepEqual([...group].sort(), products.filter(p => p.collection === "field-kit").map(p => p.slug).sort())
+  await thumbnail(page, group[0]).click()
+  await page.locator(`${rail} [data-previous-product-link]`).click()
+  await selected(page, group.at(-1))
+  await page.locator(`${rail} [data-next-product-link]`).click()
+  await selected(page, group[0])
+
+  await page.locator(".shop-menu summary").click()
+  await page.getByRole("link", { name: "Gift cards" }).click()
+  await productData(page, "digital-gift-card", "Digital Gift Card")
+  assert.deepEqual((await visibleSlugs()).sort(), products.filter(p => p.category === "objects").map(p => p.slug).sort())
+  await thumbnail(page, "station-mug").click()
+  await productData(page, "station-mug", "Station Mug")
+  assert.deepEqual((await visibleSlugs()).sort(), products.filter(p => p.collection === "night-shift").map(p => p.slug).sort())
+})
+
+test("on touch with reduced motion the rail stays visible and the camera snaps to the tapped item", async t => {
+  const page = await shopper(t, { viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" })
+  await visit(page, "/products/relay-radio")
+  await focused(page, "relay-radio")
+  await observeDataMotion(page)
+  await page.evaluate(selector => {
+    const surface = document.querySelector(selector)
+    window.cameraAnimated = false
+    new MutationObserver(changes => {
+      if (changes.some(change => change.attributeName === "data-camera-moving")) window.cameraAnimated = true
+    }).observe(surface, { attributes: true })
+  }, scene)
+  const visibleRail = await page.locator(rail).boundingBox()
+  assert.ok(visibleRail && visibleRail.y >= 0 && visibleRail.y + visibleRail.height <= 845, "product links fit the initial viewport")
+  await thumbnail(page, "transit-tote").tap()
+  await productData(page, "transit-tote", "Transit Tote")
+  await selected(page, "transit-tote")
+  await focused(page, "transit-tote")
+  const state = await page.evaluate(() => ({ scroll: scrollY, overflow: document.documentElement.scrollWidth > innerWidth,
+    cameraAnimated: window.cameraAnimated, arrivals: window.productArrivals }))
+  assert.deepEqual(state, { scroll: 0, overflow: false, cameraAnimated: false, arrivals: [] })
+})

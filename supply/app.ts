@@ -1,8 +1,8 @@
 import { Motion, Page, WebRouter } from "../src/router/web"
 import type { ErrorViewProps, ViewTools } from "../src/router/web"
-import { catalogView, stickerView } from "./catalog-view"
-import { cartView, checkoutView, infoView, productView } from "./detail-view"
-import { about, bag, category, checkout, collection, faq, home, product, shell, stickers, SupplyRouter, terms } from "./routes"
+import { catalogView, productBackdrop, stickerView } from "./catalog-view"
+import { cartView, checkoutView, infoView, productCarousel, productView } from "./detail-view"
+import { about, bag, category, checkout, collection, faq, home, product, productScene, shell, stickers, SupplyRouter, terms } from "./routes"
 import type { SupplyError } from "./routes"
 import { searchView } from "./search"
 import { filterCatalog } from "./filter"
@@ -75,14 +75,13 @@ function priced(data: Catalog, url: URL, el: Page.TemplateUI["el"]) {
   return catalogView(price.size ? filterCatalog(data, price) : data, url, el)
 }
 const catalogs = <R extends typeof collection | typeof category>(route: R) =>
-  Page.template(route, (page, { el, stream }) => {
+  Page.template(route, (page, { el, read }) => {
     const url = currentUrl(page.url, page.search)
-    return el("div", { class: "catalog-route" }, stream(page.resources.confirmed, {
-      loading: () => priced(page.data, url, el),
-      ready: data => priced(data, url, el),
-      error: () => el("div", {}, priced(page.data, url, el),
-        el("p", { class: "catalog-stale", role: "status" }, "Showing saved catalog data. Inventory could not be refreshed.")),
-    }))
+    const inventory = read(page.resources.confirmed)
+    return el("div", { class: "catalog-route", "data-inventory": inventory._tag },
+      priced(inventory._tag === "Ready" ? inventory.value : page.data, url, el),
+      inventory._tag === "Failed" && el("p", { class: "catalog-stale", role: "status" },
+        "Showing saved catalog data. Inventory could not be refreshed."))
   })
 const info = <R extends typeof about | typeof faq | typeof terms>(route: R) =>
   Page.template(route, (page, { el }) => el("div", { class: "sheet-scene" },
@@ -92,21 +91,80 @@ const surfaceMotion = { enter: Motion.fadeIn({ duration: 300 }), exit: Motion.fa
 const sheetMotion = { enter: Motion.slideIn({ from: "bottom", distance: "18px", duration: 300 }), exit: Motion.fadeOut({ duration: 180 }) }
 
 const loading = Page.screen<ViewTools>((_, { el }) => el("div", { class: "route-notice", role: "status" }, "Loading…"))
-const productLoading = Page.screen<ViewTools>((page, { el }) => el("section", { class: "product-pending", role: "status", "aria-label": "Loading product" },
-  el("div", { class: "pending-art", style: "view-transition-name: product-art", ref(node) {
-    const picked = selectedArtwork
-    if (!picked || picked.pathname !== page.url.pathname) return
-    const img = node.ownerDocument.createElement("img")
-    img.alt = ""
-    img.src = picked.src
-    node.append(img)
-  } }), el("p", {}, "Loading product…")))
-// The first animation can use the art already decoded in the clicked tile while the real PDP loads.
-let selectedArtwork: { pathname: string; src: string } | undefined
-export function rememberArtwork(anchor: HTMLAnchorElement) {
-  const image = anchor.querySelector<HTMLImageElement>("img")
-  selectedArtwork = image ? { pathname: anchor.pathname, src: image.currentSrc || image.src } : undefined
+function mountProductScene(scene: HTMLElement, tools: ViewTools, signal: AbortSignal) {
+  const window = tools.document.defaultView!
+  const history = window.navigation
+  const dismiss = scene.querySelector<HTMLAnchorElement>(".sy-product-dismiss")!
+  function catalogEntry() {
+    const current = history?.currentEntry
+    const prior = current && history.entries().find(entry => entry.index === current.index - 1)
+    if (!prior?.url) return
+    const url = new URL(prior.url)
+    if (url.origin === window.location.origin && /^\/(?:$|(?:collections|categories)\/|(?:stickers|search)$)/.test(url.pathname)) return url
+  }
+  function updateReturnLink() {
+    dismiss.href = catalogEntry()?.href ?? "/"
+    const close = scene.querySelector<HTMLAnchorElement>("[data-close-product]")
+    if (close) close.href = dismiss.href
+  }
+  updateReturnLink()
+  history?.addEventListener("currententrychange", updateReturnLink, { signal })
+  scene.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    if (!(event.target as Element).closest(".sy-product-dismiss, [data-close-product]")) return
+    event.preventDefault()
+    if (catalogEntry()) window.history.back()
+    else tools.navigate("/", { history: "replace" })
+  }, { signal })
 }
+const productSceneView = Page.template(productScene, (page, { el }) => {
+  const slug = page.url.pathname.split("/")[2]
+  return el("section", { class: "sy-product-scene", ref: mountProductScene },
+    productBackdrop(page.data, el, slug),
+    el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true" }),
+    el("div", { class: "sy-product-outlet", "data-router-outlet": "" }),
+    productCarousel(page.data, slug, el))
+})
+
+// During a rail navigation the outgoing article remains visible until the new HTTP
+// read settles. It is inert once its URL no longer owns the form. The canvas and
+// carousel belong to the parent layout and remain live throughout.
+function drawPending(pending: HTMLElement, tools: ViewTools) {
+  const previous = tools.document.querySelector<HTMLElement>(".sy-product-outlet .sy-product")
+  if (previous && !pending.contains(previous)) {
+    pending.querySelector("[data-previous-product]")!.append(previous)
+    pending.classList.add("has-previous")
+    return
+  }
+  const tile = Array.from(tools.document.querySelectorAll<HTMLAnchorElement>(".sy-product-backdrop .sy-sheet:not(.sy-mirror) a[data-product]"))
+    .find(link => link.pathname === tools.url.pathname)
+  const source = tile?.querySelector<HTMLImageElement>("img")
+  if (source) {
+    const image = tools.document.createElement("img")
+    image.alt = ""
+    image.src = source.currentSrc || source.src
+    pending.querySelector(".pending-art")!.append(image)
+  }
+}
+const productDetail = Page.template(product, (page, { el, stream }) => {
+  const url = currentUrl(page.url, page.search)
+  if (page.data) return productView(page.data, url, el)
+  return el("div", { class: "sy-product-detail" }, stream(page.resources.detail, {
+    loading: () => el("div", { class: "product-pending", ref: drawPending },
+      el("div", { "data-previous-product": "", inert: true }),
+      el("div", { class: "pending-art" }),
+      el("p", { role: "status", "aria-label": "Loading product" }, "Loading product…")),
+    ready: detail => productView(detail, url, el),
+    error: problem => el("section", { class: "route-notice", role: "alert" },
+      el("h1", { tabindex: -1, "data-router-focus": "" }, "Couldn’t open this product"),
+      el("p", {}, problem.message),
+      el("button", { type: "button", ref(node, tools, signal) {
+        node.addEventListener("click", () => tools.navigate(url.href, { history: "replace" }), { signal })
+      } }, "Try again"),
+      el("button", { type: "button", on: { click: openNetwork } }, "Network lab"),
+      el("a", { href: "/" }, "Back to the store")),
+  }))
+})
 
 const error = Page.screen<ErrorViewProps<SupplyError>>((page, { el }) =>
   el("section", { class: "route-notice", role: "alert" },
@@ -125,8 +183,8 @@ export const app = WebRouter.define({
     collection: { views: { ready: catalogs(collection) }, transitions: surfaceMotion },
     category: { views: { ready: catalogs(category) }, transitions: surfaceMotion },
     stickers: { views: { ready: Page.template(stickers, (page, { el }) => stickerView(page.data, page.url, el)) }, transitions: surfaceMotion },
-    product: { views: { ready: Page.template(product, (page, { el }) => productView(page.data, currentUrl(page.url, page.search), el)), loading: productLoading },
-      transitions: { enter: Motion.fadeIn({ duration: 300 }), exit: Motion.fadeOut({ duration: 300 }) } },
+    "product-scene": { views: { ready: productSceneView } },
+    product: { views: { ready: productDetail } },
     search: { views: { ready: searchView }, transitions: sheetMotion },
     checkout: { views: { ready: Page.template(checkout, (page, { el }) => checkoutView(page.data, el)) }, transitions: sheetMotion },
     bag: { views: { ready: Page.template(bag, (page, { el }) => cartView(page.data, el)) }, transitions: sheetMotion },

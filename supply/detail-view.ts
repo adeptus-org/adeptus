@@ -1,5 +1,6 @@
 import type { Page, ViewTools } from "../src/router/web"
-import type { Cart, Product } from "./data"
+import { selectCatalogArtwork } from "./catalog-view"
+import type { Cart, Catalog, Product } from "./data"
 
 type El = Page.TemplateUI["el"]
 
@@ -10,9 +11,36 @@ function closeOnEscape(node: HTMLElement, _tools: ViewTools, signal: AbortSignal
   node.ownerDocument.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || node.ownerDocument.querySelector("dialog:modal")) return
     if ((event.target as Element | null)?.closest(".shop-menu")) return
-    const close = node.querySelector<HTMLAnchorElement>("[data-close-product], [data-close-sheet]")
+    const close = node.closest(".sy-product-scene")?.querySelector<HTMLAnchorElement>(".sy-product-dismiss") ??
+      node.querySelector<HTMLAnchorElement>("[data-close-sheet]")
     if (close) { event.preventDefault(); close.click() }
   }, { signal })
+}
+
+function mountProduct(node: HTMLElement, tools: ViewTools, signal: AbortSignal) {
+  queueMicrotask(() => {
+    const document = node.ownerDocument
+    const current = new URL(document.URL)
+    if (signal.aborted || !node.isConnected || current.pathname !== tools.url.pathname) return
+    document.title = node.querySelector("h1")!.textContent + " · Switchyard Supply"
+    // Only a different object starts a fresh sheet; variant and cart updates keep its reading position.
+    const outlet = node.closest<HTMLElement>(".sy-product-outlet")
+    if (outlet && outlet.dataset.displayedProduct !== node.dataset.product) {
+      outlet.scrollTop = 0
+      outlet.dataset.displayedProduct = node.dataset.product
+    }
+    if (node.dataset.defaultSize && !current.searchParams.has("Size") && !current.searchParams.has("variant")) {
+      current.searchParams.set("Size", node.dataset.defaultSize)
+      tools.navigate(current.href, { history: "replace" })
+    }
+  })
+}
+
+function useSceneDismissHref(node: HTMLElement, _tools: ViewTools, signal: AbortSignal) {
+  queueMicrotask(() => {
+    const href = node.closest(".sy-product-scene")?.querySelector(".sy-product-dismiss")?.getAttribute("href")
+    if (!signal.aborted && href) node.setAttribute("href", href)
+  })
 }
 
 function replaceVariant(node: HTMLElement, tools: ViewTools, signal: AbortSignal) {
@@ -21,6 +49,94 @@ function replaceVariant(node: HTMLElement, tools: ViewTools, signal: AbortSignal
     event.preventDefault()
     tools.navigate((node as HTMLAnchorElement).href, { history: "replace" })
   }, { signal })
+}
+
+function productGroup(slug: string, collection: string, category: string) {
+  return slug === "digital-gift-card" ? { type: "category" as const, value: category } : { type: "collection" as const, value: collection }
+}
+
+function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal) {
+  closeOnEscape(node, tools, signal)
+  const track = node.querySelector<HTMLElement>(".sy-carousel-track")!
+  const links = [...track.querySelectorAll<HTMLAnchorElement>("[data-carousel-product]")]
+  const previous = node.querySelector<HTMLAnchorElement>("[data-previous-product-link]")!
+  const next = node.querySelector<HTMLAnchorElement>("[data-next-product-link]")!
+  const window = node.ownerDocument.defaultView!
+  let active: HTMLAnchorElement | undefined
+  let group = links.filter(link => !link.parentElement!.hidden)
+  function step(control: HTMLAnchorElement, index: number, label: string) {
+    const link = group[(index + group.length) % group.length]!
+    control.href = link.href
+    control.setAttribute("aria-label", label + " " + link.title)
+  }
+  tools.onPage(page => {
+    const path = new URL(page.href, node.ownerDocument.baseURI).pathname
+    const selected = links.find(link => link.pathname === path)
+    if (selected === active) return
+    active?.removeAttribute("aria-current")
+    const animate = !!active && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    active = selected
+    if (!selected) return
+    const { carouselProduct, collection, category } = selected.dataset
+    const family = productGroup(carouselProduct!, collection!, category!)
+    group = links.filter(link => link.dataset[family.type] === family.value)
+    for (const link of links) {
+      link.parentElement!.hidden = link.dataset[family.type] !== family.value
+      if (link !== selected) link.removeAttribute("aria-current")
+    }
+    node.setAttribute("aria-label", "More from " + title(family.value))
+    const index = group.indexOf(selected)
+    selected.setAttribute("aria-current", "page")
+    step(previous, index - 1, "Previous product:")
+    step(next, index + 1, "Next product:")
+    window.requestAnimationFrame(() => {
+      if (signal.aborted || active !== selected) return
+      const left = track.scrollLeft + selected.getBoundingClientRect().left - track.getBoundingClientRect().left -
+        (track.clientWidth - selected.offsetWidth) / 2
+      track.scrollTo({ left, behavior: animate ? "smooth" : "instant" })
+    })
+  })
+  node.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]")
+    if (!link) return
+    event.preventDefault()
+    tools.navigate(link.href, { history: "replace" })
+  }, { signal })
+  track.addEventListener("keydown", event => {
+    const index = group.indexOf(event.target as HTMLAnchorElement)
+    if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    let target: number
+    switch (event.key) {
+      case "ArrowLeft": target = (index + group.length - 1) % group.length; break
+      case "ArrowRight": target = (index + 1) % group.length; break
+      case "Home": target = 0; break
+      case "End": target = group.length - 1; break
+      default: return
+    }
+    event.preventDefault()
+    group[target]!.focus()
+  }, { signal })
+}
+
+export function productCarousel(catalog: Catalog, slug: string | undefined, el: El) {
+  const products = catalog.products
+  if (!products.length) return null
+  const selected = products.find(product => product.slug === slug) ?? products[0]!
+  const family = productGroup(selected.slug, selected.collection, selected.category)
+  const group = products.filter(product => product[family.type] === family.value)
+  const index = group.indexOf(selected)
+  const route = (item: Catalog["products"][number]) => "/products/" + encodeURIComponent(item.slug)
+  const previous = group[(index + group.length - 1) % group.length]!
+  const next = group[(index + 1) % group.length]!
+  return el("nav", { class: "sy-product-carousel", "data-product-carousel": "", "aria-label": "More from " + title(family.value), ref: mountCarousel },
+    el("a", { class: "sy-carousel-step", href: route(previous), "data-previous-product-link": "", "aria-label": "Previous product: " + previous.name }, "←"),
+    el("ul", { class: "sy-carousel-track" }, ...products.map(product => el("li", { key: product.slug, hidden: product[family.type] !== family.value },
+      el("a", { href: route(product), "data-carousel-product": product.slug, "aria-current": product.slug === slug ? "page" : undefined,
+        "data-collection": product.collection, "data-category": product.category,
+        title: product.name, "aria-label": product.name },
+        el("img", { src: product.image, alt: "", draggable: false, decoding: "async", loading: "lazy", width: 60, height: 50 }))))),
+    el("a", { class: "sy-carousel-step", href: route(next), "data-next-product-link": "", "aria-label": "Next product: " + next.name }, "→"))
 }
 
 function mountGallery(node: HTMLElement, _tools: ViewTools, signal: AbortSignal) {
@@ -38,6 +154,7 @@ function mountGallery(node: HTMLElement, _tools: ViewTools, signal: AbortSignal)
       image.alt = view.getAttribute("aria-label")!
     }
     for (const [i, button] of views.entries()) button.setAttribute("aria-pressed", String(i === active))
+    selectCatalogArtwork(node, node.dataset.galleryProduct!, view.dataset.image!, view.dataset.view === "detail")
     status.textContent = `${active + 1} / ${views.length}`
   }
   for (const [i, button] of views.entries()) button.addEventListener("click", () => select(i), { signal })
@@ -67,7 +184,7 @@ function mountGallery(node: HTMLElement, _tools: ViewTools, signal: AbortSignal)
 function gallery(el: El, product: Product) {
   const views = product.images.map((image, index) => ({ image, label: index === 0 ? "Overview" : `Angle ${index + 1}`, framing: "overview" }))
   views.push({ image: product.image, label: "Detail", framing: "detail" })
-  return el("section", { class: "sy-gallery", "aria-label": `${product.name} images`, "data-framing": "overview", ref: mountGallery },
+  return el("section", { class: "sy-gallery", "aria-label": `${product.name} images`, "data-gallery-product": product.slug, "data-framing": "overview", ref: mountGallery },
     el("div", { class: "sy-gallery-stage" },
       el("button", { type: "button", class: "sy-plate", "data-plate": "", "aria-label": `Enlarge ${product.name} image` },
         el("img", { src: product.image, alt: product.name, fetchpriority: "high", draggable: "false" })),
@@ -77,7 +194,7 @@ function gallery(el: El, product: Product) {
         el("button", { type: "button", "aria-label": "Next view", "data-gallery-step": 1 }, "→"))),
     el("div", { class: "sy-gallery-views", "aria-label": "Product views" },
       ...views.map((view, i) => el("button", { type: "button", "data-view": view.framing, "data-image": view.image, "aria-pressed": String(i === 0), "aria-label": `${product.name} · ${view.label}` },
-        el("img", { src: view.image, alt: "", loading: "lazy" }), el("span", {}, view.label)))),
+        el("span", { class: "sy-angle-thumbnail" }, el("img", { src: view.image, alt: "", loading: "lazy" })), el("span", {}, view.label)))),
     el("dialog", { class: "sy-lightbox", "aria-label": `Enlarged image of ${product.name}` },
       el("button", { type: "button", autofocus: true, class: "sy-round-close", "aria-label": "Close image" }, "×"),
       el("img", { src: product.image, alt: product.name, loading: "lazy" })))
@@ -141,17 +258,18 @@ export function productView(product: Product, url: URL, el: El) {
   const amount = price.format(selected?.price ?? product.price)
   const gift = option === "Value"
   const collectionHref = `/collections/${encodeURIComponent(product.collection)}`
-  return el("article", { class: "sy-product", "data-product": product.slug, ref: closeOnEscape },
+  return el("article", { key: product.slug, class: "sy-product", "data-product": product.slug,
+    "data-default-size": option === "Size" && variants.length > 1 ? selected?.label : undefined, ref: mountProduct },
     el("nav", { class: "sy-crumb", "aria-label": "Product navigation" },
-      el("a", { href: "/", "data-close-product": "", "aria-label": `Close ${product.name}` }, "← Back to catalog"),
+      el("a", { href: "/", "data-close-product": "", "aria-label": `Close ${product.name}`, ref: useSceneDismissHref }, "← Back to catalog"),
       el("a", { href: collectionHref }, title(product.collection))),
     el("div", { class: "sy-product-grid" },
-      gallery(el, product),
       el("section", { class: "sy-spec" },
         el("div", { class: "sy-product-title" },
           el("p", { class: "sy-category" }, title(product.category)),
           el("h1", { tabindex: -1, "data-router-focus": "" }, product.name),
           el("p", { class: "sy-price" }, amount)),
+        gallery(el, product),
         el("p", { class: "sy-description" }, product.description),
         selected && el("fieldset", { class: "sy-variants" },
           el("legend", {}, option, el("span", {}, selected.label)),
