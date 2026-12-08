@@ -1,3 +1,4 @@
+import type { Option } from "effect"
 import type { Page } from "../../../router/web"
 import type { ProjectCard } from "../projects/domain"
 
@@ -14,8 +15,8 @@ export const projectArt = (el: El, artwork: ProjectCard["artwork"], attrs: Page.
 export const skeleton = (el: El, classes: string, widths: readonly string[]) =>
   el("div", { class: classes, "aria-hidden": "true" }, ...widths.map(width => el("div", { class: `skeleton ${width}` })))
 
-export function errorScreen(el: El, title: string, message: string, retry: (() => void) | null) {
+export function errorScreen({ el, option }: Page.TemplateUI, title: string, message: string, retry: Option.Option<() => void>) {
   return el("section", {}, backLink(el), el("div", { class: "route-error" }, heading(el, title),
     el("p", { class: "view-description" }, message),
-    retry && el("button", { class: "retry-button", type: "button", on: { click: retry } }, "Reintentar")))
+    option(retry, (again) => el("button", { class: "retry-button", type: "button", on: { click: () => again() } }, "Reintentar"))))
 }

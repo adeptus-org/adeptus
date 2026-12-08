@@ -25,7 +25,7 @@ function bindCard(item: HTMLElement, tools: ViewTools, signal: AbortSignal) {
 }
 
 // Keying by id and artwork keeps a card's link feedback with its route after a search.
-export const catalogView = Page.template(catalog, (page, { el }) => {
+export const catalogView = Page.template(catalog, (page, { el, when }) => {
   const cards = page.data.map(card => {
     const key = `catalogo-${card.artwork}`
     return el("li", { class: "project-card", key: `${card.id}:${card.artwork}`, "data-project": card.artwork, "data-status": "idle", ref: bindCard },
@@ -41,7 +41,7 @@ export const catalogView = Page.template(catalog, (page, { el }) => {
     el("header", { class: "view-heading" }, heading(el, "Proyectos"), el("p", { class: "view-description" }, "Selecciona un proyecto para abrir su ficha.")),
     el("form", { class: "search", action: "/", method: "get" }, el("input", { name: "q", placeholder: "Buscar por título", value: page.search.q ?? "" }),
       el("button", {}, "Buscar")),
-    el("ul", { class: "project-list" }, ...cards, !cards.length && el("li", { class: "view-description" }, "Ningún proyecto coincide.")),
+    el("ul", { class: "project-list" }, ...cards, when(cards.length === 0, () => el("li", { class: "view-description" }, "Ningún proyecto coincide."))),
     el("nav", { class: "anchors" }, el("a", { href: "#final", "data-router-link": "ancla-final" }, "Ir al final de la página ↓")),
     el("section", { class: "filler" }, ...Array.from({ length: 12 }, (_, i) =>
       el("p", {}, `Párrafo ${i + 1} de relleno, para que la página sea larga y el scroll se note al volver con Atrás.`)),

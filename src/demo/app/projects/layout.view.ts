@@ -24,7 +24,7 @@ export const projectLayoutView = Page.template(projectLayout, (page, { el }) => 
     el("nav", { class: "tabs", "aria-label": "Secciones del proyecto" },
       ...tabs.map(({ route, key, title, ref }) => {
         const href = page.href(route, { id: page.params.id })
-        return el("a", { href, class: "tab", "data-router-link": key, "aria-current": page.url.pathname === href ? "page" : null, ref }, title)
+        return el("a", { href, class: "tab", "data-router-link": key, "aria-current": page.url.pathname === href && "page", ref }, title)
       })),
     el("label", { class: "draft" }, el("span", { class: "draft-label" }, "Borrador local del layout (no se guarda)"),
       el("textarea", { name: "draft", rows: 2, placeholder: "Escribe algo y cambia de pestaña: sigue aquí." })),

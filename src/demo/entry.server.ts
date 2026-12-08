@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { ServerRouter } from "../router/server"
+import { DocumentShell, ServerRouter } from "../router/server"
 import { app } from "./app/app"
 import { servicesForRequest, statusForScreen } from "./app/services.server"
 
@@ -10,9 +10,8 @@ import { servicesForRequest, statusForScreen } from "./app/services.server"
  * project read on the server through the same query, and its entry shipped with it. */
 export function render(request: Request, template: string): Promise<Response> {
   const handle = ServerRouter.handler(app, {
-    template,
     requestLayer: servicesForRequest,
     status: statusForScreen,
   })
-  return Effect.runPromise(handle(request))
+  return Effect.runPromise(handle(request).pipe(Effect.provide(DocumentShell.layer(template))))
 }

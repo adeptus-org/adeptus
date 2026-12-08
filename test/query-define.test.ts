@@ -9,6 +9,7 @@ import { Navigation, Store } from "../src/router/advanced"
 import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable", {}) {}
 const Card = Schema.Struct({ id: Schema.String, title: Schema.String })
@@ -410,11 +411,8 @@ describe("in a router", () => {
       router: routerOf([{ path: "/", route: priced }]),
       pages: { priced: { views: { ready: (props) => props.document.createTextNode(`[${props.data}]`) } } },
     })
-    const handle = ServerRouter.handler(app, {
-      template: `<!doctype html><html><body><main id="view"></main></body></html>`,
-      dom: parseHTML,
-      requestLayer: (request) => Layer.succeed(Region, new URL(request.url).searchParams.get("region") ?? "none"),
-    })
+    const handle = served(ServerRouter.handler(app, {
+      requestLayer: (request) => Layer.succeed(Region, new URL(request.url).searchParams.get("region") ?? "none")}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: parseHTML }))
     const [eu, us] = await Promise.all(["eu", "us"].map((region) =>
       Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request(`https://app.test/?region=${region}`)), (response) => Effect.promise(() => response.text())), Session.anonymous))))
     expect(eu).toContain("[eu:eu]")

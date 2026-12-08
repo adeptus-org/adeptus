@@ -7,9 +7,11 @@ import { ScreenId } from "../src/router/core/Ids"
 import { InvalidRouteParams, LoadFailedSchema, RouteNotFound } from "../src/router/core/errors"
 import type { LayoutScreen, Screen } from "../src/router/core/Router"
 import type { ViewRendererShape } from "../src/router/renderer/ViewRenderer"
+import { renderer as templateRenderer } from "../src/router/renderer/template"
 import { Views } from "../src/router/web/advanced"
 import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../src/router/web/OutletPlan"
 import type { Fallbacks, Lookup, Mounted, PageKit } from "../src/router/web/OutletPlan"
+import { dom } from "../src/router/web/View"
 import type { AnyFrameProps, AnyRouteView, ErrorViewProps, ViewTools } from "../src/router/web/View"
 
 type ScreenData = typeof Screen.Type
@@ -18,10 +20,11 @@ type ScreenData = typeof Screen.Type
 
 const text = (value: string): Node => document.createTextNode(value)
 const named = (name: string) => () => text(name)
+const retried = (props: ErrorViewProps<unknown>) => Option.match(props.retry, { onNone: () => "final", onSome: () => "retry" })
 const fallbacks: Fallbacks = {
-  notFound: named("app:notFound"),
-  errorView: (props: ErrorViewProps<unknown>) => text(`app:error:${props.error._tag}:${props.retry === null ? "final" : "retry"}`),
-  loadingView: named("app:loading"),
+  notFound: dom(named("app:notFound")),
+  errorView: dom((props: ErrorViewProps<unknown>) => text(`app:error:${props.error._tag}:${retried(props)}`)),
+  loadingView: dom(named("app:loading")),
 }
 const tools: ViewTools = {
   url: new URL("https://app.test/"),
@@ -35,7 +38,7 @@ const tools: ViewTools = {
   onPage: () => undefined,
   store: { update: () => undefined, invalidate: () => undefined },
 }
-const kit: PageKit = { tools, reload: () => undefined, onUpdate: () => undefined }
+const kit: PageKit = { tools, reload: () => undefined, onUpdate: () => undefined, adopt: Option.none() }
 const drawn = (node: Node) => node.textContent
 
 const table = (entries: Readonly<Record<string, AnyRouteView>>): Lookup => {
@@ -102,7 +105,7 @@ describe("what a view is told", () => {
 
 describe("what draws a page", () => {
   const views = table({
-    page: { ready: named("page:ready"), loading: named("page:loading"), error: (props) => text(`page:error:${props.retry === null ? "final" : "retry"}`) },
+    page: { ready: named("page:ready"), loading: named("page:loading"), error: (props: ErrorViewProps<unknown>) => text(`page:error:${retried(props)}`) },
     bare: { ready: named("bare:ready") },
     lazy: { ready: never, loading: never, error: never },
   })
@@ -132,16 +135,17 @@ describe("what draws a page", () => {
   it("mounts route and fallback views with the selected renderer and the candidate to adopt", () => {
     const adopt = document.createElement("section")
     const renderer: ViewRendererShape = {
+      ...templateRenderer,
       mount(view, props, existing) {
-        expect(existing).toBe(adopt)
-        adopt.replaceChildren(view(props))
+        expect(existing).toEqual(Option.some(adopt))
+        adopt.replaceChildren(templateRenderer.mount(view, props, Option.none()))
         return adopt
       },
     }
     for (const screen of [ready(1, "page"), loading(2, "page"), failed("page"), invalid, notFound,
       loading(3, "bare"), failed("bare"), ready(4, "lazy")]) {
       const result = plan(nothing, screen, views, fallbacks, renderer)
-      expect(result._tag === "Mount" && result.draw({ ...kit, adopt })).toBe(adopt)
+      expect(result._tag === "Mount" && result.draw({ ...kit, adopt: Option.some(adopt) })).toBe(adopt)
     }
   })
 
@@ -171,10 +175,13 @@ describe("the route's frame", () => {
   it("mounts a frame with the selected renderer on both a new page and a retained one", () => {
     const adopt = document.createElement("section")
     const screen = ready(2, "framed")
-    const renderer: ViewRendererShape = { mount: (view, props, existing) => existing ?? view(props) }
+    const renderer: ViewRendererShape = {
+      ...templateRenderer,
+      mount: (view, props, existing) => Option.getOrElse(existing, () => templateRenderer.mount(view, props, Option.none())),
+    }
     for (const mounted of [nothing, showing(screen)]) {
       const result = plan(mounted, screen, views, fallbacks, renderer)
-      expect(result.frame._tag === "Mount" && result.frame.draw(tools, adopt)).toBe(adopt)
+      expect(result.frame._tag === "Mount" && result.frame.draw(tools, Option.some(adopt))).toBe(adopt)
     }
   })
 

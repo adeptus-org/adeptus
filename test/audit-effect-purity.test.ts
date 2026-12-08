@@ -12,6 +12,7 @@ import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import { valueQuery } from "./support/value-query"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -189,14 +190,11 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
       params,
       load: ({ params }) => Route.query(ItemById, { id: params.id }),
     })
-    const handle = ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/items/:id", layout: shell, index: item }]), pages: {
+    const handle = served(ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/items/:id", layout: shell, index: item }]), pages: {
       // No element marked data-router-outlet: the outlet adds one, and warns.
       shell: { views: { ready: (props) => props.document.createElement("section") } },
       item: { views: { ready: (props) => props.document.createTextNode(props.data.id) } },
-    } }), {
-      template: `<!doctype html><html><body><main id="view"></main></body></html>`,
-      dom: (html) => parseHTML(html),
-    })
+    } }), {}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
     const response = yield* handle(new Request("https://app.test/items/7")).pipe(
       Effect.provide(ItemById.layer),
       Effect.provide(Logger.layer([capture])),

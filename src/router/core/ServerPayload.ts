@@ -34,6 +34,22 @@ export type ShippedEntry = typeof ShippedEntry.Type
 
 
 /**
+ * The answer a layout or page of the first screen read and nobody may keep (`no-store`),
+ * shipped once for the screen the server drew with it: its key, its query, and its value
+ * encoded with the query's `success` codec. It is not an entry of the store: the client
+ * draws that first screen with it, and the next visit asks the network.
+ *
+ * Whatever `success` encodes reaches the browser, also fields no view draws: a route's
+ * query returns what its user may see.
+ */
+export const InitialDatum = Schema.Struct({
+  key: Schema.String,
+  query: Schema.String,
+  value: Schema.Unknown,
+})
+export type InitialDatum = typeof InitialDatum.Type
+
+/**
  * What a server's render hands the page it renders, in a `<script type="application/json">`:
  * the screen it drew, and the entries of the queries that screen reads (only those:
  * nothing else the server's store held). The client adopts them and draws the same
@@ -57,6 +73,10 @@ export const ServerPayload = Schema.Struct({
    * queries), each sent later in the same response (`LateEntry`): the client waits
    * for them instead of asking for them, until the response ends. */
   pending: Schema.Array(Schema.Struct({ key: Schema.String, query: Schema.String })),
+  /** The `no-store` answers the drawn screen was rendered with (`InitialDatum`): for
+   * the first decision of this document only, taken by one router at most. A payload
+   * without them is still one. */
+  initialData: Schema.optionalKey(Schema.Array(InitialDatum)),
 })
 export type ServerPayload = typeof ServerPayload.Type
 

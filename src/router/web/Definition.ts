@@ -5,11 +5,11 @@ import { flatten } from "../core/Route"
 import type { Router as RouterService, ServiceClass } from "../core/Router"
 import type { RouteId } from "../core/Ids"
 import { unsafeCoerce } from "../core/coerce"
-import type { OutletOptions } from "./Outlet"
 import { InvalidPages } from "./Page"
 import type { Spec } from "./Page"
 import { erase, fromEntries } from "./View"
-import type { ErrorViewProps, View, Views } from "./View"
+import type { Draw, ErrorViewProps, View, Views, ViewTools } from "./View"
+import type { NotFoundProps } from "./defaults"
 
 /** One page for each route of the tree, layouts and their children included, under
  * the route's id: each typed by its route. */
@@ -25,12 +25,12 @@ export type NoExtra<Routes extends AnyRoute, P> = [Exclude<Extract<keyof P, stri
 /** The app's own screens, for what no route draws. Each left out is the router's. */
 export interface Screens<Routes extends AnyRoute> {
   /** An address no route has. */
-  readonly notFound?: OutletOptions["notFound"]
+  readonly notFound?: View<NotFoundProps> | Draw<NotFoundProps>
   /** For a route with no `error` view of its own, and for a view whose module did
    * not load: typed by the errors of every route of the tree. */
-  readonly error?: View<ErrorViewProps<ErrorOf<Routes>>>
+  readonly error?: View<ErrorViewProps<ErrorOf<Routes>>> | Draw<ErrorViewProps<ErrorOf<Routes>>>
   /** For a route with no `loading` view of its own. */
-  readonly loading?: OutletOptions["loadingView"]
+  readonly loading?: View<ViewTools> | Draw<ViewTools>
 }
 
 /**

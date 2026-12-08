@@ -12,6 +12,7 @@ import { ServerRouter } from "../src/router/server"
 import { WebRouter } from "../src/router/web"
 import type { Definition, Page } from "../src/router/web"
 import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
 
 const params = Schema.Struct({ id: Schema.String })
 const catalog = Route.define({ id: "catalog", load: () => Effect.succeed("catalog") })
@@ -167,7 +168,7 @@ it("links one route at the path each app gives it, and reads each router only by
 
 it("draws the same links on a server and in the browser, from the same app", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
-    const handle = ServerRouter.handler(appB, { template: `<!doctype html><html><body><main id="view"></main></body></html>`, dom: parseHTML })
+    const handle = served(ServerRouter.handler(appB, {}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: parseHTML }))
     const response = yield* handle(new Request("https://app.test/archive/7")).pipe(Effect.provide(Title.layer))
     const server = parseHTML(yield* Effect.promise(() => response.text())).document.querySelector("#view a")?.getAttribute("href")
 
@@ -205,7 +206,7 @@ it("redirects to a route where the router's tree mounts it, typed by the route, 
       router: routerOf([{ path: "/entrar", route: login }, { path: "/privado/:id", route: guarded }]),
       pages: { login: { views: { ready: (props) => props.document.createTextNode(props.data) } }, guarded: { views: { ready: (props) => props.document.createTextNode(props.data) } } },
     })
-    const handle = ServerRouter.handler(app, { template: `<!doctype html><html><body><main id="view"></main></body></html>`, dom: parseHTML })
+    const handle = served(ServerRouter.handler(app, {}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: parseHTML }))
     const response = yield* handle(new Request("https://app.test/privado/7"))
     expect(response.status).toBe(302)
     expect(response.headers.get("location")).toBe("https://app.test/entrar?next=%2Fprivado%2F7")

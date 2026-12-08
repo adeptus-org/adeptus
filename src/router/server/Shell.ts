@@ -1,46 +1,167 @@
-import { LATE_QUEUE, PAYLOAD_ID, lateQueueScript } from "../web/Transport"
+import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option, Result, Schema } from "effect"
+import { LATE_QUEUE, PAYLOAD_ID, lateQueueScript, patchQueueScript } from "../web/Transport"
+
+/**
+ * The document a server's render goes in: the app's HTML, as its build left it, with
+ * the router's view, payload and late entries put in their places. Given as a Layer,
+ * once, where the server is put together: a shell marked wrongly fails there, as an
+ * `InvalidShell`, never at a request.
+ *
+ * Two kinds: `DocumentShell.layer(template)`, HTML with the two insertion marks, where
+ * the view renderer writes the views as HTML; and `DocumentShell.layerDom(...)`, a
+ * document parsed on the server, where imperative views draw with a DOM of their own.
+ */
 
 const VIEW = "<!--router-view-->"
 const TAIL = "<!--router-tail-->"
 
-export interface DocumentParts {
-  readonly first: string
-  readonly last: string
+/** The document's HTML as a response sends it: up to the end of its body, and the rest. */
+export const DocumentParts = Schema.Struct({
+  /** The document up to the end of its body: the view, the payload, the queue. */
+  first: Schema.String,
+  /** The end of the body, and of the document. */
+  last: Schema.String,
+})
+export type DocumentParts = typeof DocumentParts.Type
+
+/** What the page needs before its first late entry: nothing, the queue that takes the
+ * entries, or that queue and the patches of streamed regions too. */
+export const Tail = Schema.Literals(["None", "Queue", "QueueAndPatches"])
+export type Tail = typeof Tail.Type
+
+/** A shell whose marks are not one `<!--router-view-->` followed by one `<!--router-tail-->`. */
+export class InvalidShell extends Schema.TaggedError<InvalidShell>()("InvalidShell", {
+  reason: Schema.Literals(["MissingView", "MissingTail", "Repeated", "TailBeforeView"]),
+}) {
+  override get message() {
+    return `The SSR shell needs one ${VIEW} followed by one ${TAIL} (${this.reason})`
+  }
 }
 
-/** Explicit insertion points let the application keep its complete, already transformed HTML. */
-export function splitShell(template: string) {
-  const view = template.indexOf(VIEW)
-  const tail = template.indexOf(TAIL)
-  if (view < 0 && tail < 0) return undefined
-  if (view < 0 || tail < view || template.lastIndexOf(VIEW) !== view || template.lastIndexOf(TAIL) !== tail) {
-    throw new Error("The SSR shell needs one <!--router-view--> followed by one <!--router-tail-->")
-  }
-  const before = template.slice(0, view)
-  const after = template.slice(view + VIEW.length, tail)
-  const last = template.slice(tail + TAIL.length)
-  return (html: string, payload: string, pending: boolean, patches = false): DocumentParts => ({
-    first: before + html + after + (pending ? `<script>${patches ? lateQueueScript + ";" + patchQueueScript : lateQueueScript}</script>` : "") +
-      `<script type="application/json" id="${PAYLOAD_ID}">${payload}</script>`,
-    last,
+/** A marked shell, cut at its marks. */
+export const Marked = Schema.TaggedStruct("Marked", {
+  /** Up to the view's mark. */
+  before: Schema.String,
+  /** From the view's mark to the tail's. */
+  between: Schema.String,
+  /** After the tail's mark. */
+  last: Schema.String,
+})
+export type Marked = typeof Marked.Type
+
+/** A document a server parses, for imperative views: what an adapter (happy-dom,
+ * linkedom) gives for the template's HTML. */
+export interface ServerDom {
+  readonly document: Document
+}
+
+/** A shell parsed for each request, for views that draw with a DOM. */
+export interface Parsed {
+  readonly _tag: "Parsed"
+  /** The template's HTML, parsed anew: each request draws in a document of its own. */
+  readonly parse: Effect.Effect<ServerDom>
+  /** The element the screen is drawn in, by selector. */
+  readonly root: string
+}
+
+export type Shell = Marked | Parsed
+
+/** Where a server's render writes the documents it sends. */
+export class DocumentShell extends Context.Service<DocumentShell, Shell>()("effect-router/server/DocumentShell") {
+  /** The app's HTML with `<!--router-view-->` inside the outlet's element and
+   * `<!--router-tail-->` before the end of the body. */
+  static readonly layer = (template: string): Layer.Layer<DocumentShell, InvalidShell> =>
+    Layer.effect(DocumentShell, Effect.fromResult(marked(template)))
+
+  /** The app's HTML parsed for each request by `parse`, where imperative views draw.
+   * `root` is the outlet's element, `#view` unless said. */
+  static readonly layerDom = (options: {
+    readonly template: string
+    readonly parse: (html: string) => ServerDom | Promise<ServerDom>
+    readonly root?: string
+  }): Layer.Layer<DocumentShell> =>
+    Layer.succeed(DocumentShell, {
+      _tag: "Parsed",
+      parse: Effect.promise(async () => options.parse(options.template)),
+      root: options.root ?? "#view",
+    })
+}
+
+/** Where a mark is: its first place, and whether it is there once. */
+const placeOf = (template: string, mark: string) => ({
+  at: Option.liftPredicate(template.indexOf(mark), (index) => index >= 0),
+  once: template.indexOf(mark) === template.lastIndexOf(mark),
+})
+
+/** A template cut at its marks, or why it cannot be. */
+export const marked = (template: string): Result.Result<Marked, InvalidShell> => {
+  const view = placeOf(template, VIEW)
+  const tail = placeOf(template, TAIL)
+  return Result.flatMap(
+    Result.fromOption(Option.all({ view: view.at, tail: tail.at }), () =>
+      new InvalidShell({ reason: Option.match(view.at, { onNone: () => "MissingView", onSome: () => "MissingTail" }) })),
+    (at) =>
+      Arr.match(
+        Arr.getSomes([
+          Option.liftPredicate("Repeated" as const, () => !view.once || !tail.once),
+          Option.liftPredicate("TailBeforeView" as const, () => at.tail < at.view),
+        ]),
+        {
+          onEmpty: () =>
+            Result.succeed(Marked.make({
+              before: template.slice(0, at.view),
+              between: template.slice(at.view + VIEW.length, at.tail),
+              last: template.slice(at.tail + TAIL.length),
+            })),
+          onNonEmpty: ([reason]) => Result.fail(new InvalidShell({ reason })),
+        },
+      ),
+  )
+}
+
+/** The scripts the page needs before its late entries. */
+const tailScripts: Record<Tail, string> = {
+  None: "",
+  Queue: `<script>${lateQueueScript}</script>`,
+  QueueAndPatches: `<script>${lateQueueScript};${patchQueueScript}</script>`,
+}
+
+/** A marked shell with the view written in, and the payload and the queue at the end of its body. */
+export const write = (shell: Marked, body: { readonly html: string; readonly payload: string; readonly tail: Tail }): DocumentParts => ({
+  first: shell.before + body.html + shell.between + tailScripts[body.tail] +
+    `<script type="application/json" id="${PAYLOAD_ID}">${body.payload}</script>`,
+  last: shell.last,
+})
+
+/** The tail a first screen needs: the queue if anything follows it, and the patches if
+ * a streamed region of it is drawn. */
+export const tailOf = (pending: boolean, patches: boolean): Tail =>
+  Match.value({ pending, patches }).pipe(
+    Match.when({ pending: false }, () => "None" as const),
+    Match.when({ patches: true }, () => "QueueAndPatches" as const),
+    Match.orElse(() => "Queue" as const),
+  )
+
+/** A parsed document, its view drawn in already: the payload and the queue added, and
+ * cut at the end of its body. */
+export const writeParsed = (dom: ServerDom, payload: string, pending: boolean): DocumentParts => {
+  Bool.match(pending, {
+    onTrue: () => {
+      const queue = dom.document.createElement("script")
+      queue.textContent = lateQueueScript
+      dom.document.body.prepend(queue)
+    },
+    onFalse: () => undefined,
   })
+  const script = dom.document.createElement("script")
+  script.type = "application/json"
+  script.id = PAYLOAD_ID
+  script.textContent = payload
+  dom.document.body.append(script)
+  const whole = `<!doctype html>\n${dom.document.documentElement.outerHTML}`
+  const end = whole.lastIndexOf("</body>")
+  return { first: whole.slice(0, end), last: whole.slice(end) }
 }
 
-// Reads only markers left by this render. A freshly mounted region has no server
-// render id, even when the user visits the same address again in the same document.
-const patchQueueScript = `self.${LATE_QUEUE}.patch=function(t){
-  var payload=document.getElementById("${PAYLOAD_ID}");
-  if(!payload)return;
-  var page=JSON.parse(payload.textContent);
-  if(page.render===t.dataset.routerRender && page.href.split("#")[0]===location.pathname+location.search){
-    for(var node of document.querySelectorAll("[data-router-region]")){
-      if(node.dataset.routerRender===page.render && node.dataset.routerRegion===t.dataset.routerPatch && node.dataset.routerState==="Loading"){
-        node.replaceChildren(t.content);
-        node.dataset.routerState=t.dataset.routerState;
-        node.dataset.state=t.dataset.routerState;
-        break;
-      }
-    }
-  }
-  t.remove();
-}`
+/** The end of a streamed document: the queue told it is over. */
+export const endOfStream = (parts: DocumentParts): string => `<script>self.${LATE_QUEUE}.end()</script>${parts.last}`

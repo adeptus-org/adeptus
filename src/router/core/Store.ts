@@ -165,6 +165,12 @@ export class Store extends Context.Service<Store, {
    * clock (when the page received it): what has passed since is taken off it. From
    * now without one, or for one ahead of now. */
   readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly receivedAt?: number | undefined; readonly schema?: Codec | undefined; readonly tags?: ReadonlyArray<string>; readonly ifVersion?: string }) => Effect.Effect<void>
+  /** A `no-store` answer the network gave elsewhere (a server's render): what memory
+   * and the storage held of the key goes, its version moves, and nothing of the answer
+   * is kept, as a `no-store` read of this store would leave it. Only while the key is
+   * still at `ifVersion` and this session's store is the one open: false otherwise,
+   * and nothing changes (a write made since is newer). */
+  readonly revoke: (key: string, ifVersion: string) => Effect.Effect<boolean>
   /** How much longer the value held under the key is fresh, and may be drawn at all,
    * from now: what a server's render ships with an entry, so the client keeps the
    * response's own timing (`max-age`, `must-revalidate`), not a definition's. None
@@ -540,6 +546,18 @@ export const make: Effect.Effect<
     const unstore = (name: string) =>
       store.remove(new StoreKey(name, Schema.Unknown)).pipe(unkept("A key could not be removed from the storage"))
 
+    /** A `no-store` answer's mark on its key: neither held nor stored, at a new version,
+     * so no snapshot or copy taken before it is current any more. */
+    const revoked = (name: string) => Effect.gen(function*() {
+      const token = yield* nextVersion(name)
+      yield* Effect.uninterruptible(Effect.gen(function*() {
+        yield* setVersion(name, token)
+        yield* unstore(name)
+        yield* Ref.update(state, (s) => touching(withEntry(s, name, (entry) => ({ ...entry, held: Option.none() })), [name]))
+        yield* tell(name)
+      }))
+    })
+
     /** Writes a key's value: its version, memory and the storage, as one step. Gives
      * what is shown of it, with the pending changes over it. */
     const write = Effect.fn("Store.write")(function*(
@@ -608,16 +626,8 @@ export const make: Effect.Effect<
 
       // no-store, whatever happened meanwhile: neither held nor stored, and never kept.
       // A value written since is the app's, and stays (the first case).
-      const forThisReadOnly = () => Effect.gen(function*() {
-        const token = yield* nextVersion(name)
-        yield* Effect.uninterruptible(Effect.gen(function*() {
-          yield* setVersion(name, token)
-          yield* unstore(name)
-          yield* Ref.update(state, (s) => touching(withEntry(s, name, (entry) => ({ ...entry, held: Option.none() })), [name]))
-          yield* tell(name)
-        }))
-        return Option.some<Loaded>({ data: compose(entry.patches, data), keep: false })
-      })
+      const forThisReadOnly = () =>
+        Effect.as(revoked(name), Option.some<Loaded>({ data: compose(entry.patches, data), keep: false }))
       // Made old while in flight: the server changed after this load asked, so its
       // answer may not have the change. Whoever waits gets a load that starts now;
       // only a key made old again and again settles for the answer it has, and then
@@ -913,6 +923,13 @@ export const make: Effect.Effect<
             Effect.succeed(wanted),
           )
         }).pipe(Effect.withSpan("Store.adopt", { attributes: { key: name } }))),
+      revoke: (name, ifVersion) =>
+        serially(name)(Effect.gen(function*() {
+          const open = generationScope.state._tag !== "Closed"
+          const wanted = open && (yield* versionIs(name, Option.some(ifVersion)))
+          yield* Effect.when(revoked(name), Effect.succeed(wanted))
+          return wanted
+        }).pipe(Effect.withSpan("Store.revoke", { attributes: { key: name } }))),
       lifetime: Effect.fn("Store.lifetime")(function*(name: string) {
         const held = (yield* entryNow(name)).held
         const at = now()
@@ -1035,6 +1052,7 @@ export const make: Effect.Effect<
     snapshot: (...args) => service().snapshot(...args),
     seed: (...args) => Effect.suspend(() => service().seed(...args)),
     adopt: (...args) => Effect.suspend(() => service().adopt(...args)),
+    revoke: (...args) => Effect.suspend(() => service().revoke(...args)),
     lifetime: (key) => Effect.suspend(() => service().lifetime(key)),
     isCurrent: (...args) => Effect.suspend(() => service().isCurrent(...args)),
     set: (key, data) => Effect.suspend(() => service().set(key, data)),
