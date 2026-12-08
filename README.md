@@ -399,6 +399,11 @@ adquiere en `branchScope`. El layout conserva ese servicio entre hijas. Al salir
 acción o carga que todavía lo usa libera el servicio. En SSR ambos scopes duran hasta que
 termina o se cancela el cuerpo de la respuesta.
 
+Si el finalizador de un guard usa un servicio adquirido por un guard anterior, debe esperar a que
+termine ese uso antes de devolver el control. Por ejemplo, puede esperar `yield* audit.get({})`.
+Si reparte el trabajo entre fibras hijas, debe esperar a las que usan el servicio. Un trabajo que
+deba sobrevivir al guard necesita un scope propio que mantenga vivas sus dependencias.
+
 En una acción, un rechazo del guard llega como
 `ActionGuardFailed` con el `routeId` y el error original. `ActionRedirected` lleva el `href`
 del destino. El error declarado por el propio `run` sigue llegando como `ActionFailed`.
@@ -445,6 +450,11 @@ Effect, se hacen en el scope de cada petición, después de su `requestLayer`: a
 la petición (su idioma, por ejemplo) que leen sus queries. Los guards y loaders pueden consultar
 `ServerRouter.CurrentRequest` para acceder a las cabeceras. El servidor usa `Cache-Control: private,
 no-store` por defecto. La opción `headers(request)` permite declarar otra política para contenido público.
+
+Hasta que el handler entrega la `Response`, interrumpir su Effect cancela la preparación SSR y
+libera sus recursos, incluso si el `Request` sigue activo. Una vez entregada una respuesta en
+streaming, su body mantiene vivo el scope. El consumidor puede terminar de leerlo o cancelarlo,
+y el aborto del `Request` también inicia el cierre.
 
 El streaming tiene dos plazos, como el de TanStack Start. `streamTimeout` (60 segundos por defecto)
 cuenta desde la primera pantalla: una entrada tardía que todavía carga entonces no se envía, el

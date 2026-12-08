@@ -1,4 +1,4 @@
-import { Cause, Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream, SubscriptionRef } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream, SubscriptionRef } from "effect"
 import { parseHTML } from "linkedom"
 import { expect, it } from "vitest"
 import { Query, Route, Session } from "../src/router"
@@ -391,7 +391,7 @@ it("ends a load a fetch's cleanup starts as the request closes, rather than wait
   expect(events).toEqual(["inner open=true", "outer cleanup ended", "release"])
 })
 
-it("an abort before the headers reaches the load a guard waits for", async () => {
+it.each(["request", "handler"] as const)("interrupting the %s before headers releases the load a guard waits for", async (owner) => {
   const log: Array<string> = []
   const started = Promise.withResolvers<void>()
   const Policy = Query.define("ssr-lifetime/GuardPolicy", {
@@ -405,14 +405,43 @@ it("an abort before the headers reaches the load a guard waits for", async () =>
     load: () => Route.query(Head, {}),
   })
   const policedApp = WebRouter.define({ routes: [{ path: "/", route: page }], pages: { policed: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
-  const handle = ServerRouter.handler(policedApp, options)
+  const handle = ServerRouter.handler(policedApp, {
+    ...options,
+    requestLayer: () => Layer.effectDiscard(Effect.acquireRelease(
+      Effect.void,
+      () => Effect.sync(() => log.push("request released")),
+    )),
+  })
   const controller = new AbortController()
-  const handled = Effect.runPromiseExit(handle(new Request(url, { signal: controller.signal })))
+  const handled = Effect.runFork(handle(new Request(url, { signal: controller.signal })))
   await started.promise
-  controller.abort()
-  const exit = await handled
-  expect(Exit.isFailure(exit)).toBe(true)
-  expect(log).toEqual(["policy interrupted"])
+  if (owner === "request") controller.abort()
+  else await Effect.runPromise(Fiber.interrupt(handled))
+  const exit = await Effect.runPromise(Fiber.await(handled))
+  expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+  expect(controller.signal.aborted).toBe(owner === "request")
+  expect(log).toEqual(["policy interrupted", "request released"])
+})
+
+it("releases the request when the caller is interrupted while constructing the response headers", async () => {
+  const caller = new AbortController()
+  const request = new Request(url)
+  let releases = 0
+  const handle = ServerRouter.handler(app, {
+    ...options,
+    headers: () => { caller.abort(); return {} },
+    requestLayer: () => Layer.mergeAll(
+      Headline.toLayer(() => Effect.succeed("headline")),
+      Detail.toLayer(Effect.acquireRelease(
+        Effect.succeed(() => Effect.never),
+        () => Effect.sync(() => { releases++ }),
+      )),
+    ),
+  })
+  const exit = await Effect.runPromiseExit(handle(request), { signal: caller.signal })
+  expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+  expect(request.signal.aborted).toBe(false)
+  expect(releases).toBe(1)
 })
 
 it.each(["abort the request", "cancel the reader"] as const)(
