@@ -31,7 +31,7 @@ npm run start:supply
 
 ### Del canvas a otra ficha
 
-Desde `/`, abre **Relay Radio** y elige **Mile Marker Tee** en la banda inferior. La URL cambia y la cámara viaja hasta la camiseta en el mismo canvas. Mientras llega la respuesta HTTP, la ficha de la radio sigue visible con sus controles inactivos. Al llegar los datos entran la fotografía, el título, la descripción y las variantes del nuevo producto. Las flechas recorren la colección de forma circular. En la tarjeta de regalo se ofrecen los productos de la categoría Objects.
+Desde `/`, abre **Relay Radio** y elige **Mile Marker Tee** en la banda inferior. La URL cambia y la cámara viaja hasta la camiseta en el mismo canvas. Mientras llega la respuesta HTTP, la ficha de la radio sigue visible con sus controles inactivos. Al llegar los datos entran la fotografía, el título, la descripción y las variantes del nuevo producto. Todas las fichas comparten la misma banda de productos, en el orden del catálogo. Las flechas recorren toda la tienda y conectan el último producto con el primero. En pantallas estrechas puedes deslizar la banda para ver más miniaturas.
 
 Atrás vuelve al catálogo y Adelante recupera la última ficha abierta. En móvil el panel ocupa la parte inferior y el carrusel permanece accesible mientras se desplaza el detalle. Con movimiento reducido, la cámara se posiciona directamente.
 

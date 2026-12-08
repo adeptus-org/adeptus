@@ -51,10 +51,6 @@ function replaceVariant(node: HTMLElement, tools: ViewTools, signal: AbortSignal
   }, { signal })
 }
 
-function productGroup(slug: string, collection: string, category: string) {
-  return slug === "digital-gift-card" ? { type: "category" as const, value: category } : { type: "collection" as const, value: collection }
-}
-
 function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal) {
   closeOnEscape(node, tools, signal)
   const track = node.querySelector<HTMLElement>(".sy-carousel-track")!
@@ -63,9 +59,8 @@ function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal)
   const next = node.querySelector<HTMLAnchorElement>("[data-next-product-link]")!
   const window = node.ownerDocument.defaultView!
   let active: HTMLAnchorElement | undefined
-  let group = links.filter(link => !link.parentElement!.hidden)
   function step(control: HTMLAnchorElement, index: number, label: string) {
-    const link = group[(index + group.length) % group.length]!
+    const link = links[(index + links.length) % links.length]!
     control.href = link.href
     control.setAttribute("aria-label", label + " " + link.title)
   }
@@ -77,23 +72,16 @@ function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal)
     const animate = !!active && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
     active = selected
     if (!selected) return
-    const { carouselProduct, collection, category } = selected.dataset
-    const family = productGroup(carouselProduct!, collection!, category!)
-    group = links.filter(link => link.dataset[family.type] === family.value)
-    for (const link of links) {
-      link.parentElement!.hidden = link.dataset[family.type] !== family.value
-      if (link !== selected) link.removeAttribute("aria-current")
-    }
-    node.setAttribute("aria-label", "More from " + title(family.value))
-    const index = group.indexOf(selected)
+    const index = links.indexOf(selected)
     selected.setAttribute("aria-current", "page")
     step(previous, index - 1, "Previous product:")
     step(next, index + 1, "Next product:")
     window.requestAnimationFrame(() => {
       if (signal.aborted || active !== selected) return
-      const left = track.scrollLeft + selected.getBoundingClientRect().left - track.getBoundingClientRect().left -
-        (track.clientWidth - selected.offsetWidth) / 2
-      track.scrollTo({ left, behavior: animate ? "smooth" : "instant" })
+      const viewport = track.getBoundingClientRect()
+      const item = selected.getBoundingClientRect()
+      const offset = item.left < viewport.left ? item.left - viewport.left : Math.max(0, item.right - viewport.right)
+      if (offset) track.scrollBy({ left: offset, behavior: animate ? "smooth" : "instant" })
     })
   })
   node.addEventListener("click", event => {
@@ -104,36 +92,32 @@ function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal)
     tools.navigate(link.href, { history: "replace" })
   }, { signal })
   track.addEventListener("keydown", event => {
-    const index = group.indexOf(event.target as HTMLAnchorElement)
+    const index = links.indexOf(event.target as HTMLAnchorElement)
     if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     let target: number
     switch (event.key) {
-      case "ArrowLeft": target = (index + group.length - 1) % group.length; break
-      case "ArrowRight": target = (index + 1) % group.length; break
+      case "ArrowLeft": target = (index + links.length - 1) % links.length; break
+      case "ArrowRight": target = (index + 1) % links.length; break
       case "Home": target = 0; break
-      case "End": target = group.length - 1; break
+      case "End": target = links.length - 1; break
       default: return
     }
     event.preventDefault()
-    group[target]!.focus()
+    links[target]!.focus()
   }, { signal })
 }
 
 export function productCarousel(catalog: Catalog, slug: string | undefined, el: El) {
   const products = catalog.products
   if (!products.length) return null
-  const selected = products.find(product => product.slug === slug) ?? products[0]!
-  const family = productGroup(selected.slug, selected.collection, selected.category)
-  const group = products.filter(product => product[family.type] === family.value)
-  const index = group.indexOf(selected)
+  const index = Math.max(0, products.findIndex(product => product.slug === slug))
   const route = (item: Catalog["products"][number]) => "/products/" + encodeURIComponent(item.slug)
-  const previous = group[(index + group.length - 1) % group.length]!
-  const next = group[(index + 1) % group.length]!
-  return el("nav", { class: "sy-product-carousel", "data-product-carousel": "", "aria-label": "More from " + title(family.value), ref: mountCarousel },
+  const previous = products[(index + products.length - 1) % products.length]!
+  const next = products[(index + 1) % products.length]!
+  return el("nav", { class: "sy-product-carousel", "data-product-carousel": "", "aria-label": "All products", ref: mountCarousel },
     el("a", { class: "sy-carousel-step", href: route(previous), "data-previous-product-link": "", "aria-label": "Previous product: " + previous.name }, "←"),
-    el("ul", { class: "sy-carousel-track" }, ...products.map(product => el("li", { key: product.slug, hidden: product[family.type] !== family.value },
+    el("ul", { class: "sy-carousel-track" }, ...products.map(product => el("li", { key: product.slug },
       el("a", { href: route(product), "data-carousel-product": product.slug, "aria-current": product.slug === slug ? "page" : undefined,
-        "data-collection": product.collection, "data-category": product.category,
         title: product.name, "aria-label": product.name },
         el("img", { src: product.image, alt: "", draggable: false, decoding: "async", loading: "lazy", width: 60, height: 50 }))))),
     el("a", { class: "sy-carousel-step", href: route(next), "data-next-product-link": "", "aria-label": "Next product: " + next.name }, "→"))

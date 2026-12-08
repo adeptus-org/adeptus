@@ -63,7 +63,7 @@
 }
 .product-pending.has-previous .sy-product * { animation: none; }
 .sy-product-carousel {
-  bottom: var(--scene-gap); height: var(--scene-rail);
+  left: var(--scene-gap); bottom: var(--scene-gap); width: auto; height: var(--scene-rail);
   display: flex; align-items: center; gap: 4px; padding: 6px;
 }
 .sy-carousel-track {
@@ -208,7 +208,7 @@
   .sy-product-scene { --scene-width: 100%; --scene-rail: calc(60px + env(safe-area-inset-bottom)); }
   .sy-product-outlet, .sy-product-carousel { right: 0; border-inline: 0; }
   .sy-product-outlet { top: min(30dvh, 270px); bottom: var(--scene-rail); border-radius: 12px 12px 0 0; border-bottom: 0; }
-  .sy-product-carousel { bottom: 0; border-radius: 0; padding: 2px 4px calc(2px + env(safe-area-inset-bottom)); }
+  .sy-product-carousel { left: 0; bottom: 0; border-radius: 0; padding: 2px 4px calc(2px + env(safe-area-inset-bottom)); }
   .sy-carousel-track a { width: 52px; height: 47px; }
   .sy-carousel-step { width: 36px; }
   .sy-product { padding: 0 16px 20px; }

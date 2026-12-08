@@ -61,6 +61,20 @@ async function selected(page, slug) {
   assert.equal(await page.locator(`${rail} [aria-current="page"]`).count(), 1)
 }
 
+async function catalogProducts(page) {
+  const response = await page.request.get(url("/api/catalog"))
+  assert.equal(response.status(), 200)
+  const { products } = await response.json()
+  assert.equal(products.length, 14)
+  return products
+}
+
+async function fullCarousel(page, products) {
+  const links = page.locator(`${rail} a[data-carousel-product]:visible`)
+  const paths = await links.evaluateAll(anchors => anchors.map(anchor => anchor.pathname))
+  assert.deepEqual(paths, products.map(product => `/products/${product.slug}`))
+}
+
 async function productData(page, slug, name) {
   await panel(page, slug).getByRole("heading", { name, exact: true }).waitFor()
   assert.equal(await panel(page, slug).locator(".sy-plate img").getAttribute("src"), `/art/${slug}.webp`)
@@ -201,32 +215,40 @@ test("a product deep link ships its variants, carousel links and background with
   assert.equal(await panel(page, "mile-marker-tee").locator('[name="variantId"]').inputValue(), "m")
   assert.equal(await page.locator(`${scene} .sy-world [data-product="mile-marker-tee"]`).count() > 0, true)
   await selected(page, "mile-marker-tee")
-  assert.equal(new URL(await thumbnail(page, "transit-tote").getAttribute("href"), shop.origin).pathname, "/products/transit-tote")
-  await thumbnail(page, "transit-tote").click()
-  await productData(page, "transit-tote", "Transit Tote")
+  const products = await catalogProducts(page)
+  await fullCarousel(page, products)
+  await thumbnail(page, "digital-gift-card").click()
+  await productData(page, "digital-gift-card", "Digital Gift Card")
+  await selected(page, "digital-gift-card")
+  await fullCarousel(page, products)
 })
 
-test("the rail cycles through its collection and the gift card uses the objects category", async t => {
+test("every product shows the catalog in API order after entering from a filtered collection", async t => {
   const page = await shopper(t, { reducedMotion: "reduce" })
-  await visit(page, "/products/relay-radio")
-  const { products } = await (await page.request.get(url("/api/catalog"))).json()
-  const visibleSlugs = () => page.locator(`${rail} [data-carousel-product]:visible`).evaluateAll(links =>
-    links.map(link => link.dataset.carouselProduct))
-  const group = await visibleSlugs()
-  assert.deepEqual([...group].sort(), products.filter(p => p.collection === "field-kit").map(p => p.slug).sort())
-  await thumbnail(page, group[0]).click()
-  await page.locator(`${rail} [data-previous-product-link]`).click()
-  await selected(page, group.at(-1))
-  await page.locator(`${rail} [data-next-product-link]`).click()
-  await selected(page, group[0])
+  const products = await catalogProducts(page)
+  await visit(page, "/collections/field-kit?filter.v.price.gte=60")
+  await page.getByRole("button", { name: "Rows", exact: true }).click()
+  assert.equal(await page.locator('.sy-rows a[href="/products/station-mug"]').count(), 0)
+  await page.locator('.sy-rows a[href="/products/relay-radio"]').click()
+  await productData(page, "relay-radio", "Relay Radio")
+  await fullCarousel(page, products)
 
-  await page.locator(".shop-menu summary").click()
-  await page.getByRole("link", { name: "Gift cards" }).click()
-  await productData(page, "digital-gift-card", "Digital Gift Card")
-  assert.deepEqual((await visibleSlugs()).sort(), products.filter(p => p.category === "objects").map(p => p.slug).sort())
-  await thumbnail(page, "station-mug").click()
-  await productData(page, "station-mug", "Station Mug")
-  assert.deepEqual((await visibleSlugs()).sort(), products.filter(p => p.collection === "night-shift").map(p => p.slug).sort())
+  // A catalog link can cross collection boundaries. Every destination must still
+  // expose the same routes, including products outside the originating filter.
+  for (const { slug, name } of products) {
+    if (new URL(page.url()).pathname !== `/products/${slug}`) await thumbnail(page, slug).click()
+    await productData(page, slug, name)
+    await selected(page, slug)
+    await fullCarousel(page, products)
+  }
+
+  const first = products[0], last = products.at(-1)
+  await page.locator(`${rail} [data-next-product-link]`).click()
+  await productData(page, first.slug, first.name)
+  await selected(page, first.slug)
+  await page.locator(`${rail} [data-previous-product-link]`).click()
+  await productData(page, last.slug, last.name)
+  await selected(page, last.slug)
 })
 
 test("on touch with reduced motion the rail stays visible and the camera snaps to the tapped item", async t => {
