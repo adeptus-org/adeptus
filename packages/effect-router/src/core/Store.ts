@@ -1000,8 +1000,9 @@ export const make: Effect.Effect<
             const hits = matching(s)
             return [hits, Arr.reduce(hits, touching(s, [...wanted, ...hits]), (next, name) => withEntry(next, name, expiredEntry))] as const
           })
-          // What was asked for too, held or not: what was built from it must hear.
-          yield* whileOpen(Effect.forEach(new Set([...hit, ...wanted]), (name) => PubSub.publish(expired, name), { discard: true }))
+          // What was asked for too, held or not: what was built from it must hear. In one
+          // batch: who follows them hears what one expiry made old together.
+          yield* whileOpen(PubSub.publishAll(expired, new Set([...hit, ...wanted])))
           return hit
         }))
       }).pipe(Effect.withSpan("Store.expire"))),
