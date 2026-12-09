@@ -1,4 +1,5 @@
 import { Boolean as Bool, Effect, MutableRef, Option } from "effect"
+import { constFalse, constVoid } from "effect/Function"
 import type { CacheSession, CacheShape, Landed } from "./CachePort"
 import { cacheOwner, contractMismatch } from "./CacheKey"
 import { Lookup } from "./CacheLookup"
@@ -46,10 +47,11 @@ export const generation = (now: () => number, retained: (key: string) => boolean
     Option.getOrElse(Option.fromUndefinedOr(known.get(key)), (): Known => ({ owner: Option.none(), tags: [], builtFrom: [], families: [], usedAt: now() }))
   const used = (key: string, change: (was: Known) => Known) => known.set(key, { ...change(knownOf(key)), usedAt: now() })
 
+  /** A load of `key` nobody produces for any more is over; with none left, what was
+   * made old meanwhile no longer matters. */
   const settled = (key: string) => {
-    const attempt = begun.get(key)
-    if (attempt && !attempt.producing()) begun.delete(key)
-    if (begun.size === 0) expiredAt.clear()
+    for (const _ of Option.toArray(Option.filter(Option.fromUndefinedOr(begun.get(key)), (attempt) => !attempt.producing()))) begun.delete(key)
+    Bool.match(begun.size === 0, { onTrue: () => expiredAt.clear(), onFalse: constVoid })
   }
 
   /** Keep the whole dependency chain of every live root, even when only its
@@ -57,16 +59,13 @@ export const generation = (now: () => number, retained: (key: string) => boolean
   const forget = (idleOnly: boolean) => {
     for (const key of begun.keys()) settled(key)
     const at = now()
-    const live = new Set<string>()
-    for (const [key, was] of known) {
-      if (retained(key) || readers.has(key) || begun.has(key) || (idleOnly && at - was.usedAt < IDLE_MILLIS)) live.add(key)
-    }
+    const live = new Set(Array.from(known)
+      .filter(([key, was]) => retained(key) || readers.has(key) || begun.has(key) || (idleOnly && at - was.usedAt < IDLE_MILLIS))
+      .map(([key]) => key))
     for (const key of live) {
       for (const input of known.get(key)?.builtFrom ?? []) live.add(input)
     }
-    for (const key of known.keys()) {
-      if (!live.has(key)) known.delete(key)
-    }
+    Array.from(known.keys()).filter((key) => !live.has(key)).forEach((key) => known.delete(key))
   }
 
   /** A reader's contract for the key: the first one claims it, another one is refused. */
@@ -104,11 +103,13 @@ export const generation = (now: () => number, retained: (key: string) => boolean
       const reads = [...landing.reads.keys()]
       // A parent may already have sampled an input when its first load is invalidated.
       const inputs = landing.inputs ?? reads
-      if (madeOldSince([key, ...tags, ...inputs], landing.from) && landing.retries < MAX_RELOADS) return Option.none<Landed>()
-      if (begun.get(key)?.tick === landing.from) begun.delete(key)
-      settled(key)
-      used(key, (was) => ({ ...was, tags, builtFrom: inputs, families: [] }))
-      return Option.some<Landed>({
+      // Made old while it loaded: loaded again (a few times at most), not landed.
+      const again = madeOldSince([key, ...tags, ...inputs], landing.from) && landing.retries < MAX_RELOADS
+      return Option.map(Option.liftPredicate(landing, () => !again), (landing): Landed => {
+        for (const _ of Option.toArray(Option.filter(Option.fromUndefinedOr(begun.get(key)), (attempt) => attempt.tick === landing.from))) begun.delete(key)
+        settled(key)
+        used(key, (was) => ({ ...was, tags, builtFrom: inputs, families: [] }))
+        return {
         data: landing.data,
         keep: false,
         storable: Option.getOrElse(Option.map(landing.said, (said) => said.keep), () => true),
@@ -117,16 +118,18 @@ export const generation = (now: () => number, retained: (key: string) => boolean
         at: now(),
         builtFrom: reads,
         inputs,
+      }
       })
     }),
     reading: (key, by) => Effect.sync(() => {
       const count = (readers.get(key) ?? 0) + by
-      if (count > 0) {
-        readers.set(key, count)
-        return
-      }
-      readers.delete(key)
-      settled(key)
+      Bool.match(count > 0, {
+        onTrue: () => void readers.set(key, count),
+        onFalse: () => {
+          readers.delete(key)
+          settled(key)
+        },
+      })
     }),
   }
 
@@ -136,7 +139,7 @@ export const generation = (now: () => number, retained: (key: string) => boolean
     const hits = new Set<string>()
     const parents = new Map<string, Set<string>>()
     for (const [key, was] of known) {
-      if (wanted.has(key) || was.tags.some((tag) => wanted.has(tag))) hits.add(key)
+      for (const hit of [key].filter(() => wanted.has(key) || was.tags.some((tag) => wanted.has(tag)))) hits.add(hit)
       for (const input of [...was.builtFrom, ...was.families.map(tagOf)]) {
         const subscribed = parents.get(input) ?? new Set<string>()
         subscribed.add(key)
@@ -153,7 +156,7 @@ export const generation = (now: () => number, retained: (key: string) => boolean
       }
     }
     // Marked only while something loads: what began after it reads the change.
-    if (begun.size > 0) for (const name of keys) expiredAt.set(name, MutableRef.incrementAndGet(ticks))
+    for (const name of Array.from(keys).filter(() => begun.size > 0)) expiredAt.set(name, MutableRef.incrementAndGet(ticks))
     return { hits: [...hits], keys: [...keys] }
   }
 
@@ -161,13 +164,21 @@ export const generation = (now: () => number, retained: (key: string) => boolean
     // The screen can consume the shipped value once. Keep the metadata it will
     // need for invalidation even though this cache does not adopt the value.
     adopt: (key, _data, options) => Effect.sync(() => {
-      if (!options.ifVersion) used(key, (was) => ({ ...was, tags: options.tags ?? [], builtFrom: options.builtFrom ?? [], families: [] }))
+      // A first screen's own shipment (no version asked) is what this key was built from.
+      for (const shipped of [key].filter(() => !options.ifVersion)) {
+        used(shipped, (was) => ({ ...was, tags: options.tags ?? [], builtFrom: options.builtFrom ?? [], families: [] }))
+      }
       return false
     }),
     revoke: (key, version, observed = {}) => Effect.sync(() => {
-      if (version !== "") return false
-      used(key, (was) => ({ ...was, tags: observed.tags ?? [], builtFrom: observed.keys ?? [], families: observed.queries ?? [] }))
-      return true
+      // This cache's only version is "": any other was never one of its own.
+      return Bool.match(version === "", {
+        onTrue: () => {
+          used(key, (was) => ({ ...was, tags: observed.tags ?? [], builtFrom: observed.keys ?? [], families: observed.queries ?? [] }))
+          return true
+        },
+        onFalse: constFalse,
+      })
     }),
   }
   return { session, claim, forget, expire, ...hydrated }
