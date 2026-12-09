@@ -94,7 +94,8 @@ it("keeps the request layer alive until a late query finishes and the body drain
     ),
   }), shell)
   const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
-  expect(response.headers.get("cache-control")).toBe("public, max-age=10")
+  // Its late entry's response is not known as the headers go: kept by nobody.
+  expect(response.headers.get("cache-control")).toBe("private, no-store")
   expect(closed).toBe(false)
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   expect(await response.text()).toContain('"value":"available"')
