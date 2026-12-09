@@ -1,45 +1,27 @@
-import {
-  Boolean as Bool,
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  FiberSet,
-  Match as Matching,
-  MutableRef,
-  Option,
-  Ref,
-  Scope,
-} from "effect"
-import { fromPorts } from "../../store/Store"
-import type { NavigationId, ScreenId } from "../../Ids"
+import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Layer, Match as Matching, Option, Scope } from "effect"
+import type { NavigationId } from "../../Ids"
 import { Navigation } from "../../../navigation/Navigation"
 import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
 import { matchChain } from "../../route/Route"
-import type { MountedRoute } from "../../route/Route"
 import { pathOf } from "../reads/Addresses"
+import { EngineConfig } from "../Config"
 import * as Arrivals from "./Arrivals"
-import type * as Availability from "../reads/Availability"
 import * as BranchReads from "../reads/BranchReads"
-import type * as Branches from "../session/Branches"
 import * as Commits from "./Commits"
+import { CommitSteps } from "./Commits"
 import * as Destinations from "./Destinations"
+import { DestinationDecisions } from "./Destinations"
 import * as Drawing from "../screen/Drawing"
-import type * as EntryRetention from "../history/EntryRetention"
-import type * as Following from "../resources/Following"
-import { owned } from "../session/Generations"
-import type { Generation } from "../session/Generations"
+import { ScreenDrawing } from "../screen/Drawing"
+import { Lifetimes, owned } from "../session/Generations"
 import { release } from "./Holds"
-import type * as Loads from "../reads/Loads"
-import type { LevelRead } from "../reads/Loads"
 import * as Moves from "./Moves"
-import type * as Operations from "./Operations"
+import { HistoryMoves } from "./Moves"
+import { NavigationOperations } from "./Operations"
 import * as Redirects from "./Redirects"
-import type * as Resources from "../resources/Resources"
-import type * as Runs from "../actions/Runs"
-import type * as Screens from "../screen/Screens"
-import type * as Shipped from "../firstscreen/Shipped"
+import { ScreenState } from "../screen/Screens"
 import * as Underway from "./Underway"
+import { NavigationsUnderway } from "./Underway"
 
 // The one authority over navigations: which attempt is still current, when one is
 // cancelled, and when its screen is published. Every other module is a capability it
@@ -52,59 +34,20 @@ export const rendering = (decided: Decision): Effect.Effect<void> =>
   Matching.valueTags(decided, { Commit: (commit) => commit.render, Cancel: () => Effect.void })
 
 /** Decides each navigation the history hands over, and draws the screen it commits. */
-export const make = Effect.fnUntraced(function*<Services>(deps: {
-  readonly routes: ReadonlyArray<MountedRoute>
-  /** Whether an address is the router's: of this origin, and of one of its routes. */
-  readonly claims: (url: URL) => boolean
-  readonly onScreenReads: ((screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void) | undefined
-  /** Runs what the history or the renderer starts from their own callbacks. */
-  readonly fork: <A, E>(effect: Effect.Effect<A, E>) => unknown
-  /** Where a guard led the document's first screen instead, if one did. */
-  readonly firstRedirect: MutableRef.MutableRef<Option.Option<string>>
-  /** The last navigation to take the screen. */
-  readonly shown: Ref.Ref<number>
-  readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
-  readonly generation: () => Generation
-  readonly screens: Screens.Screens
-  readonly operations: Operations.Operations
-  readonly branches: Branches.Branches<Services>
-  readonly loads: Loads.Loads<Services>
-  readonly resources: Resources.Resources
-  readonly entryRetention: EntryRetention.EntryRetention
-  readonly shipped: Shipped.Shipped
-  readonly availability: Availability.Availability
-  readonly runs: Runs.Runs
-  readonly following: Following.Following
-}) {
+export const make = Effect.fnUntraced(function*() {
   const backend = yield* Navigation
-  const store = yield* fromPorts
   const scope = yield* Scope.Scope
-  const { routes, screens, operations, shown, screenFibers, generation } = deps
-  const { now, notFound, invalid } = screens
-  const { breakOperation } = operations
-  const releasing = release(screens.publishWith)
-
-  const underway = Underway.make()
+  const { routes } = yield* EngineConfig
+  const { now, notFound, invalid, publishWith } = yield* ScreenState
+  const { generation } = yield* Lifetimes
+  const { breakOperation } = yield* NavigationOperations
+  const releasing = release(publishWith)
+  const underway = yield* NavigationsUnderway
   const { nextNavigation, counted } = underway
-  const drawing = yield* Drawing.make({ screens, screenFibers, shown })
-  const moves = yield* Moves.make({ fork: deps.fork, abortAttempt: operations.abortAttempt })
-  const redirects = yield* Redirects.make({ claims: deps.claims, firstRedirect: deps.firstRedirect, operations, moves, underway })
-  const commits = Commits.make({
-    screens, operations, branches: deps.branches, following: deps.following, runs: deps.runs, draw: drawing.draw, shown,
-    resyncLater: Effect.suspend(() => resyncLater),
-  })
-  const arrivals = yield* Arrivals.make({
-    onScreenReads: deps.onScreenReads, screenFibers, shown, screens, drawing, operations, resources: deps.resources,
-    fromRender: deps.availability.fromRender,
-  })
-  const decideFound = Destinations.make({
-    store, generation, screens, operations, branches: deps.branches, entryRetention: deps.entryRetention,
-    availability: deps.availability, following: deps.following, drawing, commits, redirects, arrivals,
-    loadChain: BranchReads.make({
-      store, screenFibers, read: deps.loads.read, resources: deps.resources, shippedFirst: deps.shipped.first,
-      fromRender: deps.availability.fromRender,
-    }),
-  })
+  const drawing = yield* ScreenDrawing
+  const moves = yield* HistoryMoves
+  const commits = yield* CommitSteps
+  const decideFound = yield* DestinationDecisions
 
   /** The address in the URL bar without its fragment, as screens are told apart. */
   const urlPath = () => {
@@ -170,7 +113,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           Effect.succeed({
             ...commit,
             render: owned(owner.scope, commit.render).pipe(Effect.onExit((exit) => Scope.close(attempt, exit))),
-            abandon: commit.abandon.pipe(Effect.ensuring(Scope.close(attempt, Exit.interrupt()))),
+            // The browser never committed it: the URL may be left without its screen.
+            abandon: commit.abandon.pipe(Effect.ensuring(resyncLater), Effect.ensuring(Scope.close(attempt, Exit.interrupt()))),
           }),
       })
     }))
@@ -202,4 +146,16 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   return { nextNavigation, ownRequest, decide, decideAs, redecide, navigateBackend: moves.navigateBackend, navigateFragment: moves.navigateFragment }
 })
 
-export type Navigations<Services> = Effect.Success<ReturnType<typeof make<Services>>>
+export type Navigations = Effect.Success<ReturnType<typeof make>>
+
+/** The one authority over navigations, as the router and its sessions use it. */
+export class RouterNavigations extends Context.Service<RouterNavigations, Navigations>()("effect-router/router/RouterNavigations") {}
+
+/** The navigations, with every capability they use: built for this router only, each
+ * capability once (a layer is built once however many pieces need it), none seen outside. */
+export const layer = Layer.effect(RouterNavigations, make()).pipe(
+  Layer.provide(Destinations.layer),
+  Layer.provide(Layer.mergeAll(Commits.layer, Redirects.layer, Arrivals.layer, BranchReads.layer)),
+  Layer.provide(Layer.mergeAll(Drawing.layer, Moves.layer)),
+  Layer.provide(Underway.layer),
+)

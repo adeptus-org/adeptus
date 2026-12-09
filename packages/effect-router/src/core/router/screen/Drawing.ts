@@ -1,23 +1,22 @@
-import { Array as Arr, Boolean as Bool, Effect, FiberSet, MutableRef, Option, Ref } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, FiberSet, Layer, MutableRef, Option, Ref } from "effect"
 import type { NavigationId } from "../../Ids"
 import type { ViewUnavailable } from "../../errors"
 import type { NavigationRequest } from "../../../navigation/Navigation"
 import { Renderer } from "../../Renderer"
 import type { Cause as ShowCause, Target } from "../../Renderer"
-import type { Screens } from "./Screens"
 import type { State } from "./State"
+import { ScreenState } from "./Screens"
+import { ScreenWork } from "./ScreenWork"
+import { LastShown } from "./Shown"
 
 // What the renderer is asked: the views a screen needs, got ready before it is
 // committed, and the screen itself, published as the renderer shows it.
 
-export const make = Effect.fnUntraced(function*(deps: {
-  readonly screens: Pick<Screens, "now" | "publishWith">
-  readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
-  /** The last navigation to take the screen. */
-  readonly shown: Ref.Ref<number>
-}) {
+export const make = Effect.fnUntraced(function*() {
+  const { now, publishWith } = yield* ScreenState
+  const { fibers: screenFibers } = yield* ScreenWork
+  const { shown } = yield* LastShown
   const renderer = yield* Renderer
-  const { now, publishWith } = deps.screens
 
   /** What the renderer needs to draw a screen, got ready before it is committed. No
    * route (a page with no layouts), nothing to ask. */
@@ -60,11 +59,11 @@ export const make = Effect.fnUntraced(function*(deps: {
    * fibers interrupted, the renderer's transition), during which a newer
    * navigation may have taken the screen: then it publishes nothing, and says so. */
   const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<State>, request: NavigationRequest, id: NavigationId) {
-    yield* FiberSet.clear(deps.screenFibers)
+    yield* FiberSet.clear(screenFibers)
     return yield* show(
       Bool.match(request.initial === true, { onTrue: () => "first" as const, onFalse: () => "navigation" as const }),
       makePatch,
-      () => Ref.getUnsafe(deps.shown) === id,
+      () => Ref.getUnsafe(shown) === id,
     )
   })
 
@@ -72,3 +71,8 @@ export const make = Effect.fnUntraced(function*(deps: {
 })
 
 export type Drawing = Effect.Success<ReturnType<typeof make>>
+
+/** What the renderer is asked, and the screen it draws. */
+export class ScreenDrawing extends Context.Service<ScreenDrawing, Drawing>()("effect-router/router/ScreenDrawing") {}
+
+export const layer = Layer.effect(ScreenDrawing, make())

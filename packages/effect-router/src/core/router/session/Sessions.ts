@@ -3,35 +3,31 @@ import { SessionIdentity } from "../../Session"
 import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { reportBackground, reportDrawFailure } from "../Background"
-import type * as Generations from "./Generations"
-import type * as Navigations from "../navigation/Navigations"
-import type * as Runs from "../actions/Runs"
-import type * as Screens from "../screen/Screens"
-import type * as Shipped from "../firstscreen/Shipped"
 import { Screen } from "../screen/State"
 import type { ScreenData } from "../screen/State"
+import { SessionNow } from "./Identity"
+import { ScreenWork } from "../screen/ScreenWork"
+import { Lifetimes } from "./Generations"
+import { ScreenState } from "../screen/Screens"
+import { RouterNavigations } from "../navigation/Navigations"
+import { ShippedAnswers } from "../firstscreen/Shipped"
+import { ActionRuns } from "../actions/Runs"
+import { PendingChanges } from "../actions/PendingChanges"
 
 /** Follows the app's session: another one ends the work of the one before at once and
  * decides the screen again for the new one. */
-export const make = Effect.fnUntraced(function*<Services>(deps: {
-  /** The session the store holds data of now. */
-  readonly identity: MutableRef.MutableRef<string>
-  readonly generations: Generations.Generations
-  readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
-  readonly screens: Screens.Screens
-  readonly shipped: Shipped.Shipped
-  readonly runs: Runs.Runs
-  readonly navigations: Pick<Navigations.Navigations<Services>, "redecide">
-  /** Forgets the optimistic changes shown for the session before. */
-  readonly resetOptimism: Effect.Effect<void>
-}) {
+export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
-  const { identity, screenFibers } = deps
-  const { generations, generation, newGeneration } = deps.generations
-  const { nextScreen, now, publish } = deps.screens
-  const { redecide } = deps.navigations
+  const { identity } = yield* SessionNow
+  const { fibers: screenFibers } = yield* ScreenWork
+  const { generations, generation, newGeneration } = yield* Lifetimes
+  const { nextScreen, now, publish } = yield* ScreenState
+  const { redecide } = yield* RouterNavigations
+  const shipped = yield* ShippedAnswers
+  const runs = yield* ActionRuns
+  const { reset: resetOptimism } = yield* PendingChanges
   // Another session (Bob where Alice was, without a navigation): nothing of Alice's is
   // shown a moment longer. The store moves to Bob's (her loads under way interrupted,
   // so a late answer is never written), the screen of the address goes to its loading
@@ -49,15 +45,15 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       Effect.gen(function*() {
         MutableRef.set(identity, next)
         // What a server's render answered was for the session before.
-        deps.shipped.first.end()
+        shipped.first.end()
         // What guards let open was for the session before: they run again. What a
         // server's render was still sending was for it too: released, never adopted.
         const previous = generation()
         const nextGeneration = yield* newGeneration
         MutableRef.set(generations, nextGeneration)
-        deps.runs.clear()
+        runs.clear()
         // Its actions' changes were the session before's: none is shown, nor taken back, here.
-        yield* deps.resetOptimism
+        yield* resetOptimism
         yield* publish({ screen: cleared(now().screen), actions: {}, runs: [], pending: null, origin: null, linkFailure: null })
           .pipe(Effect.catchCause(reportDrawFailure))
         // The new session is ready only once its store is its own; what waits for it is
@@ -66,7 +62,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         yield* Effect.gen(function*() {
           yield* Scope.close(previous.scope, Exit.interrupt())
             .pipe(Effect.catchCause(reportBackground("The session before could not be cleaned up")))
-          yield* deps.shipped.endReservations
+          yield* shipped.endReservations
           yield* FiberSet.clear(screenFibers)
           yield* store.rotate(next)
         }).pipe(Effect.onExit((exit) => Deferred.done(nextGeneration.ready, exit)))

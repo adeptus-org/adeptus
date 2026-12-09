@@ -21,7 +21,6 @@ import { Arrival } from "../firstscreen/Shipped"
 import { settled, settleWhen } from "../../effect/Settled"
 import { layoutsOf } from "../screen/State"
 import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown } from "../screen/State"
-import { drawnThenRetained } from "./Refresh"
 import * as RefreshReads from "./RefreshReads"
 import * as Refreshes from "./Refreshes"
 
@@ -33,7 +32,7 @@ import { Owners } from "../session/Owners"
 import { KeyReads } from "../reads/Loads"
 import { ResourceReading } from "./ResourceReads"
 import { ShippedAnswers } from "../firstscreen/Shipped"
-import { EntryHistory } from "../history/EntryRetention"
+import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { PendingChanges } from "../actions/PendingChanges"
 /** The loads of a navigation's resources started before it commits, by key. */
 export interface Started {

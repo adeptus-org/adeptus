@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Fiber, FiberSet, Match as Matching, Option, Ref, Result, Scope } from "effect"
+import { Boolean as Bool, Context, Effect, Fiber, FiberSet, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
 import type { NavigationId, ScreenId } from "../../Ids"
 import type { ViewUnavailable } from "../../errors"
 import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
@@ -7,17 +7,20 @@ import { pathOf } from "../reads/Addresses"
 import * as BranchReads from "../reads/BranchReads"
 import type { ChainLoaded } from "../reads/BranchReads"
 import type { Committing } from "./Commits"
-import type { Drawing } from "../screen/Drawing"
 import type { Restored } from "../history/EntryRetention"
 import type { Expiries } from "./Expiries"
 import { others } from "./Holds"
-import type { LevelRead } from "../reads/Loads"
-import type { Operations } from "./Operations"
 import { isScreen, loadedAgain, pageOf, sameLayouts } from "../screen/Parts"
-import type { Resources } from "../resources/Resources"
 import * as ScreenViews from "../screen/ScreenViews"
-import type { Screens } from "../screen/Screens"
 import type { Found, LayoutScreen, OriginErrorData, Source } from "../screen/State"
+import { EngineConfig } from "../Config"
+import { ScreenWork } from "../screen/ScreenWork"
+import { LastShown } from "../screen/Shown"
+import { ScreenState } from "../screen/Screens"
+import { ScreenDrawing } from "../screen/Drawing"
+import { NavigationOperations } from "./Operations"
+import { ScreenResources } from "../resources/Resources"
+import { LevelAvailability } from "../reads/Availability"
 
 // A navigation whose guards let it open: when it moves the URL, what it waits for,
 // and the screen it draws once its data and its views are here.
@@ -50,22 +53,16 @@ export interface Destination {
 /** Reads the destination's branch: its page forced or not. */
 export type Load = (pageForce: boolean) => Effect.Effect<ChainLoaded>
 
-export const make = Effect.fnUntraced(function*(deps: {
-  readonly onScreenReads: ((screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void) | undefined
-  readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
-  /** The last navigation to take the screen. */
-  readonly shown: Ref.Ref<number>
-  readonly screens: Pick<Screens, "now" | "publish" | "publishWith" | "publishFailure" | "loading" | "failed" | "nextScreen">
-  readonly drawing: Pick<Drawing, "prepare" | "show">
-  readonly operations: Pick<Operations, "settle">
-  readonly resources: Pick<Resources, "readyScreen" | "revalidate">
-  /** Whether the document's own render already fetched this page. */
-  readonly fromRender: (found: Found, url: URL, first: boolean) => boolean
-}) {
+export const make = Effect.fnUntraced(function*() {
+  const { onScreenReads } = yield* EngineConfig
+  const { fibers: screenFibers } = yield* ScreenWork
+  const { shown } = yield* LastShown
+  const { now, publish, publishWith, publishFailure, loading, failed, nextScreen } = yield* ScreenState
+  const { prepare, show } = yield* ScreenDrawing
+  const { settle } = yield* NavigationOperations
+  const { readyScreen, revalidate } = yield* ScreenResources
+  const { fromRender } = yield* LevelAvailability
   const scope = yield* Scope.Scope
-  const { now, publish, publishWith, publishFailure, loading, failed, nextScreen } = deps.screens
-  const { prepare, show } = deps.drawing
-  const { readyScreen, revalidate } = deps.resources
   // The newest navigation that has marked its pending and origin: which one may mark
   // them, apart from which one drew the screen (`shown`).
   const marked = yield* Ref.make(0)
@@ -79,7 +76,7 @@ export const make = Effect.fnUntraced(function*(deps: {
    * its layouts that loaded, and its page if it did. */
   const tellReads = (to: Destination, screenId: ScreenId, chain: ChainLoaded, answer: Option.Option<CacheRead>) =>
     Effect.sync(() =>
-      deps.onScreenReads?.(screenId, [
+      onScreenReads?.(screenId, [
         ...chain.reads,
         ...Option.toArray(Option.map(answer, (answer) => BranchReads.levelRead(to.found.route.id, to.pageKey, answer))),
       ])
@@ -138,7 +135,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       // owns the claims until Ready is published or another screen interrupts it.
       return to.commit(
         { screen: shownNow },
-        FiberSet.run(deps.screenFibers, Effect.scoped(Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive)))),
+        FiberSet.run(screenFibers, Effect.scoped(Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive)))),
         false,
       )
     })
@@ -153,7 +150,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       origin: Option.getOrNull(Option.map(Option.fromNullOr(state.origin), (origin) =>
         Bool.match(origin.id === id, { onTrue: () => ({ ...origin, phase: "failed" as const, error }), onFalse: () => origin }))),
     })
-    yield* deps.operations.settle(request.info, Result.fail(publication))
+    yield* settle(request.info, Result.fail(publication))
     return cancel
   })
 
@@ -170,7 +167,7 @@ export const make = Effect.fnUntraced(function*(deps: {
         // A newer navigation supersedes the one under way, and whatever failed before.
         origin: { id, phase: "pending", href, key: Option.getOrNull(request.key), source: request.source ?? null, error: null },
       }),
-      Effect.flatMap(Ref.get(deps.shown), (last) =>
+      Effect.flatMap(Ref.get(shown), (last) =>
         Ref.modify(marked, (newest) =>
           Bool.match(Math.max(last, newest) <= id, {
             onTrue: () => [true, id] as const,
@@ -236,7 +233,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       )
       // A reload checks the browser's cached page behind the drawing. The first
       // document's own render already fetched its page for this reload.
-      const again = loadedAgain[source] || (reloads && source === "cache" && !deps.fromRender(found, url, to.first))
+      const again = loadedAgain[source] || (reloads && source === "cache" && !fromRender(found, url, to.first))
       // Only its query changed, on the same route, data and layouts: the screen on
       // display is updated in place, as a change to its data would be. It keeps its
       // id, so a renderer draws nothing anew, moves no focus and keeps the scroll.
@@ -267,3 +264,8 @@ export const make = Effect.fnUntraced(function*(deps: {
 })
 
 export type Arrivals = Effect.Success<ReturnType<typeof make>>
+
+/** How a destination arrives: drawn at once, or once its reads are in. */
+export class ScreenArrivals extends Context.Service<ScreenArrivals, Arrivals>()("effect-router/router/ScreenArrivals") {}
+
+export const layer = Layer.effect(ScreenArrivals, make())
