@@ -16,6 +16,7 @@ import { ScreenWork } from "../screen/ScreenWork"
 import { Owners } from "../session/Owners"
 import { ScreenResources } from "./Resources"
 import { PendingChanges } from "../actions/PendingChanges"
+import { KeysShown } from "./KeysShown"
 
 /** The store's changes, followed to the screen that shows their keys: a change reaches
  * it in place. */
@@ -23,6 +24,7 @@ export const make = Effect.fnUntraced(function*() {
   const { now, modify } = yield* ScreenState
   const { fibers: screenFibers } = yield* ScreenWork
   const { mounted, liveOwner, boundKeys } = yield* Owners
+  const { visibleKey } = yield* KeysShown
   const { planBindings, startJobs } = yield* ScreenResources
   const { arrived, shownOver } = yield* PendingChanges
   const backend = yield* Navigation
@@ -89,39 +91,17 @@ export const make = Effect.fnUntraced(function*() {
     const keys = new Set(parts.flatMap((part) => [part.key, ...boundKeys(part)]))
     return Effect.forEach(keys, followChange, { discard: true })
   }
-  /** What each part on screen shows now: its own key and those its resources are bound to. */
-  const shownNow = (): ReadonlyArray<Shown> => {
-    const screen = now().screen
-    return [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)].map((part) => ({
-      params: part.params, keys: new Set([part.key, ...boundKeys(part)]),
-    }))
-  }
-  const visibleKeys = () => {
-    const screen = now().screen
-    return [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)].flatMap((part) => [part.key, ...boundKeys(part)])
-  }
   const changes = yield* store.changes
   yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => Effect.andThen(arrived(key), followChange(key))))), scope)
-  const visibleKey = (key: string) => {
-    const screen = now().screen
-    const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
-    return parts.some((part) => part.key === key || boundKeys(part).includes(key))
-  }
   yield* store.retainWhile(visibleKey)
 
-  return { catchUp, visibleKey, visibleKeys, shownNow }
+  return { catchUp }
 })
 
 export type Following = Effect.Success<ReturnType<typeof make>>
 
-/** What a part on screen shows: its own key and those its resources are bound to. */
-export interface Shown {
-  readonly params: object
-  readonly keys: ReadonlySet<string>
-}
-
-
-/** The screen following what its keys hold: every change reaches what shows it. */
+/** The screen following what its keys hold: every change reaches what shows it, and a
+ * screen just committed catches up with what changed since it was read. */
 export class ScreenFollowing extends Context.Service<ScreenFollowing, Following>()("effect-router/router/ScreenFollowing") {}
 
 export const layer = Layer.effect(ScreenFollowing, make())

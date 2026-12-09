@@ -17,7 +17,7 @@ import { OptimisticChanges } from "./Optimism"
 import { ActionRuns } from "./Runs"
 import { Lifetimes } from "../session/Generations"
 import { Refreshing } from "../resources/Refresh"
-import { ScreenFollowing } from "../resources/Following"
+import { KeysShown } from "../resources/KeysShown"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import type { ActionRunData, Found } from "../screen/State"
 import type { Cache } from "../../cache/CachePort"
@@ -53,7 +53,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
 }): Effect.fn.Return<
   ActionRuntime<Rt | AsLayout<Layouts>>,
   never,
-  Navigation | Cache | Loads | Scope.Scope | Lifetimes | ActionRuns | OptimisticChanges | Refreshing | ScreenFollowing | ShippedAnswers
+  Navigation | Cache | Loads | Scope.Scope | Lifetimes | ActionRuns | OptimisticChanges | Refreshing | KeysShown | ShippedAnswers
 > {
   type Tree = Rt | AsLayout<Layouts>
   const backend = yield* Navigation
@@ -63,13 +63,13 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   const runs = yield* ActionRuns
   const optimism = yield* OptimisticChanges
   const refreshing = yield* Refreshing
-  const following = yield* ScreenFollowing
+  const { visibleKeys } = yield* KeysShown
   const shipped = yield* ShippedAnswers
   const { guardBranch } = deps
   /** After a save: what a server's render was still sending of the keys it made old is
    * older, and the screen loads again behind what it shows. */
   const refreshBehind = (expired: ReadonlySet<string>) => Effect.suspend(() =>
-    Effect.andThen(shipped.releaseExpired(following.visibleKeys()), refreshing.refreshBehind(undefined, true, expired)))
+    Effect.andThen(shipped.releaseExpired(visibleKeys()), refreshing.refreshBehind(undefined, true, expired)))
   const routes = rootsOf(deps.tree)
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()

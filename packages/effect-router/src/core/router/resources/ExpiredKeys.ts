@@ -5,8 +5,8 @@ import { reportBackground } from "../Background"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { Lifetimes } from "../session/Generations"
 import { Refreshing } from "./Refresh"
-import { ScreenFollowing } from "./Following"
-import type { Shown } from "./Following"
+import { KeysShown } from "./KeysShown"
+import type { Shown } from "./KeysShown"
 
 // The keys made old: what the screen shows of them loads again behind it, and every
 // navigation still being decided hears them, each batch at its turn.
@@ -19,7 +19,7 @@ export interface ExpiredBefore {
 }
 
 export const make = Effect.fnUntraced(function*() {
-  const { visibleKey, shownNow } = yield* ScreenFollowing
+  const { visibleKey, shownNow } = yield* KeysShown
   const { refreshBehind } = yield* Refreshing
   const { releaseExpired: expired } = yield* ShippedAnswers
   const { generation } = yield* Lifetimes
