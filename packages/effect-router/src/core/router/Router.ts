@@ -25,6 +25,7 @@ import * as Resources from "./resources/Resources"
 import * as Refresh from "./resources/Refresh"
 import * as Runs from "./actions/Runs"
 import * as Following from "./resources/Following"
+import * as ExpiredKeys from "./resources/ExpiredKeys"
 import * as Actions from "./actions/Actions"
 import * as Optimism from "./actions/Optimism"
 import * as PendingChanges from "./actions/PendingChanges"
@@ -148,7 +149,8 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     // through `Guarding` and `KeyReads`, apart from the app's services.
     const branches = yield* Branches.make(services).pipe(Effect.provide(engine))
     const pieces = yield* Layer.build(Navigations.layer.pipe(
-      Layer.provideMerge(Layer.mergeAll(Following.layer, Optimism.layer, Runs.layer)),
+      Layer.provideMerge(Layer.mergeAll(ExpiredKeys.layer, Optimism.layer, Runs.layer)),
+      Layer.provideMerge(Following.layer),
       Layer.provideMerge(Refresh.layer),
       Layer.provideMerge(Resources.layer),
       Layer.provideMerge(Loads.layer),

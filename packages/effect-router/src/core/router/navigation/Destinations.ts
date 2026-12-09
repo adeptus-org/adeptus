@@ -1,12 +1,11 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Match as Matching, Option, Result, Scope } from "effect"
 import { fromPorts } from "../../store/Store"
-import { Lifetimes } from "../session/Generations"
 import { ScreenState } from "../screen/Screens"
 import { NavigationOperations } from "./Operations"
 import { Guarding } from "../session/Branches"
 import { EntryHistory } from "../history/EntryRetention"
 import { LevelAvailability } from "../reads/Availability"
-import { ScreenFollowing } from "../resources/Following"
+import { DestinationExpiries } from "./Expiries"
 import { ScreenDrawing } from "../screen/Drawing"
 import { CommitSteps } from "./Commits"
 import { Redirecting } from "./Redirects"
@@ -17,7 +16,6 @@ import { RedirectLoop } from "../../errors"
 import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
 import { address, dataKeyOf } from "../reads/Addresses"
 import type { Destination } from "./Arrivals"
-import * as Expiries from "./Expiries"
 import { loadErrorOf, placementOf } from "../screen/Failures"
 import { MAX_REDIRECTS } from "./Redirects"
 import type { Found } from "../screen/State"
@@ -29,13 +27,12 @@ const cancel: Decision = { _tag: "Cancel" }
 
 export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
-  const { generation } = yield* Lifetimes
   const { publishFailure, failed } = yield* ScreenState
   const { settle } = yield* NavigationOperations
   const { guardBranch } = yield* Guarding
   const entryRetention = yield* EntryHistory
   const availability = yield* LevelAvailability
-  const following = yield* ScreenFollowing
+  const { forBranch } = yield* DestinationExpiries
   const { prepare } = yield* ScreenDrawing
   const commits = yield* CommitSteps
   const redirectTo = yield* Redirecting
@@ -104,7 +101,7 @@ export const make = Effect.fnUntraced(function*() {
     // A sibling loader, a view or the browser's commit can outlive the cache's idle
     // period. Keep claims until the screen that follows these keys is on display.
     const keys = new Set(branch.filter((at) => Option.isNone(at.keyError)).map((at) => dataKeyOf(at, url)))
-    const expiries = Expiries.make({ following, generation, branch })
+    const expiries = forBranch(branch)
     const to: Destination = {
       request,
       id,

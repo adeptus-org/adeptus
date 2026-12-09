@@ -2,7 +2,7 @@
 // layer. The screen, the drawing and the operations are the real pieces; the branches,
 // the keys followed and the pending changes are stand-ins that only say when they are
 // asked. What is looked at is the order a drawn commit keeps, and what one overtaken does.
-import { Effect, Layer, Option, PubSub, Queue, Ref, Result } from "effect"
+import { Effect, Layer, Option, Queue, Ref, Result } from "effect"
 import { expect, it } from "vitest"
 import { NavigationAborted } from "../src/core/errors"
 import { NavigationId } from "../src/core/Ids"
@@ -16,7 +16,6 @@ import { CommitSteps } from "../src/core/router/navigation/Commits"
 import * as Operations from "../src/core/router/navigation/Operations"
 import { NavigationOperations } from "../src/core/router/navigation/Operations"
 import { ScreenFollowing } from "../src/core/router/resources/Following"
-import type { ExpiredBefore } from "../src/core/router/resources/Following"
 import * as Drawing from "../src/core/router/screen/Drawing"
 import * as Screens from "../src/core/router/screen/Screens"
 import { ScreenState } from "../src/core/router/screen/Screens"
@@ -39,14 +38,12 @@ const standIns = (log: Queue.Queue<string>) => {
       branchesOf: () => [],
       mountBranches: (leases, id) => say(`mount ${leases.length} for ${id}`),
     }),
-    Layer.effect(ScreenFollowing, Effect.map(PubSub.unbounded<ExpiredBefore>(), (madeOld) => ({
+    Layer.succeed(ScreenFollowing, {
       catchUp: (screen) => say(`keys of ${screen.href}`),
       visibleKey: () => false,
       visibleKeys: () => [],
-      listenBeforeCommit: PubSub.subscribe(madeOld),
-      turn: () => 0,
-      refreshBehind: () => Effect.void,
-    }))),
+      shownNow: () => [],
+    }),
     Layer.succeed(OptimisticChanges, {
       apply: () => Effect.void,
       settle: () => Effect.void,
