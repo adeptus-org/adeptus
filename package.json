@@ -8,7 +8,9 @@
   },
   "workspaces": [
     "packages/*",
-    "examples/*",
+    "examples/playground",
+    "examples/market",
+    "examples/supply",
     "examples/supply/cloud/*"
   ],
   "scripts": {
