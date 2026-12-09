@@ -1,4 +1,4 @@
-import { Cause, Match as Matching, Option } from "effect"
+import { Boolean as Bool, Cause, Effect, Match as Matching, Option } from "effect"
 import type { RouteId } from "../Ids"
 import { LoadDefect, LoadFailed } from "../errors"
 import type { ErrorPlacement } from "../Route"
@@ -22,3 +22,10 @@ export const placementOf = (at: Found, error: OriginErrorData): ErrorPlacement =
     Matching.tag("ViewUnavailable", (): ErrorPlacement => "origin"),
     Matching.orElse((): ErrorPlacement => "destination"),
   )
+
+/** A load's failure as its route's typed load error; an interruption stays one. */
+export const asLoadError = (routeId: RouteId) => (cause: Cause.Cause<unknown>) =>
+  Bool.match(Cause.hasInterruptsOnly(cause), {
+    onTrue: () => Effect.interrupt,
+    onFalse: () => Effect.fail(loadErrorOf(routeId, cause)),
+  })
