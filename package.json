@@ -1,41 +1,56 @@
 {
-  "name": "effect-router",
+  "name": "effect-router-workspace",
   "private": true,
-  "version": "0.1.0",
   "type": "module",
-  "workspaces": ["supply/cloud/api", "supply/cloud/storefront"],
-  "scripts": {
-    "dev": "vite",
-    "dev:ssr": "node src/demo/playground/ssr.ts",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc --noEmit && tsc -p supply/cloud/api/tsconfig.json",
-    "test": "vitest run",
-    "e2e": "node scripts/e2e.mjs",
-    "check": "npm run typecheck && vitest run",
-    "review": "for e in chromium webkit; do for m in native emulated; do ENGINE=$e MODE=$m node --test scripts/review/navigation.mjs scripts/review/browser.mjs || exit 1; done; ENGINE=$e node --test scripts/review/promises.mjs || exit 1; done && node scripts/review/cache-tabs.mjs && node --expose-gc --experimental-transform-types scripts/review/cache-retention.mjs",
-    "dev:public": "vite --open /public-demo/",
-    "qa:public": "node --test --test-concurrency=1 scripts/public-demo/scenarios.test.mjs scripts/public-demo/navigation.test.mjs",
-    "qa:public:live": "node --test scripts/public-demo/live.test.mjs",
-    "qa:stream": "node prototypes/streamed-market/check.mjs",
-    "demo:stream": "node prototypes/streamed-market/server.mjs",
-    "dev:supply": "node supply/server.mjs",
-    "build:supply": "npm run typecheck && vite build --config supply/vite.config.ts && vite build --config supply/vite.config.ts --ssr supply/entry.server.ts",
-    "deploy:supply:api": "cd supply/cloud/api && cf deploy",
-    "deploy:supply:storefront": "npm run build:supply && cd supply/cloud/storefront && cf deploy",
-    "start:supply": "node supply/server.mjs --production",
-    "qa:supply": "node --test supply/*.test.mjs"
+  "packageManager": "npm@11.12.1",
+  "engines": {
+    "node": "^24.22.0 || ^26.12.0"
   },
-  "dependencies": {
-    "effect": "4.2.0"
+  "workspaces": [
+    "packages/*",
+    "examples/*",
+    "examples/supply/cloud/*"
+  ],
+  "scripts": {
+    "prepare": "vp run build:framework",
+    "build:framework": "vp -C packages/effect-router pack",
+    "build": "vp run build:framework && vp run typecheck && vp run --filter '@effect-router-example/*' build",
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit && vp run --filter effect-router --filter '@effect-router-example/*' typecheck",
+    "check": "vp check --quiet && vp run typecheck && vp test run",
+    "lint": "vp lint",
+    "fmt": "vp fmt",
+    "dev": "vp -C examples/playground dev",
+    "dev:ssr": "vp -C examples/playground run dev:ssr",
+    "e2e": "vp -C examples/playground run e2e",
+    "review": "for e in chromium webkit; do for m in native emulated; do ENGINE=$e MODE=$m vp -C examples/playground run review:navigation || exit 1; done; ENGINE=$e node --test scripts/review/promises.mjs || exit 1; done && node scripts/review/cache-tabs.mjs && node --expose-gc scripts/review/cache-retention.mjs",
+    "dev:public": "vp -C examples/market run dev",
+    "qa:public": "vp -C examples/market run qa",
+    "qa:public:live": "vp -C examples/market run qa:live",
+    "qa:stream": "vp -C examples/market run qa:stream",
+    "demo:stream": "vp -C examples/market run demo:stream",
+    "dev:supply": "vp -C examples/supply run dev",
+    "build:supply": "vp -C examples/supply run typecheck && vp -C examples/supply run build",
+    "start:supply": "vp -C examples/supply run start",
+    "qa:supply": "vp -C examples/supply run test",
+    "deploy:supply:api": "vp -C examples/supply run deploy:api",
+    "deploy:supply:storefront": "vp -C examples/supply run deploy:storefront",
+    "qa:package": "node scripts/package-smoke.mjs",
+    "preview": "vp -C examples/playground preview"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261207.1",
-    "cf": "1.0.0-rc.9",
+    "@types/node": "^24.12.0",
+    "effect": "4.2.0",
+    "effect-router": "0.1.0",
     "happy-dom": "^21.0.4",
     "playwright": "^1.63.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.1",
-    "vitest": "^4.1.12"
+    "typescript": "~7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "vite": "$vite",
+    "vitest": "$vitest"
   }
 }

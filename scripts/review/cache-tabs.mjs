@@ -7,8 +7,8 @@ import assert from "node:assert/strict"
 // its return to Store, so both tabs are guaranteed to have read zero.
 const testModule = `
 import { Effect, Schema } from "effect"
-import { Store } from "/src/router/advanced"
-import { WebStore } from "/src/router/web/advanced"
+import { Store } from "effect-router/advanced"
+import { WebStore } from "effect-router/web/advanced"
 export const write = async (value) => {
   const original = Storage.prototype.getItem;
   let armed = true;

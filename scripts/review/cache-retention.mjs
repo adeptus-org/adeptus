@@ -1,16 +1,11 @@
 import assert from "node:assert/strict"
 import { setImmediate as nextTurn } from "node:timers/promises"
 import { Effect, Exit, Layer, ManagedRuntime, Option, Schema, Scope } from "effect"
-import { parseHTML } from "../../test/support/html.ts"
-import { createServer } from "vite"
+import { Window } from "happy-dom"
+import { Store, Navigation } from "effect-router/advanced"
+import { Route, Router, Session } from "effect-router"
 
-// Loaded through Vite, which resolves the router's own extensionless imports.
-const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error" })
-const Store = await vite.ssrLoadModule("/src/router/core/Store.ts")
-
-const { Route, Router } = await vite.ssrLoadModule("/src/router/index.ts")
-const Navigation = await vite.ssrLoadModule("/src/router/navigation/index.ts")
-const runtime = ManagedRuntime.make(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://test.local/")))
+const runtime = ManagedRuntime.make(Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://test.local/"), Session.anonymous))
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 const detail = Route.define({
   id: "item",
@@ -23,6 +18,7 @@ const routerScope = await Effect.runPromise(Scope.make())
 const routes = Route.tree([{ path: "/", route: home }, { path: "/item/:id", route: detail }])
 const router = await runtime.runPromise(Router.make({ routes }).pipe(Scope.provide(routerScope)))
 await runtime.runPromise(router.firstScreen)
+const { document } = new Window()
 const buttons = []
 const subject = [], control = []
 const count = 100
@@ -44,8 +40,9 @@ await runtime.runPromise(Effect.gen(function* () {
 async function visitAndSubmit(id) {
   const path = `/item/${id}`
   await runtime.runPromise(router.navigate(path))
-  const { document } = parseHTML("<html><body><button>Save</button></body></html>")
-  const button = document.querySelector("button")
+  const button = document.createElement("button")
+  button.textContent = "Save"
+  document.body.appendChild(button)
   const form = new FormData()
   form.set("intent", "save")
   await runtime.runPromise(router.submit(path, form, button))
@@ -63,7 +60,6 @@ console.log(result)
 assert.equal(Object.keys(router.snapshot().actions).length, buttons.length)
 await Effect.runPromise(Scope.close(routerScope, Exit.void))
 await runtime.dispose()
-await vite.close()
 assert.equal(result.controlAlive, 0, "control must confirm a collection")
 assert.equal(result.detachedActionButtonsAlive, 0, "settled action summaries must release detached submitters")
 assert.equal(result.noStoreParamsAlive, 0, "completed no-store loads must release their request context")

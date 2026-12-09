@@ -3,3 +3,7 @@ dist
 .DS_Store
 .cloudflare
 **/.wrangler/cache/
+.vite/
+.vite-temp/
+.vp/
+/*.tgz

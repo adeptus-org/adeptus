@@ -1,0 +1,138 @@
+import assert from "node:assert/strict"
+import { it } from "node:test"
+import { createServer } from "node:http"
+import { apiOrigin, feed, product, trade } from "../test/support/coinbase.ts"
+import { catalog, click, detail, inBrowsers, live } from "./browser.mjs"
+import { fixtures } from "./fixtures.mjs"
+
+inBrowsers((current) => {
+  it("espera el payload SSR fraccionado e hidrata antes de completar el documento", { timeout: 25000 }, async () => {
+    const { page, base } = current()
+    const calls = await fixtures(page)
+    const sending = Promise.withResolvers()
+    // Hold the document open while Vite serves the real async entry and its dependencies.
+    const server = createServer((request, response) => {
+      if (request.url !== catalog) return response.writeHead(404).end()
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+      // Force early evaluation independently of each engine's async module scheduling.
+      response.write(`<!DOCTYPE html><html><head><script>
+        import("${base}/src/entry.client.ts").then(() => { document.documentElement.dataset.bundleEvaluated = "" })
+      </script></head><body><header>Effect Router</header><!--${" ".repeat(4096)}-->`)
+      sending.resolve(response)
+    })
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+    try {
+      // Check parser progress with a timer: the first animation frame can wait for paint.
+      const wait = (predicate) => page.waitForFunction(predicate, undefined, { polling: 20 })
+      await page.goto(`http://127.0.0.1:${server.address().port}${catalog}`, { waitUntil: "commit" })
+      const response = await sending.promise
+      await wait(() => document.documentElement.hasAttribute("data-bundle-evaluated"))
+      assert.equal(await page.evaluate(() => document.getElementById("view") === null), true)
+      const state = JSON.stringify({
+        href: catalog, render: "split-test", identity: "", status: 200, screen: "Ready",
+        routeId: "market-catalog", rendered: true, pending: [],
+        entries: [{ query: "public/MarketList", key: "query:public/MarketList:{}", lifetime: { freshFor: 60000, usableFor: 60000 },
+          result: { _tag: "Success", value: [product("BTC-USD")] } }],
+      })
+      const split = state.indexOf(',"result"')
+      response.write('<main id="view"></main><script id="router-state" type="application/json">' + state.slice(0, split))
+      await wait(() => document.getElementById("router-state") !== null)
+      assert.equal(await page.evaluate(() => document.documentElement.hasAttribute("data-app-ready")), false)
+      response.write(state.slice(split) + "</script>")
+      await wait(() => document.documentElement.hasAttribute("data-app-ready"))
+      const result = await page.evaluate(() => ({
+        ready: document.readyState, pairs: Array.from(document.querySelectorAll(".pair"), (a) => a.textContent),
+      }))
+      assert.deepEqual(result, { ready: "loading", pairs: ["BTC-USD"] })
+      assert.deepEqual(calls, [], "la primera pantalla se adoptó sin consultar Coinbase")
+      response.end("</body></html>")
+    } finally {
+      server.closeAllConnections()
+      await new Promise((resolve) => server.close(resolve))
+    }
+  })
+
+  it("muestra el fallo crítico en el enlace de origen y reintenta sin duplicar el historial", async () => {
+    const { page, base } = current()
+    let failStats = true
+    const calls = await fixtures(page, (url) => {
+      if (failStats && url.pathname.endsWith("/stats")) return { status: 503 }
+    })
+    await page.goto(base + catalog)
+    const pair = page.locator(`a.pair[href="${detail}"]`)
+    const entries = await page.evaluate(() => navigation.entries().length)
+    await click(pair)
+    await page.waitForFunction(() => document.querySelector('[data-testid="link-feedback"][data-state="Failed"]'))
+    assert.equal(new URL(page.url()).pathname, catalog)
+    assert.equal(await page.evaluate(() => navigation.entries().length), entries)
+    assert.match(await page.evaluate(() => document.querySelector('[data-state="Failed"]').textContent), /503/)
+    failStats = false
+    await page.evaluate((href) => document.querySelector(`a.pair[href="${href}"]`).click(), detail)
+    await page.waitForFunction(() => document.querySelector('[data-testid="detail"] [data-trade-id="97"]'))
+    assert.equal(new URL(page.url()).pathname, detail)
+    assert.equal(await page.evaluate(() => navigation.entries().length), entries + 1)
+    assert.equal(calls.filter((path) => path === "/products/BTC-USD").length, 1)
+    assert.equal(calls.filter((path) => path.endsWith("/stats")).length, 2)
+  })
+
+  it("recibe un recurso tardío de BTC mientras muestra ETH y lo reutiliza al volver", async () => {
+    const { page, base } = current()
+    const release = Promise.withResolvers()
+    const btcTrades = "/products/BTC-USD/trades"
+    const ethDetail = "/public-demo/item/ETH-USD"
+    const calls = await fixtures(page, async (url) => {
+      if (url.pathname === btcTrades) {
+        await release.promise
+        return { json: [trade(101)] }
+      }
+      if (url.pathname === "/products/ETH-USD/trades") return { json: [trade(202)] }
+    })
+    try {
+      await page.goto(base + detail)
+      await page.locator('[data-testid="trades"][data-state="Loading"]').waitFor()
+      await click(page.locator(`.page a[href="${catalog}"]`).first())
+      await click(page.locator(`a.pair[href="${ethDetail}"]`))
+      await page.locator('[data-trade-id="202"]').waitFor()
+      const arrived = page.waitForResponse((r) => r.url().startsWith(apiOrigin + btcTrades))
+      release.resolve()
+      await (await arrived).finished()
+      assert.equal(await page.getByTestId("detail").locator("h1").textContent(), "ETH-USD")
+      assert.equal(await page.locator('[data-trade-id="101"]').count(), 0)
+      assert.equal(await page.locator('[data-trade-id="202"]').count(), 1)
+      await click(page.locator(`.page a[href="${catalog}"]`).first())
+      await click(page.locator(`a.pair[href="${detail}"]`))
+      await page.locator('[data-trade-id="101"]').waitFor()
+      assert.equal(calls.filter((path) => path === btcTrades).length, 1)
+    } finally {
+      release.resolve()
+    }
+  })
+
+  it("limita el historial a doce precios, detiene el socket y comienza otra sesión", { timeout: 25000 }, async () => {
+    const { page, base } = current()
+    let sessions = 0
+    const stopped = Promise.withResolvers()
+    await page.routeWebSocket((url) => url.origin === feed, (ws) => {
+      const session = ++sessions
+      if (session === 1) ws.onClose(() => stopped.resolve())
+      ws.onMessage(() => {
+        const count = session === 1 ? 16 : 1
+        for (let index = 1; index <= count; index++) ws.send(JSON.stringify({
+          ...trade(session * 100 + index), type: "ticker", product_id: "BTC-USD",
+        }))
+      })
+    })
+    await page.goto(base + live)
+    const panel = page.getByTestId("live")
+    await page.locator('[data-testid="live"][data-count="16"]').waitFor()
+    assert.deepEqual(await panel.locator("[data-trade-id]").evaluateAll((rows) =>
+      rows.map((row) => Number(row.dataset.tradeId))), Array.from({ length: 12 }, (_, i) => 116 - i))
+    await click(panel.getByRole("button", { name: "Detener" }))
+    await stopped.promise
+    assert.equal(await panel.getAttribute("data-state"), "paused")
+    await click(panel.getByRole("button", { name: "Reconectar" }))
+    await page.locator('[data-testid="live"][data-count="1"] [data-trade-id="201"]').waitFor()
+    assert.equal(await panel.locator("[data-trade-id]").count(), 1)
+    assert.equal(sessions, 2)
+  })
+})

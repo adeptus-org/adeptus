@@ -1,0 +1,29 @@
+{
+  "name": "@effect-router-example/supply",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "build": "vp build && vp build --ssr entry.server.ts",
+    "start": "node server.mjs --production",
+    "typecheck": "tsc --noEmit && tsc -p cloud/api/tsconfig.json",
+    "test": "node --test ./*.test.mjs",
+    "test:live": "node --test cloud/live.test.mjs",
+    "deploy:api": "cd cloud/api && cf deploy",
+    "deploy:storefront": "vp run build && cd cloud/storefront && cf deploy"
+  },
+  "dependencies": {
+    "effect": "4.2.0",
+    "effect-router": "0.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.0-rc.10",
+    "@cloudflare/workers-types": "5.20261207.1",
+    "@types/node": "^24.12.0",
+    "cf": "1.0.0-rc.9",
+    "playwright": "1.63.0",
+    "typescript": "~7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0"
+  }
+}

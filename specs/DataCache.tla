@@ -1,5 +1,5 @@
 ---------------------------- MODULE DataCache ----------------------------
-(* One key of the Store (src/router/core/Store.ts), its loads in the FiberMap,
+(* One key of the Store (packages/effect-router/src/core/Store.ts), its loads in the FiberMap,
    and the actions that change it optimistically (Router.ts, `runAction`).
 
    The server's value is a count, `srv`: each action applied there adds one,

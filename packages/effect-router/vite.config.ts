@@ -1,0 +1,23 @@
+import { defineConfig } from "vite-plus"
+
+export default defineConfig({
+  test: { include: ["test/**/*.test.ts"] },
+  pack: {
+    entry: {
+      index: "src/index.ts",
+      web: "src/web/index.ts",
+      "web-advanced": "src/web/advanced.ts",
+      server: "src/server/index.ts",
+      navigation: "src/navigation/index.ts",
+      advanced: "src/advanced.ts",
+      renderer: "src/renderer/index.ts",
+      template: "src/renderer/template/index.ts",
+      vite: "src/vite/index.ts",
+    },
+    deps: { neverBundle: true },
+    dts: true,
+    format: "esm",
+    fixedExtension: false,
+    target: "es2024",
+  },
+})
