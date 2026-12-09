@@ -1,43 +1,45 @@
-import { Effect, MutableRef, Option, PubSub } from "effect"
-import type { ExpiredBefore, Following } from "../resources/Following"
-import type { Generation } from "../session/Generations"
+import { Context, Effect, Layer, MutableRef, Option, PubSub } from "effect"
+import { ExpiriesHeard } from "../resources/ExpiredKeys"
+import type { ExpiredBefore } from "../resources/ExpiredKeys"
+import { Refreshing } from "../resources/Refresh"
+import { Lifetimes } from "../session/Generations"
 import type { Found } from "../screen/State"
 
 // What of a navigation's destination was made old while it was being decided: each
 // read received at the turn it was received, and those made old after that and not yet
 // shown, loaded again past HTTP caches once it shows them.
 
-export const make = (deps: {
-  readonly following: Pick<Following, "listenBeforeCommit" | "refreshBehind" | "turn">
-  readonly generation: () => Generation
-  /** The levels of the destination. */
-  readonly branch: ReadonlyArray<Found>
-}) => {
+export const make = Effect.fnUntraced(function*() {
+  const heard = yield* ExpiriesHeard
+  const { refreshBehind } = yield* Refreshing
+  const { generation } = yield* Lifetimes
+  /** What of a destination's levels was made old while it was decided. */
+  return (branch: ReadonlyArray<Found>) => {
   const received = new Map<string, number>()
   const expired = new Set<string>()
-  const heard = (events: ReadonlyArray<ExpiredBefore>) => Effect.sync(() => {
+  const takeIn = (events: ReadonlyArray<ExpiredBefore>) => Effect.sync(() => {
     for (const { keys, turn, shown } of events) {
       for (const key of keys) {
-        const showing = deps.branch.some((at) => shown.some((part) => part.params === at.params && part.keys.has(key)))
+        const showing = branch.some((at) => shown.some((part) => part.params === at.params && part.keys.has(key)))
         if ((received.get(key) ?? turn) < turn && !showing) expired.add(key)
       }
     }
   })
   const drain = (expiries: PubSub.Subscription<ExpiredBefore>) =>
-    Effect.flatMap(PubSub.takeUpTo(expiries, Number.MAX_SAFE_INTEGER), heard)
+    Effect.flatMap(PubSub.takeUpTo(expiries, Number.MAX_SAFE_INTEGER), takeIn)
   // The keys made old while some scope of this navigation listens; what one heard is
   // taken in before it stops listening.
   const listening = MutableRef.make(Option.none<PubSub.Subscription<ExpiredBefore>>())
 
   /** A read of the destination received now. */
   const receive = (key: string): void => {
-    received.set(key, deps.following.turn())
+    received.set(key, heard.turn())
   }
 
   /** Listens while the scope lasts. Each batch is judged against the screen as it was
    * when it was heard. */
   const listen = () =>
-    Effect.flatMap(deps.following.listenBeforeCommit, (expiries) =>
+    Effect.flatMap(heard.listenBeforeCommit, (expiries) =>
       Effect.acquireRelease(
         Effect.sync(() => MutableRef.set(listening, Option.some(expiries))),
         () => Effect.andThen(drain(expiries), Effect.sync(() => MutableRef.set(listening, Option.none()))),
@@ -50,11 +52,17 @@ export const make = (deps: {
       if (!expired.size) return Effect.void
       const stale = new Set(expired)
       expired.clear()
-      return Effect.asVoid(Effect.forkIn(deps.following.refreshBehind(stale, true), deps.generation().scope))
+      return Effect.asVoid(Effect.forkIn(refreshBehind(stale, true), generation().scope))
     }),
   )
 
   return { receive, listen, catchExpired }
-}
+  }
+})
 
-export type Expiries = ReturnType<typeof make>
+export type Expiries = ReturnType<Effect.Success<ReturnType<typeof make>>>
+
+/** What of each destination was made old while it was being decided. */
+export class DestinationExpiries extends Context.Service<DestinationExpiries, { readonly forBranch: Effect.Success<ReturnType<typeof make>> }>()("effect-router/router/DestinationExpiries") {}
+
+export const layer = Layer.effect(DestinationExpiries, Effect.map(make(), (forBranch) => ({ forBranch })))

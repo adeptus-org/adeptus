@@ -1,35 +1,29 @@
-import { Context, Effect, FiberSet, Layer, MutableRef, Option, PubSub, Scope } from "effect"
+import { Context, Effect, FiberSet, Layer, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
 import { Navigation } from "../../../navigation/Navigation"
 import type { ScreenId } from "../../Ids"
 import { fromPorts } from "../../store/Store"
 import { boundResource } from "../../query/RouteQuery"
 import { detached } from "../../effect/services"
-import { reportBackground, reportDrawFailure } from "../Background"
+import { reportDrawFailure } from "../Background"
 import { hasLayouts, pageOf } from "../screen/Parts"
 import type { BindingUpdate } from "./ResourceBindings"
 import type { Changed } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
 import type { Part, ScreenData } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
-import { Lifetimes } from "../session/Generations"
 import { ScreenWork } from "../screen/ScreenWork"
 import { Owners } from "../session/Owners"
 import { ScreenResources } from "./Resources"
-import { Refreshing } from "./Refresh"
-import { ShippedAnswers } from "../firstscreen/Shipped"
 import { PendingChanges } from "../actions/PendingChanges"
 
-/** The store's changes and expirations, followed to the screen that shows their keys:
- * a change reaches it in place, an expired key it shows loads again behind it. */
+/** The store's changes, followed to the screen that shows their keys: a change reaches
+ * it in place. */
 export const make = Effect.fnUntraced(function*() {
   const { now, modify } = yield* ScreenState
-  const { generation } = yield* Lifetimes
   const { fibers: screenFibers } = yield* ScreenWork
   const { mounted, liveOwner, boundKeys } = yield* Owners
   const { planBindings, startJobs } = yield* ScreenResources
-  const { refreshBehind } = yield* Refreshing
-  const { releaseExpired: expired } = yield* ShippedAnswers
   const { arrived, shownOver } = yield* PendingChanges
   const backend = yield* Navigation
   const store = yield* fromPorts
@@ -108,51 +102,14 @@ export const make = Effect.fnUntraced(function*() {
   }
   const changes = yield* store.changes
   yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => Effect.andThen(arrived(key), followChange(key))))), scope)
-  // A key made old by anyone (a query's `invalidate`): what the screen shows of it
-  // loads again now, behind it, and its change reaches the screen in place. The keys
-  // one expiry made old together (an action's layout and page, say) are one batch:
-  // the screen loads again once for all of them. A key made old after that refresh
-  // started is another batch, with its own refresh, so a later save is never lost.
   const visibleKey = (key: string) => {
     const screen = now().screen
     const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
     return parts.some((part) => part.key === key || boundKeys(part).includes(key))
   }
   yield* store.retainWhile(visibleKey)
-  // A navigation may already have read its destination while a layout, import or
-  // browser commit is still pending. It hears the keys made old meanwhile, each batch
-  // at the turn it was heard: a read it received before that turn is older.
-  const turns = MutableRef.make(0)
-  /** The turn now: what a navigation stamps a read it received with. */
-  const turn = () => MutableRef.incrementAndGet(turns)
-  const madeOld = yield* PubSub.unbounded<ExpiredBefore>()
-  /** The keys made old from now on, for as long as the scope lasts. */
-  const listenBeforeCommit = PubSub.subscribe(madeOld)
-  const next = PubSub.takeAll(yield* store.expirations)
-  const released = Effect.flatMap(next, (batch) => Effect.forEach(batch, (event) =>
-    Effect.map(expired(event.keys), (pending) => ({ ...event, keys: [...event.keys, ...pending] }))))
-  const tellCommitting = (batch: ReadonlyArray<{ readonly keys: ReadonlyArray<string> }>) =>
-    Effect.suspend(() => {
-      // What the screen showed as the batch was heard, with it.
-      const shown = shownNow()
-      return PubSub.publishAll(madeOld, batch.map(({ keys }) => ({ keys, turn: turn(), shown })))
-    })
-  const refreshBatch = Effect.flatMap(released, (batch) => {
-    // What the screen shows of it is judged as the batch is heard, before anyone else runs.
-    const visible = batch.filter((event) => event.keys.some(visibleKey))
-    // Only what was made old and is on screen loads again, each key once, whoever
-    // made it old (an action's `invalidates`, a query's `invalidate`, a changed input):
-    // what was made old on purpose, past what HTTP caches hold of it.
-    const keys = new Set(visible.flatMap((event) => event.keys))
-    const refresh = Effect.when(
-      Effect.forkIn(refreshBehind(keys, visible.some((event) => event.cause === "explicit")), generation().scope),
-      Effect.succeed(visible.length > 0),
-    )
-    return Effect.andThen(tellCommitting(batch), refresh)
-  }).pipe(Effect.catchCause(reportBackground("A key made old could not be loaded again")))
-  yield* Effect.forkIn(detached(Effect.forever(refreshBatch)), scope)
 
-  return { catchUp, visibleKey, visibleKeys, listenBeforeCommit, turn, refreshBehind }
+  return { catchUp, visibleKey, visibleKeys, shownNow }
 })
 
 export type Following = Effect.Success<ReturnType<typeof make>>
@@ -163,12 +120,6 @@ export interface Shown {
   readonly keys: ReadonlySet<string>
 }
 
-/** Keys made old, the turn they were heard at, and what the screen showed then. */
-export interface ExpiredBefore {
-  readonly keys: ReadonlyArray<string>
-  readonly turn: number
-  readonly shown: ReadonlyArray<Shown>
-}
 
 /** The screen following what its keys hold: every change reaches what shows it. */
 export class ScreenFollowing extends Context.Service<ScreenFollowing, Following>()("effect-router/router/ScreenFollowing") {}

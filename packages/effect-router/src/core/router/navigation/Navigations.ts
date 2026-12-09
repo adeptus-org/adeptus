@@ -16,6 +16,7 @@ import { ScreenDrawing } from "../screen/Drawing"
 import { Lifetimes, owned } from "../session/Generations"
 import { release } from "./Holds"
 import * as Moves from "./Moves"
+import * as Expiries from "./Expiries"
 import { HistoryMoves } from "./Moves"
 import { NavigationOperations } from "./Operations"
 import * as Redirects from "./Redirects"
@@ -156,6 +157,6 @@ export class RouterNavigations extends Context.Service<RouterNavigations, Naviga
 export const layer = Layer.effect(RouterNavigations, make()).pipe(
   Layer.provide(Destinations.layer),
   Layer.provide(Layer.mergeAll(Commits.layer, Redirects.layer, Arrivals.layer, BranchReads.layer)),
-  Layer.provide(Layer.mergeAll(Drawing.layer, Moves.layer)),
+  Layer.provide(Layer.mergeAll(Drawing.layer, Moves.layer, Expiries.layer)),
   Layer.provide(Underway.layer),
 )
