@@ -62,7 +62,7 @@ export const make = Effect.fnUntraced(function*(deps: {
    * session is the render's: a write made meanwhile (the app's, or another session's
    * store) is newer, and the level reads that instead.
    */
-  const onceLevel = (shipped: Hydrate, at: Found, key: string, asked: AnyRouteQuery, datum: InitialDatum) =>
+  const onceValue = (shipped: Hydrate, key: string, asked: AnyRouteQuery, datum: InitialDatum) =>
     decide(
       key,
       Effect.gen(function*() {
@@ -74,7 +74,6 @@ export const make = Effect.fnUntraced(function*(deps: {
           const revoked = (yield* mine) && (yield* store.revoke(key, version))
           if (revoked && (yield* mine)) {
             first.once(key, one)
-            yield* adoptResourcesOf(shipped.entries, Option.fromUndefinedOr(shipped.receivedAt), at, one)
             return Option.some(one)
           }
         }
@@ -102,7 +101,12 @@ export const make = Effect.fnUntraced(function*(deps: {
       onNone: () =>
         Option.match(once, {
           onNone: () => Effect.void,
-          onSome: ({ asked, datum }) => Effect.asVoid(onceLevel(shipped, at, key, asked, datum)),
+          // The shared datum is decided once; each level declares its own resources from it.
+          onSome: ({ asked, datum }) =>
+            Effect.flatMap(onceValue(shipped, key, asked, datum), Option.match({
+              onNone: () => Effect.void,
+              onSome: (value) => adoptResourcesOf(entries, receivedAt, at, value),
+            })),
         }),
       onSome: ({ asked, entry }) =>
         Matching.valueTags(entry.result, {

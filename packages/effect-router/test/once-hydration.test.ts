@@ -324,6 +324,35 @@ describe("the browser answers the first decision with it, once", () => {
 })
 
 describe("the resources of a screen drawn with one-shot data", () => {
+  it("adopts a page's own resource when its layout uses the same one-shot datum", () =>
+    run(Effect.gen(function*() {
+      const page = Route.define({
+        id: "productPage",
+        params: slug,
+        load: ({ params }) => Route.query(productQ, params),
+        resources: ({ data }) => ({ extra: Route.query(extraQ, { slug: data.slug }) }),
+      })
+      const key = extraQ.keyOf({ slug: "a" })!
+      const store = yield* Store.make
+      const memory = yield* Navigation.makeMemory("https://app.test/s/a")
+      const router = yield* Router.make({
+        routes: Route.tree([{ path: "/s/:slug", layout: scene, index: page }]),
+        hydrate: {
+          identity: "",
+          initialData: [{ key: keyOf("a"), query: "once/core/product", value: { slug: "a", name: "From render", n: 1 } }],
+          entries: [{ key, query: "once/core/extra", lifetime: { freshFor: 60_000, usableFor: null }, result: { _tag: "Success", value: "extra from render" } }],
+        },
+      }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store))
+      yield* router.firstScreen
+      expect(router.snapshot().screen).toMatchObject({
+        _tag: "Ready", data: { name: "From render" }, layouts: [{ data: { name: "From render" } }],
+        resources: { extra: { _tag: "Ready", value: "extra from render" } },
+      })
+      expect(calls.client).toEqual([])
+      expect(Option.isNone(store.peek(keyOf("a")))).toBe(true)
+      expect(Option.getOrThrow(store.peek(key)).data).toBe("extra from render")
+    })))
+
   it("one under the page's key keeps its own cycle; a cacheable one of another key is adopted", () =>
     run(Effect.gen(function*() {
       const { html, payload } = yield* render("/r/a")
