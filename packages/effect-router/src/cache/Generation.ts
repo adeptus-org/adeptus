@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Effect, HashMap, Match, Option, PubSub, Ref, Schema, Scope, Semaphore } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, HashMap, Match, Option, PubSub, Ref, Schema, Scope } from "effect"
 import type { Clock, Random } from "effect"
 import type { KeyValueStore, Persistence } from "effect/persistence"
 import { cacheOwner, contractMismatch, decodeBase, InvalidCacheWrite } from "../core/CacheKey"
@@ -14,6 +14,7 @@ import { spent } from "../core/store/Service"
 import type { Codec, ExpiryBatch, Lifetime, ReadOptions } from "../core/store/Service"
 import { entryOf, expiredEntry, heldOf, holding, noReads, staled, touchedAt, touchedSince, touching, withEntry, withReads } from "./State"
 import type { Entry, Held, State } from "./State"
+import * as CommitLock from "./CommitLock"
 
 /** How many times a load made old in flight starts again before it settles for its answer. */
 const MAX_RELOADS = 3
@@ -100,15 +101,12 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
   const locks = yield* KeyedLock.make
   // Different keys can commit together. Tag expiry takes exclusive access to the
   // commit phase so that even a new entry cannot slip into a batch midway.
-  const allPermits = Number.MAX_SAFE_INTEGER
-  const commits = yield* Semaphore.make(allPermits)
-  const exclusively = commits.withPermits(allPermits)
-  // A simple commit borrows one permit. Checking dependencies or expiring takes
-  // all permits. Interruption returns them even when it races with acquisition.
-  const serially = (name: string, derived = false) => <A, E, R>(effect: Effect.Effect<A, E, R>) => {
-    if (derived) return locks.withLock(name)(exclusively(effect))
-    return locks.withLock(name)(commits.withPermit(effect))
-  }
+  // A simple commit shares the commit phase. Checking dependencies or expiring holds
+  // it alone, and goes before the commits that come after it asked.
+  const commits = yield* CommitLock.make
+  const exclusively = commits.exclusive
+  const serially = (name: string, derived = false) => <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    locks.withLock(name)(Bool.match(derived, { onTrue: () => commits.exclusive(effect), onFalse: () => commits.shared(effect) }))
   const collect = Effect.gen(function*() {
     const at = now()
     // Where the clock stood before the checks below. They yield, so a read, a load or
