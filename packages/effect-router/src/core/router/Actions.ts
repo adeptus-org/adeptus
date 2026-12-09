@@ -23,6 +23,14 @@ import type { Loads } from "../Loads"
 /** The intent a posted form names, if it names one. */
 export const intentOf = (formData: FormData): Option.Option<string> => Option.liftPredicate(formData.get("intent"), Predicate.isString)
 
+/** The form a code-run action posts: its fields and its intent. */
+export const formOf = (intent: string, fields: Readonly<Record<string, string>>): FormData => {
+  const formData = new FormData()
+  for (const [name, value] of Object.entries(fields)) formData.set(name, value)
+  formData.set("intent", intent)
+  return formData
+}
+
 interface ActionRuntime<Tree extends AnyRoute> {
   readonly hasAction: (url: URL, intent: string) => boolean
   readonly submit: (url: URL, intent: string, form: FormData, source: unknown) => Effect.Effect<unknown, ActionError<ActionErrorOf<Tree>> | RouteNotFound>

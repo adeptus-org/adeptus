@@ -1,37 +1,17 @@
-import {
-  Boolean as Bool,
-  Context,
-  Deferred,
-  Effect,
-  Fiber,
-  FiberSet,
-  Layer,
-  Match as Matching,
-  MutableRef,
-  Option,
-  Ref,
-  Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect"
+import { Context, Deferred, Effect, FiberSet, Layer, Match as Matching, MutableRef, Option, Ref, Scope, Stream, SubscriptionRef } from "effect"
 import { fromPorts } from "./Store"
 import type { Cache } from "./CachePort"
 import type { Loads as InFlight } from "./Loads"
 import type { Renderer } from "./Renderer"
-import type { CacheRead, StoreShape } from "./Store"
+import type { CacheRead } from "./Store"
 import { SessionIdentity } from "./Session"
-import { ScreenId } from "./Ids"
 import type { AnyRouteQuery } from "./RouteQuery"
 import { appServices, detached } from "./services"
-import {
-  InvalidRoutes,
-  NavigationAborted,
-  RouteNotFound,
-  ActionError,
-} from "./errors"
+import { InvalidRoutes, NavigationAborted, RouteNotFound } from "./errors"
 import { changesFragment, Navigation } from "../navigation/Navigation"
 import { CurrentTree, flatten, rootsOf, selectRoute, sharedIntents, sharedRouteIds } from "./Route"
 import { address } from "./router/Addresses"
+import { linkState } from "./router/LinkStates"
 import * as Screens from "./router/Screens"
 import * as Generations from "./router/Generations"
 import * as Operations from "./router/Operations"
@@ -53,117 +33,20 @@ import * as Navigations from "./router/Navigations"
 import * as FirstScreen from "./router/FirstScreen"
 import * as Sessions from "./router/Sessions"
 import type { LevelRead } from "./router/Loads"
-import type { Hydrate } from "./router/Shipped"
-import { intentOf } from "./router/Actions"
-import type {
-  Committed,
-  DocumentLoad,
-  LinkFailure,
-  LinkState,
-  LoadErrorData,
-  OriginError,
-  Pending,
-  RouterState,
-  State,
-} from "./router/State"
+import { formOf, intentOf } from "./router/Actions"
+import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, State } from "./router/State"
 
-import type {
-  ActionErrorOf,
-  ActionFailureOf,
-  ActionResultOf,
-  IntentOf,
-  AnyRoute,
-  ErrorOf,
-  AsLayout,
-  MountedRoute,
-  RouteTree,
-} from "./Route"
-
-export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> {
-  /** The app's routes, each at its path (`Route.tree`). */
-  readonly routes: RouteTree<Rt, Services, Reads, Layouts>
-  /** Whether a screen's resources are delivered to it. Defaults to true; a server
-   * that renders the first screen leaves them to the client, and only starts those
-   * that are queries, into its store, as soon as their route's data is here. */
-  readonly resources?: boolean
-  /** Told of each resource's load started before its screen commits, with the fiber
-   * of its answer: a server ships that answer instead of loading it again. */
-  readonly onResourceStarted?: (key: string, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void
-  /** Told, as a Ready or Failed screen is decided, of the read each of its levels that
-   * loaded was drawn with (outermost first): a server ships those answers, with the
-   * time each had left, and the `no-store` ones the screen it drew read. */
-  readonly onScreenReads?: (screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void
-  /** Entries a server's render shipped (`ServerPayload.entries`): those the first
-   * screen reads are put in the store as answers of the network, before it is
-   * decided, so it is drawn from them at once. */
-  readonly hydrate?: Hydrate
-}
-
-
-/** What app code does with a router: read its state, move it, run its actions, and
- * reach the store it reads through. What a `Router.Service` gives whoever asks for it. */
-export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
-  /** The tree it was made from: what matches and links its addresses. */
-  readonly tree: Tree
-  /** Reads the current state. All writes are owned by the router. */
-  readonly state: Effect.Effect<RouterState<Rt>>
-  readonly changes: Stream.Stream<RouterState<Rt>>
-  readonly navigate: (
-    href: string,
-    options?: { readonly key?: string; readonly history?: "push" | "replace" },
-  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | OriginError<ErrorOf<Rt>>>
-  readonly back: Effect.Effect<void>
-  readonly forward: Effect.Effect<void>
-  /** Loads the screen again from the network. */
-  readonly reload: Effect.Effect<void>
-  readonly submit: (
-    href: string,
-    formData: FormData,
-    /** What sent it, for its state among `runs`: a button, say. */
-    source?: unknown,
-  ) => Effect.Effect<unknown, ActionError<ActionErrorOf<Rt>> | RouteNotFound>
-  readonly act: <R extends Rt, K extends IntentOf<R>>(
-    route: R,
-    intent: K,
-    href: string,
-    fields?: Readonly<Record<string, string>>,
-  ) => Effect.Effect<ActionResultOf<R, K>, ActionError<ActionFailureOf<R, K>> | RouteNotFound>
-  readonly store: StoreShape
-}
-
-/** What a renderer asks of a router besides: the state inside a commit, what a link
- * and a resource show, and fibers that live as long as the screen. */
-export interface Drawing<Rt extends AnyRoute> {
-  /** The state now, for a renderer that has to draw inside the commit. */
-  readonly snapshot: () => RouterState<Rt>
-  readonly subscribe: (listener: (state: RouterState<Rt>) => void, options?: {
-    /** A renderer's synchronous drawing is part of a successful commit. */
-    readonly render?: boolean
-  }) => () => void
-  readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
-  /** Re-read only the mounted resources bound to this query key. */
-  readonly retryResource: (key: string) => Effect.Effect<void>
-  readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
-}
-
-/** What a host that renders the document's first screen (a server) waits for. */
-export interface FirstScreenHost {
-  readonly firstScreen: Effect.Effect<void>
-  readonly redirected: () => string | null
-}
-
-/** A router: its three faces. Code that needs one face asks for that face alone. */
-export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>>
-  extends Navigator<Rt, Tree>, Drawing<Rt>, FirstScreenHost {}
-
+import type { AnyRoute, ErrorOf, AsLayout, MountedRoute, RouteTree } from "./Route"
 
 export type { LevelRead }
+export type { Drawing, FirstScreenHost, Navigator, RouterOf, RouterOptions } from "./RouterTypes"
+import type * as Types from "./RouterTypes"
+import type { RouterOf, RouterOptions } from "./RouterTypes"
+
+/** A router: its three faces (`RouterTypes`). */
+export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> extends Types.Router<Rt, Tree> {}
 
 type Platform = Navigation | Cache | InFlight | SessionIdentity | Renderer | Scope.Scope
-
-/** The tree describes route addresses. Router state also marks the routes mounted as layouts. */
-export type RouterOf<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute> =
-  Router<Rt | AsLayout<Layouts>, RouteTree<Rt, Services, Reads, Layouts>>
 
 /** A client may run any route operation. A server render only acquires read services. */
 export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
@@ -443,19 +326,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       forward: Effect.sync(() => backend.traverse(1)),
       reload: Effect.sync(() => backend.reload({})),
       retryResource: resources.retryResource,
-      link: (state, raw, key) => {
-        const href = address(new URL(raw, backend.currentUrl()))
-        const same = (pending: Pending) => pending.href === href && (key === undefined || pending.key === key)
-        // Under way wins: a link being followed again says so, not how it went before.
-        return Bool.match(Option.exists(Option.fromNullOr(state.pending), same), {
-          onTrue: () => ({ _tag: "Loading", href }) as const,
-          onFalse: () =>
-            Option.match(Option.filter(Option.fromNullOr(state.linkFailure), same), {
-              onNone: () => ({ _tag: "Idle", href }) as const,
-              onSome: ({ error }) => ({ _tag: "Failed", href, error }) as const,
-            }),
-        })
-      },
+      link: linkState(backend.currentUrl),
       submit: (raw, formData, source = null) =>
         Effect.suspend(() => {
           const url = new URL(raw, backend.currentUrl())
@@ -465,13 +336,8 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
           })
         }),
       act: (route, intent, raw, fields = {}) =>
-        Effect.suspend(() => {
-          const formData = new FormData()
-          for (const [name, value] of Object.entries(fields)) formData.set(name, value)
-          formData.set("intent", intent)
-          // What the action of this route and name gives, and fails with.
-          return act(new URL(raw, backend.currentUrl()), intent, formData, route)
-        }),
+        // What the action of this route and name gives, and fails with.
+        Effect.suspend(() => act(new URL(raw, backend.currentUrl()), intent, formOf(intent, fields), route)),
       store,
       firstScreen: Deferred.await(firstDrawn),
       redirected: () => Option.getOrNull(MutableRef.get(firstRedirect)),

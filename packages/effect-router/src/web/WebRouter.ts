@@ -1,7 +1,6 @@
-import * as ActionState from "../core/ActionState"
 import type { ViewRenderer } from "../renderer/ViewRenderer"
 import * as TemplateRenderer from "../renderer/template"
-import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, Match, MutableRef, Option, Schema } from "effect"
+import { Context, Effect, Layer, Match, Option, Schema } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import * as Browser from "../navigation/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/BrowserMode"
@@ -10,16 +9,11 @@ import { none as CacheNone } from "../core/Cache"
 import type { Cache } from "../core/CachePort"
 import type { Loads } from "../core/Loads"
 import * as Store from "../core/Store"
-import * as Session from "../core/Session"
 import { SessionIdentity } from "../core/Session"
 import type { ServerPayload } from "../core/ServerPayload"
 import { Router } from "../core/Router"
-import type { Router as RouterService } from "../core/Router"
-import type { ActionRunOf, Committed, DocumentLoad, RouterState } from "../core/router/State"
-import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../core/Route"
+import type { AnyRoute } from "../core/Route"
 import { InvalidRoutes } from "../core/errors"
-import type { NavigationAborted } from "../core/errors"
-import type { OriginError } from "../core/router/State"
 import * as defaults from "./defaults"
 import { Dom } from "./Dom"
 import { Outlet } from "./Outlet"
@@ -273,139 +267,4 @@ export const WebRouter = {
 export declare namespace WebRouter {
   /** The router service of an app: `WebRouter.Of<typeof app>`. */
   export type Of<App> = App extends { readonly router: infer Key } ? Context.Service.Shape<Key> : never
-}
-
-// The same, with Promises -----------------------------------------------------
-
-/** The services of the loaders, for `start`: required when the routes need any. */
-type Provide<S> = [S] extends [never] ? { readonly provide?: Layer.Layer<never, unknown, never> }
-  : { readonly provide: Layer.Layer<S, unknown, never> }
-
-type StartPlatform<Routes extends AnyRoute, CE, CR> =
-  & Options<Routes>
-  & PlatformOptions<CE, CR>
-  & {
-    /** The session the router follows (`Session.fromRef`, say). None: `Session.anonymous`. */
-    readonly session?: Layer.Layer<SessionIdentity, unknown, never>
-  }
-
-export type StartOptions<Routes extends AnyRoute, Services = never, PR = never, CE = never, CR = Loads> =
-  StartPlatform<Routes, CE, CR> & Provide<Services | PR | Exclude<CR, Loads>>
-
-/** What `navigate` rejects with: the navigation was replaced, or failed at its origin. */
-export type NavigateError<Rt extends AnyRoute> = NavigationAborted | OriginError<ErrorOf<Rt>>
-
-/** The router of `start`, with Promises. */
-export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
-  /** The Effect service under it, for whoever wants it. */
-  readonly router: RouterService<Rt, Tree>
-  /** Resolves once the screen is committed (or the address is left to the browser);
-   * rejects with a `NavigateError`. */
-  readonly navigate: (
-    href: string,
-    options?: { readonly key?: string; readonly history?: "push" | "replace" },
-  ) => Promise<Committed | DocumentLoad>
-  /** Runs one action of a route by its name (`router.act`), typed by it. */
-  readonly act: <R extends Rt, K extends IntentOf<R>>(
-    route: R,
-    intent: K,
-    href: string,
-    fields?: Readonly<Record<string, string>>,
-  ) => Promise<ActionResultOf<R, K>>
-  readonly back: () => Promise<void>
-  readonly forward: () => Promise<void>
-  readonly reload: () => Promise<void>
-  readonly subscribe: (listener: (state: RouterState<Rt>) => void) => () => void
-  /** The latest action sent by an element (a button, or a form), now: typed by the
-   * actions of the routes. */
-  readonly actionState: (source: Element) => ActionRunOf<Rt> | null
-  /** Calls `listener` now and whenever the latest action sent by an element changes. */
-  readonly onAction: (source: Element, listener: (run: ActionRunOf<Rt> | null) => void) => () => void
-  readonly snapshot: () => RouterState<Rt>
-  /** Closes its scope: the outlet is unmounted, and its listeners and fibers stop. */
-  readonly dispose: () => Promise<void>
-}
-
-/** The app was disposed: its router is gone, and what was asked of it is not done. */
-export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed", {}) {
-  override get message() {
-    return "La app ya se cerró: su router no atiende más."
-  }
-}
-
-/**
- * `WebRouter.layer` with Promises, for an app that does not use Effect: builds the
- * layer on `WebRouter.platform` (its options are the same), in a scope of its own,
- * with `provide`'s services and the `session` given (none: `Session.anonymous`), and
- * resolves once the outlet is mounted and the router hears navigations. Building
- * a supplied layer may reject with its acquisition error. A default platform
- * reports `NavigationUnsupported` when the browser has no Navigation API.
- *
- * ```ts
- * const running = await start(app, { root: "#view", provide: ProjectApi.layer })
- * await running.navigate(project.href({ id }))
- * ```
- */
-export function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown, CE = never, CR = Loads>(
-  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: StartOptions<Routes, Services, PR, CE, CR>,
-): Promise<App<Routes | AsLayout<Layouts>, RouteTree<Routes, Services, Reads, Layouts>>>
-export async function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown, CE = never, CR = Loads>(
-  ...args:
-    | [Definition<Routes, never, Reads, never, Layouts, Self>, StartPlatform<Routes, CE, Loads> & { readonly provide?: undefined }]
-    | [Definition<Routes, Services, Reads, PR, Layouts, Self>, StartPlatform<Routes, CE, CR> & { readonly provide: Layer.Layer<Services | PR | Exclude<CR, Loads>, unknown> }]
-): Promise<App<Routes | AsLayout<Layouts>, RouteTree<Routes, Services, Reads, Layouts>>> {
-  const [app, options] = args
-  // An app started without a provider must have no outstanding requirements.
-  type Supplied = Extract<typeof args, [unknown, { readonly provide: Layer.Layer<Services | PR | Exclude<CR, Loads>, unknown> }]>
-  const supplied = (entry: typeof args): entry is Supplied => entry[1].provide !== undefined
-  const mount = () => {
-    const session = options.session ?? Session.anonymous
-    if (supplied(args)) {
-      return Layer.flatMap(args[1].provide, (context) => {
-        const services = Layer.succeedContext(context)
-        return WebRouter.layer(args[0], args[1]).pipe(
-          Layer.provide(services),
-          Layer.provide(session),
-          Layer.provide(WebRouter.platform(args[1]).pipe(Layer.provide(services))),
-        )
-      })
-    }
-    return WebRouter.layer(args[0], args[1]).pipe(Layer.provide(session), Layer.provide(WebRouter.platform(args[1])))
-  }
-  const runtime = ManagedRuntime.make(mount())
-  const context = await Effect.runPromise(runtime.contextEffect.pipe(Effect.onError(() => runtime.disposeEffect)))
-  const router = Context.get(context, app.router)
-  // What is asked after the app is disposed rejects with AppDisposed.
-  const disposed = MutableRef.make(false)
-  /** What a command rejects with: interrupted by the app's own closing, it says so. */
-  const rejection = (cause: Cause.Cause<unknown>): unknown =>
-    Bool.match(MutableRef.get(disposed) && Cause.hasInterruptsOnly(cause), {
-      onTrue: () => new AppDisposed(),
-      onFalse: () => Cause.squash(cause),
-    })
-  const command = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
-    Bool.match(MutableRef.get(disposed), {
-      onTrue: () => Promise.reject(new AppDisposed()),
-      onFalse: () =>
-        runtime.runPromiseExit(effect).then(
-          Exit.match({ onSuccess: (value): A | Promise<never> => value, onFailure: (cause) => Promise.reject(rejection(cause)) }),
-        ),
-    })
-  return {
-    router,
-    navigate: (href, navigateOptions) => command(router.navigate(href, navigateOptions)),
-    act: (route, intent, href, fields) => command(router.act(route, intent, href, fields)),
-    back: () => command(router.back),
-    forward: () => command(router.forward),
-    reload: () => command(router.reload),
-    subscribe: router.subscribe,
-    actionState: (source) => ActionState.of(router.snapshot(), source),
-    onAction: (source, listener) => ActionState.listen(router, source, listener),
-    snapshot: router.snapshot,
-    dispose: () => {
-      MutableRef.set(disposed, true)
-      return runtime.dispose()
-    },
-  }
 }
