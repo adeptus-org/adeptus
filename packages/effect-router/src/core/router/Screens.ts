@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Effect, FiberSet, Iterable, Match as Matching, MutableRef, Option, Result, Scope, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Effect, Exit, Iterable, Match as Matching, MutableRef, Option, Result, Scope, SubscriptionRef } from "effect"
 import { RouteNotFound } from "../errors"
 import { ScreenId } from "../Ids"
 import { match } from "../Route"
@@ -18,9 +18,14 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   // fiber, cannot do.
   const drawers = new Map<(state: State) => void, boolean>()
   const scope = yield* Scope.Scope
-  /** What the app runs for the screen on display (`router.forScreen`): it lives as long
-   * as that screen's id, through any update in place. */
-  const forScreen = yield* FiberSet.make<unknown, unknown>()
+  /** What owns the app's work for the screen on display (`router.forScreen`): it lives
+   * as long as that screen's id, through any update in place. Another screen gets an
+   * owner of its own before anyone hears of it, so work started for it as soon as it
+   * is heard is never ended with the screen before. */
+  const owner = MutableRef.make(Scope.makeUnsafe())
+  yield* Effect.addFinalizer(() => Effect.suspend(() => Scope.close(MutableRef.get(owner), Exit.void)))
+  /** Runs the effect for the screen on display, until that screen ends. */
+  const forScreen = <A, E>(effect: Effect.Effect<A, E>) => Effect.suspend(() => Effect.forkIn(effect, MutableRef.get(owner)))
   const screens = MutableRef.make(0)
   const nextScreen = (): ScreenId => ScreenId.make(MutableRef.incrementAndGet(screens))
 
@@ -86,15 +91,24 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
    * besides. Read and written apart, two changes at once could each write over the
    * other's. */
   const modify = Effect.fnUntraced(function*<A>(change: (state: State) => Changed<A>, afterDraw?: (result: A) => Effect.Effect<void>) {
-    const [said, changed, another] = yield* SubscriptionRef.modifySome(ref, (state) => {
+    const [said, changed, retired] = yield* SubscriptionRef.modifySome(ref, (state) => {
       const [said, patch] = change(state)
       const next = Option.map(patch, (patch): State => ({ ...state, ...patch }))
-      const another = Option.exists(next, (next) => next.screen.screenId !== state.screen.screenId)
-      return [[said, Option.isSome(next), another] as const, next] as const
+      // Another screen: its own owner, in the same step that makes it the state.
+      const retired = Option.map(
+        Option.filter(next, (next) => next.screen.screenId !== state.screen.screenId),
+        () => MutableRef.getAndSet(owner, Scope.makeUnsafe()),
+      )
+      return [[said, Option.isSome(next), retired] as const, next] as const
     })
-    // Another screen: what was run for the one before ends with it, told at once (its
-    // interruption is started here, not awaited). One updated in place keeps it.
-    yield* Effect.when(Effect.forkIn(FiberSet.clear(forScreen), scope, { startImmediately: true }), Effect.succeed(another))
+    // What was run for the screen before ends with it, told at once (its interruption
+    // is started here, not awaited); only its owner is closed. One updated in place
+    // keeps it.
+    yield* Effect.forEach(
+      Option.toArray(retired),
+      (retired) => Effect.forkIn(Scope.close(retired, Exit.void), scope, { startImmediately: true }),
+      { discard: true },
+    )
     const drawn = yield* Bool.match(changed, { onTrue: () => drawNow, onFalse: () => Effect.succeed(nothingDrawn) })
     // A renderer failure does not roll back the published state: its resource
     // bindings must still start their deliveries before we propagate that failure.
