@@ -19,6 +19,7 @@ import type { Destination } from "./Arrivals"
 import { loadErrorOf, placementOf } from "../screen/Failures"
 import { MAX_REDIRECTS } from "./Redirects"
 import type { Found } from "../screen/State"
+import { ScreenNames } from "../screen/ScreenNames"
 
 // Decides a navigation to a route whose address decoded: its guards, outermost to the
 // page, then its data and its views, each step ending the decision or leading to the next.
@@ -27,7 +28,8 @@ const cancel: Decision = { _tag: "Cancel" }
 
 export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
-  const { publishFailure, failed } = yield* ScreenState
+  const { publishFailure } = yield* ScreenState
+  const { failed } = yield* ScreenNames
   const { settle } = yield* NavigationOperations
   const { guardBranch } = yield* Guarding
   const entryRetention = yield* EntryHistory

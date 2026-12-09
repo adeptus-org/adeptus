@@ -14,12 +14,14 @@ import { OptimisticChanges } from "../actions/Optimism"
 import { ActionRuns } from "../actions/Runs"
 import { ScreenDrawing } from "../screen/Drawing"
 import { LastShown } from "../screen/Shown"
+import { ScreenNames } from "../screen/ScreenNames"
 
 // How a navigation's decision commits: what draws its screen, what settles once it is
 // drawn, and what it is told if another took the screen or the browser never committed it.
 
 export const make = Effect.fnUntraced(function*() {
-  const { now, publish, publishWith, failed } = yield* ScreenState
+  const { now, publish, publishWith } = yield* ScreenState
+  const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const { isGuarded, branchesOf, mountBranches } = yield* Guarding
   const following = yield* ScreenFollowing

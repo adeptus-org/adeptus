@@ -9,6 +9,7 @@ import { layerMemoryWith } from "./support/caches"
 import { RunId } from "../src/core/Ids"
 import * as Runs from "../src/core/router/actions/Runs"
 import * as Screens from "../src/core/router/screen/Screens"
+import * as ScreenNames from "../src/core/router/screen/ScreenNames"
 import { drawsNothing } from "./support/headless"
 
 /** A memory store whose `expire` waits for the test: the save's upkeep, held. */
@@ -30,7 +31,7 @@ const accountPage = (identity: SubscriptionRef.SubscriptionRef<string>) =>
 
 it("discards a deferred publication before it changes either run index", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const screens = yield* Screens.make([], new URL("https://app.test/"))
+    const screens = yield* Screens.make([], new URL("https://app.test/")).pipe(Effect.provide(ScreenNames.layer))
     const before = screens.now()
     const waiting = yield* Deferred.make<void>()
     const resume = yield* Deferred.make<void>()

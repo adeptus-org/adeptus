@@ -23,6 +23,7 @@ import * as Redirects from "./Redirects"
 import { ScreenState } from "../screen/Screens"
 import * as Underway from "./Underway"
 import { NavigationsUnderway } from "./Underway"
+import { ScreenNames } from "../screen/ScreenNames"
 
 // The one authority over navigations: which attempt is still current, when one is
 // cancelled, and when its screen is published. Every other module is a capability it
@@ -39,7 +40,8 @@ export const make = Effect.fnUntraced(function*() {
   const backend = yield* Navigation
   const scope = yield* Scope.Scope
   const { routes } = yield* EngineConfig
-  const { now, notFound, invalid, publishWith } = yield* ScreenState
+  const { now, publishWith } = yield* ScreenState
+  const { notFound, invalid } = yield* ScreenNames
   const { generation } = yield* Lifetimes
   const { breakOperation } = yield* NavigationOperations
   const releasing = release(publishWith)

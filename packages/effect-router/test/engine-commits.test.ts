@@ -18,7 +18,9 @@ import { NavigationOperations } from "../src/core/router/navigation/Operations"
 import { ScreenFollowing } from "../src/core/router/resources/Following"
 import * as Drawing from "../src/core/router/screen/Drawing"
 import * as Screens from "../src/core/router/screen/Screens"
+import * as Names from "../src/core/router/screen/ScreenNames"
 import { ScreenState } from "../src/core/router/screen/Screens"
+import { ScreenNames } from "../src/core/router/screen/ScreenNames"
 import * as ScreenWork from "../src/core/router/screen/ScreenWork"
 import * as Shown from "../src/core/router/screen/Shown"
 import { LastShown } from "../src/core/router/screen/Shown"
@@ -63,6 +65,7 @@ const committing = (log: Queue.Queue<string>) =>
   Commits.layer.pipe(
     Layer.provideMerge(Layer.mergeAll(Drawing.layer, Runs.layer)),
     Layer.provideMerge(Layer.mergeAll(standIns(log), Screens.layer([], url), ScreenWork.layer, Shown.layer)),
+    Layer.provideMerge(Names.layer),
     Layer.provideMerge(Layer.mergeAll(layerMemory(url.href), drawsNothing)),
   )
 
@@ -70,7 +73,7 @@ const request: NavigationRequest = {
   url, kind: "push", deferred: true, formData: Option.none(), info: {}, key: Option.none(), entryState: undefined,
 }
 
-const run = <A, E>(body: (log: Queue.Queue<string>) => Effect.Effect<A, E, CommitSteps | ScreenState | LastShown | ActionRuns>) =>
+const run = <A, E>(body: (log: Queue.Queue<string>) => Effect.Effect<A, E, CommitSteps | ScreenState | ScreenNames | LastShown | ActionRuns>) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const log = yield* Queue.unbounded<string>()
     return yield* body(log).pipe(Effect.provide(committing(log)))
@@ -79,7 +82,8 @@ const run = <A, E>(body: (log: Queue.Queue<string>) => Effect.Effect<A, E, Commi
 it("draws a commit, then mounts its levels, catches its keys up, then its pending changes, then tells it", () =>
   run((log) => Effect.gen(function*() {
     const commits = yield* CommitSteps
-    const { notFound, now } = yield* ScreenState
+    const { now } = yield* ScreenState
+    const { notFound } = yield* ScreenNames
     const id = NavigationId.make(1)
     const commit = commits(request, id, Option.none(), [])({ screen: notFound(url) }, Effect.void, false)
     yield* commit.render
@@ -90,7 +94,8 @@ it("draws a commit, then mounts its levels, catches its keys up, then its pendin
 it("draws nothing for a commit a newer navigation overtook, and tells it it was stopped", () =>
   run((log) => Effect.gen(function*() {
     const commits = yield* CommitSteps
-    const { notFound, now } = yield* ScreenState
+    const { now } = yield* ScreenState
+    const { notFound } = yield* ScreenNames
     const before = now().screen
     yield* Ref.set((yield* LastShown).shown, 2)
     const commit = commits(request, NavigationId.make(1), Option.none(), [])({ screen: notFound(url) }, Effect.void, false)
@@ -102,7 +107,8 @@ it("draws nothing for a commit a newer navigation overtook, and tells it it was 
 it("tells a commit the history never made that it was stopped, and draws nothing", () =>
   run((log) => Effect.gen(function*() {
     const commits = yield* CommitSteps
-    const { notFound, now } = yield* ScreenState
+    const { now } = yield* ScreenState
+    const { notFound } = yield* ScreenNames
     const before = now().screen
     yield* commits(request, NavigationId.make(1), Option.none(), [])({ screen: notFound(url) }, Effect.void, false).abandon
     expect(now().screen).toBe(before)

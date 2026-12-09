@@ -1,76 +1,16 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, Iterable, Layer, Match as Matching, MutableRef, Option, Result, Scope, SubscriptionRef } from "effect"
-import { RouteNotFound } from "../../errors"
-import { ScreenId } from "../../Ids"
 import { match } from "../../route/Route"
-import type { InvalidMatch, Match, MountedRoute } from "../../route/Route"
-import { address } from "../reads/Addresses"
-import type { ActionRunData, FailedNavigationState, Found, LayoutScreen, LoadingData, OriginErrorData, ScreenData, State } from "./State"
+import type { MountedRoute } from "../../route/Route"
+import { freezeState } from "./Freeze"
+import { ScreenNames } from "./ScreenNames"
+import type { FailedNavigationState, ScreenData, State } from "./State"
 
 /** A change worked out from the state it changes: what it says besides, and its patch
  * (None: no change). */
 export type Changed<A> = readonly [said: A, patch: Option.Option<Partial<State>>]
 
-/** Protect the fields the router publishes under a route id. Data returned by the
- * app, the source element and the domain error inside a LoadFailed remain its own. */
-function freezeState(state: State, previous?: State): State {
-  const { screen, actions, runs, pending, linkFailure, origin } = state
-  for (const changed of Option.toArray(changedFrom(screen, previous?.screen))) freezeScreen(changed, previous?.screen)
-  for (const changed of Option.toArray(changedFrom(actions, previous?.actions))) {
-    Object.values(changed).forEach(freezeRun)
-    Object.freeze(changed)
-  }
-  for (const changed of Option.toArray(changedFrom(runs, previous?.runs))) {
-    changed.forEach(freezeRun)
-    Object.freeze(changed)
-  }
-  Option.map(changedFrom(pending, previous?.pending), Object.freeze)
-  const failures = [
-    Option.flatMap(Option.fromNullishOr(linkFailure), (one) => changedFrom(one, previous?.linkFailure)),
-    Option.flatMap(Option.fromNullishOr(origin), (one) => changedFrom(one, previous?.origin)),
-  ]
-  for (const failure of Arr.getSomes(failures)) {
-    Object.freeze(failure.error)
-    Object.freeze(failure)
-  }
-  return Object.freeze(state)
-}
-
-/** `now`, when it is not what it was `before`: only a new value needs freezing. */
-const changedFrom = <A>(now: A, before: unknown): Option.Option<A> => Option.liftPredicate(now, (now) => now !== before)
-
-/** A field of a screen, frozen where the screen has it (a frozen `undefined` is itself). */
-const freezeField = (screen: object, name: string) => Object.freeze(Reflect.get(screen, name))
-
-function freezeScreen(screen: State["screen"], previous: State["screen"] | undefined): void {
-  freezeField(screen, "params")
-  freezeField(screen, "search")
-  const layoutsBefore = Option.flatMap(Option.fromUndefinedOr(previous), (previous) =>
-    Option.liftPredicate(Reflect.get(previous, "layouts"), Array.isArray))
-  const layouts = Option.liftPredicate(Reflect.get(screen, "layouts"), Array.isArray)
-  for (const changed of Option.toArray(Option.filter(layouts, (layouts) => !Option.contains(layoutsBefore, layouts)))) {
-    changed.filter((layout) => !Object.isFrozen(layout)).forEach((layout) => {
-      freezeField(layout, "params")
-      freezeField(layout, "search")
-      freezeField(layout, "resources")
-      Object.freeze(layout)
-    })
-    Object.freeze(changed)
-  }
-  freezeField(screen, "resources")
-  freezeField(screen, "error")
-  Object.freeze(screen)
-}
-
-function freezeRun(run: ActionRunData): void {
-  for (const open of Option.toArray(Option.liftPredicate(run, (run) => !Object.isFrozen(run)))) {
-    Object.freeze(open.input)
-    Object.freeze(open.error)
-    Object.freeze(open)
-  }
-}
-
-/** The router's state and who draws it: the one SubscriptionRef it is kept in, the
- * screens it numbers, and the drawers called synchronously on each change. */
+/** The router's state and who draws it: the one SubscriptionRef it is kept in, and the
+ * drawers called synchronously on each change. */
 export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRoute>, initialUrl: URL) {
   // Called synchronously on each change: a renderer that draws inside the commit
   // must find the screen drawn when it returns, which a Stream's subscriber, a
@@ -87,19 +27,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   yield* Effect.addFinalizer(() => Effect.suspend(() => Scope.close(MutableRef.get(owner), Exit.void)))
   /** Runs the effect for the screen on display, until that screen ends. */
   const forScreen = <A, E>(effect: Effect.Effect<A, E>) => Effect.suspend(() => Effect.forkIn(effect, MutableRef.get(owner)))
-  const screens = MutableRef.make(0)
-  const nextScreen = (): ScreenId => ScreenId.make(MutableRef.incrementAndGet(screens))
-
-  const loading = (url: URL, found: Found): LoadingData =>
-    ({ _tag: "Loading", screenId: nextScreen(), href: address(url), routeId: found.route.id, params: found.params, search: found.search })
-  const notFound = (url: URL): ScreenData => {
-    const href = address(url)
-    return { _tag: "NotFound", screenId: nextScreen(), href, routeId: null, error: new RouteNotFound({ href }) }
-  }
-  const invalid = (url: URL, found: InvalidMatch): ScreenData =>
-    ({ _tag: "Invalid", screenId: nextScreen(), href: address(url), routeId: found.route.id, error: found.error })
-  const failed = (url: URL, at: Match, error: OriginErrorData, layouts: ReadonlyArray<LayoutScreen>): ScreenData =>
-    ({ _tag: "Failed", screenId: nextScreen(), href: address(url), routeId: at.route.id, params: at.params, search: at.search, error, layouts })
+  const { loading, notFound, invalid } = yield* ScreenNames
 
   // The router's state: one SubscriptionRef, the only place it is kept.
   const ref = yield* SubscriptionRef.make(freezeState({
@@ -192,7 +120,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   const publishWith = (change: (state: State) => Option.Option<Partial<State>>) =>
     modify((state): Changed<void> => [undefined, change(state)])
   const publish = (patch: Partial<State>) => publishWith(() => Option.some(patch))
-  return { drawers, forScreen, nextScreen, loading, notFound, invalid, failed, ref, now, modify, publishWith, publish, publishFailure }
+  return { drawers, forScreen, ref, now, modify, publishWith, publish, publishFailure }
 })
 
 export type Screens = Effect.Success<ReturnType<typeof make>>

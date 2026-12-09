@@ -7,6 +7,7 @@ import { rootsOf } from "../src/core/route/Route"
 import { LoadFailed } from "../src/core/errors"
 import * as Operations from "../src/core/router/navigation/Operations"
 import * as Screens from "../src/core/router/screen/Screens"
+import * as ScreenNames from "../src/core/router/screen/ScreenNames"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 
@@ -165,7 +166,7 @@ it("protects the published route, its data slot and the failure before observers
 
 it("settles each waiting navigation with its own publication after a newer failure", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const screens = yield* Screens.make(rootsOf(tree), new URL("https://app.test/"))
+    const screens = yield* Screens.make(rootsOf(tree), new URL("https://app.test/")).pipe(Effect.provide(ScreenNames.layer))
     const operations = yield* Operations.make()
     const tokens: Array<string> = []
     const wait = (href: string) => Effect.forkChild(Effect.flip(operations.awaitOperation(href, (token) => tokens.push(token))), { startImmediately: true })

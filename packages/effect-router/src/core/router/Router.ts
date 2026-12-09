@@ -13,6 +13,7 @@ import { CurrentTree, flatten, rootsOf, selectRoute, sharedIntents, sharedRouteI
 import { address } from "./reads/Addresses"
 import { linkState } from "./screen/LinkStates"
 import * as Screens from "./screen/Screens"
+import * as ScreenNames from "./screen/ScreenNames"
 import * as Generations from "./session/Generations"
 import * as Operations from "./navigation/Operations"
 import * as Owners from "./session/Owners"
@@ -113,8 +114,9 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     // The engine's own services, built once for this router and only here: every piece
     // reads the same state, and nothing outside the package can provide another.
     const engine = yield* Layer.build(Layer.mergeAll(Owners.layer, Availability.layer, EntryRetention.layer).pipe(
+      Layer.provideMerge(Screens.layer(routes, initialUrl)),
       Layer.provideMerge(Layer.mergeAll(
-        Screens.layer(routes, initialUrl),
+        ScreenNames.layer,
         Generations.layer,
         ScreenWork.layer,
         Shown.layer,

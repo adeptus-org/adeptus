@@ -13,6 +13,7 @@ import { RouterNavigations } from "../navigation/Navigations"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { ActionRuns } from "../actions/Runs"
 import { PendingChanges } from "../actions/PendingChanges"
+import { ScreenNames } from "../screen/ScreenNames"
 
 /** Follows the app's session: another one ends the work of the one before at once and
  * decides the screen again for the new one. */
@@ -23,7 +24,8 @@ export const make = Effect.fnUntraced(function*() {
   const { identity } = yield* SessionNow
   const { fibers: screenFibers } = yield* ScreenWork
   const { generations, generation, newGeneration } = yield* Lifetimes
-  const { nextScreen, now, publish } = yield* ScreenState
+  const { now, publish } = yield* ScreenState
+  const { nextScreen } = yield* ScreenNames
   const { redecide } = yield* RouterNavigations
   const shipped = yield* ShippedAnswers
   const runs = yield* ActionRuns
