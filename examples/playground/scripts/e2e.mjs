@@ -533,6 +533,13 @@ async function serverRendered(type) {
   await until(page, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
   check("SSR en streaming: notas y miembros llegan de la respuesta", true, null)
 
+  const beforeReload = asked.length
+  await page.reload()
+  await until(page, () => document.querySelector("#view")?.dataset.route === "project" &&
+    document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
+  const reloadedProject = asked.slice(beforeReload).filter(({ method, path }) => method === "GET" && path === "/api" + ATLAS)
+  check("SSR: F5 hidrata la ficha del nuevo documento sin volver a pedir el proyecto", reloadedProject.length === 0, reloadedProject)
+
   // Interactive before the last chunk: the app has started and a link navigates while
   // the response is still open (its members are still on their way).
   const early = await browser.newPage()

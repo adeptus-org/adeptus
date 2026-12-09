@@ -121,7 +121,7 @@ export const make = Effect.fnUntraced(function*(deps: {
           Success: ({ value }) =>
             Effect.gen(function*() {
               for (const one of Option.toArray(yield* accept(key, asked, { entry, receivedAt }, value))) {
-                first.shipped(key)
+                first.shipped(key, one)
                 yield* adoptResourcesOf(entries, receivedAt, at, one)
               }
             }),

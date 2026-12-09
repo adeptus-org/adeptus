@@ -113,7 +113,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { startResources, bindResources, readyScreen, acceptRead, revalidate } = deps.resources
   const { seedFromEntry } = deps.persistence
   const shippedFirst = deps.shipped.first
-  const { forced, keepsThroughReload } = deps.availability
+  const { forced, fromRender, keepsThroughReload } = deps.availability
   const { keepPendingRuns } = deps.runs
   const { catchUp } = deps.following
   // The newest navigation that has marked its pending and origin: which one may mark
@@ -479,7 +479,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         }),
       ).pipe(
         Effect.map(Result.map((answer): CacheRead =>
-          Bool.match(first && answer.source === "stale-cache" && shippedFirst.wasShipped(key), {
+          Bool.match(answer.source === "stale-cache" && fromRender(key, first), {
             onTrue: () => ({ ...answer, source: "cache" as const }),
             onFalse: () => answer,
           })
@@ -714,7 +714,9 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           Matching.when({ stored: true }, () => "stored" as const),
           Matching.orElse(() => answer.source),
         )
-        const again = loadedAgain[source] || (reloads && source === "cache")
+        // A reload checks the browser's cached page behind the drawing. The first
+        // document's own render already fetched its page for this reload.
+        const again = loadedAgain[source] || (reloads && source === "cache" && !fromRender(pageKey, first))
         // Only its query changed, on the same route, data and layouts: the screen on
         // display is updated in place, as a change to its data would be. It keeps its
         // id, so a renderer draws nothing anew, moves no focus and keeps the scroll.

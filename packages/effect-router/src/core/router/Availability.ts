@@ -36,11 +36,13 @@ export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"
   const keepsThroughReload = (page: Found, url: URL) =>
     Bool.match(page.route.persists, { onTrue: () => held(page, url), onFalse: () => Effect.succeed(false) })
 
+  const fromRender = (key: string, first: boolean) => first && shipped.wasShipped(key)
+
   /** Whether the activation forces the level's read to the network. Not a level of the
    * document's first screen that its own render shipped: that is the network's answer
    * for this very document, reloaded or not. */
   const forced = (at: Found, url: URL, activation: Activation) =>
-    activation.reloads && !activation.keeps && !(activation.first && shipped.wasShipped(dataKeyOf(at, url)))
+    activation.reloads && !activation.keeps && !fromRender(dataKeyOf(at, url), activation.first)
 
   /** Whether the level can be drawn without the network under this activation. */
   const atHand = (at: Found, url: URL, activation: Activation) =>
@@ -49,7 +51,7 @@ export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"
       onFalse: () => held(at, url),
     })
 
-  return { held, answered, keepsThroughReload, forced, atHand }
+  return { held, answered, keepsThroughReload, fromRender, forced, atHand }
 })
 
 export type Availability = Effect.Success<ReturnType<typeof make>>
