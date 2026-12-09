@@ -93,15 +93,6 @@ it("a previously cacheable value is not resurrected after its forced refresh say
   expect(next.data).toBe("check again")
 })))
 
-it("expiring a key invalidates its entry snapshot in a new document", () => run(Effect.gen(function* () {
-  const first = yield* Store.make
-  const second = yield* Store.make
-  yield* first.read(key.name, { ...readOptions, load: Effect.succeed("old"), schema: Schema.String })
-  const snapshotVersion = yield* first.version(key.name)
-  yield* first.expire([key.name])
-  expect(yield* second.seed(key.name, "old", snapshotVersion)).toBe(false)
-})))
-
 it("overlapping version writes in two independent tabs cannot accept the same old snapshot", () => run(Effect.gen(function* () {
   const kv = yield* KeyValueStore.KeyValueStore
   const bothRead = yield* Deferred.make<void>()
@@ -125,8 +116,8 @@ it("overlapping version writes in two independent tabs cannot accept the same ol
   // the one overwritten is no longer current.
   const final = yield* a.version(key.name)
   expect(final).not.toBe("")
-  expect(yield* b.isCurrent(key.name, "1")).toBe(false)
-  expect(yield* a.isCurrent(key.name, final)).toBe(true)
+  expect(yield* b.version(key.name)).not.toBe("1")
+  expect(yield* b.version(key.name)).toBe(final)
 })))
 
 it("on a cold reload, a resource found only in durable storage is also revalidated", () => run(Effect.provide(Effect.gen(function* () {

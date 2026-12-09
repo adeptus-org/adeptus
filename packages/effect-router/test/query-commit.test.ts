@@ -6,6 +6,7 @@ import { expect, it } from "vitest"
 import { Query } from "../src"
 import { LoadAttempt } from "../src/core/store/LoadAttempt"
 import * as Store from "../src/core/Store"
+import { dependenciesOf } from "./support/inspect"
 
 const part = (name: string, value: number) =>
   Query.define(name, { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.succeed(value) })
@@ -31,7 +32,7 @@ it("preserves both dependencies of a cached answer when its refresh fails", () =
   expect(yield* total.get({})).toBe(11)
   offline = true
   expect(yield* Effect.flip(Query.read(total.definition, {}, yield* total.fetcher, { force: true }))).toBe("offline")
-  expect(yield* store.dependencies(key)).toEqual([a, b])
+  expect(yield* dependenciesOf(store, key)).toEqual([a, b])
   offline = false
   const expired = yield* store.expirations
   yield* store.set(Store.key(b, Schema.Number), 20)
@@ -82,7 +83,7 @@ it("discards the dependency report of a load superseded by an application write"
   yield* store.set(Store.key(key, Schema.Number), 3)
   yield* Deferred.succeed(resume, undefined)
   expect(yield* Fiber.join(reader)).toBe(3)
-  expect(yield* store.dependencies(key)).toEqual([])
+  expect(yield* dependenciesOf(store, key)).toEqual([])
 })))
 
 it("returns a no-store result without retaining its old value or dependency graph", () => Effect.runPromise(Effect.gen(function*() {
@@ -97,15 +98,15 @@ it("returns a no-store result without retaining its old value or dependency grap
   })
   const key = yield* parent.keyOfEffect({})
   expect(yield* parent.get({})).toBe(1)
-  expect(yield* store.dependencies(key)).toEqual([yield* child.keyOfEffect({})])
+  expect(yield* dependenciesOf(store, key)).toEqual([yield* child.keyOfEffect({})])
   keep = false
   const answer = yield* Query.read(parent.definition, {}, yield* parent.fetcher, { force: true })
   expect(answer).toMatchObject({ data: 1, keep: false })
   expect(store.peek(key)).toEqual(Option.none())
-  expect(yield* store.dependencies(key)).toEqual([])
+  expect(yield* dependenciesOf(store, key)).toEqual([])
   yield* TestClock.adjust("6 minutes")
   expect(store.knows(key)).toBe(false)
-  expect(yield* store.dependencies(key)).toEqual([])
+  expect(yield* dependenciesOf(store, key)).toEqual([])
 }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer()))))
 
 it("restores the dependency revisions with a stored value and rejects a stale disk copy", () => Effect.runPromise(Effect.gen(function*() {
@@ -119,11 +120,11 @@ it("restores the dependency revisions with a stored value and rejects a stale di
   const options = { force: false, staleMillis: 60_000, load: Effect.succeed(9), schema: Schema.Number }
   const restored = yield* cold.read(key, options)
   expect(restored).toMatchObject({ source: "stored", data: 1, version: yield* first.version(key) })
-  expect(yield* cold.dependencies(key)).toEqual([dep])
+  expect(yield* dependenciesOf(cold, key)).toEqual([dep])
   yield* first.set(Store.key(dep, Schema.Number), 2)
   const next = yield* Store.make
   expect(yield* next.read(key, options)).toMatchObject({ source: "network", data: 9 })
-  expect(yield* next.dependencies(key)).toEqual([])
+  expect(yield* dependenciesOf(next, key)).toEqual([])
 }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
 
 it("keeps an accepted SSR value and its dependencies together across rotation", () => run(Effect.gen(function*() {
@@ -134,7 +135,7 @@ it("keeps an accepted SSR value and its dependencies together across rotation", 
   const stale = yield* store.version("page")
   yield* store.set(Store.key("page", Schema.Number), 2)
   expect(yield* store.adopt("page", 1, { lifetime: { freshFor: 60_000, usableFor: null }, ifVersion: stale, builtFrom: ["obsolete"] })).toBe(false)
-  expect(yield* store.dependencies("page")).toEqual([])
+  expect(yield* dependenciesOf(store, "page")).toEqual([])
   expect(yield* store.read("page", held)).toMatchObject({ data: 2, builtFrom: [] })
   const started = yield* Deferred.make<void>()
   const load = yield* Effect.forkChild(store.read("page", { force: true, staleMillis: 60_000, schema: Schema.Number,
@@ -144,7 +145,7 @@ it("keeps an accepted SSR value and its dependencies together across rotation", 
   yield* store.rotate("another")
   expect(Exit.isFailure(yield* Fiber.await(load))).toBe(true)
   expect(store.peek("page")).toEqual(Option.none())
-  expect(yield* store.dependencies("page")).toEqual([])
+  expect(yield* dependenciesOf(store, "page")).toEqual([])
 })))
 
 it("removes every transitive dependent before acknowledging a write or tag expiry", () => run(Effect.gen(function*() {
@@ -203,7 +204,7 @@ it("uses the original Store contract when an adapter supplies unversioned answer
   const p = yield* parent.keyOfEffect({})
   const c = yield* child.keyOfEffect({})
   expect(yield* parent.get({}).pipe(Effect.provideService(Store.Store, original))).toBe(1)
-  expect(yield* original.dependencies(p)).toEqual([c])
+  expect(yield* dependenciesOf(store, p)).toEqual([c])
   yield* original.set(Store.key(c, Schema.Number), 2)
   expect(yield* parent.get({}).pipe(Effect.provideService(Store.Store, original))).toBe(2)
 })))
@@ -329,7 +330,7 @@ it("an interrupted refresh leaves the previous value and its subscriptions intac
   yield* Deferred.await(entered)
   yield* store.interruptLoads
   expect(Exit.isFailure(yield* Fiber.await(refresh))).toBe(true)
-  expect(yield* store.dependencies(p)).toEqual([c])
+  expect(yield* dependenciesOf(store, p)).toEqual([c])
   yield* store.set(Store.key(c, Schema.Number), 2)
   expect(yield* parent.get({})).toBe(2)
 })))

@@ -7,6 +7,7 @@ import { ServerPayload, ServerRouter } from "../src/server"
 import { Page, WebRouter, start } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { dependenciesOf } from "./support/inspect"
 
 const shell = DocumentShell.layer('<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>')
 const href = "https://fixture.test/"
@@ -93,8 +94,8 @@ for (const exposure of ["private", "layout", "resource"] as const) {
         // Only the definition crossed the wire. Its first change resolves the exact
         // inputs locally, even when it was another item of the same query.
         const localPrice = await Effect.runPromise(price.keyOfEffect({}))
-        await expect.poll(() => Effect.runPromise(store.dependencies(parentKey))).toEqual([localPrice])
-        expect(await Effect.runPromise(store.dependencies(localPrice))).toEqual([selectedKey])
+        await expect.poll(() => Effect.runPromise(dependenciesOf(store, parentKey))).toEqual([localPrice])
+        expect(await Effect.runPromise(dependenciesOf(store, localPrice))).toEqual([selectedKey])
       }
       const beforeWrite = childLoads
       await write(selectedKey, 11)
@@ -110,7 +111,7 @@ for (const exposure of ["private", "layout", "resource"] as const) {
       await write(selectedKey, 12)
       expect(await version()).toBe(left)
       expect(projections).toBe(calls)
-      expect(await Effect.runPromise(store.dependencies(parentKey))).toEqual([])
+      expect(await Effect.runPromise(dependenciesOf(store, parentKey))).toEqual([])
     } finally {
       await mounted.dispose()
       document.body.replaceChildren()

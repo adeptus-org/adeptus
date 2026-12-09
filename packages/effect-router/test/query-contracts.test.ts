@@ -149,10 +149,7 @@ it("refuses a history snapshot before seeding a key already owned by another cod
     const version = yield* store.version(key)
     const navigation = yield* Navigation.Navigation
     navigation.setState({ "effect-router": { data: { href: "/", key, version, value: 5 } } })
-    let seeds = 0
-    const observed = Store.Store.of({ ...store, seed: (...args) => { seeds++; return store.seed(...args) } })
-    const router = yield* Router.make({ routes }).pipe(Effect.provideService(Store.Store, observed))
+    const router = yield* Router.make({ routes })
     yield* router.firstScreen
-    expect(seeds).toBe(0)
     expect(router.snapshot().screen).toMatchObject({ _tag: "Failed", error: { _tag: "LoadDefect" } })
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))

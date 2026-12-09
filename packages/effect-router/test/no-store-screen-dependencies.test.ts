@@ -3,6 +3,7 @@ import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import { dependenciesOf } from "./support/inspect"
 
 it("refreshes the visible no-store page when its child changes and releases that dependency on leaving", () => {
   let loads = 0
@@ -48,6 +49,6 @@ it("refreshes the visible no-store page when its child changes and releases that
     expect(loads).toBe(atDeparture)
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", routeId: "other" })
     yield* TestClock.adjust("10 minutes")
-    expect(yield* store.dependencies(parent)).toEqual([])
+    expect(yield* dependenciesOf(store, parent)).toEqual([])
   }).pipe(Effect.scoped, Effect.provide(platform), Effect.provide(TestClock.layer())))
 })
