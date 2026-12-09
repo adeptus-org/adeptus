@@ -5,7 +5,8 @@ import type { MountedRoute, Resource } from "../Route"
 import { boundResource, isRouteQuery } from "../RouteQuery"
 import { holdsRedacted } from "../redacted"
 import { Store } from "../Store"
-import type { CacheRead } from "../Store"
+import type { CacheRead, Lifetime } from "../Store"
+import type { Retained } from "./EntryRetention"
 import { address, dataKeyOf } from "./Addresses"
 import { keepShown, reportDrawFailure } from "./Background"
 import { resourceAnswer } from "./Failures"
@@ -24,7 +25,14 @@ import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown
 export interface Started {
   readonly loads: Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>
   readonly keys: Set<string>
+  /** What the history entry kept of its resources, by key: drawn, stale, until they load. */
+  readonly kept: ReadonlyMap<string, unknown>
 }
+
+/** What the history entry kept of a resource's key, as memory would hold it: stale,
+ * drawn until its load ends. */
+const keptOf = (early: Started, key: string) =>
+  Option.map(Option.fromUndefinedOr(early.kept.get(key)), (data) => ({ data, stale: true, lifetime: { freshFor: 0, usableFor: null } satisfies Lifetime }))
 
 /** Whether a server may ship a resource: a query, and none whose schemas hold a secret. */
 export const shippable = (resource: Resource) =>
@@ -52,8 +60,8 @@ export const make = Effect.fnUntraced(function*(deps: {
   /** Whether a server's render is still sending the key: whoever would load it waits instead. */
   readonly isReserved: (key: string, query: string) => boolean
   readonly awaitShipped: (key: string, asked: ResourceRead["asked"], routeId: Found["route"]["id"]) => Effect.Effect<Arrival>
-  readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, data: unknown, keep: boolean) => Effect.Effect<void>
-  readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, value: unknown, keep: boolean) => Effect.Effect<void>
+  readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) => Effect.Effect<void>
+  readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, answer: Retained) => Effect.Effect<void>
 }) {
   const backend = yield* Navigation
   const store = yield* Store
@@ -111,7 +119,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       ([name, resource]) =>
         Effect.map(resourceRead(found, url, name, resource, early.keys), (read) => {
           owner.resources.set(name, read)
-          return { name, read, held: read.keyError ? Option.none() : store.peek(read.key) }
+          return { name, read, held: read.keyError ? Option.none() : Option.orElse(store.peek(read.key), () => keptOf(early, read.key)) }
         }),
     )
     const loads = bound.filter(({ held }) => !isFresh(held)).map(({ name, read, held }) =>
@@ -129,12 +137,14 @@ export const make = Effect.fnUntraced(function*(deps: {
     readonly layouts: ReadonlyArray<LayoutScreen>
     /** False for a no-store response: nothing of it goes to the history entry. */
     readonly keep: boolean
+    /** The time its answer had left as it was read: what the history entry keeps with it. */
+    readonly lifetime: Lifetime
     /** A new screen's id, or the id of the screen it updates in place. */
     readonly screenId: ScreenId
     /** Its resources' loads, started as soon as its data was here. */
     readonly early: Started
   }) {
-    const { data, layouts, keep, screenId, early } = given
+    const { data, layouts, keep, lifetime, screenId, early } = given
     const key = dataKeyOf(found, url)
     const href = address(url)
     const { bound, resources, loads } = yield* bindResources(found, url, data, Option.some(screenId), early)
@@ -150,13 +160,16 @@ export const make = Effect.fnUntraced(function*(deps: {
       layouts,
       resources,
     }
-    const held = bound.flatMap(({ name, read, held }) => Option.toArray(held).map(({ data }) => ({ name, read, data })))
+    // What the entry kept is there already, with its own time: only what memory held goes to it.
+    const held = bound.filter(({ read }) => !early.kept.has(read.key))
+      .flatMap(({ name, read, held }) => Option.toArray(held).map((held) => ({ name, read, held })))
     // Started once the screen is drawn, for that screen only: another screen
     // interrupts the waiting, never the load, whose result stays in the cache.
     const persistHeld = Effect.andThen(
-      persistData(found, url, screenId, key, data, keep),
+      persistData(found, url, screenId, key, { data, keep, lifetime }),
       Effect.when(
-        Effect.forEach(held, ({ name, read, data }) => persistResource(found.route, href, screenId, read, name, data, true), { discard: true }),
+        Effect.forEach(held, ({ name, read, held }) =>
+          persistResource(found.route, href, screenId, read, name, { data: held.data, keep: true, lifetime: held.lifetime }), { discard: true }),
         Effect.succeed(keep),
       ),
     )
@@ -197,7 +210,7 @@ export const make = Effect.fnUntraced(function*(deps: {
             Effect.gen(function*() {
               // A `no-store` answer takes away what the entry kept of it: never drawn again from there.
               for (const screenId of Option.toArray(Option.filter(page, () => bound()))) {
-                yield* persistResource(found.route, address(url), screenId, read, name, answer.data, answer.keep)
+                yield* persistResource(found.route, address(url), screenId, read, name, answer)
               }
               yield* deliver({ _tag: "Ready", value: answer.data })
               yield* Effect.when(
@@ -287,7 +300,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   /** Loads a screen's data again behind it, in the router's scope. */
   const revalidate = (found: Found, url: URL, screenId: ScreenId) =>
     read(found, url, Option.none(), true).pipe(
-      Effect.tap(({ data, keep }) => persistData(found, url, screenId, dataKeyOf(found, url), data, keep)),
+      Effect.tap((answer) => persistData(found, url, screenId, dataKeyOf(found, url), answer)),
       Effect.flatMap((answer) => Effect.andThen(acceptRead(found, url, Option.some(screenId), answer),
         publishWith(({ screen }) => Option.map(Option.liftPredicate(screen, isScreen(screenId)), () => ({ source: "network" as const }))))),
       keepShown,

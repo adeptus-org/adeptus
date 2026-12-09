@@ -38,7 +38,7 @@ import * as Branches from "./router/Branches"
 import * as Loads from "./router/Loads"
 import * as Shipped from "./router/Shipped"
 import * as ResourceReads from "./router/ResourceReads"
-import * as Persistence from "./router/Persistence"
+import * as EntryRetention from "./router/EntryRetention"
 import * as Resources from "./router/Resources"
 import * as Refresh from "./router/Refresh"
 import * as Runs from "./router/Runs"
@@ -280,7 +280,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const { isReserved, awaitShipped } = shipped
 
     const resourceRead = yield* ResourceReads.make()
-    const persistence = yield* Persistence.make({ identity, now, generation, resourceRead })
+    const entryRetention = yield* EntryRetention.make({ identity, now, resourceRead })
     const resources = yield* Resources.make({
       delivers,
       onResourceStarted: options.onResourceStarted,
@@ -296,14 +296,14 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       resourceRead,
       isReserved,
       awaitShipped,
-      persistData: persistence.persistData,
-      persistResource: persistence.persistResource,
+      persistData: entryRetention.persistData,
+      persistResource: entryRetention.persistResource,
     })
     const { refreshBehind } = yield* Refresh.make({
       now,
       liveOwner,
       read,
-      persistData: persistence.persistData,
+      persistData: entryRetention.persistData,
       acceptRead: resources.acceptRead,
       refreshResources: resources.refreshResources,
     })
@@ -343,7 +343,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       branches,
       loads,
       resources,
-      persistence,
+      entryRetention,
       shipped,
       availability,
       runs,
@@ -378,7 +378,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
 
 
 
-    const firstDrawn = yield* FirstScreen.make({ routes, initialUrl, firstId, navigations, persistence, shipped, availability })
+    const firstDrawn = yield* FirstScreen.make({ routes, initialUrl, firstId, navigations, entryRetention, shipped, availability })
     yield* Sessions.make({ identity, generations: lifetimes, screenFibers, screens, shipped, runs, navigations })
 
     // Every route of the tree, the one the router's state and errors are typed by, its

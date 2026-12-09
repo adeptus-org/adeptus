@@ -5,10 +5,11 @@ import { isDecoded, matchChain } from "../Route"
 import type { MountedRoute } from "../Route"
 import { detached } from "../services"
 import type * as Availability from "./Availability"
+import { dataKeyOf } from "./Addresses"
 import { branchOf } from "./Loads"
 import type * as Navigations from "./Navigations"
 import { rendering } from "./Navigations"
-import type * as Persistence from "./Persistence"
+import type * as EntryRetention from "./EntryRetention"
 import type * as Shipped from "./Shipped"
 import type { Found } from "./State"
 
@@ -19,7 +20,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   /** Numbered before the history was listened to: whatever came after it is newer. */
   readonly firstId: NavigationId
   readonly navigations: Pick<Navigations.Navigations<Services>, "decideAs" | "ownRequest">
-  readonly persistence: Persistence.Persistence
+  readonly entryRetention: EntryRetention.EntryRetention
   readonly shipped: Shipped.Shipped
   readonly availability: Availability.Availability
 }) {
@@ -27,7 +28,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const scope = yield* Scope.Scope
   const { routes, initialUrl, firstId } = deps
   const { decideAs, ownRequest } = deps.navigations
-  const { keptData } = deps.persistence
+  const { fromEntry } = deps.entryRetention
   const { first: shippedFirst } = deps.shipped
   // The first screen of the document. With data its entry kept (a reload, a
   // traversal into a fresh document) that is drawn at once and loaded again
@@ -59,10 +60,16 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           const layouts = Option.getOrElse(Option.map(Option.flatMap(chain, branchOf), (branch) => branch.slice(0, -1)), (): ReadonlyArray<Found> => [])
           // The page: also what its history entry kept of it, which a page that
           // persists draws through a reload.
-          const inEntry = Option.isSome(yield* keptData(page, initialUrl, backend.currentState()))
+          const restored = yield* fromEntry(page, initialUrl, backend.currentState())
+          const inEntry = Option.isSome(restored)
           const keeps = page.route.persists && (inEntry || (yield* held(page, initialUrl)))
           const activation = { reloads: request.kind === "reload", keeps, first: true }
-          const levels = yield* Effect.forEach(layouts, (at) => atHand(at, initialUrl, activation))
+          // A layout under the page's own key is drawn from the entry too.
+          const levels = yield* Effect.forEach(layouts, (at) =>
+            Bool.match(Option.exists(restored, (restored) => restored.key === dataKeyOf(at, initialUrl)), {
+              onTrue: () => Effect.succeed(true),
+              onFalse: () => atHand(at, initialUrl, activation),
+            }))
           return (inEntry || (yield* atHand(page, initialUrl, activation))) && levels.every((ready) => ready)
         }),
     }))

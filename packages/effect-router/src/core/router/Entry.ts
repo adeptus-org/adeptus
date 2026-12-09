@@ -1,5 +1,4 @@
 import { Effect, Option, Schema } from "effect"
-import { SnapshotStamp, VersionToken } from "../Store"
 import type { Codec, StoreShape } from "../Store"
 import { bindCacheKey, InvalidCacheWrite } from "../CacheKey"
 
@@ -9,11 +8,11 @@ export const STATE_KEY = "effect-router"
 
 /** What the router keeps in a history entry, under its own key. The entry's state
  * outlives the page and any code may write it: it is decoded as it is read. Each
- * value in it is encoded with its own route's schema, and decoded with it in turn. */
+ * value in it is encoded with its own route's schema, and decoded with it in turn.
+ * `usableUntil` is when its response let it be drawn no more, by this device's clock
+ * (`null`: as long as nothing replaces it). */
 export const Snapshot = Schema.Struct({
-  version: VersionToken,
-  usableUntil: Schema.optional(SnapshotStamp.fields.usableUntil),
-  epochs: Schema.optional(SnapshotStamp.fields.epochs),
+  usableUntil: Schema.optional(Schema.NullOr(Schema.Number)),
   value: Schema.Unknown,
 })
 
@@ -22,7 +21,7 @@ export type Snapshot = typeof Snapshot.Type
 export const OwnState = Schema.Struct({
   /** The session it was written for: another session's is not read as its own. */
   identity: Schema.optional(Schema.String),
-  /** The loader's data: a snapshot of its cache key at `version`. */
+  /** The loader's data, as the screen showed it under its key. */
   data: Schema.optional(Schema.Struct({ href: Schema.String, key: Schema.String, ...Snapshot.fields })),
   resources: Schema.optional(Schema.Record(Schema.String, Schema.Struct({ ...Snapshot.fields, key: Schema.optional(Schema.String) }))),
 })
