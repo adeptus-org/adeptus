@@ -1,6 +1,7 @@
 import { Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, MutableHashSet, MutableRef, Option, Schema, Scope, Stream } from "effect"
 import type { AnyRoute, AsLayout } from "../core/Route"
 import type { SessionIdentity } from "../core/Session"
+import { none as CacheNone } from "../core/Cache"
 import type { Cache } from "../core/Cache"
 import { Loads } from "../core/Loads"
 import * as Store from "../core/Store"
@@ -21,7 +22,7 @@ export { CurrentRequest, aborted } from "./Request"
 
 /** The HTTP response settings of a handler. The document it writes in is the
  * `DocumentShell` the server provides. */
-export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, CacheNeeds = never> {
+export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, CacheNeeds = Loads> {
   /** Response headers. Personalized documents are private and uncached by default.
    * A custom Content-Security-Policy can use the same nonce as the document. */
   readonly headers?: (request: Request, nonce?: string) => HeadersInit
@@ -39,11 +40,12 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * the client loads it. Twice this, the request's scope (its `requestLayer`
    * included) is closed even if nobody reads or cancels the body. */
   readonly streamTimeout?: Duration.Input
-  /** The cache each request reads through, and its loads: built anew for every
-   * request. One that keeps nothing (`Store.none`) by default; `Store.memory` over a
-   * `KeyValueStore` keeps what one request reads for the rest of it. One that fails
-   * to be built answers the request with a 500; what it needs, the handler needs. */
-  readonly cache?: Layer.Layer<Cache | Loads, CacheError, CacheNeeds>
+  /** The cache each request reads through: built anew for every request, over the
+   * loads in flight the handler adds (`Loads`, which a cache may need). One that keeps
+   * nothing by default; `Cache.memory` of `effect-router/cache` keeps what one request
+   * reads for the rest of it. One that fails to be built answers the request with a
+   * 500; what else it needs, the handler needs. */
+  readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
 }
 
 // CSP accepts standard and URL-safe base64. Validate middleware input before putting
@@ -110,11 +112,11 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | SessionIdentity, Out | Built> | Exclude<In, Built> | CR | DocumentShell>
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | SessionIdentity, Out | Built> | Exclude<In, Built> | Exclude<CR, Loads> | DocumentShell>
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, CE = never, CR = never>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR>,
-): (request: Request) => Effect.Effect<Response, never, Reads | SessionIdentity | Exclude<PR, Built> | CR | DocumentShell>
+): (request: Request) => Effect.Effect<Response, never, Reads | SessionIdentity | Exclude<PR, Built> | Exclude<CR, Loads> | DocumentShell>
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
@@ -160,7 +162,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const memo = yield* Layer.makeMemoMap
       // The request's cache: one that keeps nothing unless the handler says otherwise,
       // built in the request's own MemoMap, where its `requestLayer` shares what they both use.
-      const cache = options.cache ?? Store.none
+      const cache = Store.ports(options.cache ?? CacheNone)
       const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(cache)))
       // The request's own store and history, built first: what its `requestLayer` is
       // built over, and so released last, after the services it gave.

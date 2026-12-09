@@ -28,7 +28,7 @@ it("no-store holds over an explicit staleTime: not in memory, the history entry 
     const route = Route.define({ id: "page", persist: true, load: () => Route.query(query, {}) })
     const history = yield* Navigation.makeMemory(url)
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
-      Effect.provideService(Navigation.Navigation, history.backend), Effect.provide(Caches.layer))
+      Effect.provideService(Navigation.Navigation, history.backend), Effect.provide(Store.ports(Caches.layer)))
     yield* router.firstScreen
     const kv = yield* KeyValueStore.KeyValueStore
     const rows = yield* Effect.forEach(yield* kv.keys, key => kv.get(key))
@@ -40,7 +40,7 @@ it("no-store holds over an explicit staleTime: not in memory, the history entry 
     }).toEqual({ memory: false, history: undefined, kv: false })
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(KeyValueStore.layerMemory, Session.anonymous)))))
 
-it.each([["none", Store.none], ["memory", Caches.memory]] as const)(
+it.each([["none", Store.none], ["memory", Store.ports(Caches.memory)]] as const)(
   "a parent read counts the time it waited after its child (%s)", (_, cache) =>
     Effect.runPromise(Effect.gen(function*() {
       const child = Query.define("qa/t2/child", { success: Schema.Number,

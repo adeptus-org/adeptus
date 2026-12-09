@@ -3,6 +3,7 @@ import * as Navigation from "../navigation/Navigation"
 import * as Browser from "../navigation/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/Browser"
 import * as Renderer from "../core/Renderer"
+import { none as CacheNone } from "../core/Cache"
 import type { Cache } from "../core/Cache"
 import type { Loads } from "../core/Loads"
 import * as Store from "../core/Store"
@@ -63,7 +64,7 @@ export interface Options<Routes extends AnyRoute>
 }
 
 /** `WebRouter.platform`'s options: the defaults of a router on the web, each replaceable. */
-export interface PlatformOptions<CacheError = never, CacheNeeds = never> {
+export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
   /** The document it draws in, handed to every view (`ViewTools.document`), and the
    * one a selector for `root` and the server's payload are looked up in: the page's
    * by default. Its window is the one whose history is used. */
@@ -71,11 +72,12 @@ export interface PlatformOptions<CacheError = never, CacheNeeds = never> {
   /** What views' addresses are resolved against. Defaults to the history's own
    * address, read as it moves. */
   readonly base?: URL
-  /** The router's cache, and the loads it is read through: one that keeps nothing
-   * (`Store.none`) by default. Built anew for each platform. To keep what is read,
-   * one of `effect-router/cache` (`Cache.memory`, `Cache.sessionStorage`, ...). What it
-   * fails with and what it needs are the platform's. */
-  readonly cache?: Layer.Layer<Cache | Loads, CacheError, CacheNeeds>
+  /** The router's cache: one that keeps nothing by default. Built anew for each
+   * platform, over the loads in flight the platform adds (`Loads`, which a cache may
+   * need). To keep what is read, one of `effect-router/cache` (`Cache.memory`,
+   * `Cache.sessionStorage`, ...). What it fails with and what else it needs are the
+   * platform's. */
+  readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
   /** How the browser's history commits: `auto` by default. */
   readonly navigationMode?: NavigationMode
   /** The history itself, in place of the browser's: `Navigation.layerMemory(url)` for
@@ -140,10 +142,10 @@ const platformOver = <H, CE, CR>(
   document: Document,
   options: PlatformOptions<CE, CR>,
   history: Layer.Layer<Navigation.Navigation | H, NavigationUnsupported>,
-): Layer.Layer<Platform | H, NavigationUnsupported | CE, CR> => {
+): Layer.Layer<Platform | H, NavigationUnsupported | CE, Exclude<CR, Loads>> => {
   // A cache of this platform's own: the defaults are constants, and a graph that
   // builds two platforms (one MemoMap) would otherwise hand both the first's.
-  const store = Layer.fresh(options.cache ?? Store.none)
+  const store = Layer.fresh(Store.ports(options.cache ?? CacheNone))
   return Layer.mergeAll(domOf(document, Option.fromNullishOr(options.base)), store).pipe(Layer.provideMerge(history))
 }
 
@@ -162,11 +164,11 @@ const documentOf = (options: Pick<PlatformOptions, "document">): Effect.Effect<D
  */
 function platform<CE = never, CR = never>(
   options?: PlatformOptions<CE, CR> & { readonly navigation?: undefined },
-): Layer.Layer<Platform | BrowserNavigation, PlatformError | CE, CR>
-function platform<CE = never, CR = never>(options: PlatformOptions<CE, CR>): Layer.Layer<Platform, PlatformError | CE, CR>
+): Layer.Layer<Platform | BrowserNavigation, PlatformError | CE, Exclude<CR, Loads>>
+function platform<CE = never, CR = never>(options: PlatformOptions<CE, CR>): Layer.Layer<Platform, PlatformError | CE, Exclude<CR, Loads>>
 function platform<CE, CR>(
   options: PlatformOptions<CE, CR> = {},
-): Layer.Layer<Platform | BrowserNavigation, PlatformError | CE, CR> | Layer.Layer<Platform, PlatformError | CE, CR> {
+): Layer.Layer<Platform | BrowserNavigation, PlatformError | CE, Exclude<CR, Loads>> | Layer.Layer<Platform, PlatformError | CE, Exclude<CR, Loads>> {
   return Option.match(Option.fromNullishOr(options.navigation), {
     onNone: () =>
       Layer.unwrap(Effect.map(documentOf(options), (document) =>
