@@ -19,7 +19,7 @@ export const levelRead = (routeId: LevelRead["routeId"], key: string, answer: Ca
   ...(answer.keep ? {} : { inputs: inputsOfRead(answer) }),
 })
 
-interface BranchRead {
+export interface BranchRead {
   readonly layouts: ReadonlyArray<Found>
   readonly found: Found
   readonly url: URL
@@ -149,3 +149,6 @@ export const make = (deps: {
     }
   })
 }
+
+/** What a branch's read comes to: its layouts held, its page's outcome, and what starts once it shows. */
+export type ChainLoaded = Effect.Success<ReturnType<ReturnType<typeof make>>>
