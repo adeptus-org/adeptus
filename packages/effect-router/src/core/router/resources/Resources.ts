@@ -1,18 +1,16 @@
-import { Boolean as Bool, Clock, Effect, Fiber, FiberSet, Option, Result, Scope } from "effect"
+import { Boolean as Bool, Clock, Context, Effect, Layer, Fiber, FiberSet, Option, Result, Scope } from "effect"
 import { constFalse, constTrue } from "effect/Function"
 import { Navigation } from "../../../navigation/Navigation"
 import type { ScreenId } from "../../Ids"
-import type { MountedRoute, Resource } from "../../route/Route"
+import type { Resource } from "../../route/Route"
 import { boundResource, isRouteQuery } from "../../query/RouteQuery"
 import { holdsRedacted } from "../../redacted"
 import { fromPorts } from "../../store/Store"
 import { remainingAt } from "../../store/Store"
 import type { CacheRead, Lifetime } from "../../store/Store"
-import type { Retained } from "../history/EntryRetention"
 import { address, dataKeyOf } from "../reads/Addresses"
 import { keepShown, reportDrawFailure } from "../Background"
 import { resourceAnswer } from "../screen/Failures"
-import type { Generation } from "../session/Generations"
 import type { Owner } from "../session/Owners"
 import { isFresh, isScreen, pageOf, partAt, shownAs, withPart } from "../screen/Parts"
 import { bindingPlan, sameRead } from "./ResourceBindings"
@@ -22,11 +20,21 @@ import type { Changed } from "../screen/Screens"
 import { Arrival } from "../firstscreen/Shipped"
 import { settled, settleWhen } from "../../effect/Settled"
 import { layoutsOf } from "../screen/State"
-import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown, State } from "../screen/State"
+import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown } from "../screen/State"
 import { drawnThenRetained } from "./Refresh"
 import * as RefreshReads from "./RefreshReads"
 import * as Refreshes from "./Refreshes"
 
+import { EngineConfig } from "../Config"
+import { ScreenWork } from "../screen/ScreenWork"
+import { ScreenState } from "../screen/Screens"
+import { Lifetimes } from "../session/Generations"
+import { Owners } from "../session/Owners"
+import { KeyReads } from "../reads/Loads"
+import { ResourceReading } from "./ResourceReads"
+import { ShippedAnswers } from "../firstscreen/Shipped"
+import { EntryHistory } from "../history/EntryRetention"
+import { PendingChanges } from "../actions/PendingChanges"
 /** The loads of a navigation's resources started before it commits, by key. */
 export interface Started {
   readonly loads: Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>
@@ -49,40 +57,22 @@ export const shippable = (resource: Resource) =>
 /** A screen's resources: bound to the match that mounts them, started as soon as their
  * data is here, delivered to the part of the screen that still shows them, and bound
  * again when that data changes. */
-export const make = Effect.fnUntraced(function*(deps: {
-  /** Whether a screen's resources are delivered to it: not on a server's render. */
-  readonly delivers: boolean
-  readonly onResourceStarted: ((key: string, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void) | undefined
-  /** Where the work behind the screen on display runs: interrupted when another takes its place. */
-  readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
-  readonly now: () => State
-  readonly modify: <A>(change: (state: State) => Changed<A>, afterDraw?: (result: A) => Effect.Effect<void>) => Effect.Effect<A>
-  readonly publishWith: (change: (state: State) => Option.Option<Partial<State>>) => Effect.Effect<void>
-  readonly generation: () => Generation
-  readonly mounted: WeakMap<object, Owner>
-  readonly liveOwner: (part: { readonly params: object }) => Option.Option<Owner>
-  readonly readKey: (read: ResourceRead, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
-  readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
-  readonly resourceRead: (owner: Found, url: URL, name: string, resource: Resource, retained?: Set<string>) => Effect.Effect<ResourceRead>
-  /** Whether a server's render is still sending the key: whoever would load it waits instead. */
-  readonly isReserved: (key: string, query: string) => boolean
-  /** What a server's render answered a key with for the first screen, when no cache keeps it. */
-  readonly onceOf: (key: string, asked: ResourceRead["asked"]) => Option.Option<{ readonly value: unknown; readonly storable: boolean; readonly lifetime: Lifetime; readonly at: number }>
-  readonly awaitShipped: (key: string, asked: ResourceRead["asked"], routeId: Found["route"]["id"]) => Effect.Effect<Arrival>
-  readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) => Effect.Effect<void>
-  readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, answer: Retained) => Effect.Effect<void>
-  /** What a screen about to be drawn shows of a key's data, with the optimistic
-   * changes still pending over it. */
-  readonly shownOver: (key: string, data: unknown) => Effect.Effect<unknown>
-  /** A load reached the key: the changes shown over it are over. */
-  readonly arrived: (key: string) => Effect.Effect<void>
-}) {
+export const make = Effect.fnUntraced(function*() {
   const newRefresh = yield* RefreshReads.make
   const backend = yield* Navigation
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
   const clock = yield* Clock.Clock
-  const { delivers, screenFibers, now, modify, publishWith, generation, mounted, liveOwner, readKey, read, resourceRead, isReserved, awaitShipped, persistData, persistResource } = deps
+  const { delivers, onResourceStarted } = yield* EngineConfig
+  const { fibers: screenFibers } = yield* ScreenWork
+  const { now, modify, publishWith } = yield* ScreenState
+  const { generation } = yield* Lifetimes
+  const { mounted, liveOwner } = yield* Owners
+  const { readKey, read } = yield* KeyReads
+  const { resourceRead } = yield* ResourceReading
+  const { isReserved, awaitShipped, first: { onceOf } } = yield* ShippedAnswers
+  const { persistData, persistResource } = yield* EntryHistory
+  const { shownOver, arrived } = yield* PendingChanges
   // Resource bindings belong to the match that will be mounted. Preparing a
   // concurrent navigation must never change the bindings of the visible screen.
   const mountOwner = (found: Found): Owner => {
@@ -117,7 +107,7 @@ export const make = Effect.fnUntraced(function*(deps: {
               const load = readKey(read, !delivers && Option.exists(store.peek(read.key), (held) => held.stale))
               const fiber = yield* Effect.forkIn(Effect.tap(load, () => Effect.sync(() => into.received(read.key))), scope)
               into.loads.set(read.key, fiber)
-              deps.onResourceStarted?.(read.key, fiber)
+              onResourceStarted?.(read.key, fiber)
             }),
             Effect.succeed(!held),
           )
@@ -130,7 +120,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   // Only an entry its response let be kept: a `no-store` answer was for the level
   // that asked for it, and a resource of its key asks for itself.
   const onceHeld = (read: ResourceRead) =>
-    Option.map(Option.filter(deps.onceOf(read.key, read.asked), (once) => once.storable), (once) => {
+    Option.map(Option.filter(onceOf(read.key, read.asked), (once) => once.storable), (once) => {
       const lifetime = remainingAt(once.lifetime, once.at, clock.currentTimeMillisUnsafe())
       return { data: once.value, stale: lifetime.freshFor === 0, lifetime }
     })
@@ -179,7 +169,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     const key = dataKeyOf(found, url)
     const href = address(url)
     // Drawn with the changes still pending over it: never the base first.
-    const data = yield* deps.shownOver(key, loaded)
+    const data = yield* shownOver(key, loaded)
     const { bound, resources, loads } = yield* bindResources(found, url, data, Option.some(screenId), early)
     const screen: ReadyData = {
       _tag: "Ready",
@@ -354,7 +344,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     for (const part of Option.toArray(Option.filter(partAt(now().screen, found, page), current))) {
       const receipt = {}
       latestRead.set(part.params, receipt)
-      const data = yield* deps.shownOver(key, answer.data)
+      const data = yield* shownOver(key, answer.data)
       yield* Effect.when(
         reconcileResources(part, url, page, data, constFalse, () => latestRead.get(part.params) === receipt && current()),
         Effect.sync(() => !Object.is(part.data, data)),
@@ -367,7 +357,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     read(found, url, Option.none(), true).pipe(
       // Drawn as it arrives; the entry's snapshot follows (a no-store one goes first).
       Effect.tap((answer) => drawnThenRetained(answer,
-        Effect.andThen(Effect.andThen(deps.arrived(dataKeyOf(found, url)), acceptRead(found, url, Option.some(screenId), answer)),
+        Effect.andThen(Effect.andThen(arrived(dataKeyOf(found, url)), acceptRead(found, url, Option.some(screenId), answer)),
           Effect.asVoid(publishWith(({ screen }) => Option.map(Option.liftPredicate(screen, isScreen(screenId)), () => ({ source: "network" as const }))))),
         persistData(found, url, screenId, dataKeyOf(found, url), answer))),
       keepShown,
@@ -379,7 +369,12 @@ export const make = Effect.fnUntraced(function*(deps: {
    * still shows what it showed when asked. */
   const redraw = (part: Part, url: URL, page: Option.Option<ScreenId>, data: unknown) => reconcileResources(part, url, page, data, constFalse)
 
-  return { startResources, bindResources, readyScreen, planBindings, startJobs, retryResource, refreshResources: loadBindings, duringRefresh, acceptRead, revalidate, redraw, shownOver: deps.shownOver }
+  return { startResources, bindResources, readyScreen, planBindings, startJobs, retryResource, refreshResources: loadBindings, duringRefresh, acceptRead, revalidate, redraw, shownOver }
 })
 
 export type Resources = Effect.Success<ReturnType<typeof make>>
+
+/** A screen's resources, for every piece that binds, loads or draws them again. */
+export class ScreenResources extends Context.Service<ScreenResources, Resources>()("effect-router/router/ScreenResources") {}
+
+export const layer = Layer.effect(ScreenResources, make())

@@ -34,11 +34,12 @@ it("discards a deferred publication before it changes either run index", () =>
     const before = screens.now()
     const waiting = yield* Deferred.make<void>()
     const resume = yield* Deferred.make<void>()
-    const runs = Runs.make({
-      now: screens.now,
+    // The runs read the screen from its service: here one whose publications wait.
+    const runs = yield* Runs.make().pipe(Effect.provideService(Screens.ScreenState, {
+      ...screens,
       publishWith: (change) => Effect.andThen(Deferred.succeed(waiting, undefined),
         Effect.andThen(Deferred.await(resume), screens.publishWith(change))),
-    })
+    }))
     let current = true
     const sender = runs.ofSession(() => current)
     const button = {}
