@@ -6,7 +6,7 @@ import type { Scope } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
-import * as Optimism from "../src/core/router/Optimism"
+import * as Optimism from "../src/core/router/actions/Optimism"
 import { testCache } from "./support/defaults"
 import { headless } from "./support/headless"
 

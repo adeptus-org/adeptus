@@ -1,5 +1,5 @@
-import { drawnSlots } from "../src/screen/ViewRegistry"
-import { key as cacheKey } from "../src/core/Store"
+import { drawnSlots } from "../src/screen/view/ViewRegistry"
+import { key as cacheKey } from "../src/core/store/Store"
 // @vitest-environment happy-dom
 // What the outlet decides, tested with values alone: no outlet is mounted here, and
 // the document only makes the nodes the views answer with.
@@ -7,15 +7,15 @@ import { Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { ScreenId } from "../src/core/Ids"
 import { InvalidRouteParams, LoadFailedSchema, RouteNotFound } from "../src/core/errors"
-import type { LayoutScreen, Screen } from "../src/core/router/State"
-import type { ViewRendererShape } from "../src/renderer/ViewRenderer"
+import type { LayoutScreen, Screen } from "../src/core/router/screen/State"
+import type { ViewRendererShape } from "../src/renderer/view/ViewRenderer"
 import { renderer as templateRenderer } from "../src/renderer/template"
 import { Views } from "../src/web/advanced"
-import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../src/screen/OutletPlan"
-import type { Fallbacks, Lookup, Mounted, PageKit } from "../src/screen/OutletPlan"
+import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../src/screen/outlet/OutletPlan"
+import type { Fallbacks, Lookup, Mounted, PageKit } from "../src/screen/outlet/OutletPlan"
 import { templateRenderer as template } from "../src/renderer/template/adapter"
-import { dom } from "../src/screen/View"
-import type { AnyFrameProps, AnyRouteView, ErrorViewProps, ViewTools } from "../src/screen/View"
+import { dom } from "../src/screen/view/View"
+import type { AnyFrameProps, AnyRouteView, ErrorViewProps, ViewTools } from "../src/screen/view/View"
 
 type ScreenData = typeof Screen.Type
 

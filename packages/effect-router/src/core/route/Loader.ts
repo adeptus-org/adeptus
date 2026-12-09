@@ -1,6 +1,6 @@
 import { Effect, Match as Matching, Option } from "effect"
-import { isRouteQuery } from "../RouteQuery"
-import type { AnyRouteQuery } from "../RouteQuery"
+import { isRouteQuery } from "../query/RouteQuery"
+import type { AnyRouteQuery } from "../query/RouteQuery"
 import type { Queries } from "./Queries"
 import type { ErasedSpec, LoadContext } from "./Spec"
 

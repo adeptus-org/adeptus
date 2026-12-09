@@ -2,7 +2,7 @@ import { Layer } from "effect"
 import { Session } from "../../src"
 import { Renderer } from "../../src/advanced"
 import * as TemplateRenderer from "../../src/renderer/template"
-import type { ViewRenderer } from "../../src/renderer/ViewRenderer"
+import type { ViewRenderer } from "../../src/renderer/view/ViewRenderer"
 
 /** What a router with no document asks for besides its routes' services: no session,
  * nothing drawing its screens, and the router's templates for whatever mounts views. */

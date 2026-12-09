@@ -1,12 +1,12 @@
 import { Effect, MutableRef, Option, Schema } from "effect"
-import { cacheFailureOwner, InvalidCacheWrite } from "../CacheKey"
-import { Lookup } from "../Cache"
-import type { CacheSession, Landed, VersionedRead } from "../Cache"
-import { BeforeRefresh, type LoadSession } from "../Loads"
+import { cacheFailureOwner, InvalidCacheWrite } from "../cache/CacheKey"
+import { Lookup } from "../cache/Cache"
+import type { CacheSession, Landed, VersionedRead } from "../cache/Cache"
+import { BeforeRefresh, type LoadSession } from "../loads/Loads"
 import { markNoStore, NoStoreSeen } from "../query/ReadPolicy"
 import { LoadAttempt } from "./LoadAttempt"
 import type { Report } from "./LoadAttempt"
-import type { ReadOptions } from "../CacheContract"
+import type { ReadOptions } from "../cache/CacheContract"
 
 // A read, as the store makes it: what the cache answers, or the load of its key,
 // joined or started, whose answer the cache takes. One session's cache and loads,

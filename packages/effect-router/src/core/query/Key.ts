@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Effect, Exit, Match, Option, Order, Predicate, Schema } from "effect"
-import { synchronousExit } from "../synchronous"
+import { synchronousExit } from "../effect/synchronous"
 import { InvalidQueryArgs } from "../errors"
 import type { Metadata } from "./Types"
 

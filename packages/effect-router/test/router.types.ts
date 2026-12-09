@@ -530,7 +530,7 @@ export const siblingAsks: [Viewer] extends [ServicesOf<typeof unguarded>] ? true
 // A cache of the app's own: what building it fails with and needs are the platform's
 // and the handler's, and its port is one an adapter outside the package implements.
 import { KeyValueStore } from "effect/persistence"
-import type { CacheShape } from "../src/core/Cache"
+import type { CacheShape } from "../src/core/cache/Cache"
 import { ServerRouter } from "../src/server"
 class KvDown extends Data.TaggedError("KvDown") {}
 class Kv extends Context.Service<Kv, { readonly url: string }>()("types/Kv") {}

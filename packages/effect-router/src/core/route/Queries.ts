@@ -1,8 +1,8 @@
 import { Effect, Option, Result } from "effect"
 import type { InvalidQueryArgs } from "../errors"
-import * as Query from "../Query"
-import { isRouteQuery } from "../RouteQuery"
-import type { AnyRouteQuery } from "../RouteQuery"
+import * as Query from "../query/Query"
+import { isRouteQuery } from "../query/RouteQuery"
+import type { AnyRouteQuery } from "../query/RouteQuery"
 import type { Values } from "./Schemas"
 import type { ErasedSpec } from "./Spec"
 

@@ -2,8 +2,8 @@ import { Deferred, Effect, Fiber, Layer, Option, Schema, SchemaGetter, Stream } 
 import { assert, expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
-import { isRouteQuery } from "../src/core/RouteQuery"
-import * as Shipped from "../src/core/router/Shipped"
+import { isRouteQuery } from "../src/core/query/RouteQuery"
+import * as Shipped from "../src/core/router/firstscreen/Shipped"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

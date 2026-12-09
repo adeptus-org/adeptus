@@ -2,7 +2,7 @@ import { Context, Effect, Layer, Result, Schema, SchemaGetter, Option } from "ef
 import { expect, expectTypeOf, it } from "vitest"
 import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, type ServicesOf } from "../src"
 import { Navigation } from "../src/advanced"
-import { match, rootsOf, type Match } from "../src/core/Route"
+import { match, rootsOf, type Match } from "../src/core/route/Route"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

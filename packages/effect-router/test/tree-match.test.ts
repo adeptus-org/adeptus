@@ -5,7 +5,7 @@ import { expect, expectTypeOf, it } from "vitest"
 import { InvalidRouteParams, InvalidSearch, Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import type { TreeMatch } from "../src"
-import { match as routerMatch, rootsOf } from "../src/core/Route"
+import { match as routerMatch, rootsOf } from "../src/core/route/Route"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

@@ -3,7 +3,7 @@
 import { Deferred, Effect, Fiber, MutableRef } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import * as CommitLock from "../src/cache/CommitLock"
+import * as CommitLock from "../src/cache/session/CommitLock"
 
 const run = <A>(body: Effect.Effect<A>) => Effect.runPromise(body.pipe(Effect.provide(TestClock.layer())))
 

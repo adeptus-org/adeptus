@@ -3,5 +3,5 @@
  * browser's (`./Browser`) and the one in memory (`./Memory`).
  */
 export * from "./Navigation"
-export * from "./Browser"
+export * from "./browser/Browser"
 export * from "./Memory"

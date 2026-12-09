@@ -1,7 +1,7 @@
 import { Context, Effect } from "effect"
-import type { CacheRead, ReadOptions } from "../CacheContract"
-import type { CacheShape } from "../CachePort"
-import type { Loads } from "../Loads"
+import type { CacheRead, ReadOptions } from "../cache/CacheContract"
+import type { CacheShape } from "../cache/CachePort"
+import type { Loads } from "../loads/Loads"
 
 
 /** What the store does: its cache's port, read through the loads in flight. */

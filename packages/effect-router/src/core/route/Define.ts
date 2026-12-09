@@ -1,5 +1,5 @@
 import { Boolean as Bool, Duration, Match as Matching, Option, Predicate, Result } from "effect"
-import { dataKeyOfMatch } from "../CacheKey"
+import { dataKeyOfMatch } from "../cache/CacheKey"
 import { buildAction } from "./Actions"
 import type { Actions } from "./Actions"
 import { encoder } from "./Encoder"

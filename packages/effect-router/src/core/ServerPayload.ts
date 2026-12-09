@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { RouteId } from "./Ids"
-import { Lifetime } from "./Store"
+import { Lifetime } from "./store/Store"
 
 /**
  * One entry of a query, shipped from a server's render to the page it renders: the

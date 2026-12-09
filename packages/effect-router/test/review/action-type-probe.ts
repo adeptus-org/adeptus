@@ -1,7 +1,7 @@
 import { Context, Data, Effect } from "effect"
 import { expectTypeOf } from "vitest"
 import { Route, type ServicesOf } from "../../src"
-import type { ActionErrorOf } from "../../src/core/Route"
+import type { ActionErrorOf } from "../../src/core/route/Route"
 
 class Failure extends Data.TaggedError("Failure")<{}> {}
 class Writer extends Context.Service<Writer, { put: () => Effect.Effect<void, Failure> }>()("Writer") {}

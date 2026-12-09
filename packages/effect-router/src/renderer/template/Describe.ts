@@ -4,9 +4,9 @@
  * writer and the DOM read (`Description`).
  */
 import { Array as Arr, Effect, Match, MutableHashMap, Option, Predicate, Record, Result, Schema } from "effect"
-import type { RegionWriter } from "../ViewRenderer"
+import type { RegionWriter } from "../view/ViewRenderer"
 import { htmlOf } from "./TemplateHtml"
-import type { ResourceState } from "../../core/Route"
+import type { ResourceState } from "../../core/route/Route"
 import { voidTags } from "../Html"
 import { RegionId, regionAttributes } from "../Markers"
 import type { RenderId } from "../Markers"

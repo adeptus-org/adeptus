@@ -1,7 +1,7 @@
 // What `router.navigate` waits for: told once, by the attempt that speaks for it now.
 import { Effect, Fiber, Result } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Operations from "../src/core/router/Operations"
+import * as Operations from "../src/core/router/navigation/Operations"
 
 describe("an awaited navigation", () => {
   it("a redirect hands it to the next attempt: the attempt it replaced answers nobody", () =>

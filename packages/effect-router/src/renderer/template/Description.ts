@@ -4,8 +4,8 @@
  * (`TemplateHtml`, `TemplateDom`) and the template (`Template`) all read it.
  */
 import { Option, Predicate, Schema } from "effect"
-import type { ViewTools } from "../View"
-import type { RegionWriter } from "../ViewRenderer"
+import type { ViewTools } from "../view/View"
+import type { RegionWriter } from "../view/ViewRenderer"
 
 // Names ----------------------------------------------------------------------------
 

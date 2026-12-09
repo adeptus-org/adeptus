@@ -1,6 +1,6 @@
 import { Boolean as Bool, Cause, Context, Effect, Fiber, Option } from "effect"
-import { Loads } from "../core/Loads"
-import * as Store from "../core/Store"
+import { Loads } from "../core/loads/Loads"
+import * as Store from "../core/store/Store"
 
 /** The current HTTP request, available to guards and loaders during a server operation. */
 export const CurrentRequest = Context.Reference<Option.Option<Request>>("effect-router/ServerRequest", { defaultValue: () => Option.none() })

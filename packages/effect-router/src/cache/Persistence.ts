@@ -1,8 +1,8 @@
 import { Boolean as Bool, Effect, Exit, Option, PrimaryKey, Record, Schema } from "effect"
 import { KeyValueStore, Persistable, Persistence } from "effect/persistence"
 import type { Random } from "effect"
-import { VersionToken } from "../core/CacheContract"
-import type { Codec } from "../core/CacheContract"
+import { VersionToken } from "../core/cache/CacheContract"
+import type { Codec } from "../core/cache/CacheContract"
 
 /** How long the store keeps a value at most, whatever its response said. */
 const STORED_FOR_MILLIS = 7 * 24 * 60 * 60 * 1000

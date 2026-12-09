@@ -1,7 +1,7 @@
 import { Effect, Schema, Option } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../../src"
-import { match, rootsOf } from "../../src/core/Route"
+import { match, rootsOf } from "../../src/core/route/Route"
 
 it("href encodes the domain type and match decodes to the same number", () => {
  const route=Route.define({id:"p",params:Schema.Struct({id:Schema.FiniteFromString}),load:({params})=>Effect.succeed(params.id)})

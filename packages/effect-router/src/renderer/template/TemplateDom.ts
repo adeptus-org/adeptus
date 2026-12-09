@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Match, MutableRef, Option, Predicate } from "effect"
-import type { ViewTools } from "../View"
-import { withLifetime } from "../View"
+import type { ViewTools } from "../view/View"
+import { withLifetime } from "../view/View"
 import { voidTags } from "../Html"
 import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
 import { isElement } from "../Nodes"

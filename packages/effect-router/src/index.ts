@@ -22,7 +22,7 @@ export {
   ResourceState,
   Route,
   Values,
-} from "./core/Route"
+} from "./core/route/Route"
 export type {
   AnyGuard,
   Guard,
@@ -60,10 +60,10 @@ export type {
   UnknownAddress,
   LayoutMatch,
   ValidEntries,
-} from "./core/Route"
+} from "./core/route/Route"
 export type { MountedRoute } from "./core/route/Mount"
-export { Router } from "./core/Router"
-export * as ActionState from "./core/ActionState"
+export { Router } from "./core/router/Router"
+export * as ActionState from "./core/router/actions/ActionState"
 export {
   ActionRun,
   ActionRunStatus,
@@ -84,17 +84,17 @@ export {
   RouterState,
   Screen,
   Source,
-} from "./core/router/State"
+} from "./core/router/screen/State"
 export type {
   Drawing as RouterDrawing, FirstScreenHost as RouterFirstScreen, Navigator as RouterNavigator, Router as RouterService, RouterOptions,
   ServiceClass as RouterClass,
-} from "./core/Router"
-export type { ActionRunOf, LayoutScreenOf, LayoutsOf } from "./core/router/State"
-export type { CacheKey } from "./core/Store"
-export type { RouteQuery } from "./core/RouteQuery"
+} from "./core/router/Router"
+export type { ActionRunOf, LayoutScreenOf, LayoutsOf } from "./core/router/screen/State"
+export type { CacheKey } from "./core/store/Store"
+export type { RouteQuery } from "./core/query/RouteQuery"
 /** The router's own queries: data loaded by its arguments and shared, kept in its store. */
-export * as Query from "./core/Query"
+export * as Query from "./core/query/Query"
 /** Whose data the router holds: the app's session publishes it, the router follows it. */
 export * as Session from "./core/Session"
 
-export { FormAction, FormRequestError } from "./core/FormAction"
+export { FormAction, FormRequestError } from "./core/route/FormAction"

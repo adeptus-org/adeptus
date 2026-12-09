@@ -1,9 +1,9 @@
 import { Boolean as Bool, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
-import type { Cache } from "../../src/core/Cache"
-import type { Loads } from "../../src/core/Loads"
+import type { Cache } from "../../src/core/cache/Cache"
+import type { Loads } from "../../src/core/loads/Loads"
 import * as Caches from "../../src/cache"
-import * as Store from "../../src/core/Store"
+import * as Store from "../../src/core/store/Store"
 
 /** The suite runs with the router's default cache, one that keeps nothing, unless
  * `EFFECT_ROUTER_TEST_CACHE=memory` asks for the memory one: a test that checks what a

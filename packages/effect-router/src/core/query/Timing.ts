@@ -1,11 +1,11 @@
 import { Array as Arr, Boolean as Bool, Clock, Context, Effect, MutableRef, Option, Ref } from "effect"
-import * as Freshness from "../Freshness"
-import type { FreshnessMode } from "../Freshness"
+import * as Freshness from "../cache/Freshness"
+import type { FreshnessMode } from "../cache/Freshness"
 import type { Fetch, Metadata } from "./Types"
 import { markNoStore, NoStoreSeen } from "./ReadPolicy"
 import { LoadAttempt } from "../store/LoadAttempt"
-import { remainingAt } from "../CacheContract"
-import type { Lifetime } from "../CacheContract"
+import { remainingAt } from "../cache/CacheContract"
+import type { Lifetime } from "../cache/CacheContract"
 
 /** An entry's timing as its query reads it: what the response said (or its
  * `staleTime`), never drawn stale when the query waits (`whenStale: "wait"`). */

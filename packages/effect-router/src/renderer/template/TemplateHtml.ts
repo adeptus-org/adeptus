@@ -1,7 +1,7 @@
 import { Option, Result } from "effect"
 import { escapeAttribute, escapeText, voidTags } from "../Html"
 import { noSlots, rootAttributes, slotAttributes, type Slots } from "../Markers"
-import type { RenderedView, ServerViewTarget } from "../ViewRenderer"
+import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import type { Described, Description } from "./Description"
 import { InvalidTemplate } from "./errors"
 
