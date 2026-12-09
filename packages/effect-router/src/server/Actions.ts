@@ -1,9 +1,10 @@
-import { Cause, Effect, Option, Predicate, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Data, Effect, Match, Option, Predicate, Schema } from "effect"
 import type { Context, Scope } from "effect"
 import { InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType } from "../core/FormAction"
 import type { Definition } from "../core/FormAction"
-import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, runGuards } from "../core/Route"
+import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, runGuards } from "../core/Route"
+import { intentOf } from "../core/router/Actions"
 import type { ActionFields, AnyRoute, DecodedMatch, FormContract, GivesOf, GuardServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/Route"
 import { runRequest } from "./Request"
 import type { Ports } from "../core/Store"
@@ -57,14 +58,28 @@ function ownedBy<Rt extends AnyRoute>(at: GuardedAddress, route: Rt): at is Guar
 const problem = (message: string, status: number) => new Response(message, {
   status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "private, no-store" },
 })
+
+/** A submission answered before its action gives an answer of its own: the response it ends with. */
+class Answered extends Data.TaggedError("Answered")<{ readonly response: Response }> {}
+const answered = (response: Response) => new Answered({ response })
+const refuse = (message: string, status: number) => answered(problem(message, status))
+/** Goes on when `ok`; otherwise the submission ends with `answer`. */
+const require = (ok: boolean, answer: () => Answered): Effect.Effect<void, Answered> =>
+  Bool.match(ok, { onTrue: () => Effect.void, onFalse: () => Effect.fail(answer()) })
+/** The response a submission ends with, answered early or not. */
+const settled = <R>(submission: Effect.Effect<Response, Answered, R>): Effect.Effect<Response, never, R> =>
+  Effect.catchTag(submission, "Answered", ({ response }) => Effect.succeed(response))
 const json = (tag: "Success" | "Failure", value: unknown, status: number) =>
   new Response(JSON.stringify({ _tag: tag, value }), {
     status, headers: { "content-type": actionMediaType, "cache-control": "private, no-store", vary: "Accept, Cookie" },
   })
 function redirect(to: string, request: Request) {
   const url = new URL(to, request.url)
-  if (url.origin !== new URL(request.url).origin) return problem("Invalid form redirect", 500)
-  return new Response(null, { status: 303, headers: { location: (url.pathname.startsWith("//") ? url.href : url.pathname + url.search + url.hash), "cache-control": "private, no-store" } })
+  const location = Bool.match(url.pathname.startsWith("//"), { onTrue: () => url.href, onFalse: () => url.pathname + url.search + url.hash })
+  return Bool.match(url.origin === new URL(request.url).origin, {
+    onTrue: () => new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store" } }),
+    onFalse: () => problem("Invalid form redirect", 500),
+  })
 }
 
 /** A retryable native form. Only app-declared fields are shown; error text never echoes submitted secrets. */
@@ -86,40 +101,53 @@ export const bind = <Rt extends AnyRoute, I extends Schema.Codec<unknown, Action
 ): Binding<Exclude<R, GivesOf<Rt>>> => {
   const form = { [contractOf]: definition[contractOf], input: definition.input, success: definition.success, error: definition.error }
   return new Binding(route, intent, form,
-    Effect.fnUntraced(function*(at: GuardedAddress, enhanced: boolean) {
-      if (!ownedBy(at, route)) return problem("Form bound to a different route", 500)
-      const values = formFields(at.formData)
-      const input = yield* Effect.result(Schema.decodeUnknownEffect(form.input, { errors: "all" })(values))
-      if (input._tag === "Failure") {
-        if (enhanced) return problem("Invalid form fields", 422)
-        const paths = validationIssues(input.failure.issue).flatMap(issue => issue.path.slice(0, 1))
-        return invalid(at.request, intent, values, options.fields ?? [], paths)
+    (at: GuardedAddress, enhanced: boolean) => settled(Effect.gen(function*() {
+      const owned = yield* Effect.fromOption(
+        Option.liftPredicate(at, (candidate) => ownedBy(candidate, route)),
+        () => refuse("Form bound to a different route", 500),
+      )
+      const values = formFields(owned.formData)
+      const fields = options.fields ?? []
+      const input = yield* Schema.decodeUnknownEffect(form.input, { errors: "all" })(values).pipe(
+        Effect.mapError((failure) => answered(Bool.match(enhanced, {
+          onTrue: () => problem("Invalid form fields", 422),
+          onFalse: () => invalid(owned.request, intent, values, fields, validationIssues(failure.issue).flatMap((issue) => issue.path.slice(0, 1))),
+        }))),
+      )
+      const { match: { params, search }, request, formData } = owned
+      const context: Context.Context<GivesOf<Rt>> = owned.context
+      // The action's own error, as the response a refused submission gets.
+      const refusal = (error: E["Type"]): Effect.Effect<Response> => {
+        const status = options.errorStatus?.(error) ?? 422
+        return Match.value({ valid: Number.isInteger(status) && status >= 400 && status <= 599, enhanced, unprocessable: status === 422 }).pipe(
+          Match.when({ valid: false }, () => Effect.succeed(problem("Invalid action error status", 500))),
+          Match.when({ enhanced: false, unprocessable: true }, () => Effect.succeed(invalid(request, intent, values, fields, []))),
+          Match.when({ enhanced: false }, () => Effect.succeed(problem("Form submission refused", status))),
+          Match.orElse(() => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(error).pipe(Effect.orDie), (value) => json("Failure", value, status))),
+        )
       }
-      const { match: { params, search }, request, formData } = at
-      const context: Context.Context<GivesOf<Rt>> = at.context
-      const result = yield* Effect.result(Effect.provide(run({ params, search, request, formData, input: input.success }), context))
-      if (result._tag === "Failure") {
-        const status = options.errorStatus?.(result.failure) ?? 422
-        if (!Number.isInteger(status) || status < 400 || status > 599) return problem("Invalid action error status", 500)
-        if (!enhanced) return status === 422 ? invalid(at.request, intent, values, options.fields ?? [], []) : problem("Form submission refused", status)
-        const value = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(result.failure).pipe(Effect.orDie)
-        return json("Failure", value, status)
-      }
-      if (!enhanced) return redirect(options.redirect ?? at.request.url, at.request)
-      const value = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(result.success).pipe(Effect.orDie)
-      return json("Success", value, 200)
-    }))
+      const success = yield* Effect.provide(run({ params, search, request, formData, input }), context).pipe(
+        Effect.catch((error) => Effect.flatMap(refusal(error), (response) => Effect.fail(answered(response)))),
+      )
+      return yield* Bool.match(enhanced, {
+        onTrue: () => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(success).pipe(Effect.orDie), (value) => json("Success", value, 200)),
+        onFalse: () => Effect.succeed(redirect(options.redirect ?? request.url, request)),
+      })
+    })))
 }
 
 /** Native forms carry Origin. A same-origin Fetch Metadata header or Referer also works for hosts that omit it. */
 function sameOrigin(request: Request) {
   const url = new URL(request.url)
-  const origin = request.headers.get("origin")
+  const origin = Option.fromNullOr(request.headers.get("origin"))
   const site = request.headers.get("sec-fetch-site")
-  if (site === "cross-site" || (origin !== null && origin !== url.origin)) return false
-  if (origin !== null || site === "same-origin") return true
-  const referer = request.headers.get("referer")
-  return referer !== null && URL.canParse(referer) && new URL(referer).origin === url.origin
+  const referer = Option.filter(Option.fromNullOr(request.headers.get("referer")), URL.canParse)
+  return Match.value({ site, origin }).pipe(
+    Match.when({ site: "cross-site" }, () => false),
+    Match.when(({ origin }) => Option.isSome(origin), ({ origin }) => Option.contains(origin, url.origin)),
+    Match.when({ site: "same-origin" }, () => true),
+    Match.orElse(() => Option.exists(referer, (from) => new URL(from).origin === url.origin)),
+  )
 }
 
 /** Creates a dispatcher for this app's explicit server bindings, independent of its read-only HTML handler. */
@@ -135,34 +163,36 @@ export const handler = <Routes extends AnyRoute, Services, Reads, R>(tree: Route
     actions.set(binding.intent, binding)
     registered.set(binding.route, actions)
   }
-  const dispatch = Effect.fn("ServerActions.dispatch")(function*(request: Request) {
-    if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } })
-    if (!sameOrigin(request)) return problem("Cross-origin submission refused", 403)
+  const dispatch = (request: Request) => settled(Effect.gen(function*() {
+    yield* require(request.method === "POST", () => answered(new Response(null, { status: 405, headers: { allow: "POST" } })))
+    yield* require(sameOrigin(request), () => refuse("Cross-origin submission refused", 403))
     const url = new URL(request.url)
-    const chain = yield* addressChain(rootsOf(tree), url)
-    if (Option.isNone(chain)) return problem("Unknown route", 404)
-    const { layouts, page } = chain.value
-    if (page._tag !== "Decoded") return problem("Invalid address", 400)
-    const parsed = yield* Effect.result(Effect.tryPromise({ try: () => request.formData(), catch: () => "Invalid form data" }))
-    if (parsed._tag === "Failure") return problem(parsed.failure, 400)
-    const formData = parsed.success
-    const intent = formData.get("intent")
-    const branch = [...layouts, page]
-    if (typeof intent !== "string") return problem("Missing action", 400)
-    const at = branch.findLast(entry => Object.hasOwn(entry.route.actionsOf, intent))
-    const binding = at && registered.get(at.route.descriptor)?.get(intent)
-    if (!at || !binding) return problem("Unknown action", 404)
+    const { layouts, page } = yield* Effect.fromOption(yield* addressChain(rootsOf(tree), url), () => refuse("Unknown route", 404))
+    const decoded = yield* Effect.fromOption(Option.liftPredicate(page, isDecoded), () => refuse("Invalid address", 400))
+    const formData = yield* Effect.tryPromise({ try: () => request.formData(), catch: () => refuse("Invalid form data", 400) })
+    const intent = yield* Effect.fromOption(intentOf(formData), () => refuse("Missing action", 400))
+    const branch = [...layouts, decoded]
+    const at = yield* Effect.fromOption(Arr.findLast(branch, (entry) => Object.hasOwn(entry.route.actionsOf, intent)), () => refuse("Unknown action", 404))
+    const binding = yield* Effect.fromOption(Option.fromNullishOr(registered.get(at.route.descriptor)?.get(intent)), () => refuse("Unknown action", 404))
     const context = yield* Effect.context<GuardServicesOf<Routes> | R | Scope.Scope | Ports>()
     // A layout action inherits the same guards and services as its enhanced submission.
     const guarded = yield* runGuards(branch.slice(0, branch.indexOf(at) + 1), url, context)
     const enhanced = request.headers.get("accept")?.split(",").some(type => type.split(";")[0].trim() === actionMediaType) ?? false
-    if (guarded._tag === "Redirect") return enhanced ? problem("Authorization required", 403) : redirect(guarded.href, request)
-    if (guarded._tag === "Refused") return Option.isSome(Cause.findErrorOption(guarded.cause)) ? problem("Access denied", 403) : problem("Form submission failed", 500)
-    return yield* binding[execute]({ match: at, context: guarded.context, formData, request }, enhanced)
-  })
+    return yield* Match.valueTags(guarded, {
+      Redirect: ({ href }) => Effect.succeed(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(href, request) })),
+      Refused: ({ cause }) => Effect.succeed(Option.match(Cause.findErrorOption(cause), {
+        onSome: () => problem("Access denied", 403),
+        onNone: () => problem("Form submission failed", 500),
+      })),
+      Open: ({ context }) => binding[execute]({ match: at, context, formData, request }, enhanced),
+    })
+  })).pipe(Effect.withSpan("ServerActions.dispatch"))
   return (request: Request) => runRequest(request, dispatch(request)).pipe(
     Effect.provideService(CurrentTree, Option.some(tree)),
-    Effect.catchCause(cause => Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.as(Effect.logError("Form submission failed", cause), problem("Form submission failed", 500))),
+    Effect.catchCause(cause => Bool.match(Cause.hasInterruptsOnly(cause), {
+      onTrue: () => Effect.interrupt,
+      onFalse: () => Effect.as(Effect.logError("Form submission failed", cause), problem("Form submission failed", 500)),
+    })),
   )
 }
 

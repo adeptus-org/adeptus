@@ -15,8 +15,8 @@ export interface Starting {
 }
 
 /** A refresh can only share work that began after the change it is refreshing. */
-export const BeforeRefresh = Context.Reference<WeakSet<Fiber.Fiber<unknown, unknown>> | undefined>(
-  "effect-router/BeforeRefresh", { defaultValue: () => undefined },
+export const BeforeRefresh = Context.Reference<Option.Option<WeakSet<Fiber.Fiber<unknown, unknown>>>>(
+  "effect-router/BeforeRefresh", { defaultValue: () => Option.none() },
 )
 
 /** The loads of one session. */

@@ -57,7 +57,7 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
     Effect.gen(function*() {
       const running = yield* loads.inFlight(name)
       const earlier = yield* BeforeRefresh
-      const joined = Option.filter(running, (fiber) => !earlier?.has(fiber) && (!options.force || cache.joinable(name)))
+      const joined = Option.filter(running, (fiber) => !Option.exists(earlier, (set) => set.has(fiber)) && (!options.force || cache.joinable(name)))
       const fiber = yield* Option.match(joined, {
         onSome: Effect.succeed,
         onNone: () => loads.start(name, cache.begin(name, () => loads.loading(name)), (from) => load(name, options, from), {
