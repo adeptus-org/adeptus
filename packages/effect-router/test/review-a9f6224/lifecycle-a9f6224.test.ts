@@ -4,8 +4,9 @@ import { expect, it } from "vitest"
 import { Route, Router, Session } from "../../src"
 import { Store, Navigation } from "../../src/advanced"
 import { layerMemory } from "../support/defaults"
-const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Store.Ports | Session.SessionIdentity | Navigation.Navigation | Scope.Scope>) =>
-  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/"))))
+import { headless, type Drawing } from "../support/headless"
+const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Navigation.Navigation | Scope.Scope>) =>
+  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(Navigation.layerMemory("https://app.test/"))))
 const fulfilled = (read: () => boolean) => Effect.promise(() => expect.poll(read, { interval: 5, timeout: 400 }).toBe(true))
 
 it("an action ending in pure interruption keeps interruption out of the application failure channel", () => run(Effect.gen(function* () {

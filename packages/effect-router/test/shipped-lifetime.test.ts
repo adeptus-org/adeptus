@@ -4,13 +4,14 @@ import { Effect, Layer, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, memoryCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 let fetches = 0
 class Feed extends Query.Service<Feed>()("test/lifetime/Feed", { success: Schema.String, freshness: "http" }) {
@@ -28,7 +29,7 @@ const app = WebRouter.define({ router: routerOf(routes), pages: { feed: { views:
 
 it("an adopted entry is fresh for what its response said (max-age=2), not the query's 30 seconds", async () => {
   const handle = served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
-  const html = await Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request("https://app.test/feed")), (response) => Effect.promise(() => response.text())).pipe(Effect.provide(Feed.layer)), Session.anonymous))
+  const html = await Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request("https://app.test/feed")), (response) => Effect.promise(() => response.text())).pipe(Effect.provide(Feed.layer)), headless))
   const raw = payloadText(html)
   const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw)
   expect(payload.entries[0]?.lifetime.freshFor).toBeLessThanOrEqual(2000)
@@ -46,5 +47,5 @@ it("an adopted entry is fresh for what its response said (max-age=2), not the qu
     // Three seconds later, past its max-age: no longer fresh, so a read loads it again.
     yield* TestClock.adjust("3 seconds")
     expect(yield* Feed.get({})).toBe("feed 2")
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Feed.layer)), Effect.provide(TestClock.layer())), Session.anonymous))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Feed.layer)), Effect.provide(TestClock.layer())), headless))
 })

@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
-import { LinkStatus, Route, Session } from "../src"
+import { LinkStatus, Route } from "../src"
 import type { AnyRoute, RouterService } from "../src"
 import { Navigation } from "../src/advanced"
 import { Page, WebRouter } from "../src/web"
 import type { Definition, Draw } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -106,7 +107,7 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
     expect(lazy.module.loads).toBe(2)
     expect(host.textContent).toBe("ready target")
     yield* close
-  }), Session.anonymous)))
+  }), headless)))
 
 it("fails an immediate commit whose module cannot be had, drawn by the app's views, and draws the page on a retry", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -141,4 +142,4 @@ it("fails an immediate commit whose module cannot be had, drawn by the app's vie
     yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("ready feed"))
     expect(memory.entries()).toEqual(["/", "/feed"])
     yield* close
-  }), Session.anonymous)))
+  }), headless)))

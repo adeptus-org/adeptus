@@ -3,7 +3,7 @@
 import { Context, Effect, Exit, Layer, Schema } from "effect"
 import { parseHTML } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
@@ -11,6 +11,7 @@ import type { AnyRoute, RouterService } from "../src"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, testCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class CurrentUser extends Context.Service<CurrentUser, { readonly name: string }>()("test/guards/CurrentUser") {}
 class Forbidden extends Schema.TaggedError<Forbidden>()("Forbidden", { where: Schema.Literals(["origin", "destination"]) }) {}
@@ -67,7 +68,7 @@ const run = <A>(start: string, a: ReturnType<typeof app>, body: (router: RouterS
     const router = yield* Router.make({ routes: Route.tree(a.routes) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     yield* settle(router)
     return yield* body(router, memory)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))))
 
 describe("guards", () => {
   it("give their branch what it reads with, each guard using what the one before gave", () => {
@@ -156,7 +157,7 @@ describe("guards", () => {
       },
     })
     const handle = served(ServerRouter.handler(site, { cache: testCache }), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
-    const response = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/admin/users")), Session.anonymous))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/admin/users")), headless))
     expect(response.status).toBe(302)
     expect(response.headers.get("location")).toBe("https://app.test/login")
     expect(a.log.filter((line) => line.startsWith("load"))).toEqual([])

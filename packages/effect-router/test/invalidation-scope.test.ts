@@ -4,11 +4,12 @@
 import { Effect, Layer, Schema } from "effect"
 import type { Scope } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { testCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
-const platform = Layer.mergeAll(Store.layer.pipe(Layer.provideMerge(testCache)), Session.anonymous, Navigation.layerMemory("https://app.test/"))
+const platform = Layer.mergeAll(Store.layer.pipe(Layer.provideMerge(testCache)), headless, Navigation.layerMemory("https://app.test/"))
 const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<typeof platform>>) =>
   Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(platform)))
 const settle = Effect.sleep("30 millis")

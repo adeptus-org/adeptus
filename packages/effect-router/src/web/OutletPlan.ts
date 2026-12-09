@@ -2,7 +2,6 @@ import { Array as Arr, Boolean as Bool, Match, Option, Predicate, Schema } from 
 import { ViewUnavailable } from "../core/errors"
 import type { LoadError, RouteNotFound } from "../core/errors"
 import type { RouteId } from "../core/Ids"
-import { ViewRenderer } from "../renderer/ViewRenderer"
 import type { ViewRendererShape } from "../renderer/ViewRenderer"
 import { sameLayout } from "../core/router/Parts"
 import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../core/router/State"
@@ -177,7 +176,7 @@ const drawReady = <E>(screen: ReadyData, views: Lookup, fallbacks: Fallbacks<E>,
  * Every kind of screen is answered: a new one does not compile until it is drawn.
  */
 export const pageOf = <E>(
-  screen: ScreenData<E>, views: Lookup, fallbacks: Fallbacks<NoInfer<E>>, renderer: ViewRendererShape = ViewRenderer.defaultValue(),
+  screen: ScreenData<E>, views: Lookup, fallbacks: Fallbacks<NoInfer<E>>, renderer: ViewRendererShape,
 ): PageDraw =>
   Match.valueTags(screen, {
     NotFound: (screen): PageDraw => ({ tools, adopt }) => renderer.mount(fallbacks.notFound, { ...tools, error: screen.error }, adopt),
@@ -223,7 +222,7 @@ export type FramePlan = typeof FramePlan.Type
 const framed = Screen.isAnyOf(["Loading", "Ready", "Failed"])
 
 export const frameOf = (
-  screen: ScreenData, mounted: Option.Option<MountedFrame>, views: Lookup, renderer: ViewRendererShape = ViewRenderer.defaultValue(),
+  screen: ScreenData, mounted: Option.Option<MountedFrame>, views: Lookup, renderer: ViewRendererShape,
 ): FramePlan =>
   Option.liftPredicate(screen, framed).pipe(
     Option.flatMap((own) =>
@@ -281,7 +280,7 @@ const pageContent: (screen: ScreenData) => Option.Option<Content> = Screen.match
  * layouts that stay; a layout that changes takes the frame and the page under it.
  */
 export const plan = <E>(
-  mounted: Mounted, screen: ScreenData<E>, views: Lookup, fallbacks: Fallbacks<NoInfer<E>>, renderer: ViewRendererShape = ViewRenderer.defaultValue(),
+  mounted: Mounted, screen: ScreenData<E>, views: Lookup, fallbacks: Fallbacks<NoInfer<E>>, renderer: ViewRendererShape,
 ): Plan => {
   const layouts = layoutsOf(screen)
   const kept = keptLayouts(mounted.levels, layouts, views)

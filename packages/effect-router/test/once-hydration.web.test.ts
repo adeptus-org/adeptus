@@ -11,6 +11,7 @@ import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { testCache } from "./support/defaults"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const fetched = { server: [] as Array<string>, client: [] as Array<string> }
 let side: "server" | "client" = "server"
@@ -58,7 +59,7 @@ const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentS
 /** The server's document for an address, written into the test's own document. */
 const serve = async (href: string) => {
   side = "server"
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), headless))
   const parsed = new DOMParser().parseFromString(await response.text(), "text/html")
   document.body.innerHTML = parsed.body.innerHTML
   side = "client"

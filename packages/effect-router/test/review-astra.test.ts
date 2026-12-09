@@ -13,12 +13,13 @@ import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, storeLayer, testCache } from "./support/defaults"
+import { drawsNothing, headless, type Drawing } from "./support/headless"
 
 const withClock = <A, R>(body: Effect.Effect<A, unknown, R>, layer: Layer.Layer<any>) =>
   Effect.runPromise(Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     return yield* body
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, layer)), Effect.provide(TestClock.layer())))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, layer)), Effect.provide(TestClock.layer())))
 
 describe("a query built from one that must be revalidated at once", () => {
   it("is not reused past it: the next read asks the origin again", async () => {
@@ -65,7 +66,7 @@ describe("a session change whose cleanup fails", () => {
         load: () => Route.query(Inbox, {}),
       })
       const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-      const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, storeLayer, Session.fromRef(signedIn)))
+      const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, storeLayer, Layer.merge(Session.fromRef(signedIn), drawsNothing)))
       const memory = yield* Navigation.makeMemory("https://app.test/inbox")
       const router = yield* Router.make({ routes: Route.tree([{ path: "/inbox", route: inbox }, { path: "/", route: home }]) }).pipe(
         Effect.provide(services),
@@ -103,7 +104,7 @@ describe("a streamed resource that is interrupted on its own", () => {
     const handle = served(ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), { cache: testCache,
       // Held until the body ends: a late resource's fetch outlives the handler's Effect.
       requestLayer: () => Layer.mergeAll(Shell.layer, Broken.layer, Sound.layer)}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
-    const response = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/")), Session.anonymous))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/")), headless))
     const reader = response.body!.getReader()
     const decoder = new TextDecoder()
     const first = await reader.read()
@@ -155,8 +156,8 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
       return router
     })
   type World = ReturnType<typeof world>
-  const run = (w: World, body: Effect.Effect<void, unknown, Scope.Scope | Store.Store | Store.Ports | Session.SessionIdentity | Layer.Success<World["Feed"]["layer"]> | Layer.Success<World["Shell"]["layer"]>>) =>
-    Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, w.Feed.layer, w.Shell.layer)), Effect.provide(TestClock.layer())))
+  const run = (w: World, body: Effect.Effect<void, unknown, Scope.Scope | Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Layer.Success<World["Feed"]["layer"]> | Layer.Success<World["Shell"]["layer"]>>) =>
+    Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, w.Feed.layer, w.Shell.layer)), Effect.provide(TestClock.layer())))
 
   it("within its max-age: drawn and read without the origin", () => {
     const w = world()
@@ -249,7 +250,7 @@ describe("an action saved once whose invalidates throws", () => {
       yield* Effect.sleep("20 millis")
       expect(writes).toBe(1)
       expect(loads).toBe(2)
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/")))), headless)))
 })
 
 describe("a route whose own key throws", () => {

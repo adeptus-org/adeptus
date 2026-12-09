@@ -6,6 +6,7 @@ import { app } from "./app/app"
 import { ProjectApi } from "./app/api"
 import { projectEdit, renameForm } from "./app/projects/routes"
 import { servicesForRequest, statusForScreen } from "./app/services.server"
+import * as Templates from "effect-router/renderer/template"
 
 // The demo's server entry: what the Vite development server loads
 // for each page request. The client uses the same templates.
@@ -20,7 +21,7 @@ export function render(request: Request, template: string, transport?: ApiTransp
     requestLayer: request => servicesForRequest(request, transport),
     status: statusForScreen,
   })
-  return Effect.runPromise(handle(request).pipe(Effect.provide(DocumentShell.layer(template))))
+  return Effect.runPromise(handle(request).pipe(Effect.provide(Layer.merge(DocumentShell.layer(template), Templates.layer))))
 }
 
 const projectActions = ServerActions.handler(app.tree, [

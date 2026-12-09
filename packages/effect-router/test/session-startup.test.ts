@@ -9,6 +9,7 @@ import { Query, Route, Router, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import type { AnyRoute, RouterService } from "../src"
 import { storeLayer } from "./support/defaults"
+import { drawsNothing, type Drawing } from "./support/headless"
 
 const settle = (router: RouterService<AnyRoute>) =>
   Effect.gen(function*() {
@@ -16,12 +17,12 @@ const settle = (router: RouterService<AnyRoute>) =>
     while (router.snapshot().pending || router.snapshot().screen._tag === "Loading") yield* Effect.sleep("5 millis")
   })
 
-const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore>) =>
+const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Drawing>) =>
   Effect.runPromise(
     Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       return yield* body
-    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory), Effect.provide(TestClock.layer())),
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(KeyValueStore.layerMemory, drawsNothing)), Effect.provide(TestClock.layer())),
   )
 
 describe("a session that changes as the router starts", () => {

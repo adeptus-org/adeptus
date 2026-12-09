@@ -2,9 +2,10 @@ import { Boolean as Bool, Deferred, Effect, Exit, Fiber, Layer, PubSub, Schema, 
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)))
@@ -142,7 +143,7 @@ it("the adopted route entry can be expired by query name before a network read",
     expect(calls).toBeGreaterThan(0)
   })
   yield* program.pipe(Effect.provide(Navigation.layerMemory("https://app.test/")), Effect.provide(Feed.toLayer(() => Effect.sync(() => { calls++; return "fresh" }))), Store.provide(service))
-}), Session.anonymous)))
+}), headless)))
 
 // A decision (NOTES.md, frescura por HTTP): no-cache is drawn while it is validated.
 it("a history snapshot of a no-cache answer is drawn at once in a new document, and validated behind it", () => run(Effect.provide(Effect.gen(function*() {
@@ -173,7 +174,7 @@ it("a history snapshot of a no-cache answer is drawn at once in a new document, 
   expect(second.router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "old" })
   yield* Deferred.succeed(release, undefined)
   yield* Stream.runHead(Stream.filter(second.router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "new"))
-}), Session.anonymous)))
+}), headless)))
 
 it.each(["no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) => run(Effect.provide(Effect.gen(function*() {
   const release = yield* Deferred.make<void>()
@@ -194,7 +195,7 @@ it.each(["no-store"])("a revalidation that says %s removes the previous history 
   yield* Deferred.succeed(release, undefined)
   yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "private"))
   expect(memory.state()).not.toHaveProperty(["effect-router", "data"])
-}).pipe(Effect.provide(TestClock.layer())), Session.anonymous)))
+}).pipe(Effect.provide(TestClock.layer())), headless)))
 
 it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wait for validation (%j)", (stamp) => run(Effect.provide(Effect.gen(function*() {
   class Details extends Query.Service<Details>()("audit/Details", { success: Schema.String, freshness: "http" }) {}
@@ -219,7 +220,7 @@ it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wa
   yield* Deferred.await(started)
   expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", resources: { details: { _tag: "Loading" } } })
   yield* Deferred.succeed(release, undefined)
-}).pipe(Effect.provide(TestClock.layer())), Session.anonymous)))
+}).pipe(Effect.provide(TestClock.layer())), headless)))
 
 it("collects idle entries and preserves visible keys", () => run(Effect.gen(function*() {
   const store = yield* Caches.make

@@ -2,7 +2,7 @@
 import { Deferred, Effect, Layer, Option, Schema } from "effect"
 import { BrowserHost, Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, expectTypeOf, it, vi } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { rendererViews, rootAttributes, ViewRenderer } from "../src/renderer"
 import type { ViewTools } from "../src/renderer"
@@ -14,6 +14,7 @@ import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { memoryCache, testCache } from "./support/defaults"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const template = '<!doctype html><html><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>'
 const url = "https://renderer.test/"
@@ -86,8 +87,8 @@ it("installs Effect UI through a layer, hydrates its own HTML and updates the sa
   const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { detail: { views: { ready } } } })
   const handle = served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(template))
   const [custom, standard] = await Promise.all([
-    Effect.runPromise(Effect.provide(handle(new Request(url)).pipe(Effect.provide(effectUi)), Session.anonymous)),
-    Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous)),
+    Effect.runPromise(Effect.provide(handle(new Request(url)).pipe(Effect.provide(effectUi)), headless)),
+    Effect.runPromise(Effect.provide(handle(new Request(url)), headless)),
   ])
   const standardDoc = new DOMParser().parseFromString(await standard.text(), "text/html")
   expect(standardDoc.querySelector("#host")!.childElementCount).toBe(0)
@@ -130,7 +131,7 @@ it("ships late query data when the selected SSR renderer supplies HTML without s
     ...templateRenderer,
     render: () => Effect.succeedSome({ html: "<h1>Market summary</h1>", regions: [] }),
   })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(template))(new Request(url)).pipe(Effect.provide(render)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(template))(new Request(url)).pipe(Effect.provide(render)), headless))
   const reader = response.body!.getReader()
   const decode = new TextDecoder()
   try {

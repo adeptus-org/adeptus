@@ -4,10 +4,11 @@ import { Boolean as Bool, Data, Deferred, Effect, Fiber, Layer, Match, Option } 
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import type { AnyRoute, RouterService } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 class Refused extends Data.TaggedError("Refused")<{}> {}
 
@@ -68,6 +69,6 @@ describe("two routers sharing a store", () => {
       yield* Deferred.succeed(gates.ten, undefined)
       yield* Fiber.join(ten)
     })).pipe(
-      Effect.provide(Layer.mergeAll(Session.anonymous, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
+      Effect.provide(Layer.mergeAll(headless, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
     )))
 })

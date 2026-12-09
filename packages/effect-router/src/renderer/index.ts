@@ -3,5 +3,5 @@ export { rendererViews, ServerViewInput, ServerViewTarget, ViewNotRendered, View
 export type { RegionWriter, RenderedView, ServerView, ServerViewField, ViewRenderError, ViewRendererShape } from "./ViewRenderer"
 export { RegionId, regionAttributes, RenderId, rootAttributes, ViewScope, viewScope } from "./Markers"
 export { escapeAttribute, escapeText, inScript } from "./Html"
-export { dom, described, RendererFamily } from "../web/View"
-export type { DescribedView, DomView, Draw, ServerProps, View, ViewTools } from "../web/View"
+export { dom, described, RendererFamily } from "./View"
+export type { DescribedView, DomView, Draw, ServerProps, View, ViewTools } from "./View"

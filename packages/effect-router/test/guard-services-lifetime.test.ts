@@ -1,8 +1,9 @@
 import { Context, Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class Connection extends Context.Service<Connection, { open: boolean }>()("test/branch/connection") {}
 
@@ -57,7 +58,7 @@ it("holds the mounted layout's service across siblings and releases it after an 
     yield* router.navigate("/group/a")
     yield* router.navigate("/")
     expect(opened).toEqual([{ open: false }, { open: false }])
-  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(app)), headless)))
 
 it("holds scoped services for a shared resource finishing after its page unmounts", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -97,7 +98,7 @@ it("holds scoped services for a shared resource finishing after its page unmount
     yield* Deferred.succeed(allow, undefined)
     expect(yield* Deferred.await(observed)).toBe(true)
     yield* Deferred.await(closed)
-  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(app)), headless)))
 
 it("holds a branch's service for a defined query's resource finishing after its page unmounts", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -138,7 +139,7 @@ it("holds a branch's service for a defined query's resource finishing after its 
     yield* Deferred.succeed(allow, undefined)
     expect(yield* Deferred.await(observed)).toBe(true)
     yield* Deferred.await(closed)
-  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(app)), headless)))
 
 it("releases a branch whose navigation is superseded inside its guard", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -159,4 +160,4 @@ it("releases a branch whose navigation is superseded inside its guard", () =>
     yield* router.navigate("/")
     expect(yield* Fiber.join(pending)).toMatchObject({ _tag: "NavigationAborted" })
     yield* Deferred.await(closed)
-  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(app)), headless)))

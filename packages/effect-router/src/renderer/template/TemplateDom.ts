@@ -1,10 +1,10 @@
 import { Array as Arr, Boolean as Bool, Match, MutableRef, Option, Predicate } from "effect"
-import type { ViewTools } from "../../web/View"
-import { withLifetime } from "../../web/View"
+import type { ViewTools } from "../View"
+import { withLifetime } from "../View"
 import { voidTags } from "../Html"
 import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
-import { isElement } from "../../web/Dom"
-import type { Description, ElementDescription, Ref, TextDescription } from "./Template"
+import { isElement } from "../Nodes"
+import type { Description, ElementDescription, Ref, TextDescription } from "./Description"
 
 /**
  * Mounts a template's description over the DOM: the server's HTML for it, adopted as

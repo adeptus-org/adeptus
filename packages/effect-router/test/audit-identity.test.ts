@@ -2,13 +2,14 @@
 // From the Effect audit of 454e357: a route's identity, from the routes to the views.
 import { Context, Effect, Exit, Layer, Option } from "effect"
 import { expect, it } from "vitest"
-import { Route, Session } from "../src"
+import { Route } from "../src"
 import type { RoutesOf, TreeEntry } from "../src"
 import { Navigation } from "../src/advanced"
 import { InvalidPages, WebRouter } from "../src/web"
 import type { PagesOf } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -24,11 +25,11 @@ it("reads the router only by the service it was built as: another tree with the 
   // Another tree with the same ids: not the one the router was built with.
   const other = WebRouter.define({ router: routerOf([{ path: "/", route: record }]), pages: { n: { views: { ready: (props) => text(props.data.title) } } } })
   const layer = WebRouter.layer(built, { root: document.createElement("main") }).pipe(Layer.provide(platform("https://app.test/")))
-  expect(Exit.isSuccess(await build(Layer.provide(layer, Session.anonymous), built.router))).toBe(true)
-  const context = await Effect.runPromise(Effect.scoped(Layer.build(Layer.provide(layer, Session.anonymous))))
+  expect(Exit.isSuccess(await build(Layer.provide(layer, headless), built.router))).toBe(true)
+  const context = await Effect.runPromise(Effect.scoped(Layer.build(Layer.provide(layer, headless))))
   expect(Option.isNone(Context.getOption(context, other.router))).toBe(true)
   // @ts-expect-error The mount gives `built`'s router: `other`'s is another service.
-  void build(Layer.provide(layer, Session.anonymous), other.router)
+  void build(Layer.provide(layer, headless), other.router)
 })
 
 it("refuses two routes of the tree with one id, children included", async () => {
@@ -40,7 +41,7 @@ it("refuses two routes of the tree with one id, children included", async () => 
   const pages = { layout: { views: { ready: () => text("layout") } }, same: { views: { ready: () => text("same") } } }
   const exit = await build(
     Layer.provide(WebRouter.layer(WebRouter.define({ router: routerOf(routes), pages: pages as PagesOf<RoutesOf<typeof routes>> }), { root: document.createElement("main") })
-      .pipe(Layer.provide(platform("https://app.test/c"))), Session.anonymous),
+      .pipe(Layer.provide(platform("https://app.test/c"))), headless),
     Effect.void,
   )
   const failure = Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" ? exit.cause.reasons[0].error : null

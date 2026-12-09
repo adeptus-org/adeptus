@@ -18,6 +18,7 @@ import {
 import { fromPorts } from "./Store"
 import type { Cache } from "./Cache"
 import type { Loads as InFlight } from "./Loads"
+import type { Renderer } from "./Renderer"
 import type { CacheRead, StoreShape } from "./Store"
 import { SessionIdentity } from "./Session"
 import { ScreenId } from "./Ids"
@@ -169,7 +170,7 @@ export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteT
 
 export type { LevelRead }
 
-type Platform = Navigation | Cache | InFlight | SessionIdentity | Scope.Scope
+type Platform = Navigation | Cache | InFlight | SessionIdentity | Renderer | Scope.Scope
 
 /** The tree describes route addresses. Router state also marks the routes mounted as layouts. */
 export type RouterOf<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute> =
@@ -532,7 +533,7 @@ export interface ServiceClass<Self, Id extends string, Rt extends AnyRoute, Serv
   /** Its routes, each at its path. */
   readonly tree: RouteTree<Rt, Services, Reads, Layouts>
   /** The router on its own, closed with the Layer's scope. */
-  readonly layer: Layer.Layer<Self, InvalidRoutes, Navigation | Cache | InFlight | SessionIdentity | Services>
+  readonly layer: Layer.Layer<Self, InvalidRoutes, Navigation | Cache | InFlight | SessionIdentity | Renderer | Services>
 }
 
 export const Service = <Self>() =>

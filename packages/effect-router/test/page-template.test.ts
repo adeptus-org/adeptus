@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Option, Result, Schema } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter, start } from "../src/web"
@@ -13,6 +13,7 @@ import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { memoryCache } from "./support/defaults"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const words = Query.define("test/template/words", { args: {}, success: Schema.Array(Schema.String), fetch: () => Effect.succeed([]) })
 const route = Route.define({
@@ -170,7 +171,7 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
   })
   const href = "https://app.test/"
   const template = '<!doctype html><html><body><div id="host"> <!--router-view--> </div><!--router-tail--></body></html>'
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(template))(new Request(href)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(template))(new Request(href)), headless))
   const parsed = new DOMParser().parseFromString(await response.text(), "text/html")
   document.body.innerHTML = parsed.body.innerHTML
   const state = document.getElementById("router-state")!
@@ -260,7 +261,7 @@ it("renders a ready Page.screen using its server props", async () => {
   const shell = '<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>'
   const response = await Effect.runPromise(
     served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(shell))(new Request("https://template.test/")).pipe(
-      Effect.provide(Session.anonymous),
+      Effect.provide(headless),
     ),
   )
   const doc = new DOMParser().parseFromString(await response.text(), "text/html")

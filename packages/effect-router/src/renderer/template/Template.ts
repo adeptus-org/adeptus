@@ -3,14 +3,16 @@ import type { AnyRoute, Resources, ResourceState } from "../../core/Route"
 import { routeResources } from "../../core/Route"
 import { isRouteQuery, queryOfResource } from "../../core/RouteQuery"
 import { LoadFailed } from "../../core/errors"
-import type { DescribedView, ReadyProps, ServerProps, ViewTools } from "../../web/View"
-import { RendererFamily, viewFamily } from "../../web/View"
+import type { DescribedView, ReadyProps, ServerProps, ViewTools } from "../View"
+import { RendererFamily, viewFamily } from "../View"
 import { voidTags } from "../Html"
 import { htmlOf, writeView } from "./TemplateHtml"
 import { RegionId, regionAttributes, RenderId } from "../Markers"
 import type { ViewScope } from "../Markers"
 import type { RegionWriter, RenderedView, ServerViewTarget } from "../ViewRenderer"
 import { InvalidTemplate } from "./errors"
+import { AttributeName, Description, TagName } from "./Description"
+import type { Described, ElementDescription, Events, Ref, TextDescription } from "./Description"
 
 /**
  * Templates: a view written as a tree of plain values (`ui.el`, `ui.stream`), which
@@ -26,32 +28,8 @@ import { InvalidTemplate } from "./errors"
 /** The family of the router's templates. */
 export const TemplateFamily = RendererFamily.make("effect-router/template")
 
-// Names ----------------------------------------------------------------------------
-
-/** Elements whose content HTML parses by rules of its own: a template never writes them. */
-const specialTags: ReadonlySet<string> = new Set(["script", "style", "plaintext", "xmp", "iframe", "noscript", "noembed", "noframes", "template"])
-
-/** An element's name a template may write: lowercase, and none of the special ones. */
-export const TagName = Schema.String.check(
-  Schema.isPattern(/^[a-z][a-z0-9-]*$/),
-  Schema.makeFilter((tag: string) => !specialTags.has(tag) || `<${tag}> parses its content by rules of its own`),
-).pipe(Schema.brand("TagName"))
-export type TagName = typeof TagName.Type
-
-/** An attribute's name a template may write: an event handler goes in `on`, never in an attribute. */
-export const AttributeName = Schema.String.check(
-  Schema.isPattern(/^[a-zA-Z_:][a-zA-Z0-9:._-]*$/),
-  Schema.makeFilter((name: string) => !/^on/i.test(name) || "event handlers go in `on`"),
-).pipe(Schema.brand("AttributeName"))
-export type AttributeName = typeof AttributeName.Type
-
 // What a template is written with -------------------------------------------------
 
-/** Called once an element is in the document, with its view's tools and a signal that
- * ends with the element (or with the view). Browser-only work belongs here. */
-export type Ref = (element: HTMLElement, tools: ViewTools, signal: AbortSignal) => void
-/** Event listeners by event name. */
-export type Events = Readonly<Record<string, (event: Event) => void>>
 /** An attribute's value: `true` writes it empty, `false` leaves it out. */
 export type Attr = string | number | boolean
 
@@ -205,41 +183,6 @@ export type TemplateUI = typeof ui
 
 export type TemplateScreen<P extends ViewTools> = ServerProps<P>
 
-// What goes on the wire -------------------------------------------------------------
-
-/** A function, which a schema can only say is one. */
-const Handler = Schema.declare((value): value is (event: Event) => void => Predicate.isFunction(value))
-const RefSchema = Schema.declare((value): value is Ref => Predicate.isFunction(value))
-
-/** An element as the writer and the DOM agree on it: its name and attributes checked,
- * with what only the browser uses (`ref`, `on`) beside them. */
-export interface ElementDescription {
-  readonly _tag: "Element"
-  readonly tag: TagName
-  /** Each name checked by `AttributeName` when the template is described. */
-  readonly attributes: Readonly<Record<string, string>>
-  readonly ref: Option.Option<Ref>
-  readonly on: Events
-  readonly children: ReadonlyArray<Description>
-}
-export interface TextDescription {
-  readonly _tag: "Text"
-  readonly text: string
-}
-export type Description = ElementDescription | TextDescription
-
-/** The description of a view, as a schema: recursive, element by element. */
-export const Description: Schema.Schema<Description> = Schema.Union([
-  Schema.TaggedStruct("Text", { text: Schema.String }),
-  Schema.TaggedStruct("Element", {
-    tag: TagName,
-    attributes: Schema.Record(Schema.String, Schema.String),
-    ref: Schema.Option(RefSchema),
-    on: Schema.Record(Schema.String, Handler),
-    children: Schema.Array(Schema.suspend((): Schema.Schema<Description> => Description)),
-  }),
-])
-
 // From a template to its description ------------------------------------------------
 
 /** A region's last drawn branch: kept while its state is the same, so a sibling's
@@ -266,11 +209,9 @@ export interface Writing {
   readonly cache: Option.Option<BranchCache>
 }
 
-/** One description and what streams into it. */
-export interface Described {
-  readonly node: ElementDescription
-  readonly regions: ReadonlyArray<RegionWriter>
-}
+
+export { AttributeName, Description, TagName } from "./Description"
+export type { Described, ElementDescription, Events, Ref, TextDescription } from "./Description"
 
 const invalid = (reason: InvalidTemplate["reason"], detail: string) => new InvalidTemplate({ reason, detail })
 

@@ -3,12 +3,13 @@
 // when a view throws, it is what was on screen by then, and nothing that went stays.
 import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route, Session } from "../src"
+import { Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { WebRouter } from "../src/web"
 import type { ViewTools } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const built = <A, E>(layer: Layer.Layer<A, E>) =>
   Effect.gen(function*() {
@@ -40,7 +41,7 @@ it("ends the page on screen when a layout's view throws over it", () =>
       },
     })
     const app = yield* built(Layer.provide(WebRouter.layer(site, { root: document.createElement("main") })
-      .pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }))), Session.anonymous))
+      .pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }))), headless))
     const router = yield* site.router.pipe(Effect.provide(app.context))
     yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(1))
     const first = drawn[0]!

@@ -4,13 +4,14 @@
 import { Effect, Layer, Option, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, testCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class NotFound extends Schema.TaggedError<NotFound>()("NotFound", { id: Schema.String, reason: Schema.String }) {}
 const fetches: Array<string> = []
@@ -49,7 +50,7 @@ const handle = served(ServerRouter.handler(app, { cache: testCache,
 
 const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {
-    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.merge(ItemById.layer, Session.anonymous)))
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.merge(ItemById.layer, headless)))
     const html = yield* Effect.promise(() => response.text())
     const raw = payloadText(html)
     return { status: response.status, html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
@@ -68,7 +69,7 @@ const hydrate = (path: string, payload: ServerPayload) =>
     yield* Effect.exit(router.reload)
     yield* Effect.sleep("20 millis")
     return { first, fetchesBefore, fetchesAfterRetry: fetches.length }
-  }).pipe(Effect.provide(Layer.mergeAll(layerMemory, ItemById.layer)), Effect.scoped), Session.anonymous))
+  }).pipe(Effect.provide(Layer.mergeAll(layerMemory, ItemById.layer)), Effect.scoped), headless))
 
 describe("a first screen that fails on the server", () => {
   it("an error its query declares: drawn with its status, shipped typed, adopted without loading again", async () => {

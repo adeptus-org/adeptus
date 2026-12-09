@@ -13,6 +13,7 @@ import { renderer as templateRenderer } from "../src/renderer/template"
 import { Views } from "../src/web/advanced"
 import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../src/web/OutletPlan"
 import type { Fallbacks, Lookup, Mounted, PageKit } from "../src/web/OutletPlan"
+import { templateRenderer as template } from "../src/renderer/template/adapter"
 import { dom } from "../src/web/View"
 import type { AnyFrameProps, AnyRouteView, ErrorViewProps, ViewTools } from "../src/web/View"
 
@@ -115,23 +116,23 @@ describe("what draws a page", () => {
     ({ _tag: "Failed", screenId: ScreenId.make(7), href: `/${routeId}`, routeId, params: {}, search, layouts: [], error: new LoadFailedSchema({ routeId, error: "offline" }) })
 
   it("draws each kind of screen with the route's view of that state", () => {
-    expect(drawn(pageOf(ready(1, "page"), views, fallbacks)(kit))).toBe("page:ready")
-    expect(drawn(pageOf(loading(2, "page"), views, fallbacks)(kit))).toBe("page:loading")
-    expect(drawn(pageOf(failed("page"), views, fallbacks)(kit))).toBe("page:error:retry")
-    expect(drawn(pageOf(invalid, views, fallbacks)(kit))).toBe("page:error:final")
-    expect(drawn(pageOf(notFound, views, fallbacks)(kit))).toBe("app:notFound")
+    expect(drawn(pageOf(ready(1, "page"), views, fallbacks, template)(kit))).toBe("page:ready")
+    expect(drawn(pageOf(loading(2, "page"), views, fallbacks, template)(kit))).toBe("page:loading")
+    expect(drawn(pageOf(failed("page"), views, fallbacks, template)(kit))).toBe("page:error:retry")
+    expect(drawn(pageOf(invalid, views, fallbacks, template)(kit))).toBe("page:error:final")
+    expect(drawn(pageOf(notFound, views, fallbacks, template)(kit))).toBe("app:notFound")
   })
 
   it("draws with the app's own views what a route does not draw itself", () => {
-    expect(drawn(pageOf(loading(2, "bare"), views, fallbacks)(kit))).toBe("app:loading")
-    expect(drawn(pageOf(failed("bare"), views, fallbacks)(kit))).toBe("app:error:LoadFailed:retry")
+    expect(drawn(pageOf(loading(2, "bare"), views, fallbacks, template)(kit))).toBe("app:loading")
+    expect(drawn(pageOf(failed("bare"), views, fallbacks, template)(kit))).toBe("app:error:LoadFailed:retry")
   })
 
   it("draws with the app's own views a lazy view whose code is not here", () => {
-    expect(drawn(pageOf(loading(2, "lazy"), views, fallbacks)(kit))).toBe("app:loading")
-    expect(drawn(pageOf(failed("lazy"), views, fallbacks)(kit))).toBe("app:error:LoadFailed:retry")
+    expect(drawn(pageOf(loading(2, "lazy"), views, fallbacks, template)(kit))).toBe("app:loading")
+    expect(drawn(pageOf(failed("lazy"), views, fallbacks, template)(kit))).toBe("app:error:LoadFailed:retry")
     // A page whose own view is not here can be tried again.
-    expect(drawn(pageOf(ready(1, "lazy"), views, fallbacks)(kit))).toBe("app:error:ViewUnavailable:retry")
+    expect(drawn(pageOf(ready(1, "lazy"), views, fallbacks, template)(kit))).toBe("app:error:ViewUnavailable:retry")
   })
 
   it("mounts route and fallback views with the selected renderer and the candidate to adopt", () => {
@@ -152,7 +153,7 @@ describe("what draws a page", () => {
   })
 
   it("leaves a note in place of a route that has no views at all", () => {
-    expect(drawn(pageOf(ready(1, "unknown"), views, fallbacks)(kit))).toBe("route unknown has no view")
+    expect(drawn(pageOf(ready(1, "unknown"), views, fallbacks, template)(kit))).toBe("route unknown has no view")
   })
 })
 
@@ -161,17 +162,17 @@ describe("the route's frame", () => {
   const views = table({ framed: { ready: named("ready"), frame }, plain: { ready: named("ready") }, page: { ready: named("ready"), frame } })
 
   it("is drawn for a route's own screen, and kept at the same address", () => {
-    expect(frameOf(loading(1, "framed"), Option.none(), views)).toMatchObject({ _tag: "Mount", routeId: "framed", href: "/framed" })
-    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "framed", href: "/framed" }), views)._tag).toBe("Keep")
-    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "framed", href: "/framed?other" }), views)._tag).toBe("Mount")
-    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "page", href: "/framed" }), views)._tag).toBe("Mount")
+    expect(frameOf(loading(1, "framed"), Option.none(), views, template)).toMatchObject({ _tag: "Mount", routeId: "framed", href: "/framed" })
+    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "framed", href: "/framed" }), views, template)._tag).toBe("Keep")
+    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "framed", href: "/framed?other" }), views, template)._tag).toBe("Mount")
+    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "page", href: "/framed" }), views, template)._tag).toBe("Mount")
   })
 
   it("is drawn again around a page that stays at another address of the same screen", () => {
     const screen = ready(2, "framed")
     const at = (href: string): Mounted => ({ ...showing(screen), frame: Option.some({ routeId: "framed", href }) })
-    expect(plan(at("/framed"), screen, views, fallbacks)).toMatchObject({ _tag: "Keep", frame: { _tag: "Keep" } })
-    expect(plan(at("/framed?tab=a"), screen, views, fallbacks)).toMatchObject({ _tag: "Keep", frame: { _tag: "Mount", href: "/framed" } })
+    expect(plan(at("/framed"), screen, views, fallbacks, template)).toMatchObject({ _tag: "Keep", frame: { _tag: "Keep" } })
+    expect(plan(at("/framed?tab=a"), screen, views, fallbacks, template)).toMatchObject({ _tag: "Keep", frame: { _tag: "Mount", href: "/framed" } })
   })
 
   it("mounts a frame with the selected renderer on both a new page and a retained one", () => {
@@ -188,9 +189,9 @@ describe("the route's frame", () => {
   })
 
   it("is none for a route without one, an address that does not decode, and no route", () => {
-    expect(frameOf(ready(1, "plain"), Option.none(), views)._tag).toBe("None")
-    expect(frameOf(invalid, Option.none(), views)._tag).toBe("None")
-    expect(frameOf(notFound, Option.none(), views)._tag).toBe("None")
+    expect(frameOf(ready(1, "plain"), Option.none(), views, template)._tag).toBe("None")
+    expect(frameOf(invalid, Option.none(), views, template)._tag).toBe("None")
+    expect(frameOf(notFound, Option.none(), views, template)._tag).toBe("None")
   })
 })
 
@@ -198,7 +199,7 @@ describe("the plan", () => {
   const views = table({ app: { ready: named("app") }, page: { ready: named("page") }, other: { ready: named("other") } })
 
   it("mounts the first screen under its layouts", () => {
-    const first = plan(nothing, ready(1, "page", [layout("app")]), views, fallbacks)
+    const first = plan(nothing, ready(1, "page", [layout("app")]), views, fallbacks, template)
     expect(first).toMatchObject({ _tag: "Mount", kept: 0, frame: { _tag: "None" } })
   })
 
@@ -206,16 +207,16 @@ describe("the plan", () => {
     const screen = ready(1, "page", [layout("app")])
     const mounted = showing(screen, [level("app")])
     expect(Schema.is(MountedSchema)(mounted)).toBe(true)
-    expect(Schema.is(Plan)(plan(nothing, screen, views, fallbacks))).toBe(true)
-    expect(Schema.is(Plan)(plan(mounted, ready(1, "page", [layout("app")], "newer"), views, fallbacks))).toBe(true)
-    expect(Schema.is(FramePlan)(frameOf(screen, Option.none(), views))).toBe(true)
+    expect(Schema.is(Plan)(plan(nothing, screen, views, fallbacks, template))).toBe(true)
+    expect(Schema.is(Plan)(plan(mounted, ready(1, "page", [layout("app")], "newer"), views, fallbacks, template))).toBe(true)
+    expect(Schema.is(FramePlan)(frameOf(screen, Option.none(), views, template))).toBe(true)
     // What decides nothing is no plan.
     expect(Schema.is(Plan)({ _tag: "Mount", kept: 0 })).toBe(false)
   })
 
   it("keeps the same screen under the same layouts, and says nothing when nothing of it changed", () => {
     const screen = ready(1, "page", [layout("app")])
-    const same = plan(showing(screen, [level("app")]), { ...screen }, views, fallbacks)
+    const same = plan(showing(screen, [level("app")]), { ...screen }, views, fallbacks, template)
     expect(same._tag).toBe("Keep")
     expect(same).toMatchObject({ tell: Option.none() })
   })
@@ -223,22 +224,22 @@ describe("the plan", () => {
   it("keeps the same screen and tells it its new content", () => {
     const screen = ready(1, "page", [layout("app")])
     const next = ready(1, "page", [layout("app")], "newer")
-    expect(plan(showing(screen, [level("app")]), next, views, fallbacks)).toMatchObject({
+    expect(plan(showing(screen, [level("app")]), next, views, fallbacks, template)).toMatchObject({
       _tag: "Keep",
       tell: Option.some({ data: "newer", resources, search }),
     })
   })
 
   it("mounts another screen under the layouts that stay", () => {
-    const next = plan(showing(ready(1, "page", [layout("app")]), [level("app")]), ready(2, "other", [layout("app")]), views, fallbacks)
+    const next = plan(showing(ready(1, "page", [layout("app")]), [level("app")]), ready(2, "other", [layout("app")]), views, fallbacks, template)
     expect(next).toMatchObject({ _tag: "Mount", kept: 1 })
   })
 
   it("mounts the same screen again when a layout around it changed", () => {
     const screen = ready(1, "page", [layout("app")])
-    const moved = plan(showing(screen, [level("app")]), ready(1, "page", [layout("app", "another key")]), views, fallbacks)
+    const moved = plan(showing(screen, [level("app")]), ready(1, "page", [layout("app", "another key")]), views, fallbacks, template)
     expect(moved).toMatchObject({ _tag: "Mount", kept: 0 })
-    const gone = plan(showing(screen, [level("app")]), ready(1, "page", []), views, fallbacks)
+    const gone = plan(showing(screen, [level("app")]), ready(1, "page", []), views, fallbacks, template)
     expect(gone).toMatchObject({ _tag: "Mount", kept: 0 })
   })
 
@@ -246,7 +247,7 @@ describe("the plan", () => {
     const framed = table({ app: { ready: named("app") }, page: { ready: named("page"), frame: named("frame") } })
     const screen = ready(1, "page", [layout("app")])
     const mounted: Mounted = { ...showing(screen, [level("app")]), frame: Option.some({ routeId: "page", href: "/page" }) }
-    expect(plan(mounted, ready(2, "page", [layout("app")]), framed, fallbacks)).toMatchObject({ frame: { _tag: "Keep" } })
-    expect(plan(mounted, ready(2, "page", [layout("app", "another key")]), framed, fallbacks)).toMatchObject({ frame: { _tag: "Mount" } })
+    expect(plan(mounted, ready(2, "page", [layout("app")]), framed, fallbacks, template)).toMatchObject({ frame: { _tag: "Keep" } })
+    expect(plan(mounted, ready(2, "page", [layout("app", "another key")]), framed, fallbacks, template)).toMatchObject({ frame: { _tag: "Mount" } })
   })
 })

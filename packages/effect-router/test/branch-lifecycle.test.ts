@@ -3,6 +3,7 @@ import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
+import { drawsNothing, headless } from "./support/headless"
 
 const application = Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/"))
 const home = Route.define({ id: "home", load: () => Effect.void })
@@ -25,7 +26,7 @@ it.each(["act", "submit"] as const)("ends a pending %s and its form state with i
         }),
       }),
     })
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(Effect.provide(Session.fromRef(identity)))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(Effect.provide(Layer.merge(Session.fromRef(identity), drawsNothing)))
     yield* router.firstScreen
     const source = {}
     const form = new FormData()
@@ -71,7 +72,7 @@ it("keeps each guard's services through a concurrent action's asynchronous input
     const second = yield* router.act(target, "read", "/target", { value: "second" })
     yield* Deferred.succeed(release, undefined)
     expect([yield* Fiber.join(first), second]).toEqual([1, 2])
-  }).pipe(Effect.scoped, Effect.provide(application)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(application)), headless)))
 
 it("decodes BigInt params on initial navigation and closes the guard scope after the renderer commits", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -96,7 +97,7 @@ it("decodes BigInt params on initial navigation and closes the guard scope after
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", params: { id: 42n }, data: 42n })
     expect(order.indexOf("draw")).toBeGreaterThan(order.indexOf("load"))
     expect(order.indexOf("Success")).toBeGreaterThan(order.indexOf("draw"))
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/n/42")))), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/n/42")))), headless)))
 
 it("reports a parent guard refusal and an action redirect as distinct typed failures", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -114,7 +115,7 @@ it("reports a parent guard refusal and an action redirect as distinct typed fail
     expect(refused).toMatchObject({ _tag: "ActionGuardFailed", intent: "save", routeId: "area", error: "denied" })
     const redirect = yield* Effect.flip(router.act(target, "save", "/area/edit?redirect"))
     expect(redirect).toMatchObject({ _tag: "ActionRedirected", intent: "save", href: "/" })
-  }).pipe(Effect.scoped, Effect.provide(application)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(application)), headless)))
 
 it("interrupts an older navigation during its guard and still rotates after a renderer error", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -127,7 +128,7 @@ it("interrupts an older navigation during its guard and still rotates after a re
     }))
     const account = Route.define({ id: "account", load: () => SubscriptionRef.get(identity) })
     const target = Route.define({ id: "team", guards: [guard], load: () => Effect.die("closed guard") })
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: account }, { path: "/team", route: target }]) }).pipe(Effect.provide(Session.fromRef(identity)))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: account }, { path: "/team", route: target }]) }).pipe(Effect.provide(Layer.merge(Session.fromRef(identity), drawsNothing)))
     yield* router.firstScreen
     let failOnce = true
     router.subscribe(({ screen }) => {

@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { Store } from "../src/advanced"
 import { ViewRenderer } from "../src/renderer"
 import { renderer } from "../src/renderer/template"
@@ -11,6 +11,7 @@ import { memoryCache } from "./support/defaults"
 import { payloadText } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { headless } from "./support/headless"
 
 const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))
@@ -28,7 +29,7 @@ it.each([["none", Store.none], ["memory", memoryCache]] as const)("charges time 
   const slow = Layer.succeed(ViewRenderer, { ...renderer, render: (...args) =>
     TestClock.adjust(1500).pipe(Effect.andThen(renderer.render(...args))) })
   const response = await Effect.runPromise(served(ServerRouter.handler(app, { cache }), shell)(request()).pipe(
-    Effect.provide(Layer.merge(slow, Session.anonymous)), Effect.provide(TestClock.layer())))
+    Effect.provide(Layer.merge(headless, slow)), Effect.provide(TestClock.layer())))
   const state = decode(payloadText(await response.text()))
   const sent = [...state.entries, ...(state.initialData ?? [])]
   expect(sent.map(({ lifetime }) => lifetime)).toEqual([{ freshFor: 0, usableFor: 0 }])
@@ -46,7 +47,7 @@ it.each(["max-age=0, must-revalidate", "no-store"])("honors each reader's policy
     layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("main", { "data-router-outlet": "" })) } },
     page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, String(p.data))) } },
   } })
-  const response = await Effect.runPromise(served(ServerRouter.handler(app, {}), shell)(request()).pipe(Effect.provide(Session.anonymous)))
+  const response = await Effect.runPromise(served(ServerRouter.handler(app, {}), shell)(request()).pipe(Effect.provide(headless)))
   const shared = decode(payloadText(await response.text())).initialData
   expect(headers).toHaveLength(0)
   expect(shared).toHaveLength(1)

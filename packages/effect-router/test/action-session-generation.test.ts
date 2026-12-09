@@ -9,6 +9,7 @@ import { layerMemoryWith } from "./support/caches"
 import { RunId } from "../src/core/Ids"
 import * as Runs from "../src/core/router/Runs"
 import * as Screens from "../src/core/router/Screens"
+import { drawsNothing } from "./support/headless"
 
 /** A memory store whose `expire` waits for the test: the save's upkeep, held. */
 const heldExpiry = (expiring: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
@@ -65,7 +66,7 @@ it("never tells a run saved for the session before in the new one", () =>
     yield* Effect.gen(function*() {
       const identity = yield* SubscriptionRef.make("alice")
       const page = accountPage(identity)
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(Effect.provide(Session.fromRef(identity)))
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(Effect.provide(Layer.merge(Session.fromRef(identity), drawsNothing)))
       yield* router.firstScreen
       const sent = yield* Effect.forkChild(router.act(page, "save", "/", { draft: "alice-only" }))
       // Saved: its upkeep is under way when Bob takes Alice's place.
@@ -88,7 +89,7 @@ it("keeps a saved run done when its caller lets go of it during its upkeep", () 
     yield* Effect.gen(function*() {
       const identity = yield* SubscriptionRef.make("alice")
       const page = accountPage(identity)
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(Effect.provide(Session.fromRef(identity)))
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(Effect.provide(Layer.merge(Session.fromRef(identity), drawsNothing)))
       yield* router.firstScreen
       const sent = yield* Effect.forkChild(router.act(page, "save", "/", { draft: "kept" }))
       yield* Deferred.await(expiring)

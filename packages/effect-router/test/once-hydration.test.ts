@@ -12,6 +12,7 @@ import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { memoryCache, testCache } from "./support/defaults"
 import * as Caches from "../src/cache"
+import { drawsNothing, headless, type Drawing } from "./support/headless"
 
 // Who asked, and for which product: the server's render and the browser apart.
 const calls = { server: [] as Array<string>, client: [] as Array<string> }
@@ -139,7 +140,7 @@ const handleCached = served(ServerRouter.handler(app, { cache: memoryCache }), D
 const render = (path: string, server = handle) =>
   Effect.gen(function*() {
     side = "server"
-    const response = yield* Effect.provide(server(new Request(`https://app.test${path}`)), Session.anonymous)
+    const response = yield* Effect.provide(server(new Request(`https://app.test${path}`)), headless)
     const html = yield* Effect.promise(() => response.text())
     side = "client"
     return { html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html)) }
@@ -154,8 +155,8 @@ const hydrateOf = (payload: ServerPayload, initialData = payload.initialData) =>
   ...(initialData ? { initialData } : {}),
 })
 
-const services = Layer.mergeAll(Session.anonymous, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))
-const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Session.SessionIdentity | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
+const services = Layer.mergeAll(headless, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))
+const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Session.SessionIdentity | Drawing | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(body).pipe(Effect.provide(services)))
 
 /** A client router over a history at `at`, with a store of its own over the storage provided. */
@@ -386,7 +387,7 @@ describe("a session that changes while the first screen is being had", () => {
       const release = yield* Deferred.make<void>()
       holdDecode = Option.some({ entered, release })
       const session = yield* SubscriptionRef.make("")
-      const making = yield* Effect.forkChild(client("/p/a", hydrateOf(payload)).pipe(Effect.provide(Session.fromRef(session))))
+      const making = yield* Effect.forkChild(client("/p/a", hydrateOf(payload)).pipe(Effect.provide(Layer.merge(Session.fromRef(session), drawsNothing))))
       yield* Deferred.await(entered)
       holdDecode = Option.none()
       yield* SubscriptionRef.set(session, "bob")

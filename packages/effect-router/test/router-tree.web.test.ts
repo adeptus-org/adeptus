@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Layer, Schema } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { WebRouter, start } from "../src/web"
 import * as Caches from "../src/cache"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class Label extends Context.Service<Label, string>()("test/router-tree/Label") {}
 
@@ -33,7 +34,7 @@ const tree = Route.tree([{
 class Site extends Router.Service<Site>()("test/router-tree/Site", tree) {}
 
 const url = new URL("https://app.test/teams/core/issues/42?tab=notes")
-const platform = Layer.mergeAll(Navigation.layerMemory(url.href), layerMemory, Session.anonymous, Layer.succeed(Label, "detail"))
+const platform = Layer.mergeAll(Navigation.layerMemory(url.href), layerMemory, headless, Layer.succeed(Label, "detail"))
 
 it("preserves the tree and discriminates each matched layout by routeId", () =>
   Effect.runPromise(Effect.gen(function*() {

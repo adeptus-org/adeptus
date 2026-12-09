@@ -1,9 +1,10 @@
 import { Cause, Deferred, Effect, Exit, Fiber, Schema, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)))
@@ -48,7 +49,7 @@ it("validates shared in-memory data without making it persistent", () => run(Eff
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
     Store.provide(store),
     Effect.provide(Navigation.layerMemory("https://app.test/")),
-    Effect.provide(Session.anonymous),
+    Effect.provide(headless),
   )
   yield* router.firstScreen
   yield* store.update(Store.key("count", Schema.Number), (n) => n + 1)

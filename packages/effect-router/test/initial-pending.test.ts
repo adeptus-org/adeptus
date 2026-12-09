@@ -4,9 +4,10 @@ import { Context, Deferred, Effect, Fiber, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { storeLayer } from "./support/defaults"
+import { headless } from "./support/headless"
 
 describe("a first navigation a guard holds", () => {
   it("after another page is drawn, never publishes its pending or origin over it", () =>
@@ -31,7 +32,7 @@ describe("a first navigation a guard holds", () => {
       expect(router.snapshot()).toMatchObject({ screen: { data: "other" }, pending: null, origin: null })
       yield* Deferred.succeed(slow, undefined)
     })).pipe(
-      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))),
     )))
 
   it("going on while a newer one is still pending, never takes its pending or origin", () =>
@@ -60,6 +61,6 @@ describe("a first navigation a guard holds", () => {
       yield* Fiber.join(going)
       expect(router.snapshot()).toMatchObject({ screen: { data: "other" }, pending: null, origin: null })
     })).pipe(
-      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))),
     )))
 })

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { Effect, Layer } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router, Session } from "../../src"
+import { Route, Router } from "../../src"
 import { Navigation } from "../../src/advanced"
 import { dom, type ViewProps } from "../../src/web"
 import { Dom, Outlet, Views } from "../../src/web/advanced"
 import { layerMemory } from "../support/defaults"
+import { headless } from "../support/headless"
 
 // From the review of a9f6224. The view was a method, whose parameter is compared
 // both ways, so a view asking for a field the loader does not return compiled and
@@ -64,5 +65,5 @@ it("a route view is drawn with what its loader returns", async () => {
       loadingView: dom(() => document.createTextNode("loading")),
     }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
     expect(host.textContent).toBe("ATLAS")
-  })).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
+  })).pipe(Effect.provide(Layer.merge(layerMemory, headless))))
 })

@@ -2,9 +2,10 @@
 // key is still shared, and an expiry still reaches what a screen shows.
 import { Deferred, Effect, Exit, Fiber, Layer, MutableRef, Option, PubSub, Schema, Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as Freshness from "../src/core/Freshness"
+import { headless } from "./support/headless"
 
 const run = <A>(program: Effect.Effect<A, unknown, Store.Store | Store.Ports | Scope.Scope>) =>
   Effect.runPromise(Effect.scoped(program).pipe(
@@ -112,5 +113,5 @@ describe("Cache.none", () => {
       yield* router.act(page, "rename", "/")
       yield* Effect.repeat(Effect.sleep("2 millis"), { until: () => shown() === "two", times: 200 })
       expect(shown()).toBe("two")
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.none, Session.anonymous)))))
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.none, headless)))))
 })

@@ -1,9 +1,10 @@
 import { Deferred, Effect, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../../src"
+import { Query, Route, Router } from "../../src"
 import { Store, Freshness, Navigation } from "../../src/advanced"
 import * as Caches from "../../src/cache"
+import { headless } from "../support/headless"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
@@ -65,7 +66,7 @@ it("a no-store response opted into route.persist is absent from the browser entr
   yield* Effect.yieldNow
   // `?? null`: once fixed, the entry may hold no state at all.
   expect(JSON.stringify(memory.state() ?? null)).not.toContain(secret)
-}), Session.anonymous)))
+}), headless)))
 
 it("an expired must-revalidate value cannot be returned as stored in a fresh document", () => run(Effect.gen(function* () {
   const first = yield* Caches.make
@@ -147,7 +148,7 @@ it("on a cold reload, a resource found only in durable storage is also revalidat
   expect(mainRequests).toBe(1)
   expect({ resourceRequests, resource: screen._tag === "Ready" && screen.resources.detail })
     .toEqual({ resourceRequests: 1, resource: { _tag: "Ready", value: "new resource" } })
-}), Session.anonymous)))
+}), headless)))
 
 it.each([
   ["HTTP window exhausted", "max-age=0", "exhausted"],
@@ -178,4 +179,4 @@ it.each([
   yield* router.navigate("/docs")
   yield* Deferred.await(secondRead)
   expect(modes).toEqual(["default", "no-cache"])
-}), Session.anonymous)))
+}), headless)))

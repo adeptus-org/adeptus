@@ -2,10 +2,11 @@
 import { Deferred, Effect, Fiber, Layer, Schema, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as Caches from "../src/cache"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
@@ -53,4 +54,4 @@ it("routes whose data are queries of other types never share an entry", () =>
     yield* router.navigate("/label")
     const screen = router.snapshot().screen
     expect(screen._tag === "Ready" && screen.routeId === "label" && screen.data).toBe("one two three")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/count")))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(Navigation.layerMemory("https://app.test/count")))))

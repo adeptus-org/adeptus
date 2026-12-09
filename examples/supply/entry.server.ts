@@ -4,6 +4,7 @@ import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server
 import { app } from "./app"
 import { cartForm, request as inventory, shell as shop, Transport } from "./routes"
 import { networkSettings, sessionCookie, supplyCookies } from "./network"
+import * as Templates from "effect-router/renderer/template"
 
 export async function render(request: Request, template: string, session: string, apiOrigin?: string) {
   const storefront = new URL(request.url).origin
@@ -15,8 +16,9 @@ export async function render(request: Request, template: string, session: string
     .replace("__SUPPLY_API_ORIGIN__", origin)
     .replace("__SUPPLY_NETWORK__", profile))
   const handle = ServerRouter.handler(app, {
-    requestLayer: () => Layer.merge(
+    requestLayer: () => Layer.mergeAll(
       Session.fixed(session),
+      Templates.layer,
       Layer.succeed(Transport, { origin, cookie, documentRequest: true,
         publicProfile: remote ? () => profile : undefined }),
     ),

@@ -1,9 +1,10 @@
 import { Context, Effect, Layer, Result, Schema, SchemaGetter, Option } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
-import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, Session, type ServicesOf } from "../src"
+import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, type ServicesOf } from "../src"
 import { Navigation } from "../src/advanced"
 import { match, rootsOf, type Match } from "../src/core/Route"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const asyncText = Schema.String.pipe(Schema.decodeTo(Schema.String, {
   decode: SchemaGetter.transform((text) => text),
@@ -47,7 +48,7 @@ it("reads a single canonical store entry for the route and Query.get with an asy
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
     Navigation.layerMemory("https://app.test/p/ada"), layerMemory,
     ByName.toLayer(() => Effect.sync(() => "loaded " + ++loads)),
-  ))), Session.anonymous))
+  ))), headless))
 })
 
 class Needed extends Context.Service<Needed, string>()("effectful-address/Needed") {}
@@ -124,7 +125,7 @@ it("preserves all validation paths and messages for both an address and an actio
     })
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(
     Navigation.layerMemory("https://app.test/p/1/slug?rows=1&tag=tag"), layerMemory,
-  ))), Session.anonymous))
+  ))), headless))
 })
 
 it("uses each caller's explicit search for the query key and data", () =>

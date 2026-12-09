@@ -9,7 +9,7 @@ import type { Drawing } from "../navigation/Browser"
 import { Dom, isElement } from "./Dom"
 import { install } from "./Motion"
 import type { Motion } from "./Motion"
-import type { Views } from "./View"
+import type { Views } from "./ViewRegistry"
 
 export interface TransitionOptions {
   /** What takes the focus once a screen is drawn. Defaults to the first element

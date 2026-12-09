@@ -1,5 +1,5 @@
 import { Boolean as Bool, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Result } from "effect"
-import type { AnyReadyProps, View, ViewTools } from "../../web/View"
+import type { AnyReadyProps, View, ViewTools } from "../View"
 import type { ServerView, ServerViewInput, ServerViewTarget, ViewRendererShape } from "../ViewRenderer"
 import { ViewNotRendered } from "../ViewNotRendered"
 import { describe, isTemplate, renderOf, renderTemplate, scopeOf } from "./Template"

@@ -8,6 +8,7 @@ import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, memoryCache, testCache } from "./support/defaults"
+import { drawsNothing, headless } from "./support/headless"
 
 const template = "<html><body><main id=view></main></body></html>"
 const dom = (html: string) => parseHTML(html)
@@ -37,7 +38,7 @@ it("aborting before headers interrupts the first query and closes the request sc
       Detail.toLayer(() => Effect.succeed("detail")),
     ),
   }), shell)
-  const finished = Effect.runPromiseExit(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
+  const finished = Effect.runPromiseExit(Effect.provide(handle(new Request(url, { signal: controller.signal })), headless))
   const signal = await began.promise
   controller.abort()
   const exit = await finished
@@ -65,7 +66,7 @@ it.each(["abort without pulling", "cancel the reader"] as const)(
         )),
       ),
     }), shell)
-    const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), headless))
     const signal = await began.promise
     expect(released).toBe(false)
     expect(response.headers.get("cache-control")).toBe("private, no-store")
@@ -93,7 +94,7 @@ it("keeps the request layer alive until a late query finishes and the body drain
       )),
     ),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), headless))
   // Its late entry's response is not known as the headers go: kept by nobody.
   expect(response.headers.get("cache-control")).toBe("private, no-store")
   expect(closed).toBe(false)
@@ -120,7 +121,7 @@ it("keeps a request's service alive for a defined query's late resource until it
       (connection) => Effect.sync(() => { connection.open = false; closed = true }),
     )),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), headless))
   expect(closed).toBe(false)
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   expect(await response.text()).toContain('"value":"available"')
@@ -152,7 +153,7 @@ it.each(["abort the request", "cancel the reader"] as const)(
       )),
     }), shell)
     const controller = new AbortController()
-    const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), headless))
     await started.promise
     if (stop === "abort the request") controller.abort()
     else {
@@ -178,7 +179,7 @@ it("lets a requestLayer finalizer read a query, with the request's store still t
       events.push(`read ${yield* Closing.get({}).pipe(Effect.orDie)}`)
     }))),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), headless))
   expect(response.status).toBe(200)
   await response.text()
   expect(events).toEqual(["release", "fetch", "read ok"])
@@ -212,7 +213,7 @@ it.each(["abort the request", "cancel the reader"] as const)(
     const guardedApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { "guarded-late": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
     const handle = served(ServerRouter.handler(guardedApp, { cache: testCache }), shell)
     const controller = new AbortController()
-    const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), headless))
     await started.promise
     if (stop === "abort the request") controller.abort()
     else {
@@ -268,7 +269,7 @@ it("keeps the request's service through the cleanup of a load another load of it
       )
     })),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), headless))
   const reader = response.body!.getReader()
   await reader.read()
   await Effect.runPromise(refresh)
@@ -312,7 +313,7 @@ it("stops the render's router when the request closes: a key made old in a final
       (connection) => Effect.sync(() => { connection.open = false; events.push("release"); released.resolve() }),
     )),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), headless))
   const reader = response.body!.getReader()
   await reader.read()
   await pendingStarted.promise
@@ -341,7 +342,7 @@ it("closes a request once: a second signal waits, and a requestLayer finalizer's
     requestLayer: () => Layer.effect(Held, Effect.acquireRelease(Effect.succeed({}), () =>
       Effect.flatMap(Effect.exit(Closing.get({})), (exit) => Effect.sync(() => ended.resolve(exit._tag))))),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), headless))
   await started.promise
   // The second signal, while the first close waits for the finalizer's query.
   const cancelled = response.body!.cancel()
@@ -377,7 +378,7 @@ it("ends a load a fetch's cleanup starts as the request closes, rather than wait
     )),
   }), shell)
   const controller = new AbortController()
-  const handled = Effect.runPromiseExit(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
+  const handled = Effect.runPromiseExit(Effect.provide(handle(new Request(url, { signal: controller.signal })), headless))
   await started.promise
   controller.abort()
   await released.promise
@@ -406,7 +407,7 @@ it.each(["request", "handler"] as const)("interrupting the %s before headers rel
     )),
   }), shell)
   const controller = new AbortController()
-  const handled = Effect.runFork(Effect.provide(handle(new Request(url, { signal: controller.signal })), Session.anonymous))
+  const handled = Effect.runFork(Effect.provide(handle(new Request(url, { signal: controller.signal })), headless))
   await started.promise
   if (owner === "request") controller.abort()
   else await Effect.runPromise(Fiber.interrupt(handled))
@@ -430,7 +431,7 @@ it("releases the request when the caller is interrupted while constructing the r
       )),
     ),
   }), shell)
-  const exit = await Effect.runPromiseExit(Effect.provide(handle(request), Session.anonymous), { signal: caller.signal })
+  const exit = await Effect.runPromiseExit(Effect.provide(handle(request), headless), { signal: caller.signal })
   expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
   expect(request.signal.aborted).toBe(false)
   expect(releases).toBe(1)
@@ -464,8 +465,9 @@ it.each(["abort the request", "cancel the reader"] as const)(
     })
     const sessionApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { "session-guarded": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
     const handle = served(ServerRouter.handler(sessionApp, { cache: testCache,
-      requestLayer: () => Layer.merge(
+      requestLayer: () => Layer.mergeAll(
         Session.fromRef(identity),
+        drawsNothing,
         Layer.effect(Held, Effect.acquireRelease(Effect.succeed({}), () => Effect.sync(() => { events.push("request released"); released.resolve() }))),
       ),
     }), shell)
@@ -498,10 +500,10 @@ it("releases the requestLayer's services even when stopping the render's router 
     return ""
   })
   const handle = served(ServerRouter.handler(failingApp, { cache: testCache,
-    requestLayer: () => Layer.effect(Session.SessionIdentity, Effect.acquireRelease(
+    requestLayer: () => Layer.merge(Layer.effect(Session.SessionIdentity, Effect.acquireRelease(
       Effect.succeed({ current, changes: Stream.empty }),
       () => Effect.sync(() => { events.push("request service released") }),
-    )),
+    )), drawsNothing),
   }), shell)
   const exit = await Effect.runPromiseExit(handle(new Request(url)))
   expect(Exit.isSuccess(exit)).toBe(true)
@@ -531,7 +533,7 @@ it.each(["cold", "stale"])("runs each guard once for a %s streamed resource, inc
       }
     }))),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { headers: { "x-request": "from guard" } })), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { headers: { "x-request": "from guard" } })), headless))
   const body = await response.text()
   expect(body).toContain('"value":"from guard"')
   expect(body).not.toContain('"value":"old detail"')
@@ -558,7 +560,7 @@ it("allocates isolated stores when the ambient runtime has memoized that same la
     expect(responses.map((response) => response.headers.get("cache-control"))).toEqual(["private, no-store", "private, no-store"])
     expect(seen).toHaveLength(2)
     expect(new Set([ambient, ...seen]).size).toBe(3)
-  }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
+  }).pipe(Effect.provide(Layer.merge(layerMemory, headless))))
 })
 
 it("renders an initial URL with a BigInt parameter and ships the query value", async () => {
@@ -575,7 +577,7 @@ it("renders an initial URL with a BigInt parameter and ships the query value", a
   }), { cache: memoryCache,
     requestLayer: () => Count.toLayer(({ count }) => Effect.succeed("Count " + count)),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url + "count/42")), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url + "count/42")), headless))
   const { document } = parseHTML(await response.text())
   expect(response.status).toBe(200)
   expect(document.querySelector("#view")?.textContent).toBe("Count 42")
@@ -615,7 +617,7 @@ it("keeps the guard's branch scope open for the streamed request", async () => {
       })),
     ),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), headless))
   await started.promise
   expect(live).toBe(true)
   unblock.resolve()

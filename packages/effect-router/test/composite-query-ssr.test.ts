@@ -6,13 +6,14 @@ import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, memoryCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const counts = { project: 0, owner: 0, detail: 0 }
 const owners = new Map<string, string>()
@@ -65,7 +66,7 @@ const handle = served(ServerRouter.handler(app, { cache: memoryCache }), Documen
 
 const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {
-    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.merge(services, Session.anonymous)))
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.merge(services, headless)))
     const html = yield* Effect.promise(() => response.text())
     const raw = payloadText(html)
     return { status: response.status, html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
@@ -109,7 +110,7 @@ describe("a query built from others, on a server's render", () => {
       yield* OwnerOf.invalidate({ id: "o-3" })
       yield* Effect.sleep("20 millis")
       return { first, drawnWithout, after: router.snapshot().screen }
-    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, services)), Effect.provide(TestClock.layer()), Effect.scoped), Session.anonymous))
+    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, services)), Effect.provide(TestClock.layer()), Effect.scoped), headless))
     expect(seen.first).toMatchObject({ _tag: "Ready", routeId: "detail", data: { title: "Project 3", owner: "Owner o-3" } })
     expect(seen.drawnWithout).toEqual(before)
     expect(seen.after).toMatchObject({ _tag: "Ready", data: { title: "Project 3", owner: "Someone else" } })

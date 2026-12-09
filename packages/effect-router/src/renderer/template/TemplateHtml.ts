@@ -2,7 +2,7 @@ import { Option, Result } from "effect"
 import { escapeAttribute, escapeText, voidTags } from "../Html"
 import { noSlots, rootAttributes, slotAttributes, type Slots } from "../Markers"
 import type { RenderedView, ServerViewTarget } from "../ViewRenderer"
-import type { Described, Description } from "./Template"
+import type { Described, Description } from "./Description"
 import { InvalidTemplate } from "./errors"
 
 /** A write consumes each requested slot at the first matching element in document order.

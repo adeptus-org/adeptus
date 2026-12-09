@@ -1,10 +1,11 @@
 import { Context, Effect, Layer, Schema, Scope, SubscriptionRef, Tracer } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import type { ActionsOf, AnyRoute, ErrorOf, ReadServicesIn, ServicesIn, ServicesOf, TreeEntry } from "../src"
 import { Navigation } from "../src/advanced"
 import type { AnyGuard, GivesOf } from "../src/core/Route"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class Permission extends Context.Service<Permission, boolean>()("test/route-contracts/Permission") {}
 class Locale extends Context.Service<Locale, string>()("test/route-contracts/Locale") {}
@@ -31,7 +32,7 @@ it.each([true, false])("only subtracts services guaranteed by every possible par
     yield* router.firstScreen
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: ["es", restricted] })
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
-    Layer.succeed(Permission, false), layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"),
+    Layer.succeed(Permission, false), layerMemory, headless, Navigation.layerMemory("https://app.test/"),
   ))))
 })
 
@@ -50,7 +51,7 @@ it("retains the declared guard implementation when its source object is edited",
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
     yield* router.firstScreen
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "original" })
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/")))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/")))))
 })
 
 it("retains the action and its run callback chosen by the route", () => {
@@ -77,7 +78,7 @@ it("retains the action and its run callback chosen by the route", () => {
       fields.set("intent", intent)
       expect(yield* router.submit("/", fields)).toBe(42)
     }
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/")))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/")))))
 })
 
 it("retains possible index and child requirements and omits fiber-local guard outputs", () => {
@@ -147,7 +148,7 @@ it("carries guard dependencies and failures through a route that provides no ser
     expect(errors).toEqual(["denied"])
     expect((yield* router.state).screen.routeId).toBe("home")
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
-    Layer.succeed(Permission, false), layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"),
+    Layer.succeed(Permission, false), layerMemory, headless, Navigation.layerMemory("https://app.test/"),
   )))))
 
 it("retains the guards that the route declared when the caller changes its tuple", () =>
@@ -161,7 +162,7 @@ it("retains the guards that the route declared when the caller changes its tuple
     yield* router.firstScreen
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "es" })
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
-    layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"),
+    layerMemory, headless, Navigation.layerMemory("https://app.test/"),
   )))))
 
 it.each([true, false])("only counts services provided by every possible guard (%s)", (both) => {
@@ -188,6 +189,6 @@ it.each([true, false])("only counts services provided by every possible guard (%
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: both ? ["es", false] : ["default", true] })
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
     Layer.succeed(Locale, "default"), Layer.succeed(Permission, false),
-    layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"),
+    layerMemory, headless, Navigation.layerMemory("https://app.test/"),
   ))))
 })

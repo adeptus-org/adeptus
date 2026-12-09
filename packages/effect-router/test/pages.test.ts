@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { Effect, Exit, Layer } from "effect"
 import { expect, it } from "vitest"
-import { Route, Session } from "../src"
+import { Route } from "../src"
 import type { RoutesOf, TreeEntry } from "../src"
 import { Navigation } from "../src/advanced"
 import { InvalidPages, RootNotFound, WebRouter } from "../src/web"
 import type { PagesOf } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const text = (value: string) => () => document.createTextNode(value)
 const child = Route.define({ id: "child", load: () => Effect.succeed("child") })
@@ -39,7 +40,7 @@ const build = (
   Effect.runPromise(Effect.provide(Effect.exit(Effect.scoped(Layer.build(
     WebRouter.layer(WebRouter.define({ router: routerOf(tree), pages: pages as PagesOf<RoutesOf<typeof tree>> }), { root })
       .pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }))),
-  ))), Session.anonymous))
+  ))), headless))
 
 const failure = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isFailure(exit) ? exit.cause.reasons.find((reason) => reason._tag === "Fail")?.error : undefined

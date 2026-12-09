@@ -5,11 +5,12 @@ import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { valueQuery } from "./support/value-query"
 import type { AnyRoute, RouterService } from "../src"
 import { storeLayer } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const Project = Schema.Struct({ id: Schema.String, title: Schema.String, favorite: Schema.Boolean })
 type Project = typeof Project.Type
@@ -166,7 +167,7 @@ describe("Route.query", () => {
       yield* router.navigate("/projects/1")
       expect(server.fetches).toEqual(["1"])
       expect(router.snapshot().source).toBe("cache")
-    }), Session.anonymous)))
+    }), headless)))
 
   it("b) with onLoadError origin, the failure is shown on the link and the URL does not move", () =>
     run(Effect.provide(Effect.gen(function*() {
@@ -184,7 +185,7 @@ describe("Route.query", () => {
       server.failing.delete("2")
       yield* router.navigate("/projects/2")
       expect(memory.backend.currentUrl().pathname).toBe("/projects/2")
-    }), Session.anonymous)))
+    }), headless)))
 
   it("c) a confirmed change reaches the layout and the detail, shown at once and never twice", () =>
     run(Effect.provide(Effect.gen(function*() {
@@ -201,7 +202,7 @@ describe("Route.query", () => {
       expect(server.projects.get("1")!.favorite).toBe(true)
       expect(screenOf(router)).toMatchObject({ id: before, data: { favorite: true }, layout: { favorite: true } })
       expect(server.fetches).toEqual(["1", "1"])
-    }), Session.anonymous)))
+    }), headless)))
 
   it("c) a change the server refuses is taken back on both", () =>
     run(Effect.provide(Effect.gen(function*() {
@@ -213,7 +214,7 @@ describe("Route.query", () => {
       expect(screenOf(router)).toMatchObject({ data: { title: "Uno" }, layout: { title: "Uno" } })
       yield* Fiber.await(acting)
       expect(screenOf(router)).toMatchObject({ data: { title: "One" }, layout: { title: "One" } })
-    }), Session.anonymous)))
+    }), headless)))
 
   it("c) the query's entry invalidated by anyone reaches the mounted screen in place", () =>
     run(Effect.provide(Effect.gen(function*() {
@@ -224,7 +225,7 @@ describe("Route.query", () => {
       yield* ProjectById.invalidate({ id: "1" }).pipe(Effect.provide(cache))
       yield* Effect.sleep("50 millis")
       expect(screenOf(router)).toMatchObject({ id: before, data: { title: "Uno" }, layout: { title: "Uno" } })
-    }), Session.anonymous)))
+    }), headless)))
 
   it("d) slow notes and members do not hold the page's commit", () =>
     run(Effect.provide(Effect.gen(function*() {
@@ -240,7 +241,7 @@ describe("Route.query", () => {
         notes: { _tag: "Ready", value: ["a note"] },
         members: { _tag: "Ready", value: ["a member"] },
       })
-    }), Session.anonymous)))
+    }), headless)))
 
   it("e) read 1, leave, change it to 2 and invalidate the query, come back: 2 is shown", () =>
     run(Effect.provide(Effect.gen(function*() {
@@ -261,7 +262,7 @@ describe("Route.query", () => {
       // What the entry kept is drawn at once, and the server's word replaces it.
       yield* Effect.sleep("40 millis")
       expect(screenOf(router)).toMatchObject({ routeId: "detail", data: { title: "Three" }, layout: { title: "Three" } })
-    }), Session.anonymous)))
+    }), headless)))
 
   it("only the query changing updates the screen in place: no fetch, the same screen, its layout kept", () =>
     run(Effect.provide(Effect.gen(function*() {
@@ -278,7 +279,7 @@ describe("Route.query", () => {
       // Another project is another screen.
       yield* router.navigate("/projects/2?open=notes")
       expect(router.snapshot().screen.screenId).not.toBe(before.screenId)
-    }), Session.anonymous)))
+    }), headless)))
 
   it("F5 draws the entry's snapshot at once and fetches behind it, also one taken before a change", () =>
     run(Effect.provide(Effect.gen(function*() {
@@ -302,7 +303,7 @@ describe("Route.query", () => {
       yield* Effect.sleep("40 millis")
       expect(after.router.snapshot().source).toBe("network")
       expect(screenOf(after.router).data).toMatchObject({ favorite: true })
-    }), Session.anonymous)))
+    }), headless)))
 })
 
 const screenTitle = (router: RouterService<AnyRoute>) => {

@@ -2,7 +2,7 @@ import { Clock, Deferred, Effect, Layer, Option, Schema, SchemaGetter, Stream } 
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as Caches from "../src/cache"
 import { ownState } from "../src/core/router/Entry"
@@ -11,6 +11,7 @@ import { Page, WebRouter } from "../src/web"
 import { payloadText } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { headless } from "./support/headless"
 
 const url = "https://fixture.test/"
 const policy = (directive: string) => new Headers({ "cache-control": directive })
@@ -38,7 +39,7 @@ it("no-store holds over an explicit staleTime: not in memory, the history entry 
       history: ownState(history.state()).data?.value,
       kv: rows.some(row => row?.includes("VALOR_QA_42")),
     }).toEqual({ memory: false, history: undefined, kv: false })
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(KeyValueStore.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(KeyValueStore.layerMemory, headless)))))
 
 it.each([["none", Store.none], ["memory", Store.ports(Caches.memory)]] as const)(
   "a parent read counts the time it waited after its child (%s)", (_, cache) =>
@@ -74,7 +75,7 @@ it("the first screen drawn with the render's answer keeps its time to live in th
     expect(reads.count).toBe(1)
     const remaining = (ownState(history.state()).data?.usableUntil ?? 0) - (yield* Clock.currentTimeMillis)
     expect(remaining).toBe(60_000)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)), Effect.provide(TestClock.layer()))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, headless)), Effect.provide(TestClock.layer()))))
 
 it("the entry's copy expires counted from the read, not after its encoder", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -94,7 +95,7 @@ it("the entry's copy expires counted from the read, not after its encoder", () =
     yield* router.firstScreen
     // Leaving out a copy that already expired keeps the contract too.
     expect(ownState(history.state()).data?.usableUntil ?? 0).toBeLessThanOrEqual(start + 1000)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)), Effect.provide(TestClock.layer()))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, headless)), Effect.provide(TestClock.layer()))))
 
 it("an older encoder that ends after a later read writes nothing and draws nothing", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -129,7 +130,7 @@ it("an older encoder that ends after a later read writes nothing and draws nothi
     yield* TestClock.adjust(1)
     const screen = router.snapshot().screen
     expect([screen._tag === "Ready" && screen.data, ownState(history.state()).data?.value]).toEqual([3, undefined])
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)), Effect.provide(TestClock.layer()))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, headless)), Effect.provide(TestClock.layer()))))
 
 it("a write the entry cannot keep takes the router's older copy away", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -153,7 +154,7 @@ it("a write the entry cannot keep takes the router's older copy away", () =>
     yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === 2))
     yield* TestClock.adjust(1)
     expect(ownState(history.state()).data).toBeUndefined()
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)), Effect.provide(TestClock.layer()))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, headless)), Effect.provide(TestClock.layer()))))
 
 it("a resource snapshot expires counted from the read before encoding the page", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -179,7 +180,7 @@ it("a resource snapshot expires counted from the read before encoding the page",
     yield* router.firstScreen
     // Leaving out a copy that already expired keeps the contract too.
     expect(ownState(history.state()).resources?.detail?.usableUntil ?? 0).toBeLessThanOrEqual(start + 1000)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)), Effect.provide(TestClock.layer()))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, headless)), Effect.provide(TestClock.layer()))))
 
 it("a delayed history encoder for a resource keeps its newer display", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -215,7 +216,7 @@ it("a delayed history encoder for a resource keeps its newer display", () =>
     const screen = router.snapshot().screen
     expect(screen).toMatchObject({ _tag: "Ready", resources: { detail: { _tag: "Ready", value: 3 } } })
     expect(ownState(history.state()).resources?.detail).toBeUndefined()
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)), Effect.provide(TestClock.layer()))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, headless)), Effect.provide(TestClock.layer()))))
 
 it("keeps state written by a navigation backend implementing the previous API", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -227,4 +228,4 @@ it("keeps state written by a navigation backend implementing the previous API", 
       Effect.provideService(Navigation.Navigation, oldBackend))
     yield* router.firstScreen
     expect(ownState(history.state()).data?.value).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, headless)))))

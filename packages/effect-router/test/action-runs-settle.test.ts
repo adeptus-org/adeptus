@@ -3,10 +3,11 @@ import { Effect, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const fixture = () => {
   const counter = Route.define({
@@ -36,7 +37,7 @@ const run = <A>(body: (router: RouterService<R>) => Effect.Effect<A, unknown>) =
     yield* Effect.sleep("10 millis")
     return yield* body(router)
   })
-  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
+  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 

@@ -3,12 +3,13 @@
 import { Effect, Layer, Logger, Redacted, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, memoryCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const SECRET = "s3cr3t-token-value"
 const fetches = { account: 0, token: 0 }
@@ -48,7 +49,7 @@ const render = (path: string, warnings: Array<string>) =>
     const raw = payloadText(html)
     return { html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
   }).pipe(
-    Effect.provide(Layer.merge(layerMemory, Session.anonymous)),
+    Effect.provide(Layer.merge(layerMemory, headless)),
     Effect.provide(Logger.layer([Logger.make(({ message }) => warnings.push(String(message)))])),
   ))
 

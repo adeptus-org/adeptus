@@ -4,11 +4,12 @@ import { Deferred, Effect, Exit, Fiber, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { ViewUnavailable } from "../src/core/errors"
 import { Navigation } from "../src/advanced"
 import * as Renderer from "../src/core/Renderer"
 import { storeLayer } from "./support/defaults"
+import { headless } from "./support/headless"
 
 describe("a held navigation whose page view cannot be had", () => {
   it("fails with it while its layout's view is still on its way", () =>
@@ -41,6 +42,6 @@ describe("a held navigation whose page view cannot be had", () => {
       expect(Exit.isFailure(exit) && exit.cause.toString()).toContain("ViewUnavailable")
       yield* Deferred.succeed(layoutView, undefined)
     })).pipe(
-      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))),
     )))
 })

@@ -1,11 +1,12 @@
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as Cache from "../src/core/Cache"
 import * as Loads from "../src/core/Loads"
 import { sessions } from "./support/caches"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class Database extends Context.Service<Database, { readonly value: number }>()("test/query-contracts/Database") {}
 
@@ -102,7 +103,7 @@ it("keeps an ordinary loader's error with its producer when two routes share a v
     yield* a.firstScreen
     yield* b.firstScreen
     return [a.snapshot().screen, b.snapshot().screen]
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))))
   expect(result).toMatchObject([
     { _tag: "Failed", error: { _tag: "LoadFailed", error: "offline" } },
     { _tag: "Failed", error: { _tag: "LoadDefect" } },
@@ -123,7 +124,7 @@ it("claims a no-store hydration value before later writes can reach the mounted 
     expect(store.peek(key)._tag).toBe("None")
     const write = yield* Effect.exit(store.set(Store.key(key, Schema.String), "wrong"))
     expect(Exit.isFailure(write) && Cause.squash(write.cause)).toMatchObject({ _tag: "InvalidCacheWrite" })
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))))))
 
 it("does not pass the layout's decoded no-store answer to an incompatible page under the same query name", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -145,7 +146,7 @@ it("does not pass the layout's decoded no-store answer to an incompatible page u
     expect(router.snapshot().screen).toMatchObject({
       _tag: "Failed", routeId: "page", error: { _tag: "LoadDefect" }, layouts: [{ routeId: "layout", data: 5 }],
     })
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))))))
 
 it("refuses a history snapshot before seeding a key already owned by another codec", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -160,4 +161,4 @@ it("refuses a history snapshot before seeding a key already owned by another cod
     const router = yield* Router.make({ routes })
     yield* router.firstScreen
     expect(router.snapshot().screen).toMatchObject({ _tag: "Failed", error: { _tag: "LoadDefect" } })
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))))))

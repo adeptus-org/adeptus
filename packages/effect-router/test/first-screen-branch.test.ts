@@ -4,10 +4,11 @@ import { Context, Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as Caches from "../src/cache"
 import { layerMemory, testCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 describe("a first screen whose page is at hand and whose layout is not", () => {
   it("does not keep the router from being handed over", () =>
@@ -29,11 +30,11 @@ describe("a first screen whose page is at hand and whose layout is not", () => {
       expect(making.pollUnsafe()?._tag).toBe("Success")
       yield* Fiber.interrupt(making)
     })).pipe(
-      Effect.provide(Layer.mergeAll(Session.anonymous, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
+      Effect.provide(Layer.mergeAll(headless, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
     )))
 })
 
-const services = Layer.mergeAll(Session.anonymous, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())
+const services = Layer.mergeAll(headless, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())
 
 describe("a first screen already warm in the store it shares", () => {
   it("is drawn Ready at once, with no read of the network, the ordinary loader's memory too", () =>

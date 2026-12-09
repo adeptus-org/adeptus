@@ -1,12 +1,13 @@
 import { Cause, Deferred, Effect, Layer, Logger, Schema, SchemaGetter } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { Store } from "../src/advanced"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { memoryCache, testCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const shell = "<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>"
 
@@ -40,7 +41,7 @@ it("streams two aliases of a query from its decoded answer without constructing 
   const trailing = "<script>const example = '</body>'</script></body></html>"
   const marked = shell.replace("<body>", head + "<body>").replace("</body></html>", trailing)
   const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(marked))
-  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), headless))
   const reader = response.body!.getReader()
   const decode = new TextDecoder()
   try {
@@ -104,7 +105,7 @@ it("composes the page, frame and layout and routes reverse-order results to thei
       } },
     },
   })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))(new Request("https://fixture.test/")), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))(new Request("https://fixture.test/")), headless))
   const reader = response.body!.getReader()
   const decode = new TextDecoder()
   try {
@@ -151,7 +152,7 @@ it("writes loading, invalid, not-found and typed error views with the status and
     ["/items/1", 500, "missing (retry)"], ["/items/oops", 400, "InvalidRouteParams"],
     ["/client", 200, "Cargando…"], ["/none", 404, "Página no encontrada"],
   ] as const) {
-    const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test" + path)), Session.anonymous))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test" + path)), headless))
     const html = await response.text()
     expect(response.status).toBe(status)
     expect(html).toContain('"rendered":true')
@@ -183,7 +184,7 @@ it.each(["success", "failure"] as const)("uses the mounted resource's %s codec i
   })
   const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
   try {
-    const response = await Effect.runPromise(handle(new Request("https://fixture.test/second")).pipe(Effect.provide(Session.anonymous)))
+    const response = await Effect.runPromise(handle(new Request("https://fixture.test/second")).pipe(Effect.provide(headless)))
     await Effect.runPromise(Deferred.succeed(gate, undefined))
     const html = await response.text()
     expect(response.status).toBe(200)
@@ -220,7 +221,7 @@ it("checks a shared streamed failure against the error schema of each region", a
   ))
   const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { detail: { views: { ready } } } })
   const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
-  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), headless))
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   const html = await response.text()
   expect(html).toMatch(/data-router-patch="page:detail\/r0-text"[^>]*>OFFLINE</)
@@ -258,7 +259,7 @@ it("renders the same resource value it encoded if a concurrent write lands durin
       store = yield* Store.Store
       yield* store.adopt(key, "original", { ...options, builtFrom: ["snapshot/original-input"] })
     }))}), DocumentShell.layer(shell))
-  const response = Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), Session.anonymous))
+  const response = Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), headless))
   try {
     await Effect.runPromise(Deferred.await(encoding))
     await Effect.runPromise(store!.adopt(key, "replacement", { ...options, builtFrom: ["snapshot/replacement-input"] }))
@@ -295,7 +296,7 @@ it("emits neither a typed entry nor a patch for uncacheable or unencodable late 
     return ui.el("div", {}, ui.stream(props.resources.private, branches), ui.stream(props.resources.invalid, branches))
   })
   const app = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { restricted: { views: { ready } } } })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(shell))(new Request("https://fixture.test/")), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(shell))(new Request("https://fixture.test/")), headless))
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   const html = await response.text()
   expect(html.match(/data-router-state="Loading"/g)).toHaveLength(2)
@@ -322,7 +323,7 @@ it("renders the public defect from hydration and logs the original server cause"
   const diagnostics: string[] = []
   const logger = Logger.make(({ cause }) => diagnostics.push(Cause.pretty(cause)))
   const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
-  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")).pipe(Effect.provide(Logger.layer([logger]))), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")).pipe(Effect.provide(Logger.layer([logger]))), headless))
   const html = await response.text()
   expect(response.status).toBe(500)
   expect(html).toContain("The server could not load this screen.")

@@ -3,11 +3,12 @@
 // handler says so in the log. One drawn with reads that may be kept keeps the app's.
 import { Context, Effect, Logger, Option, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { headless } from "./support/headless"
 
 const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
 const PUBLIC = { "cache-control": "public, max-age=60" }
@@ -77,7 +78,7 @@ it.each([
   })
   const { logged, layer } = capturing()
   const response = await Effect.runPromise(served(ServerRouter.handler(app, { headers: () => PUBLIC }), shell)(
-    new Request("https://app.test/docs")).pipe(Effect.provide(Session.anonymous), Effect.provide(layer)))
+    new Request("https://app.test/docs")).pipe(Effect.provide(headless), Effect.provide(layer)))
   await response.text()
   expect(response.status).toBe(status)
   expect(response.headers.get("cache-control")).toBe("private, no-store")
@@ -90,7 +91,7 @@ const serve = (app: ReturnType<typeof appWith>) => {
     const response = yield* served(ServerRouter.handler(app, { headers: () => PUBLIC }), shell)(new Request("https://app.test/docs"))
     yield* Effect.promise(() => response.text())
     return { control: response.headers.get("cache-control"), logged }
-  }).pipe(Effect.provide(Session.anonymous), Effect.provide(layer)))
+  }).pipe(Effect.provide(headless), Effect.provide(layer)))
 }
 
 it("a document drawn with a no-store read goes private, no-store, and the log says so", async () => {

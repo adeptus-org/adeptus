@@ -1,6 +1,6 @@
 import { Deferred, Effect, Layer, Option, Schema, SchemaGetter } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { Store } from "../src/advanced"
 import { LateEntry, ServerPayload } from "../src/core/ServerPayload"
 import { ViewRenderer } from "../src/renderer"
@@ -12,6 +12,7 @@ import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { dependenciesOf } from "./support/inspect"
 import { memoryCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const href = "https://fixture.test/"
 const shell = DocumentShell.layer('<html><body><main><!--router-view--></main><!--router-tail--></body></html>')
@@ -51,7 +52,7 @@ it("does not give a late read the dependencies and reuse window of a later revis
   })
   const request = requestStore()
   const handle = served(ServerRouter.handler(app, { cache: memoryCache, requestLayer: request.layer }), shell)
-  const response = Effect.runPromise(handle(new Request(href)).pipe(Effect.provide(Layer.merge(delayed, Session.anonymous))))
+  const response = Effect.runPromise(handle(new Request(href)).pipe(Effect.provide(Layer.merge(headless, delayed))))
   await Effect.runPromise(Deferred.await(rendering))
   await open(read)
   try {
@@ -93,7 +94,7 @@ it("ships the data that decided a ready branch when another level's encoder lets
   const handle = served(ServerRouter.handler(app, { cache: memoryCache,
     requestLayer: request.layer, status: () => { rendering = true; return Option.none() },
   }), shell)
-  const response = Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
+  const response = Effect.runPromise(Effect.provide(handle(new Request(href)), headless))
   await Effect.runPromise(Deferred.await(encoding))
   try {
     const store = await Effect.runPromise(request.get)
@@ -127,7 +128,7 @@ it("does not merge two one-shot revisions just because their scalar values are e
       page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } },
     },
   })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), shell)(new Request(href)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), shell)(new Request(href)), headless))
   const { document } = parseHTML(await response.text())
   const payload = decodePayload(document.querySelector("#router-state")?.textContent)
   expect(calls).toBe(2)
@@ -160,7 +161,7 @@ it("ships the inputs of the accepted one-shot retry when the child changes mid-r
   })
   const request = requestStore()
   const handle = served(ServerRouter.handler(app, { cache: memoryCache, requestLayer: request.layer }), shell)
-  const response = Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
+  const response = Effect.runPromise(Effect.provide(handle(new Request(href)), headless))
   await Effect.runPromise(Deferred.await(received))
   try {
     const store = await Effect.runPromise(request.get)

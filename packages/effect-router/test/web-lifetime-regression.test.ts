@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route, Session } from "../src"
+import { Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { Page, WebRouter } from "../src/web"
 import { Views } from "../src/web/advanced"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 it("refuses a tree that mounts one route twice, and reads the router only by its own tree", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -25,7 +26,7 @@ it("refuses a tree that mounts one route twice, and reads the router only by its
     const another = WebRouter.define({ router: routerOf([{ path: "/a", route: a }, { path: "/b", route: b }]), pages: { a: { views: { ready } }, b: { views: { ready } } } })
     expect(Option.isNone(Context.getOption(built, another.router))).toBe(true)
     expect(Option.isSome(Context.getOption(built, site.router))).toBe(true)
-  }).pipe(Effect.scoped), Session.anonymous)))
+  }).pipe(Effect.scoped), headless)))
 
 it("keeps a fragment frame's subscriptions through Loading → Ready and ends them on unmount", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -65,7 +66,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     expect(statuses).toEqual(["Idle", "Pending", "Idle"])
     yield* Scope.close(scope, Exit.void)
     expect(frames[0]!.aborted).toBe(true)
-  }), Session.anonymous)))
+  }), headless)))
 
 it("abandons an unmounted lazy import and allows a live reader to install its own result", () =>
   Effect.runPromise(Effect.gen(function*() {

@@ -6,9 +6,10 @@
 import { Context, Effect, Exit, Layer, Schema, Scope } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation, Renderer, Store } from "../src/advanced"
 import { Dom, WebRouter } from "../src/web"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class Price extends Query.Service<Price>()("test/identity/Price", { args: { sku: Schema.String }, success: Schema.Number }) {
   /** A fetcher that holds something while its Layer lives, and says when it lets go. */
@@ -92,7 +93,7 @@ it("mounts two routers of one tree and a third in one graph, each over its own h
       Cart.layer.pipe(Layer.provideMerge(WebRouter.layer(shopApp, { root: roots.shop }).pipe(Layer.provide(platformAt("https://shop.test/products/abc"))))),
       WebRouter.layer(mirrorApp, { root: roots.mirror }).pipe(Layer.provide(platformAt("https://shop.test/"))),
       WebRouter.layer(adminApp, { root: roots.admin }).pipe(Layer.provide(platformAt("https://admin.test/users"))),
-    ).pipe(Layer.provide(Price.held(released)), Layer.provide(Session.anonymous))
+    ).pipe(Layer.provide(Price.held(released)), Layer.provide(headless))
     expectTypeOf(graph).toExtend<Layer.Layer<Shop | Mirror | Admin | Cart, unknown, never>>()
 
     const scope = yield* Scope.make()
@@ -131,7 +132,7 @@ it("in the core too: two routers of one tree, one graph, each over its own histo
     const graph = Layer.merge(
       Shop.layer.pipe(Layer.provide(Navigation.layerMemory("https://shop.test/products/a"))),
       Mirror.layer.pipe(Layer.provide(Navigation.layerMemory("https://shop.test/"))),
-    ).pipe(Layer.provide(Price.held(released)), Layer.provide(Layer.merge(layerMemory, Session.anonymous)))
+    ).pipe(Layer.provide(Price.held(released)), Layer.provide(Layer.merge(layerMemory, headless)))
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(graph, scope)
     const shop = Context.get(context, Shop)
@@ -162,8 +163,8 @@ it("takes only its own tree's actions, and asks for what its loaders need", () =
   expectTypeOf(acting).toExtend<Effect.Effect<Array<string>, unknown, Shop | Admin>>()
 
   // Each router's Layer asks for what its loaders need, besides its history, store and session.
-  expectTypeOf(Shop.layer).toExtend<Layer.Layer<Shop, unknown, Price | Navigation.Navigation | Store.Ports | Session.SessionIdentity>>()
-  expectTypeOf(Admin.layer).toExtend<Layer.Layer<Admin, unknown, Navigation.Navigation | Store.Ports | Session.SessionIdentity>>()
+  expectTypeOf(Shop.layer).toExtend<Layer.Layer<Shop, unknown, Price | Navigation.Navigation | Store.Ports | Session.SessionIdentity | Renderer.Renderer>>()
+  expectTypeOf(Admin.layer).toExtend<Layer.Layer<Admin, unknown, Navigation.Navigation | Store.Ports | Session.SessionIdentity | Renderer.Renderer>>()
   // @ts-expect-error Without Price the shop is not whole.
   const whole: Layer.Layer<Shop, unknown, Navigation.Navigation | Store.Ports | Session.SessionIdentity> = Shop.layer
   expect(whole).toBe(Shop.layer)

@@ -1,6 +1,6 @@
 import { Cause, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { queryHandler, ServerPayload, ServerRouter, type LateEntry } from "../src/server"
 import { Page, WebRouter } from "../src/web"
@@ -8,6 +8,7 @@ import { memoryCache, testCache } from "./support/defaults"
 import { payloadText } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { headless } from "./support/headless"
 
 const request = () => new Request("https://app.test/")
 const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
@@ -36,7 +37,7 @@ it("time to live runs while the layout loads", async () => {
       page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } },
     },
   })
-  const response = await Effect.runPromise(served(ServerRouter.handler(app, { cache: memoryCache }), shell)(request()).pipe(Effect.provide(Session.anonymous)))
+  const response = await Effect.runPromise(served(ServerRouter.handler(app, { cache: memoryCache }), shell)(request()).pipe(Effect.provide(headless)))
   const entry = payload(payloadText(await response.text())).entries.find(e => e.query === title.definition.name)
   expect(entry?.lifetime.usableFor).toBe(0)
 })
@@ -78,7 +79,7 @@ it.each(["key", "tag", "dependency", "screen"] as const)("a %s refresh releases 
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen, { timeout: 1000 })
       .toMatchObject({ resources: { count: { _tag: "Ready", value: 2 }, mirror: { _tag: "Ready", value: 2 } } }))
     expect(source.reads).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(testCache, Session.anonymous, Navigation.layerMemory("https://app.test/")))),
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(testCache, headless, Navigation.layerMemory("https://app.test/")))),
 ))
 
 it("the first document carries a resource that already ended", async () => {
@@ -103,7 +104,7 @@ it("the first document carries a resource that already ended", async () => {
       }))) } },
     },
   })
-  const response = await Effect.runPromise(served(ServerRouter.handler(app, {}), shell)(request()).pipe(Effect.provide(Session.anonymous)))
+  const response = await Effect.runPromise(served(ServerRouter.handler(app, {}), shell)(request()).pipe(Effect.provide(headless)))
   expect(payload(payloadText(await response.text())).pending).toEqual([])
 })
 
@@ -119,7 +120,7 @@ it("the cache and requestLayer share one acquisition per request", async () => {
   const handle = served(ServerRouter.handler(app, {
     cache: Store.none.pipe(Layer.provide(common)), requestLayer: () => common,
   }), shell)
-  const response = await Effect.runPromise(handle(request()).pipe(Effect.provide(Session.anonymous)))
+  const response = await Effect.runPromise(handle(request()).pipe(Effect.provide(headless)))
   expect(response.status).toBe(200)
   expect(acquisitions).toHaveLength(1)
 })
