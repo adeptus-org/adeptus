@@ -1,6 +1,6 @@
 import { Effect, Predicate, Schema, Option } from "effect"
 import type { Codec } from "../CacheContract"
-import type { Values } from "./Address"
+import type { Values } from "./Schemas"
 
 /** A form's fields, by name, as an action receives them before its own schema. */
 export const FormFields = Schema.Record(Schema.String, Schema.String)

@@ -1,8 +1,19 @@
-import { Schema } from "effect"
-import type { Values } from "./Address"
+import { Array as Arr, Predicate, Schema } from "effect"
+import { validationIssues } from "../errors"
 
 // The schemas a route is declared with: where its errors show, when its URL moves,
 // how a link to it is doing, and what its params and query decode to.
+
+/** Values by name: what params and a query decode to before a route types them. */
+export const Values = Schema.Record(Schema.String, Schema.Unknown)
+export type Values = typeof Values.Type
+
+/** The fields a schema's failure names, or all of them when it names none. */
+export const addressIssues = (error: Schema.SchemaError, fields: Readonly<Record<string, unknown>>) => {
+  const issues = validationIssues(error.issue)
+  const keys = [...new Set(issues.map((item) => item.path[0]).filter(Predicate.isString))]
+  return { fields: Arr.match(keys, { onEmpty: () => Object.keys(fields), onNonEmpty: (named) => named }), issues }
+}
 
 /** Where a failed load is shown: on the link that started it (`origin`), which
  * keeps the user where they are, or on the page it leads to (`destination`). */

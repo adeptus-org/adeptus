@@ -5,7 +5,7 @@ import type { FreshnessMode } from "../Freshness"
 import type { ResourceState } from "../ResourceState"
 import type { AnyRouteQuery, RouteQuery } from "../RouteQuery"
 import type { ActionBuilder, Actions, ActionsFor } from "./Actions"
-import type { Values } from "./Address"
+import type { Values } from "./Schemas"
 import type { GuardError, Guards } from "./Guards"
 import type { CommitWhen, DecodedSearch, ErrorPlacement, ParamsSchema, SearchSchema } from "./Schemas"
 

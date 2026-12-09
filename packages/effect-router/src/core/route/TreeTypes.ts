@@ -1,0 +1,163 @@
+import type { Effect, Result } from "effect"
+import type { InvalidRouteParams, InvalidSearch } from "../errors"
+import type { HrefBuilder, HrefError } from "./Href"
+import type { MountedTree } from "./Mount"
+import type { AnyRoute, GivesOf, ParamsOf, ReadServicesOf, SearchOf, ServicesOf } from "./Shapes"
+
+// What a tree of routes is, as the types see it: its entries, the routes and layouts
+// in it, what they need of the app, the paths checked against the params, and what an
+// address matches in it.
+
+/** A route at a path: absolute at the top of the tree, relative to its layout under one. */
+export interface RouteEntry {
+  readonly path: string
+  readonly route: AnyRoute
+}
+
+/** A layout at a path, holding the routes under it: its `index` at its own path, and
+ * its `children` at theirs, relative to it. Keep at least one branch field in the
+ * type of a reusable entry. An explicitly empty branch can use `children: []`. */
+export interface LayoutEntry {
+  readonly path: string
+  readonly layout: AnyRoute
+  readonly index?: AnyRoute
+  readonly children?: ReadonlyArray<TreeEntry>
+}
+
+export type TreeEntry = RouteEntry | LayoutEntry
+
+type IndexOfEntry<E> = "index" extends keyof E ? Extract<E["index"], AnyRoute> : never
+type ChildOfEntry<E> = "children" extends keyof E ? Extract<E["children"], ReadonlyArray<TreeEntry>>[number] : never
+
+type EntryRoutes<E> = E extends RouteEntry ? E["route"]
+  : E extends LayoutEntry ? LayoutEntry extends E ? AnyRoute : E["layout"] | IndexOfEntry<E> | EntryRoutes<ChildOfEntry<E>>
+  : never
+
+/** Every route of a tree's entries, its layouts and the routes under them included. */
+export type RoutesOf<Entries extends ReadonlyArray<TreeEntry>> = Extract<EntryRoutes<Entries[number]>, AnyRoute>
+
+type EntryLayouts<E> = E extends LayoutEntry
+  ? LayoutEntry extends E ? AnyRoute : E["layout"] | EntryLayouts<ChildOfEntry<E>>
+  : never
+
+/** The routes a tree's entries mount as layouts. */
+export type LayoutsIn<Entries extends ReadonlyArray<TreeEntry>> = Extract<EntryLayouts<Entries[number]>, AnyRoute>
+
+/** A route as the tree holds it around others: the router's types read its layouts
+ * on screen by this mark (`LayoutsOf`), and nothing else does. Types only. */
+export type AsLayout<L extends AnyRoute> = L & { readonly "~layout": true }
+
+type Field<Rt, Kind extends "services" | "reads"> = Kind extends "services" ? ServicesOf<Rt> : ReadServicesOf<Rt>
+type EntryNeeds<E, Kind extends "services" | "reads"> = E extends { readonly route: infer R } ? Field<R, Kind>
+  : E extends { readonly layout: infer L } ? unknown extends Field<L, Kind> ? unknown :
+      | Field<L, Kind>
+      | Exclude<Field<IndexOfEntry<E>, Kind> | EntryNeeds<ChildOfEntry<E>, Kind>, GivesOf<L>>
+  : never
+
+/** What the app provides for a tree: what every route of it needs, but what a layout's
+ * guards give the routes under it. */
+export type ServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<Entries[number], "services">
+/** What reading a tree needs: the same, without what only actions use. */
+export type ReadServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<Entries[number], "reads">
+
+type ParamName<Part extends string> = Part extends `:${infer Key}` ? Key : never
+type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}` ? ParamName<First> | PathKeys<Rest>
+  : ParamName<Path>
+/** A path under a prefix: a child's, relative to its layout's. */
+type Join<Prefix extends string, Path extends string> = Path extends "" ? Prefix
+  : Prefix extends "" ? Path
+  : Prefix extends "/" ? `/${Path}`
+  : `${Prefix}/${Path}`
+
+/** Unknown when the path's params are the route's; otherwise what says they are not. */
+type ParamsAt<Path extends string, Rt> = string extends Path | keyof ParamsOf<Rt> ? unknown
+  : [Exclude<PathKeys<Path>, keyof ParamsOf<Rt>> | Exclude<keyof ParamsOf<Rt>, PathKeys<Path>>] extends [never] ? unknown
+  : { readonly "the params of its path are not the route's": { readonly path: Path; readonly path_params: PathKeys<Path>; readonly route_params: keyof ParamsOf<Rt> } }
+
+type ValidEntry<E, Prefix extends string> = E extends { readonly path: infer P extends string; readonly route: infer R } ?
+  E & { readonly route: R & ParamsAt<Join<Prefix, P>, R> }
+  : E extends { readonly path: infer P extends string; readonly layout: infer L } ?
+      & E
+      & { readonly layout: L & ParamsAt<Join<Prefix, P>, L> }
+      & (Extract<"index" | "children", keyof E> extends never ? { readonly "a layout must declare its index or children": true } : unknown)
+      & (E extends { readonly index: infer I } ? { readonly index: I & ParamsAt<Join<Prefix, P>, I> } : unknown)
+      & (E extends { readonly children: infer C } ? { readonly children: ValidEntries<C, Join<Prefix, P>> } : unknown)
+  : E
+
+/** The entries, each route checked against the path it is mounted at, its layouts'
+ * included: a param of the path the route's schema does not name, or one it names
+ * that the path does not have, does not compile. */
+export type ValidEntries<Entries, Prefix extends string = ""> = { readonly [K in keyof Entries]: ValidEntry<Entries[K], Prefix> }
+
+/**
+ * The app's routes, each at its path: what the router matches, loads and links. One
+ * value for the client and the server, made once. Its types say what each route of
+ * it is (`Routes`), what it asks of the app (`Services`) and what reading it does
+ * (`Reads`).
+ */
+export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> extends MountedTree {
+  readonly _tag: "RouteTree"
+  /** A route's address in this tree, from its params and `{ search }`. Synchronous,
+   * since a view calls it as it draws: it throws what `hrefResult` says, a route this
+   * tree does not mount (`RouteNotMounted`) included. */
+  readonly href: HrefBuilder<Routes, string>
+  /** The same as a Result, for code that is not an Effect and will not throw. */
+  readonly hrefResult: HrefBuilder<Routes, Result.Result<string, HrefError>>
+  /** The same as an Effect, its failure typed, also for asynchronous codecs. */
+  readonly link: HrefBuilder<Routes, Effect.Effect<string, HrefError>>
+  /** Where an address leads in this tree, typed by its routes: nowhere (`NotFound`),
+   * to a route whose params or query do not decode (`Invalid`), or to a page with its
+   * params and query decoded (`Matched`), under its layouts. Only the routes'
+   * schemas run, asynchronous codecs included: no guard, no load, no fetcher, no
+   * history, store or session. */
+  readonly match: (url: URL) => Effect.Effect<TreeMatch<Routes, Layouts>>
+  /** Types only. */
+  readonly "~types"?: { readonly routes: Routes; readonly services: Services; readonly reads: Reads; readonly layouts: Layouts }
+}
+
+/** A route an address goes through, its params and query decoded by its schemas. */
+export type LayoutMatch<R> = R extends AnyRoute ? {
+    readonly routeId: R["id"]
+    readonly route: R
+    readonly params: ParamsOf<R>
+    readonly search: SearchOf<R>
+  }
+  : never
+
+/** An address a page of the tree takes, its params and query decoded, under the
+ * layouts it goes through (outermost first). Told apart by `routeId`. */
+export type Matched<Routes, Layouts> = Routes extends AnyRoute ? LayoutMatch<Routes> & {
+    readonly _tag: "Matched"
+    readonly layouts: ReadonlyArray<LayoutMatch<Layouts>>
+  }
+  : never
+
+/** An address a route of the tree takes, but whose params or query its schemas do
+ * not decode: the first that does not, a layout's or the page's, says why. */
+export interface InvalidAddress<Routes extends AnyRoute, Layouts> {
+  readonly _tag: "Invalid"
+  readonly routeId: Routes["id"]
+  readonly route: Routes
+  /** The layouts above it whose addresses did decode. */
+  readonly layouts: ReadonlyArray<LayoutMatch<Layouts>>
+  readonly error: InvalidRouteParams | InvalidSearch
+}
+
+/** An address no route of the tree takes. */
+export interface UnknownAddress {
+  readonly _tag: "NotFound"
+}
+
+/** Where an address leads in a tree (`tree.match`): nowhere, to a route whose
+ * address does not decode, or to a page with its params and query typed by it. */
+export type TreeMatch<Routes extends AnyRoute, Layouts extends AnyRoute> =
+  | UnknownAddress
+  | InvalidAddress<Routes | Layouts, Layouts>
+  | Matched<Routes, Layouts>
+
+/** Every route of a tree, by its types. */
+export type RoutesOfTree<T> = T extends RouteTree<infer Routes, infer _S, infer _R, infer _L> ? Routes : never
+/** What a tree asks of the app. */
+export type ServicesOfTree<T> = T extends RouteTree<infer _Routes, infer S, infer _R, infer _L> ? S : never
+/** What reading a tree asks of the app. */
+export type ReadServicesOfTree<T> = T extends RouteTree<infer _Routes, infer _S, infer R, infer _L> ? R : never
