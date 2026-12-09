@@ -755,3 +755,5 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
 
   return { nextNavigation, ownRequest, decide, decideAs, counted, navigateBackend, navigateFragment }
 })
+
+export type Navigations<Services> = Effect.Success<ReturnType<typeof make<Services>>>
