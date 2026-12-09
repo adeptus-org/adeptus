@@ -61,7 +61,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly reserved: ReadonlyMap<string, unknown>
   readonly awaitShipped: (key: string, asked: ResourceRead<Services>["asked"], routeId: Found["route"]["id"]) => Effect.Effect<Arrival>
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, data: unknown, keep: boolean) => Effect.Effect<void>
-  readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead<Services>, name: string, value: unknown) => Effect.Effect<void>
+  readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead<Services>, name: string, value: unknown, keep: boolean) => Effect.Effect<void>
 }) {
   const backend = yield* Navigation
   const store = yield* Store
@@ -159,7 +159,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const persistHeld = Effect.andThen(
       persistData(found, url, screenId, key, data, keep),
       Effect.when(
-        Effect.forEach(held, ({ name, read, data }) => persistResource(found.route, href, screenId, read, name, data), { discard: true }),
+        Effect.forEach(held, ({ name, read, data }) => persistResource(found.route, href, screenId, read, name, data, true), { discard: true }),
         Effect.succeed(keep),
       ),
     )
@@ -198,8 +198,9 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           onFailure: (error) => deliver({ _tag: "Failed", error }),
           onSuccess: (answer) =>
             Effect.gen(function*() {
-              for (const screenId of Option.toArray(Option.filter(page, () => answer.keep && bound()))) {
-                yield* persistResource(found.route, address(url), screenId, read, name, answer.data)
+              // A `no-store` answer takes away what the entry kept of it: never drawn again from there.
+              for (const screenId of Option.toArray(Option.filter(page, () => bound()))) {
+                yield* persistResource(found.route, address(url), screenId, read, name, answer.data, answer.keep)
               }
               yield* deliver({ _tag: "Ready", value: answer.data })
               yield* Effect.when(
