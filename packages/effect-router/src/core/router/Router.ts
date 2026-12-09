@@ -41,7 +41,7 @@ import * as HistoryWork from "./navigation/HistoryWork"
 import * as Redirects from "./navigation/Redirects"
 import * as Identity from "./session/Identity"
 import * as Config from "./Config"
-import type { LevelRead } from "./reads/Loads"
+import type { LevelRead } from "./reads/Shapes"
 import { formOf, intentOf } from "./actions/Actions"
 import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, State } from "./screen/State"
 

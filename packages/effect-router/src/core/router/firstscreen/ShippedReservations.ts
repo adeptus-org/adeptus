@@ -5,7 +5,7 @@ import { tagOf, type Metadata } from "../../query/Query"
 import { sameQueryContract, sameQueryData, type AnyRouteQuery } from "../../query/RouteQuery"
 import type { ShippedEntry } from "../../ServerPayload"
 import { Lifetime, type StoreShape } from "../../store/Store"
-import { queryTags } from "../reads/Loads"
+import { queryTags } from "../reads/Queries"
 import { orSettle, settled, settleWhen } from "../../effect/Settled"
 
 /** What the server's pending resource supplied to its mounted binding. */
