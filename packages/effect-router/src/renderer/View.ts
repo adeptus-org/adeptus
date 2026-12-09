@@ -16,14 +16,6 @@ import { RenderId, ViewScope } from "./Markers"
  * the other, so the web depends on the renderer and never the other way.
  */
 
-/** A view drawn by its own DOM code. */
-export const dom = <Props>(draw: Draw<Props>): DomView<Props> => ({ _tag: "DomView", draw })
-
-/** A view described for a renderer's family. */
-export const described = <Props, Description>(
-  family: RendererFamily, describe: (page: Props) => Description,
-): DescribedView<Props, Description> => ({ _tag: "DescribedView", family, describe })
-
 /** How a view follows a link's state, besides its address. */
 export interface LinkStateOptions {
   /** Tells apart two links to one address: the link's own `data-router-link`. */
@@ -164,7 +156,7 @@ export const viewFamily = <Description>(family: RendererFamily) => {
   const members = new WeakSet<object>()
   return {
     view<Props>(draw: (input: Props) => Description): DescribedView<Props, Description> {
-      const view = Object.freeze(described(family, draw))
+      const view: DescribedView<Props, Description> = Object.freeze({ _tag: "DescribedView", family, describe: draw })
       members.add(view)
       return view
     },
@@ -177,7 +169,7 @@ export const viewFamily = <Description>(family: RendererFamily) => {
 /** A view as the app gives it: a bare function is its own DOM code. */
 export const viewOf = <Props>(given: View<Props> | Draw<Props>): View<Props> =>
   Match.value(given).pipe(
-    Match.when(Predicate.isFunction, (draw): View<Props> => dom(draw)),
+    Match.when(Predicate.isFunction, (draw): View<Props> => ({ _tag: "DomView", draw })),
     Match.orElse((view) => view),
   )
 

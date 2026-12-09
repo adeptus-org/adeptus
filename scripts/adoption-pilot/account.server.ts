@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from "effect"
 import { Session } from "effect-router"
 import { DocumentShell, queryHandler, ServerActions, ServerRouter } from "effect-router/server"
+import * as Templates from "effect-router/renderer/template"
 import { app, MyProfile, profile, profileRead, rename, tree } from "./account.ts"
 
 export interface Account {
@@ -29,7 +30,7 @@ export function accountServer(authenticate: (request: Request) => Account | unde
     const account = authenticate(request)
     if (!account) return new Response("Sign in", { status: 401, headers: { "cache-control": "private, no-store" } })
     const services = Layer.mergeAll(Session.fixed(account.id), Layer.succeed(Principal, account),
-      MyProfile.toLayer(() => Effect.succeed({ name: account.name })), shell)
+      MyProfile.toLayer(() => Effect.succeed({ name: account.name })), shell, Templates.layer)
     const path = new URL(request.url).pathname
     if (path === profileRead.path) return Effect.runPromise(read(request).pipe(Effect.provide(services)))
     if (path !== "/account") return new Response(null, { status: 404 })

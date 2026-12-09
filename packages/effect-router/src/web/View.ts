@@ -7,6 +7,7 @@ import type { Motion, MotionInput } from "./Motion"
 /** What a view is belongs to the renderer (`renderer/View`); the web adds how a route's
  * views are given (a table, lazy modules) and how they come in and go out. */
 export * from "../renderer/View"
+export { described, dom } from "../renderer/ViewFunctions"
 
 // Views whose code loads when it is needed -------------------------------------
 
