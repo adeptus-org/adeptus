@@ -4,6 +4,7 @@ import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { lifetimeOf } from "./support/lifetime"
+import { layerMemory } from "./support/defaults"
 
 class Label extends Query.Service<Label>()("regression/label", {
   args: { id: Schema.String }, success: Schema.String, freshness: "http",
@@ -56,7 +57,7 @@ it("delivers a shared early failure under each route's id and declared error sch
     expect(Reflect.set(failure, "_tag", "Ready")).toBe(false)
     expect(Reflect.set(failure.error, "routeId", "layout")).toBe(false)
     expect(calls).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://test/page"), Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://test/page"), layerMemory, Session.anonymous)))))
 
 it("rebinds a resource when its error schema changes under the same cache key", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -76,7 +77,7 @@ it("rebinds a resource when its error schema changes under the same cache key", 
     yield* errorShown("first")
     yield* router.store.set(Store.key("resource-version", Schema.Boolean), true)
     yield* errorShown(42)
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://test/"), Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://test/"), layerMemory, Session.anonymous)))))
 
 it("publishes updates to the visible query when two pages share their data key and resource name", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -101,7 +102,7 @@ it("publishes updates to the visible query when two pages share their data key a
     yield* router.store.set(Store.key(Label.keyOf({ id: "b" })!, Schema.String), "updated-b")
     yield* ready("updated-b")
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
-    Navigation.layerMemory("https://app.test/a"), Store.layerMemory, Label.toLayer(({ id }) => Effect.succeed(id)),
+    Navigation.layerMemory("https://app.test/a"), layerMemory, Label.toLayer(({ id }) => Effect.succeed(id)),
   ))), Session.anonymous)))
 
 it("draws no-store resources in their layout and page without writing either to cache or history", () =>
@@ -125,7 +126,7 @@ it("draws no-store resources in their layout and page without writing either to 
     })
     for (const id of ["layout", "page"]) expect(Option.getOrNull(router.store.peek(Label.keyOf({ id })!))).toBeNull()
     expect(memory.backend.currentState() ?? {}).not.toHaveProperty(["effect-router", "resources", "label"])
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Label.toLayer(({ id }, fetch) =>
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Label.toLayer(({ id }, fetch) =>
     Effect.sync(() => { fetch.respond(new Headers({ "cache-control": "no-store" })); return id }))))), Session.anonymous)))
 
 it("refreshes a layout query by tag after its page commits", () =>
@@ -156,7 +157,7 @@ it("refreshes a layout query by tag after its page commits", () =>
     yield* Deferred.await(armed)
     yield* Deferred.succeed(gate, undefined)
     yield* shown("value-2")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/area/leaf")))), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/area/leaf")))), Session.anonymous)))
 
 it("expires a resource at its HTTP max-age minus Age under must-revalidate", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -170,7 +171,7 @@ it("expires a resource at its HTTP max-age minus Age under must-revalidate", () 
     expect(yield* lifetimeOf(router.store, key)).toEqual(Option.some({ freshFor: 2000, usableFor: 2000 }))
     yield* TestClock.adjust("2 seconds")
     expect(Option.getOrNull(router.store.peek(key))).toBeNull()
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://app.test/"),
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Navigation.layerMemory("https://app.test/"),
     Label.toLayer((_, fetch) => Effect.sync(() => {
       fetch.respond(new Headers({ "cache-control": "max-age=5, must-revalidate", age: "3" }))
       return "timed"
@@ -198,7 +199,7 @@ it("rebinds a resource when Store.set changes its arguments on the same screen",
     yield* router.store.set(Store.key(Label.keyOf({ id: "b" })!, Schema.String), "right")
     yield* visible("right")
     expect(router.snapshot().screen).toMatchObject({ data: "b", resources: { label: { value: "right" } } })
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
 
 it("publishes new data together with its conditional resource bindings for the layout and the page", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -226,7 +227,7 @@ it("publishes new data together with its conditional resource bindings for the l
       !Object.hasOwn(screen.resources, "label") && !Object.hasOwn(screen.layouts[0]!.resources, "label"))))
     unwatch()
     expect(invalid).toEqual([])
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/leaf")))), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/leaf")))), Session.anonymous)))
 
 it("a newer write can publish its own bindings while an older resource key is still encoding", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -258,7 +259,7 @@ it("a newer write can publish its own bindings while an older resource key is st
     yield* Deferred.succeed(release, undefined)
     yield* Fiber.await(encoder)
     expect(router.snapshot().screen).toMatchObject({ data: "last", resources: { detail: { value: "last" } } })
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
 
 it("a no-store refresh delivers data and its resources to both levels reading the same query", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -279,7 +280,7 @@ it("a no-store refresh delivers data and its resources to both levels reading th
     yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "private" &&
       screen.resources.label?._tag === "Ready" && screen.layouts[0]?.data === "private" && screen.layouts[0]?.resources.label?._tag === "Ready"))
     expect(Option.isNone(router.store.peek(Copy.keyOf({})!))).toBe(true)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/leaf")))), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/leaf")))), Session.anonymous)))
 
 it("a failing renderer cannot strand the resource it was just told is loading", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -302,7 +303,7 @@ it("a failing renderer cannot strand the resource it was just told is loading", 
       screen.resources.label?._tag === "Ready" && screen.resources.label.value === "changed"))
     unwatch()
     expect(failed).toBe(true)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
 
 it("a late no-store binding plan cannot replace a newer response while its own plan is encoding", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -346,4 +347,4 @@ it("a late no-store binding plan cannot replace a newer response while its own p
     expect(router.snapshot().screen).toMatchObject({ data: "first" })
     yield* Deferred.succeed(newer.release, undefined)
     yield* ready("newer")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))

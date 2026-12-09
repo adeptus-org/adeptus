@@ -6,6 +6,8 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import * as Caches from "../src/cache"
+import { layerMemory } from "./support/defaults"
 
 describe("a first screen whose page is at hand and whose layout is not", () => {
   it("does not keep the router from being handed over", () =>
@@ -15,7 +17,7 @@ describe("a first screen whose page is at hand and whose layout is not", () => {
       const pageQ = Query.define("test/first-branch/page", { args: {}, success: Schema.String, fetch: () => Effect.succeed("page") })
       const shell = Route.define({ id: "shell", load: () => Deferred.await(never) })
       const page = Route.define({ id: "page", load: () => Route.query(pageQ, {}) })
-      const store = yield* Store.make
+      const store = yield* Caches.make
       // The page's entry is in the store already, as a server's render would have put it.
       yield* store.set(Store.key(pageQ.keyOf({})!, Schema.String), "page")
       const memory = yield* Navigation.makeMemory("https://app.test/s/p")
@@ -47,7 +49,7 @@ describe("a first screen already warm in the store it shares", () => {
       const shell = Route.define({ id: "shell", staleTime: "1 minute", load: () => Effect.sync(() => (reads.push("shell"), "shell")) })
       const page = Route.define({ id: "page", load: () => Route.query(pageQ, {}) })
       const tree = Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }])
-      const store = yield* Store.make
+      const store = yield* Caches.make
       const open = Effect.gen(function*() {
         const memory = yield* Navigation.makeMemory("https://app.test/s/p")
         return yield* Router.make({ routes: tree }).pipe(
@@ -90,7 +92,7 @@ describe("a document reloaded, whose page does not persist", () => {
       yield* router.reload
       yield* Effect.sleep("20 millis")
       expect(reads).toEqual(["page"])
-    })).pipe(Effect.provide(Layer.merge(services, Store.layerMemory)))))
+    })).pipe(Effect.provide(Layer.merge(services, layerMemory)))))
 })
 
 describe("a reload with a mix of server-rendered and locally cached data", () => {
@@ -132,7 +134,7 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
         data: shipped === "page" ? "SSR page" : "network page",
         layouts: [{ data: shipped === "layout" ? "SSR layout" : "network layout" }],
       })
-    })).pipe(Effect.provide(Layer.merge(services, Store.layerMemory)))))
+    })).pipe(Effect.provide(Layer.merge(services, layerMemory)))))
 
   it("revalidates a local write that replaced the accepted render before the page opened", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -159,7 +161,7 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
       yield* TestClock.adjust("1 millis")
       expect(yield* Deferred.isDone(fetched)).toBe(true)
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "revalidated" })
-    })).pipe(Effect.provide(Layer.merge(services, Store.layerMemory)))))
+    })).pipe(Effect.provide(Layer.merge(services, layerMemory)))))
 
   it.each([
     { reason: "expired", usableFor: 0, value: "expired SSR" },
@@ -184,5 +186,5 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
       yield* TestClock.adjust("1 millis")
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "network 1" })
       expect(fetches).toBe(1)
-    })).pipe(Effect.provide(Layer.merge(services, Store.layerMemory)))))
+    })).pipe(Effect.provide(Layer.merge(services, layerMemory)))))
 })

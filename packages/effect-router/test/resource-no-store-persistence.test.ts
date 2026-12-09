@@ -5,7 +5,8 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { storeLayer } from "./support/defaults"
 
 /** What a history entry keeps of the resources it was drawn with, as far as this test reads it. */
 const EntryResources = Schema.Struct({
@@ -47,6 +48,6 @@ describe("a kept resource whose answer becomes no-store", () => {
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", resources: { note: { _tag: "Ready", value: "v2" } } })
       expect(kept()).not.toHaveProperty("note")
     })).pipe(
-      Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
     )))
 })

@@ -1,9 +1,10 @@
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, SchemaGetter, Scope, Stream, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
-const application = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/"))
+const application = Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/"))
 const home = Route.define({ id: "home", load: () => Effect.void })
 
 it.each(["act", "submit"] as const)("ends a pending %s and its form state with its identity", (method) =>
@@ -95,7 +96,7 @@ it("decodes BigInt params on initial navigation and closes the guard scope after
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", params: { id: 42n }, data: 42n })
     expect(order.indexOf("draw")).toBeGreaterThan(order.indexOf("load"))
     expect(order.indexOf("Success")).toBeGreaterThan(order.indexOf("draw"))
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/n/42")))), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/n/42")))), Session.anonymous)))
 
 it("reports a parent guard refusal and an action redirect as distinct typed failures", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {

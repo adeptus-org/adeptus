@@ -13,6 +13,7 @@ import type { ReadyProps } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { memoryCache, testCache } from "./support/defaults"
+import * as Caches from "../src/cache"
 
 const template = '<!doctype html><html><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>'
 const url = "https://renderer.test/"
@@ -97,7 +98,7 @@ it("installs Effect UI through a layer, hydrates its own HTML and updates the sa
   expect(fetched).toHaveBeenCalledTimes(2)
 
   const running = await start(app, {
-    root: "#host", hydrate: true, storage: "memory", navigation: Navigation.layerMemory(url), provide: effectUi,
+    root: "#host", hydrate: true, cache: Caches.memory, navigation: Navigation.layerMemory(url), provide: effectUi,
   })
   try {
     await expect.poll(() => adopted.mock.calls.length).toBe(1)

@@ -10,6 +10,7 @@ import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import type { AnyRoute, RouteTree } from "../src"
 import { lifetimeOf } from "./support/lifetime"
+import { layerMemory } from "./support/defaults"
 
 /** What the first answer says, and the attempt that said it is dropped. */
 const AN_HOUR = "max-age=3600"
@@ -146,7 +147,7 @@ const freshAfterRetry = (
         freshFor: Option.getOrUndefined(Option.map(lifetime, (left) => left.freshFor)),
         unsaid,
       }
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())),
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())),
   )
 
 describe.each(Object.entries(entries))("a load made again after its key was made old in flight, read as %s", (_, entry) => {

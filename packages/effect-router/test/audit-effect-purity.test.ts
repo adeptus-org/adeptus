@@ -13,7 +13,8 @@ import { WebRouter } from "../src/web"
 import { valueQuery } from "./support/value-query"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { testCache } from "./support/defaults"
+import { layerMemory, testCache } from "./support/defaults"
+import * as Caches from "../src/cache"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -45,7 +46,7 @@ it("an element says it is pending after `pendingAfter` on the app's clock, not t
         slow: { views: { ready: (props) => text(props.data) } },
       } })
       const built = yield* Layer.buildWithScope(
-        WebRouter.layer(site, { root: host, pendingAfter: 100 }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: fromSource("https://app.test/", link) }))),
+        WebRouter.layer(site, { root: host, pendingAfter: 100 }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: fromSource("https://app.test/", link) }))),
         scope,
       )
       const router = yield* site.router.pipe(Effect.provide(built))
@@ -85,7 +86,7 @@ it("a layout without its outlet warns through the app's Logger", () =>
           // No element marked data-router-outlet: the router adds one, and says so.
           shell: { views: { ready: () => document.createElement("section") } },
           inside: { views: { ready: (props) => text(props.data) } },
-        } }), { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/inside") }))),
+        } }), { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/inside") }))),
         scope,
       ).pipe(Effect.provide(Logger.layer([capture])))
       yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("inside"))
@@ -133,7 +134,7 @@ it("the store's writes of many keys keep counting, one at a time per key", () =>
       discard: true,
     })
     expect(keys.map((key) => Option.getOrNull(store.peek(key.name))?.data)).toEqual(keys.map(() => 3))
-  }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))))
+  }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))))
 
 it("a value held goes stale when the TestClock says so", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -144,7 +145,7 @@ it("a value held goes stale when the TestClock says so", () =>
     expect((yield* store.read("k", { staleMillis: 1_000, force: false, load: Effect.succeed(2) })).source).toBe("cache")
     yield* TestClock.adjust("1 millis")
     expect(Option.getOrNull(store.peek("k"))?.stale).toBe(true)
-  }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())))))
+  }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())))))
 
 it("two changes of one layout's resources at once both stay", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -170,7 +171,7 @@ it("two changes of one layout's resources at once both stay", () =>
       }).toEqual({ a: { _tag: "Ready", value: "A" }, b: { _tag: "Ready", value: "B" } })
     )
   }).pipe(
-    Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)),
+    Effect.provide(Layer.merge(layerMemory, Session.anonymous)),
     Effect.provide(Navigation.layerMemory("https://app.test/p")),
   ))))
 
@@ -227,7 +228,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
         },
       } })
       const built = yield* Layer.buildWithScope(
-        WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/item") }))),
+        WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/item") }))),
         scope,
       )
       const router = yield* site.router.pipe(Effect.provide(built))

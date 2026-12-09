@@ -6,8 +6,9 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import type { AnyRoute, RouterService } from "../src"
+import { storeLayer } from "./support/defaults"
 
 const settle = (router: RouterService<AnyRoute>) =>
   Effect.gen(function*() {
@@ -47,7 +48,7 @@ describe("a session that changes as the router starts", () => {
       }
       const inbox = Route.define({ id: "inbox", load: () => Route.query(Inbox, {}), persist: true })
       const memory = yield* Navigation.makeMemory("https://app.test/inbox")
-      const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, Store.layer, session))
+      const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, storeLayer, session))
       const router = yield* Router.make({ routes: Route.tree([{ path: "/inbox", route: inbox }]) }).pipe(
         Effect.provide(services),
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
@@ -86,7 +87,7 @@ describe("a session that changes as the router starts", () => {
       }
       const inbox = Route.define({ id: "inbox", load: () => Route.query(Inbox, {}), persist: true })
       const memory = yield* Navigation.makeMemory("https://app.test/inbox")
-      const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, Store.layer, session))
+      const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, storeLayer, session))
       const making = yield* Effect.forkChild(Router.make({ routes: Route.tree([{ path: "/inbox", route: inbox }]) }).pipe(
         Effect.provide(services),
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),

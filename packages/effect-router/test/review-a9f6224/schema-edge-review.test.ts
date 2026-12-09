@@ -2,6 +2,7 @@ import { Cause, Effect, Exit, Layer, Option, Schema } from "effect"
 import { expect, it } from "vitest"
 import { LoadDefect, LoadFailed, Query, Route, Router, Session } from "../../src"
 import { Navigation, Store } from "../../src/advanced"
+import { layerMemory } from "../support/defaults"
 
 it("no debe aceptar una Cause que sea un número", () => {
   const decoded = Schema.decodeUnknownOption(LoadDefect)({ _tag: "LoadDefect", routeId: "r", cause: 42 })
@@ -44,7 +45,7 @@ it("una escritura de caché incompatible no debe romper una ruta persistida", as
     }).pipe(
       Effect.scoped,
       Effect.provide(Count.toLayer(() => Effect.succeed(7))),
-      Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)),
+      Effect.provide(Layer.merge(layerMemory, Session.anonymous)),
       Effect.provide(Navigation.layerMemory("https://example.test/")),
     ),
   )

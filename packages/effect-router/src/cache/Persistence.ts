@@ -1,12 +1,8 @@
 import { Boolean as Bool, Effect, Exit, Option, PrimaryKey, Record, Schema } from "effect"
 import { KeyValueStore, Persistable, Persistence } from "effect/persistence"
 import type { Random } from "effect"
-import type { Codec } from "./Service"
-
-/** A key's version: a count and a random part, one per write, so two tabs that read
- * the same count still write different versions. "" when none was written. */
-export const VersionToken = Schema.String.check(Schema.isPattern(/^(?:\d+\.[0-9a-z-]+)?$/))
-export type VersionToken = typeof VersionToken.Type
+import { VersionToken } from "../core/store/Service"
+import type { Codec } from "../core/store/Service"
 
 /** How long the store keeps a value at most, whatever its response said. */
 const STORED_FOR_MILLIS = 7 * 24 * 60 * 60 * 1000

@@ -2,8 +2,10 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { WebRouter, start } from "../src/web"
+import * as Caches from "../src/cache"
+import { layerMemory } from "./support/defaults"
 
 class Label extends Context.Service<Label, string>()("test/router-tree/Label") {}
 
@@ -31,7 +33,7 @@ const tree = Route.tree([{
 class Site extends Router.Service<Site>()("test/router-tree/Site", tree) {}
 
 const url = new URL("https://app.test/teams/core/issues/42?tab=notes")
-const platform = Layer.mergeAll(Navigation.layerMemory(url.href), Store.layerMemory, Session.anonymous, Layer.succeed(Label, "detail"))
+const platform = Layer.mergeAll(Navigation.layerMemory(url.href), layerMemory, Session.anonymous, Layer.succeed(Label, "detail"))
 
 it("preserves the tree and discriminates each matched layout by routeId", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -77,7 +79,7 @@ it("exposes the original tree through the router service and the running web app
   expect(fromService.tree).toBe(tree)
 
   const root = document.createElement("main")
-  const running = await start(app, { root, navigation: Navigation.layerMemory(url.href), storage: "memory", provide: Layer.succeed(Label, "detail") })
+  const running = await start(app, { root, navigation: Navigation.layerMemory(url.href), cache: Caches.memory, provide: Layer.succeed(Label, "detail") })
   try {
     expectTypeOf(running.router).toEqualTypeOf<WebRouter.Of<typeof app>>()
     expectTypeOf(running.router.tree).toEqualTypeOf<typeof tree>()

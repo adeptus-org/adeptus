@@ -3,9 +3,10 @@
 import { Context, Effect, Layer, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { InvalidRouteParams, InvalidSearch, Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import type { TreeMatch } from "../src"
 import { match as routerMatch, rootsOf } from "../src/core/Route"
+import { layerMemory } from "./support/defaults"
 
 const counts = { guards: 0, loads: 0, described: 0, fetched: 0, encoded: 0 }
 
@@ -142,7 +143,7 @@ it.each([true, false])("selects the most specific complete page and keeps its la
   const branch = { path: "/shop", layout, children: [{ path: "new", route: special }] } as const
   const fallback = { path: "/shop/:id", route: generic } as const
   const routes = genericFirst ? Route.tree([fallback, branch]) : Route.tree([branch, fallback])
-  const platform = Layer.mergeAll(Store.layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/shop/ordinary"))
+  const platform = Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/shop/ordinary"))
   return Effect.runPromise(Effect.gen(function*() {
     const url = new URL("https://app.test/shop/new?price=8")
     const matched = yield* routes.match(url)

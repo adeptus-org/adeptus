@@ -4,6 +4,7 @@ import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { dependenciesOf } from "./support/inspect"
+import { layerMemory } from "./support/defaults"
 
 it("refreshes the visible no-store page when its child changes and releases that dependency on leaving", () => {
   let loads = 0
@@ -21,7 +22,7 @@ it("refreshes the visible no-store page when its child changes and releases that
   const page = Route.define({ id: "summary", load: () => Route.query(summary, {}) })
   const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
   const routes = Route.tree([{ path: "/", route: page }, { path: "/other", route: other }])
-  const platform = Layer.mergeAll(Store.layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))
+  const platform = Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))
 
   return Effect.runPromise(Effect.gen(function*() {
     const store = yield* Store.Store

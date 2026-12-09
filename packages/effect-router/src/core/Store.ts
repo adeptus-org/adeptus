@@ -1,17 +1,14 @@
 import { Context, Effect, Layer, Option } from "effect"
-import type { Scope } from "effect"
-import { KeyValueStore, Persistence } from "effect/persistence"
 import { Cache, none as CacheNone } from "./Cache"
 import type { CacheShape } from "./Cache"
 import * as Loads from "./Loads"
-import * as Memory from "./store/Memory"
 import { reader } from "./store/Read"
 import { Store } from "./store/Service"
 import type { StoreShape } from "./store/Service"
 
 export { InvalidCacheWrite, key } from "./CacheKey"
 export type { CacheKey } from "./CacheKey"
-export { VersionToken } from "./store/Persistence"
+export { VersionToken } from "./store/Service"
 export { CacheRead, CacheSource, IncompatibleLoadFailure, Lifetime, ReadTiming, SnapshotStamp, spent, Store } from "./store/Service"
 export type { Codec, ReadOptions, StoreShape } from "./store/Service"
 
@@ -37,7 +34,6 @@ export const over = (cache: CacheShape, loads: Loads.Loads["Service"]): StoreSha
     rotate: (identity) => Effect.flatMap(rotate(identity), (moved) => Effect.when(loads.rotate, Effect.succeed(moved))).pipe(Effect.asVoid),
   }
   parts.set(store, { cache, loads })
-  Memory.inspectAs(cache, store)
   return store
 }
 
@@ -59,36 +55,8 @@ export const provide = (store: StoreShape) =>
 <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, Cache | Loads.Loads | Store>> =>
   Effect.provide(effect, context(store))
 
-/**
- * The data the app has loaded, by key: the one place that says what the current
- * value of a thing is, for every route that shows it. Its cache is the memory one
- * (`store/Memory`), over the `KeyValueStore` given, read through loads of its own.
- */
-export const make: Effect.Effect<
-  StoreShape,
-  never,
-  Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence
-> = Effect.gen(function*() {
-  const loads = yield* Loads.make
-  const cache = yield* Memory.make(() => loads.current())
-  return over(cache, loads)
-})
-
-/** The memory `Cache`, over whatever `KeyValueStore` is provided, and the loads it is
- * read through. */
-export const memory: Layer.Layer<Cache | Loads.Loads, never, KeyValueStore.KeyValueStore> =
-  Layer.effect(Cache, Effect.flatMap(Loads.Loads, (loads) => Memory.make(() => loads.current()))).pipe(
-    // Persistence over the same KeyValueStore, which the versions use directly too.
-    Layer.provide(Persistence.layerKvs),
-    Layer.provideMerge(Loads.layer),
-  )
-
-/** The memory cache and its loads, and the store over them. */
-export const layer: Layer.Layer<Store | Cache | Loads.Loads, never, KeyValueStore.KeyValueStore> =
-  Layer.effect(Store, fromPorts).pipe(Layer.provideMerge(memory))
-
-/** Nothing outlives the document: what a test that checks the cache asks for. */
-export const layerMemory: Layer.Layer<Store | Cache | Loads.Loads> = layer.pipe(Layer.provide(KeyValueStore.layerMemory))
+/** The store over the cache and the loads provided, as a Layer. */
+export const layer: Layer.Layer<Store, never, Ports> = Layer.effect(Store, fromPorts)
 
 /** The cache that keeps nothing, and its loads: a router's default. */
 export const none: Layer.Layer<Cache | Loads.Loads> = Layer.merge(CacheNone, Loads.layer)

@@ -1,8 +1,9 @@
 import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, RouterState, Screen, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { valueQuery } from "./support/value-query"
+import { layerMemory } from "./support/defaults"
 
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
 
@@ -31,4 +32,4 @@ it("publishes states its own schemas accept, through every kind of screen", () =
     expect([...tags]).toEqual(expect.arrayContaining(["Loading", "Failed", "Invalid", "Ready"]))
     for (const state of states) expect(Schema.is(RouterState)(state)).toBe(true)
     expect(Schema.is(Screen)({ _tag: "NotFound", screenId: 1, href: "/x", routeId: null, error: "not an error" })).toBe(false)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/")))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/")))))

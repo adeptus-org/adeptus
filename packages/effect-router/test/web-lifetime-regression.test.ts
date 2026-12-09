@@ -6,6 +6,7 @@ import { Navigation } from "../src/advanced"
 import { Page, WebRouter } from "../src/web"
 import { Views } from "../src/web/advanced"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
 
 it("refuses a tree that mounts one route twice, and reads the router only by its own tree", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -16,7 +17,7 @@ it("refuses a tree that mounts one route twice, and reads the router only by its
       a: { views: { ready } },
       b: { views: { ready } },
     } })
-    const built = yield* Layer.build(WebRouter.layer(site, { root: document.createElement("main") }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/b"), storage: "memory" }))))
+    const built = yield* Layer.build(WebRouter.layer(site, { root: document.createElement("main") }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/b"), cache: Caches.memory }))))
     // The same route twice is no tree: a link to it could not say where.
     expect(() => WebRouter.define({ router: routerOf([{ path: "/a", route: a }, { path: "/c", route: a }]), pages: { a: { views: { ready } } } }))
       .toThrow(expect.objectContaining({ _tag: "InvalidTree", repeated: ["a"] }))
@@ -53,7 +54,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
       },
     } } } })
     const scope = yield* Scope.make()
-    const built = yield* Layer.buildWithScope(WebRouter.layer(site, { root: document.createElement("main") }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))), scope)
+    const built = yield* Layer.buildWithScope(WebRouter.layer(site, { root: document.createElement("main") }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/p") }))), scope)
     const router = yield* site.router.pipe(Effect.provide(built))
     expect(router.snapshot().screen._tag).toBe("Loading")
     yield* Deferred.succeed(loaded, undefined)

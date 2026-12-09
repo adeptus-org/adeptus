@@ -5,7 +5,8 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { storeLayer } from "./support/defaults"
 
 describe("work run for a screen", () => {
   it("outlives a replace that keeps the screen, and ends with another screen", () =>
@@ -34,7 +35,7 @@ describe("work run for a screen", () => {
       yield* Effect.sleep("10 millis")
       expect((yield* Fiber.await(work))._tag).toBe("Failure")
     })).pipe(
-      Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
     )))
 
   it("started for the new screen as soon as it is heard: the old screen's end leaves it running", () =>
@@ -64,7 +65,7 @@ describe("work run for a screen", () => {
       yield* Effect.sleep("10 millis")
       expect(work.pollUnsafe()).toBeUndefined()
     })).pipe(
-      Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
     )))
 
   it("ends all of the old screen's work at once: a slow finalizer holds back none of the rest", () =>
@@ -89,6 +90,6 @@ describe("work run for a screen", () => {
       yield* Deferred.succeed(ending, undefined)
       expect(seen).toMatchObject({ screen: { _tag: "Ready", routeId: "two" }, quickEnded: true })
     })).pipe(
-      Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
     )))
 })

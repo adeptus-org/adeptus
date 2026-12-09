@@ -6,7 +6,8 @@ import { runInNewContext } from "node:vm"
 import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 setFlagsFromString("--expose-gc")
 const gc: () => void = runInNewContext("gc")
@@ -48,4 +49,4 @@ it("lets go of the first screen's no-store value once that screen is left", () =
     }
     expect(held.control.deref()).toBeUndefined()
     expect(held.value.deref()).toBeUndefined()
-  })).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous)))))
+  })).pipe(Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous)))))

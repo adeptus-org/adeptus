@@ -6,9 +6,10 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { valueQuery } from "./support/value-query"
 import type { AnyRoute, RouterService } from "../src"
+import { storeLayer } from "./support/defaults"
 
 const Project = Schema.Struct({ id: Schema.String, title: Schema.String, favorite: Schema.Boolean })
 type Project = typeof Project.Type
@@ -123,7 +124,7 @@ const screenOf = (router: RouterService<R>) => {
 const open = (start: string, state?: unknown) =>
   Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`, state === undefined ? {} : { state, activation: "reload" })
-    const cache = yield* Layer.build(Layer.mergeAll(ProjectById.layer, notes.layer, members.layer, Store.layer))
+    const cache = yield* Layer.build(Layer.mergeAll(ProjectById.layer, notes.layer, members.layer, storeLayer))
     const router = yield* Router.make({ routes }).pipe(
       Effect.provide(cache),
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),

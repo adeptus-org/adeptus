@@ -2,8 +2,12 @@ import { Context, Effect, Option, Schema } from "effect"
 import type { Fiber } from "effect"
 import { cacheFailureOwner, cacheOwner } from "../CacheKey"
 import type { Freshness } from "../Freshness"
-import { VersionToken } from "./Persistence"
 import type { CacheShape } from "../Cache"
+
+/** A key's version: a count and a random part, one per write, so two tabs that read
+ * the same count still write different versions. "" when none was written. */
+export const VersionToken = Schema.String.check(Schema.isPattern(/^(?:\d+\.[0-9a-z-]+)?$/))
+export type VersionToken = typeof VersionToken.Type
 
 /** Where a read found its value. `network`: loaded for this read. `cache`: fresh in
  * memory. `stale-cache`: in memory past its time. `stored`: from the store, after a

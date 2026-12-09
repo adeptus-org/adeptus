@@ -7,12 +7,12 @@ import { TestClock } from "effect/testing"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { memoryCache } from "./support/defaults"
+import { layerMemory, memoryCache } from "./support/defaults"
 
 const counts = { project: 0, owner: 0, detail: 0 }
 const owners = new Map<string, string>()
@@ -109,7 +109,7 @@ describe("a query built from others, on a server's render", () => {
       yield* OwnerOf.invalidate({ id: "o-3" })
       yield* Effect.sleep("20 millis")
       return { first, drawnWithout, after: router.snapshot().screen }
-    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, services)), Effect.provide(TestClock.layer()), Effect.scoped), Session.anonymous))
+    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, services)), Effect.provide(TestClock.layer()), Effect.scoped), Session.anonymous))
     expect(seen.first).toMatchObject({ _tag: "Ready", routeId: "detail", data: { title: "Project 3", owner: "Owner o-3" } })
     expect(seen.drawnWithout).toEqual(before)
     expect(seen.after).toMatchObject({ _tag: "Ready", data: { title: "Project 3", owner: "Someone else" } })

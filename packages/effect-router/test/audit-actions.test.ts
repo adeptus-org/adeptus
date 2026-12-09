@@ -2,9 +2,10 @@
 import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
-const services = Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://app.test/"))
+const services = Layer.mergeAll(layerMemory, Navigation.layerMemory("https://app.test/"))
 
 it("takes a run out of pending when it is interrupted while its input decodes", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {

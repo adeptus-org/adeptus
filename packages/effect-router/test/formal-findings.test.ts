@@ -4,14 +4,16 @@ import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { afterEach, expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Renderer, Store } from "../src/advanced"
+import { Navigation, Renderer } from "../src/advanced"
+import * as Caches from "../src/cache"
+import { layerMemory } from "./support/defaults"
 
 const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
 
 // specs/DataCache_expire.cfg, ExpiredIsLoadedAgain: Read, ServerRead, Apply, expire, Land.
 it("a read that joined a load in flight gets a load made after an expire", () => run(Effect.gen(function*() {
-  const store = yield* Store.make
+  const store = yield* Caches.make
   const answer = yield* Deferred.make<string>()
   let loads = 0
   const load = Effect.suspend(() => ++loads === 1 ? Deferred.await(answer) : Effect.succeed("new title"))
@@ -59,7 +61,7 @@ it("an interrupted second run gives the word back to the first, which still runs
     expect(Exit.isFailure(yield* Fiber.join(one))).toBe(true)
     expect(router.snapshot().actions["/p#save"]?.status).toBe("error")
     expect(router.actionOf(router.snapshot(), button)?.status).toBe("error")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))
 
 // specs/Navigations.cfg, RestScreenIsUrl: Back, then a link that fails at its origin.
 it("Back interrupted by a link that fails at its origin still draws the URL's screen", () =>
@@ -91,7 +93,7 @@ it("Back interrupted by a link that fails at its origin still draws the URL's sc
     expect(memory.entries()[memory.index()]).toBe("/prev")
     expect(router.snapshot().screen._tag).toBe("Ready")
     expect(router.snapshot().pending).toBeNull()
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))
 
 // specs/Navigations_claim.cfg: an older navigation's publish waits (its view
 // transition), a newer one is drawn meanwhile.
@@ -124,7 +126,7 @@ it("an older screen held up in its drawing is never published over a newer one",
       .toBe("NavigationAborted")
     expect(router.snapshot().screen.href).toBe("/b")
     expect(memory.entries()[memory.index()]).toBe("/b")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))
 
 // specs/Navigations_precommit.cfg: the precommit handler resolved, and another
 // navigation aborts this one before the browser commits it. A browser's
@@ -191,4 +193,4 @@ it("a navigation aborted between its precommit and its commit is answered and le
     expect(router.snapshot().pending).toBeNull()
     expect(router.snapshot().origin).toBeNull()
     expect(router.snapshot().screen.href).toBe("/")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))

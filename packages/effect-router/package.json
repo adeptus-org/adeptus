@@ -31,6 +31,10 @@
       "types": "./dist/advanced.d.ts",
       "import": "./dist/advanced.js"
     },
+    "./cache": {
+      "types": "./dist/cache.d.ts",
+      "import": "./dist/cache.js"
+    },
     "./renderer": {
       "types": "./dist/renderer.d.ts",
       "import": "./dist/renderer.js"

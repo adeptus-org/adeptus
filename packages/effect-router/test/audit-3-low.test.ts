@@ -7,8 +7,10 @@ import { AsyncQueryKey, InvalidQueryArgs, Query, QueryKeyDefect, RedirectLoop, R
 import { Navigation, Store } from "../src/advanced"
 import * as KeyedLock from "../src/core/KeyedLock"
 import { lifetimeOf } from "./support/lifetime"
+import * as Caches from "../src/cache"
+import { layerMemory } from "./support/defaults"
 
-const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
+const app = Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))
 
 it("a key's lock leaves the Scope of what it runs to its caller", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -86,7 +88,7 @@ it("guards that lead round fail the route with a RedirectLoop, told apart by its
 
 it("the store reads one clock, its own, whatever clock the fiber that asks has", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const store = yield* Store.make
+    const store = yield* Caches.make
     const own = yield* Clock.Clock
     // Another clock, a day ahead, in the fiber that asks.
     const ahead = Clock.Clock.of({

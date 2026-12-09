@@ -8,13 +8,14 @@ import { Navigation } from "../src/advanced"
 import { InvalidPages, WebRouter } from "../src/web"
 import type { PagesOf } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
 
 const text = (value: string) => document.createTextNode(value)
 
 const build = <A, E, I>(layer: Layer.Layer<I, E>, use: Effect.Effect<A, unknown, I>) =>
   Effect.runPromise(Effect.exit(Effect.scoped(Effect.flatMap(Layer.build(layer), (context) => Effect.provide(use, context)))))
 
-const platform = (url: string) => WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory(url) })
+const platform = (url: string) => WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory(url) })
 
 it("reads the router only by the service it was built as: another tree with the same ids is another router", async () => {
   const number = Route.define({ id: "n", load: () => Effect.succeed(42) })

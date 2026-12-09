@@ -1,5 +1,5 @@
 import { HashMap, Option } from "effect"
-import { queryNameOfKey, tagOf } from "../query/Key"
+import { queryNameOfKey, tagOf } from "../core/query/Key"
 import { entryOf, noReads } from "./State"
 import type { State } from "./State"
 

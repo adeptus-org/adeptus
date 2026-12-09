@@ -4,9 +4,10 @@
 import { Context, Effect, Layer, Option, Schema, Scope, Tracer } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
-const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
+const app = Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))
 const home = Route.define({ id: "home", load: () => Effect.void })
 
 /** The names of the spans over the one given, nearest first. */
@@ -123,7 +124,7 @@ it("a query's fetcher runs under its reader's span, not its Layer's", () =>
       }).pipe(Effect.withSpan("user.fetch")))
     }
     const layerScope = yield* Scope.make()
-    const built = yield* Layer.buildWithScope(Layer.merge(Store.layerMemory, Answer.layer), layerScope).pipe(Effect.withSpan("app.layers"))
+    const built = yield* Layer.buildWithScope(Layer.merge(layerMemory, Answer.layer), layerScope).pipe(Effect.withSpan("app.layers"))
     expect(yield* Answer.get({}).pipe(Effect.withSpan("user.read"), Effect.provide(built))).toBe(42)
     expect(seen[0]).toEqual(["user.fetch", "Store.load", "Store.read", "user.read"])
   }).pipe(Effect.scoped)))

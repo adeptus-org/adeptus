@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
 import { Store, Navigation } from "../src/advanced"
 import type { AnyRoute, RouterService } from "../src"
+import { storeLayer } from "./support/defaults"
 
 class Broken extends Data.TaggedError("Broken")<{}> {}
 
@@ -57,7 +58,7 @@ const run = <A>(body: (router: RouterService<R>, t: T) => Effect.Effect<A, unkno
     yield* router.firstScreen
     return yield* body(router, t)
   })
-  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous))
+  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 

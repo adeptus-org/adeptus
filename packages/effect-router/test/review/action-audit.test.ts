@@ -2,7 +2,8 @@ import { Effect, Layer, Schema, Fiber } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../../src"
-import { Store, Navigation } from "../../src/advanced"
+import { Navigation } from "../../src/advanced"
+import { storeLayer } from "../support/defaults"
 
 const form = (intent: string, fields: Record<string,string> = {}) => {
   const data = new FormData()
@@ -24,7 +25,7 @@ const inspect = (router: { snapshot(): { screen: unknown } }) => router.snapshot
 }
 const run = <A>(work: Effect.Effect<A, unknown, any>) =>
   Effect.runPromise(Effect.scoped(work).pipe(Effect.provide(
-    Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous)),
+    storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous)),
   )) as Effect.Effect<A, unknown>)
 const open = (raw: string) => Navigation.makeMemory("https://app.test"+raw)
 const provideBackend = (mem: { backend: Navigation.NavigationShape }) => Layer.succeed(Navigation.Navigation, mem.backend)

@@ -6,6 +6,7 @@ import { Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { AppDisposed, start, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
 
 it("interrupts what is under way when the app is disposed, and refuses what comes after", async () => {
   let open: () => void = () => undefined
@@ -20,7 +21,7 @@ it("interrupts what is under way when the app is disposed, and refuses what come
   })
   const app = await start(WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: () => document.createTextNode("page") } } } }), {
     root: document.createElement("main"),
-    storage: "memory",
+    cache: Caches.memory,
     navigation: Navigation.layerMemory("https://app.test/"),
   })
   await expect.poll(() => app.snapshot().screen._tag).toBe("Ready")

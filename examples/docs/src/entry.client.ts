@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import * as Cache from "effect-router/cache"
 import { NavigationUnsupported, start } from "effect-router/web"
 import { app } from "./app"
 import { startInteractions } from "./interactions"
@@ -8,7 +9,7 @@ startInteractions()
 const mounted = start(app, {
   root: "#view",
   hydrate: true,
-  storage: "memory",
+  cache: Cache.memory,
   onScreen() {
     const head = Effect.runSync(headFor(new URL(location.href)))
     document.title = head.title

@@ -1,6 +1,5 @@
 import { Effect, Layer } from "effect"
-import { KeyValueStore } from "effect/persistence"
-import { Store } from "effect-router/advanced"
+import * as Cache from "effect-router/cache"
 import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server"
 import type { ApiTransport } from "./playground/api.fake"
 import { app } from "./app/app"
@@ -17,7 +16,7 @@ import { servicesForRequest, statusForScreen } from "./app/services.server"
  * memory cache of its own (a router keeps nothing by default). */
 export function render(request: Request, template: string, transport?: ApiTransport): Promise<Response> {
   const handle = ServerRouter.handler(app, {
-    cache: Store.memory.pipe(Layer.provide(KeyValueStore.layerMemory)),
+    cache: Cache.memory,
     requestLayer: request => servicesForRequest(request, transport),
     status: statusForScreen,
   })

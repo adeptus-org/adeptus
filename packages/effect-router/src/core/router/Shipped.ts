@@ -1,4 +1,4 @@
-import { Deferred, Effect, Match as Matching, Option, Schema } from "effect"
+import { Boolean as Bool, Deferred, Effect, Match as Matching, Option, Schema } from "effect"
 import type { Stream } from "effect"
 import { LoadDefect, LoadError, LoadFailed } from "../errors"
 import type { RouteId } from "../Ids"
@@ -6,7 +6,7 @@ import type { Metadata } from "../Query"
 import { sameQueryContract, sameQueryData } from "../RouteQuery"
 import type { AnyRouteQuery } from "../RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../ServerPayload"
-import { fromPorts } from "../Store"
+import { fromPorts, Lifetime } from "../Store"
 import { claimSnapshot, decoded } from "./Entry"
 import { queryTags } from "./Loads"
 import type { LoadErrorData } from "./State"
@@ -22,10 +22,13 @@ import type { LoadErrorData } from "./State"
 
 /** What a resource a server's render was still sending came as: it never came (or
  * was never reserved), so it is loaded as any other; it was adopted in the store, so
- * it is read there and nothing loads behind it; or its failure, as the query types it. */
+ * it is read there and nothing loads behind it; it came, and a cache that keeps
+ * nothing did not take it, so it is drawn as it came (`Delivered`), with the time its
+ * response allowed; or its failure, as the query types it. */
 export const Arrival = Schema.Union([
   Schema.TaggedStruct("Missing", {}),
   Schema.TaggedStruct("Adopted", {}),
+  Schema.TaggedStruct("Delivered", { value: Schema.Unknown, lifetime: Lifetime }),
   Schema.TaggedStruct("Failed", { error: LoadError }),
 ]).pipe(Schema.toTaggedUnion("_tag"))
 export type Arrival = typeof Arrival.Type
@@ -116,12 +119,15 @@ export const make = Effect.fnUntraced(function*() {
         ifVersion: version,
         builtFrom: received.entry.builtFrom,
       })
-      if (put) return Option.some(one)
+      // Not taken, and nothing written since: the cache keeps nothing. The value is
+      // still the render's answer, as it came.
+      if (put || (yield* store.version(key)) === version) return Option.some({ value: one, kept: put })
     }
-    return Option.none<unknown>()
+    return Option.none<{ readonly value: unknown; readonly kept: boolean }>()
   })
   const accept = (key: string, asked: AnyRouteQuery, received: Received, raw: unknown) =>
-    decide(key, asked, "held", Effect.flatMap(store.version(key), (version) => acceptAt(key, asked, received, raw, version)))
+    decide(key, asked, "held", Effect.flatMap(store.version(key), (version) =>
+      Effect.map(acceptAt(key, asked, received, raw, version), Option.flatMap((taken) => Option.as(Option.liftPredicate(taken, (taken) => taken.kept), taken.value)))))
 
   // The first screen ---------------------------------------------------------
 
@@ -183,7 +189,13 @@ export const make = Effect.fnUntraced(function*() {
   const taken = (key: string, asked: AnyRouteQuery, received: Received, version: string): Effect.Effect<LateDecision> =>
     Matching.valueTags(received.entry.result, {
       Success: ({ value }) =>
-        Effect.map(acceptAt(key, asked, received, value, version), (put) => Option.isSome(put) ? adopted : missing),
+        Effect.map(acceptAt(key, asked, received, value, version), Option.match({
+          onNone: () => missing,
+          onSome: (taken): LateDecision => Bool.match(taken.kept, {
+            onTrue: () => adopted,
+            onFalse: () => ({ _tag: "Delivered", value: taken.value, lifetime: received.entry.lifetime }),
+          }),
+        })),
       Failure: ({ error }) =>
         Effect.gen(function*(): Effect.fn.Return<LateDecision> {
           const failure = yield* decoded(Schema.toCodecJson(asked.source.definition.error), error)

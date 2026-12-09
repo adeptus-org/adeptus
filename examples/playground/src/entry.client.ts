@@ -5,7 +5,7 @@ import { ClientServices } from "./app/services"
 import { SignedIn, userFromCookie } from "./app/session"
 import { dom } from "./app/ui/dom"
 import { HoldAlice, NextScenario } from "./playground/api.fake"
-import { navigationMode, panel, storage } from "./playground/panel"
+import { cache, navigationMode, panel } from "./playground/panel"
 
 // The demo's browser entry: the app mounted on the browser's platform, over the
 // services its routes ask for, and the playground's panel beside it.
@@ -28,7 +28,9 @@ const AppLive = WebRouter.layer(app, {
 }).pipe(
   Layer.provide(ClientServices),
   Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer)),
-  Layer.provideMerge(WebRouter.platform({ storage, navigationMode })),
+  // The cache is a Layer of `effect-router/cache`, chosen in the panel; without one
+  // the router keeps nothing.
+  Layer.provideMerge(WebRouter.platform({ cache, navigationMode })),
 )
 
 // The page's own building blocks, for what is drawn outside the router.

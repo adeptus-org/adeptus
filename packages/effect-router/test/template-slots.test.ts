@@ -9,6 +9,7 @@ import { parseHTML } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { memoryCache } from "./support/defaults"
+import * as Caches from "../src/cache"
 
 const template = '<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>'
 const href = "https://fixture.test/"
@@ -46,7 +47,7 @@ for (const [mode, shell] of [
     expect(document.querySelector("aside > p")?.textContent).toBe("Layout help")
     expect(document.querySelector("article > div:nth-child(2) > small")?.textContent).toBe("Frame help")
     if (mode === "marked") {
-      const running = await start(app, { root: "#view", hydrate: true, storage: "memory", navigation: Navigation.layerMemory(href) })
+      const running = await start(app, { root: "#view", hydrate: true, cache: Caches.memory, navigation: Navigation.layerMemory(href) })
       try {
         await Effect.runPromise(running.router.store.update(parent.cacheKey({ params: {}, url: new URL(href) }), () => "Updated"))
         await expect.poll(() => document.querySelector("#view section")?.getAttribute("title")).toBe("Updated")

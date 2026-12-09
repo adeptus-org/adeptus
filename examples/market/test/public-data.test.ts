@@ -1,16 +1,17 @@
 // Transport boundaries that ordinary successful public requests cannot exercise.
-import { Effect, Fiber, Stream } from "effect"
+import { Effect, Fiber, Layer, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { MarketDetail, MarketFeed, MarketList, MarketTrades } from "../src/data"
 import { fetchList, marketReads, MarketById, StatsByMarket } from "../src/data.server"
 import { Store } from "effect-router/advanced"
 import { marketIds, product, stats, trade } from "./support/coinbase"
+import * as Cache from "effect-router/cache"
 
 afterEach(() => vi.unstubAllGlobals())
 const id = "BTC-USD"
 const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store | Store.Ports | MarketDetail | MarketList | MarketTrades>) =>
-  Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(Store.layerMemory)))
+  Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(Store.layer.pipe(Layer.provideMerge(Cache.memory)))))
 
 describe("REST público", () => {
   it("proyecta la lista sin inventar símbolos ausentes y respeta el orden de la selección", async () => {
@@ -75,7 +76,7 @@ describe("REST público", () => {
       yield* TestClock.adjust("12 seconds")
       expect(yield* Fiber.join(result)).toMatchObject({ kind: "timeout" })
       expect(signal.aborted).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(marketReads), Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))
+    }).pipe(Effect.scoped, Effect.provide(marketReads), Effect.provide(Store.layer.pipe(Layer.provideMerge(Cache.memory))), Effect.provide(TestClock.layer())))
   })
 })
 

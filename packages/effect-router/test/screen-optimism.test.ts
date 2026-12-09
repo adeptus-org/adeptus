@@ -2,11 +2,11 @@
 // layouts of its key), as `useOptimistic` does: the store never holds it.
 import { Boolean as Bool, Data, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema } from "effect"
 import type { Scope } from "effect"
-import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
 import { Query, ReadyScreen, Route, Router, Session } from "../src"
 import type { AnyRoute, RouterService } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 class Refused extends Data.TaggedError("Refused")<{}> {}
 class NotYet extends Data.TaggedError("NotYet")<{}> {}
@@ -81,7 +81,7 @@ const shown = (router: RouterService<AnyRoute>) =>
 
 const run = <A>(program: Effect.Effect<A, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>) =>
   Effect.runPromise(Effect.scoped(program).pipe(
-    Effect.provide(Layer.mergeAll(Store.layer.pipe(Layer.provide(KeyValueStore.layerMemory)), Session.anonymous)),
+    Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous)),
   ))
 
 describe("an optimistic change on screen", () => {

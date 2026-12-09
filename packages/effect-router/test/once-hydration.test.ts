@@ -11,6 +11,7 @@ import { payloadText } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { memoryCache, testCache } from "./support/defaults"
+import * as Caches from "../src/cache"
 
 // Who asked, and for which product: the server's render and the browser apart.
 const calls = { server: [] as Array<string>, client: [] as Array<string> }
@@ -161,7 +162,7 @@ const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Session.SessionIde
 const client = Effect.fnUntraced(function*(at: string, hydrate: (ReturnType<typeof hydrateOf> & { readonly late?: Stream.Stream<LateEntry> }) | undefined, options: { readonly state?: unknown; readonly store?: Store.StoreShape } = {}) {
   side = "client"
   const memory = yield* Navigation.makeMemory(`https://app.test${at}`, { state: options.state })
-  const store = options.store ?? (yield* Store.make)
+  const store = options.store ?? (yield* Caches.make)
   const router = yield* Router.make({ routes: app.tree, ...(hydrate ? { hydrate } : {}) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend),
     Store.provide(store),
@@ -336,7 +337,7 @@ describe("the resources of a screen drawn with one-shot data", () => {
         resources: ({ data }) => ({ extra: Route.query(extraQ, { slug: data.slug }) }),
       })
       const key = extraQ.keyOf({ slug: "a" })!
-      const store = yield* Store.make
+      const store = yield* Caches.make
       const memory = yield* Navigation.makeMemory("https://app.test/s/a")
       const router = yield* Router.make({
         routes: Route.tree([{ path: "/s/:slug", layout: scene, index: page }]),
@@ -402,7 +403,7 @@ describe("an older copy the browser held never wins over the server's answer", (
   it("a cacheable copy in the store and its storage is revoked: not drawn, and not read the next time", () =>
     run(Effect.gen(function*() {
       const { payload } = yield* render("/p/a")
-      const store = yield* Store.make
+      const store = yield* Caches.make
       yield* store.adopt(keyOf("a"), { slug: "a", name: "Old a", n: 0 }, { lifetime: { freshFor: 600_000, usableFor: null }, schema: Product })
       const { router } = yield* client("/p/a", hydrateOf(payload), { store })
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: { name: "Product a", n: 1 } })
@@ -417,7 +418,7 @@ describe("an older copy the browser held never wins over the server's answer", (
   it("a history entry's snapshot of A is not seeded, and does not come back after the commit", () =>
     run(Effect.gen(function*() {
       const { payload } = yield* render("/p/a")
-      const store = yield* Store.make
+      const store = yield* Caches.make
       yield* store.adopt(keyOf("a"), { slug: "a", name: "Old a", n: 0 }, { lifetime: { freshFor: 600_000, usableFor: null }, schema: Product })
       const version = yield* store.version(keyOf("a"))
       const state = { "effect-router": { data: { href: "/p/a", key: keyOf("a"), value: { slug: "a", name: "Old a", n: 0 }, version } } }
@@ -432,7 +433,7 @@ describe("an older copy the browser held never wins over the server's answer", (
   it("a write made while the answer was being decoded is newer: it stays, and is drawn", () =>
     run(Effect.gen(function*() {
       const { payload } = yield* render("/p/a")
-      const store = yield* Store.make
+      const store = yield* Caches.make
       const entered = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
       holdDecode = Option.some({ entered, release })
@@ -454,7 +455,7 @@ describe("a cacheable entry the server shipped", () => {
       cacheControl = "private, max-age=60"
       const { payload } = yield* render("/p/a", handleCached)
       expect(payload.entries.map((entry) => entry.key)).toContain(keyOf("a"))
-      const store = yield* Store.make
+      const store = yield* Caches.make
       const entered = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
       holdDecode = Option.some({ entered, release })
@@ -479,7 +480,7 @@ describe("a navigation heard while the first screen is still being had", () => {
       holdDecode = Option.some({ entered, release })
       side = "client"
       const memory = yield* Navigation.makeMemory("https://app.test/p/a")
-      const store = yield* Store.make
+      const store = yield* Caches.make
       const making = yield* Effect.forkChild(Router.make({ routes: app.tree, hydrate: hydrateOf(payload) }).pipe(
         Effect.provideService(Navigation.Navigation, memory.backend),
         Store.provide(store),

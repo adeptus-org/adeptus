@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import * as Caches from "../src/cache"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)))
@@ -25,7 +26,7 @@ const gatedStore = Effect.gen(function*() {
       return Effect.andThen(Deferred.succeed(inside, undefined), Deferred.await(release))
     })),
   })
-  const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
+  const store = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
   return { store, inside, release, arm: () => { armed = true } }
 })
 
@@ -53,7 +54,7 @@ it.each(["set", "update", "expire"] as const)("%s settles memory, disk and watch
       return Effect.andThen(Deferred.succeed(wroteVersion, undefined), Deferred.await(release))
     })),
   })
-  const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
+  const store = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
   yield* store.read(shared.name, { ...timing, schema: Schema.Number, load: Effect.succeed(1) })
   const next = yield* (operation === "expire"
     ? Effect.map(store.expirations, (batches) => Effect.map(PubSub.take(batches), (batch) => batch.keys[0]))
@@ -73,13 +74,13 @@ it.each(["set", "update", "expire"] as const)("%s settles memory, disk and watch
   expect(yield* next).toBe(shared.name)
   expect(yield* store.version(shared.name)).not.toBe(before)
   expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(operation === "expire" ? undefined : 2)
-  const cold = yield* Store.make
+  const cold = yield* Caches.make
   const read = yield* cold.read(shared.name, { ...timing, schema: Schema.Number, load: Effect.succeed(3) })
   expect(read).toMatchObject(operation === "expire" ? { data: 3, source: "network" } : { data: 2, source: "stored" })
 })))
 
 it("interrupting a codec or a waiter releases the key before any commit", () => run(Effect.gen(function*() {
-  const store = yield* Store.make
+  const store = yield* Caches.make
   const encoding = yield* Deferred.make<void>()
   const schema = Schema.Number.pipe(Schema.decodeTo(Schema.Number, {
     decode: SchemaGetter.transform((n) => n),
@@ -100,7 +101,7 @@ it("interrupting a codec or a waiter releases the key before any commit", () => 
 })))
 
 it("concurrent readers with different schemas receive values of their own type", () => run(Effect.gen(function*() {
-  const store = yield* Store.make
+  const store = yield* Caches.make
   const entered = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   const n = yield* Effect.forkChild(store.read("shared", { ...timing, schema: Schema.Number,
@@ -114,8 +115,8 @@ it("concurrent readers with different schemas receive values of their own type",
 })))
 
 it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable entry", (name) => run(Effect.gen(function*() {
-  const writer = yield* Store.make
-  const cold = yield* Store.make
+  const writer = yield* Caches.make
+  const cold = yield* Caches.make
   const opts = { ...timing, schema: Schema.String, tags: () => ["catalog"] }
   yield* writer.read("item", { ...opts, load: Effect.succeed("old") })
   yield* cold.expire([name])
@@ -126,7 +127,7 @@ it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable e
 it("the adopted route entry can be expired by query name before a network read", () => run(Effect.provide(Effect.gen(function*() {
   class Feed extends Query.Service<Feed>()("audit/Feed", { success: Schema.String }) {}
   const route = Route.define({ id: "feed", load: () => Route.query(Feed, {}) })
-  const service = yield* Store.make
+  const service = yield* Caches.make
   let calls = 0
   const program = Effect.gen(function*() {
     const key = Feed.keyOf({})!
@@ -159,7 +160,7 @@ it("a history snapshot of a no-cache answer is drawn at once in a new document, 
   const route = Route.define({ id: "v", persist: true, load: () => Route.query(V, {}) })
   const open = Effect.fnUntraced(function*(state?: unknown) {
     const memory = yield* Navigation.makeMemory("https://app.test/v", { state, activation: "reload" })
-    const store = yield* Store.make
+    const store = yield* Caches.make
     const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(store), Effect.provide(yield* Layer.build(V.layer)))
     return { memory, router }
   })
@@ -186,7 +187,7 @@ it.each(["no-store"])("a revalidation that says %s removes the previous history 
   const memory = yield* Navigation.makeMemory("https://app.test/v", { activation: "reload", state: {
     "effect-router": { data: { href: "/v", key: V.keyOf({})!, value: "public", version: "", usableUntil: 10000 } },
   } })
-  const store = yield* Store.make
+  const store = yield* Caches.make
   const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(store), Effect.provide(yield* Layer.build(V.layer)))
   expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "public" })
   yield* Deferred.succeed(release, undefined)
@@ -205,7 +206,7 @@ it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wa
   yield* TestClock.adjust("10 millis")
   const started = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
-  const store = yield* Store.make
+  const store = yield* Caches.make
   const memory = yield* Navigation.makeMemory("https://app.test/v", { activation: "reload", state: {
     "effect-router": { data: { key: Doc.keyOf({})!, href: "/v", value: "document", version: "" },
       resources: { details: { value: "obsolete", version: "", ...stamp } } },
@@ -220,7 +221,7 @@ it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wa
 }).pipe(Effect.provide(TestClock.layer())), Session.anonymous)))
 
 it("collects idle entries and preserves visible keys", () => run(Effect.gen(function*() {
-  const store = yield* Store.make
+  const store = yield* Caches.make
   yield* store.retainWhile((key) => key === "visible")
   for (const key of ["idle", "visible"]) yield* store.set(Store.key(key, Schema.Number), 1)
   yield* TestClock.adjust("10 minutes")

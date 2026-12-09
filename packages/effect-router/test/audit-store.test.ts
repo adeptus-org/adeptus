@@ -4,6 +4,8 @@ import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import * as Caches from "../src/cache"
+import { layerMemory } from "./support/defaults"
 
 const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
@@ -21,7 +23,7 @@ it("two updates of one key, one held at the version, both count", () => run(Effe
       return Effect.andThen(Deferred.succeed(held, undefined), Deferred.await(release))
     })),
   })
-  const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, slow))
+  const store = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, slow))
   const counter = Store.key("counter", Schema.Number)
   yield* store.read(counter.name, { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.succeed(0) })
   armed = true
@@ -51,4 +53,4 @@ it("routes whose data are queries of other types never share an entry", () =>
     yield* router.navigate("/label")
     const screen = router.snapshot().screen
     expect(screen._tag === "Ready" && screen.routeId === "label" && screen.data).toBe("one two three")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/count")))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/count")))))

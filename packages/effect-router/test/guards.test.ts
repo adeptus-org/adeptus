@@ -4,13 +4,13 @@ import { Context, Effect, Exit, Layer, Schema } from "effect"
 import { parseHTML } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import type { AnyRoute, RouterService } from "../src"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { testCache } from "./support/defaults"
+import { layerMemory, testCache } from "./support/defaults"
 
 class CurrentUser extends Context.Service<CurrentUser, { readonly name: string }>()("test/guards/CurrentUser") {}
 class Forbidden extends Schema.TaggedError<Forbidden>()("Forbidden", { where: Schema.Literals(["origin", "destination"]) }) {}
@@ -67,7 +67,7 @@ const run = <A>(start: string, a: ReturnType<typeof app>, body: (router: RouterS
     const router = yield* Router.make({ routes: Route.tree(a.routes) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     yield* settle(router)
     return yield* body(router, memory)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
 
 describe("guards", () => {
   it("give their branch what it reads with, each guard using what the one before gave", () => {

@@ -6,6 +6,7 @@ import { Route, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
 
 it("a page kept across another search redraws its frame with it, and stays as it was", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -41,7 +42,7 @@ it("a page kept across another search redraws its frame with it, and stays as it
     const host = document.createElement("main")
     document.body.append(host)
     const scope = yield* Scope.make()
-    const built = yield* Layer.buildWithScope(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/board?tab=a") }))), scope)
+    const built = yield* Layer.buildWithScope(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/board?tab=a") }))), scope)
     const router = yield* site.router.pipe(Effect.provide(built))
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     expect(host.querySelector(".frame h1")?.textContent).toBe("tab a")

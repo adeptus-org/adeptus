@@ -10,7 +10,7 @@ import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { testCache } from "./support/defaults"
+import { layerMemory, testCache } from "./support/defaults"
 
 class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable", {}) {}
 const Card = Schema.Struct({ id: Schema.String, title: Schema.String })
@@ -36,7 +36,7 @@ describe("types and the services a fetch reads", () => {
   it("runs the real query over a fake API and a store of its own, and asks for the API in its type", async () => {
     const list = vi.fn((_q: string) => Effect.succeed([atlas]))
     const TestApi = Layer.mock(Api, { list })
-    const result = await Effect.runPromise(CatalogList.get({ q: "atlas" }).pipe(Effect.provide(Layer.merge(TestApi, Store.layerMemory))))
+    const result = await Effect.runPromise(CatalogList.get({ q: "atlas" }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))))
     expect(result).toEqual([atlas])
     expect(list).toHaveBeenCalledWith("atlas")
     // What `get` asks for: the API the fetch reads, and the store.
@@ -82,7 +82,7 @@ describe("one load shared, whoever reads", () => {
     let fetches = 0
     const TestApi = Layer.mock(Api, { list: () => Effect.sync(() => (fetches++, [atlas])).pipe(Effect.delay("10 millis")) })
     const [a, b] = await Effect.runPromise(
-      Effect.all([CatalogList.get({ q: "x" }), CatalogList.get({ q: "x" })], { concurrency: 2 }).pipe(Effect.provide(Layer.merge(TestApi, Store.layerMemory))),
+      Effect.all([CatalogList.get({ q: "x" }), CatalogList.get({ q: "x" })], { concurrency: 2 }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))),
     )
     expect([a, b]).toEqual([[atlas], [atlas]])
     expect(fetches).toBe(1)
@@ -102,7 +102,7 @@ describe("one load shared, whoever reads", () => {
       const answer = yield* Fiber.join(second)
       yield* Fiber.join(leaving)
       return answer
-    }).pipe(Effect.provide(Layer.merge(TestApi, Store.layerMemory))))
+    }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))))
     expect(result).toEqual([atlas])
     expect(fetches).toBe(1)
   })
@@ -130,7 +130,7 @@ describe("one load shared, whoever reads", () => {
       yield* OwnerOf.invalidate({ id: "1" })
       yield* Effect.sleep("10 millis")
       return [before, yield* Titled.get({ id: "1" })]
-    }).pipe(Effect.provide(Layer.merge(TestApi, Store.layerMemory))))
+    }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))))
     expect(before).toBe("1 by Lucía")
     expect(after).toBe("1 by Tomás")
   })
@@ -178,7 +178,7 @@ describe("who keeps a service alive during a shared load", () => {
       const answer = yield* Fiber.join(b)
       yield* Fiber.join(leaving)
       return answer
-    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+    }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
     expect(result).toBe("A:true")
     // One fetch, its connection open when used, and closed only after.
     expect(log.slice(0, 2)).toEqual(["start A", "use A open=true"])
@@ -218,7 +218,7 @@ describe("who keeps a service alive during a shared load", () => {
       const answer = yield* Fiber.join(b)
       yield* Fiber.join(leaving)
       return answer
-    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+    }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
     expect(result).toBe("A:true")
     expect(log.indexOf("use 2 A open=true")).toBeLessThan(log.indexOf("release A"))
   })
@@ -262,7 +262,7 @@ describe("who keeps a service alive during a shared load", () => {
         yield* Deferred.succeed(resume, undefined)
         yield* Fiber.join(leaving)
         yield* Fiber.join(other)
-      }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+      }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
       expect(log).toEqual(["cleanup A", "cleanup used A open=true", "release A"])
     },
   )
@@ -292,7 +292,7 @@ describe("who keeps a service alive during a shared load", () => {
       const answer = yield* Fiber.join(b)
       yield* Fiber.join(leaving)
       return answer
-    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+    }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
     expect(result).toBe("A:true")
     expect(log.indexOf("use A open=true")).toBeLessThan(log.indexOf("release A"))
   })
@@ -313,7 +313,7 @@ describe("who keeps a service alive during a shared load", () => {
       const answer = yield* Fiber.join(b)
       yield* Fiber.join(leaving)
       return answer
-    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, connection("app", log)))))
+    }).pipe(Effect.provide(Layer.merge(layerMemory, connection("app", log)))))
     expect(result).toBe("app:true")
     expect(log).toEqual(["start app", "use app open=true", "release app"])
   })
@@ -333,7 +333,7 @@ describe("who keeps a service alive during a shared load", () => {
       expect(log).toEqual(["start A", "release B"])
       yield* Deferred.succeed(gate, undefined)
       expect(yield* Fiber.join(a)).toBe("A:true")
-    }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+    }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
   })
 })
 
@@ -371,7 +371,7 @@ describe("in a router", () => {
         const screen = router.snapshot().screen
         return screen._tag === "Ready" && screen.resources.notes._tag
       }).toBe("Ready"))
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
   })
 
   it("reads what a guard gave the branch", async () => {
@@ -395,7 +395,7 @@ describe("in a router", () => {
       yield* router.firstScreen
       const screen = router.snapshot().screen
       expect(screen._tag === "Ready" && screen.data).toBe("hola in es")
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous))
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous))
   })
 
   it("draws on a server with each request's own services, two at once", async () => {
@@ -427,7 +427,7 @@ describe("in a router", () => {
 it("each store holds its own entries: a read over a new one fetches again", async () => {
   let fetches = 0
   const TestApi = Layer.mock(Api, { list: () => Effect.sync(() => (fetches++, [atlas])) })
-  const read = CatalogList.get({ q: "closing" }).pipe(Effect.provide(Layer.merge(TestApi, Store.layerMemory)))
+  const read = CatalogList.get({ q: "closing" }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory)))
   expect(Exit.isSuccess(await Effect.runPromiseExit(read))).toBe(true)
   expect(Exit.isSuccess(await Effect.runPromiseExit(read))).toBe(true)
   expect(fetches).toBe(2)

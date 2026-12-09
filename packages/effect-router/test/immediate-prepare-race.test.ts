@@ -8,8 +8,9 @@ import { Route, Router, Session } from "../src"
 import type { AnyRoute, RouterService } from "../src"
 import { ViewUnavailable } from "../src/core/errors"
 import { RouteId } from "../src/core/Ids"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import * as Renderer from "../src/core/Renderer"
+import { storeLayer } from "./support/defaults"
 
 class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
 
@@ -46,7 +47,7 @@ const run = (prepareMillis: number) =>
     return { screens, prepared }
   }).pipe(
     Effect.scoped,
-    Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+    Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
     Effect.provide(Session.anonymous),
     Effect.runPromise,
   )
@@ -92,7 +93,7 @@ const withMissingView = <A>(missing: string, start: string, body: (router: Route
     return yield* body(router as RouterService<AnyRoute>)
   }).pipe(
     Effect.scoped,
-    Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+    Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
     (program) => Effect.runPromise(program),
   )
 

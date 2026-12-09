@@ -5,7 +5,8 @@ import type { Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import type { ServicesOf } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 class Ledger extends Context.Service<Ledger, { readonly name: string }>()("test/scope/Ledger") {}
 
@@ -53,5 +54,5 @@ describe("the router's own scopes", () => {
       for (const name of ["load", "fetch", "action"]) {
         expect(events).toContain(`close ${name}`)
       }
-    }).pipe(Effect.scoped, Effect.provide(Notes.layer), Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+    }).pipe(Effect.scoped, Effect.provide(Notes.layer), Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))
 })
