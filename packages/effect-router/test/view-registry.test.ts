@@ -5,7 +5,7 @@ import { LoadFailed, Route, Router } from "../src"
 import type { TreeEntry } from "../src"
 import { Navigation } from "../src/advanced"
 import { Dom, Outlet, Views, defaults } from "../src/web/advanced"
-import type { ReadyProps, ViewTools } from "../src/web/View"
+import type { ReadyProps, ViewTools } from "../src/screen/View"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

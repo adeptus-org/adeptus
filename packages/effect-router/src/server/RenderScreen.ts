@@ -8,8 +8,8 @@ import type { LayoutScreen } from "../core/router/State"
 import { noSlots, viewScope } from "../renderer/Markers"
 import type { RenderId, ViewKind } from "../renderer/Markers"
 import type { RegionWriter, ServerView, ServerViewInput, ServerViewTarget, ViewRendererShape } from "../renderer/ViewRenderer"
-import type { Fallbacks, Lookup, ScreenData } from "../web/OutletPlan"
-import type { DrawnRoute, ErrorViewProps, Slot, View, ViewTools } from "../web/View"
+import type { Fallbacks, Lookup, ScreenData } from "../screen/OutletPlan"
+import type { DrawnRoute, ErrorViewProps, Slot, View, ViewTools } from "../screen/View"
 
 export type ResourceStates = Record<string, ResourceState<unknown, unknown>>
 export type RouteRegion = RegionWriter & { readonly routeId: RouteId }
