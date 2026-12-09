@@ -37,7 +37,6 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const store = yield* Store
   const scope = yield* Scope.Scope
   const { routes, now, generation, guardBranch, refreshBehind } = deps
-  const { tell, untell } = deps.runs
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()
   const runAction_ = yield* detached(FiberSet.runtime(actionFibers)<never>())
@@ -77,6 +76,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     )
     // By path: a form posts to its page's path, whatever query the page was opened with.
     const actionKey = actionKeyOf(url, intent)
+    // Told only in the session it was sent in: once another starts, nothing of it is.
+    const { tell, untell } = deps.runs.ofSession()
     const id = RunId.make(yield* Ref.updateAndGet(mutations, (n) => n + 1))
     // The form's text fields, but the intent: what the action's own schema decodes.
     // Only text fields are taken, so they always decode: a failure here is a bug.
@@ -96,17 +97,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const patched = MutableRef.make(Option.none<PatchId>())
     const settlePatch = (how: (key: string, id: PatchId) => Effect.Effect<void>) =>
       Effect.suspend(() => Option.match(MutableRef.getAndSet(patched, Option.none()), { onNone: () => Effect.void, onSome: (patch) => how(key, patch) }))
-    // An interrupted action is no failure of the app's: this run's change is taken
-    // back, and it is no longer pending, as if it had never been sent. It covers the
-    // whole life of the run from its pending on, its input's decoding included.
     const actionGeneration = generation()
-    const forget = Effect.when(
-      Effect.gen(function*() {
-        yield* settlePatch(store.unpatch)
-        yield* untell(actionKey, source, id)
-      }),
-      Effect.sync(() => generation() === actionGeneration),
-    )
 
     // Whether `action.run` saved: from then on the run is done, whatever its upkeep
     // (its change kept, what it made old) or the drawing of it does. A failure there
@@ -116,6 +107,21 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const toldDone = MutableRef.make(false)
     const done = Effect.suspend(() =>
       Bool.match(MutableRef.getAndSet(toldDone, true), { onTrue: () => Effect.void, onFalse: () => say("done", Option.none()) })
+    )
+    // An interrupted action is no failure of the app's: this run's change is taken
+    // back, and it is no longer pending, as if it had never been sent. It covers the
+    // whole life of the run from its pending on, its input's decoding included.
+    // Interrupted once saved (as its upkeep ends), it is still done: a saved change is
+    // never taken back from what the page shows.
+    const forget = Effect.suspend(() =>
+      Bool.match(MutableRef.get(confirmed), {
+        onTrue: () => done,
+        onFalse: () =>
+          Effect.when(
+            Effect.andThen(settlePatch(store.unpatch), untell(actionKey, source, id)),
+            Effect.sync(() => generation() === actionGeneration),
+          ),
+      })
     )
 
     /** The action itself, once its branch's guards let it through: with what they
