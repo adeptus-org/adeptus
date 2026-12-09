@@ -764,7 +764,11 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     })
   })
 
-  return { nextNavigation, ownRequest, decide, decideAs, counted, navigateBackend, navigateFragment }
+  /** Decides the address on display again, as a reload would, and draws what it decides,
+   * in `owner` (a new session's generation): nobody waits for it. */
+  const redecide = (owner: Scope.Scope) =>
+    Effect.suspend(() => Effect.forkIn(Effect.flatMap(counted(decideAs(ownRequest("reload"), nextNavigation())), rendering), owner)).pipe(Effect.asVoid)
+  return { nextNavigation, ownRequest, decide, decideAs, redecide, navigateBackend, navigateFragment }
 })
 
 export type Navigations<Services> = Effect.Success<ReturnType<typeof make<Services>>>
