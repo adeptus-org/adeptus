@@ -22,7 +22,7 @@ export interface DecodedMatch {
   readonly params: Values
   readonly search: Values
   /** The address decoded, but its loader's query arguments name no cache entry. */
-  readonly keyError?: LoadDefect
+  readonly keyError: Option.Option<LoadDefect>
 }
 
 /** A match whose address does not decode: nothing of it is known but why. */
@@ -81,7 +81,7 @@ const decodeAddress = (selected: Selected, actual: ReadonlyArray<string>, url: U
   })
   return Effect.all({ params, search }).pipe(
     Effect.match({
-      onSuccess: ({ params, search }): Match => ({ _tag: "Decoded", route, params, search }),
+      onSuccess: ({ params, search }): Match => ({ _tag: "Decoded", route, params, search, keyError: Option.none() }),
       onFailure: (error): Match => ({ _tag: "Invalid", route, params: {}, search: {}, error }),
     }),
   )
@@ -95,7 +95,7 @@ const decodeAt = (selected: Selected, actual: ReadonlyArray<string>, url: URL): 
     return Effect.map(matched.route.prepareKey(matched.params, url, matched.search), (issue) =>
       Option.match(issue, {
         onNone: () => matched,
-        onSome: (error) => ({ ...matched, keyError: new LoadDefect({ routeId: matched.route.id, cause: Cause.die(error) }) }),
+        onSome: (error) => ({ ...matched, keyError: Option.some(new LoadDefect({ routeId: matched.route.id, cause: Cause.die(error) })) }),
       }))
   })
 

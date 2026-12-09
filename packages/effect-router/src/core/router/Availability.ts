@@ -23,8 +23,10 @@ export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"
 
   /** Whether a read of the level finds something to draw without loading: memory (an
    * ordinary loader's too), or the storage its query is kept in. */
-  const held = (at: Found, url: URL) => at.keyError
-    ? Effect.succeed(false) : store.holds(dataKeyOf(at, url), Option.getOrUndefined(storageCodecOf(at, url)))
+  const held = (at: Found, url: URL) => Option.match(at.keyError, {
+    onSome: () => Effect.succeed(false),
+    onNone: () => store.holds(dataKeyOf(at, url), Option.getOrUndefined(storageCodecOf(at, url))),
+  })
 
   /** Whether a server's render answered the level for the first screen with what it
    * draws as it is: its `no-store` answer, or its failure. */

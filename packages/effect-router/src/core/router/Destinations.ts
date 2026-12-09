@@ -87,7 +87,7 @@ export const make = <Services>(deps: {
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.
       const now = found.route.commitWhen === "immediate" && request.deferred && !force &&
-        (Boolean(found.keyError) || Option.isNone(store.peek(to.pageKey)))
+        (Option.isSome(found.keyError) || Option.isNone(store.peek(to.pageKey)))
       return yield* Bool.match(now, {
         onTrue: () => arrivals.immediate(to, load),
         onFalse: () => arrivals.waited(to, load, force, restored),
@@ -106,7 +106,7 @@ export const make = <Services>(deps: {
     const branch = [...layouts, found]
     // A sibling loader, a view or the browser's commit can outlive the cache's idle
     // period. Keep claims until the screen that follows these keys is on display.
-    const keys = new Set(branch.filter((at) => !at.keyError).map((at) => dataKeyOf(at, url)))
+    const keys = new Set(branch.filter((at) => Option.isNone(at.keyError)).map((at) => dataKeyOf(at, url)))
     const expiries = Expiries.make({ following: deps.following, generation: deps.generation, branch })
     const to: Destination = {
       request,

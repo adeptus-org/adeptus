@@ -38,7 +38,7 @@ export const persistedCodecOf = (found: Found, url: URL): Option.Option<Codec> =
 export interface KeyRead {
   readonly owner: Found
   readonly key: string
-  readonly keyError?: LoadDefect | undefined
+  readonly keyError: Option.Option<LoadDefect>
   readonly staleMillis: number
   /** The load, with an abort signal for it, and whether the read forces it past what
    * any cache holds (an HTTP cache too: `cache: "no-cache"`). */
@@ -81,8 +81,11 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { generation, servicesFor, branchesOf, borrow } = deps
   /** Reads a key through the store, with the loader's services and an abort
    * signal for it, and its failures as the route's typed load errors. */
-  const readKey = (read: KeyRead, force: boolean) => {
-    if (read.keyError) return Effect.fail(read.keyError)
+  const readKey = (read: KeyRead, force: boolean): ReturnType<typeof readMade> => Option.match(read.keyError, {
+    onSome: Effect.fail,
+    onNone: () => readMade(read, force),
+  })
+  const readMade = (read: KeyRead, force: boolean) => {
     const found = read.owner
     const owner = generation()
     // In a scope of its own, closed when the load ends: what the loader acquires is
@@ -116,7 +119,6 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   }
 
   const read = (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean): Effect.Effect<CacheRead, LoadErrorData> => {
-    if (found.keyError) return Effect.fail(found.keyError)
     // A route that reads a query reads its entry as any data, with the query's timing,
     // tags and schema: the store is the one cache.
     const asked = queryAt(found, url)
@@ -134,6 +136,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     return readKey({
       owner: found,
       key,
+      keyError: found.keyError,
       staleMillis: Option.match(query, { onNone: () => found.route.staleMillis, onSome: (query) => query.staleMillis }),
       // What it reads (a load of its own, or a query built from others): the store
       // hears it, so a later change to one of them makes this old, and it is
