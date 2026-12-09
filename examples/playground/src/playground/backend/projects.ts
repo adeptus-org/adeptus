@@ -1,5 +1,5 @@
+import { matchesEtag } from "./etag"
 import { Option, Schema } from "effect"
-import type { Connect } from "vite"
 
 /**
  * The demo's project API, served by Vite: the catalog lives here, on the server,
@@ -14,7 +14,7 @@ import type { Connect } from "vite"
  * POST /api/projects/:id/title     { title }             (?fail=action to refuse)
  * POST /api/reset                  back to the start, for the tests
  */
-interface Stored {
+export interface Stored {
   id: string
   artwork: "atlas" | "orbita" | "prisma"
   title: string
@@ -24,7 +24,7 @@ interface Stored {
   favorite: boolean
 }
 
-const initial = (): Array<Stored> => [
+export const initialProjects = (): Array<Stored> => [
   {
     id: "e5696d41-50d9-4ee1-8dfe-44c16eca044d", artwork: "atlas", title: "Atlas", discipline: "Diseño editorial", year: 2025,
     summary: "Un atlas de recorridos a pie. Mapas plegables, tipografía de gran formato y un código de color para orientarse entre barrios.",
@@ -56,97 +56,75 @@ const revisionOf = (project: Stored) => {
 
 const plain = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
 
-export function projectsApi(): Connect.NextHandleFunction {
-  let projects = initial()
-  const later = (ms: number, act: () => void) => setTimeout(act, ms)
+export interface Catalog {
+  read(): Array<Stored>
+  write(projects: Array<Stored>): void
+}
 
-  return (request, response, next) => {
-    const url = new URL(request.url ?? "/", "http://localhost")
-    const send = (status: number, body: unknown) => {
-      response.statusCode = status
-      response.setHeader("content-type", "application/json")
-      response.setHeader("cache-control", "no-store")
-      response.end(JSON.stringify(body))
-    }
-    const readBody = <A>(schema: Schema.Codec<A, string>, then: (body: A) => void) => {
-      let raw = ""
-      request.on("data", (chunk: Buffer) => (raw += chunk.toString()))
-      request.on("end", () => {
-        const body = Schema.decodeUnknownOption(schema)(raw || "{}")
-        if (Option.isNone(body)) return send(400, { message: "El cuerpo no es lo que este cambio espera." })
-        then(body.value)
-      })
-    }
+export function memoryCatalog(): Catalog {
+  let projects = initialProjects()
+  return { read: () => projects, write: (updated) => { projects = updated } }
+}
 
-    if (url.pathname === "/api/reset" && request.method === "POST") {
-      projects = initial()
-      return send(200, { ok: true })
-    }
-    if (url.pathname === "/api/projects" && request.method === "GET") {
-      const query = plain(url.searchParams.get("q") ?? "")
-      const list = projects.filter((project) => plain(project.title).includes(query))
-        .map(({ artwork, discipline, id, title }) => ({ id, artwork, title, discipline }))
-      return later(300, () => send(200, list))
-    }
-    const match = url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/(favorite|title))?$/)
-    if (!match) return next()
-    const project = projects.find((candidate) => candidate.id === match[1]!.toLowerCase())
-    const fail = url.searchParams.get("fail")
+const send = (status: number, body: unknown) =>
+  Response.json(body, { status, headers: { "cache-control": "no-store" } })
 
-    if (!match[2] && request.method === "GET") {
-      return later(950, () => {
-        if (!project || fail === "destination") {
-          return send(404, {
-            presentation: "destination",
-            message: project
-              ? `El servidor devolvió 404 al buscar ${project.title}.`
-              : "El identificador es válido, pero ningún proyecto del catálogo lo utiliza (404).",
-          })
-        }
-        if (fail === "origin") {
-          return send(503, {
-            presentation: "origin",
-            message: `No se pudo abrir ${project.title}. Comprueba la conexión e inténtalo otra vez.`,
-          })
-        }
-        // Kept by the browser, and asked again on every read: a 304 when nothing changed,
-        // whoever changed it (an action, or anything else that writes the catalog).
-        const etag = `"${revisionOf(project)}"`
-        response.setHeader("cache-control", "private, no-cache")
-        response.setHeader("etag", etag)
-        if (request.headers["if-none-match"] === etag) {
-          response.statusCode = 304
-          return response.end()
-        }
-        response.statusCode = 200
-        response.setHeader("content-type", "application/json")
-        response.end(JSON.stringify(project))
-      })
-    }
-    const change = (act: (project: Stored) => string | null) =>
-      later(700, () => {
-        if (!project) return send(404, { message: "Ese proyecto no existe." })
-        if (fail === "action") return send(500, { message: "El servidor rechazó el cambio. Se deshizo." })
-        const refused = act(project)
-        if (refused) return send(422, { message: refused })
-        send(200, project)
-      })
-    if (match[2] === "favorite" && request.method === "POST") {
-      return readBody(FavoriteBody, () =>
-        change((project) => {
-          project.favorite = !project.favorite
-          return null
-        }))
-    }
-    if (match[2] === "title" && request.method === "POST") {
-      return readBody(TitleBody, (body) =>
-        change((project) => {
-          const title = body.title.trim()
-          if (!title) return "El título no puede estar vacío."
-          project.title = title
-          return null
-        }))
-    }
-    next()
+const delay = (ms: number) => new Promise<void>(done => setTimeout(done, ms))
+
+export async function projectsApi(request: Request, catalog: Catalog): Promise<Response> {
+  const url = new URL(request.url)
+  if (url.pathname === "/api/reset" && request.method === "POST") {
+    catalog.write(initialProjects())
+    return send(200, { ok: true })
   }
+  if (url.pathname === "/api/projects" && request.method === "GET") {
+    const query = plain(url.searchParams.get("q") ?? "")
+    await delay(300)
+    return send(200, catalog.read().filter(project => plain(project.title).includes(query))
+      .map(({ artwork, discipline, id, title }) => ({ id, artwork, title, discipline })))
+  }
+  const match = url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/(favorite|title))?$/)
+  if (!match) return send(404, { message: "Ruta desconocida." })
+  const id = match[1]!.toLowerCase()
+  const fail = url.searchParams.get("fail")
+  const action = match[2]
+
+  if (!action && request.method === "GET") {
+    await delay(950)
+    const project = catalog.read().find(candidate => candidate.id === id)
+    if (!project || fail === "destination") {
+      return send(404, {
+        presentation: "destination",
+        message: project
+          ? `El servidor devolvió 404 al buscar ${project.title}.`
+          : "El identificador es válido, pero ningún proyecto del catálogo lo utiliza (404).",
+      })
+    }
+    if (fail === "origin") {
+      return send(503, { presentation: "origin", message: `No se pudo abrir ${project.title}. Comprueba la conexión e inténtalo otra vez.` })
+    }
+    const etag = `"${revisionOf(project)}"`
+    const headers = { "cache-control": "private, no-cache", etag }
+    return matchesEtag(request.headers.get("if-none-match"), etag)
+      ? new Response(null, { status: 304, headers })
+      : Response.json(project, { headers })
+  }
+  if (!action || request.method !== "POST") return send(405, { message: "Método no permitido." })
+  const raw = await request.text() || "{}"
+  const body = action === "title" ? Schema.decodeUnknownOption(TitleBody)(raw) : Schema.decodeUnknownOption(FavoriteBody)(raw)
+  if (Option.isNone(body)) return send(400, { message: "El cuerpo no es lo que este cambio espera." })
+  await delay(700)
+  const projects = catalog.read()
+  const project = projects.find(candidate => candidate.id === id)
+  if (!project) return send(404, { message: "Ese proyecto no existe." })
+  if (fail === "action") return send(500, { message: "El servidor rechazó el cambio. Se deshizo." })
+  if (action === "favorite") {
+    project.favorite = !project.favorite
+  } else {
+    const title = "title" in body.value && typeof body.value.title === "string" ? body.value.title.trim() : ""
+    if (!title) return send(422, { message: "El título no puede estar vacío." })
+    project.title = title
+  }
+  catalog.write(projects)
+  return send(200, project)
 }

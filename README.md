@@ -39,13 +39,23 @@ npm run dev --workspace effect-router
 
 ## Example applications
 
-| Project | What to try | Command from the workspace root |
-| --- | --- | --- |
-| [Playground](examples/playground/) | Typed navigation, nested layouts, actions, and a test backend | `npm run dev:ssr` |
-| [Market](examples/market/) | Live market data, server rendering, and streamed resources | `npm run dev:ssr --workspace @effect-router-example/market` |
-| [Switchyard Supply](examples/supply/README.md) | A catalog and carousel, hydration, and an external API on Cloudflare | `npm run dev:supply` |
+| Project | What to try | Command from the workspace root | Live demo |
+| --- | --- | --- | --- |
+| [Playground](examples/playground/) | Typed navigation, nested layouts and actions on your own copy of the catalog | `npm run dev:ssr` | [Project catalog](https://effect-router-playground.yo-617.workers.dev/) |
+| [Market](examples/market/) | Live market data, server rendering, and streamed resources | `npm run dev:ssr --workspace @effect-router-example/market` | [Markets](https://effect-router-market.yo-617.workers.dev/public-demo/) |
+| [Switchyard Supply](examples/supply/README.md) | A catalog and carousel, hydration, and an external API on Cloudflare | `npm run dev:supply` | [Product page](https://effect-router-supply.yo-617.workers.dev/products/survey-compass) |
+| [Documentation](examples/docs/) | Prerendered guides and client-side navigation | `npm run dev:docs` | [Quick start](https://effect-router-docs.yo-617.workers.dev/docs/quick-start) |
 
 Each example has its own package manifest, Vite configuration, and scripts. npm links its `effect-router` dependency to the local package. To try the framework outside the workspace before publication, run `npm pack --workspace effect-router` from the root and install the resulting tarball alongside Effect 4 in the consuming app.
+
+To deploy one example to its Cloudflare Workers using a local release, run these commands from the repository root with an authenticated `cf` CLI.
+
+```sh
+npm pack --workspace effect-router
+npm run deploy:demo -- supply ./effect-router-0.1.0.tgz
+```
+
+Use `docs`, `market`, `playground` or `supply` as the first argument. The command installs the archive in an isolated copy of the app, verifies its integrity and runs that app's deployment. Supply deploys its catalog API before the storefront.
 
 ### Verify the examples
 
