@@ -10,7 +10,7 @@ import type { NavigationRequest } from "../src/navigation/Navigation"
 import { layerMemory } from "../src/navigation/Memory"
 import { ActionRuns } from "../src/core/router/actions/Runs"
 import * as Runs from "../src/core/router/actions/Runs"
-import { OptimisticChanges } from "../src/core/router/actions/Optimism"
+import { PendingCatchUp } from "../src/core/router/actions/Optimism"
 import * as Commits from "../src/core/router/navigation/Commits"
 import { CommitSteps } from "../src/core/router/navigation/Commits"
 import * as Operations from "../src/core/router/navigation/Operations"
@@ -42,15 +42,8 @@ const standIns = (log: Queue.Queue<string>) => {
     }),
     Layer.succeed(ScreenFollowing, {
       catchUp: (screen) => say(`keys of ${screen.href}`),
-      visibleKey: () => false,
-      visibleKeys: () => [],
-      shownNow: () => [],
     }),
-    Layer.succeed(OptimisticChanges, {
-      apply: () => Effect.void,
-      settle: () => Effect.void,
-      catchUp: say("pending changes"),
-    }),
+    Layer.succeed(PendingCatchUp, { catchUp: say("pending changes") }),
     Layer.effect(NavigationOperations, Effect.map(Operations.make(), (real) => ({
       ...real,
       settle: (info: Parameters<typeof real.settle>[0], outcome: Parameters<typeof real.settle>[1]) =>

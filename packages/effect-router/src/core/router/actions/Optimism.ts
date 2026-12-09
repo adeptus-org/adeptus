@@ -141,9 +141,14 @@ export const make = Effect.fnUntraced(function*() {
   return { apply, settle, catchUp }
 })
 
-export type Optimism = Effect.Success<ReturnType<typeof make>>
+type Optimism = Effect.Success<ReturnType<typeof make>>
 
 /** The optimistic changes an action shows over the screen, until its answer arrives. */
-export class OptimisticChanges extends Context.Service<OptimisticChanges, Optimism>()("effect-router/router/OptimisticChanges") {}
+export class OptimisticChanges extends Context.Service<OptimisticChanges, Pick<Optimism, "apply" | "settle">>()("effect-router/router/OptimisticChanges") {}
 
-export const layer = Layer.effect(OptimisticChanges, make())
+/** A screen just drawn catching up with the changes still pending. */
+export class PendingCatchUp extends Context.Service<PendingCatchUp, Pick<Optimism, "catchUp">>()("effect-router/router/PendingCatchUp") {}
+
+/** Both views of one set of overlays, under one lock: made once. */
+export const layer = Layer.effectContext(Effect.map(make(), ({ apply, settle, catchUp }) =>
+  Context.make(OptimisticChanges, { apply, settle }).pipe(Context.add(PendingCatchUp, { catchUp }))))

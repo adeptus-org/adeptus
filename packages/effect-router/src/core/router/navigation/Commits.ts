@@ -10,7 +10,7 @@ import { ScreenState } from "../screen/Screens"
 import { NavigationOperations } from "./Operations"
 import { Guarding } from "../session/Branches"
 import { ScreenFollowing } from "../resources/Following"
-import { OptimisticChanges } from "../actions/Optimism"
+import { PendingCatchUp } from "../actions/Optimism"
 import { ActionRuns } from "../actions/Runs"
 import { ScreenDrawing } from "../screen/Drawing"
 import { LastShown } from "../screen/Shown"
@@ -25,7 +25,7 @@ export const make = Effect.fnUntraced(function*() {
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const { isGuarded, branchesOf, mountBranches } = yield* Guarding
   const following = yield* ScreenFollowing
-  const optimism = yield* OptimisticChanges
+  const optimism = yield* PendingCatchUp
   const runs = yield* ActionRuns
   const { draw } = yield* ScreenDrawing
   const { shown } = yield* LastShown

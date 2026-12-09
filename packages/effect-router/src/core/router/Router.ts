@@ -26,6 +26,7 @@ import * as Resources from "./resources/Resources"
 import * as Refresh from "./resources/Refresh"
 import * as Runs from "./actions/Runs"
 import * as Following from "./resources/Following"
+import * as KeysShown from "./resources/KeysShown"
 import * as ExpiredKeys from "./resources/ExpiredKeys"
 import * as Actions from "./actions/Actions"
 import * as Optimism from "./actions/Optimism"
@@ -153,6 +154,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const pieces = yield* Layer.build(Navigations.layer.pipe(
       Layer.provideMerge(Layer.mergeAll(ExpiredKeys.layer, Optimism.layer, Runs.layer)),
       Layer.provideMerge(Following.layer),
+      Layer.provideMerge(KeysShown.layer),
       Layer.provideMerge(Refresh.layer),
       Layer.provideMerge(Resources.layer),
       Layer.provideMerge(Loads.layer),
