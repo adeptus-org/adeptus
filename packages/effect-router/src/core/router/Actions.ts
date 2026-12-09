@@ -13,10 +13,8 @@ import type * as Branches from "./Branches"
 import { owned } from "./Generations"
 import type { Generation } from "./Generations"
 import { branchOf } from "./Loads"
-import { pageOf } from "./Parts"
 import type * as Runs from "./Runs"
-import { layoutsOf } from "./State"
-import type { ActionErrorData, ActionRunData, State } from "./State"
+import type { ActionErrorData, ActionRunData } from "./State"
 
 // The actions a screen sends: each run through its branch's guards, told as it goes.
 
@@ -27,7 +25,7 @@ export const intentOf = (formData: FormData): Option.Option<string> => Option.li
  * the services they give, its optimistic change shown and taken back if it fails. */
 export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly routes: ReadonlyArray<MountedRoute>
-  readonly now: () => State
+  readonly visibleKey: (key: string) => boolean
   readonly generation: () => Generation
   readonly guardBranch: Effect.Success<ReturnType<typeof Branches.make<Services>>>["guardBranch"]
   readonly refreshBehind: Effect.Effect<void>
@@ -36,7 +34,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const backend = yield* Navigation
   const store = yield* Store
   const scope = yield* Scope.Scope
-  const { routes, now, generation, guardBranch, refreshBehind } = deps
+  const { routes, visibleKey, generation, guardBranch, refreshBehind } = deps
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()
   const runAction_ = yield* detached(FiberSet.runtime(actionFibers)<never>())
@@ -183,15 +181,14 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
               // Every key named is made old, on screen too: its version moves, so a load
               // that started before this save is never joined nor kept as fresh, and a
               // refresh that fails leaves it old for the next visit.
-              const shownNow = now().screen
-              const onScreen = new Set([...layoutsOf(shownNow), ...Option.toArray(pageOf(shownNow))].map((part) => part.key))
-              yield* store.expire(named)
+              const expired = yield* store.expire(named)
               yield* done
-              // A key on screen made old is loaded again behind it as the store tells it
-              // (`Following`); with none, what is on screen loads again here, once.
+              // Following hears the keys matched by tags and the names themselves,
+              // including a visible no-store key. The action refreshes only when
+              // none of those notifications reaches the screen.
               yield* Effect.when(
                 Effect.forkIn(refreshBehind, owner.scope),
-                Effect.sync(() => isCurrent() && !named.some((name) => onScreen.has(name))),
+                Effect.sync(() => isCurrent() && !expired.some(visibleKey) && !named.some(visibleKey)),
               )
               return result
             }),

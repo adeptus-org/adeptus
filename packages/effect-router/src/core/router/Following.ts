@@ -114,7 +114,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     scope,
   )
 
-  return { catchUp }
+  return { catchUp, visibleKey }
 })
 
 export type Following = Effect.Success<ReturnType<typeof make>>

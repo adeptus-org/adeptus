@@ -281,7 +281,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     // Actions -----------------------------------------------------------------
 
-    const { hasAction, runAction, runAction_ } = yield* Actions.make({ routes, now, generation, guardBranch: branches.guardBranch, refreshBehind, runs })
+    const { hasAction, runAction, runAction_ } = yield* Actions.make({ routes, visibleKey: following.visibleKey, generation, guardBranch: branches.guardBranch, refreshBehind, runs })
 
 
     // Navigations -----------------------------------------------------------
