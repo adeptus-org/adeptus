@@ -62,6 +62,11 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly awaitShipped: (key: string, asked: ResourceRead["asked"], routeId: Found["route"]["id"]) => Effect.Effect<Arrival>
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) => Effect.Effect<void>
   readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, answer: Retained) => Effect.Effect<void>
+  /** What a screen about to be drawn shows of a key's data, with the optimistic
+   * changes still pending over it. */
+  readonly shownOver: (key: string, data: unknown) => Effect.Effect<unknown>
+  /** A load reached the key: the changes shown over it are over. */
+  readonly arrived: (key: string) => Effect.Effect<void>
 }) {
   const backend = yield* Navigation
   const store = yield* fromPorts
@@ -144,9 +149,11 @@ export const make = Effect.fnUntraced(function*(deps: {
     /** Its resources' loads, started as soon as its data was here. */
     readonly early: Started
   }) {
-    const { data, layouts, storable, lifetime, screenId, early } = given
+    const { data: loaded, layouts, storable, lifetime, screenId, early } = given
     const key = dataKeyOf(found, url)
     const href = address(url)
+    // Drawn with the changes still pending over it: never the base first.
+    const data = yield* deps.shownOver(key, loaded)
     const { bound, resources, loads } = yield* bindResources(found, url, data, Option.some(screenId), early)
     const screen: ReadyData = {
       _tag: "Ready",
@@ -166,7 +173,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     // Started once the screen is drawn, for that screen only: another screen
     // interrupts the waiting, never the load, whose result stays in the cache.
     const persistHeld = Effect.andThen(
-      persistData(found, url, screenId, key, { data, storable, lifetime }),
+      persistData(found, url, screenId, key, { data: loaded, storable, lifetime }),
       Effect.when(
         Effect.forEach(held, ({ name, read, held }) =>
           persistResource(found.route, href, screenId, read, name, { data: held.data, storable: true, lifetime: held.lifetime }), { discard: true }),
@@ -309,7 +316,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   const revalidate = (found: Found, url: URL, screenId: ScreenId) =>
     read(found, url, Option.none(), true).pipe(
       Effect.tap((answer) => persistData(found, url, screenId, dataKeyOf(found, url), answer)),
-      Effect.flatMap((answer) => Effect.andThen(acceptRead(found, url, Option.some(screenId), answer),
+      Effect.flatMap((answer) => Effect.andThen(Effect.andThen(deps.arrived(dataKeyOf(found, url)), acceptRead(found, url, Option.some(screenId), answer)),
         publishWith(({ screen }) => Option.map(Option.liftPredicate(screen, isScreen(screenId)), () => ({ source: "network" as const }))))),
       keepShown,
       Effect.catchCause(reportDrawFailure),
@@ -320,7 +327,7 @@ export const make = Effect.fnUntraced(function*(deps: {
    * still shows what it showed when asked. */
   const redraw = (part: Part, url: URL, page: Option.Option<ScreenId>, data: unknown) => reconcileResources(part, url, page, data, false)
 
-  return { startResources, bindResources, readyScreen, planBindings, startJobs, retryResource, refreshResources, acceptRead, revalidate, redraw }
+  return { startResources, bindResources, readyScreen, planBindings, startJobs, retryResource, refreshResources, acceptRead, revalidate, redraw, shownOver: deps.shownOver }
 })
 
 export type Resources = Effect.Success<ReturnType<typeof make>>

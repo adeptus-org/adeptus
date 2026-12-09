@@ -282,6 +282,8 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const { isReserved, awaitShipped } = shipped
 
     const resourceRead = yield* ResourceReads.make()
+    // The optimistic changes shown over the screen's data, which its reads consult.
+    const overlays = yield* Optimism.overlays
     const entryRetention = yield* EntryRetention.make({ identity, now, resourceRead })
     const resources = yield* Resources.make({
       delivers,
@@ -298,6 +300,8 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       resourceRead,
       isReserved,
       awaitShipped,
+      shownOver: Optimism.shownOver(overlays),
+      arrived: Optimism.arrived(overlays),
       persistData: entryRetention.persistData,
       persistResource: entryRetention.persistResource,
     })
@@ -308,6 +312,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       persistData: entryRetention.persistData,
       acceptRead: resources.acceptRead,
       refreshResources: resources.refreshResources,
+      arrived: Optimism.arrived(overlays),
     })
     const following = yield* Following.make({
       now,
@@ -320,12 +325,14 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       planBindings: resources.planBindings,
       startJobs: resources.startJobs,
       refreshBehind,
+      arrived: Optimism.arrived(overlays),
+      shownOver: Optimism.shownOver(overlays),
     })
     const runs = Runs.make({ now, publishWith })
 
     // Actions -----------------------------------------------------------------
 
-    const optimism = yield* Optimism.make({ now, redraw: resources.redraw })
+    const optimism = yield* Optimism.make({ now, redraw: resources.redraw, state: overlays })
     const { hasAction, submit, act, runAction_ } = yield* Actions.make({ tree: options.routes, visibleKey: following.visibleKey, generation, guardBranch: branches.guardBranch, refreshBehind: refreshBehind(), runs, optimism })
 
 
@@ -381,7 +388,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
 
 
     const firstDrawn = yield* FirstScreen.make({ routes, initialUrl, firstId, navigations, entryRetention, shipped, availability })
-    yield* Sessions.make({ identity, generations: lifetimes, screenFibers, screens, shipped, runs, navigations })
+    yield* Sessions.make({ identity, generations: lifetimes, screenFibers, screens, shipped, runs, navigations, resetOptimism: Optimism.reset(overlays) })
 
     // Every route of the tree, the one the router's state and errors are typed by, its
     // layouts marked.

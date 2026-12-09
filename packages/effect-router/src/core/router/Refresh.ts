@@ -18,6 +18,8 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) => Effect.Effect<void>
   readonly acceptRead: (found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) => Effect.Effect<void>
   readonly refreshResources: (keys?: ReadonlySet<string>) => Effect.Effect<void>
+  /** A load reached the key: the changes shown over it are over. */
+  readonly arrived: (key: string) => Effect.Effect<void>
 }) {
   const backend = yield* Navigation
   const { now, liveOwner, read, persistData, acceptRead, refreshResources } = deps
@@ -36,6 +38,7 @@ export const make = Effect.fnUntraced(function*(deps: {
         read(at, url, Option.none(), keys === undefined).pipe(
           // The entry's snapshot follows, so a reload draws what the server said.
           Effect.tap((answer) => persistData(at, url, screen.screenId, dataKeyOf(at, url), answer)),
+          Effect.tap(() => deps.arrived(dataKeyOf(at, url))),
           Effect.tap((answer) => Effect.forEach(parts.filter((part) => part.key === dataKeyOf(at, url)), (part) =>
             Effect.forEach(Option.toArray(liveOwner(part)), (owner) => acceptRead(owner.found, url,
               "screenId" in part ? Option.some(part.screenId) : Option.none(), answer), { discard: true }), { discard: true })),
