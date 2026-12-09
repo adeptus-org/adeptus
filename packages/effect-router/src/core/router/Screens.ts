@@ -21,8 +21,10 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   /** What owns the app's work for the screen on display (`router.forScreen`): it lives
    * as long as that screen's id, through any update in place. Another screen gets an
    * owner of its own before anyone hears of it, so work started for it as soon as it
-   * is heard is never ended with the screen before. */
-  const owner = MutableRef.make(Scope.makeUnsafe())
+   * is heard is never ended with the screen before. Its work ends all at once: one
+   * piece that takes its time to end holds back none of the rest. */
+  const screenOwner = () => Scope.makeUnsafe("parallel")
+  const owner = MutableRef.make(screenOwner())
   yield* Effect.addFinalizer(() => Effect.suspend(() => Scope.close(MutableRef.get(owner), Exit.void)))
   /** Runs the effect for the screen on display, until that screen ends. */
   const forScreen = <A, E>(effect: Effect.Effect<A, E>) => Effect.suspend(() => Effect.forkIn(effect, MutableRef.get(owner)))
@@ -97,7 +99,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
       // Another screen: its own owner, in the same step that makes it the state.
       const retired = Option.map(
         Option.filter(next, (next) => next.screen.screenId !== state.screen.screenId),
-        () => MutableRef.getAndSet(owner, Scope.makeUnsafe()),
+        () => MutableRef.getAndSet(owner, screenOwner()),
       )
       return [[said, Option.isSome(next), retired] as const, next] as const
     })
