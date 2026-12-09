@@ -9,6 +9,12 @@ import { Context, Effect, Match, Option, Schema, Scope } from "effect"
 export const NavigationKind = Schema.Literals(["push", "replace", "reload", "traverse"])
 export type NavigationKind = typeof NavigationKind.Type
 
+/** Which entry of the history is the current one: a new one for every push and
+ * every replace, even at the same address. The history mints it; the router only
+ * compares it. */
+export const EntryId = Schema.String.pipe(Schema.brand("EntryId"))
+export type EntryId = typeof EntryId.Type
+
 /** What the router puts in each navigation it starts, and reads back from it. Read
  * back from a history any code may write to, it is decoded. */
 export const RouterInfo = Schema.Struct({
@@ -97,14 +103,13 @@ export interface Started {
 export class Navigation extends Context.Service<Navigation, {
   readonly currentUrl: () => URL
   /** Identity of the current entry, including replacement at the same address. */
-  readonly currentEntryId?: () => unknown
+  readonly currentEntryId: () => EntryId
   readonly currentState: () => unknown
   /** How the document itself was reached: a reload, a traversal, a push. */
   readonly activation: () => NavigationKind
   /** Writes the current entry's state. False when the entry could not keep it (a value
-   * that cannot be cloned, a browser's limit). Backends that write without returning
-   * a result are treated as having succeeded. */
-  readonly setState: (state: unknown) => boolean | void
+   * that cannot be cloned, a browser's limit). */
+  readonly setState: (state: unknown) => boolean
   readonly listen: (handler: NavigationHandler) => Effect.Effect<void, never, Scope.Scope>
   readonly navigate: (
     url: string,

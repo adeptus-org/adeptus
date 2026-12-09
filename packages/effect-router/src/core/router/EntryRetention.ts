@@ -59,7 +59,7 @@ export const make = Effect.fnUntraced(function*(deps: {
         // One the entry cannot keep (its limit, a value it cannot clone) takes the
         // router's part away instead: an older copy is never drawn in its place.
         const kept = backend.setState({ ...base, [STATE_KEY]: { ...written, identity: MutableRef.get(identity) } })
-        if (kept === false) backend.setState(Object.fromEntries(Object.entries(base).filter(([name]) => name !== STATE_KEY)))
+        if (!kept) backend.setState(Object.fromEntries(Object.entries(base).filter(([name]) => name !== STATE_KEY)))
       }
     })
 
@@ -84,9 +84,9 @@ export const make = Effect.fnUntraced(function*(deps: {
     const ask = {}
     const here = () => now().screen.screenId === screenId && address(backend.currentUrl()) === href
     const session = MutableRef.get(identity)
-    const entryId = backend.currentEntryId?.()
+    const entryId = backend.currentEntryId()
     const unmoved = () =>
-      here() && MutableRef.get(identity) === session && backend.currentEntryId?.() === entryId && latest.get(place) === ask
+      here() && MutableRef.get(identity) === session && backend.currentEntryId() === entryId && latest.get(place) === ask
     yield* Effect.acquireUseRelease(
       Effect.sync(() => latest.set(place, ask)),
       () => Effect.gen(function*() {

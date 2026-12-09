@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Deferred, Effect, Fiber, Layer, Match, MutableRef, Option, Schema } from "effect"
-import { changesFragment, Navigation, NavigationCancelled } from "./Navigation"
+import { changesFragment, EntryId, Navigation, NavigationCancelled } from "./Navigation"
 import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo, Started } from "./Navigation"
 import { makeRunner } from "./Runner"
 import type { Runner } from "./Runner"
@@ -15,6 +15,7 @@ type Holdable = "push" | "replace"
 
 /** One entry of the history in memory. Its state is written as the browser's is. */
 export const MemoryEntry = Schema.Struct({
+  id: EntryId,
   url: Schema.instanceOf(URL),
   state: Schema.mutableKey(Schema.Unknown),
 })
@@ -55,7 +56,11 @@ export const makeMemory = (
   options: { readonly state?: unknown; readonly activation?: NavigationKind } = {},
 ) =>
   Effect.gen(function*() {
-    const history = MutableRef.make<MemoryHistory>({ back: [], at: { url: new URL(initial), state: options.state }, forward: [] })
+    // Every entry is a new one, as the browser's: counted, so a replace at the same
+    // address is told apart from the entry it replaced.
+    const minted = MutableRef.make(0)
+    const entryId = () => EntryId.make(String(MutableRef.incrementAndGet(minted)))
+    const history = MutableRef.make<MemoryHistory>({ back: [], at: { id: entryId(), url: new URL(initial), state: options.state }, forward: [] })
     const at = () => MutableRef.get(history).at
     /** Who decides the navigations, while someone listens. */
     const listener = MutableRef.make(Option.none<{ readonly handler: NavigationHandler; readonly runner: Runner }>())
@@ -94,7 +99,7 @@ export const makeMemory = (
 
     const backend = Navigation.of({
       currentUrl: () => at().url,
-      currentEntryId: at,
+      currentEntryId: () => at().id,
       currentState: () => at().state,
       activation: () => options.activation ?? "push",
       // As the browser's: a value that cannot be cloned is not written, and the entry
@@ -120,7 +125,7 @@ export const makeMemory = (
           onTrue: () => "replace",
           onFalse: () => "push",
         })
-        const commit = () => void MutableRef.update(history, entered[kind]({ url, state }))
+        const commit = () => void MutableRef.update(history, entered[kind]({ id: entryId(), url, state }))
         // A fragment of the same address is the history's own: what is being decided goes on.
         if (changesFragment(from, url)) return now(commit)
         const listening = MutableRef.get(listener)
