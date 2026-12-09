@@ -3,7 +3,6 @@ import type { Fiber, PubSub, Scope } from "effect"
 import { bindCacheKey, cacheFailureOwner, cacheOwner } from "../CacheKey"
 import type { CacheKey } from "../CacheKey"
 import type { Freshness } from "../Freshness"
-import type { PatchId } from "./State"
 import { VersionToken } from "./Persistence"
 
 /** Where a read found its value. `network`: loaded for this read. `cache`: fresh in
@@ -21,7 +20,7 @@ export const CacheRead = Schema.Struct({
   source: CacheSource,
   /** Opaque revision of this read. Older Store implementations may omit it. */
   version: Schema.optional(Schema.String),
-  /** False for a one-shot response or a pending optimistic projection. */
+  /** False for a one-shot response. */
   keep: Schema.Boolean,
 })
 export type CacheRead = typeof CacheRead.Type
@@ -122,7 +121,7 @@ export class Store extends Context.Service<Store, {
   /** Whether a read would find something to draw without loading: in memory, or in the store. */
   readonly holds: (key: string, schema?: Codec) => Effect.Effect<boolean>
   /** Captures the version and deadline belonging to this exact committed value. None
-   * if the key holds another value, or one under a pending change. */
+   * if the key holds another value. */
   readonly snapshot: (key: string, data: unknown) => Option.Option<SnapshotStamp>
   /** Restores a usable snapshot only when its version and expiry tags are still current. */
   readonly seed: (key: string, data: unknown, version: string, stamp?: Partial<SnapshotStamp>, tags?: ReadonlyArray<string>) => Effect.Effect<boolean>
@@ -154,15 +153,6 @@ export class Store extends Context.Service<Store, {
   readonly invalidate: (key: string) => Effect.Effect<void>
   /** The key's current version: a token, "" when none was written. */
   readonly version: (key: string) => Effect.Effect<string>
-  /** A change an action has made but the server has not answered yet, shown over the
-   * key's value until it is kept or taken back, by the id this store gives it: its
-   * own among every change made over this store, whoever made it and in whatever
-   * session. Others made meanwhile stay. Only over a value memory holds: a relative change over nothing
-   * could count twice; None then. */
-  readonly patch: PatchOperation
-  readonly unpatch: (key: string, id: PatchId) => Effect.Effect<void>
-  /** The change was made: it becomes part of the key's value, until a load replaces it. */
-  readonly keep: (key: string, id: PatchId) => Effect.Effect<void>
   /** Makes old every key named, or tagged with a name given, including a load of
    * one still in flight: each is loaded again before it is drawn next. */
   readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
@@ -188,8 +178,8 @@ export class Store extends Context.Service<Store, {
   /** The keys whose value changes from now on, for as long as the scope lasts. */
   readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
   /** Moves the store to another session: every load under way is interrupted (its
-   * answer, however late, is never written), memory is emptied, its changes and its
-   * patches dropped, and its storage and versions become the session's own. To the
+   * answer, however late, is never written), memory is emptied, its changes dropped,
+   * and its storage and versions become the session's own. To the
    * session it already follows, it does nothing. */
   readonly rotate: (identity: string) => Effect.Effect<void>
 }>()("effect-router/Store") {}
@@ -215,11 +205,3 @@ export const inspect = Effect.fnUntraced(function*(
   if (Option.isNone(lifetime) || Option.isNone(after) || before.value.version !== after.value.version) return Option.none()
   return Option.some({ data, version: after.value.version, lifetime: lifetime.value, builtFrom })
 })
-
-export interface PatchOperation {
-  <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>): Effect.Effect<Option.Option<PatchId>>
-  (name: string, change: (data: unknown) => unknown): Effect.Effect<Option.Option<PatchId>>
-  <A>(...request: PatchRequest<A>): Effect.Effect<Option.Option<PatchId>>
-}
-
-export type PatchRequest<A> = [key: CacheKey<A>, change: (data: A) => NoInfer<A>] | [name: string, change: (data: unknown) => unknown]

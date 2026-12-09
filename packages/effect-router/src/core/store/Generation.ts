@@ -11,11 +11,9 @@ import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./
 import * as Durable from "./Persistence"
 import { expiryNames } from "./Persistence"
 import { IncompatibleLoadFailure, readInputs } from "./Service"
-import type { CacheRead, Codec, ExpiryBatch, Lifetime, PatchOperation, PatchRequest, ReadOptions, StoreShape } from "./Service"
-import { PatchId, compose, entryOf, expiredEntry, heldOf, holding, noReads, repatched, settleSpan, settling, staled, touchedAt, touchedSince, touching, withEntry, withReads } from "./State"
-import type { Entry, Held, Patch, State } from "./State"
-
-const isRawPatch = <A>(request: PatchRequest<A>): request is [string, (data: unknown) => unknown] => typeof request[0] === "string"
+import type { CacheRead, Codec, ExpiryBatch, Lifetime, ReadOptions, StoreShape } from "./Service"
+import { entryOf, expiredEntry, heldOf, holding, noReads, staled, touchedAt, touchedSince, touching, withEntry, withReads } from "./State"
+import type { Entry, Held, State } from "./State"
 
 /** How many times a load made old in flight starts again before it settles for its answer. */
 const MAX_RELOADS = 3
@@ -29,9 +27,7 @@ interface Loaded {
   readonly keep: boolean
   readonly version: string
 }
-const readHeld = (held: Held): Loaded => ({
-  data: held.data, version: held.projection ?? held.version, keep: held.projection === undefined,
-})
+const readHeld = (held: Held): Loaded => ({ data: held.data, version: held.version, keep: true })
 type VersionedRead = CacheRead & { readonly version: string }
 
 const remaining = (held: Held, at: number): Lifetime => ({
@@ -68,12 +64,11 @@ interface Services {
   readonly changed: PubSub.PubSub<string>
   readonly expired: PubSub.PubSub<string>
   readonly batches: PubSub.PubSub<ExpiryBatch>
-  readonly patches: MutableRef.MutableRef<number>
 }
 type Generation = Omit<StoreShape, "rotate" | "changes" | "expirations" | "retainWhile"> & Required<Pick<StoreShape, "inspect">>
 
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
-export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, expired, batches, patches }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
+export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, expired, batches }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
   const generationScope = yield* Scope.Scope
   const durable = yield* Durable.open(identity, kvs, persistence, random)
   const { version, nextVersion, setVersion, versionIs, epochsOf, currentEpochs, fromStore, unstore } = durable
@@ -137,12 +132,12 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     const canForgetTouches = readers.size === 0 && (yield* FiberMap.size(loads)) === 0 && busy.size === 0
     // An entry stays while something of it is going on, it was used lately, or a
     // consumer still shows it.
-    const stays = (entry: Entry, key: string, active: ReadonlySet<string>) =>
-      entry.patches.length > 0 || readers.has(key) || busy.has(key) || FiberMap.hasUnsafe(loads, key) ||
+    const stays = (key: string, active: ReadonlySet<string>) =>
+      readers.has(key) || busy.has(key) || FiberMap.hasUnsafe(loads, key) ||
       at - (access.get(key) ?? 0) < idleMillis || retained(key) || active.has(key)
     const kept = yield* Ref.updateAndGet(state, (s) => {
       const active = retainedInputs(s, retained)
-      const live = new Set([...s.entries].filter(([key, entry]) => stays(entry, key, active)).map(([key]) => key))
+      const live = new Set([...s.entries].filter(([key]) => stays(key, active)).map(([key]) => key))
       for (const key of live) {
         for (const dep of visibleReads(s, key, active).keys()) live.add(dep)
       }
@@ -160,12 +155,8 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
 
   /** Memory, synchronously: for `peek` and `knows`, which are no Effects. */
   const peekEntry = (name: string) => entryOf(Ref.getUnsafe(state), name)
-  const readVersion = (name: string) => {
-    const projected = Option.getOrUndefined(peekEntry(name).held)?.projection
-    return projected === undefined ? version(name) : Effect.succeed(projected)
-  }
   const readsCurrent = (reads: Iterable<readonly [string, string]>) =>
-    Effect.map(Effect.findFirst(reads, ([name, expected]) => Effect.map(readVersion(name), (current) => current !== expected)), Option.isNone)
+    Effect.map(Effect.findFirst(reads, ([name, expected]) => Effect.map(version(name), (current) => current !== expected)), Option.isNone)
   /** Memory, as an Effect: what everything else reads. */
   const entryNow = (name: string) => Effect.map(Ref.get(state), (s) => entryOf(s, name))
   /** Marks the load about to start for a key, and says where the clock stood: one step. */
@@ -183,7 +174,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     const graph = (yield* Ref.get(state)).builtFrom
     for (const [key, expected] of inputs) {
       const children = HashMap.get(graph, key)
-      if (Option.isNone(children) || (yield* readVersion(key)) !== expected) continue
+      if (Option.isNone(children) || (yield* version(key)) !== expected) continue
       for (const [child, revision] of children.value) if (!inputs.has(child)) inputs.set(child, revision)
     }
     return [...inputs.keys()]
@@ -200,7 +191,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
         // A navigation/visible screen owns these edges until it leaves. Neither
         // the response value nor its dependency graph is written to disk.
         const next = withReads(s, name, reads, queries)
-        return touching(withEntry(next, name, (entry) => ({ ...entry, once: true, held: Option.none(), patches: [] })), [name])
+        return touching(withEntry(next, name, (entry) => ({ ...entry, once: true, held: Option.none() })), [name])
       })
       yield* tell(name)
     }))
@@ -208,36 +199,31 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
   })
 
   /** Writes a key's value: its version, memory and the storage, as one step. Gives
-   * what is shown of it, with the pending changes over it. */
+   * what is held of it. */
   const write = Effect.fn("Store.write")(function*(
-    name: string, base: unknown, freshUntil: number, usableUntil: number,
+    name: string, data: unknown, freshUntil: number, usableUntil: number,
     update: (entry: Entry) => Entry = (entry) => entry,
-    projected?: { readonly data: unknown },
     reads: ReadonlyMap<string, string> = noReads,
   ) {
     used(name)
     const entry = update(yield* entryNow(name))
-    // A patch or its schema may fail or suspend. Finish its projection before
-    // publishing a new version, in memory or in persistent storage.
-    const projection = projected ? projected.data : yield* compose(entry.patches, base)
     const stamps = yield* epochsOf(expiryNames(name, entry.tags))
     const token = yield* nextVersion(name)
     // App codecs can suspend indefinitely. Run them before the first external
     // write, with the same JSON representation Persistence uses for this schema.
     const encoded = yield* Option.match(Option.filter(entry.schema, () => entry.storesValue), {
       onNone: () => Effect.succeedNone,
-      onSome: (schema) => Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(base)),
+      onSome: (schema) => Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(data)),
     })
     return yield* Effect.uninterruptible(Effect.gen(function*() {
       yield* setVersion(name, token)
       // Built from the entry as it is now, not as it was before the I/O above: what
       // is written outside the key's lock meanwhile (a load's `loadedFrom`, a read's
-      // schema) stays. Tags and patches change only under the lock, so they still
-      // are the ones the stamps and the encoding were made for.
+      // schema) stays. Tags change only under the lock, so they still are the ones
+      // the stamps and the encoding were made for.
       const shown = yield* Ref.modify(state, (s) => {
         const live = update(entryOf(s, name))
-        const committed = heldOf(base, projection, freshUntil, usableUntil, token, stamps)
-        const held = live.patches.length ? { ...committed, projection: token } : committed
+        const held = heldOf(data, freshUntil, usableUntil, token, stamps)
         return [held, touching(withEntry(withReads(s, name, reads), name, () => holding(live, held)), [name])] as const
       })
       for (const value of Option.toArray(encoded)) {
@@ -257,8 +243,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
    *    write is the latest word, and this answer is dropped.
    * 2. `no-store`: the answer is for the read that asked and nobody after it.
    * 3. Made old while in flight (an `expire`): loaded again, a few times.
-   * 4. A change of the app's is pending over the key: the answer is not written.
-   * 5. Otherwise it is written, with the times its response allowed.
+   * 4. Otherwise it is written, with the times its response allowed.
    */
   const commitLoad = Effect.fnUntraced(function*(
     name: string, options: ReadOptions, data: unknown, from: number, retries: number, reads: ReadonlyMap<string, string>, said: Option.Option<Freshness>,
@@ -284,11 +269,10 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     // no-store, whatever happened meanwhile: neither held nor stored, and never kept.
     // A value written since is the app's, and stays (the first case).
     const forThisReadOnly = () =>
-      Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
-        const result = yield* Effect.exit(restore(compose(entry.patches, data)))
+      Effect.uninterruptible(Effect.gen(function*() {
         const inputs = yield* inputsOf(reads)
-        const version = yield* revoked(name, Exit.isSuccess(result) ? reads : noReads)
-        return Option.some<Loaded>({ data: yield* result, keep: false, version, [readInputs]: inputs })
+        const version = yield* revoked(name, reads)
+        return Option.some<Loaded>({ data, keep: false, version, [readInputs]: inputs })
       }))
     // Made old while in flight: the server changed after this load asked, so its
     // answer may not have the change. Whoever waits gets a load that starts now;
@@ -296,13 +280,8 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     // never as fresh.
     const madeOld = () => Bool.match(retries < MAX_RELOADS, {
       onTrue: () => Effect.succeedNone,
-      onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry, undefined, reads), kept),
+      onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry, reads), kept),
     })
-    // A change of the app's is pending over the key: the server may have made it
-    // already, and this answer would then carry it under the patch that shows it,
-    // counting it twice. The value shown stays, made stale, and the action's own
-    // refresh loads it once the change is kept.
-    const underPatch = (held: Held) => Effect.as(Ref.update(state, (s) => withEntry(s, name, staled)), kept(held))
     const written = () => {
       // Fresh for as long as the response said, or the read's own time where it said nothing.
       const freshUntil = at + Option.getOrElse(Option.flatMapNullishOr(said, (said) => said.freshFor), () => options.staleMillis)
@@ -310,7 +289,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
         onNone: () => Number.POSITIVE_INFINITY,
         onSome: (said) => freshUntil + said.staleFor,
       })
-      return Effect.map(write(name, data, freshUntil, usableUntil, loadedEntry, undefined, reads), kept)
+      return Effect.map(write(name, data, freshUntil, usableUntil, loadedEntry, reads), kept)
     }
 
     const outdatedReads = reads.size > 0 && !(yield* readsCurrent(reads))
@@ -323,9 +302,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
         }).pipe(
           Match.when({ noStore: true }, () => outdatedReads && retries < MAX_RELOADS ? Effect.succeedNone : forThisReadOnly()),
           Match.when({ old: true }, madeOld),
-          Match.orElse(() =>
-            Option.match(Option.filter(entry.held, () => entry.patches.length > 0), { onSome: underPatch, onNone: written })
-          ),
+          Match.orElse(written),
         ),
     })
   })
@@ -382,11 +359,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       })
       return yield* Option.match(misfit, {
         onNone: () => Effect.succeed<VersionedRead>({ ...result, source: "network" }),
-        onSome: (issue) => Bool.match(peekEntry(name).patches.length > 0, {
-          // While a patch is live, reloading cannot replace its projected value.
-          onTrue: () => Effect.die(new InvalidCacheWrite({ key: name, issue: issue.message })),
-          onFalse: () => read(name, { ...options, force: true }),
-        }),
+        onSome: () => read(name, { ...options, force: true }),
       })
     })
 
@@ -402,8 +375,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
         const entry = entryOf(s, name)
         const matches = entry.owner === undefined || entry.owner === (options[cacheOwner] ?? schema.ast)
         const free = matches && Option.isNone(entry.held) && !touchedSince(s, [name, ...tags], asked) && now() < saved.usableUntil
-        // Patches belong to a held base and are retired together with it.
-        const held = heldOf(saved.value, saved.value, 0, saved.usableUntil, saved.version ?? "", saved.epochs ?? {})
+        const held = heldOf(saved.value, 0, saved.usableUntil, saved.version ?? "", saved.epochs ?? {})
         return Bool.match(free, {
           onFalse: () => [Option.none<Held>(), s] as const,
           onTrue: () => [Option.some(held), withEntry(withReads(s, name, new Map(saved.reads)), name, (entry) =>
@@ -415,12 +387,12 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
 
   const checkContract = Effect.fnUntraced(function*(name: string, entry: Entry, owner: object, schema?: Codec) {
     if (entry.owner === owner) return
-    if (entry.owner !== undefined || entry.patches.length > 0 || Option.exists(entry.schema, (registered) => registered.ast !== schema?.ast)) {
+    if (entry.owner !== undefined || Option.exists(entry.schema, (registered) => registered.ast !== schema?.ast)) {
       return yield* Effect.die(contractMismatch(name))
     }
     if (Option.isSome(entry.held)) {
       if (!schema) return yield* Effect.die(contractMismatch(name))
-      yield* fitting(name, Option.some(schema), entry.held.value.base)
+      yield* fitting(name, Option.some(schema), entry.held.value.data)
     }
   })
 
@@ -531,48 +503,6 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     yield* write(name, data, freshUntil, usableUntil, claim)
   })
 
-  const settlePatch = (name: string, id: PatchId, how: "keep" | "unpatch") => mutating(name)(Effect.gen(function*() {
-    const entry = yield* entryNow(name)
-    const patched = Option.filter(entry.held, () => entry.patches.some((patch) => patch.id === id))
-    for (const held of Option.toArray(patched)) {
-      let base = held.base
-      let data = base
-      let writeBase = how === "keep"
-      let dropped = false
-      const pending: Array<Patch> = []
-      // A rollback changes the input of later patches. Replay them in order and
-      // validate each result before another patch can consume it. Only a confirmed
-      // prefix becomes durable; a later confirmation waits for preceding runs.
-      for (const patch of settling[how](entry.patches, id)) {
-        const next = yield* Effect.exit(patch.change(data))
-        if (Exit.isFailure(next)) {
-          if (Cause.hasInterrupts(next.cause)) return yield* Effect.failCause(next.cause)
-          // This projection is no longer valid over the restored base. Retire it,
-          // preserve the remaining runs, and let a fresh load reconcile the data.
-          dropped = true
-          yield* Effect.logWarning(`An optimistic change to ${name} could not be reapplied.`, next.cause)
-          continue
-        }
-        data = next.value
-        if (patch.confirmed && pending.length === 0) {
-          base = data
-          writeBase = true
-        } else {
-          pending.push(patch)
-        }
-      }
-      if (writeBase || dropped) {
-        yield* write(name, base, dropped ? 0 : held.freshUntil, held.usableUntil,
-          (current) => ({ ...current, patches: pending }), { data }, readsOf(yield* Ref.get(state), name))
-      } else {
-        const revision = pending.length ? yield* nextVersion(name) : undefined
-        yield* Effect.uninterruptible(Effect.andThen(
-          Ref.update(state, (s) => withEntry(s, name, (current) => repatched(current, pending, data, revision))), tell(name),
-        ))
-      }
-    }
-  }).pipe(Effect.withSpan(settleSpan[how])))
-
   const endAll: Effect.Effect<void> = Effect.suspend(() =>
     Bool.match(running.size === 0, {
       onTrue: () => Effect.void,
@@ -583,36 +513,6 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     () => endAll,
     () => Effect.sync(() => MutableRef.update(endingLoads, (n) => n - 1)),
   )
-
-  const addPatch = (name: string, owner: object | undefined, change: Patch["change"]) => mutating(name)(Effect.gen(function*() {
-    const entry = yield* entryNow(name)
-    if (owner !== entry.owner) return yield* Effect.die(contractMismatch(name))
-    if (Option.isNone(entry.held)) return Option.none<PatchId>()
-    // Check each intermediate result, including when a pending patch is replayed
-    // after a base write, rollback, or an earlier confirmation.
-    const validated = (data: unknown) => Effect.tap(change(data), (next) => fitting(name, entry.schema, next))
-    const data = yield* validated(entry.held.value.data)
-    const id = PatchId.make(MutableRef.incrementAndGet(patches))
-    const patch: Patch = { id, change: validated, confirmed: false }
-    const revision = yield* nextVersion(name)
-    yield* Effect.uninterruptible(Effect.andThen(
-      Ref.update(state, (s) => withEntry(s, name, (live) => repatched(live, [...live.patches, patch], data, revision))), tell(name),
-    ))
-    return Option.some(id)
-  })).pipe(Effect.withSpan("Store.patch", { attributes: { key: name } }))
-
-  const patch: PatchOperation = <A>(...request: PatchRequest<A>) => Effect.suspend(() => {
-    if (isRawPatch(request)) {
-      const [name, change] = request
-      return addPatch(name, undefined, (data) => Effect.sync(() => change(data)))
-    }
-    const [key, change] = request
-    // A speculative update to an unloaded key has nothing to change or claim.
-    if (Option.isNone(peekEntry(key.name).held)) return Effect.succeedNone
-    const owner = key[cacheOwner]
-    return Effect.andThen(bind(key.name, owner, key.schema),
-      addPatch(key.name, owner, (data) => Effect.map(key[decodeBase](owner, data), change)))
-  })
 
   // Explicit expiry also restarts a load in flight. A dependent's obsolete
   // value expires, but its current load validates its own dependency revisions.
@@ -660,7 +560,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     if (!HashMap.size(before.queryFamilies) && ![...before.builtFrom].some(([, reads]) => names.some((name) => reads.has(name)))) return Effect.void
     return TxReentrantLock.withWriteLock(commits, Effect.gen(function*() {
       const current = yield* Ref.get(state)
-      const versions = new Map(yield* Effect.forEach(names, (name) => Effect.map(readVersion(name), (v) => [name, v] as const)))
+      const versions = new Map(yield* Effect.forEach(names, (name) => Effect.map(version(name), (v) => [name, v] as const)))
       const active = retainedInputs(current, retained)
       const obsolete = [...current.builtFrom].filter(([key]) => [...visibleReads(current, key, active)].some(([dep, v]) =>
         versions.has(dep) && versions.get(dep) !== v)).map(([key]) => key)
@@ -676,9 +576,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       const operation = serially(name, derived)(Effect.suspend(() => {
         const before = Ref.getUnsafe(state)
         return Effect.ensuring(effect, Effect.sync(() => {
-          const after = Ref.getUnsafe(state)
-          const projected = (s: State) => Option.getOrUndefined(entryOf(s, name).held)?.projection
-          changed = touchedAt(before, name) !== touchedAt(after, name) || projected(before) !== projected(after)
+          changed = touchedAt(before, name) !== touchedAt(Ref.getUnsafe(state), name)
         }))
       }))
       return Effect.ensuring(operation, Effect.suspend(() => changed ? reconcile([name]) : Effect.void))
@@ -705,7 +603,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       const entry = entryOf(s, name)
       const at = now()
       return Option.map(
-        Option.filter(entry.held, (held) => entry.patches.length === 0 && at < held.usableUntil),
+        Option.filter(entry.held, (held) => at < held.usableUntil),
         (held) => ({ data: held.data, version: held.version, lifetime: remaining(held, at), builtFrom: [...readsOf(s, name).keys()] }),
       )
     },
@@ -724,7 +622,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     snapshot: (name, data) => {
       const entry = peekEntry(name)
       return Option.map(
-        Option.filter(entry.held, (held) => entry.patches.length === 0 && Object.is(data, held.base) && now() < held.usableUntil),
+        Option.filter(entry.held, (held) => Object.is(data, held.data) && now() < held.usableUntil),
         (held) => ({ version: held.version, usableUntil: Option.getOrNull(ending(held.usableUntil)), epochs: held.epochs }),
       )
     },
@@ -743,7 +641,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       yield* fitting(name, entry.schema, data)
       if (now() >= until) return false
       yield* Ref.update(state, (s) => withEntry(s, name, (live) =>
-        holding({ ...live, tags: new Set(tags) }, heldOf(data, data, 0, until, snapshot, epochs))))
+        holding({ ...live, tags: new Set(tags) }, heldOf(data, 0, until, snapshot, epochs))))
       return true
     }).pipe(Effect.withSpan("Store.seed"))),
     adopt: (name, data, options) =>
@@ -768,7 +666,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
           schema,
           storesValue: current.storesValue || options.schema !== undefined,
           tags: new Set(options.tags ?? current.tags),
-        }), undefined, reads)
+        }), reads)
         return true
       }).pipe(Effect.withSpan("Store.adopt", { attributes: { key: name } }))),
     revoke: (name, ifVersion, observed = {}) =>
@@ -795,17 +693,14 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
         yield* checkContract(key.name, entry, owner, key.schema)
         for (const held of Option.toArray(entry.held)) {
           const claim = claiming(owner, key.schema)
-          const base = yield* key[decodeBase](owner, held.base)
+          const base = yield* key[decodeBase](owner, held.data)
           const next = change(base)
           yield* fitting(key.name, claim(entry).schema, next)
-          yield* write(key.name, next, held.freshUntil, held.usableUntil, claim, undefined, readsOf(yield* Ref.get(state), key.name))
+          yield* write(key.name, next, held.freshUntil, held.usableUntil, claim, readsOf(yield* Ref.get(state), key.name))
         }
       })).pipe(Effect.withSpan("Store.update", { attributes: { key: key.name } })),
     invalidate: (name) => serially(name)(Ref.update(state, (s) => touching(withEntry(s, name, staled), [name]))),
     version,
-    patch,
-    unpatch: (name, id) => settlePatch(name, id, "unpatch"),
-    keep: (name, id) => settlePatch(name, id, "keep"),
     expire: (names) => expire(names, "explicit"),
     dependencies: (name) => Effect.map(Ref.get(state), (s) =>
       [...readsOf(s, name).keys()]),

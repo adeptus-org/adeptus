@@ -1,19 +1,18 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Predicate, Record as Rec, Ref, Scope } from "effect"
 import { Navigation } from "../../navigation/Navigation"
 import { Store } from "../Store"
-import type { PatchId } from "../Store"
 import { ActionDefect, ActionFailed, ActionGuardFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../errors"
 import { RunId } from "../Ids"
 import { formFields, matchChain, prepareFormAction, rootsOf, selectRoute } from "../Route"
 import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, BuiltAction, IntentOf, RouteTree, Values } from "../Route"
 import type { ActionError } from "../errors"
-import { dataKeyOfMatch } from "../CacheKey"
 import { detached } from "../services"
 import { actionKeyOf, address, dataKeyOf } from "./Addresses"
 import type * as Branches from "./Branches"
 import { owned } from "./Generations"
 import type { Generation } from "./Generations"
 import { branchOf } from "./Loads"
+import type { Optimism, Settle } from "./Optimism"
 import type * as Runs from "./Runs"
 import type { ActionRunData, Found } from "./State"
 
@@ -39,6 +38,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   readonly guardBranch: Effect.Success<ReturnType<typeof Branches.make<Services>>>["guardBranch"]
   readonly refreshBehind: Effect.Effect<void>
   readonly runs: ReturnType<typeof Runs.make>
+  readonly optimism: Optimism
 }): Effect.fn.Return<ActionRuntime<Rt | AsLayout<Layouts>>, never, Navigation | Store | Scope.Scope> {
   type Tree = Rt | AsLayout<Layouts>
   const backend = yield* Navigation
@@ -106,11 +106,10 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     }
     const fail = (error: ActionError<E>) => Effect.andThen(say("error", Option.some(error)), Effect.fail(error))
     const key = dataKeyOf(at, url)
-    // Whether the optimistic change is shown and not yet settled: what a failure
-    // or an interruption takes back, and a success keeps, once.
-    const patched = MutableRef.make(Option.none<PatchId>())
-    const settlePatch = (how: (key: string, id: PatchId) => Effect.Effect<void>) =>
-      Effect.suspend(() => Option.match(MutableRef.getAndSet(patched, Option.none()), { onNone: () => Effect.void, onSome: (patch) => how(key, patch) }))
+    // The optimistic change this run shows on screen, if it shows one: what a failure
+    // or an interruption takes back, and a success keeps. Settling a change never
+    // shown, or settled already, does nothing.
+    const settleChange = (how: Settle) => deps.optimism.settle(id, key, how)
 
     // Whether `action.run` saved: from then on the run is done, whatever its upkeep
     // (its change kept, what it made old) or the drawing of it does. A failure there
@@ -131,7 +130,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         onTrue: () => done,
         onFalse: () =>
           Effect.when(
-            Effect.andThen(settlePatch(store.unpatch), untell(actionKey, source, id)),
+            Effect.andThen(settleChange("takeBack"), untell(actionKey, source, id)),
             Effect.sync(isCurrent),
           ),
       })
@@ -146,8 +145,9 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         const prepared = yield* prepareFormAction(action, { url, intent, fields, params: at.params, search: at.search, formData }).pipe(
           Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message, issues: validationIssues(error.issue) }))),
         )
-        for (const optimistic of Option.toArray(Option.fromNullishOr(prepared.optimistic))) {
-          MutableRef.set(patched, yield* store.patch(at.route[dataKeyOfMatch](key, at.params, url, at.search), optimistic))
+        const optimistic = Option.fromNullishOr(prepared.optimistic)
+        for (const change of Option.toArray(optimistic)) {
+          yield* deps.optimism.apply(id, key, change)
         }
         // In a scope of its own: what the action acquires is released when it ends.
         // Interrupted while it runs, it is forgotten; once it has ended, what it ended
@@ -162,20 +162,20 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
               onTrue: () => Effect.interrupt,
               onFalse: () =>
                 Effect.andThen(
-                  settlePatch(store.unpatch),
+                  settleChange("takeBack"),
                   fail(Option.match(Cause.findErrorOption(cause), {
                     onSome: (error): ActionError<E> => new ActionFailed({ intent, error }),
                     onNone: (): ActionError<E> => new ActionDefect({ intent, cause }),
                   })),
                 ),
             }),
-          // Made: the change becomes part of the value, so nothing flickers back. What it
+          // Made: the change stays on screen until a load replaces it, so nothing flickers back. What it
           // made old (named keys and tags) loads again before it is drawn next; what is
           // on screen loads again now, behind it, as the safety net for what nobody named.
           onSuccess: ({ result, invalidates }) =>
             Effect.gen(function*() {
               MutableRef.set(confirmed, true)
-              yield* settlePatch(store.keep)
+              yield* settleChange("keep")
               // Saved already: an `invalidates` that throws is logged, and the action is
               // still done. Nothing named is made old, and what is on screen loads
               // again behind it, as for what nobody named: it never runs again.
@@ -185,15 +185,18 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
               )
               // Every key named is made old, on screen too: its version moves, so a load
               // that started before this save is never joined nor kept as fresh, and a
-              // refresh that fails leaves it old for the next visit.
-              const expired = yield* store.expire(named)
+              // refresh that fails leaves it old for the next visit. A change shown
+              // optimistically names its own key too: the store never held it, and what
+              // it held from before this save is old now.
+              const own = Option.toArray(Option.as(optimistic, key))
+              const expired = yield* store.expire([...own, ...named])
               yield* done
               // Following hears the keys matched by tags and the names themselves,
               // including a visible no-store key. The action refreshes only when
               // none of those notifications reaches the screen.
               yield* Effect.when(
                 Effect.forkIn(refreshBehind, owner.scope),
-                Effect.sync(() => isCurrent() && !expired.some(visibleKey) && !named.some(visibleKey)),
+                Effect.sync(() => isCurrent() && !expired.some(visibleKey) && ![...own, ...named].some(visibleKey)),
               )
               return result
             }),
@@ -231,7 +234,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
       Matching.value({ saved: MutableRef.get(confirmed), told: Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)) }).pipe(
         Matching.when({ saved: true }, () => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause))),
         Matching.when({ told: true }, () => Effect.failCause(cause)),
-        Matching.orElse(() => Effect.andThen(settlePatch(store.unpatch), fail(new ActionDefect({ intent, cause })))),
+        Matching.orElse(() => Effect.andThen(settleChange("takeBack"), fail(new ActionDefect({ intent, cause })))),
       )
     return yield* sent.pipe(Effect.catchCause(died), Effect.onInterrupt(() => forget))
   })

@@ -51,8 +51,9 @@ export type ActionStatus = typeof ActionStatus.Type
  *
  * - `input` decodes the form's fields (all but `intent`) with a schema.
  * - `optimistic` is what the route's data looks like once the change is made: shown
- *   at once, on every screen showing that key, and taken back alone if the change
- *   fails, without undoing another change made meanwhile.
+ *   at once over what the screen shows of that key (its page and its layouts), never
+ *   written to the store. Taken back alone if the change fails, without undoing
+ *   another change made meanwhile; kept once it is made, until the screen loads again.
  * - `run` makes the change: its error is typed, and reaches the view.
  * - `invalidates` names what else the change made old: keys (`project:42`) or tags
  *   that routes give their data (`projects`). What is on screen is loaded again at

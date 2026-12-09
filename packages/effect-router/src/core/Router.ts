@@ -44,6 +44,7 @@ import * as Refresh from "./router/Refresh"
 import * as Runs from "./router/Runs"
 import * as Following from "./router/Following"
 import * as Actions from "./router/Actions"
+import * as Optimism from "./router/Optimism"
 import * as Availability from "./router/Availability"
 import * as Hydration from "./router/Hydration"
 import * as Navigations from "./router/Navigations"
@@ -321,7 +322,8 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
 
     // Actions -----------------------------------------------------------------
 
-    const { hasAction, submit, act, runAction_ } = yield* Actions.make({ tree: options.routes, visibleKey: following.visibleKey, generation, guardBranch: branches.guardBranch, refreshBehind: refreshBehind(), runs })
+    const optimism = yield* Optimism.make({ now, redraw: resources.redraw })
+    const { hasAction, submit, act, runAction_ } = yield* Actions.make({ tree: options.routes, visibleKey: following.visibleKey, generation, guardBranch: branches.guardBranch, refreshBehind: refreshBehind(), runs, optimism })
 
 
     // Navigations -----------------------------------------------------------
@@ -344,7 +346,9 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       shipped,
       availability,
       runs,
-      following,
+      // A screen drawn catches up with what its keys hold now, and with the changes
+      // still pending over them.
+      following: { ...following, catchUp: (screen) => Effect.andThen(following.catchUp(screen), optimism.catchUp) },
     })
 
     // The first screen of the document is numbered before anything can be heard: a

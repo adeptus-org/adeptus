@@ -297,23 +297,6 @@ it("does not reuse a derived result when an unversioned child is rewritten with 
   expect(loads).toBe(2)
 })))
 
-it("shows the child's optimistic value without reusing it after rollback", () => run(Effect.gen(function*() {
-  const store = yield* Store.Store
-  const child = part("child", 1)
-  const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(child.get({})) })
-  const c = Store.key(yield* child.keyOfEffect({}), Schema.Number)
-  const p = yield* parent.keyOfEffect({})
-  expect(yield* parent.get({})).toBe(1)
-  const committed = yield* store.version(c.name)
-  const change = Option.getOrThrow(yield* store.patch(c, (value) => value + 1))
-  expect(yield* parent.get({})).toBe(2)
-  expect(store.peek(p)).toEqual(Option.none())
-  expect(yield* store.version(c.name)).toBe(committed)
-  yield* store.unpatch(c.name, change)
-  expect(yield* parent.get({})).toBe(1)
-  expect(yield* store.version(c.name)).toBe(committed)
-})))
-
 it("follows only the declared query family of a private shipped value while a screen owns it", () => run(Effect.gen(function*() {
   const store = yield* Store.Store
   const page = "private summary"
