@@ -108,6 +108,16 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       Effect.sync(() => generation() === actionGeneration),
     )
 
+    // Whether `action.run` saved: from then on the run is done, whatever its upkeep
+    // (its change kept, what it made old) or the drawing of it does. A failure there
+    // is the renderer's or the app's, told as it is, never a failure to save: a retry
+    // offered for it would make the change again.
+    const confirmed = MutableRef.make(false)
+    const toldDone = MutableRef.make(false)
+    const done = Effect.suspend(() =>
+      Bool.match(MutableRef.getAndSet(toldDone, true), { onTrue: () => Effect.void, onFalse: () => say("done", Option.none()) })
+    )
+
     /** The action itself, once its branch's guards let it through: with what they
      * gave over the app's services. */
     const run = (context: Context.Context<never>) =>
@@ -131,10 +141,12 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           action.run({ input, params: at.params, search: at.search, formData })
         )
         // In a scope of its own: what the action acquires is released when it ends.
-        const exit = yield* Effect.exit(Effect.scoped(
-          made.pipe(Effect.provide(unsafeCoerce<Context.Context<Services>>(context))),
-        ))
-        return yield* Exit.match(exit, {
+        // Interrupted while it runs, it is forgotten; once it has ended, what it ended
+        // as is told whole.
+        return yield* Effect.uninterruptibleMask((restore) =>
+          Effect.flatMap(Effect.exit(restore(Effect.scoped(
+            made.pipe(Effect.provide(unsafeCoerce<Context.Context<Services>>(context))),
+          ))), (exit) => Exit.match(exit, {
           onFailure: (cause) =>
             Bool.match(Cause.hasInterruptsOnly(cause), {
               // Interrupted from within (the action's own effect stopped itself): the same.
@@ -153,6 +165,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           // on screen loads again now, behind it, as the safety net for what nobody named.
           onSuccess: (result) =>
             Effect.gen(function*() {
+              MutableRef.set(confirmed, true)
               yield* settlePatch(store.keep)
               // Saved already: an `invalidates` that throws is logged, and the action is
               // still done. Nothing named is made old, and what is on screen loads
@@ -167,7 +180,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
               const shownNow = now().screen
               const onScreen = new Set([...layoutsOf(shownNow), ...Option.toArray(pageOf(shownNow))].map((part) => part.key))
               yield* store.expire(named)
-              yield* say("done", Option.none())
+              yield* done
               // A key on screen made old is loaded again behind it as the store tells it
               // (`Following`); with none, what is on screen loads again here, once.
               yield* Effect.when(
@@ -176,7 +189,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
               )
               return result
             }),
-        })
+        })))
       })
 
     const sent = Effect.gen(function*() {
@@ -202,13 +215,16 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       })
     })
     // A run published as pending always ends. One that died outside the action's own
-    // effect (its optimistic change threw, say) ends as its defect: its change, if it
-    // was shown, taken back. A typed failure was told already; an interruption is forgotten.
+    // effect before it saved (its optimistic change threw, say) ends as its defect: its
+    // change, if it was shown, taken back. A typed failure was told already; an
+    // interruption is forgotten. One that died after it saved is done, and its defect
+    // goes on as it is.
     const died = (cause: Cause.Cause<ActionErrorData>) =>
-      Bool.match(Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)), {
-        onTrue: () => Effect.failCause(cause),
-        onFalse: () => Effect.andThen(settlePatch(store.unpatch), fail(new ActionDefect({ intent, cause }))),
-      })
+      Matching.value({ saved: MutableRef.get(confirmed), told: Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)) }).pipe(
+        Matching.when({ saved: true }, () => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause))),
+        Matching.when({ told: true }, () => Effect.failCause(cause)),
+        Matching.orElse(() => Effect.andThen(settlePatch(store.unpatch), fail(new ActionDefect({ intent, cause })))),
+      )
     return yield* sent.pipe(Effect.catchCause(died), Effect.onInterrupt(() => forget))
   })
 
