@@ -121,9 +121,9 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
               html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
               payload: serializePayload({ ...payload, rendered: Option.isSome(drawn) }),
               tail: "None",
-            }, nonce), status),
+            }, nonce), status, Option.none()),
           ),
-        Parsed: (parsed) => Effect.map(parsed.parse, (dom) => complete(Shell.writeParsed(dom, serializePayload(payload), false, nonce), status)),
+        Parsed: (parsed) => Effect.map(parsed.parse, (dom) => complete(Shell.writeParsed(dom, serializePayload(payload), false, nonce), status, Option.none())),
       })
     }
     // Asking a route which query its data is runs nothing.
@@ -372,10 +372,14 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           }
         }),
       })
+      // A screen drawn with a read nobody may keep is nobody's to keep either.
+      const personal = Option.as(Option.liftPredicate(screenReads, (reads) => reads.some((read) => !read.storable)),
+        { routeId: screen.routeId, reason: "a no-store read" as const })
       return yield* Arr.match(late, {
-        onEmpty: () => Effect.succeed(complete(written.parts, status)),
+        onEmpty: () => Effect.succeed(complete(written.parts, status, personal)),
         onNonEmpty: (pending) =>
           streaming({
+            routeId: screen.routeId,
             document: written.parts, payload, pending, regions: written.regions, store: router.store,
             timeout: options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT, nonce,
           }),

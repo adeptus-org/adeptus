@@ -10,6 +10,7 @@ import * as Memory from "../navigation/Memory"
 import type { Navigation } from "../navigation/Navigation"
 import type { Definition } from "../web/Definition"
 import { DEFAULT_STREAM_TIMEOUT, HTML } from "./DocumentResponse"
+import type { Personal } from "./DocumentResponse"
 import { respond } from "./RenderDocument"
 import { RenderIds } from "./RenderPayload"
 import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
@@ -62,6 +63,13 @@ const PRIVATE = { "cache-control": "private, no-store" }
 /** The headers the app said, and ours for each name it said nothing of. */
 const withDefaults = (said: Headers, ours: Readonly<Record<string, string>>) =>
   new Headers([...Object.entries(ours).filter(([name]) => !said.has(name)), ...said])
+
+/** The app's headers, but kept by nobody. */
+const privately = (said: Headers) => {
+  const headers = new Headers(said)
+  headers.set("cache-control", PRIVATE["cache-control"])
+  return headers
+}
 
 /** A response made whole, with the app's headers over its own. */
 const headed = (response: Response, headers: Headers) => {
@@ -202,10 +210,24 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       if (nonce !== undefined && !said.has("content-security-policy")) {
         said.set("content-security-policy", `script-src 'nonce-${nonce}'`)
       }
+      // A document nobody may keep goes so, whatever the app's headers say of it.
+      const kept = (personal: Option.Option<Personal>) =>
+        Option.match(personal, {
+          onNone: () => Effect.succeed(said),
+          onSome: ({ routeId, reason }) =>
+            Effect.as(
+              Effect.when(
+                Effect.logWarning(`The document of ${new URL(request.url).pathname} (route ${routeId ?? "none"}) was drawn with ${reason}: it goes private, no-store, not ${said.get("cache-control")} as its headers asked.`),
+                Effect.sync(() => said.has("cache-control") && said.get("cache-control") !== PRIVATE["cache-control"]),
+              ),
+              privately(said),
+            ),
+        })
       return yield* Match.value(reply).pipe(
-        Match.tag("Done", ({ response }) =>
-          Effect.as(close(Exit.void), headed(response, withDefaults(said, PRIVATE)))),
+        Match.tag("Done", ({ response, personal }) =>
+          Effect.flatMap(kept(personal), (headers) => Effect.as(close(Exit.void), headed(response, withDefaults(headers, PRIVATE))))),
         Match.tag("Streamed", (streamed) => Effect.gen(function*() {
+          const headers = yield* kept(streamed.personal)
           const body = Stream.make(streamed.first).pipe(
             Stream.concat(streamed.late),
             Stream.concat(Stream.make(streamed.last)),
@@ -228,7 +250,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
             { uninterruptible: false },
           )
           yield* Scope.addFinalizer(scope, Effect.sync(() => backstop.interruptUnsafe()))
-          return new Response(readable, { status: streamed.status, headers: withDefaults(said, { ...PRIVATE, ...HTML }) })
+          return new Response(readable, { status: streamed.status, headers: withDefaults(headers, { ...PRIVATE, ...HTML }) })
         })),
         Match.exhaustive,
       )
