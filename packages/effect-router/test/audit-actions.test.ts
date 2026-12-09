@@ -1,3 +1,4 @@
+import * as ActionState from "../src/core/ActionState"
 // From the Effect audit of 454e357: an action's run, from its pending on.
 import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter } from "effect"
 import { expect, it } from "vitest"
@@ -38,9 +39,9 @@ it("takes a run out of pending when it is interrupted while its input decodes", 
     form.set("title", "t")
     const sent = yield* Effect.forkChild(router.submit("/", form, button))
     yield* Deferred.await(decoding)
-    expect(router.actionOf(router.snapshot(), button)?.status).toBe("pending")
+    expect(ActionState.of(router.snapshot(), button)?.status).toBe("pending")
     yield* Fiber.interrupt(sent)
-    expect(router.actionOf(router.snapshot(), button)).toBeNull()
+    expect(ActionState.of(router.snapshot(), button)).toBeNull()
     expect(router.snapshot().actions["/#save"]).toBeUndefined()
     expect(ran).toBe(false)
   }).pipe(Effect.scoped, Effect.provide(services)), headless)))

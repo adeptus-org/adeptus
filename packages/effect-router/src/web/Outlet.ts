@@ -139,7 +139,7 @@ const isHtmlElement = (node: Node): node is HTMLElement => isElement(node)
  * server's own, one per request, or the page's. Nothing of it reads the global scope.
  */
 export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L extends AnyRoute = never>(
-  router: Pick<Router<NoInfer<R> | AsLayout<L>>, "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "actionOf" | "link" | "snapshot" | "store">,
+  router: Pick<Router<NoInfer<R> | AsLayout<L>>, "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "link" | "snapshot" | "store">,
   outlet: HTMLElement,
   views: Views<R>,
   options: OutletOptions<ErrorOf<NoInfer<R> | AsLayout<NoInfer<L>>>>,

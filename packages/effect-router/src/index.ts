@@ -63,6 +63,7 @@ export type {
 } from "./core/Route"
 export type { MountedRoute } from "./core/route/Mount"
 export { Router } from "./core/Router"
+export * as ActionState from "./core/ActionState"
 export {
   ActionRun,
   ActionRunStatus,
@@ -84,7 +85,10 @@ export {
   Screen,
   Source,
 } from "./core/router/State"
-export type { Router as RouterService, RouterOptions, ServiceClass as RouterClass } from "./core/Router"
+export type {
+  Drawing as RouterDrawing, FirstScreenHost as RouterFirstScreen, Navigator as RouterNavigator, Router as RouterService, RouterOptions,
+  ServiceClass as RouterClass,
+} from "./core/Router"
 export type { ActionRunOf, LayoutScreenOf, LayoutsOf } from "./core/router/State"
 export type { CacheKey } from "./core/Store"
 export type { RouteQuery } from "./core/RouteQuery"
