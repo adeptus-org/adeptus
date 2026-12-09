@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, MutableRef, Option, Order, Record as Rec } from "effect"
 import type { RunId } from "../Ids"
 import type { ActionRunData, State } from "./State"
 
@@ -90,10 +90,26 @@ export const make = (deps: {
       })
     }).pipe(Effect.withSpan("Router.showRun"))
 
-  /** A run as it is now: told for its intent and, if it has one, its source. */
-  const tell = (actionKey: string, source: Option.Option<unknown>, run: ActionRunData) => show(actionKey, source, (as) => told(as(run)))
-  /** A run let go of (interrupted): the run before it, if any, speaks again. */
-  const untell = (actionKey: string, source: Option.Option<unknown>, id: RunId) => show(actionKey, source, () => untold(id))
+  // The session the runs told now belong to: each change of session makes another.
+  const sessions = MutableRef.make(0)
+  /** Told only while the session it was asked in lasts: checked in the step that tells
+   * it, so a run of the session before never speaks in the next one. */
+  const inSession = (session: number, change: Effect.Effect<void>) =>
+    Effect.suspend(() => Bool.match(MutableRef.get(sessions) === session, { onTrue: () => change, onFalse: () => Effect.void }))
+
+  /** How the runs sent now are told, for as long as the session they were sent in lasts:
+   * a run that settles after another session started is told to nobody. */
+  const ofSession = () => {
+    const session = MutableRef.get(sessions)
+    return {
+      /** A run as it is now: told for its intent and, if it has one, its source. */
+      tell: (actionKey: string, source: Option.Option<unknown>, run: ActionRunData) =>
+        inSession(session, show(actionKey, source, (as) => told(as(run)))),
+      /** A run let go of (interrupted): the run before it, if any, speaks again. */
+      untell: (actionKey: string, source: Option.Option<unknown>, id: RunId) =>
+        inSession(session, show(actionKey, source, () => untold(id))),
+    }
+  }
 
   /** What the buttons of the screen left said goes with it; what still runs stays. */
   const keepPendingRuns = () => {
@@ -103,11 +119,12 @@ export const make = (deps: {
 
   /** Another session: no run of the one before is told again. */
   const clear = () => {
+    MutableRef.incrementAndGet(sessions)
     byIntent.clear()
     bySource.clear()
   }
 
-  return { tell, untell, keepPendingRuns, clear }
+  return { ofSession, keepPendingRuns, clear }
 }
 
 export type Runs = ReturnType<typeof make>
