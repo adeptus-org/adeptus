@@ -1,4 +1,5 @@
 import { Array as Arr, Boolean as Bool, Match, MutableRef, Option, Predicate } from "effect"
+import { constVoid } from "effect/Function"
 import type { ViewTools } from "../view/View"
 import { withLifetime } from "../view/View"
 import { voidTags } from "../Html"
@@ -13,14 +14,17 @@ import type { Description, ElementDescription, Ref, TextDescription } from "./De
  * typed and the focus where they are. The DOM stays owned by its page until the outlet
  * aborts that page (`props.signal`).
  *
- * The DOM is the one place where `if` guards stay: each one is a check of the
- * document as it is (a node's kind, an attribute the server left), said where it is read.
+ * Each check of the document as it is (a node's kind, an attribute the server left) is
+ * said as a filter over what it lets through, where it is read: `onlyIf`.
  */
 
 const elementOf = (node: Option.Option<Node>): Option.Option<HTMLElement> =>
   Option.filter(node, (one): one is HTMLElement => isElement(one))
 
 const isText = (node: Node): node is Text => node.nodeType === 3
+
+/** Runs `act` when `holds`: a change of the document made only where a check of it allows. */
+const onlyIf = (holds: boolean, act: () => void): void => Bool.match(holds, { onTrue: act, onFalse: constVoid })
 const isInput = (element: HTMLElement): element is HTMLInputElement => element.localName === "input"
 
 /** The attributes that name an element to the router: such an element is only ever
@@ -59,7 +63,8 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   const { document, signal } = props
   const render = attribute(existing, "data-router-render")
   const slot = props[childSlot]
-  let owner: HTMLElement | undefined
+  /** The element the outlet puts its child in: the first that carries the slot's mark. */
+  const owner = MutableRef.make(Option.none<HTMLElement>())
   const previous = new WeakMap<Node, Description>()
   const bindings = new Map<HTMLElement, AbortController>()
   const queued: Array<() => void> = []
@@ -80,13 +85,13 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
       bindings.delete(element)
       previous.delete(element)
       knownChildren.delete(element)
-      if (pending.delete(element)) element.removeAttribute("data-router-render")
+      onlyIf(pending.delete(element), () => element.removeAttribute("data-router-render"))
     }
   }
 
   const text = (at: Option.Option<Node>, next: TextDescription): Text => {
     const node = Option.getOrElse(Option.filter(at, isText), () => document.createTextNode(next.text))
-    if (node.data !== next.text) node.data = next.text
+    onlyIf(node.data !== next.text, () => { node.data = next.text })
     previous.set(node, next)
     return node
   }
@@ -109,38 +114,45 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     const loading = Option.contains(state, "Loading")
     // A region still loading in the render that wrote this document: the server may
     // insert its HTML before the router adopts its data.
-    if (Option.isNone(old) && loading && Option.isSome(render) && Option.contains(attribute(Option.some(element), "data-router-render"), render.value)) {
-      pending.add(element)
-    }
+    const fromThisRender = Option.exists(render, (render) => Option.contains(attribute(Option.some(element), "data-router-render"), render))
+    onlyIf(Option.isNone(old) && loading && fromThisRender, () => void pending.add(element))
     // Patched by the server already: those nodes stay until a Ready or Failed description binds them.
-    if (pending.has(element) && loading && !Option.contains(attribute(Option.some(element), "data-router-state"), "Loading")) return element
-    if (Option.isSome(state) && !loading) {
+    const patchedByServer = pending.has(element) && loading && !Option.contains(attribute(Option.some(element), "data-router-state"), "Loading")
+    return Bool.match(patchedByServer, { onTrue: () => element, onFalse: () => patch(element, old, next, state, loading) })
+  }
+
+  /** Brings `element` to `next`: its attributes, what the user typed, its children,
+   * its ref and its listeners. */
+  const patch = (element: HTMLElement, old: Option.Option<ElementDescription>, next: ElementDescription, state: Option.Option<string>, loading: boolean): HTMLElement => {
+    onlyIf(Option.isSome(state) && !loading, () => {
       pending.delete(element)
       element.removeAttribute("data-router-render")
-    }
+    })
     const names = Option.match(old, { onNone: () => element.getAttributeNames(), onSome: (was) => Object.keys(was.attributes) })
     for (const name of names.filter((one) => !Object.hasOwn(next.attributes, one))) element.removeAttribute(name)
-    for (const [name, value] of Object.entries(next.attributes)) {
+    const written = Object.entries(next.attributes).filter(([name, value]) => {
       // Only a still-pending server-owned region may receive an incoming server patch.
-      if (name === "data-router-render" && !pending.has(element)) continue
+      const allowed = name !== "data-router-render" || pending.has(element)
       const serverSetsState = Option.isSome(state) && (name === "data-router-state" || name === "data-state")
       const changed = !Option.exists(old, (was) => was.attributes[name] === value)
-      if ((serverSetsState || changed) && element.getAttribute(name) !== value) element.setAttribute(name, value)
-    }
+      return allowed && (serverSetsState || changed) && element.getAttribute(name) !== value
+    })
+    for (const [name, value] of written) element.setAttribute(name, value)
     // The first pass keeps what was typed before hydration. A later change of the
     // declared value is a new value, even over a control the user has edited.
     for (const was of Option.toArray(old)) {
       for (const input of Option.toArray(Option.liftPredicate(element, isInput))) {
-        if (was.attributes.value !== next.attributes.value && input.type !== "file") input.value = next.attributes.value ?? ""
-        if (was.attributes.checked !== next.attributes.checked) input.checked = Object.hasOwn(next.attributes, "checked")
+        onlyIf(was.attributes.value !== next.attributes.value && input.type !== "file", () => { input.value = next.attributes.value ?? "" })
+        onlyIf(was.attributes.checked !== next.attributes.checked, () => { input.checked = Object.hasOwn(next.attributes, "checked") })
       }
     }
     previous.set(element, next)
     // The outlet will put its child in the first matching element. Keep that same
     // element's children through updates; other marks belong to this template.
-    if (owner === undefined && slot !== undefined && !voidTags.has(next.tag) && Object.hasOwn(next.attributes, slotAttributes[slot])) owner = element
+    const marked = Option.exists(Option.fromNullishOr(slot), (slot) => !voidTags.has(next.tag) && Object.hasOwn(next.attributes, slotAttributes[slot]))
+    onlyIf(Option.isNone(MutableRef.get(owner)) && marked, () => MutableRef.set(owner, Option.some(element)))
     const sameChildren = Option.exists(old, (was) => was.children === next.children || (was.children.length === 0 && next.children.length === 0))
-    if (owner !== element && !sameChildren) placeChildren(element, next.children)
+    onlyIf(!Option.exists(MutableRef.get(owner), (marked) => marked === element) && !sameChildren, () => placeChildren(element, next.children))
     bindRef(element, Option.flatMap(old, (was) => was.ref), next.ref)
     const oldOn = Option.match(old, { onNone: () => ({}), onSome: (was) => was.on })
     for (const [name, handler] of Object.entries(oldOn).filter(([event, was]) => was !== next.on[event])) element.removeEventListener(name, handler)
@@ -150,21 +162,21 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
 
   /** A ref that changed ends the one before, and runs once the element is placed. */
   const bindRef = (element: HTMLElement, was: Option.Option<Ref>, next: Option.Option<Ref>) => {
-    if (Option.getOrNull(was) === Option.getOrNull(next)) return
-    bindings.get(element)?.abort()
-    bindings.delete(element)
-    for (const ref of Option.toArray(next)) {
-      const lifetime = new AbortController()
-      bindings.set(element, lifetime)
-      queued.push(() => {
-        if (lifetime.signal.aborted) return
-        const tools = Option.match(Option.fromNullishOr(props[withLifetime]), {
-          onNone: () => props,
-          onSome: (scoped) => scoped(lifetime.signal),
-        })
-        ref(element, tools, lifetime.signal)
-      })
-    }
+    onlyIf(Option.getOrNull(was) !== Option.getOrNull(next), () => {
+      bindings.get(element)?.abort()
+      bindings.delete(element)
+      for (const ref of Option.toArray(next)) {
+        const lifetime = new AbortController()
+        bindings.set(element, lifetime)
+        queued.push(() => onlyIf(!lifetime.signal.aborted, () => {
+          const tools = Option.match(Option.fromNullishOr(props[withLifetime]), {
+            onNone: () => props,
+            onSome: (scoped) => scoped(lifetime.signal),
+          })
+          ref(element, tools, lifetime.signal)
+        }))
+      }
+    })
   }
 
   const reconcile = (at: Option.Option<Node>, next: Description): Node =>
@@ -190,12 +202,13 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
       })
       const node = reconcile(candidate, child)
       const at = Option.getOrNull(MutableRef.get(cursor))
-      if (node !== at) {
-        if (node.parentNode === parent && node.contains(document.activeElement)) {
-          // Keep the focused row connected even in browsers without Element.moveBefore.
-          for (const sibling of siblingsBefore(at, node)) parent.insertBefore(sibling, node.nextSibling)
-        } else parent.insertBefore(node, at)
-      }
+      // Keep a focused row connected (even in browsers without Element.moveBefore):
+      // what stands before it moves after it instead.
+      const focused = node.parentNode === parent && node.contains(document.activeElement)
+      onlyIf(node !== at, () => Bool.match(focused, {
+        onTrue: () => { for (const sibling of siblingsBefore(at, node)) parent.insertBefore(sibling, node.nextSibling) },
+        onFalse: () => void parent.insertBefore(node, at),
+      }))
       MutableRef.set(cursor, Option.fromNullishOr(node.nextSibling))
     }
     for (const removed of siblingsFrom(Option.getOrNull(MutableRef.get(cursor)))) {
@@ -226,11 +239,11 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
       Bool.match(changedInputs, { onTrue: releasePending, onFalse: () => undefined })
       const was = MutableRef.get(root)
       const updated = reconcile(Option.some(was), next)
-      if (updated !== was) {
+      onlyIf(updated !== was, () => {
         was.parentNode?.replaceChild(updated, was)
         retire(was)
         MutableRef.set(root, updated)
-      }
+      })
       flush()
     },
   }
