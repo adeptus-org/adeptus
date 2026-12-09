@@ -60,6 +60,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           })))))
 
   const performAction = Effect.fn("Router.performAction")(function*(
+    owner: Generation,
     actionScope: Scope.Scope,
     url: URL,
     intent: string,
@@ -69,6 +70,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     /** What sent it, if anything did. */
     source: Option.Option<{}>,
   ) {
+    const isCurrent = () => generation() === owner
+    const { tell, untell } = deps.runs.ofSession(isCurrent)
     const href = address(url)
     const { action, at, branch } = yield* Option.match(
       Option.filter(yield* actionAt(url, intent), (found) => !Option.exists(of, (route) => found.at.route.descriptor !== route)),
@@ -76,8 +79,6 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     )
     // By path: a form posts to its page's path, whatever query the page was opened with.
     const actionKey = actionKeyOf(url, intent)
-    // Told only in the session it was sent in: once another starts, nothing of it is.
-    const { tell, untell } = deps.runs.ofSession()
     const id = RunId.make(yield* Ref.updateAndGet(mutations, (n) => n + 1))
     // The form's text fields, but the intent: what the action's own schema decodes.
     // Only text fields are taken, so they always decode: a failure here is a bug.
@@ -97,7 +98,6 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const patched = MutableRef.make(Option.none<PatchId>())
     const settlePatch = (how: (key: string, id: PatchId) => Effect.Effect<void>) =>
       Effect.suspend(() => Option.match(MutableRef.getAndSet(patched, Option.none()), { onNone: () => Effect.void, onSome: (patch) => how(key, patch) }))
-    const actionGeneration = generation()
 
     // Whether `action.run` saved: from then on the run is done, whatever its upkeep
     // (its change kept, what it made old) or the drawing of it does. A failure there
@@ -119,7 +119,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         onFalse: () =>
           Effect.when(
             Effect.andThen(settlePatch(store.unpatch), untell(actionKey, source, id)),
-            Effect.sync(() => generation() === actionGeneration),
+            Effect.sync(isCurrent),
           ),
       })
     )
@@ -190,8 +190,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
               // A key on screen made old is loaded again behind it as the store tells it
               // (`Following`); with none, what is on screen loads again here, once.
               yield* Effect.when(
-                Effect.forkIn(refreshBehind, generation().scope),
-                Effect.sync(() => !named.some((name) => onScreen.has(name))),
+                Effect.forkIn(refreshBehind, owner.scope),
+                Effect.sync(() => isCurrent() && !named.some((name) => onScreen.has(name))),
               )
               return result
             }),
@@ -238,7 +238,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     Effect.suspend(() => {
       const owner = generation()
       return owned(owner.scope, Effect.andThen(Deferred.await(owner.ready),
-        Effect.scopedWith((actionScope) => performAction(actionScope, url, intent, form, route, Option.fromNullishOr(source)))))
+        Effect.scopedWith((actionScope) => performAction(owner, actionScope, url, intent, form, route, Option.fromNullishOr(source)))))
     })
 
   return { hasAction, runAction, runAction_ }

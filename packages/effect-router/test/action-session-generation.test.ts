@@ -5,6 +5,9 @@ import { Deferred, Effect, Fiber, Layer, Option, Stream, SubscriptionRef } from 
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import { RunId } from "../src/core/Ids"
+import * as Runs from "../src/core/router/Runs"
+import * as Screens from "../src/core/router/Screens"
 
 /** A memory store whose `expire` waits for the test: the save's upkeep, held. */
 const heldExpiry = (expiring: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
@@ -25,6 +28,37 @@ const accountPage = (identity: SubscriptionRef.SubscriptionRef<string>) =>
       save: action({ run: () => Effect.succeed("saved"), invalidates: () => ["account"] }),
     }),
   })
+
+it("discards a deferred publication before it changes either run index", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const screens = yield* Screens.make([], new URL("https://app.test/"))
+    const before = screens.now()
+    const waiting = yield* Deferred.make<void>()
+    const resume = yield* Deferred.make<void>()
+    const runs = Runs.make({
+      now: screens.now,
+      publishWith: (change) => Effect.andThen(Deferred.succeed(waiting, undefined),
+        Effect.andThen(Deferred.await(resume), screens.publishWith(change))),
+    })
+    let current = true
+    const sender = runs.ofSession(() => current)
+    const button = {}
+    const source = Option.some(button)
+    const key = "/#save"
+    const sent = yield* Effect.forkChild(sender.tell(key, source, {
+      id: RunId.make(1), routeId: "page", source: button, intent: "save",
+      href: "/", status: "pending", input: {}, error: null,
+    }))
+    yield* Deferred.await(waiting)
+    current = false
+    yield* Deferred.succeed(resume, undefined)
+    yield* Fiber.join(sent)
+    expect(screens.now()).toBe(before)
+
+    // If either index kept the discarded run, removing another id would reveal it.
+    yield* runs.ofSession(() => true).untell(key, source, RunId.make(2))
+    expect(screens.now()).toBe(before)
+  }))))
 
 it("never tells a run saved for the session before in the new one", () =>
   Effect.gen(function*() {
