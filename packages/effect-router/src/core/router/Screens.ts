@@ -14,51 +14,59 @@ export type Changed<A> = readonly [said: A, patch: Option.Option<Partial<State>>
  * app, the source element and the domain error inside a LoadFailed remain its own. */
 function freezeState(state: State, previous?: State): State {
   const { screen, actions, runs, pending, linkFailure, origin } = state
-  if (screen !== previous?.screen) {
-    if ("params" in screen) {
-      Object.freeze(screen.params)
-      Object.freeze(screen.search)
-    }
-    const previousScreen = previous?.screen
-    if ("layouts" in screen && !(previousScreen && "layouts" in previousScreen && previousScreen.layouts === screen.layouts)) {
-      for (const layout of screen.layouts) {
-        if (Object.isFrozen(layout)) continue
-        Object.freeze(layout.params)
-        Object.freeze(layout.search)
-        Object.freeze(layout.resources)
-        Object.freeze(layout)
-      }
-      Object.freeze(screen.layouts)
-    }
-    if ("resources" in screen) Object.freeze(screen.resources)
-    if ("error" in screen) Object.freeze(screen.error)
-    Object.freeze(screen)
+  for (const changed of Option.toArray(changedFrom(screen, previous?.screen))) freezeScreen(changed, previous?.screen)
+  for (const changed of Option.toArray(changedFrom(actions, previous?.actions))) {
+    Object.values(changed).forEach(freezeRun)
+    Object.freeze(changed)
   }
-  if (actions !== previous?.actions) {
-    Object.values(actions).forEach(freezeRun)
-    Object.freeze(actions)
+  for (const changed of Option.toArray(changedFrom(runs, previous?.runs))) {
+    changed.forEach(freezeRun)
+    Object.freeze(changed)
   }
-  if (runs !== previous?.runs) {
-    runs.forEach(freezeRun)
-    Object.freeze(runs)
-  }
-  if (pending !== previous?.pending) Object.freeze(pending)
-  if (linkFailure && linkFailure !== previous?.linkFailure) {
-    Object.freeze(linkFailure.error)
-    Object.freeze(linkFailure)
-  }
-  if (origin && origin !== previous?.origin) {
-    Object.freeze(origin.error)
-    Object.freeze(origin)
+  Option.map(changedFrom(pending, previous?.pending), Object.freeze)
+  const failures = [
+    Option.flatMap(Option.fromNullishOr(linkFailure), (one) => changedFrom(one, previous?.linkFailure)),
+    Option.flatMap(Option.fromNullishOr(origin), (one) => changedFrom(one, previous?.origin)),
+  ]
+  for (const failure of Arr.getSomes(failures)) {
+    Object.freeze(failure.error)
+    Object.freeze(failure)
   }
   return Object.freeze(state)
 }
 
+/** `now`, when it is not what it was `before`: only a new value needs freezing. */
+const changedFrom = <A>(now: A, before: unknown): Option.Option<A> => Option.liftPredicate(now, (now) => now !== before)
+
+/** A field of a screen, frozen where the screen has it (a frozen `undefined` is itself). */
+const freezeField = (screen: object, name: string) => Object.freeze(Reflect.get(screen, name))
+
+function freezeScreen(screen: State["screen"], previous: State["screen"] | undefined): void {
+  freezeField(screen, "params")
+  freezeField(screen, "search")
+  const layoutsBefore = Option.flatMap(Option.fromUndefinedOr(previous), (previous) =>
+    Option.liftPredicate(Reflect.get(previous, "layouts"), Array.isArray))
+  const layouts = Option.liftPredicate(Reflect.get(screen, "layouts"), Array.isArray)
+  for (const changed of Option.toArray(Option.filter(layouts, (layouts) => !Option.contains(layoutsBefore, layouts)))) {
+    changed.filter((layout) => !Object.isFrozen(layout)).forEach((layout) => {
+      freezeField(layout, "params")
+      freezeField(layout, "search")
+      freezeField(layout, "resources")
+      Object.freeze(layout)
+    })
+    Object.freeze(changed)
+  }
+  freezeField(screen, "resources")
+  freezeField(screen, "error")
+  Object.freeze(screen)
+}
+
 function freezeRun(run: ActionRunData): void {
-  if (Object.isFrozen(run)) return
-  Object.freeze(run.input)
-  Object.freeze(run.error)
-  Object.freeze(run)
+  for (const open of Option.toArray(Option.liftPredicate(run, (run) => !Object.isFrozen(run)))) {
+    Object.freeze(open.input)
+    Object.freeze(open.error)
+    Object.freeze(open)
+  }
 }
 
 /** The router's state and who draws it: the one SubscriptionRef it is kept in, the
@@ -164,7 +172,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
     const drawn = yield* Bool.match(changed, { onTrue: () => drawNow, onFalse: () => Effect.succeed(nothingDrawn) })
     // A renderer failure does not roll back the published state: its resource
     // bindings must still start their deliveries before we propagate that failure.
-    if (afterDraw) yield* afterDraw(said)
+    yield* Option.match(Option.fromUndefinedOr(afterDraw), { onNone: () => Effect.void, onSome: (after) => after(said) })
     yield* Effect.forEach(drawn.observers, (error) => Effect.logError("Router observer failed", error), { discard: true })
     yield* Option.match(drawn.render, { onNone: () => Effect.void, onSome: (cause) => Effect.failCause(cause) })
     return said
