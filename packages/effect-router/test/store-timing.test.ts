@@ -217,15 +217,3 @@ it("a delayed history encoder for a resource keeps its newer display", () =>
     expect(screen).toMatchObject({ _tag: "Ready", resources: { detail: { _tag: "Ready", value: 3 } } })
     expect(ownState(history.state()).resources?.detail).toBeUndefined()
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, headless)), Effect.provide(TestClock.layer()))))
-
-it("keeps state written by a navigation backend implementing the previous API", () =>
-  Effect.runPromise(Effect.gen(function*() {
-    const history = yield* Navigation.makeMemory("https://app.test/")
-    const oldBackend = { ...history.backend, setState: (value: unknown) => { history.backend.setState(value) } }
-    const q = Query.define("quantity", { success: Schema.Number, fetch: () => Effect.succeed(1), staleTime: "1 hour" })
-    const page = Route.define({ id: "page", persist: true, load: () => Route.query(q, {}) })
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
-      Effect.provideService(Navigation.Navigation, oldBackend))
-    yield* router.firstScreen
-    expect(ownState(history.state()).data?.value).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, headless)))))

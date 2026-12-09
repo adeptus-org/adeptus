@@ -3,7 +3,7 @@ import { BrowserNavigation, hasNativePrecommit, historyOf, NavigationUnsupported
 import type { CommitMode } from "./BrowserMode"
 import { makeClaims, quiet, wrapInfo } from "./Envelope"
 import { listen } from "./Listener"
-import { Navigation, NavigationCancelled } from "./Navigation"
+import { EntryId, Navigation, NavigationCancelled } from "./Navigation"
 
 /**
  * The history of the browser, its Navigation API, as the `Navigation` service. How a
@@ -33,7 +33,7 @@ const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window
 
     const backend = Navigation.of({
       currentUrl: () => new URL(navigation.currentEntry!.url!),
-      currentEntryId: () => navigation.currentEntry?.id,
+      currentEntryId: () => EntryId.make(navigation.currentEntry!.id),
       currentState: () => navigation.currentEntry!.getState(),
       activation: () => navigation.activation?.navigationType ?? "push",
       // A value that cannot be cloned, or over the browser's limit, is not written: the
