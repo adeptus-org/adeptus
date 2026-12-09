@@ -17,12 +17,12 @@ it("a load that lands while a patch is pending does not count the change twice",
   const answer = yield* Deferred.make<number>()
   const reader = yield* Effect.forkChild(store.read(fav, { staleMillis: 60_000, force: true, load: Deferred.await(answer) }))
   yield* Effect.yieldNow
-  yield* store.patch(fav, 1, (n) => (n as number) + 1)
+  const patch = Option.getOrThrow(yield* store.patch(fav, (n) => (n as number) + 1))
   // The revalidation read the server after it applied the change: 1.
   yield* Deferred.succeed(answer, 1)
   expect((yield* Fiber.join(reader)).data).toBe(1)
   expect(Option.getOrNull(store.peek(fav))?.data).toBe(1)
-  yield* store.keep(fav, 1)
+  yield* store.keep(fav, patch)
   expect(Option.getOrNull(store.peek(fav))?.data).toBe(1)
   // Not written: what is shown is stale, and the action's refresh loads it.
   expect(Option.getOrNull(store.peek(fav))?.stale).toBe(true)

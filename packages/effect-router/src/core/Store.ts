@@ -188,12 +188,14 @@ export class Store extends Context.Service<Store, {
   /** The key's current version: a token, "" when none was written. */
   readonly version: (key: string) => Effect.Effect<string>
   /** A change an action has made but the server has not answered yet, shown over the
-   * key's value as `id` until it is kept or taken back. Others made meanwhile stay.
-   * Only over a value memory holds: a relative change over nothing could count twice. */
-  readonly patch: (key: string, id: number, change: (data: unknown) => unknown) => Effect.Effect<boolean>
-  readonly unpatch: (key: string, id: number) => Effect.Effect<void>
+   * key's value until it is kept or taken back, by the id this store gives it: its
+   * own among every change made over this store, whoever made it. Others made
+   * meanwhile stay. Only over a value memory holds: a relative change over nothing
+   * could count twice; None then. */
+  readonly patch: (key: string, change: (data: unknown) => unknown) => Effect.Effect<Option.Option<PatchId>>
+  readonly unpatch: (key: string, id: PatchId) => Effect.Effect<void>
   /** The change was made: it becomes part of the key's value, until a load replaces it. */
-  readonly keep: (key: string, id: number) => Effect.Effect<void>
+  readonly keep: (key: string, id: PatchId) => Effect.Effect<void>
   /** Makes old every key named, or tagged with a name given, including a load of
    * one still in flight: each is loaded again before it is drawn next. */
   readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
@@ -241,8 +243,13 @@ const Held = Schema.Struct({
 })
 type Held = typeof Held.Type
 
+/** An optimistic change over a store's key: each its own, among every change made
+ * over that store, whichever router or action made it. */
+export const PatchId = Schema.Number.pipe(Schema.brand("PatchId"))
+export type PatchId = typeof PatchId.Type
+
 interface Patch {
-  readonly id: number
+  readonly id: PatchId
   readonly change: (data: unknown) => unknown
   /** Kept by its action: part of what was written once every patch before it is kept too. */
   readonly confirmed: boolean
@@ -424,6 +431,8 @@ export const make: Effect.Effect<
     // finalizer reading another key, say, is ended too, at once: else the finalizer
     // that waits for it would wait for ever, and the load ending with it.
     const endingLoads = MutableRef.make(0)
+    // The optimistic changes made over this store, numbered as they are made.
+    const patches = MutableRef.make(0)
     /** Starts the load of a key, telling the read that started it and keeping it
      * among those running, all at once: nothing can come between. */
     const started = (name: string, options: ReadOptions) =>
@@ -822,7 +831,7 @@ export const make: Effect.Effect<
       yield* write(name, data, freshUntil, usableUntil)
     })
 
-    const settlePatch = (name: string, id: number, how: "keep" | "unpatch") => serially(name)(Effect.gen(function*() {
+    const settlePatch = (name: string, id: PatchId, how: "keep" | "unpatch") => serially(name)(Effect.gen(function*() {
       const entry = yield* entryNow(name)
       const patched = Option.filter(entry.held, () => entry.patches.some((patch) => patch.id === id))
       for (const held of Option.toArray(patched)) {
@@ -956,17 +965,18 @@ export const make: Effect.Effect<
         }).pipe(Effect.withSpan("Store.update", { attributes: { key: name } }))),
       invalidate: (name) => serially(name)(Ref.update(state, (s) => touching(withEntry(s, name, staled), [name]))),
       version,
-      patch: (name, id, change) => serially(name)(Effect.gen(function*() {
+      patch: (name, change) => serially(name)(Effect.gen(function*() {
         // Only over a value memory holds.
         const holds = Option.isSome((yield* entryNow(name)).held)
-        yield* Effect.when(
-          Effect.uninterruptible(Effect.andThen(
-            Ref.update(state, (s) => withEntry(s, name, (entry) => repatched(entry, [...entry.patches, { id, change, confirmed: false }]))),
-            tell(name),
-          )),
+        return yield* Effect.when(
+          Effect.uninterruptible(Effect.gen(function*() {
+            const id = PatchId.make(MutableRef.incrementAndGet(patches))
+            yield* Ref.update(state, (s) => withEntry(s, name, (entry) => repatched(entry, [...entry.patches, { id, change, confirmed: false }])))
+            yield* tell(name)
+            return id
+          })),
           Effect.succeed(holds),
         )
-        return holds
       }).pipe(Effect.withSpan("Store.patch"))),
       unpatch: (name, id) => settlePatch(name, id, "unpatch"),
       keep: (name, id) => settlePatch(name, id, "keep"),
