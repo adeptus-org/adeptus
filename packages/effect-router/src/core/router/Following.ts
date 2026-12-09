@@ -1,4 +1,5 @@
 import { Effect, FiberSet, Option, PubSub, Scope } from "effect"
+import { constFalse } from "effect/Function"
 import { Navigation } from "../../navigation/Navigation"
 import type { ScreenId } from "../Ids"
 import { fromPorts } from "../Store"
@@ -23,7 +24,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly mounted: WeakMap<object, Owner>
   readonly liveOwner: (part: { readonly params: object }) => Option.Option<Owner>
   readonly boundKeys: (part: { readonly params: object }) => ReadonlyArray<string>
-  readonly planBindings: (owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: boolean) => Effect.Effect<BindingUpdate, never, Scope.Scope>
+  readonly planBindings: (owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: (key: string) => boolean) => Effect.Effect<BindingUpdate, never, Scope.Scope>
   readonly startJobs: (jobs: ReadonlyArray<Effect.Effect<void>>) => Effect.Effect<void>
   readonly refreshBehind: (keys?: ReadonlySet<string>) => Effect.Effect<void>
   /** Keys made old: what a server's render was still sending of them is older. */
@@ -70,7 +71,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       const preparePart = Effect.fnUntraced(function*(part: Part, page: Option.Option<ScreenId>) {
         if (part.key !== key || Object.is(part.data, data)) return
         for (const owner of Option.toArray(liveOwner(part))) {
-          plans.set(part.params, yield* planBindings(owner, url, page, data, false))
+          plans.set(part.params, yield* planBindings(owner, url, page, data, constFalse))
         }
       })
       for (const part of layoutsOf(shown)) yield* preparePart(part, Option.none())

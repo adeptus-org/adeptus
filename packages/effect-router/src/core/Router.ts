@@ -313,6 +313,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       persistData: entryRetention.persistData,
       acceptRead: resources.acceptRead,
       refreshResources: resources.refreshResources,
+      turn: resources.turn,
       arrived: Optimism.arrived(overlays),
     })
     const following = yield* Following.make({

@@ -25,7 +25,9 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) => Effect.Effect<void>
   readonly acceptRead: (found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) => Effect.Effect<void>
-  readonly refreshResources: (keys?: ReadonlySet<string>) => Effect.Effect<void>
+  readonly refreshResources: (keys?: ReadonlySet<string>, since?: number) => Effect.Effect<void>
+  /** The turn a refresh begins at: resource loads that begin later answer for it. */
+  readonly turn: () => number
   /** A load reached the key: the changes shown over it are over. */
   readonly arrived: (key: string) => Effect.Effect<void>
 }) {
@@ -34,6 +36,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   /** Loads again what is on screen, behind what it shows: after a change, so the
    * page and its layouts show what the server now has, even where nothing named it. */
   const refreshScreen = Effect.fn("Router.refreshScreen")(function*(keys?: ReadonlySet<string>) {
+    const since = deps.turn()
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
     const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
@@ -58,7 +61,7 @@ export const make = Effect.fnUntraced(function*(deps: {
         ),
       { concurrency: "unbounded", discard: true },
     )
-    yield* refreshResources(keys)
+    yield* refreshResources(keys, since)
   })
   /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
   const refreshBehind = (keys?: ReadonlySet<string>) => refreshScreen(keys).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))

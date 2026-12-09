@@ -1,4 +1,5 @@
-import { Boolean as Bool, Clock, Effect, Fiber, FiberSet, Option, Result, Scope } from "effect"
+import { Boolean as Bool, Clock, Effect, Fiber, FiberSet, MutableRef, Option, Result, Scope } from "effect"
+import { constFalse } from "effect/Function"
 import { Navigation } from "../../navigation/Navigation"
 import type { ScreenId } from "../Ids"
 import type { MountedRoute, Resource } from "../Route"
@@ -225,7 +226,13 @@ export const make = Effect.fnUntraced(function*(deps: {
       Effect.flatMap(
         Effect.result(Option.match(Option.filter(early, () => !force), {
           onSome: (early) => resourceAnswer(Fiber.join(early), found.route.id, read.asked.source.definition),
-          onNone: () => readKey(read, force),
+          onNone: () => {
+            const begun = turn()
+            return Effect.tap(readKey(read, force), (answer) =>
+              Effect.sync(() => {
+                if (answer.source === "network") fetchedAt.set(read.key, begun)
+              }))
+          },
         })),
         Result.match({
           onFailure: (error) => deliver({ _tag: "Failed", error }),
@@ -272,7 +279,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   // preparations for a mounted part, including a newer answer equal to its old data.
   const latestRead = new WeakMap<object, object>()
   const reconcileResources = Effect.fn("Router.reconcileResources")(function*(part: Part, url: URL, page: Option.Option<ScreenId>,
-    data: unknown, force: boolean, receipt?: object) {
+    data: unknown, force: (key: string) => boolean, receipt?: object) {
     for (const owner of Option.toArray(liveOwner(part))) {
       const binding = yield* planBindings(owner, url, page, data, force)
       yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
@@ -308,12 +315,24 @@ export const make = Effect.fnUntraced(function*(deps: {
 
   const retryResource = Effect.fn("Router.retryResource")((key: string) => loadBindings(new Set([key]), true))
 
-  const refreshResources = Effect.fn("Router.refreshResources")(function*(keys?: ReadonlySet<string>) {
+  // Where the network answered each resource key last: the turn its load began at.
+  // A refresh that began before it has nothing to load again for that key.
+  const turns = MutableRef.make(0)
+  const fetchedAt = new Map<string, number>()
+  /** The turn a refresh begins at: every resource load that begins later is newer. */
+  const turn = () => MutableRef.incrementAndGet(turns)
+
+  /** Every resource on screen loaded again, but one the network answered in a load that
+   * began after `since` (bound to new arguments by the data the refresh brought): its
+   * answer already is what the server has. Given `keys`, only theirs. */
+  const refreshResources = Effect.fn("Router.refreshResources")(function*(keys?: ReadonlySet<string>, since?: number) {
     if (keys) return yield* loadBindings(keys, false)
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
-    yield* Effect.forEach(layoutsOf(screen), (part) => reconcileResources(part, url, Option.none(), part.data, true), { discard: true })
-    yield* Effect.forEach(Option.toArray(pageOf(screen)), (part) => reconcileResources(part, url, Option.some(part.screenId), part.data, true), { discard: true })
+    const stale = (key: string) => !Option.exists(Option.all([Option.fromUndefinedOr(fetchedAt.get(key)), Option.fromUndefinedOr(since)]),
+      ([fetched, begun]) => fetched > begun)
+    yield* Effect.forEach(layoutsOf(screen), (part) => reconcileResources(part, url, Option.none(), part.data, stale), { discard: true })
+    yield* Effect.forEach(Option.toArray(pageOf(screen)), (part) => reconcileResources(part, url, Option.some(part.screenId), part.data, stale), { discard: true })
   })
 
   // Kept responses flow through the store subscription. A no-store response only
@@ -324,7 +343,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     for (const part of Option.toArray(partAt(now().screen, found, page))) {
       const receipt = {}
       latestRead.set(part.params, receipt)
-      if (!Object.is(part.data, answer.data)) yield* reconcileResources(part, url, page, answer.data, false, receipt)
+      if (!Object.is(part.data, answer.data)) yield* reconcileResources(part, url, page, answer.data, constFalse, receipt)
     }
   })
 
@@ -343,9 +362,9 @@ export const make = Effect.fnUntraced(function*(deps: {
 
   /** A part's data replaced in place, its resources bound again from it: if the part
    * still shows what it showed when asked. */
-  const redraw = (part: Part, url: URL, page: Option.Option<ScreenId>, data: unknown) => reconcileResources(part, url, page, data, false)
+  const redraw = (part: Part, url: URL, page: Option.Option<ScreenId>, data: unknown) => reconcileResources(part, url, page, data, constFalse)
 
-  return { startResources, bindResources, readyScreen, planBindings, startJobs, retryResource, refreshResources, acceptRead, revalidate, redraw, shownOver: deps.shownOver }
+  return { startResources, bindResources, readyScreen, planBindings, startJobs, retryResource, refreshResources, turn, acceptRead, revalidate, redraw, shownOver: deps.shownOver }
 })
 
 export type Resources = Effect.Success<ReturnType<typeof make>>
