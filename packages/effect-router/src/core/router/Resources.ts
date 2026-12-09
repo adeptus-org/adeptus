@@ -25,6 +25,7 @@ import { layoutsOf } from "./State"
 import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown, State } from "./State"
 import { drawnThenRetained } from "./Refresh"
 import * as RefreshReads from "./RefreshReads"
+import * as Refreshes from "./Refreshes"
 
 /** The loads of a navigation's resources started before it commits, by key. */
 export interface Started {
@@ -123,7 +124,6 @@ export const make = Effect.fnUntraced(function*(deps: {
         })),
       { discard: true },
     )
-
 
   /** What the render answered a resource with, held as memory would hold it fresh:
    * drawn at once, and not loaded again. */
@@ -281,22 +281,13 @@ export const make = Effect.fnUntraced(function*(deps: {
     }))
   })
 
-  // Cache notifications and direct reads can both rebind a resource while its page is
-  // being refreshed. Bind those jobs to the same request as the page.
-  const refreshes = new Set<{ readonly parts: ReadonlySet<object>; readonly read: RefreshReads.RefreshRead; readonly force: boolean }>()
-  const duringRefresh = (parts: ReadonlySet<object>, read: RefreshReads.RefreshRead, force: boolean, includes: (key: string) => boolean) => {
-    const refresh = { parts, read, force }
-    return Effect.acquireRelease(
-      Effect.sync(() => {
-        for (const earlier of refreshes) earlier.read.supersede(includes)
-        refreshes.add(refresh)
-      }),
-      () => Effect.sync(() => { refreshes.delete(refresh) }),
-    )
-  }
+  const refreshes = Refreshes.make()
+  const duringRefresh = (parts: ReadonlySet<object>, read: RefreshReads.RefreshRead, force: boolean, includes: (key: string) => boolean) =>
+    refreshes.during({ parts, read, force }, includes)
   const rebound = (binding: Binding, force: boolean) => {
-    const refresh = [...refreshes].findLast((one) => one.parts.has(binding.found.params))
-    return loadResource(binding, force || Boolean(refresh?.force), Option.none(), refresh?.read)
+    const refresh = refreshes.latestFor(binding.found.params)
+    return loadResource(binding, force || Option.exists(refresh, (one) => one.force), Option.none(),
+      Option.getOrUndefined(Option.map(refresh, (one) => one.read)))
   }
   const planBindings = bindingPlan({
     store, resourceRead, load: Bool.match(delivers, { onTrue: () => rebound, onFalse: () => undefined }),
