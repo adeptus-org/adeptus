@@ -1,0 +1,48 @@
+import { Boolean as Bool, Effect, HashMap, Ref, Scope } from "effect"
+import type { LoadSession } from "../core/Loads"
+import { retainedInputs, visibleReads } from "./Dependencies"
+import type { Entries } from "./Entries"
+import { entryOf } from "./State"
+
+// What one session forgets: every idle period, the entries nothing reads, loads, uses,
+// shows or was built from lately, and the touches no read in flight can need.
+
+/** How long an entry nothing uses stays. */
+export const IDLE_MILLIS = 5 * 60 * 1_000
+
+export const start = Effect.fnUntraced(function*(entries: Entries, loads: () => Pick<LoadSession, "loading" | "size">) {
+  const { state, now, access, readers, retained, locks } = entries
+  const collect = Effect.gen(function*() {
+    const at = now()
+    // Where the clock stood before the checks below. They yield, so a read, a load or
+    // a write may start after them: its clock is at least this one, and every touch
+    // it may need (later than its start) is later than this, so it is kept.
+    const watermark = (yield* Ref.get(state)).clock
+    const busy = new Set(yield* locks.held)
+    const canForgetTouches = readers.size === 0 && loads().size() === 0 && busy.size === 0
+    // An entry stays while something of it is going on, it was used lately, or a
+    // consumer still shows it.
+    const stays = (key: string, active: ReadonlySet<string>) =>
+      readers.has(key) || busy.has(key) || loads().loading(key) ||
+      at - (access.get(key) ?? 0) < IDLE_MILLIS || retained(key) || active.has(key)
+    const kept = yield* Ref.updateAndGet(state, (s) => {
+      const active = retainedInputs(s, retained)
+      const live = new Set([...s.entries].filter(([key]) => stays(key, active)).map(([key]) => key))
+      for (const key of live) {
+        for (const dep of visibleReads(s, key, active).keys()) live.add(dep)
+      }
+      return {
+        ...s,
+        entries: HashMap.filter(s.entries, (_, key) => live.has(key)),
+        queryFamilies: HashMap.filter(s.queryFamilies, (_, key) => active.has(key)),
+        builtFrom: HashMap.filter(s.builtFrom, (_, key) => live.has(key) && (!entryOf(s, key).once || active.has(key))),
+        touched: Bool.match(canForgetTouches, {
+          onTrue: () => HashMap.filter(s.touched, (touchedAt) => touchedAt > watermark),
+          onFalse: () => s.touched,
+        }),
+      }
+    })
+    for (const key of [...access.keys()].filter((key) => !HashMap.has(kept.entries, key) && !busy.has(key))) access.delete(key)
+  })
+  yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(IDLE_MILLIS), collect)), yield* Scope.Scope)
+})
