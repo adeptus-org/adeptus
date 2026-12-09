@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Effect, Iterable, Match as Matching, MutableRef, Option, Result, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Effect, FiberSet, Iterable, Match as Matching, MutableRef, Option, Result, Scope, SubscriptionRef } from "effect"
 import { RouteNotFound } from "../errors"
 import { ScreenId } from "../Ids"
 import { match } from "../Route"
@@ -17,6 +17,10 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   // must find the screen drawn when it returns, which a Stream's subscriber, a
   // fiber, cannot do.
   const drawers = new Map<(state: State) => void, boolean>()
+  const scope = yield* Scope.Scope
+  /** What the app runs for the screen on display (`router.forScreen`): it lives as long
+   * as that screen's id, through any update in place. */
+  const forScreen = yield* FiberSet.make<unknown, unknown>()
   const screens = MutableRef.make(0)
   const nextScreen = (): ScreenId => ScreenId.make(MutableRef.incrementAndGet(screens))
 
@@ -82,11 +86,15 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
    * besides. Read and written apart, two changes at once could each write over the
    * other's. */
   const modify = Effect.fnUntraced(function*<A>(change: (state: State) => Changed<A>, afterDraw?: (result: A) => Effect.Effect<void>) {
-    const [said, changed] = yield* SubscriptionRef.modifySome(ref, (state) => {
+    const [said, changed, another] = yield* SubscriptionRef.modifySome(ref, (state) => {
       const [said, patch] = change(state)
       const next = Option.map(patch, (patch): State => ({ ...state, ...patch }))
-      return [[said, Option.isSome(next)] as const, next] as const
+      const another = Option.exists(next, (next) => next.screen.screenId !== state.screen.screenId)
+      return [[said, Option.isSome(next), another] as const, next] as const
     })
+    // Another screen: what was run for the one before ends with it, told at once (its
+    // interruption is started here, not awaited). One updated in place keeps it.
+    yield* Effect.when(Effect.forkIn(FiberSet.clear(forScreen), scope, { startImmediately: true }), Effect.succeed(another))
     const drawn = yield* Bool.match(changed, { onTrue: () => drawNow, onFalse: () => Effect.succeed(nothingDrawn) })
     // A renderer failure does not roll back the published state: its resource
     // bindings must still start their deliveries before we propagate that failure.
@@ -98,7 +106,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   const publishWith = (change: (state: State) => Option.Option<Partial<State>>) =>
     modify((state): Changed<void> => [undefined, change(state)])
   const publish = (patch: Partial<State>) => publishWith(() => Option.some(patch))
-  return { drawers, nextScreen, loading, notFound, invalid, failed, ref, now, modify, publishWith, publish }
+  return { drawers, forScreen, nextScreen, loading, notFound, invalid, failed, ref, now, modify, publishWith, publish }
 })
 
 export type Screens = Effect.Success<ReturnType<typeof make>>
