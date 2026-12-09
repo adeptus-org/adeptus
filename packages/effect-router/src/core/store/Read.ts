@@ -3,7 +3,7 @@ import { cacheFailureOwner, InvalidCacheWrite } from "../CacheKey"
 import { Lookup } from "../Cache"
 import type { CacheSession, Landed, VersionedRead } from "../Cache"
 import { BeforeRefresh, type LoadSession } from "../Loads"
-import { OnNoStore } from "../query/ReadPolicy"
+import { markNoStore, NoStoreSeen } from "../query/ReadPolicy"
 import { LoadAttempt } from "./LoadAttempt"
 import type { Report } from "./LoadAttempt"
 import type { ReadOptions } from "./Service"
@@ -91,9 +91,6 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
    * reader of its key while it lasts. */
   return (name: string, options: ReadOptions): Effect.Effect<VersionedRead, unknown> =>
     Effect.acquireUseRelease(cache.reading(name, 1), () => go(name, options), () => cache.reading(name, -1)).pipe(
-      Effect.tap((answer) => {
-        if (answer.storable) return Effect.void
-        return Effect.map(OnNoStore, (observe) => observe())
-      }),
+      Effect.tap((answer) => Effect.when(Effect.map(NoStoreSeen, markNoStore), Effect.succeed(!answer.storable))),
     )
 }
