@@ -116,9 +116,7 @@ it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable e
   const cold = yield* Store.make
   const opts = { ...timing, schema: Schema.String, tags: () => ["catalog"] }
   yield* writer.read("item", { ...opts, load: Effect.succeed("old") })
-  const stamp = Option.getOrThrow(writer.snapshot("item", "old"))
   yield* cold.expire([name])
-  expect(yield* cold.seed("item", "old", stamp.version, stamp, ["catalog"])).toBe(false)
   const next = yield* cold.read("item", { ...opts, load: Effect.succeed("new") })
   expect(next).toMatchObject({ data: "new", source: "network" })
 })))
@@ -193,47 +191,6 @@ it.each(["no-store"])("a revalidation that says %s removes the previous history 
   yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "private"))
   expect(memory.state()).not.toHaveProperty(["effect-router", "data"])
 }).pipe(Effect.provide(TestClock.layer())), Session.anonymous)))
-
-it.each(["data", "resource"] as const)("an async %s encoder cannot stamp old history data with the new version", (part) => run(Effect.provide(Effect.gen(function*() {
-  const encoding = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>()
-  const release = yield* Deferred.make<void>()
-  // The first encoding writes the durable record. The second writes browser history.
-  let oldEncodes = 0
-  const schema = Schema.String.pipe(Schema.decodeTo(Schema.String, {
-    decode: SchemaGetter.transform((s) => s),
-    encode: SchemaGetter.transformEffect((s) => s === "old" && ++oldEncodes === 2
-      ? Effect.gen(function*() {
-        yield* Deferred.succeed(encoding, yield* Effect.fiber)
-        yield* Deferred.await(release)
-        return s
-      })
-      : Effect.succeed(s)),
-  }))
-  class Doc extends Query.Service<Doc>()(`audit/EncodedDoc/${part}`, { success: part === "data" ? schema : Schema.String, staleTime: "1 minute" }) {
-    static readonly layer = this.toLayer(() => Effect.succeed(part === "data" ? "old" : "document"))
-  }
-  class Details extends Query.Service<Details>()(`audit/EncodedDetails/${part}`, { success: part === "resource" ? schema : Schema.String, staleTime: "1 minute" }) {
-    static readonly layer = this.toLayer(() => Effect.succeed("old"))
-  }
-  const route = Route.define({ id: "v", persist: true,
-    load: () => Route.query(Doc, {}),
-    resources: () => ({ details: Route.query(Details, {}) }),
-  })
-  const key = part === "data" ? Doc.keyOf({})! : Details.keyOf({})!
-  const store = yield* Store.make
-  const memory = yield* Navigation.makeMemory("https://app.test/v")
-  yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store),
-    Effect.provide(yield* Layer.build(Layer.mergeAll(Doc.layer, Details.layer))))
-  const writer = yield* Deferred.await(encoding)
-  yield* store.set(Store.key(key, schema), "new")
-  yield* store.touch([key])
-  const latest = yield* store.version(key)
-  yield* Deferred.succeed(release, undefined)
-  yield* Fiber.join(writer)
-  const obsolete = { value: "old", version: latest }
-  expect(memory.state() ?? {}).not.toMatchObject({ "effect-router": part === "data" ? { data: obsolete } : { resources: { details: obsolete } } })
-  expect(Option.getOrNull(store.peek(key))?.data).toBe("new")
-}), Session.anonymous)))
 
 it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wait for validation (%j)", (stamp) => run(Effect.provide(Effect.gen(function*() {
   class Details extends Query.Service<Details>()("audit/Details", { success: Schema.String, freshness: "http" }) {}

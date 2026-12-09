@@ -1,9 +1,9 @@
 import { Context, Effect, Option, Schema } from "effect"
-import type { Fiber, PubSub, Scope } from "effect"
-import { bindCacheKey, cacheFailureOwner, cacheOwner } from "../CacheKey"
-import type { CacheKey } from "../CacheKey"
+import type { Fiber } from "effect"
+import { cacheFailureOwner, cacheOwner } from "../CacheKey"
 import type { Freshness } from "../Freshness"
 import { VersionToken } from "./Persistence"
+import type { CacheShape } from "../Cache"
 
 /** Where a read found its value. `network`: loaded for this read. `cache`: fresh in
  * memory. `stale-cache`: in memory past its time. `stored`: from the store, after a
@@ -93,14 +93,8 @@ export interface ExpiryBatch {
 }
 export const expiryBatches: unique symbol = Symbol("effect-router/Store/expiryBatches")
 
-/**
- * The store, as an Effect service: the tag declares what it does (operations that are
- * Effects, so a schema describes none of them), and `StoreShape` is derived from it.
- * Its Layers say where it keeps what it holds.
- */
-export class Store extends Context.Service<Store, {
-  /** Claims the value contract before a router uses a snapshot or resource. */
-  readonly [bindCacheKey]: (name: string, owner: object, schema?: Codec) => Effect.Effect<void>
+/** What the store does: its cache's port, read through the loads in flight. */
+export interface StoreOperations extends Omit<CacheShape, "current" | "rotate"> {
   /** What is held, or loads it, once for all who ask at the same time. Fails with
    * the load's own error; a defect stays a defect. Its error is `unknown` and not the
    * `E` of the `load` given: a load is shared, so a reader may be handed the failure
@@ -112,72 +106,19 @@ export class Store extends Context.Service<Store, {
    * What a server's request does before it releases the services those loads used,
    * while those services and the store are still there for their own finalizers. */
   readonly interruptLoads: Effect.Effect<void>
-  /** What memory holds and may be drawn, without loading or asking the store, whether
-   * it is past its time, and the time it has left. None for a key it does not hold, or
-   * holds too old to draw. */
-  readonly peek: (key: string) => Option.Option<{ readonly data: unknown; readonly stale: boolean; readonly lifetime: Lifetime }>
-  /** Whether memory remembers a previous value: its next load is a revalidation. */
-  readonly knows: (key: string) => boolean
-  /** Whether a read would find something to draw without loading: in memory, or in the store. */
-  readonly holds: (key: string, schema?: Codec) => Effect.Effect<boolean>
-  /** Captures the version and deadline belonging to this exact committed value. None
-   * if the key holds another value. */
-  readonly snapshot: (key: string, data: unknown) => Option.Option<SnapshotStamp>
-  /** Restores a usable snapshot only when its version and expiry tags are still current. */
-  readonly seed: (key: string, data: unknown, version: string, stamp?: Partial<SnapshotStamp>, tags?: ReadonlyArray<string>) => Effect.Effect<boolean>
-  /** Puts a value as an answer of the network (a server's render shipped it): fresh
-   * and usable for its `lifetime`, over whatever memory held, and kept in the storage
-   * when a schema is given. The lifetime counts from `receivedAt`, by this store's
-   * clock (when the page received it): what has passed since is taken off it. From
-   * now without one, or for one ahead of now. With `ifVersion`, only while the key is
-   * still at it: true when it was put, false when a write made since is kept. */
-  readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly receivedAt?: number | undefined; readonly schema?: Codec | undefined; readonly tags?: ReadonlyArray<string>; readonly ifVersion?: string; readonly builtFrom?: ReadonlyArray<string> | undefined }) => Effect.Effect<boolean>
-  /** A `no-store` answer the network gave elsewhere (a server's render): what memory
-   * and the storage held of the key goes, its version moves, and nothing of the answer
-   * is kept, as a `no-store` read of this store would leave it. Only while the key is
-   * still at `ifVersion` and this session's store is the one open: false otherwise,
-   * and nothing changes (a write made since is newer). */
-  readonly revoke: (key: string, ifVersion: string, observed?: { readonly keys?: ReadonlyArray<string>; readonly queries?: ReadonlyArray<string> }) => Effect.Effect<boolean>
-  /** Whether a snapshot taken at `version` is still the latest value of the key. */
-  readonly isCurrent: (key: string, version: string) => Effect.Effect<boolean>
-  /** Writes a value, as a change made by the app would. A value that does not fit the
-   * schema the key is read with dies with `InvalidCacheWrite`, and nothing is written. */
-  readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<void>
-  readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => Effect.Effect<void>
-  /** Marks the key stale: the next read draws it and loads it again behind it. */
-  readonly invalidate: (key: string) => Effect.Effect<void>
-  /** The key's current version: a token, "" when none was written. */
-  readonly version: (key: string) => Effect.Effect<string>
-  /** Makes old every key named, or tagged with a name given, including a load of
-   * one still in flight: each is loaded again before it is drawn next. */
-  readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
-  /** What a key's value was built from: the keys its load read, each at the version
-   * it read. A successful replacement publishes its own dependencies. When one of them
-   * changes or is made old after that, the key is made old too (and whatever was
-   * built from it, in turn): a screen showing it loads it again, and what did not
-   * change comes from memory. A key made old forgets what it was built from until it
-   * loads again, so keys that read each other never expire each other for ever. */
-  readonly dependOn: (key: string, reads: ReadonlyMap<string, string>) => Effect.Effect<void>
-  /** The keys a key's value was built from, as its last load said: the `builtFrom` a
-   * read of it tells. */
-  readonly dependencies: (key: string) => Effect.Effect<ReadonlyArray<string>>
-  /** Gives each key a new version, for a value it names that is kept elsewhere (a
-   * query's entry): a snapshot taken before is no longer current. */
-  readonly touch: (names: ReadonlyArray<string>) => Effect.Effect<void>
-  /** The keys made old from now on (`expire`, a query's `invalidate`), for as long as
-   * the scope lasts: a screen showing one loads it again. */
-  readonly expirations: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
-  readonly [expiryBatches]?: Effect.Effect<PubSub.Subscription<ExpiryBatch>, never, Scope.Scope>
-  /** Keeps entries visible to a consumer while its scope is open. */
-  readonly retainWhile: (holds: (key: string) => boolean) => Effect.Effect<void, never, Scope.Scope>
-  /** The keys whose value changes from now on, for as long as the scope lasts. */
-  readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
   /** Moves the store to another session: every load under way is interrupted (its
-   * answer, however late, is never written), memory is emptied, its changes dropped,
-   * and its storage and versions become the session's own. To the
-   * session it already follows, it does nothing. */
+   * answer, however late, is never written), and its cache moves too (`Cache.rotate`).
+   * To the session it already follows, it does nothing. */
   readonly rotate: (identity: string) => Effect.Effect<void>
-}>()("effect-router/Store") {}
+}
+
+/**
+ * The store, as an Effect service: a `Cache` read through the loads in flight
+ * (`Loads`), one per key, shared by every reader of it. The tag declares what it
+ * does, and `StoreShape` is derived from it. Its Layers say where it keeps what it
+ * holds.
+ */
+export class Store extends Context.Service<Store, StoreOperations>()("effect-router/Store") {}
 
 /** What the store does: the service's own shape, derived from its tag. */
 export type StoreShape = Store["Service"]

@@ -69,6 +69,6 @@ it("interrupting a write cannot leave updated memory and an accepted obsolete sn
   yield* Deferred.await(started)
   yield* Fiber.interrupt(write)
   const data = Option.getOrNull(cache.peek(key.name))?.data
-  const acceptsOld = yield* cache.isCurrent(key.name, old)
+  const acceptsOld = (yield* cache.version(key.name)) === old
   expect(data === "v2" && acceptsOld).toBe(false)
 })))

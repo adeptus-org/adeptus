@@ -1,17 +1,18 @@
-import { Array as Arr, Boolean as Bool, Cause, Deferred, Effect, Exit, Fiber, FiberMap, HashMap, Match, MutableRef, Option, PubSub, Ref, Schema, Scope, TxReentrantLock } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, HashMap, Match, Option, PubSub, Ref, Schema, Scope, TxReentrantLock } from "effect"
 import type { Clock, Random } from "effect"
 import type { KeyValueStore, Persistence } from "effect/persistence"
-import { bindCacheKey, cacheFailureOwner, cacheOwner, contractMismatch, decodeBase, InvalidCacheWrite } from "../CacheKey"
+import { bindCacheKey, cacheOwner, contractMismatch, decodeBase, InvalidCacheWrite } from "../CacheKey"
 import type { CacheKey } from "../CacheKey"
 import * as KeyedLock from "../KeyedLock"
-import { LoadAttempt } from "./LoadAttempt"
-import type { Report } from "./LoadAttempt"
+import { Lookup } from "../Cache"
+import type { CacheSession, CacheShape } from "../Cache"
+import type { LoadSession } from "../Loads"
 import type { Freshness } from "../Freshness"
 import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
 import * as Durable from "./Persistence"
 import { expiryNames } from "./Persistence"
-import { IncompatibleLoadFailure, readInputs, spent } from "./Service"
-import type { CacheRead, Codec, ExpiryBatch, Lifetime, ReadOptions, StoreShape } from "./Service"
+import { readInputs, spent } from "./Service"
+import type { Codec, ExpiryBatch, expiryBatches, Lifetime, ReadOptions } from "./Service"
 import { entryOf, expiredEntry, heldOf, holding, noReads, staled, touchedAt, touchedSince, touching, withEntry, withReads } from "./State"
 import type { Entry, Held, State } from "./State"
 
@@ -29,7 +30,6 @@ interface Loaded {
   readonly lifetime: Lifetime
   readonly builtFrom: ReadonlyArray<string>
 }
-type VersionedRead = CacheRead & { readonly version: string }
 
 const remaining = (held: Held, at: number): Lifetime => ({
   freshFor: Math.max(0, held.freshUntil - at),
@@ -42,8 +42,6 @@ const readHeld = (held: Held, at: number, builtFrom: ReadonlyArray<string>): Loa
   data: held.data, version: held.version, keep: true, lifetime: remaining(held, at), builtFrom,
 })
 
-/** No version written yet, or the one the snapshot was taken at. */
-const isLatest = (current: string, snapshot: string) => current === "" || current === snapshot
 
 /** Whether a value is of a schema's type, where there is one to ask. */
 const fits = (schema: Option.Option<Codec>, data: unknown): Effect.Effect<boolean> =>
@@ -71,39 +69,21 @@ interface Services {
   readonly changed: PubSub.PubSub<string>
   readonly expired: PubSub.PubSub<string>
   readonly batches: PubSub.PubSub<ExpiryBatch>
+  /** The loads in flight of this session: what keeps an entry from being collected. */
+  readonly loads: () => Pick<LoadSession, "loading" | "size">
 }
-type Generation = Omit<StoreShape, "rotate" | "changes" | "expirations" | "retainWhile">
+/** One session's cache: what a read goes through, what the app does to it, and what
+ * a test may inspect of it (`dependencies`). */
+export type Generation =
+  & CacheSession
+  & Omit<CacheShape, "current" | "rotate" | "changes" | "expirations" | "retainWhile" | typeof expiryBatches>
+  & { readonly dependencies: (key: string) => Effect.Effect<ReadonlyArray<string>> }
 
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
-export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, expired, batches }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
+export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, expired, batches, loads }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
   const generationScope = yield* Scope.Scope
   const durable = yield* Durable.open(identity, kvs, persistence, random)
-  const { version, nextVersion, setVersion, versionIs, epochsOf, currentEpochs, fromStore, unstore } = durable
-  const loads = yield* FiberMap.make<string, Loaded, unknown>()
-  const failureOwners = new WeakMap<Fiber.Fiber<Loaded, unknown>, object>()
-  // Every load still running, also one another load of its key replaced, which the
-  // map no longer names but may still be running its finalizers.
-  const running = new Set<Fiber.Fiber<Loaded, unknown>>()
-  // While loads are being ended (`interruptLoads`), one that starts then, a load's
-  // finalizer reading another key, say, is ended too, at once: else the finalizer
-  // that waits for it would wait for ever, and the load ending with it.
-  const endingLoads = MutableRef.make(0)
-  /** Starts the load of a key, telling the read that started it and keeping it
-   * among those running, all at once: nothing can come between. */
-  const started = (name: string, options: ReadOptions) => Effect.uninterruptible(Effect.gen(function*() {
-    const registered = yield* Deferred.make<void>()
-    const from = yield* markLoad(name)
-    // The loader can wake another fiber as its very first instruction. Publish
-    // ownership before running user code, so that fiber can already interrupt it.
-    const fiber = yield* FiberMap.run(loads, name, Effect.andThen(Deferred.await(registered), load(name, options, from)))
-    if (options[cacheFailureOwner]) failureOwners.set(fiber, options[cacheFailureOwner])
-    running.add(fiber)
-    fiber.addObserver(() => running.delete(fiber))
-    options.onLoad?.(fiber)
-    if (MutableRef.get(endingLoads) > 0) yield* Effect.forkDetach(Fiber.interrupt(fiber))
-    yield* Deferred.succeed(registered, undefined)
-    return fiber
-  }))
+  const { version, nextVersion, setVersion, versionIs, epochsOf, fromStore, unstore } = durable
   const state = yield* Ref.make<State>({ clock: 0, entries: HashMap.empty(), touched: HashMap.empty(), builtFrom: HashMap.empty(), queryFamilies: HashMap.empty() })
 
   // The clock is the one the store was built with (a `TestClock` in tests): read
@@ -140,11 +120,11 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     // it may need (later than its start) is later than this, so it is kept.
     const watermark = (yield* Ref.get(state)).clock
     const busy = new Set(yield* locks.held)
-    const canForgetTouches = readers.size === 0 && (yield* FiberMap.size(loads)) === 0 && busy.size === 0
+    const canForgetTouches = readers.size === 0 && loads().size() === 0 && busy.size === 0
     // An entry stays while something of it is going on, it was used lately, or a
     // consumer still shows it.
     const stays = (key: string, active: ReadonlySet<string>) =>
-      readers.has(key) || busy.has(key) || FiberMap.hasUnsafe(loads, key) ||
+      readers.has(key) || busy.has(key) || loads().loading(key) ||
       at - (access.get(key) ?? 0) < idleMillis || retained(key) || active.has(key)
     const kept = yield* Ref.updateAndGet(state, (s) => {
       const active = retainedInputs(s, retained)
@@ -318,62 +298,6 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     })
   })
 
-  /** One load of a key, in the cache's own `FiberMap`: it outlives its readers. What
-   * it brings is written only if its key and its tags were left alone meanwhile. */
-  const loadFrom = (name: string, options: ReadOptions, from: number, retries: number): Effect.Effect<Loaded, unknown> =>
-    Effect.gen(function*() {
-      let report: Report | undefined
-      const data = yield* Effect.provideService(options.load, LoadAttempt, { key: name, complete: (completed) => { report = completed } })
-      yield* fitting(name, Option.fromNullishOr(options.schema), data)
-      const reads = report?.reads ?? noReads
-      const said = (report?.freshness ?? options.freshness)?.() ?? Option.none()
-      const taken = yield* mutating(name, reads.size > 0)(commitLoad(name, options, data, from, retries, reads, said))
-      return yield* Option.match(taken, {
-        onSome: (loaded) => Effect.succeed(loaded),
-        onNone: () => Effect.flatMap(markLoad(name), (from) => loadFrom(name, options, from, retries + 1)),
-      })
-    })
-  const load = Effect.fn("Store.load")((name: string, options: ReadOptions, from: number) => loadFrom(name, options, from, 0))
-
-  /** Waits for the load of a key. One replaced by a forced read is followed to the
-   * load that replaced it. */
-  const awaitLoad = (name: string, fiber: Fiber.Fiber<Loaded, unknown>, reader: ReadOptions): Effect.Effect<Loaded, unknown> =>
-    Effect.flatMap(Fiber.await(fiber), (exit) =>
-      Bool.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
-        onFalse: () => reader[cacheFailureOwner] && failureOwners.get(fiber) !== reader[cacheFailureOwner]
-          ? Effect.catch(exit, () => Effect.die(new IncompatibleLoadFailure({ key: name })))
-          : exit,
-        onTrue: () => Effect.flatMap(FiberMap.get(loads, name), (next) =>
-          Option.match(Option.filter(next, (other) => other !== fiber), {
-            onNone: () => exit,
-            onSome: (other) => awaitLoad(name, other, reader),
-          })),
-      }))
-
-  /** A read, from the network: the load of its key, joined or started. */
-  const fromNetwork = (name: string, options: ReadOptions, schema: Option.Option<Codec>): Effect.Effect<VersionedRead, unknown> =>
-    Effect.gen(function*() {
-      // A forced read joins a load that started after the key was last written; any
-      // other read joins whatever load is in flight.
-      const running = yield* FiberMap.get(loads, name)
-      const current = yield* Ref.get(state)
-      const joined = Option.filter(running, () => !options.force || entryOf(current, name).loadedFrom >= touchedAt(current, name))
-      const fiber = yield* Option.match(joined, {
-        onSome: (fiber) => Effect.succeed(fiber),
-        onNone: () => started(name, options),
-      })
-      const result = yield* awaitLoad(name, fiber, options)
-      // The load is shared: its answer may be of another read's type.
-      const misfit = yield* Option.match(schema, {
-        onNone: () => Effect.succeedNone,
-        onSome: (schema) => Effect.option(Effect.flip(Schema.decodeUnknownEffect(Schema.toType(schema))(result.data))),
-      })
-      return yield* Option.match(misfit, {
-        onNone: () => Effect.succeed<VersionedRead>({ ...result, source: "network" }),
-        onSome: () => read(name, { ...options, force: true }),
-      })
-    })
-
   /** What the storage kept, put in memory: only if memory still holds nothing and
    * nothing touched the key while the storage answered. A value written meanwhile
    * (a `set`) is newer than anything on disk. Gives what is shown of it. */
@@ -434,7 +358,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
 
   /** A read, from the storage: what a reload, or another tab, left there. Drawn at
    * once, and stale: the caller loads it again behind it. */
-  const fromStorage = (name: string, options: ReadOptions, schema: Codec): Effect.Effect<VersionedRead, unknown> =>
+  const fromStorage = (name: string, options: ReadOptions, schema: Codec): Effect.Effect<Lookup> =>
     Effect.gen(function*() {
       const asked = (yield* Ref.get(state)).clock
       const stored = yield* fromStore(name, schema, options.tags)
@@ -442,12 +366,12 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       const usable = Option.filter(stored, (saved) => now() < saved.usableUntil)
       return yield* Bool.match(touched, {
         // Touched while the storage answered: read again, from memory.
-        onTrue: () => read(name, options),
+        onTrue: () => Effect.succeed(Lookup.Again({ options })),
         onFalse: () => Option.match(usable, {
-          onNone: () => fromNetwork(name, options, Option.some(schema)),
-          onSome: (saved) => Effect.flatMap(install(name, options, schema, saved, asked), Option.match({
-            onNone: () => read(name, options),
-            onSome: (held) => Effect.succeed<VersionedRead>({ ...answering(name, held), source: "stored" }),
+          onNone: () => Effect.succeed(Lookup.Network()),
+          onSome: (saved) => Effect.map(install(name, options, schema, saved, asked), Option.match({
+            onNone: () => Lookup.Again({ options }),
+            onSome: (held) => Lookup.Answered({ read: { ...answering(name, held), source: "stored" } }),
           })),
         }),
       })
@@ -455,16 +379,14 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
 
   /** A read that memory does not answer: the storage is asked only for a key that is
    * read with a schema, holds nothing and is not loading; anything else loads. */
-  const beyondMemory = (name: string, options: ReadOptions, schema: Option.Option<Codec>, held: Option.Option<Held>): Effect.Effect<VersionedRead, unknown> =>
-    Effect.gen(function*() {
-      const asks = !options.force && Option.isNone(held) && !(yield* FiberMap.has(loads, name))
-      return yield* Option.match(Option.filter(schema, () => asks), {
-        onNone: () => fromNetwork(name, options, schema),
-        onSome: (schema) => fromStorage(name, options, schema),
-      })
+  const beyondMemory = (name: string, options: ReadOptions, schema: Option.Option<Codec>, held: Option.Option<Held>, loading: boolean): Effect.Effect<Lookup> =>
+    Option.match(Option.filter(schema, () => !options.force && Option.isNone(held) && !loading), {
+      onNone: () => Effect.succeed(Lookup.Network()),
+      onSome: (schema) => fromStorage(name, options, schema),
     })
 
-  const read = Effect.fn("Store.read")(function*(name: string, options: ReadOptions): Effect.fn.Return<VersionedRead, unknown> {
+  /** What memory, or the storage, answers a read with, after its contract is claimed. */
+  const lookup = Effect.fnUntraced(function*(name: string, options: ReadOptions, loading: boolean): Effect.fn.Return<Lookup, unknown> {
     used(name)
     yield* checkReader(name, options)
     yield* Effect.annotateCurrentSpan({ key: name, force: options.force })
@@ -485,14 +407,14 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     const usable = Option.filter(held, (held) => !options.force && at < held.usableUntil)
     return yield* Match.value({ changed, another: !mine && !options.force }).pipe(
       // Changed while it was checked: read again.
-      Match.when({ changed: true }, () => read(name, options)),
-      Match.when({ another: true }, () => read(name, { ...options, force: true })),
+      Match.when({ changed: true }, () => Effect.succeed(Lookup.Again({ options }))),
+      Match.when({ another: true }, () => Effect.succeed(Lookup.Again({ options: { ...options, force: true } }))),
       Match.orElse(() => Option.match(usable, {
-        onSome: (held) => Effect.succeed<VersionedRead>({
+        onSome: (held) => Effect.succeed(Lookup.Answered({ read: {
           ...readHeld(held, at, builtFromOf(name)),
-          source: Bool.match(at >= held.freshUntil, { onTrue: () => "stale-cache", onFalse: () => "cache" }),
-        }),
-        onNone: () => beyondMemory(name, options, schema, held),
+          source: Bool.match(at >= held.freshUntil, { onTrue: () => "stale-cache" as const, onFalse: () => "cache" as const }),
+        } })),
+        onNone: () => beyondMemory(name, options, schema, held, loading),
       })),
     )
   })
@@ -513,17 +435,6 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     const usableUntil = Option.match(held, { onNone: () => Number.POSITIVE_INFINITY, onSome: (held) => held.usableUntil })
     yield* write(name, data, freshUntil, usableUntil, claim)
   })
-
-  const endAll: Effect.Effect<void> = Effect.suspend(() =>
-    Bool.match(running.size === 0, {
-      onTrue: () => Effect.void,
-      onFalse: () => Effect.andThen(Fiber.interruptAll([...running]), endAll),
-    }))
-  const interruptLoads = Effect.acquireUseRelease(
-    Effect.sync(() => MutableRef.update(endingLoads, (n) => n + 1)),
-    () => endAll,
-    () => Effect.sync(() => MutableRef.update(endingLoads, (n) => n - 1)),
-  )
 
   // Explicit expiry also restarts a load in flight. A dependent's obsolete
   // value expires, but its current load validates its own dependency revisions.
@@ -598,8 +509,18 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
 
   const shape = {
     [bindCacheKey]: bind,
-    read: (key, options) => Effect.acquireUseRelease(reading(key, 1), () => read(key, options), () => reading(key, -1)),
-    interruptLoads,
+    lookup,
+    begin: markLoad,
+    joinable: (name) => {
+      const current = Ref.getUnsafe(state)
+      return entryOf(current, name).loadedFrom >= touchedAt(current, name)
+    },
+    commit: (name, options, landing) =>
+      Effect.andThen(
+        fitting(name, Option.fromNullishOr(options.schema), landing.data),
+        mutating(name, landing.reads.size > 0)(commitLoad(name, options, landing.data, landing.from, landing.retries, landing.reads, landing.said)),
+      ),
+    reading,
     peek: (name) => {
       const held = peekEntry(name).held
       for (const _ of Option.toArray(held)) used(name)
@@ -628,24 +549,6 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
         (held) => ({ version: held.version, usableUntil: Option.getOrNull(ending(held.usableUntil)), epochs: held.epochs }),
       )
     },
-    seed: (name, data, snapshot, stamp = {}, tags = []) => serially(name)(Effect.gen(function*() {
-      used(name)
-      const until = stamp.usableUntil ?? Number.POSITIVE_INFINITY
-      const epochs = stamp.epochs ?? {}
-      // Each asked only if the one before it holds: still usable and nothing held,
-      // no write after the snapshot, and nothing it answers to expired since.
-      const entry = yield* entryNow(name)
-      if (entry.owner !== undefined && Option.isNone(entry.schema)) return false
-      const free = now() < until && Option.isNone(entry.held)
-      const latest = free && isLatest(yield* version(name), snapshot)
-      const current = latest && (yield* currentEpochs(name, tags, epochs)) && now() < until
-      if (!current) return false
-      yield* fitting(name, entry.schema, data)
-      if (now() >= until) return false
-      yield* Ref.update(state, (s) => withEntry(s, name, (live) =>
-        holding({ ...live, tags: new Set(tags) }, heldOf(data, 0, until, snapshot, epochs))))
-      return true
-    }).pipe(Effect.withSpan("Store.seed"))),
     adopt: (name, data, options) =>
       mutating(name, !!options.builtFrom?.length)(Effect.gen(function*() {
         // Only over the version asked for, where one is: another was written since.
@@ -678,7 +581,6 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
         if (wanted) yield* revoked(name, yield* shippedReads(observed.keys ?? []), observed.queries)
         return wanted
       }).pipe(Effect.withSpan("Store.revoke", { attributes: { key: name } }))),
-    isCurrent: (name, snapshot) => Effect.map(version(name), (current) => isLatest(current, snapshot)),
     set: (key, data) => mutating(key.name)(setValue(key, data)),
     update: <A>(key: CacheKey<A>, change: (data: A) => A) =>
       mutating(key.name)(Effect.gen(function*() {
@@ -702,11 +604,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       yield* Ref.update(state, (s) => withReads(s, name, reads))
       if (!(yield* readsCurrent(reads))) yield* expire([name], "dependency")
     })),
-    touch: (names) => TxReentrantLock.withWriteLock(commits, Effect.gen(function*() {
-      const revisions = yield* Effect.forEach(new Set(names), (name) => Effect.map(nextVersion(name), (v) => [name, v] as const))
-      yield* Effect.uninterruptible(Effect.andThen(Effect.forEach(revisions, ([name, revision]) => setVersion(name, revision), { discard: true }), reconcile(names)))
-    })),
-  } satisfies Omit<StoreShape, "rotate" | "changes" | "expirations" | "retainWhile">
+  } satisfies Generation
 
   return shape
 })

@@ -10,6 +10,7 @@ import { Page, WebRouter } from "../src/web"
 import { parseHTML } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { dependenciesOf } from "./support/inspect"
 
 const href = "https://fixture.test/"
 const shell = DocumentShell.layer('<html><body><main><!--router-view--></main><!--router-tail--></body></html>')
@@ -54,7 +55,7 @@ it("does not give a late read the dependencies and reuse window of a later revis
   await open(read)
   try {
     const store = await Effect.runPromise(request.get)
-    await expect.poll(() => Effect.runPromise(store.dependencies(key))).toEqual([original.keyOf({})])
+    await expect.poll(() => Effect.runPromise(dependenciesOf(store, key))).toEqual([original.keyOf({})])
     await Effect.runPromise(store.adopt(key, "same", { lifetime: { freshFor: 120_000, usableFor: 180_000 }, builtFrom: ["replacement-input"] }))
   } finally { await open(release) }
   const { document } = parseHTML(await (await response).text())
