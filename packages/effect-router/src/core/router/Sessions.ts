@@ -78,13 +78,20 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       Effect.sync(() => next !== MutableRef.get(identity)),
     )
   })
+  // Listened to first, then the identity read again: a change made between the router's
+  // first read and this point, told to nobody, is still followed. The subscription is
+  // taken here, in the router's scope, before the read: none can fall between them.
+  const heard = yield* Stream.toPull(session.changes)
   // One change that fails is logged, and the next one is still followed. So is the
   // end of the app's own stream, were it to break: nobody waits for this fiber.
   yield* Effect.forkIn(
-    detached(Stream.runForEach(session.changes, (next) =>
+    detached(Stream.runForEach(Stream.fromPull(Effect.succeed(heard)), (next) =>
       onIdentity(next).pipe(Effect.catchCause(reportBackground("The router could not move to the session's new identity")))).pipe(
         Effect.catchCause(reportBackground("The session's identity is no longer followed")),
       )),
     scope,
+  )
+  yield* onIdentity(yield* session.current).pipe(
+    Effect.catchCause(reportBackground("The router could not move to the session's new identity")),
   )
 })
