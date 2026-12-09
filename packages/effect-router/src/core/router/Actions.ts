@@ -37,7 +37,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const store = yield* Store
   const scope = yield* Scope.Scope
   const { routes, now, generation, guardBranch, refreshBehind } = deps
-  const { byIntent, bySource, tellIn, untellIn, showIntent, showSource } = deps.runs
+  const { tell, untell } = deps.runs
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()
   const runAction_ = yield* detached(FiberSet.runtime(actionFibers)<never>())
@@ -85,17 +85,9 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     ).pipe(Effect.orDie)
     const say = (status: ActionRunData["status"], error: Option.Option<ActionErrorData>) => {
       const run: ActionRunData = { id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, status, input: fields, error: Option.getOrNull(error) }
-      return Effect.andThen(
-        // The page's summary of the intent holds no element: only `runs` does, and
-        // lets it go with its screen.
-        Effect.suspend(() => showIntent(actionKey, tellIn(byIntent, actionKey, { ...run, source: null }))),
-        Effect.suspend(() =>
-          Option.match(source, {
-            onNone: () => Effect.void,
-            onSome: (source) => showSource(source, tellIn(bySource, source, run)),
-          })
-        ),
-      )
+      // The page's summary of the intent holds no element: only `runs` does, and lets it
+      // go with its screen. Both change in one publication.
+      return tell(actionKey, source, run)
     }
     const fail = (error: ActionErrorData) => Effect.andThen(say("error", Option.some(error)), Effect.fail(error))
     const key = dataKeyOf(at, url)
@@ -111,11 +103,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const forget = Effect.when(
       Effect.gen(function*() {
         yield* settlePatch(store.unpatch)
-        yield* Option.match(source, {
-          onNone: () => Effect.void,
-          onSome: (source) => showSource(source, untellIn(bySource, source, id)),
-        })
-        yield* showIntent(actionKey, untellIn(byIntent, actionKey, id))
+        yield* untell(actionKey, source, id)
       }),
       Effect.sync(() => generation() === actionGeneration),
     )

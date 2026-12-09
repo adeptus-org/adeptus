@@ -31,7 +31,6 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { generations, generation, newGeneration } = deps.generations
   const { nextScreen, now, publish } = deps.screens
   const { reserved, releaseReserved, onceForFirst } = deps.shipped
-  const { byIntent, bySource } = deps.runs
   const { nextNavigation, ownRequest, counted, decideAs } = deps.navigations
   // Another session (Bob where Alice was, without a navigation): nothing of Alice's is
   // shown a moment longer. The store moves to Bob's (her loads under way interrupted,
@@ -56,8 +55,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         const previous = generation()
         const nextGeneration = yield* newGeneration
         MutableRef.set(generations, nextGeneration)
-        byIntent.clear()
-        bySource.clear()
+        deps.runs.clear()
         yield* publish({ screen: cleared(now().screen), actions: {}, runs: [], pending: null, origin: null, linkFailure: null })
           .pipe(Effect.catchCause(reportDrawFailure))
         // The new session is ready only once its store is its own; what waits for it is

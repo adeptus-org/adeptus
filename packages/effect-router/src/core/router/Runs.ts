@@ -17,12 +17,37 @@ export const latestOf = (told: Told): Option.Option<ActionRunData> =>
 
 /** The runs each intent on each page, and each source, may still tell, and what the
  * state shows of them. */
+/** The page's summary of an intent: its latest run that may be told, or none. None:
+ * no change. */
+const intentPatch = (actions: State["actions"], actionKey: string, run: Option.Option<ActionRunData>): Option.Option<State["actions"]> =>
+  Option.match(run, {
+    onSome: (run) => Option.some({ ...actions, [actionKey]: { ...run, source: null } }),
+    onNone: () => Option.map(Option.liftPredicate(actions, Rec.has(actionKey)), ({ [actionKey]: _, ...rest }) => rest),
+  })
+
+/** A source's run in `runs`: its latest that may be told, or none. None: no change. */
+const sourcePatch = (runs: State["runs"], source: unknown, run: Option.Option<ActionRunData>): Option.Option<State["runs"]> => {
+  const shown = Arr.findFirst(runs, (other) => other.source === source)
+  return Option.match(run, {
+    onNone: () => Option.map(shown, () => runs.filter((other) => other.source !== source)),
+    onSome: (run) =>
+      Option.match(shown, {
+        onNone: () => Option.some([...runs, run]),
+        onSome: (before) =>
+          Option.map(Option.liftPredicate(run, (run) => run !== before), (run) =>
+            runs.map((other) => Bool.match(other === before, { onTrue: () => run, onFalse: () => other }))),
+      }),
+  })
+}
+
+/** The runs each intent on each page, and each source, may still tell, and what the
+ * state shows of them: the page's summary and the button's run change together, in
+ * one publication. */
 export const make = (deps: {
   readonly now: () => State
   readonly publishWith: (change: (state: State) => Option.Option<Partial<State>>) => Effect.Effect<void>
 }) => {
   const { now, publishWith } = deps
-  const setRun = (id: string, run: ActionRunData) => publishWith(({ actions }) => Option.some({ actions: { ...actions, [id]: run } }))
 
   // The runs that may still be told, of each intent on each page (by its actionKey)
   // and of each source: the latest one not interrupted is the one shown. An older
@@ -39,48 +64,45 @@ export const make = (deps: {
     for (const some of Option.toArray(Option.liftPredicate(told, Arr.isReadonlyArrayNonEmpty))) groups.set(group, some)
     return latestOf(told)
   }
-  const tellIn = <K>(groups: Map<K, Told>, group: K, run: ActionRunData) =>
-    retell(groups, group, (told) => [...told.filter((other) => other.id !== run.id && (isPending(run) || other.id > run.id)), run])
-  const untellIn = <K>(groups: Map<K, Told>, group: K, id: RunId) =>
-    retell(groups, group, (told) => told.filter((run) => run.id !== id))
+  const told = (run: ActionRunData) => (others: Told): Told =>
+    [...others.filter((other) => other.id !== run.id && (isPending(run) || other.id > run.id)), run]
+  const untold = (id: RunId) => (others: Told): Told => others.filter((run) => run.id !== id)
+
+  /** Shows what a change to a run's groups leaves: the intent's summary, and the
+   * source's run if it has one, in one publication. */
+  const show = (actionKey: string, source: Option.Option<unknown>, change: (others: Told) => Told) =>
+    Effect.suspend(() => {
+      const ofIntent = retell(byIntent, actionKey, change)
+      const ofSource = Option.map(source, (source) => ({ source, run: retell(bySource, source, change) }))
+      return publishWith(({ actions, runs }) => {
+        const nextActions = intentPatch(actions, actionKey, Option.map(ofIntent, (run) => ({ ...run, source: null })))
+        const nextRuns = Option.flatMap(ofSource, ({ source, run }) => sourcePatch(runs, source, run))
+        return Bool.match(Option.isNone(nextActions) && Option.isNone(nextRuns), {
+          onTrue: () => Option.none(),
+          onFalse: () =>
+            Option.some({ actions: Option.getOrElse(nextActions, () => actions), runs: Option.getOrElse(nextRuns, () => runs) }),
+        })
+      })
+    }).pipe(Effect.withSpan("Router.showRun"))
+
+  /** A run as it is now: told for its intent and, if it has one, its source. */
+  const tell = (actionKey: string, source: Option.Option<unknown>, run: ActionRunData) => show(actionKey, source, told(run))
+  /** A run let go of (interrupted): the run before it, if any, speaks again. */
+  const untell = (actionKey: string, source: Option.Option<unknown>, id: RunId) => show(actionKey, source, untold(id))
 
   /** What the buttons of the screen left said goes with it; what still runs stays. */
   const keepPendingRuns = () => {
-    for (const source of Array.from(bySource.keys())) retell(bySource, source, (told) => told.filter(isPending))
+    for (const source of Array.from(bySource.keys())) retell(bySource, source, (others) => others.filter(isPending))
     return now().runs.filter(isPending)
   }
 
-  /** The summary of an intent on a page: its latest run that may be told, or none. */
-  const showIntent = (actionKey: string, run: Option.Option<ActionRunData>) =>
-    Option.match(run, {
-      onSome: (run) => setRun(actionKey, { ...run, source: null }),
-      onNone: () =>
-        publishWith(({ actions }) =>
-          Option.map(
-            Option.liftPredicate(actions, Rec.has(actionKey)),
-            ({ [actionKey]: _, ...rest }) => ({ actions: rest }),
-          )
-        ),
-    })
-  /** A source's run in `runs`: its latest that may be told, or none. */
-  // A run is stored as the schema has it; the state reads it typed by the routes.
-  const showSource = (source: unknown, run: Option.Option<ActionRunData>) =>
-    publishWith(({ runs }) => {
-      const shown = Arr.findFirst(runs, (other) => other.source === source)
-      return Option.match(run, {
-        onNone: () => Option.map(shown, () => ({ runs: runs.filter((other) => other.source !== source) })),
-        onSome: (run) =>
-          Option.match(shown, {
-            onNone: () => Option.some({ runs: [...runs, run] }),
-            onSome: (before) =>
-              Option.map(Option.liftPredicate(run, (run) => run !== before), (run) => ({
-                runs: runs.map((other) => Bool.match(other === before, { onTrue: () => run, onFalse: () => other })),
-              })),
-          }),
-      })
-    }).pipe(Effect.withSpan("Router.showSource"))
+  /** Another session: no run of the one before is told again. */
+  const clear = () => {
+    byIntent.clear()
+    bySource.clear()
+  }
 
-  return { byIntent, bySource, tellIn, untellIn, keepPendingRuns, showIntent, showSource }
+  return { tell, untell, keepPendingRuns, clear }
 }
 
 export type Runs = ReturnType<typeof make>
