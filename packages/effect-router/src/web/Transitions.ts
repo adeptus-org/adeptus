@@ -6,10 +6,10 @@ import { layoutsOf } from "../core/router/State"
 import type { Screen } from "../core/router/State"
 import { DrawingNavigation } from "../navigation/DrawingNavigation"
 import type { Drawing } from "../navigation/DrawingNavigation"
-import { Dom, isElement } from "./Dom"
-import { install } from "./Motion"
-import type { Motion } from "./Motion"
-import type { Views } from "./ViewRegistry"
+import { Dom, isElement } from "../screen/Dom"
+import { install } from "../screen/Motion"
+import type { Motion } from "../screen/Motion"
+import type { Views } from "../screen/ViewRegistry"
 
 export interface TransitionOptions {
   /** What takes the focus once a screen is drawn. Defaults to the first element

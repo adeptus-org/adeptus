@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Clock, Effect, Match, Option, Predicate, Queue, Schema, Stream } from "effect"
 import { LateEntry, ServerPayload } from "../core/ServerPayload"
 import type { InitialDatum, ReceivedLate } from "../core/ServerPayload"
-import { LATE_QUEUE, PAYLOAD_ID } from "./Transport"
+import { LATE_QUEUE, PAYLOAD_ID } from "../screen/Transport"
 
 /** A late entry's text, and when it arrived (`performance.now()`). */
 const Arrived = Schema.Struct({ text: Schema.String, at: Schema.Number })

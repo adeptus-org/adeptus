@@ -5,16 +5,16 @@
  * (Promises) mount it; what they are made of is in `./advanced`.
  * Its data are schemas first, each exported with the type derived from it.
  */
-export { Motion, MotionInput, MotionSchema, Side, Timing } from "./Motion"
-export * as Page from "./Page"
-export { ForeignViews, InvalidPages } from "./Page"
+export { Motion, MotionInput, MotionSchema, Side, Timing } from "../screen/Motion"
+export * as Page from "../screen/Page"
+export { ForeignViews, InvalidPages } from "../screen/Page"
 export { BrowserNavigation, CommitMode, NavigationUnsupported } from "../navigation/BrowserMode"
-export { resubmit } from "./Outlet"
+export { resubmit } from "../screen/Outlet"
 export { MountError, NavigationMode, NoDocument, PlatformError, RootNotFound, StartError, WebRouter } from "./WebRouter"
 export { AppDisposed, start } from "./Start"
 export type { Definition, Options, PagesOf, Platform, PlatformOptions, RoutesOfApp, Screens } from "./WebRouter"
 export type { App, NavigateError, StartOptions } from "./Start"
-export { Dom } from "./Dom"
+export { Dom } from "../screen/Dom"
 export { described, dom } from "../renderer/ViewFunctions"
-export { PageInfo, SubmitStatus } from "./View"
-export type { DescribedView, DomView, Draw, ErrorViewProps, FrameProps, LinkStateOptions, ReadyProps, View, ViewInput, ViewProps, ViewTools } from "./View"
+export { PageInfo, SubmitStatus } from "../screen/View"
+export type { DescribedView, DomView, Draw, ErrorViewProps, FrameProps, LinkStateOptions, ReadyProps, View, ViewInput, ViewProps, ViewTools } from "../screen/View"

@@ -13,8 +13,8 @@ import type { ActionRunOf, Committed, DocumentLoad, RouterState } from "../core/
 import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../core/Route"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/router/State"
-import type { Definition } from "./Definition"
-export type { Definition, PagesOf, RoutesOfApp, Screens } from "./Definition"
+import type { Definition } from "../screen/Definition"
+export type { Definition, PagesOf, RoutesOfApp, Screens } from "../screen/Definition"
 
 import { WebRouter } from "./WebRouter"
 import type { Options, PlatformOptions } from "./WebRouter"

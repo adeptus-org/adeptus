@@ -1,4 +1,4 @@
-import { drawnSlots } from "../src/web/ViewRegistry"
+import { drawnSlots } from "../src/screen/ViewRegistry"
 import { key as cacheKey } from "../src/core/Store"
 // @vitest-environment happy-dom
 // What the outlet decides, tested with values alone: no outlet is mounted here, and
@@ -11,11 +11,11 @@ import type { LayoutScreen, Screen } from "../src/core/router/State"
 import type { ViewRendererShape } from "../src/renderer/ViewRenderer"
 import { renderer as templateRenderer } from "../src/renderer/template"
 import { Views } from "../src/web/advanced"
-import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../src/web/OutletPlan"
-import type { Fallbacks, Lookup, Mounted, PageKit } from "../src/web/OutletPlan"
+import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../src/screen/OutletPlan"
+import type { Fallbacks, Lookup, Mounted, PageKit } from "../src/screen/OutletPlan"
 import { templateRenderer as template } from "../src/renderer/template/adapter"
-import { dom } from "../src/web/View"
-import type { AnyFrameProps, AnyRouteView, ErrorViewProps, ViewTools } from "../src/web/View"
+import { dom } from "../src/screen/View"
+import type { AnyFrameProps, AnyRouteView, ErrorViewProps, ViewTools } from "../src/screen/View"
 
 type ScreenData = typeof Screen.Type
 
