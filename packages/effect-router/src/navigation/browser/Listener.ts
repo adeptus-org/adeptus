@@ -1,22 +1,28 @@
-import { Boolean as Bool, Effect, Fiber, Option } from "effect"
+import { Boolean as Bool, Context, Effect, Fiber, Layer, Option } from "effect"
 import * as Attempts from "./Attempts"
 import { isHoldable } from "./Attempts"
 import type { Attempt, Held } from "./Attempts"
 import type { CommitMode } from "./BrowserMode"
-import { DrawingNavigation, drawingOf } from "../DrawingNavigation"
-import type { Drawing } from "../DrawingNavigation"
+import * as CommitDrawing from "./CommitDrawing"
+import { drawingOf } from "../DrawingNavigation"
 import * as Emulated from "./Emulated"
 import { envelopeOf, sourceKey } from "./Envelope"
 import type { Claims } from "./Envelope"
-import { handlerOf, listening } from "./Handlers"
-import { isCommit } from "../Navigation"
-import type { Decision, NavigationHandler, NavigationKind, NavigationRequest, RouterInfo } from "../Navigation"
+import { listening } from "./Handlers"
+import * as Inputs from "./Inputs"
+import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo } from "../Navigation"
 import * as Native from "./Native"
-import { makeRunner } from "../Runner"
-import { positionsFor } from "./Scroll"
+import * as Scroll from "./Scroll"
 
 // What the router hears of the browser's history: each `navigate` event, taken by the
 // router to decide, held as the commit mode says, or left to the browser.
+
+/** The listener's pieces, each from its layer: built when it starts listening, only here. */
+const pieces = Layer.mergeAll(Native.layer, Emulated.layer).pipe(
+  Layer.provideMerge(Layer.mergeAll(Attempts.layer, CommitDrawing.layer)),
+  Layer.provideMerge(Scroll.layer),
+  Layer.provideMerge(Inputs.runnerLayer),
+)
 
 export const listen = (deps: {
   readonly navigation: typeof globalThis.navigation
@@ -26,30 +32,15 @@ export const listen = (deps: {
 }) =>
 (handler: NavigationHandler) =>
   Effect.gen(function*() {
-    const { navigation, claims } = deps
-    const runner = yield* makeRunner(handler)
-    const handle = handlerOf(runner.fork)
-    const attempts = yield* Attempts.make({ runner, navigation, claims })
-    const { keepPosition, scrolled } = yield* positionsFor(navigation, deps.window)
-
-    /** Draws what was decided, with the drawing of the event that started it, then
-     * puts the scroll back. Not tied to the event's signal: a screen being drawn is
-     * drawn whole. */
-    const drawn = (decided: Option.Option<Decision>, event: NavigateEvent, drawing: Drawing): Effect.Effect<void> =>
-      Option.match(Option.filter(decided, isCommit), {
-        onNone: () => scrolled(event),
-        onSome: (commit) => Effect.andThen(Effect.provideService(commit.render, DrawingNavigation, Option.some(drawing)), Bool.match(commit.inPlace, {
-          // The same screen, updated: the page stays where the reader left it.
-          onTrue: () => Effect.void,
-          onFalse: () => scrolled(event),
-        })),
-      })
-    const commitHandler = (decided: Option.Option<Decision>, event: NavigateEvent, drawing: Drawing) =>
-      handle(drawn(decided, event, drawing))
-
-    const emulated = Emulated.make({ runner, navigation, claims, keepPosition })
+    const { navigation } = deps
+    const listener = yield* Layer.build(pieces.pipe(Layer.provideMerge(Inputs.layer({ ...deps, handler }))))
+    const { runner, handle } = Context.get(listener, Inputs.HistoryRunner)
+    const attempts = Context.get(listener, Attempts.HeldAttempts)
+    const { keepPosition } = Context.get(listener, Scroll.ScrollPositions)
+    const { drawn, commitHandler } = Context.get(listener, CommitDrawing.CommitDrawing)
+    const emulated = Context.get(listener, Emulated.EmulatedCommits)
     const hold: { readonly [Mode in CommitMode]: (held: Held) => void } = {
-      native: Native.make({ runner, handle, claims, attempts, keepPosition, commitHandler }),
+      native: Context.get(listener, Native.NativeCommits).hold,
       emulated: emulated.replayed,
     }
 

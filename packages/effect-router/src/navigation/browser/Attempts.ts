@@ -1,10 +1,9 @@
-import { Effect, Exit, Fiber, FiberHandle, MutableRef, Option } from "effect"
+import { Context, Effect, Exit, Fiber, FiberHandle, Layer, MutableRef, Option } from "effect"
 import type { Drawing } from "../DrawingNavigation"
 import { quiet, wrapInfo } from "./Envelope"
-import type { Claims } from "./Envelope"
 import { abandoned } from "../Navigation"
 import type { Decision, NavigationKind, NavigationRequest, RouterInfo } from "../Navigation"
-import type { Runner } from "../Runner"
+import { HistoryRunner, ListenerInputs } from "./Inputs"
 
 // The decision a held navigation is waiting for, and who owns it: the event that
 // started it, or, once a navigation that is not the router's to decide (a fragment, an
@@ -46,12 +45,9 @@ interface Replay {
   readonly envelope: object
 }
 
-export const make = Effect.fnUntraced(function*(deps: {
-  readonly runner: Runner
-  readonly navigation: typeof globalThis.navigation
-  readonly claims: Pick<Claims, "unlessClaimed">
-}) {
-  const { runner, navigation } = deps
+export const make = Effect.fnUntraced(function*() {
+  const { navigation, claims } = yield* ListenerInputs
+  const { runner } = yield* HistoryRunner
   const waiting = MutableRef.make(Option.none<Waiting>())
   const replay = MutableRef.make(Option.none<Replay>())
   const resumeHandle = yield* FiberHandle.make<void, never>()
@@ -76,7 +72,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       resumeLater(Effect.asVoid(Effect.andThen(Effect.yieldNow, Effect.when(
         Effect.sync(() => {
           const result = navigation.navigate(request.url.href, { history: kind, state: request.entryState, info: envelope })
-          result.committed?.catch(deps.claims.unlessClaimed(envelope, () => {
+          result.committed?.catch(claims.unlessClaimed(envelope, () => {
             MutableRef.update(replay, Option.filter((one) => one.envelope !== envelope))
             discard(attempt)
           }))
@@ -137,3 +133,8 @@ export const make = Effect.fnUntraced(function*(deps: {
 })
 
 export type Attempts = Effect.Success<ReturnType<typeof make>>
+
+/** The decisions the router started and still waits for, and their replays. */
+export class HeldAttempts extends Context.Service<HeldAttempts, Attempts>()("effect-router/navigation/browser/HeldAttempts") {}
+
+export const layer = Layer.effect(HeldAttempts, make())
