@@ -1,5 +1,6 @@
 import { Boolean as Bool, Clock, Deferred, Effect, Match as Matching, Option, Schema } from "effect"
 import type { Stream } from "effect"
+import { orSettle, settled, settleWhen } from "../Settled"
 import { LoadDefect, LoadFailed } from "../errors"
 import type { RouteId } from "../Ids"
 import type { Metadata } from "../Query"
@@ -61,14 +62,19 @@ export const make = Effect.fnUntraced(function*() {
   const decide = (key: string, asked: AnyRouteQuery, kind: Kind, decision: Effect.Effect<Option.Option<unknown>>) =>
     Effect.suspend(() => {
       const query = asked.source.definition
-      const existing = decisions.get(key)
-      if (existing) {
-        const matches = kind === "failure" ? sameQueryContract : sameQueryData
-        return existing.kind === kind && matches(existing.query, query) ? Deferred.await(existing.result) : Effect.succeedNone
-      }
-      const result = Deferred.makeUnsafe<Option.Option<unknown>>()
-      decisions.set(key, { query, kind, result })
-      return Effect.onExit(decision, (exit) => Deferred.done(result, exit))
+      const matches = Matching.value(kind).pipe(Matching.when("failure", () => sameQueryContract), Matching.orElse(() => sameQueryData))
+      return Option.match(Option.fromUndefinedOr(decisions.get(key)), {
+        // Taken already: the same decision, for a reader of the same kind and contract.
+        onSome: (existing) => Bool.match(existing.kind === kind && matches(existing.query, query), {
+          onTrue: () => Deferred.await(existing.result),
+          onFalse: () => Effect.succeedNone,
+        }),
+        onNone: () => {
+          const result = Deferred.makeUnsafe<Option.Option<unknown>>()
+          decisions.set(key, { query, kind, result })
+          return Effect.onExit(decision, (exit) => Deferred.done(result, exit))
+        },
+      })
     })
 
   // Accepted -----------------------------------------------------------------
@@ -83,10 +89,14 @@ export const make = Effect.fnUntraced(function*() {
     const now = clock.currentTimeMillisUnsafe()
     const at = Math.min(now, Option.getOrElse(received.receivedAt, () => now))
     const usable = () => current() && remainingAt(received.entry.lifetime, at, clock.currentTimeMillisUnsafe()).usableFor !== 0
-    const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw)
-    for (const one of Option.toArray(value)) {
-      if (!usable() || (yield* store.version(key)) !== version) return Option.none()
-      if (!(yield* claimSnapshot(store, key, asked.source.definition.success)) || !usable()) return Option.none()
+    type Taken = { readonly value: unknown; readonly kept: boolean; readonly at: number }
+    const nothing = () => Effect.succeed(Option.none<Taken>())
+    /** Still at the version it had, and its answer still usable. */
+    const unchanged = Effect.map(store.version(key), (now) => usable() && now === version)
+    return yield* settled(Effect.gen(function*() {
+      const one = yield* orSettle(yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw), nothing)
+      yield* settleWhen(!(yield* unchanged), nothing)
+      yield* settleWhen(!(yield* claimSnapshot(store, key, asked.source.definition.success)) || !usable(), nothing)
       const put = yield* store.adopt(key, one, {
         lifetime: received.entry.lifetime,
         receivedAt: at,
@@ -98,16 +108,19 @@ export const make = Effect.fnUntraced(function*() {
       // Not taken, and nothing written since: the cache keeps nothing. The value is
       // still the render's answer, as it came.
       // Its lifetime counts from when the page received it.
-      if ((put || (yield* store.version(key)) === version) && usable()) return Option.some({ value: one, kept: put, at })
-    }
-    return Option.none<{ readonly value: unknown; readonly kept: boolean; readonly at: number }>()
+      const taken = put ? usable() : yield* unchanged
+      return Option.some<Taken>({ value: one, kept: put, at }).pipe(Option.filter(() => taken))
+    }))
   })
   /** An entry of the first screen: put in the cache, or, by a cache that keeps nothing,
    * taken as the render's one answer for the first decision, as its `no-store` data is. */
   const accept = (key: string, asked: AnyRouteQuery, received: Received, raw: unknown) =>
     decide(key, asked, "held", Effect.flatMap(store.version(key), (version) =>
       Effect.map(acceptAt(key, asked, received, raw, version), Option.map((taken) => {
-        if (!taken.kept) first.once(key, asked, taken.value, true, received.entry.lifetime, taken.at)
+        Bool.match(taken.kept, {
+          onTrue: () => undefined,
+          onFalse: () => first.once(key, asked, taken.value, true, received.entry.lifetime, taken.at),
+        })
         return taken.value
       }))))
 
@@ -118,49 +131,60 @@ export const make = Effect.fnUntraced(function*() {
     | { readonly _tag: "Once"; readonly value: unknown; readonly storable: boolean; readonly lifetime: Lifetime; readonly at: number }
     | { readonly _tag: "Failure"; readonly forRoute: (routeId: RouteId) => LoadErrorData }
   const answers = new Map<string, { readonly query: Metadata; readonly answer: FirstAnswer }>()
-  const answerFor = (key: string, asked: AnyRouteQuery) => {
-    const entry = answers.get(key)
-    if (!entry) return undefined
-    const matches = entry.answer._tag === "Failure" ? sameQueryContract : sameQueryData
-    return matches(entry.query, asked.source.definition) ? entry.answer : undefined
-  }
+  /** The first screen's answer of `key`, for a reader of its data (of its error
+   * contract, for a failure). */
+  const answerFor = (key: string, asked: AnyRouteQuery): Option.Option<FirstAnswer> =>
+    Option.map(Option.filter(Option.fromUndefinedOr(answers.get(key)), (entry) =>
+      Matching.value(entry.answer).pipe(
+        Matching.tag("Failure", () => sameQueryContract),
+        Matching.orElse(() => sameQueryData),
+      )(entry.query, asked.source.definition)), (entry) => entry.answer)
   const acceptFailure = (key: string, asked: AnyRouteQuery, raw: unknown) =>
     decide(key, asked, "failure", Effect.gen(function*() {
       const version = yield* store.version(key)
-      const error = yield* decoded(Schema.toCodecJson(asked.source.definition.error), raw)
-      if (Option.isNone(error) || (yield* store.version(key)) !== version) return Option.none()
-      answers.set(key, { query: asked.source.definition, answer: {
-        _tag: "Failure", forRoute: (routeId) => new LoadFailed({ routeId, error: error.value }),
-      } })
+      const decodedError = yield* decoded(Schema.toCodecJson(asked.source.definition.error), raw)
+      const unchanged = (yield* store.version(key)) === version
+      const error = Option.filter(decodedError, () => unchanged)
+      for (const value of Option.toArray(error)) {
+        answers.set(key, { query: asked.source.definition, answer: {
+          _tag: "Failure", forRoute: (routeId) => new LoadFailed({ routeId, error: value }),
+        } })
+      }
       return error
     }))
   const first = {
     shipped: (key: string, asked: AnyRouteQuery, value: unknown) => {
-      if (answers.has(key)) return
-      for (const stamp of Option.toArray(store.snapshot(key, value))) {
+      for (const stamp of Option.toArray(Option.filter(store.snapshot(key, value), () => !answers.has(key)))) {
         answers.set(key, { query: asked.source.definition, answer: { _tag: "Held", value, version: stamp.version } })
       }
     },
     defect: (key: string, asked: AnyRouteQuery) => {
-      if (!answers.has(key)) answers.set(key, { query: asked.source.definition, answer: { _tag: "Failure", forRoute: LoadDefect.fromServer } })
+      // The first answer stays: a defect told after it changes nothing.
+      answers.set(key, answers.get(key) ?? { query: asked.source.definition, answer: { _tag: "Failure", forRoute: LoadDefect.fromServer } })
     },
     once: (key: string, asked: AnyRouteQuery, value: unknown, storable: boolean, lifetime: Lifetime, at: number) => {
       answers.set(key, { query: asked.source.definition, answer: { _tag: "Once", value, storable, lifetime, at } })
     },
     /** The render's own answer, while its committed version still supplies the read. */
     wasShipped: (key: string, asked: AnyRouteQuery) => {
-      const answer = answerFor(key, asked)
-      return answer?._tag === "Held" && Option.exists(store.snapshot(key, answer.value), (stamp) => stamp.version === answer.version)
+      return Option.exists(answerFor(key, asked), (answer) => answer._tag === "Held" &&
+        Option.exists(store.snapshot(key, answer.value), (stamp) => stamp.version === answer.version))
     },
     failureOf: (key: string, asked: AnyRouteQuery, routeId: RouteId): Option.Option<LoadErrorData> => {
-      const answer = answerFor(key, asked)
-      return answer?._tag === "Failure" ? Option.some(answer.forRoute(routeId)) : Option.none()
+      return Option.flatMap(answerFor(key, asked), (answer) => Matching.value(answer).pipe(
+        Matching.tag("Failure", ({ forRoute }) => Option.some(forRoute(routeId))),
+        Matching.orElse(() => Option.none()),
+      ))
     },
     onceOf: (key: string, asked: AnyRouteQuery) => {
-      const answer = answerFor(key, asked)
-      if (answer?._tag !== "Once") return Option.none()
-      if (answer.storable && remainingAt(answer.lifetime, answer.at, clock.currentTimeMillisUnsafe()).usableFor === 0) return Option.none()
-      return Option.some(answer)
+      return Option.filter(
+        Option.flatMap(answerFor(key, asked), (answer) => Matching.value(answer).pipe(
+          Matching.tag("Once", (once) => Option.some(once)),
+          Matching.orElse(() => Option.none()),
+        )),
+        // One the cache could keep goes by its lifetime: used up, it is no answer.
+        (once) => !once.storable || remainingAt(once.lifetime, once.at, clock.currentTimeMillisUnsafe()).usableFor !== 0,
+      )
     },
     end: () => {
       answers.clear()
