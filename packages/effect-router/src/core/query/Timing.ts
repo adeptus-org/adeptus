@@ -1,8 +1,9 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, MutableRef, Option, Ref } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, MutableRef, Option, Ref } from "effect"
 import * as Freshness from "../Freshness"
 import type { FreshnessMode } from "../Route"
 import type { Fetch, Metadata } from "../Query"
 import { LoadAttempt } from "../store/LoadAttempt"
+import { remainingAt } from "../Store"
 import type { Lifetime } from "../Store"
 
 /** An entry's timing as its query reads it: what the response said (or its
@@ -85,7 +86,9 @@ export const timedLoad = (key: string, timing: LoadTiming): TimedLoad => {
         MutableRef.set(latest, mine)
         let remote: Option.Option<Freshness.Freshness> = Option.none()
         const respond: Fetch["respond"] = Object.assign((response: Response | Headers) => {
-          MutableRef.set(mine.said, Option.filter(Freshness.fromResponse(response), () => timing.mode === "http"))
+          // A query timed by its own `staleTime` takes nothing else of the response's
+          // timing, but a `no-store` it always takes: what nobody may keep is never kept.
+          MutableRef.set(mine.said, Option.filter(Freshness.fromResponse(response), (said) => timing.mode === "http" || !said.keep))
         }, { restrict: (bound: Freshness.Freshness) => { remote = Freshness.combined(remote, Option.some(bound)) } })
         const { bound, data, revisions } = yield* capture(timing.ownMillis, run(respond))
         MutableRef.set(mine.bound, Freshness.combined(bound, remote))
@@ -111,6 +114,8 @@ export interface Read {
   readonly keep: boolean
   readonly version: string
   readonly lifetime: Lifetime
+  /** When `lifetime` was told, by this machine's clock. */
+  readonly at: number
 }
 
 /** The shorter of two lifetimes: fresh, and usable, for as long as both are. One
@@ -123,12 +128,12 @@ export const shorterLifetime = (a: Lifetime, b: Lifetime): Lifetime => ({
   )),
 })
 
-/** How long what was built from these reads may be reused, as each read was told:
- * no longer than its own time or than any entry it read, and not at all past one
- * `no-store`. */
-export const boundByReads = (read: ReadonlyMap<string, Read>, ownMillis: number): Option.Option<Freshness.Freshness> => {
+/** How long what was built from these reads may be reused, at `now`: no longer than
+ * its own time or than what each entry it read has left by then, and not at all past
+ * one `no-store`. */
+export const boundByReads = (read: ReadonlyMap<string, Read>, ownMillis: number, now: number): Option.Option<Freshness.Freshness> => {
   const reads = [...read.values()]
-  return bound(reads, reads.map((one) => one.lifetime), ownMillis)
+  return bound(reads, reads.map((one) => remainingAt(one.lifetime, one.at, now)), ownMillis)
 }
 
 /** Read from one entry that may not be kept: neither is what was built from it. */
@@ -160,7 +165,7 @@ const capture = <A, E, R>(ownMillis: number, run: Effect.Effect<A, E, R>) =>
     const data = yield* Effect.provideService(run, Reads, Option.some(reads))
     const read = yield* Ref.get(reads)
     const revisions = new Map([...read].map(([dep, { version }]) => [dep, version]))
-    return { data, bound: boundByReads(read, ownMillis), revisions }
+    return { data, bound: boundByReads(read, ownMillis, yield* Clock.currentTimeMillis), revisions }
   })
 
 /** How a fetch asks the browser's HTTP cache: to check with the server when the data

@@ -7,7 +7,7 @@ export * from "./query/Timing"
 import * as Freshness from "./Freshness"
 import type { FreshnessMode } from "./Route"
 import { InvalidQueryArgs, QueryLayerClosed } from "./errors"
-import { fromPorts } from "./Store"
+import { fromPorts, remainingAt } from "./Store"
 import { cacheOwner } from "./CacheKey"
 import { Cache } from "./Cache"
 import { Loads } from "./Loads"
@@ -222,8 +222,9 @@ export const read = <Args, A, E, R>(
           version: previous?.version ?? version,
           lifetime: Option.match(Option.fromUndefinedOr(previous), {
             onNone: () => got.lifetime,
-            onSome: (previous) => shorterLifetime(previous.lifetime, got.lifetime),
+            onSome: (previous) => shorterLifetime(remainingAt(previous.lifetime, previous.at, got.at), got.lifetime),
           }),
+          at: got.at,
         })
       })
     }

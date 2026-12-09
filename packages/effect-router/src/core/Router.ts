@@ -302,6 +302,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       awaitShipped,
       shownOver: Optimism.shownOver(overlays),
       arrived: Optimism.arrived(overlays),
+      onceOf: shipped.first.onceOf,
       persistData: entryRetention.persistData,
       persistResource: entryRetention.persistResource,
     })
@@ -327,6 +328,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       refreshBehind,
       arrived: Optimism.arrived(overlays),
       shownOver: Optimism.shownOver(overlays),
+      expired: shipped.releaseExpired,
     })
     const runs = Runs.make({ now, publishWith })
 

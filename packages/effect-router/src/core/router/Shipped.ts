@@ -1,4 +1,4 @@
-import { Boolean as Bool, Deferred, Effect, Match as Matching, Option, Schema } from "effect"
+import { Boolean as Bool, Clock, Deferred, Effect, Match as Matching, Option, Schema } from "effect"
 import type { Stream } from "effect"
 import { LoadDefect, LoadError, LoadFailed } from "../errors"
 import type { RouteId } from "../Ids"
@@ -28,7 +28,7 @@ import type { LoadErrorData } from "./State"
 export const Arrival = Schema.Union([
   Schema.TaggedStruct("Missing", {}),
   Schema.TaggedStruct("Adopted", {}),
-  Schema.TaggedStruct("Delivered", { value: Schema.Unknown, lifetime: Lifetime }),
+  Schema.TaggedStruct("Delivered", { value: Schema.Unknown, lifetime: Lifetime, at: Schema.Number }),
   Schema.TaggedStruct("Failed", { error: LoadError }),
 ]).pipe(Schema.toTaggedUnion("_tag"))
 export type Arrival = typeof Arrival.Type
@@ -76,7 +76,19 @@ interface Reservation {
  * they come, and the first screen's answers, failures and `no-store` values. */
 export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
+  const clock = yield* Clock.Clock
   const reserved = new Map<string, Reservation>()
+  /** Reserved keys made old (an action saved over them) are no longer the render's to
+   * answer: what it was still sending is older. Their readers load them as any other. */
+  const releaseExpired = (keys: ReadonlyArray<string>) =>
+    Effect.forEach(keys, (key) =>
+      Option.match(Option.fromUndefinedOr(reserved.get(key)), {
+        onNone: () => Effect.void,
+        onSome: (reservation) =>
+          Effect.map(Deferred.succeed(reservation.arrived, Option.none()), (released) => {
+            if (released && reserved.get(key) === reservation) reserved.delete(key)
+          }),
+      }), { discard: true })
   // Decided ------------------------------------------------------------------
 
   // What was decided of each key a render shipped: the first to ask decides (put it,
@@ -121,19 +133,26 @@ export const make = Effect.fnUntraced(function*() {
       })
       // Not taken, and nothing written since: the cache keeps nothing. The value is
       // still the render's answer, as it came.
-      if (put || (yield* store.version(key)) === version) return Option.some({ value: one, kept: put })
+      // Its lifetime counts from when the page received it.
+      const at = Option.getOrElse(received.receivedAt, () => clock.currentTimeMillisUnsafe())
+      if (put || (yield* store.version(key)) === version) return Option.some({ value: one, kept: put, at })
     }
-    return Option.none<{ readonly value: unknown; readonly kept: boolean }>()
+    return Option.none<{ readonly value: unknown; readonly kept: boolean; readonly at: number }>()
   })
+  /** An entry of the first screen: put in the cache, or, by a cache that keeps nothing,
+   * taken as the render's one answer for the first decision, as its `no-store` data is. */
   const accept = (key: string, asked: AnyRouteQuery, received: Received, raw: unknown) =>
     decide(key, asked, "held", Effect.flatMap(store.version(key), (version) =>
-      Effect.map(acceptAt(key, asked, received, raw, version), Option.flatMap((taken) => Option.as(Option.liftPredicate(taken, (taken) => taken.kept), taken.value)))))
+      Effect.map(acceptAt(key, asked, received, raw, version), Option.map((taken) => {
+        if (!taken.kept) first.once(key, asked, taken.value, true, received.entry.lifetime, taken.at)
+        return taken.value
+      }))))
 
   // The first screen ---------------------------------------------------------
 
   type FirstAnswer =
     | { readonly _tag: "Held"; readonly value: unknown; readonly version: string }
-    | { readonly _tag: "Once"; readonly value: unknown; readonly storable: boolean }
+    | { readonly _tag: "Once"; readonly value: unknown; readonly storable: boolean; readonly lifetime: Lifetime; readonly at: number }
     | { readonly _tag: "Failure"; readonly forRoute: (routeId: RouteId) => LoadErrorData }
   const answers = new Map<string, { readonly query: Metadata; readonly answer: FirstAnswer }>()
   const answerFor = (key: string, asked: AnyRouteQuery) => {
@@ -162,8 +181,8 @@ export const make = Effect.fnUntraced(function*() {
     defect: (key: string, asked: AnyRouteQuery) => {
       if (!answers.has(key)) answers.set(key, { query: asked.source.definition, answer: { _tag: "Failure", forRoute: LoadDefect.fromServer } })
     },
-    once: (key: string, asked: AnyRouteQuery, value: unknown, storable: boolean) => {
-      answers.set(key, { query: asked.source.definition, answer: { _tag: "Once", value, storable } })
+    once: (key: string, asked: AnyRouteQuery, value: unknown, storable: boolean, lifetime: Lifetime, at: number) => {
+      answers.set(key, { query: asked.source.definition, answer: { _tag: "Once", value, storable, lifetime, at } })
     },
     /** The render's own answer, while its committed version still supplies the read. */
     wasShipped: (key: string, asked: AnyRouteQuery) => {
@@ -193,7 +212,7 @@ export const make = Effect.fnUntraced(function*() {
           onNone: () => missing,
           onSome: (taken): LateDecision => Bool.match(taken.kept, {
             onTrue: () => adopted,
-            onFalse: () => ({ _tag: "Delivered", value: taken.value, lifetime: received.entry.lifetime }),
+            onFalse: () => ({ _tag: "Delivered", value: taken.value, lifetime: received.entry.lifetime, at: taken.at }),
           }),
         })),
       Failure: ({ error }) =>
@@ -270,7 +289,7 @@ export const make = Effect.fnUntraced(function*() {
       : decision
   })
 
-  return { accept, acceptFailure, decide, first, reserve, isReserved, arrive, releaseReserved, endReservations, awaitShipped }
+  return { accept, acceptFailure, decide, first, reserve, isReserved, arrive, releaseReserved, releaseExpired, endReservations, awaitShipped }
 })
 
 export type Shipped = Effect.Success<ReturnType<typeof make>>

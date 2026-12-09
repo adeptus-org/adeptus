@@ -19,7 +19,7 @@ import type { Found, State } from "./State"
 
 /** An answer as the entry retains it: what it shows, whether anybody may keep it, and
  * the time it had left as it was read. */
-export type Retained = Pick<CacheRead, "data" | "storable" | "lifetime">
+export type Retained = Pick<CacheRead, "data" | "storable" | "lifetime" | "at">
 
 /** What an entry kept of a screen, drawn again on a return to it: the page's data,
  * already stale, and its resources' values by the key each is read under now. */
@@ -56,28 +56,42 @@ export const make = Effect.fnUntraced(function*(deps: {
       )
       const base = Option.getOrElse(Option.liftPredicate(entry, Predicate.isObjectOrArray), () => ({}))
       for (const written of Option.toArray(next)) {
-        backend.setState({ ...base, [STATE_KEY]: { ...written, identity: MutableRef.get(identity) } })
+        // One the entry cannot keep (its limit, a value it cannot clone) takes the
+        // router's part away instead: an older copy is never drawn in its place.
+        const kept = backend.setState({ ...base, [STATE_KEY]: { ...written, identity: MutableRef.get(identity) } })
+        if (!kept) backend.setState(Object.fromEntries(Object.entries(base).filter(([name]) => name !== STATE_KEY)))
       }
     })
 
-  /** When an answer may be drawn no more, by this clock: `null` for as long as nothing replaces it. */
-  const usableUntil = (lifetime: Lifetime): number | null =>
-    Option.getOrNull(Option.map(Option.fromNullOr(lifetime.usableFor), (left) => clock.currentTimeMillisUnsafe() + left))
+  /** When an answer may be drawn no more, by this clock, counted from when its lifetime
+   * was told (an encoder's time is not added to it): `null` for as long as nothing replaces it. */
+  const usableUntil = (answer: Retained): number | null =>
+    Option.getOrNull(Option.map(Option.fromNullOr(answer.lifetime.usableFor), (left) => answer.at + left))
+
+  // The latest answer asked to be written to each place of an entry (its data, or a
+  // resource of it): one whose encoder ends after a later one was asked writes nothing.
+  const latest = new Map<string, number>()
+  const asks = MutableRef.make(0)
 
   /** Writes an answer to the entry, encoded with its schema, while the screen, the
-   * entry and the session it was shown in are still there once its encoder ends. One
-   * nobody may keep (`no-store`) takes the entry's copy away instead. */
+   * entry and the session it was shown in are still there once its encoder ends, and
+   * no later answer was asked to be written there meanwhile. One nobody may keep
+   * (`no-store`) takes the entry's copy away instead. */
   const retain = Effect.fnUntraced(function*(
-    href: string, screenId: ScreenId, schema: Codec, answer: Retained,
+    href: string, slot: string, screenId: ScreenId, schema: Codec, answer: Retained,
     merge: (own: OwnState, snapshot: Option.Option<Snapshot>) => Option.Option<OwnState>,
   ) {
+    const place = `${href}\u0000${slot}`
+    const ask = MutableRef.incrementAndGet(asks)
+    latest.set(place, ask)
     const here = () => now().screen.screenId === screenId && address(backend.currentUrl()) === href
     const session = MutableRef.get(identity)
     const entryId = backend.currentEntryId?.()
-    const unmoved = () => here() && MutableRef.get(identity) === session && backend.currentEntryId?.() === entryId
+    const unmoved = () =>
+      here() && MutableRef.get(identity) === session && backend.currentEntryId?.() === entryId && latest.get(place) === ask
     const snapshot = yield* Option.match(Option.liftPredicate(answer, (answer) => answer.storable), {
       onNone: () => Effect.succeed(Option.none<Snapshot>()),
-      onSome: (kept) => Effect.map(encoded(schema, kept.data), Option.map((value): Snapshot => ({ value, usableUntil: usableUntil(kept.lifetime) }))),
+      onSome: (kept) => Effect.map(encoded(schema, kept.data), Option.map((value): Snapshot => ({ value, usableUntil: usableUntil(kept) }))),
     })
     // A value its encoder refuses is not written; one nobody may keep is taken away.
     const written = Option.isSome(snapshot) || !answer.storable
@@ -89,7 +103,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     const href = address(url)
     const shows = Option.exists(pageOf(now().screen), (page) => page.key === key && page.screenId === screenId)
     for (const schema of Option.toArray(Option.filter(persistedCodecOf(found, url), () => shows))) {
-      yield* retain(href, screenId, schema, answer, (own, snapshot) =>
+      yield* retain(href, "data", screenId, schema, answer, (own, snapshot) =>
         Option.match(snapshot, {
           onSome: (snapshot) => Option.some({ ...own, data: { href, key, ...snapshot } }),
           onNone: () => Option.map(Option.liftPredicate(own, (own) => own.data !== undefined), ({ data: _, ...rest }) => rest),
@@ -103,7 +117,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   ) {
     const key = read.key
     for (const schema of Option.toArray(Option.liftPredicate(read.codec, () => route.persists))) {
-      yield* retain(href, screenId, schema, answer, (own, snapshot) =>
+      yield* retain(href, `resource:${name}`, screenId, schema, answer, (own, snapshot) =>
         Option.match(snapshot, {
           onSome: (snapshot) => Option.some({ ...own, resources: { ...own.resources, [name]: { ...snapshot, key } } }),
           onNone: () =>
@@ -148,7 +162,7 @@ export const make = Effect.fnUntraced(function*(deps: {
             Effect.map(resourcesOf(found, url, data, own), (resources) =>
               Option.some<Restored>({
                 key,
-                answer: { data, source: "stale-cache", keep: true, storable: true, lifetime: leftOf(kept), builtFrom: [] },
+                answer: { data, source: "stale-cache", keep: true, storable: true, lifetime: leftOf(kept), at: clock.currentTimeMillisUnsafe(), builtFrom: [] },
                 resources,
               })),
         })),

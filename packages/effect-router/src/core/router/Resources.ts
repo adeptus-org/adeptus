@@ -1,10 +1,11 @@
-import { Boolean as Bool, Effect, Fiber, FiberSet, Option, Result, Scope } from "effect"
+import { Boolean as Bool, Clock, Effect, Fiber, FiberSet, Option, Result, Scope } from "effect"
 import { Navigation } from "../../navigation/Navigation"
 import type { ScreenId } from "../Ids"
 import type { MountedRoute, Resource } from "../Route"
 import { boundResource, isRouteQuery } from "../RouteQuery"
 import { holdsRedacted } from "../redacted"
 import { fromPorts } from "../Store"
+import { remainingAt } from "../Store"
 import type { CacheRead, Lifetime } from "../Store"
 import type { Retained } from "./EntryRetention"
 import { address, dataKeyOf } from "./Addresses"
@@ -20,6 +21,7 @@ import type { Changed } from "./Screens"
 import { Arrival } from "./Shipped"
 import { layoutsOf } from "./State"
 import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown, State } from "./State"
+import { drawnThenRetained } from "./Refresh"
 
 /** The loads of a navigation's resources started before it commits, by key. */
 export interface Started {
@@ -59,6 +61,8 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly resourceRead: (owner: Found, url: URL, name: string, resource: Resource, retained?: Set<string>) => Effect.Effect<ResourceRead>
   /** Whether a server's render is still sending the key: whoever would load it waits instead. */
   readonly isReserved: (key: string, query: string) => boolean
+  /** What a server's render answered a key with for the first screen, when no cache keeps it. */
+  readonly onceOf: (key: string, asked: ResourceRead["asked"]) => Option.Option<{ readonly value: unknown; readonly storable: boolean; readonly lifetime: Lifetime; readonly at: number }>
   readonly awaitShipped: (key: string, asked: ResourceRead["asked"], routeId: Found["route"]["id"]) => Effect.Effect<Arrival>
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) => Effect.Effect<void>
   readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, answer: Retained) => Effect.Effect<void>
@@ -71,6 +75,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   const backend = yield* Navigation
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
+  const clock = yield* Clock.Clock
   const { delivers, screenFibers, now, modify, publishWith, generation, mounted, liveOwner, readKey, read, resourceRead, isReserved, awaitShipped, persistData, persistResource } = deps
   // Resource bindings belong to the match that will be mounted. Preparing a
   // concurrent navigation must never change the bindings of the visible screen.
@@ -98,6 +103,7 @@ export const make = Effect.fnUntraced(function*(deps: {
           // On a server (no `resources`) it starts even when the store holds it: its
           // answer, and the time it has left, are what the render ships.
           const held = isReserved(read.key, read.asked.source.definition.name) || into.loads.has(read.key) ||
+            Option.isSome(onceHeld(read)) ||
             (delivers && Option.isSome(store.peek(read.key)))
           yield* Effect.when(
             Effect.gen(function*() {
@@ -113,6 +119,15 @@ export const make = Effect.fnUntraced(function*(deps: {
     )
 
 
+  /** What the render answered a resource with, held as memory would hold it fresh:
+   * drawn at once, and not loaded again. */
+  // Only an entry its response let be kept: a `no-store` answer was for the level
+  // that asked for it, and a resource of its key asks for itself.
+  const onceHeld = (read: ResourceRead) =>
+    Option.map(Option.filter(deps.onceOf(read.key, read.asked), (once) => once.storable), (once) => ({
+      data: once.value, stale: false, lifetime: remainingAt(once.lifetime, once.at, clock.currentTimeMillisUnsafe()),
+    }))
+
   /** A level's resources, bound to the match that will be mounted: what each shows
    * now (what memory holds is Ready at once, so Back finds it as it was; the rest
    * Loading), and the loads of those it does not hold fresh. One started for this
@@ -124,7 +139,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       ([name, resource]) =>
         Effect.map(resourceRead(found, url, name, resource, early.keys), (read) => {
           owner.resources.set(name, read)
-          return { name, read, held: read.keyError ? Option.none() : Option.orElse(store.peek(read.key), () => keptOf(early, read.key)) }
+          return { name, read, held: read.keyError ? Option.none() : Option.orElse(store.peek(read.key), () => Option.orElse(onceHeld(read), () => keptOf(early, read.key))) }
         }),
     )
     const loads = bound.filter(({ held }) => !isFresh(held)).map(({ name, read, held }) =>
@@ -142,14 +157,15 @@ export const make = Effect.fnUntraced(function*(deps: {
     readonly layouts: ReadonlyArray<LayoutScreen>
     /** False for a no-store response: nothing of it goes to the history entry. */
     readonly storable: boolean
-    /** The time its answer had left as it was read: what the history entry keeps with it. */
+    /** The time its answer had left as it was read, at `at`: what the history entry keeps with it. */
     readonly lifetime: Lifetime
+    readonly at: number
     /** A new screen's id, or the id of the screen it updates in place. */
     readonly screenId: ScreenId
     /** Its resources' loads, started as soon as its data was here. */
     readonly early: Started
   }) {
-    const { data: loaded, layouts, storable, lifetime, screenId, early } = given
+    const { data: loaded, layouts, storable, lifetime, at, screenId, early } = given
     const key = dataKeyOf(found, url)
     const href = address(url)
     // Drawn with the changes still pending over it: never the base first.
@@ -173,10 +189,10 @@ export const make = Effect.fnUntraced(function*(deps: {
     // Started once the screen is drawn, for that screen only: another screen
     // interrupts the waiting, never the load, whose result stays in the cache.
     const persistHeld = Effect.andThen(
-      persistData(found, url, screenId, key, { data: loaded, storable, lifetime }),
+      persistData(found, url, screenId, key, { data: loaded, storable, lifetime, at }),
       Effect.when(
         Effect.forEach(held, ({ name, read, held }) =>
-          persistResource(found.route, href, screenId, read, name, { data: held.data, storable: true, lifetime: held.lifetime }), { discard: true }),
+          persistResource(found.route, href, screenId, read, name, { data: held.data, storable: true, lifetime: held.lifetime, at: clock.currentTimeMillisUnsafe() }), { discard: true }),
         Effect.succeed(storable),
       ),
     )
@@ -235,10 +251,10 @@ export const make = Effect.fnUntraced(function*(deps: {
       Missing: () => answered(true),
       Adopted: () => answered(false),
       // Drawn as it came, and kept in the entry as a read's answer would be.
-      Delivered: ({ value, lifetime }) =>
+      Delivered: ({ value, lifetime, at }) =>
         Effect.gen(function*() {
           for (const screenId of Option.toArray(Option.filter(page, () => bound()))) {
-            yield* persistResource(found.route, address(url), screenId, read, name, { data: value, storable: true, lifetime })
+            yield* persistResource(found.route, address(url), screenId, read, name, { data: value, storable: true, lifetime, at })
           }
           yield* deliver({ _tag: "Ready", value })
         }),
@@ -315,9 +331,11 @@ export const make = Effect.fnUntraced(function*(deps: {
   /** Loads a screen's data again behind it, in the router's scope. */
   const revalidate = (found: Found, url: URL, screenId: ScreenId) =>
     read(found, url, Option.none(), true).pipe(
-      Effect.tap((answer) => persistData(found, url, screenId, dataKeyOf(found, url), answer)),
-      Effect.flatMap((answer) => Effect.andThen(Effect.andThen(deps.arrived(dataKeyOf(found, url)), acceptRead(found, url, Option.some(screenId), answer)),
-        publishWith(({ screen }) => Option.map(Option.liftPredicate(screen, isScreen(screenId)), () => ({ source: "network" as const }))))),
+      // Drawn as it arrives; the entry's snapshot follows (a no-store one goes first).
+      Effect.tap((answer) => drawnThenRetained(answer,
+        Effect.andThen(Effect.andThen(deps.arrived(dataKeyOf(found, url)), acceptRead(found, url, Option.some(screenId), answer)),
+          Effect.asVoid(publishWith(({ screen }) => Option.map(Option.liftPredicate(screen, isScreen(screenId)), () => ({ source: "network" as const }))))),
+        persistData(found, url, screenId, dataKeyOf(found, url), answer))),
       keepShown,
       Effect.catchCause(reportDrawFailure),
       Effect.forkIn(generation().scope),

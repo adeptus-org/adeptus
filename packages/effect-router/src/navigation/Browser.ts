@@ -462,7 +462,7 @@ const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window
       activation: () => navigation.activation?.navigationType ?? "push",
       // A value that cannot be cloned, or over the browser's limit, is not written: the
       // entry keeps what it had, and the screen is built again from the URL next time.
-      setState: (state) => void writeState(state),
+      setState: (state) => Option.isSome(writeState(state)),
       listen,
       navigate: (url, { history = "auto", info, state, onAbort = () => undefined }) => {
         const envelope = wrapInfo(info)

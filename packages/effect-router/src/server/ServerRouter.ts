@@ -157,8 +157,9 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const prepare = Effect.gen(function*() {
       // A child MemoMap can reuse its parent's Store. Private layers need a new root.
       const memo = yield* Layer.makeMemoMap
-      // The request's cache: one that keeps nothing unless the handler says otherwise.
-      const cache = Layer.fresh(options.cache ?? Store.none)
+      // The request's cache: one that keeps nothing unless the handler says otherwise,
+      // built in the request's own MemoMap, where its `requestLayer` shares what they both use.
+      const cache = options.cache ?? Store.none
       const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(cache)))
       // The request's own store and history, built first: what its `requestLayer` is
       // built over, and so released last, after the services it gave.

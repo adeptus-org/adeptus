@@ -101,7 +101,9 @@ export class Navigation extends Context.Service<Navigation, {
   readonly currentState: () => unknown
   /** How the document itself was reached: a reload, a traversal, a push. */
   readonly activation: () => NavigationKind
-  readonly setState: (state: unknown) => void
+  /** Writes the current entry's state. False when the entry could not keep it (a value
+   * that cannot be cloned, a browser's limit): the entry keeps what it had. */
+  readonly setState: (state: unknown) => boolean
   readonly listen: (handler: NavigationHandler) => Effect.Effect<void, never, Scope.Scope>
   readonly navigate: (
     url: string,

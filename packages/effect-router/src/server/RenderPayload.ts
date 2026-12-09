@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Effect, MutableHashSet, Option, Schema } from "effect"
+import { Array as Arr, Clock, Context, Effect, MutableHashSet, Option, Schema } from "effect"
 import { RenderId } from "../renderer/Markers"
 import { inScript } from "../renderer/Html"
 import { queryNameOfKey } from "../core/query/Key"
@@ -74,15 +74,17 @@ export const entryOf = (
 
 type EncodedRead = { readonly entry: ShippedEntry; readonly data: unknown }
 
-/** A read's answer as an entry: its value, with the time it had left as it was read
- * and what it was built from, as the read told them. None if its value does not encode. */
+/** A read's answer as an entry: its value, with the time it has left as it is sent
+ * (what passed since it was read is taken off) and what it was built from, as the read
+ * told them. None if its value does not encode. */
 export const shipped = (
-  key: string, query: AnyRouteQuery, answer: Pick<Store.CacheRead, "data" | "lifetime" | "builtFrom">,
+  key: string, query: AnyRouteQuery, answer: Pick<Store.CacheRead, "data" | "lifetime" | "at" | "builtFrom">,
 ): Effect.Effect<Option.Option<EncodedRead>> =>
-  Effect.map(successOf(query, answer.data), Option.map((result) => ({
-    entry: entryOf(key, query, answer.lifetime, result, answer.builtFrom),
-    data: answer.data,
-  })))
+  Effect.map(Effect.all([successOf(query, answer.data), Clock.currentTimeMillis]), ([encoded, now]) =>
+    Option.map(encoded, (result) => ({
+      entry: entryOf(key, query, Store.remainingAt(answer.lifetime, answer.at, now), result, answer.builtFrom),
+      data: answer.data,
+    })))
 
 /** A shared key can represent several levels only when they all drew the same revision. */
 export const branchEntry = (reads: ReadonlyArray<LevelRead>) => {
@@ -112,9 +114,15 @@ export const onceAnswers = Effect.fnUntraced(function*(
       !read.keep && read.version === first.version && Object.is(read.data, first.data))
     const level = eligible ? branch.find(level => level.at.route.id === first.routeId) : undefined
     if (!level) return Effect.succeedNone
-    return Effect.map(encodedSuccess(level.query, first.data), Option.map(value => ({
-      datum: { key: first.key, query: level.query.source.definition.name, value, ...(first.storable ? { storable: true } : {}) }, inputs: first.inputs ?? [],
-    })))
+    return Effect.map(Effect.all([encodedSuccess(level.query, first.data), Clock.currentTimeMillis]), ([encoded, now]) =>
+      Option.map(encoded, (value) => {
+        // What its response let be kept goes with it, with the time it has left now.
+        const kept = Option.match(Option.liftPredicate(first, (read) => read.storable), {
+          onNone: () => ({}),
+          onSome: (read) => ({ storable: true, lifetime: Store.remainingAt(read.lifetime, read.at, now) }),
+        })
+        return { datum: { key: first.key, query: level.query.source.definition.name, value, ...kept }, inputs: first.inputs ?? [] }
+      }))
   }))
 
   const disclosed = new Set([

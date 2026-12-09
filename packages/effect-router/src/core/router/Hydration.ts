@@ -6,7 +6,7 @@ import { isRouteQuery } from "../RouteQuery"
 import type { AnyRouteQuery } from "../RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../ServerPayload"
 import { SessionIdentity } from "../Session"
-import { fromPorts } from "../Store"
+import { fromPorts, spent } from "../Store"
 import { detached } from "../services"
 import { dataKeyOf } from "./Addresses"
 import { claimSnapshot, decoded } from "./Entry"
@@ -74,7 +74,8 @@ export const make = Effect.fnUntraced(function*(deps: {
           const claimed = yield* claimSnapshot(store, key, asked.source.definition.success)
           const revoked = claimed && (yield* mine) && (yield* store.revoke(key, version, datum.observes))
           if (revoked && (yield* mine)) {
-            first.once(key, asked, one, datum.storable === true)
+            first.once(key, asked, one, datum.storable === true, datum.lifetime ?? spent,
+              shipped.receivedAt ?? (yield* Clock.currentTimeMillis))
             return Option.some(one)
           }
         }
