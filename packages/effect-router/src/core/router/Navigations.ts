@@ -562,11 +562,20 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
      * stands aside, its page drawn in its place, until a later screen has it), never
      * without its page's. */
     const viewsFor = (views: Effect.Success<typeof readyViews>, held: boolean): Effect.Effect<Result.Result<void, ViewUnavailable>> =>
-      Effect.map(Effect.all([Fiber.join(views.page), Fiber.join(views.layouts)]), ([page, layouts]) =>
-        Bool.match(held, {
-          onTrue: () => Result.flatMap(page, () => layouts),
-          onFalse: () => page,
-        }))
+      Bool.match(held, {
+        // Held: the first view that cannot be had is the answer, the others not waited for.
+        onTrue: () =>
+          Effect.raceAll([
+            viewFailure(views.page),
+            viewFailure(views.layouts),
+            Effect.map(Effect.all([Fiber.join(views.page), Fiber.join(views.layouts)]), ([page, layouts]) => Result.flatMap(page, () => layouts)),
+          ]),
+        // Not held: every view is waited for, but only the page's failure keeps it from drawing.
+        onFalse: () => Effect.map(Effect.all([Fiber.join(views.page), Fiber.join(views.layouts)]), ([page]) => page),
+      })
+    /** A view's failure, once it is known; never, if it is had. */
+    const viewFailure = (prepared: Prepared): Effect.Effect<Result.Result<void, ViewUnavailable>> =>
+      Effect.flatMap(Fiber.join(prepared), Result.match({ onFailure: (error) => Effect.succeed(Result.fail(error)), onSuccess: () => Effect.never }))
     /** Only data that came waits for its views: a failure is drawn without them. */
     const drawable = (chain: ChainLoaded, views: Effect.Effect<Result.Result<void, ViewUnavailable>>): Effect.Effect<Drawable> =>
       Result.match(chain.outcome, {
