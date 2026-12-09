@@ -6,7 +6,7 @@ import { Array as Arr, Option } from "effect"
 import type { RouteId } from "../../core/Ids"
 import { voidTags } from "../../renderer/Html"
 import { slotAttributes } from "../../renderer/Markers"
-import { isElement, isParent } from "../Dom"
+import { isElement, isParent } from "../../renderer/Nodes"
 
 /** An element a view marks for what the outlet puts inside it. */
 export interface Mark {

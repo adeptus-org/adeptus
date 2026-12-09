@@ -5,7 +5,7 @@ import type { AnyRoute } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
 import type { ActionRun, ActionRunStatus, OriginPhase, RouterState } from "../../core/router/screen/State"
 import { RouterState as RouterStateSchema } from "../../core/router/screen/State"
-import { isElement } from "../Dom"
+import { isElement } from "../../renderer/Nodes"
 
 /**
  * What the outlet writes on the elements that started something, for their own CSS:

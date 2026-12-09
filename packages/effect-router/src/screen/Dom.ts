@@ -33,4 +33,3 @@ export class Dom extends Context.Service<Dom, {
 /** What the service holds: its own shape, derived from its tag. */
 export type DomShape = Dom["Service"]
 
-export { isElement, isFocusable, isForm, isParent, isSubmitter } from "../renderer/Nodes"
