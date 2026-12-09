@@ -21,6 +21,7 @@ import { ScreenDrawing } from "../screen/Drawing"
 import { NavigationOperations } from "./Operations"
 import { ScreenResources } from "../resources/Resources"
 import { LevelAvailability } from "../reads/Availability"
+import { ScreenNames } from "../screen/ScreenNames"
 
 // A navigation whose guards let it open: when it moves the URL, what it waits for,
 // and the screen it draws once its data and its views are here.
@@ -57,7 +58,8 @@ export const make = Effect.fnUntraced(function*() {
   const { onScreenReads } = yield* EngineConfig
   const { fibers: screenFibers } = yield* ScreenWork
   const { shown } = yield* LastShown
-  const { now, publish, publishWith, publishFailure, loading, failed, nextScreen } = yield* ScreenState
+  const { now, publish, publishWith, publishFailure } = yield* ScreenState
+  const { loading, failed, nextScreen } = yield* ScreenNames
   const { prepare, show } = yield* ScreenDrawing
   const { settle } = yield* NavigationOperations
   const { readyScreen, revalidate } = yield* ScreenResources
