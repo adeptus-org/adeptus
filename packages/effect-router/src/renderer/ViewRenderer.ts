@@ -1,55 +1,13 @@
-import { Context, Effect, Option, Predicate, Schema } from "effect"
-import type { Scope } from "effect"
+import { Context, Option, Schema } from "effect"
+import type { Effect, Scope } from "effect"
 import type { ResourceState } from "../core/Route"
-import type { DomView, ServerProps, View, ViewTools } from "../web/View"
-import { RendererFamily, viewFamily } from "../web/View"
-import type { DescribedView } from "../web/View"
-import { RegionId, RenderId, ViewScope } from "./Markers"
-import { templateRenderer } from "./template/adapter"
+import { RendererFamily, viewFamily } from "./View"
+import type { DescribedView, DomView, ServerProps, ServerViewInput, ServerViewTarget, View, ViewTools } from "./View"
+import type { RegionId } from "./Markers"
 import type { InvalidTemplate } from "./template/errors"
 
-/** A function, which a schema can only say is one: its type says the rest. */
-const Fn = <F>() => Schema.declare((value): value is F => Predicate.isFunction(value))
-
-/** What every view drawn before a document exists is given. */
-const common = {
-  url: Schema.URL,
-  href: Fn<ViewTools["href"]>(),
-}
-
-/**
- * A route's input as a server's render hands it to a view, by what is drawn: a ready
- * page or layout, a frame or a loading view, an error view, or the app's not-found
- * view. Each page gives these fields its route's types; here they are any route's.
- */
-export const ServerViewInput = Schema.Union([
-  Schema.TaggedStruct("Ready", {
-    ...common,
-    params: Schema.Unknown,
-    search: Schema.Unknown,
-    data: Schema.Unknown,
-    dataKey: Schema.Unknown,
-    resources: Schema.Unknown,
-  }),
-  Schema.TaggedStruct("Frame", { ...common, params: Schema.Unknown, search: Schema.Unknown }),
-  Schema.TaggedStruct("Failed", { ...common, error: Schema.Unknown, retry: Schema.Option(Fn<() => void>()) }),
-  Schema.TaggedStruct("NotFound", { ...common, error: Schema.Unknown }),
-]).pipe(Schema.toTaggedUnion("_tag"))
-export type ServerViewInput = typeof ServerViewInput.Type
-
-/** Every field some kind of server input carries: what a renderer's description may read. */
-export type ServerViewField = ServerViewInput extends infer Input ? Input extends unknown ? keyof Input : never : never
-
-/** Where a view is written in a server's render. */
-export const ServerViewTarget = Schema.Struct({
-  /** This HTTP render. */
-  render: RenderId,
-  /** This layout, frame, or page within the render. */
-  scope: ViewScope,
-  /** Already written HTML for the outlet or the frame's slot, if the view holds one. */
-  slots: Schema.Struct({ outlet: Schema.Option(Schema.String), frame: Schema.Option(Schema.String) }),
-})
-export type ServerViewTarget = typeof ServerViewTarget.Type
+export { ServerViewInput, ServerViewTarget } from "./View"
+export type { ServerViewField } from "./View"
 
 /** An opt-in HTML fragment for a named resource of this route, written when its state
  * arrives. Its id is unique within the render. */
@@ -92,11 +50,11 @@ export interface ViewRendererShape {
   ) => Effect.Effect<Option.Option<RenderedView>, ViewRenderError, Scope.Scope>
 }
 
-/** The renderer of an app: the router's templates unless the app provides another
+/** The renderer of an app, as a service the outlet and a server's render ask for: the
+ * router's templates (`effect-router/renderer/template`'s `layer`, which
+ * `WebRouter.platform` gives by default) or another
  * (`Layer.succeed(ViewRenderer, renderer)`, at a mount or for a request). */
-export const ViewRenderer = Context.Reference<ViewRendererShape>("effect-router/ViewRenderer", {
-  defaultValue: () => templateRenderer,
-})
+export class ViewRenderer extends Context.Service<ViewRenderer, ViewRendererShape>()("effect-router/ViewRenderer") {}
 
 /**
  * Views of another library, described for its renderer: `view(describe)` makes a

@@ -2,12 +2,13 @@ import { Duration, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { testCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const template = "<html><body><main id=view></main></body></html>"
 const dom = (html: string) => parseHTML(html)
@@ -60,7 +61,7 @@ it("ends the document at streamTimeout and leaves a late entry still loading to 
     expect(JSON.parse(document.querySelector("#router-state")!.textContent!)).toMatchObject({ pending: [{ query: "ssr-timeout/Slow" }] })
     yield* Effect.yieldNow
     expect(seen).toEqual({ fetchAborted: true, released: true })
-  }).pipe(Effect.provide(TestClock.layer())), Session.anonymous)))
+  }).pipe(Effect.provide(TestClock.layer())), headless)))
 
 it("closes the request scope of a body nobody reads at twice streamTimeout (60 s by default)", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -72,4 +73,4 @@ it("closes the request scope of a body nobody reads at twice streamTimeout (60 s
     yield* TestClock.adjust("1 second")
     yield* Effect.yieldNow
     expect(seen).toEqual({ fetchAborted: true, released: true })
-  }).pipe(Effect.provide(TestClock.layer())), Session.anonymous)))
+  }).pipe(Effect.provide(TestClock.layer())), headless)))

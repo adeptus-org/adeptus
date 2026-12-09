@@ -11,6 +11,7 @@ import { Navigation, Store } from "../src/advanced"
 import type { AnyRoute, RouteTree } from "../src"
 import { lifetimeOf } from "./support/lifetime"
 import { layerMemory } from "./support/defaults"
+import { headless, type Drawing } from "./support/headless"
 
 /** What the first answer says, and the attempt that said it is dropped. */
 const AN_HOUR = "max-age=3600"
@@ -82,7 +83,7 @@ const routerOf = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute
 
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 
-const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>>> = {
+const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>>> = {
   "a query's `get`": (source) =>
     Effect.gen(function*() {
       const Feed = feedOf(source, "get")
@@ -124,7 +125,7 @@ const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, 
 /** The entry's first load is made old in flight, and the store makes it again: how
  * long the entry is then fresh, once the second answer is the one it holds. */
 const freshAfterRetry = (
-  entry: (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>,
+  entry: (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>,
   later: Option.Option<string>,
   lateWord = false,
 ) =>
@@ -147,7 +148,7 @@ const freshAfterRetry = (
         freshFor: Option.getOrUndefined(Option.map(lifetime, (left) => left.freshFor)),
         unsaid,
       }
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())),
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer())),
   )
 
 describe.each(Object.entries(entries))("a load made again after its key was made old in flight, read as %s", (_, entry) => {

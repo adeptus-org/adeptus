@@ -2,13 +2,14 @@
 // The same race, drawn: what the document shows, in order.
 import { Effect, Exit, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route, Session } from "../src"
+import { Route } from "../src"
 import type { AnyRoute, RouterService } from "../src"
 import { Navigation } from "../src/advanced"
 import { Page, WebRouter } from "../src/web"
 import type { Draw } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
 const text = (value: string) => document.createTextNode(value)
@@ -53,4 +54,4 @@ it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
     record()
     expect(seen).toEqual(["LOADING", "ERROR"])
     yield* Scope.close(scope, Exit.void)
-  }), Session.anonymous)))
+  }), headless)))

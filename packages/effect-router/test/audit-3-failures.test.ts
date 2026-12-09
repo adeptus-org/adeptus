@@ -11,6 +11,7 @@ import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
 import { layerMemory } from "./support/defaults"
+import { drawsNothing, headless } from "./support/headless"
 
 /** A logger that keeps each line as `Level: message`, and the Layer that installs it. */
 const capturing = () => {
@@ -60,7 +61,7 @@ it("a load behind a screen that fails is said in the log, and the screen stays",
     Effect.scoped,
     Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))),
     Effect.provide(layer),
-  ), Session.anonymous))
+  ), headless))
 })
 
 it("a session whose stream of identities breaks is logged, not lost with its fiber", () => {
@@ -77,7 +78,7 @@ it("a session whose stream of identities breaks is logged, not lost with its fib
       line.startsWith("Error:") && line.includes("The session's identity is no longer followed"))).toBe(true))
   }).pipe(
     Effect.scoped,
-    Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))),
+    Effect.provide(Layer.mergeAll(layerMemory, Navigation.layerMemory("https://example.test/"), drawsNothing)),
     Effect.provide(layer),
   ))
 })
@@ -109,5 +110,5 @@ it("what a view asks of the cache and fails is logged", () => {
     yield* Effect.promise(() => expect.poll(() => logged.some((line) =>
       line.startsWith("Error:") && line.includes("A view's change to the cache failed"))).toBe(true))
     yield* Scope.close(scope, Exit.void)
-  }).pipe(Effect.provide(layer)), Session.anonymous))
+  }).pipe(Effect.provide(layer)), headless))
 })

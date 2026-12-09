@@ -52,13 +52,12 @@ export const Target = Schema.Struct({
 export type Target = typeof Target.Type
 
 /**
- * The port, as an Effect service: a reference whose default publishes at once and
- * does nothing else, what a router with nothing drawing it (a test, a server) needs.
- * A renderer provides its own. The reference declares what a renderer does (Effects
- * from the router's changes, so a schema describes none of it), and `RendererShape`
- * is derived from it.
+ * The port, as an Effect service the router asks for in its requirements: what draws
+ * its screens says so in the graph, and a router with nothing drawing it provides
+ * `headless`. The service declares what a renderer does (Effects from the router's
+ * changes, so a schema describes none of it), and `RendererShape` is derived from it.
  */
-export const Renderer = Context.Reference<{
+export class Renderer extends Context.Service<Renderer, {
   readonly show: (change: Change, apply: Effect.Effect<void>) => Effect.Effect<void>
   /**
    * Gets ready to draw a screen (loads the code of its views, say) before it is
@@ -71,12 +70,18 @@ export const Renderer = Context.Reference<{
    * succeeds at once.
    */
   readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
-}>("effect-router/Renderer", { defaultValue: () => ({ show: (_, apply) => apply, prepare: () => Effect.void }) })
+}>()("effect-router/Renderer") {}
 
-/** What a renderer does: the reference's own shape, derived from it. */
-export type RendererShape = typeof Renderer.Service
+/** What a renderer does: the service's own shape, derived from its tag. */
+export type RendererShape = Renderer["Service"]
 
-/** The default: publishes at once, has nothing to get ready, and does nothing else. */
-export const immediate: RendererShape = Renderer.defaultValue()
+/** What nothing draws: publishes at once, has nothing to get ready, and does nothing
+ * else. What a router with no document needs (a test, a process, a server's render
+ * before it draws). */
+export const immediate: RendererShape = { show: (_, apply) => apply, prepare: () => Effect.void }
 
-export const layer = (renderer: RendererShape): Layer.Layer<never> => Layer.succeed(Renderer, renderer)
+/** The renderer given, as the router's. */
+export const layer = (renderer: RendererShape): Layer.Layer<Renderer> => Layer.succeed(Renderer, renderer)
+
+/** `immediate`, as the router's renderer: a router nothing draws. */
+export const headless: Layer.Layer<Renderer> = layer(immediate)

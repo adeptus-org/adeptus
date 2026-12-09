@@ -1,12 +1,13 @@
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { testCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const platform = Layer.mergeAll(
   Store.layer.pipe(Layer.provideMerge(testCache)),
-  Session.anonymous,
+  headless,
   Navigation.layerMemory("https://app.test/"),
 )
 const settle = Effect.sleep("30 millis")
@@ -263,7 +264,7 @@ it("a layout action refreshes only the sibling page whose current tag it named",
       Effect.provide(
         Layer.mergeAll(
           Store.layer.pipe(Layer.provideMerge(testCache)),
-          Session.anonymous,
+          headless,
           Navigation.layerMemory("https://app.test/shell/a"),
         ),
       ),

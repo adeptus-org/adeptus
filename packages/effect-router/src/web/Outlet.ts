@@ -4,7 +4,7 @@ import type { ServerPayload } from "../core/ServerPayload"
 import type { RouteId } from "../core/Ids"
 import { rootsOf } from "../core/Route"
 import type { AnyRoute, AsLayout, ErrorOf } from "../core/Route"
-import type { Views } from "./View"
+import type { Views } from "./ViewRegistry"
 import { lookupFor } from "./ViewRegistry"
 import type { ForeignViews } from "./Page"
 import { end, ended, mountWithListeners, pageInfo, toolsFor } from "./ViewListeners"
@@ -143,7 +143,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
   outlet: HTMLElement,
   views: Views<R>,
   options: OutletOptions<ErrorOf<NoInfer<R> | AsLayout<NoInfer<L>>>>,
-): Effect.fn.Return<void, ForeignViews, Scope.Scope | Dom> {
+): Effect.fn.Return<void, ForeignViews, Scope.Scope | Dom | ViewRenderer> {
     type Rt = R | AsLayout<L>
     const lookup = yield* lookupFor(router.tree, views)
     const dom = yield* Dom

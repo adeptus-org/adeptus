@@ -5,7 +5,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope, Option } f
 import { parseHTML } from "./support/html"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as KeyedLock from "../src/core/KeyedLock"
 import { ServerRouter } from "../src/server"
@@ -15,6 +15,7 @@ import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, testCache } from "./support/defaults"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -67,7 +68,7 @@ it("an element says it is pending after `pendingAfter` on the app's clock, not t
       expect(host.textContent).toBe("slow")
       expect(link.getAttribute("data-navigation")).toBeNull()
       yield* Scope.close(scope, Exit.void)
-    }).pipe(Effect.provide(TestClock.layer())), Session.anonymous),
+    }).pipe(Effect.provide(TestClock.layer())), headless),
   ))
 
 it("a layout without its outlet warns through the app's Logger", () =>
@@ -92,7 +93,7 @@ it("a layout without its outlet warns through the app's Logger", () =>
       yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("inside"))
       expect(logged.some((line) => line.includes("has no element marked data-router-outlet"))).toBe(true)
       yield* Scope.close(scope, Exit.void)
-    }), Session.anonymous),
+    }), headless),
   ))
 
 it("a key's write lock lives only while a write holds it or waits for it", () =>
@@ -134,7 +135,7 @@ it("the store's writes of many keys keep counting, one at a time per key", () =>
       discard: true,
     })
     expect(keys.map((key) => Option.getOrNull(store.peek(key.name))?.data)).toEqual(keys.map(() => 3))
-  }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))))
+  }).pipe(Effect.provide(Layer.merge(layerMemory, headless))))))
 
 it("a value held goes stale when the TestClock says so", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -145,7 +146,7 @@ it("a value held goes stale when the TestClock says so", () =>
     expect((yield* store.read("k", { staleMillis: 1_000, force: false, load: Effect.succeed(2) })).source).toBe("cache")
     yield* TestClock.adjust("1 millis")
     expect(Option.getOrNull(store.peek("k"))?.stale).toBe(true)
-  }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())))))
+  }).pipe(Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer())))))
 
 it("two changes of one layout's resources at once both stay", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -171,7 +172,7 @@ it("two changes of one layout's resources at once both stay", () =>
       }).toEqual({ a: { _tag: "Ready", value: "A" }, b: { _tag: "Ready", value: "B" } })
     )
   }).pipe(
-    Effect.provide(Layer.merge(layerMemory, Session.anonymous)),
+    Effect.provide(Layer.merge(layerMemory, headless)),
     Effect.provide(Navigation.layerMemory("https://app.test/p")),
   ))))
 
@@ -203,7 +204,7 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
     )
     expect(yield* Effect.promise(() => response.text())).toMatch(/<section><div[^>]*data-router-outlet[^>]*>7<\/div><\/section>/)
     expect(logged.some((line) => line.includes("has no element marked data-router-outlet"))).toBe(true)
-  }), Session.anonymous)))
+  }), headless)))
 
 it("a view is told of its action when that changes, and not of changes elsewhere", () =>
   Effect.runPromise(
@@ -253,5 +254,5 @@ it("a view is told of its action when that changes, and not of changes elsewhere
         { _tag: "Idle" },
       ])
       yield* Scope.close(scope, Exit.void)
-    }).pipe(Effect.provide(TestClock.layer())), Session.anonymous),
+    }).pipe(Effect.provide(TestClock.layer())), headless),
   ))

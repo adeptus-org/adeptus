@@ -9,6 +9,7 @@ import { Navigation } from "../src/advanced"
 import { Dom, start, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { layerMemory } from "./support/defaults"
+import * as TemplateRenderer from "../src/renderer/template"
 
 type InboxRouter = Effect.Success<typeof inboxApp>["app"]["router"]["Identifier"]
 
@@ -17,6 +18,7 @@ const platformAt = (start: string) =>
     Navigation.layerMemory(start),
     Layer.fresh(layerMemory),
     Dom.layer({ document, base: () => new URL(start) }),
+    TemplateRenderer.layer,
   )
 
 /** An app whose one screen is the inbox of whoever is signed in, kept for a minute. */

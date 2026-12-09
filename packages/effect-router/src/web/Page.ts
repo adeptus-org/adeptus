@@ -95,3 +95,7 @@ export class ForeignViews extends Schema.TaggedError<ForeignViews>()("ForeignVie
 
 export { screen, template } from "../renderer/template/Template"
 export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, Attributes as TemplateAttributes } from "../renderer/template/Template"
+
+/** One page for each route of the tree, layouts and their children included, under
+ * the route's id: each typed by its route. */
+export type PagesOf<Routes extends AnyRoute> = { readonly [R in Routes as R["id"]]: Spec<R> }

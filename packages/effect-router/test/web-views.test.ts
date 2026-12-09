@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
-import { Route, Session } from "../src"
+import { Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -57,5 +58,5 @@ it("draws the route's frame once around its loading and ready states, and takes 
       yield* Scope.close(scope, Exit.void)
       expect(host.childNodes.length).toBe(0)
       expect(host.dataset.route).toBeUndefined()
-    }), Session.anonymous),
+    }), headless),
   ))

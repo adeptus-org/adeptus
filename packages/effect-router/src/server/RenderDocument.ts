@@ -87,7 +87,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
   routerScope: Scope.Scope,
   told: MutableHashSet.MutableHashSet<string>,
   nonce: string | undefined,
-): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | SessionIdentity | Cache | Loads | Navigation | Scope.Scope | DocumentShell> =>
+): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | SessionIdentity | Cache | Loads | Navigation | Scope.Scope | DocumentShell | ViewRenderer> =>
   Effect.gen(function*() {
     const url = new URL(request.url)
     const render = yield* (yield* RenderIds).next

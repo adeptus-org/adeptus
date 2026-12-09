@@ -1,10 +1,11 @@
 import { Deferred, Effect, Fiber, Layer, Option, Schema, SchemaGetter, Stream } from "effect"
 import { assert, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { isRouteQuery } from "../src/core/RouteQuery"
 import * as Shipped from "../src/core/router/Shipped"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 it("two bindings share a late entry being decoded when the first screen finishes", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -52,7 +53,7 @@ it("two bindings share a late entry being decoded when the first screen finishes
     expect(fetches).toBe(0)
     expect(decodes).toBe(1)
     expect(ready.screen).toMatchObject({ resources: { large: { value: "server" }, small: { value: "server" } } })
-  })).pipe(Effect.provide(Layer.mergeAll(Session.anonymous, layerMemory, Navigation.layerMemory("https://app.test/"))))))
+  })).pipe(Effect.provide(Layer.mergeAll(headless, layerMemory, Navigation.layerMemory("https://app.test/"))))))
 
 const reservation = Effect.gen(function*() {
   const shipped = yield* Shipped.make()

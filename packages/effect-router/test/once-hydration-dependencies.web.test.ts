@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { Page, WebRouter, start } from "../src/web"
@@ -10,6 +10,7 @@ import { DocumentShell, served } from "./support/served"
 import { dependenciesOf } from "./support/inspect"
 import { memoryCache } from "./support/defaults"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 const shell = DocumentShell.layer('<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>')
 const href = "https://fixture.test/"
@@ -62,7 +63,7 @@ for (const exposure of ["private", "layout", "resource"] as const) {
       },
     })
     const handle = served(ServerRouter.handler(site, { cache: memoryCache }), shell)
-    const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
+    const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), headless))
     const html = await response.text()
     document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML
     const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(document.querySelector("#router-state")?.textContent)

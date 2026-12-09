@@ -5,10 +5,11 @@
 import { Deferred, Effect, Fiber, Layer, Option, Schema, SchemaGetter } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 // A decoder the test can hold: set to a barrier to suspend the next decode.
 let hold: Option.Option<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }> = Option.none()
@@ -73,7 +74,7 @@ const writtenWhileDecoded = (result: Parameters<typeof shippedWith>[0]) =>
     const router = yield* Fiber.join(making)
     yield* router.firstScreen
     return { store, router }
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Session.anonymous, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), Effect.runPromise)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(headless, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), Effect.runPromise)
 
 describe("an entry a layout and its page both read", () => {
   it("refused once, because a write was made while it was decoded: refused for the page too", async () => {

@@ -1,9 +1,10 @@
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const numbers = Route.define({ id: "numbers", key: () => "shared", staleTime: "1 minute", load: () => Effect.succeed(42) })
 const words = Route.define({ id: "words", key: () => "shared", staleTime: "1 minute", load: () => Effect.succeed("hello") })
@@ -47,7 +48,7 @@ it.each(["initial", "immediate"] as const)("retains data and resource claims dur
     yield* router.navigate("/other")
     yield* TestClock.adjust("10 minutes")
     for (const key of ["page-data", resourceKey]) yield* router.store.set(Store.key(key, Schema.String), "available")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(TestClock.layer()))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer()))))
 
 it("delivers an invalid resource key as a defect even if its fallback name has a cached value", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -69,7 +70,7 @@ it("delivers an invalid resource key as a defect even if its fallback name has a
     }
     expect(Cause.squash(screen.resources.detail.error.cause)).toMatchObject({ _tag: "InvalidQueryArgs" })
     expect(calls).toBe(0)
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))))))
 
 it("preserves the owner of a no-store snapshot while the initial guard is waiting", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -94,7 +95,7 @@ it("preserves the owner of a no-store snapshot while the initial guard is waitin
     const router = yield* Fiber.join(making)
     yield* router.firstScreen
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: 42 })
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))),
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))),
     Effect.provide(TestClock.layer()))))
 
 it.each(["cache", "history", "once", "success", "failure"] as const)(
@@ -136,7 +137,7 @@ it.each(["cache", "history", "once", "success", "failure"] as const)(
     expect((yield* Effect.flip(router.act(page, "save", "/")))._tag).toBe("ActionDefect")
     expect([fetches, patches, mutations]).toEqual([0, 0, 0])
     expect(Option.getOrNull(store.peek(key))?.data).toBe(source === "cache" ? 77 : undefined)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))),
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))),
 )
 
 it("refuses a private key collision before a route can display or update another route's value", () =>
@@ -154,7 +155,7 @@ it("refuses a private key collision before a route can display or update another
     expect(called).toBe(false)
     expect(Exit.isFailure(write) && Cause.squash(write.cause)).toBeInstanceOf(Store.InvalidCacheWrite)
     expect(Option.getOrNull(router.store.peek(key.name))?.data).toBe(42)
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/numbers"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/numbers"))))))
 
 it("preserves a shared reader's value and version when another schema tries to write, update or hydrate it", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -218,4 +219,4 @@ it("refuses a conflicting reader while the first private loader is still in flig
     const router = yield* Fiber.join(first)
     yield* router.firstScreen
     expect(Option.getOrNull(store.peek("shared"))?.data).toBe(42)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))

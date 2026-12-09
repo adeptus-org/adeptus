@@ -2,11 +2,12 @@ import { Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Store, Navigation } from "../src/advanced"
 import type { AnyRoute, RoutesOfTree, RouterService } from "../src"
 import * as Caches from "../src/cache"
 import { storeLayer } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class Missing extends Schema.TaggedError<Missing>()("Missing", { where: Schema.Literals(["origin", "destination"]) }) {}
 
@@ -96,7 +97,7 @@ async function withRouter<A>(
     // goes on with them.
   }).pipe(Effect.provide(f.queries))
   // The cache over a store the test can see: KeyValueStore in memory, on the test's clock.
-  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
+  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 

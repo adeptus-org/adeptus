@@ -15,6 +15,7 @@ import { parseHTML, payloadText } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { storeLayer, testCache } from "./support/defaults"
+import { drawsNothing, headless, type Drawing } from "./support/headless"
 
 /** Who is signed in, and an inbox whose fetches wait on a gate for whoever is named. */
 const world = Effect.gen(function*() {
@@ -61,12 +62,12 @@ const open = (w: World, services: Layer.Layer<Store.Store | Store.Ports | Sessio
     return router
   })
 
-const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore>) =>
+const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Drawing>) =>
   Effect.runPromise(
     Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       return yield* body
-    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory), Effect.provide(TestClock.layer())),
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(KeyValueStore.layerMemory, drawsNothing)), Effect.provide(TestClock.layer())),
   )
 
 describe("two routers over one store and one session", () => {
@@ -76,7 +77,7 @@ describe("two routers over one store and one session", () => {
       // One store, one session: built once, given to both. The second router hears
       // of a change later than the first, as a slower subscriber would.
       const store = yield* Layer.build(storeLayer)
-      const session = Session.fromRef(w.signedIn)
+      const session = Layer.merge(Session.fromRef(w.signedIn), drawsNothing)
       const late = Layer.succeed(Session.SessionIdentity, {
         current: SubscriptionRef.get(w.signedIn),
         changes: Stream.tap(SubscriptionRef.changes(w.signedIn), () => Effect.sleep("10 millis")),
@@ -122,9 +123,9 @@ describe("a server's request", () => {
       Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html)).identity)
 
   it("renders for the session its request Layer gives, before the caller's", async () => {
-    const handle = served(ServerRouter.handler(site, { cache: testCache, requestLayer: () => Session.fixed("alice") }), DocumentShell.layerDom({ template: template, parse: parseHTML }))
+    const handle = served(ServerRouter.handler(site, { cache: testCache, requestLayer: () => Layer.merge(Session.fixed("alice"), drawsNothing) }), DocumentShell.layerDom({ template: template, parse: parseHTML }))
     const identity = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(
-      Effect.provide(Session.fixed("bob")),
+      Effect.provide(Layer.merge(Session.fixed("bob"), drawsNothing)),
       Effect.flatMap(identityOf),
     ))
     expect(identity).toBe("alice")
@@ -133,7 +134,7 @@ describe("a server's request", () => {
   it("renders for the caller's session when its request Layer gives none", async () => {
     const handle = served(ServerRouter.handler(site, { cache: testCache }), DocumentShell.layerDom({ template: template, parse: parseHTML }))
     const identity = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(
-      Effect.provide(Session.fixed("bob")),
+      Effect.provide(Layer.merge(Session.fixed("bob"), drawsNothing)),
       Effect.flatMap(identityOf),
     ))
     expect(identity).toBe("bob")
@@ -143,7 +144,7 @@ describe("a server's request", () => {
     const handle = served(ServerRouter.handler(site, { cache: testCache }), DocumentShell.layerDom({ template: template, parse: parseHTML }))
     // @ts-expect-error The session is the caller's to give.
     const unsaid: Effect.Effect<Response> = handle(new Request("https://app.test/"))
-    const closed: Effect.Effect<Response> = served(ServerRouter.handler(site, { cache: testCache, requestLayer: () => Session.anonymous }), DocumentShell.layerDom({ template: template, parse: parseHTML }))(
+    const closed: Effect.Effect<Response> = served(ServerRouter.handler(site, { cache: testCache, requestLayer: () => headless }), DocumentShell.layerDom({ template: template, parse: parseHTML }))(
       new Request("https://app.test/"),
     )
     expect([unsaid, closed]).toHaveLength(2)

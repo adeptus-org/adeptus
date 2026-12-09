@@ -3,11 +3,12 @@ import { expect, it, vi } from "vitest"
 import { Route, Router, Session } from "../src"
 import { Navigation, Renderer, Store } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
+import { headless, type Drawing } from "./support/headless"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 const other = Route.define({ id: "other", load: () => Effect.void })
-const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>) =>
-  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
+const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>) =>
+  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))))
 
 it("settles the logical operation when its redirected destination is superseded", () => run(Effect.gen(function*() {
   const started = yield* Deferred.make<void>()
@@ -76,7 +77,7 @@ it("isolates subscriber defects and propagates a failed DOM commit to navigate",
   const exit = yield* Effect.exit(router.navigate("/"))
   expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(renderBug)
   expect(router.snapshot()).toMatchObject({ screen: { _tag: "Failed", href: "/" }, pending: null, origin: null })
-}), Session.anonymous)))
+}), headless)))
 
 it("propagates an initial renderer defect through firstScreen", () => run(Effect.provide(Effect.gen(function*() {
   const bug = new Error("initial commit failed")
@@ -86,7 +87,7 @@ it("propagates an initial renderer defect through firstScreen", () => run(Effect
   )
   const exit = yield* Effect.exit(router.firstScreen)
   expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(bug)
-}), Session.anonymous)))
+}), headless)))
 
 it("notifies dropped before the listener scope finishes closing", () => run(Effect.gen(function*() {
   const owner = yield* Scope.make()
@@ -120,7 +121,7 @@ it("completes a public operation when the router scope closes", () => run(Effect
   yield* Scope.close(owner, Exit.void)
   expect(yield* Fiber.join(pending)).toMatchObject({ _tag: "NavigationAborted", href: "/slow" })
   expect(yield* Effect.flip(router.navigate("/slow"))).toMatchObject({ _tag: "NavigationAborted", href: "/slow" })
-}), Session.anonymous)))
+}), headless)))
 
 it("settles redirects ending at a local fragment", () => run(Effect.provide(Effect.gen(function*() {
   const redirect = Route.define({
@@ -131,7 +132,7 @@ it("settles redirects ending at a local fragment", () => run(Effect.provide(Effe
   yield* router.firstScreen
   expect(yield* router.navigate("/anchor")).toEqual({ _tag: "Committed", href: "/#notes" })
   expect(memory.entries()).toEqual(["/", "/#notes"])
-}), Session.anonymous)))
+}), headless)))
 
 it("watches existing history entries immediately and removes their listeners when the scope closes", async () => {
   const entry = Object.assign(new EventTarget(), { key: "entry", id: "id", url: "https://example.test/" })

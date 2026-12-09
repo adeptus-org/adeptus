@@ -8,6 +8,7 @@ import type { AnyRoute, RouterService } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
 import { testCache } from "./support/defaults"
+import { drawsNothing, headless, type Drawing } from "./support/headless"
 
 class Refused extends Data.TaggedError("Refused")<{}> {}
 class NotYet extends Data.TaggedError("NotYet")<{}> {}
@@ -80,9 +81,9 @@ const shown = (router: RouterService<AnyRoute>) =>
     (screen) => ({ page: screen.data, layout: screen.layouts[0]?.data }),
   ))
 
-const run = <A>(program: Effect.Effect<A, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>) =>
+const run = <A>(program: Effect.Effect<A, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>) =>
   Effect.runPromise(Effect.scoped(program).pipe(
-    Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous)),
+    Effect.provide(Layer.mergeAll(layerMemory, headless)),
   ))
 
 describe("an optimistic change on screen", () => {
@@ -192,7 +193,7 @@ describe("an optimistic change on screen", () => {
       const memory = yield* Navigation.makeMemory("https://app.test/")
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: total }]) }).pipe(
         Effect.provideService(Navigation.Navigation, memory.backend),
-        Effect.provide(Session.fromRef(user)),
+        Effect.provide(Layer.merge(Session.fromRef(user), drawsNothing)),
       )
       yield* router.firstScreen
       yield* Effect.forkChild(Effect.exit(router.act(total, "add", "/")))

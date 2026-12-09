@@ -15,6 +15,7 @@ import { respond } from "./RenderDocument"
 import { RenderIds } from "./RenderPayload"
 import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
 import { DocumentShell } from "./Shell"
+import type { ViewRenderer } from "../renderer/ViewRenderer"
 import type { HandlerOptions } from "./HandlerOptions"
 
 export { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
@@ -94,11 +95,11 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | SessionIdentity, Out | Built> | Exclude<In, Built> | Exclude<CR, Loads> | DocumentShell>
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | SessionIdentity | ViewRenderer, Out | Built> | Exclude<In, Built> | Exclude<CR, Loads> | DocumentShell>
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, CE = never, CR = never>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR>,
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR, Built> | SessionIdentity | Exclude<CR, Loads> | DocumentShell>
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR, Built> | SessionIdentity | Exclude<CR, Loads> | DocumentShell | ViewRenderer>
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },

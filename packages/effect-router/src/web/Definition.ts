@@ -1,17 +1,17 @@
 import { Array as Arr, Boolean as Bool, Effect } from "effect"
 import type { Context } from "effect"
-import type { AnyRoute, AsLayout, ErrorOf, RouteTree } from "../core/Route"
+import type { AnyRoute, AsLayout, RouteTree } from "../core/Route"
 import { flatten, rootsOf, sharedRouteIds } from "../core/Route"
 import type { RouterOf, ServiceClass } from "../core/Router"
 import { InvalidPages } from "./Page"
-import type { Spec } from "./Page"
+import type { PagesOf } from "./Page"
 import { pagesRegistry } from "./ViewRegistry"
-import type { Draw, ErrorViewProps, View, Views, ViewTools } from "./View"
-import type { NotFoundProps } from "./defaults"
+import type { Views } from "./ViewRegistry"
+import type { Screens } from "./defaults"
 
-/** One page for each route of the tree, layouts and their children included, under
- * the route's id: each typed by its route. */
-export type PagesOf<Routes extends AnyRoute> = { readonly [R in Routes as R["id"]]: Spec<R> }
+export type { PagesOf } from "./Page"
+export type { Screens } from "./defaults"
+
 
 /** Unknown when the pages are under the tree's ids alone; otherwise an object naming
  * the ids no route has, which the pages cannot be. The record's own type says what is
@@ -20,16 +20,6 @@ export type PagesOf<Routes extends AnyRoute> = { readonly [R in Routes as R["id"
 export type NoExtra<Routes extends AnyRoute, P> = [Exclude<Extract<keyof P, string>, Routes["id"]>] extends [never] ? unknown
   : { readonly "pages of routes that are not in `routes`": Exclude<Extract<keyof P, string>, Routes["id"]> }
 
-/** The app's own screens, for what no route draws. Each left out is the router's. */
-export interface Screens<Routes extends AnyRoute> {
-  /** An address no route has. */
-  readonly notFound?: View<NotFoundProps> | Draw<NotFoundProps>
-  /** For a route with no `error` view of its own, and for a view whose module did
-   * not load: typed by the errors of every route of the tree. */
-  readonly error?: View<ErrorViewProps<ErrorOf<Routes>>> | Draw<ErrorViewProps<ErrorOf<Routes>>>
-  /** For a route with no `loading` view of its own. */
-  readonly loading?: View<ViewTools> | Draw<ViewTools>
-}
 
 /**
  * An app on the web: its router (`Router.Service`, which holds its tree), a page for

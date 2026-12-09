@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { Effect, Layer, Option } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
-import { LoadFailed, Route, Router, Session } from "../src"
+import { LoadFailed, Route, Router } from "../src"
 import type { TreeEntry } from "../src"
 import { Navigation } from "../src/advanced"
 import { Dom, Outlet, Views, defaults } from "../src/web/advanced"
 import type { ReadyProps, ViewTools } from "../src/web/View"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const title = Route.define({ id: "title", load: () => Effect.fail("unavailable") })
 const price = Route.define({ id: "price", load: () => Effect.succeed(42) })
@@ -58,7 +59,7 @@ export function erasedLookup(entries: ReadonlyArray<TreeEntry>) {
   }
 }
 
-const env = Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://views.test/price"),
+const env = Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://views.test/price"),
   Dom.layer({ document, base: () => new URL("https://views.test/") }))
 
 it("renders data and errors through the slots of their mounted descriptors", () => Effect.runPromise(

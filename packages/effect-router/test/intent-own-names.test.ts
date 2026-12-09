@@ -1,9 +1,10 @@
 import { Effect, Layer, Result } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { storeLayer } from "./support/defaults"
+import { headless } from "./support/headless"
 
 // An intent is a name the page's form sends: whatever it says. Only an action the
 // route declared answers to it, never a name every object has (`toString`,
@@ -32,7 +33,7 @@ it("an intent that only names something every object has is no route's action", 
     }
     expect(yield* send("save")).toEqual(Result.succeed("saved"))
   })
-  return Effect.runPromise(Effect.provide(Effect.scoped(Effect.provide(program, storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), Session.anonymous))
+  return Effect.runPromise(Effect.provide(Effect.scoped(Effect.provide(program, storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), headless))
 })
 
 it("an action named as something every object has is shared with no layout", () => {
@@ -50,5 +51,5 @@ it("an action named as something every object has is shared with no layout", () 
     yield* router.firstScreen
     expect(yield* router.act(page, "toString", "/page")).toBe("said")
   })
-  return Effect.runPromise(Effect.provide(Effect.scoped(Effect.provide(program, storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), Session.anonymous))
+  return Effect.runPromise(Effect.provide(Effect.scoped(Effect.provide(program, storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), headless))
 })

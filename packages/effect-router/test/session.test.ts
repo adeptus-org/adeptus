@@ -9,6 +9,7 @@ import { Query, Route, Router, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import type { AnyRoute, RouterService } from "../src"
 import { storeLayer } from "./support/defaults"
+import { drawsNothing } from "./support/headless"
 
 /** Who is signed in, as the app's session has it; and the fetches that wait on a gate. */
 const world = Effect.gen(function*() {
@@ -47,7 +48,7 @@ const shown = (router: RouterService<AnyRoute>) => {
 const open = (w: Effect.Success<typeof world>, start: string, state?: unknown) =>
   Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`, state === undefined ? {} : { state, activation: "reload" })
-    const services = yield* Layer.build(Layer.mergeAll(w.Inbox.layer, storeLayer, Session.fromRef(w.signedIn)))
+    const services = yield* Layer.build(Layer.mergeAll(w.Inbox.layer, storeLayer, Layer.merge(Session.fromRef(w.signedIn), drawsNothing)))
     const router = yield* Router.make({ routes: w.routes }).pipe(
       Effect.provide(services),
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),

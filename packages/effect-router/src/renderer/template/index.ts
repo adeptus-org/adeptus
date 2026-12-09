@@ -2,7 +2,8 @@ import { Layer } from "effect"
 import { ViewRenderer } from "../ViewRenderer"
 import { templateRenderer } from "./adapter"
 
-/** The renderer the app has when it provides none: here to put it back under another. */
+/** The router's templates as the app's renderer: what `WebRouter.platform` gives when the app
+ * names none, and what a server provides beside its `DocumentShell`. */
 export const layer = Layer.succeed(ViewRenderer, templateRenderer)
 export { templateRenderer as renderer } from "./adapter"
 export { InvalidTemplate } from "./errors"

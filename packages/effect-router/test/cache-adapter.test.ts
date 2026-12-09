@@ -4,13 +4,14 @@
 // nothing for everything else.
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Cache, Navigation, Store } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { DocumentShell, served } from "./support/served"
 import { payloadText } from "./support/html"
 import { routerOf } from "./support/router"
+import { headless } from "./support/headless"
 
 /** The adapter: what keys were set to, by name, as the types their keys promise. */
 const keeping = (kept: Map<string, unknown>): Layer.Layer<Cache.Cache, never, never> =>
@@ -57,7 +58,7 @@ it("sets and updates by key, typed by it", () =>
     const exit = yield* Effect.exit(router.store.set(other, "six"))
     expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain("InvalidCacheWrite")
     expect(kept.get(key.name)).toBe(6)
-  }).pipe(Effect.scoped, Effect.provide(Session.anonymous))))
+  }).pipe(Effect.scoped, Effect.provide(headless))))
 
 const publicResult = ({ data, keep, storable, lifetime, version, at, builtFrom }: Cache.Landed): Cache.Landed =>
   ({ data, keep, storable, lifetime, version, at, builtFrom })
@@ -91,7 +92,7 @@ it.each([
   })
   const shell = DocumentShell.layer('<html><body><main><!--router-view--></main><!--router-tail--></body></html>')
   const handle = served(ServerRouter.handler(app, { cache }), shell)
-  const response = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(Session.anonymous)))
+  const response = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(headless)))
   const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(await response.text()))
   expect(payload.initialData?.[0]?.observes).toEqual({ queries })
 })

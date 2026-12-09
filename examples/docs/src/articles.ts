@@ -462,17 +462,18 @@ const home = Route.define({
       {
         id: "handle-a-request",
         title: "Return a standard Response",
-        body: "Build a handler from the web app and provide the marked document and a session. This greeting is public, so an anonymous session is sufficient. For a signed-in app, provide the request’s identity and data services through `requestLayer`. That layer stays alive while the response streams.",
+        body: "Build a handler from the web app and provide the marked document, a session and the renderer that writes its views (the router's templates). This greeting is public, so an anonymous session is sufficient. For a signed-in app, provide the request’s identity and data services through `requestLayer`. That layer stays alive while the response streams.",
         file: "src/entry.server.ts",
         code: `import { Effect, Layer } from "effect"
 import { Session } from "effect-router"
+import * as Templates from "effect-router/renderer/template"
 import { DocumentShell, ServerRouter } from "effect-router/server"
 import { app } from "./app"
 
 const handle = ServerRouter.handler(app, {})
 
 export function render(request: Request, template: string) {
-  const services = Layer.merge(Session.anonymous, DocumentShell.layer(template))
+  const services = Layer.mergeAll(Session.anonymous, DocumentShell.layer(template), Templates.layer)
   return Effect.runPromise(handle(request).pipe(Effect.provide(services)))
 }`,
       },
@@ -542,7 +543,7 @@ import { queryHandler, ServerActions } from "effect-router/server"`,
       {
         id: "renderers",
         title: "Custom renderers and navigation",
-        body: "`effect-router/renderer` exposes the view renderer contract. The bundled template implementation is available from `effect-router/renderer/template`. Use `effect-router/navigation` for browser and in-memory history, `effect-router/advanced` for the store and router services, and `effect-router/web/advanced` for the lower-level outlet and web adapters.",
+        body: "`effect-router/renderer` exposes the view renderer contract, the `ViewRenderer` service. The bundled template implementation is available from `effect-router/renderer/template` as `layer`: `WebRouter.platform` gives it unless its `views` option names another, and a server provides it beside its `DocumentShell`. Use `effect-router/navigation` for browser and in-memory history, `effect-router/advanced` for the store and router services, and `effect-router/web/advanced` for the lower-level outlet and web adapters.",
         file: "Adapter imports",
         code: `import { ViewRenderer } from "effect-router/renderer"
 import { Store } from "effect-router/advanced"

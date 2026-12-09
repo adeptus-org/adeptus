@@ -45,8 +45,9 @@ it("interrupts at once for a signal already aborted, without running to its end"
 // A navigation replaced by another stops waiting; its load, shared through the store,
 // goes on and is kept, so a return to it finds it.
 import { Fiber } from "effect"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 it("stops the decision of a replaced navigation, and keeps its load going into the store", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -75,7 +76,7 @@ it("stops the decision of a replaced navigation, and keeps its load going into t
     expect(loadInterrupted).toBe(false)
     yield* router.navigate("/slow")
     expect(loads).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/")))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(Navigation.layerMemory("https://app.test/")))))
 
 // From the Effect audit of 454e357: what reaches the browser is what happened.
 it("never starts an Effect whose signal was aborted before, not even a synchronous one", async () => {

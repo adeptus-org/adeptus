@@ -3,12 +3,13 @@ import { Cause, Clock, Context, Effect, Exit, Layer, Result, Schema, SchemaGette
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { AsyncQueryKey, InvalidQueryArgs, Query, QueryKeyDefect, RedirectLoop, Route, Router, Session } from "../src"
+import { AsyncQueryKey, InvalidQueryArgs, Query, QueryKeyDefect, RedirectLoop, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as KeyedLock from "../src/core/KeyedLock"
 import { lifetimeOf } from "./support/lifetime"
 import * as Caches from "../src/cache"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const app = Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))
 
@@ -84,7 +85,7 @@ it("guards that lead round fail the route with a RedirectLoop, told apart by its
     const defect = Cause.findDefect(screen.error.cause)
     expect(Result.isSuccess(defect) && defect.success).toBeInstanceOf(RedirectLoop)
     expect(Result.isSuccess(defect) && defect.success).toMatchObject({ _tag: "RedirectLoop" })
-  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(app)), headless)))
 
 it("the store reads one clock, its own, whatever clock the fiber that asks has", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -130,4 +131,4 @@ it("a context handed back by a guard never gives its Scope to the loads after it
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "t" })
     // With the load, not with the branch the guard's Scope belongs to.
     expect(events).toEqual(["released"])
-  }).pipe(Effect.scoped, Effect.provide(app)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(app)), headless)))

@@ -1,12 +1,13 @@
 import { Deferred, Effect, Schema } from "effect"
 import { Window } from "happy-dom"
 import { expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { testCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 it("patches the payload's own document before client startup, including when the integration renamed its id", async () => {
   const href = "https://fixture.test/item?order=a"
@@ -24,7 +25,7 @@ it("patches the payload's own document before client startup, including when the
   })
   const shell = DocumentShell.layer("<html><body><!--router-view--><!--router-tail--></body></html>")
   const handle = served(ServerRouter.handler(app, { cache: testCache }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), headless))
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   const html = await response.text()
   for (const [id, url, expected] of [

@@ -5,7 +5,7 @@ import { Clock, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { parseHTML } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
@@ -13,6 +13,7 @@ import type { AnyRoute, RouterService } from "../src"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, memoryCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class NoOwner extends Schema.TaggedError<NoOwner>()("NoOwner", { id: Schema.String }) {}
 
@@ -147,7 +148,7 @@ const navigateTo = (
     const layoutResources = ((screen) => screen._tag === "Ready" ? screen.layouts.map((layout) => layout.resources) : [])(router.snapshot().screen)
     if (options.then) yield* Effect.orDie(options.then(router))
     return { committed, log: relative, owner: ownerOf(router), shownWhenCommitted, resources, layoutResources, raw: a.log }
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer())))
 }
 
 /** A server answering `href`: when each chunk of its body went out, and the log. */
@@ -166,7 +167,7 @@ const serve = (href: string) => {
       chunks.push({ at: yield* Clock.currentTimeMillis, text: decoder.decode(chunk.value) })
     }
     return { answered, chunks, log: a.log }
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(TestClock.layer())))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer())))
 }
 
 describe("a value read from another: when it starts", () => {

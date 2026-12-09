@@ -5,6 +5,7 @@ import { DocumentShell, queryHandler, ServerRouter } from "effect-router/server"
 import { app } from "./app"
 import { MarketError, marketDetailEndpoint, marketListEndpoint, marketTradesEndpoint } from "./data"
 import { marketReads } from "./data.server"
+import * as Templates from "effect-router/renderer/template"
 
 const status = (error: MarketError) => error.status ?? (error.kind === "timeout" ? 504 : 502)
 type ReadHandler = (request: Request) => Effect.Effect<Response, never, Layer.Success<typeof marketReads>>
@@ -51,5 +52,5 @@ export function render(request: Request, template: string): Promise<Response> {
       ),
   })
   // The public demo has no session: every request is the same anonymous reader.
-  return Effect.runPromise(handle(request).pipe(Effect.provide(Layer.merge(Session.anonymous, DocumentShell.layer(template)))))
+  return Effect.runPromise(handle(request).pipe(Effect.provide(Layer.mergeAll(Session.anonymous, DocumentShell.layer(template), Templates.layer))))
 }

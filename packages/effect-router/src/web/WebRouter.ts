@@ -1,3 +1,5 @@
+import type { ViewRenderer } from "../renderer/ViewRenderer"
+import * as TemplateRenderer from "../renderer/template"
 import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, Match, MutableRef, Option, Schema } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import * as Browser from "../navigation/Browser"
@@ -21,7 +23,7 @@ import * as defaults from "./defaults"
 import { Dom } from "./Dom"
 import { Outlet } from "./Outlet"
 import type { OutletOptions } from "./Outlet"
-import type { Views as ViewsTable } from "./View"
+import type { Views as ViewsTable } from "./ViewRegistry"
 import * as Page from "./Page"
 import { define, tableOf } from "./Definition"
 import type { Definition } from "./Definition"
@@ -83,6 +85,9 @@ export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
   /** The history itself, in place of the browser's: `Navigation.layerMemory(url)` for
    * a test. When given, `navigationMode` says nothing. */
   readonly navigation?: Layer.Layer<Navigation.Navigation, NavigationUnsupported, never>
+  /** What draws the views: the router's templates by default
+   * (`effect-router/renderer/template`'s `layer`), or another library's. */
+  readonly views?: Layer.Layer<ViewRenderer>
 }
 
 /** There is no document to draw in: none given, and the page has none (a server). */
@@ -105,7 +110,7 @@ export const StartError = Schema.Union([NavigationUnsupported, NoDocument, Page.
 export type StartError = typeof StartError.Type
 
 /** What the open mount asks the app's graph for besides the routes' services. */
-export type Platform = Navigation.Navigation | Cache | Loads | Dom
+export type Platform = Navigation.Navigation | Cache | Loads | Dom | ViewRenderer
 
 /** Where the screens are drawn: the element given, or the one its selector finds in the document. */
 const rootIn = (document: Document, root: string | HTMLElement): Effect.Effect<HTMLElement, RootNotFound> =>
@@ -146,7 +151,7 @@ const platformOver = <H, CE, CR>(
   // A cache of this platform's own: the defaults are constants, and a graph that
   // builds two platforms (one MemoMap) would otherwise hand both the first's.
   const store = Layer.fresh(Store.ports(options.cache ?? CacheNone))
-  return Layer.mergeAll(domOf(document, Option.fromNullishOr(options.base)), store).pipe(Layer.provideMerge(history))
+  return Layer.mergeAll(domOf(document, Option.fromNullishOr(options.base)), store, options.views ?? TemplateRenderer.layer).pipe(Layer.provideMerge(history))
 }
 
 /** The document the platform draws in: the one given, else the page's. */

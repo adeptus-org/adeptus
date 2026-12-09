@@ -1,12 +1,13 @@
 import { Deferred, Effect, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { DocumentShell, ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { parseHTML } from "./support/html"
 import { routerOf } from "./support/router"
 import { served } from "./support/served"
 import { testCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const marker = "__ROUTER_NONCE__"
 const template = `<!doctype html><html><head><script type="module" nonce="${marker}" src="/app.js"></script></head>
@@ -27,7 +28,7 @@ it.each(["marked", "parsed"])("writes one request nonce throughout the %s shell 
   const { app, gate } = application()
   const shell = kind === "marked" ? DocumentShell.layer(template) : DocumentShell.layerDom({ template, parse: parseHTML })
   const handle = served(ServerRouter.handler(app, { cache: testCache, scriptNonce: true }), shell)
-  const render = () => Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), Session.anonymous))
+  const render = () => Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), headless))
   const responses = await Promise.all([render(), render()])
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   const nonces = await Promise.all(responses.map(async (response) => {
@@ -55,7 +56,7 @@ it("shares the supplied nonce with custom response headers and the completed err
     scriptNonce: () => "YW55LXRydXN0ZWQtbWlkZGxld2FyZQ==",
     headers: (_, nonce) => ({ "content-security-policy": `script-src 'nonce-${nonce}'; object-src 'none'` }),
   }), DocumentShell.layer(template))
-  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/missing")), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/missing")), headless))
   expect(response.status).toBe(404)
   const { document } = parseHTML(await response.text())
   expect(response.headers.get("content-security-policy")).toBe("script-src 'nonce-YW55LXRydXN0ZWQtbWlkZGxld2FyZQ=='; object-src 'none'")

@@ -1,10 +1,11 @@
 import { Clock, Cause, Deferred, Effect, Layer, Queue, Schema, SchemaGetter, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { testCache } from "./support/defaults"
 import { Cache, Navigation, Store } from "../src/advanced"
 import type { LateEntry } from "../src/server"
+import { headless } from "./support/headless"
 
 it("invalidating a key while decoding its reserved response drops that response", () => Effect.runPromise(
   Effect.gen(function*() {
@@ -43,7 +44,7 @@ it("invalidating a key while decoding its reserved response drops that response"
     yield* Deferred.succeed(release, undefined)
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen, { timeout: 1000 })
       .toMatchObject({ resources: { count: { _tag: "Ready", value: 2 } } }))
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(testCache, Session.anonymous, Navigation.layerMemory("https://app.test/")))),
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(testCache, headless, Navigation.layerMemory("https://app.test/")))),
 ))
 
 it("the hydrated page answers its tag on the first screen", () => Effect.runPromise(
@@ -61,7 +62,7 @@ it("the hydrated page answers its tag on the first screen", () => Effect.runProm
     yield* router.firstScreen
     yield* router.act(page, "save", "/")
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen, { timeout: 700 }).toMatchObject({ data: 2 }))
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(testCache, Session.anonymous, Navigation.layerMemory("https://app.test/")))),
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(testCache, headless, Navigation.layerMemory("https://app.test/")))),
 ))
 
 it("revalidates a shipped resource whose reuse window ended before hydration", () =>
@@ -88,7 +89,7 @@ it("revalidates a shipped resource whose reuse window ended before hydration", (
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen, { timeout: 500 })
       .toMatchObject({ resources: { detail: { _tag: "Ready", value: 2 } } }))
     expect(calls.count).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(testCache, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(testCache, headless, Navigation.layerMemory("https://app.test/"))))))
 
 it.each([
   { hook: "claim", age: 0, usableFor: 1000, shown: 2, adoptions: 0 },
@@ -128,4 +129,4 @@ it.each([
       screen._tag === "Ready" && screen.resources.quantity?._tag === "Ready"))
     expect(router.snapshot().screen).toMatchObject({ resources: { quantity: { value: shown } } })
     expect(calls.adopt).toBe(adoptions)
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Session.anonymous, Navigation.layerMemory("https://app.test/"), TestClock.layer())))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(headless, Navigation.layerMemory("https://app.test/"), TestClock.layer())))))

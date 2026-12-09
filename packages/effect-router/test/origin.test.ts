@@ -1,8 +1,9 @@
 import { Effect, Fiber, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
 
@@ -33,5 +34,5 @@ it("publishes the phases of a navigation from where it started", () =>
       expect(router.snapshot().screen.routeId).toBe("slow")
       expect(router.snapshot().origin).toMatchObject({ phase: "failed", href: "/broken" })
       expect(router.snapshot().origin?.error?._tag).toBe("LoadFailed")
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/"))),
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(Navigation.layerMemory("https://app.test/"))),
   ))

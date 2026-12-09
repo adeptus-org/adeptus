@@ -2,13 +2,14 @@
 import { Effect, Layer, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { layerMemory, memoryCache } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const Project = Schema.Struct({ id: Schema.String, title: Schema.String })
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
@@ -64,7 +65,7 @@ const handle = served(ServerRouter.handler(app, { cache: memoryCache }), Documen
 
 const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {
-    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.merge(ProjectById.layer, Session.anonymous)))
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.merge(ProjectById.layer, headless)))
     const html = yield* Effect.promise(() => response.text())
     const raw = payloadText(html)
     const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw)
@@ -116,7 +117,7 @@ describe("ServerRouter.handler", () => {
       const memory = yield* Navigation.makeMemory("https://app.test/")
       const router = yield* Router.make({ routes: Route.tree(routes) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
-    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, ProjectById.layer)), Effect.scoped), Session.anonymous))
+    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, ProjectById.layer)), Effect.scoped), headless))
     expect(homeLoads).toBe(1)
   })
 
@@ -132,7 +133,7 @@ describe("ServerRouter.handler", () => {
       const first = router.snapshot()
       return { first: first.screen, source: first.source }
     }).pipe(
-      Effect.provide(Layer.mergeAll(layerMemory, ProjectById.layer, Session.anonymous)),
+      Effect.provide(Layer.mergeAll(layerMemory, ProjectById.layer, headless)),
       Effect.scoped,
     ))
     expect(screen.first).toMatchObject({ _tag: "Ready", routeId: "detail", data: { title: "Project 2 <b>&</b>" } })
@@ -149,7 +150,7 @@ describe("ServerRouter.handler", () => {
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* router.firstScreen
-    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, ProjectById.layer)), Effect.scoped), Session.anonymous))
+    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, ProjectById.layer)), Effect.scoped), headless))
     expect(fetches).toEqual(["3"])
   })
 

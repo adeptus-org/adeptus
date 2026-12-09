@@ -2,12 +2,13 @@
 // From the Effect audit of 454e357: a layout drawn without its view is replaced.
 import { Effect, Layer, Scope, Exit } from "effect"
 import { expect, it } from "vitest"
-import { Route, Session } from "../src"
+import { Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { Page, WebRouter } from "../src/web"
 import type { Draw } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
+import { headless } from "./support/headless"
 
 it("draws a layout's view on a reload once its module loads, though route and key are the same", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -40,7 +41,7 @@ it("draws a layout's view on a reload once its module loads, though route and ke
     yield* router.reload
     yield* Effect.promise(() => expect.poll(() => host.querySelector(".team")?.textContent).toBe("teammembers"))
     yield* Scope.close(scope, Exit.void)
-  }), Session.anonymous)))
+  }), headless)))
 
 it("a first screen waits for its page's view though a layout's import failed first, and draws the page", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -63,4 +64,4 @@ it("a first screen waits for its page's view though a layout's import failed fir
     // Ready means the page's view is here: drawn, the layout standing aside.
     expect(host.textContent).toBe("page members")
     yield* Scope.close(scope, Exit.void)
-  }), Session.anonymous)))
+  }), headless)))

@@ -4,7 +4,7 @@
 // when the app gives it to both.
 import { Effect, Layer, Option, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route, Session } from "../src"
+import { Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { Dom, WebRouter } from "../src/web"
 import type { Renderer } from "../src/advanced"
@@ -12,6 +12,7 @@ import { Window } from "happy-dom"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const mount = (text: string, root: HTMLElement) => {
   const home = Route.define({ id: "home", load: () => Effect.succeed(text) })
@@ -34,7 +35,7 @@ it("two web routers built over one MemoMap each read from a store of their own",
     yield* Layer.buildWithMemoMap(mount("uno", one), memo, scope)
     yield* Layer.buildWithMemoMap(mount("dos", two), memo, scope)
     yield* Effect.promise(() => expect.poll(() => [one.textContent, two.textContent]).toEqual(["uno", "dos"]))
-  }).pipe(Effect.scoped), Session.anonymous)))
+  }).pipe(Effect.scoped), headless)))
 
 it("two routers given one store share its entries, and so does whoever else reads it", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -57,7 +58,7 @@ it("two routers given one store share its entries, and so does whoever else read
     // A panel given the same store reads the entry the routers loaded, without a fetch.
     expect(yield* Greeting.get({}).pipe(Effect.provide(context))).toBe("hola 1")
     expect(fetches).toBe(1)
-  }).pipe(Effect.scoped), Session.anonymous)))
+  }).pipe(Effect.scoped), headless)))
 
 it("a renderer made over the mount's views table draws every screen", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -80,7 +81,7 @@ it("a renderer made over the mount's views table draws every screen", () =>
     yield* router.navigate("/otra")
     expect(root.textContent).toBe("otra")
     expect(calls).toEqual(["prepare home", "show first", "prepare other", "show navigation"])
-  }).pipe(Effect.scoped), Session.anonymous)))
+  }).pipe(Effect.scoped), headless)))
 
 it("a router drawn in another window's document keeps what it holds in the storage it is given, that window's", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -106,4 +107,4 @@ it("a router drawn in another window's document keeps what it holds in the stora
     ))
     yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("guardado"))
     expect([other.sessionStorage.length > 0, sessionStorage.length]).toEqual([true, 0])
-  }).pipe(Effect.scoped), Session.anonymous)))
+  }).pipe(Effect.scoped), headless)))

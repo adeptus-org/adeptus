@@ -1,4 +1,3 @@
-import { Layer } from "effect"
 import { marketClient } from "../src/data"
 import { app } from "../src/app"
 import { start } from "effect-router/web"
@@ -12,7 +11,7 @@ async function mountClient() {
   const mounted = Promise.withResolvers<void>()
   const renderer = clientRenderer(mounted.resolve, mounted.reject)
   const [running] = await Promise.all([
-    start(app, { root, hydrate: true, cache: Cache.memory, provide: Layer.merge(marketClient, renderer) }),
+    start(app, { root, hydrate: true, cache: Cache.memory, views: renderer, provide: marketClient }),
     mounted.promise,
   ])
   observeMarket(running, root)

@@ -3,9 +3,10 @@
 // more than once.
 import { Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { Query, Route, Router, Session } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 describe("a route's load", () => {
   it("returning an Effect: the Effect runs once per load, whatever the function was called for", async () => {
@@ -21,7 +22,7 @@ describe("a route's load", () => {
       const memory = yield* Navigation.makeMemory("https://app.test/p")
       const router = yield* Router.make({ routes: Route.tree([{ path: "/p", route: page }]) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
-    }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.scoped))
+    }).pipe(Effect.provide(Layer.merge(layerMemory, headless)), Effect.scoped))
     expect(counts.ran).toBe(1)
     // Asked what it reads, and asked again to load: work in its body would run twice.
     expect(counts.called).toBeGreaterThan(1)
@@ -43,7 +44,7 @@ describe("a route's load", () => {
       yield* router.firstScreen
       const screen = router.snapshot().screen
       return { key: screen._tag === "Ready" ? screen.key : null, data: screen._tag === "Ready" ? screen.data : null }
-    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, Item.layer)), Effect.scoped), Session.anonymous))
+    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, Item.layer)), Effect.scoped), headless))
     expect(shown).toEqual({ key: 'query:test/purity/Item:{"id":"1"}', data: "item 1" })
     expect(fetches).toBe(1)
   })

@@ -2,13 +2,23 @@ import { Option } from "effect"
 import type { RouteNotFound } from "../core/errors"
 import { screen, type TemplateUI } from "../renderer/template/Template"
 import type { AnyRoute, ErrorOf } from "../core/Route"
-import type { Screens } from "./Definition"
 import type { Fallbacks } from "./OutletPlan"
 import { viewOf } from "./View"
 import type { Draw, ErrorViewProps, View, ViewTools } from "./View"
 
 /** What the not-found view is given. */
 export type NotFoundProps = ViewTools & { readonly error: RouteNotFound }
+
+/** The app's own screens, for what no route draws. Each left out is the router's. */
+export interface Screens<Routes extends AnyRoute> {
+  /** An address no route has. */
+  readonly notFound?: View<NotFoundProps> | Draw<NotFoundProps>
+  /** For a route with no `error` view of its own, and for a view whose module did
+   * not load: typed by the errors of every route of the tree. */
+  readonly error?: View<ErrorViewProps<ErrorOf<Routes>>> | Draw<ErrorViewProps<ErrorOf<Routes>>>
+  /** For a route with no `loading` view of its own. */
+  readonly loading?: View<ViewTools> | Draw<ViewTools>
+}
 
 /**
  * The screens an app gets unless it gives its own: an address no route matches, a

@@ -1,0 +1,237 @@
+import type { Option } from "effect"
+import { Match, Predicate, Schema } from "effect"
+import type { Source } from "../core/Query"
+import type { CacheKey } from "../core/Store"
+import type { InvalidRouteParams, InvalidSearch, LoadError, ViewUnavailable } from "../core/errors"
+import { RouteId } from "../core/Ids"
+import { ActionStatus } from "../core/Route"
+import type { Values } from "../core/Route"
+import type { AnyRoute, DataOf, HrefBuilder, LinkStatus, ParamsOf, ResourcesOf, SearchOf } from "../core/Route"
+import { RenderId, ViewScope } from "./Markers"
+
+/**
+ * What a view is, for whatever draws it: the tools every view is given, the props a
+ * route's views are given, and the two kinds of view (`DomView`, `DescribedView`). The
+ * renderer port (`ViewRenderer`) and the web both read these; neither defines them for
+ * the other, so the web depends on the renderer and never the other way.
+ */
+
+/** A view drawn by its own DOM code. */
+export const dom = <Props>(draw: Draw<Props>): DomView<Props> => ({ _tag: "DomView", draw })
+
+/** A view described for a renderer's family. */
+export const described = <Props, Description>(
+  family: RendererFamily, describe: (page: Props) => Description,
+): DescribedView<Props, Description> => ({ _tag: "DescribedView", family, describe })
+
+/** How a view follows a link's state, besides its address. */
+export interface LinkStateOptions {
+  /** Tells apart two links to one address: the link's own `data-router-link`. */
+  readonly key?: string
+  /** Stops following before the view goes: when what shows the link does (a row
+   * taken out of a list that stays). */
+  readonly until?: AbortSignal
+}
+
+/** Internal to the web renderer. An element ref can disappear while its page stays mounted. */
+export const withLifetime = Symbol("ViewTools.withLifetime")
+
+/** What every view is given besides its own data. */
+export interface ViewTools {
+  readonly [withLifetime]?: (signal: AbortSignal) => ViewTools
+  readonly url: URL
+  /** Aborted when this view, or the element ref receiving these tools, is unmounted. */
+  readonly signal: AbortSignal
+  /** The browser document used for imperative views and element refs. */
+  readonly document: Document
+  /** Calls `listener` now and whenever the state of a link changes, for as long
+   * as the view is on screen. */
+  readonly linkState: (href: string, listener: (state: LinkStatus) => void, options?: LinkStateOptions) => void
+  /** `history: "replace"` takes the current entry's place: what a page's own state in
+   * its query (`?open=notes`) wants, so Back does not walk through every change. */
+  readonly navigate: (href: string, options?: { readonly key?: string; readonly history?: "push" | "replace" }) => void
+  /** Calls `listener` now and whenever the latest run of an intent on this page
+   * changes, whatever sent it: pending while it runs (with what was sent), its error
+   * if it failed. For what one button shows, `submitState`: with two buttons of one
+   * intent, this speaks for both. */
+  readonly actionState: (intent: string, listener: (state: ActionStatus) => void) => void
+  /** Calls `listener` now and whenever the action sent by this element (a button,
+   * or a form submitted with no button) changes: `Pending`, or `Failed` with what to
+   * tell and `retry`, which sends the form again with the same button. The element says
+   * so by itself too, in `aria-busy` and `data-router-action`. */
+  readonly submitState: (element: Element, listener: (state: SubmitStatus) => void) => void
+  /** A route's address in the app this view is mounted in, from its params and
+   * `{ search }`, typed by the route: `props.href(project, { id })`. The route may be
+   * any feature's, imported without the app; one the app does not mount throws
+   * `RouteNotMounted`, as an address a schema refuses throws its `HrefError`. */
+  readonly href: HrefBuilder<AnyRoute, string>
+  /** Calls `listener` now and whenever another page is drawn under this view: how a
+   * layout knows which of its children is on screen, to mark its tab, say. */
+  readonly onPage: (listener: (page: PageInfo) => void) => void
+  /** Re-read a mounted resource without reloading its route or sibling resources. */
+  readonly retryResource: <Args>(query: Pick<Source<Args, unknown, unknown, never>, "keyOfEffect">, args: NoInfer<Args>) => void
+  /** The store, for a change the app makes: every screen showing the key is
+   * drawn with it, and Back finds it. */
+  readonly store: {
+    /** Typed by the key: a view's own is `dataKey`, another route's `route.cacheKey`. */
+    readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => void
+    readonly invalidate: (key: string) => void
+  }
+}
+
+/** Which page is drawn under a layout. */
+export const PageInfo = Schema.Struct({
+  routeId: Schema.NullOr(RouteId),
+  href: Schema.String,
+})
+export type PageInfo = typeof PageInfo.Type
+
+/** Sends a form again as it was sent. A function, which a schema can only tell is one. */
+const Retry = Schema.declare((value): value is () => void => typeof value === "function")
+
+/**
+ * How the action sent by one element goes: what `ActionStatus` says, and, when it
+ * failed, `retry`, which sends the form again with the same button. Only a failed
+ * one has it, so a view that offers to try again needs no null to check.
+ */
+export const SubmitStatus = Schema.Union([
+  ActionStatus.cases.Idle,
+  ActionStatus.cases.Pending,
+  Schema.TaggedStruct("Failed", { message: ActionStatus.cases.Failed.fields.message, retry: Retry }),
+]).pipe(Schema.toTaggedUnion("_tag"))
+export type SubmitStatus = typeof SubmitStatus.Type
+
+/** Invariant in each of its types: only invariance keeps a view from asking for
+ * more than its route gives it, whether it is written in the table or passed by
+ * name. */
+export interface ViewProps<in out Params, in out Data, in out Res, in out Search = {}> extends ViewTools {
+  /** The store key for `data` (the route's `key`), typed by it. */
+  readonly dataKey: CacheKey<Data>
+  readonly params: Params
+  /** The query, decoded with the route's `search` schema. */
+  readonly search: Search
+  readonly data: Data
+  readonly resources: Res
+  /** Called when the same screen changes in place: a resource arrived, the data was
+   * loaded again or changed, or only its query changed (`?open=notes`), which keeps
+   * the screen, its focus and its scroll. */
+  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly search: Search }) => void) => void
+}
+
+export interface ErrorViewProps<out E> extends ViewTools {
+  /** `ViewUnavailable` only reaches the app's own `errorView`: a route's view that
+   * could not be loaded is drawn by it. */
+  readonly error: LoadError<E> | InvalidRouteParams | InvalidSearch | ViewUnavailable
+  /** Loads the page again; none when trying again cannot help (a bad URL). */
+  readonly retry: Option.Option<() => void>
+}
+
+// What a view is ----------------------------------------------------------------
+
+/** A function that draws a view's DOM by itself: what an app writes for an imperative view. */
+export type Draw<Props> = (props: Props) => Node
+
+/** Which renderer describes a view: the family's own name (`effect-router/template`). */
+export const RendererFamily = Schema.NonEmptyString.pipe(Schema.brand("RendererFamily"))
+export type RendererFamily = typeof RendererFamily.Type
+
+/** A view whose own code draws its DOM. */
+export interface DomView<in Props> {
+  readonly _tag: "DomView"
+  readonly draw: Draw<Props>
+}
+
+/** A view a renderer draws from what `describe` says of the route's input: a template,
+ * a component of another library. Only the renderer of its family can draw it. */
+export interface DescribedView<in Props, out Description = unknown> {
+  readonly _tag: "DescribedView"
+  readonly family: RendererFamily
+  readonly describe: (page: Props) => Description
+}
+
+/** The props available when describing a view on either platform. */
+export type ServerProps<Props> = { readonly [K in keyof Props as K extends ServerViewField ? K : never]: Props[K] }
+
+/**
+ * A view of a route, told apart by its tag, never by what is attached to a function:
+ * the renderer draws a `DomView` by calling it, and a `DescribedView` of its own family
+ * from its description. What the app gives as a bare function is a `DomView`.
+ */
+export type View<Props> = DomView<Props> | DescribedView<ServerProps<Props>>
+
+/** The name describes a family in diagnostics. Membership proves the description's type. */
+export const viewFamily = <Description>(family: RendererFamily) => {
+  const members = new WeakSet<object>()
+  return {
+    view<Props>(draw: (input: Props) => Description): DescribedView<Props, Description> {
+      const view = Object.freeze(described(family, draw))
+      members.add(view)
+      return view
+    },
+    owns<Props>(view: DomView<never> | DescribedView<Props>): view is DescribedView<Props, Description> {
+      return view._tag === "DescribedView" && members.has(view)
+    },
+  }
+}
+
+/** A view as the app gives it: a bare function is its own DOM code. */
+export const viewOf = <Props>(given: View<Props> | Draw<Props>): View<Props> =>
+  Match.value(given).pipe(
+    Match.when(Predicate.isFunction, (draw): View<Props> => dom(draw)),
+    Match.orElse((view) => view),
+  )
+
+/** What a route's `ready` view is given. */
+export type ReadyProps<R extends AnyRoute> = ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, SearchOf<R>>
+/** What its `loading` and `frame` views are given: its params and query, before any data. */
+export type FrameProps<R extends AnyRoute> = ViewTools & { readonly params: ParamsOf<R>; readonly search: SearchOf<R> }
+
+/** What any route's `ready` view is given, as the outlet hands it: the router's state
+ * holds every route's data and resources as `unknown`, its params and query as `Values`. */
+export type AnyReadyProps = ViewProps<Values, unknown, unknown, Values>
+/** What any route's `loading` and `frame` views are given. */
+export type AnyFrameProps = ViewTools & { readonly params: Values; readonly search: Values }
+
+/** A function, which a schema can only say is one: its type says the rest. */
+const Fn = <F>() => Schema.declare((value): value is F => Predicate.isFunction(value))
+
+/** What every view drawn before a document exists is given. */
+const common = {
+  url: Schema.URL,
+  href: Fn<ViewTools["href"]>(),
+}
+
+/**
+ * A route's input as a server's render hands it to a view, by what is drawn: a ready
+ * page or layout, a frame or a loading view, an error view, or the app's not-found
+ * view. Each page gives these fields its route's types; here they are any route's.
+ */
+export const ServerViewInput = Schema.Union([
+  Schema.TaggedStruct("Ready", {
+    ...common,
+    params: Schema.Unknown,
+    search: Schema.Unknown,
+    data: Schema.Unknown,
+    dataKey: Schema.Unknown,
+    resources: Schema.Unknown,
+  }),
+  Schema.TaggedStruct("Frame", { ...common, params: Schema.Unknown, search: Schema.Unknown }),
+  Schema.TaggedStruct("Failed", { ...common, error: Schema.Unknown, retry: Schema.Option(Fn<() => void>()) }),
+  Schema.TaggedStruct("NotFound", { ...common, error: Schema.Unknown }),
+]).pipe(Schema.toTaggedUnion("_tag"))
+export type ServerViewInput = typeof ServerViewInput.Type
+
+/** Every field some kind of server input carries: what a renderer's description may read. */
+export type ServerViewField = ServerViewInput extends infer Input ? Input extends unknown ? keyof Input : never : never
+
+/** Where a view is written in a server's render. */
+export const ServerViewTarget = Schema.Struct({
+  /** This HTTP render. */
+  render: RenderId,
+  /** This layout, frame, or page within the render. */
+  scope: ViewScope,
+  /** Already written HTML for the outlet or the frame's slot, if the view holds one. */
+  slots: Schema.Struct({ outlet: Schema.Option(Schema.String), frame: Schema.Option(Schema.String) }),
+})
+export type ServerViewTarget = typeof ServerViewTarget.Type
+

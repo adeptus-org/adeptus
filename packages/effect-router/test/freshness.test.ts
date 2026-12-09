@@ -1,10 +1,11 @@
 import { Effect, Layer, Option } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { Freshness, Navigation } from "../src/advanced"
 import type { AnyRoute, RouterService } from "../src"
 import { storeLayer } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const headers = (cacheControl: string, age?: string) => {
   const result = new Headers({ "cache-control": cacheControl })
@@ -88,7 +89,7 @@ describe("a route with freshness: http", () => {
       yield* Effect.sleep("20 millis")
       return yield* body(router, modes)
     })
-    const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous))
+    const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))
     return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
   }
 

@@ -1,9 +1,10 @@
 // From the Effect audit of 454e357: an action's run, from its pending on.
 import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
+import { headless } from "./support/headless"
 
 const services = Layer.mergeAll(layerMemory, Navigation.layerMemory("https://app.test/"))
 
@@ -42,7 +43,7 @@ it("takes a run out of pending when it is interrupted while its input decodes", 
     expect(router.actionOf(router.snapshot(), button)).toBeNull()
     expect(router.snapshot().actions["/#save"]).toBeUndefined()
     expect(ran).toBe(false)
-  }).pipe(Effect.scoped, Effect.provide(services)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(services)), headless)))
 
 it("keeps no element in the page's summary of an intent", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -60,4 +61,4 @@ it("keeps no element in the page's summary of an intent", () =>
     yield* router.navigate("/other")
     expect(router.snapshot().runs).toEqual([])
     expect(router.snapshot().actions["/#save"]?.source).toBeNull()
-  }).pipe(Effect.scoped, Effect.provide(services)), Session.anonymous)))
+  }).pipe(Effect.scoped, Effect.provide(services)), headless)))

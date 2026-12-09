@@ -4,13 +4,14 @@ import { Clock, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Route, Router } from "../src"
 import type { AnyRoute, RouterService } from "../src"
 import { ViewUnavailable } from "../src/core/errors"
 import { RouteId } from "../src/core/Ids"
 import { Navigation } from "../src/advanced"
 import * as Renderer from "../src/core/Renderer"
 import { storeLayer } from "./support/defaults"
+import { headless } from "./support/headless"
 
 class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
 
@@ -47,8 +48,8 @@ const run = (prepareMillis: number) =>
     return { screens, prepared }
   }).pipe(
     Effect.scoped,
-    Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
-    Effect.provide(Session.anonymous),
+    Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))),
+    Effect.provide(headless),
     Effect.runPromise,
   )
 
@@ -93,7 +94,7 @@ const withMissingView = <A>(missing: string, start: string, body: (router: Route
     return yield* body(router as RouterService<AnyRoute>)
   }).pipe(
     Effect.scoped,
-    Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+    Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))),
     (program) => Effect.runPromise(program),
   )
 
