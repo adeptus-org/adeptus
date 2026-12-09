@@ -6,7 +6,7 @@ import { BeforeRefresh, type LoadSession } from "../Loads"
 import { markNoStore, NoStoreSeen } from "../query/ReadPolicy"
 import { LoadAttempt } from "./LoadAttempt"
 import type { Report } from "./LoadAttempt"
-import type { ReadOptions } from "./Service"
+import type { ReadOptions } from "../CacheContract"
 
 // A read, as the store makes it: what the cache answers, or the load of its key,
 // joined or started, whose answer the cache takes. One session's cache and loads,

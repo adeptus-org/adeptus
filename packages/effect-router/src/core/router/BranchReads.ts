@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Effect, FiberSet, Option, Result } from "effect"
-import { inputsOfRead } from "../store/Service"
+import { inputsOfRead } from "../CacheContract"
 import type { CacheRead, StoreShape } from "../Store"
 import { dataKeyOf } from "./Addresses"
 import type { Availability } from "./Availability"

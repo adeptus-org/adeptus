@@ -16,7 +16,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import { fromPorts } from "./Store"
-import type { Cache } from "./Cache"
+import type { Cache } from "./CachePort"
 import type { Loads as InFlight } from "./Loads"
 import type { Renderer } from "./Renderer"
 import type { CacheRead, StoreShape } from "./Store"

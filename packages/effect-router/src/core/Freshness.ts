@@ -191,3 +191,8 @@ export const combined = (a: Option.Option<Freshness>, b: Option.Option<Freshness
     onSome: ([one, other]) => Option.some(shortest(one, other)),
     onNone: () => Option.orElse(a, () => b),
   })
+
+/** How long a route's data is fresh: its `staleTime`, or what its response's
+ * `Cache-Control` says. */
+export const FreshnessMode = Schema.Literals(["staleTime", "http"])
+export type FreshnessMode = typeof FreshnessMode.Type

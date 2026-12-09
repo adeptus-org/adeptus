@@ -1,9 +1,9 @@
 import { Effect, Schema } from "effect"
-import type { Codec, ReadOptions } from "./store/Service"
+import { cacheFailureOwner, cacheOwner } from "./CacheContract"
+import type { Codec, ReadOptions } from "./CacheContract"
 
 /** Internal capabilities, intentionally absent from the public package exports. */
-export const cacheOwner: unique symbol = Symbol("effect-router/cache/owner")
-export const cacheFailureOwner: unique symbol = Symbol("effect-router/cache/failureOwner")
+export { cacheFailureOwner, cacheOwner }
 export const decodeBase: unique symbol = Symbol("effect-router/cache/decode")
 export const dataKeyOfMatch: unique symbol = Symbol("effect-router/route/dataKey")
 

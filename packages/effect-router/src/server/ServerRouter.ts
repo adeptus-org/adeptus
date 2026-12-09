@@ -2,7 +2,7 @@ import { Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, Mutable
 import type { AnyRoute, AsLayout } from "../core/Route"
 import type { SessionIdentity } from "../core/Session"
 import { none as CacheNone } from "../core/Cache"
-import type { Cache } from "../core/Cache"
+import type { Cache } from "../core/CachePort"
 import { NoStoreSeen } from "../core/query/ReadPolicy"
 import { Loads } from "../core/Loads"
 import * as Store from "../core/Store"

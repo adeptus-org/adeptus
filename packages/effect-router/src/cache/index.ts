@@ -16,7 +16,7 @@
 import { Effect, Layer } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { Cache } from "../core/Cache"
+import { Cache } from "../core/CachePort"
 import * as Loads from "../core/Loads"
 import * as Store from "../core/Store"
 import * as Memory from "./Memory"

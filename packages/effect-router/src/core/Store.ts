@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect"
 import { Cache, none as CacheNone } from "./Cache"
-import type { CacheShape } from "./Cache"
+import type { CacheShape } from "./CachePort"
 import * as Loads from "./Loads"
 import { reader } from "./store/Read"
 import { Store } from "./store/Service"
@@ -8,9 +8,10 @@ import type { StoreShape } from "./store/Service"
 
 export { InvalidCacheWrite, key } from "./CacheKey"
 export type { CacheKey } from "./CacheKey"
-export { VersionToken } from "./store/Service"
-export { CacheRead, CacheSource, IncompatibleLoadFailure, Lifetime, ReadTiming, remainingAt, SnapshotStamp, spent, Store } from "./store/Service"
-export type { Codec, ReadOptions, StoreShape } from "./store/Service"
+export { CacheRead, CacheSource, IncompatibleLoadFailure, Lifetime, ReadTiming, remainingAt, SnapshotStamp, spent, VersionToken } from "./CacheContract"
+export type { Codec, ReadOptions } from "./CacheContract"
+export { Store } from "./store/Service"
+export type { StoreShape } from "./store/Service"
 
 /** What a router reads through: a cache, and the loads in flight. */
 export type Ports = Cache | Loads.Loads

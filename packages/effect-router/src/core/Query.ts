@@ -4,13 +4,14 @@ import { entryKey, keyOf, tagOf } from "./query/Key"
 import { Reads, queryTiming, revalidating, shorterLifetime, timedLoad } from "./query/Timing"
 export { entryKey, keyOf, tagOf } from "./query/Key"
 export * from "./query/Timing"
-import * as Freshness from "./Freshness"
-import type { FreshnessMode } from "./Route"
-import { InvalidQueryArgs, QueryLayerClosed } from "./errors"
+import type { FreshnessMode } from "./Freshness"
+import type { ArgsSchema, Defined, Definition, Fetch, Fetcher, NoServices, Query } from "./query/Types"
+export type { Any, ArgsSchema, Defined, Definition, Fetch, Fetcher, Metadata, NoServices, Query, Source } from "./query/Types"
+import { QueryLayerClosed } from "./errors"
 import { fromPorts, remainingAt } from "./Store"
-import { inputsOfRead } from "./store/Service"
+import { inputsOfRead } from "./CacheContract"
 import { cacheOwner } from "./CacheKey"
-import { Cache } from "./Cache"
+import { Cache } from "./CachePort"
 import { Loads } from "./Loads"
 
 export { endpoint } from "./QueryEndpoint"
@@ -39,104 +40,9 @@ export type { Endpoint } from "./QueryEndpoint"
  * any other code with `ProjectById.get({ id })`, and makes it old with `invalidate`.
  */
 
-/** What a fetch is handed besides its arguments, as a route's loader is. */
-export interface Fetch {
-  /** Aborted when nobody waits for the load any more and the router stops. */
-  readonly signal: AbortSignal
-  /** For `fetch(url, { cache })`: `no-cache` when the data is loaded again behind what
-   * is shown, so the browser's HTTP cache revalidates instead of answering itself. */
-  readonly cache: RequestCache
-  /** Hands over the response, for a query with `freshness: "http"`: its
-   * `Cache-Control` and `Age` decide how long the data is fresh. */
-  readonly respond: {
-    (response: Response | Headers): void
-    /** A remote query may be reused only for the remaining lifetime of its server read. */
-    readonly restrict?: (timing: Freshness.Freshness) => void
-  }
-}
-
-/** A query's fetcher: what its Layer provides. */
-export type Fetcher<Args, A, E, R = never> = (args: Args, fetch: Fetch) => Effect.Effect<A, E, R>
-
-/** A schema whose JSON encoding needs no services: what a query's arguments, value
- * and error are, so an entry can be keyed, kept and shipped from a server. */
-export type NoServices = Schema.Codec<unknown, unknown, never, never>
-
 /** An `args` option that is a schema, not a record of fields: told apart at run time. */
 const isCodec = (args: NoServices | Readonly<Record<PropertyKey, NoServices>>): args is NoServices => Schema.isSchema(args)
 
-/** The arguments schema of an `args` option: the schema, or the struct of its fields. */
-export type ArgsSchema<Args> = Args extends Schema.Top ? Args
-  : Args extends Schema.Struct.Fields ? Schema.Struct<Args>
-  : never
-
-/** What the router reads of any query: its definition, the types erased. */
-export interface Metadata<A = unknown, E = unknown> {
-  readonly name: string
-  readonly args: Schema.Codec<unknown, unknown>
-  readonly success: Schema.Codec<A, unknown>
-  readonly error: Schema.Codec<E, unknown>
-  readonly staleMillis: number
-  readonly freshness: FreshnessMode
-  /** `wait`: a stale entry is never drawn; its read waits for the load. */
-  readonly whenStale: "draw" | "wait"
-}
-
-/** A query's public definition retains the input type shared by its codec and tags. */
-export interface Definition<Args = unknown, A = unknown, E = unknown> extends Metadata<A, E> {
-  readonly args: Schema.Codec<Args, unknown>
-  readonly tags: (args: Args) => ReadonlyArray<string>
-}
-
-/**
- * What every query is, whichever way it was made: its definition and schemas, its
- * fetcher, the services to acquire it, and those needed to run it. A route reads one with
- * `Route.query`; other code with `get`. `define` makes one whose fetch is its own, its
- * services read from where it is read; `Service` one whose fetcher a Layer provides.
- */
-export interface Source<in out Args, in out A, in out E, out Acquire, out Run = Acquire> {
-  readonly definition: Definition<Args, A, E>
-  readonly args: Schema.Codec<Args, unknown, never, never>
-  readonly success: Schema.Codec<A, unknown, never, never>
-  readonly error: Schema.Codec<E, unknown, never, never>
-  /** Its fetcher, and what running it asks for: the query's Layer, for a `Service`;
-   * what its fetch reads, for one made with `define`. */
-  readonly fetcher: Effect.Effect<Fetcher<Args, A, E, Run>, never, Acquire>
-  /** What the store holds under one entry if it is fresh, or the load of it, once for
-   * every reader: never a value past its time. */
-  get(args: Args): Effect.Effect<A, E | InvalidQueryArgs, Acquire | Exclude<Run, Scope.Scope> | Cache | Loads>
-  /** Makes one entry old, or every entry of the query without arguments: what a
-   * screen shows is loaded again at once, the rest before it is drawn next. */
-  invalidate(args?: Args): Effect.Effect<void, InvalidQueryArgs, Cache | Loads>
-  /** The store key if encoding succeeds synchronously. Use keyOfEffect to
-   * wait for an asynchronous encoder or inspect InvalidQueryArgs. */
-  keyOf(args: Args): string | null
-  keyOfEffect(args: Args): Effect.Effect<string, InvalidQueryArgs>
-}
-
-/** A query made with `define`: its fetch its own, `R` what that fetch reads. */
-export interface Defined<in out Name extends string, in out Args, in out A, in out E, out R> extends Source<Args, A, E, never, R> {
-  readonly name: Name
-}
-
-/** The type of a query class, as `Service` makes it. */
-export interface Query<in out Self, in out Name extends string, in out Args, in out A, in out E>
-  extends Context.ServiceClass<Self, Name, Fetcher<Args, A, E, Cache | Loads | Scope.Scope>>, Source<Args, A, E, Self, Cache | Loads | Scope.Scope>
-{
-  /** Provides the fetcher, from a function or an Effect that builds one once (and may
-   * use services: they are captured as the Layer is built). A query built from others
-   * `get`s them in its fetcher: their services are the Layer's, and the store is the
-   * router's own, the one each read runs in, never one captured here. */
-  toLayer<R = never, LE = never, LR = never>(
-    build: Fetcher<Args, A, E> | ((args: Args, fetch: Fetch) => Effect.Effect<A, E, R>) | Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, LE, LR>,
-  ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<Exclude<R, Cache | Loads>, Scope.Scope>>
-}
-
-/** An unbound query may expose its metadata. Supplying arguments needs the concrete source. */
-export type Any = Omit<Source<never, unknown, unknown, unknown>, "args" | "definition"> & {
-  readonly args: NoServices
-  readonly definition: Metadata & { readonly tags: (args: never) => ReadonlyArray<string> }
-}
 
 
 /** A stored fetch continues its reader's trace; a direct, untraced invocation starts its own. */

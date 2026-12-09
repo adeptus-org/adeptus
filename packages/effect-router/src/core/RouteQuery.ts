@@ -1,9 +1,9 @@
 import { Effect, Predicate } from "effect"
 import type { Scope } from "effect"
 import type { InvalidQueryArgs } from "./errors"
-import type { ResourceState } from "./Route"
+import type { ResourceState } from "./ResourceState"
 import * as Query from "./Query"
-import type { Cache } from "./Cache"
+import type { Cache } from "./CachePort"
 import type { Loads } from "./Loads"
 
 const BoundQuery: unique symbol = Symbol("effect-router/RouteQuery")

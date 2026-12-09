@@ -4,7 +4,7 @@ import type { RouteId } from "./Ids"
 import { synchronousResult } from "./synchronous"
 import type { CacheKey, Codec } from "./Store"
 import { dataKeyOfMatch, key as schemaKey, routeKey } from "./CacheKey"
-import { AsyncQueryKey, HrefEncoderError, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadError, QueryKeyDefect, RouteNotMounted } from "./errors"
+import { AsyncQueryKey, HrefEncoderError, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, QueryKeyDefect, RouteNotMounted } from "./errors"
 import * as Query from "./Query"
 import { isRouteQuery, query } from "./RouteQuery"
 import type { AnyRouteQuery, RouteQuery } from "./RouteQuery"
@@ -13,7 +13,7 @@ import { encoder, Values } from "./route/Address"
 import { guard, redirect, type AnyGuard, type GuardError, type Guards, type GuardsGive, type GuardsNeed } from "./route/Guards"
 import { tree } from "./route/Tree"
 import { RouteDescriptor, type MountRole } from "./route/Mount"
-import type { Cache } from "./Cache"
+import type { Cache } from "./CachePort"
 import type { Loads } from "./Loads"
 
 export { ActionFields, ActionStatus, FormFields, contractOf, formContractOf, formFields, prepareFormAction } from "./route/Actions"
@@ -76,21 +76,8 @@ export type CommitWhen = typeof CommitWhen.Type
 export type Resource = AnyRouteQuery
 export type Resources = Readonly<Record<string, Resource>>
 
-/** A resource's state, as a schema, over the schema of its value: its error decodes
- * as a `LoadError`, whose expected error is `unknown`. */
-export const ResourceState = <A extends Schema.Top>(value: A) =>
-  Schema.Union([
-    Schema.TaggedStruct("Loading", {}),
-    Schema.TaggedStruct("Ready", { value }),
-    Schema.TaggedStruct("Failed", { error: LoadError }),
-  ])
-/** The schema's type, typed by the resource: its value `A`, its loader's error `E`
- * (which no schema of the router's can know). */
-export type ResourceState<A, E> =
-  | typeof ResourceLoading.Type
-  | { readonly _tag: "Ready"; readonly value: A }
-  | { readonly _tag: "Failed"; readonly error: LoadError<E> }
-const ResourceLoading = Schema.TaggedStruct("Loading", {})
+import { ResourceState } from "./ResourceState"
+export { ResourceState } from "./ResourceState"
 
 export type ResourceStates<Res> = {
   readonly [K in keyof Res]: Res[K] extends RouteQuery<infer A, infer E, infer _R> ? ResourceState<A, E> : never
@@ -122,10 +109,8 @@ export type LinkStatus = typeof LinkStatus.Type
 
 // Options -----------------------------------------------------------------------
 
-/** How long a route's data is fresh: its `staleTime`, or what its response's
- * `Cache-Control` says. */
-export const FreshnessMode = Schema.Literals(["staleTime", "http"])
-export type FreshnessMode = typeof FreshnessMode.Type
+import { FreshnessMode } from "./Freshness"
+export { FreshnessMode } from "./Freshness"
 
 /** Where a route's data comes from, and what says what it is and how long it is
  * fresh: its `load`, which returns either an Effect of its own (with the route's key,

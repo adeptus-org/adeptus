@@ -1,6 +1,6 @@
 import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Fiber, FiberMap, Layer, MutableRef, Option, Scope } from "effect"
-import type { Landed } from "./Cache"
-import { IncompatibleLoadFailure } from "./store/Service"
+import type { Landed } from "./CachePort"
+import { IncompatibleLoadFailure } from "./CacheContract"
 
 // The loads in flight, by key: one per key, shared by every reader of it, going on
 // when its readers stop waiting, and ended with the session that started it.
