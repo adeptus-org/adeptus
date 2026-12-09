@@ -82,3 +82,5 @@ export const make = (deps: {
 
   return { byIntent, bySource, tellIn, untellIn, keepPendingRuns, showIntent, showSource }
 }
+
+export type Runs = ReturnType<typeof make>
