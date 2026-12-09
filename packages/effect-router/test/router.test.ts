@@ -74,7 +74,7 @@ async function withRouter<A>(
     readonly activation?: "reload" | "push"
     readonly wait?: boolean
     /** Runs against the data cache before the router starts, as an earlier document would have. */
-    readonly before?: Effect.Effect<void, never, Store.Store | KeyValueStore.KeyValueStore>
+    readonly before?: Effect.Effect<void, never, Store.Store | Store.Ports | KeyValueStore.KeyValueStore>
   } = {},
 ) {
   const f = fixture()

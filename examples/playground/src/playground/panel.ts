@@ -39,7 +39,7 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   const signedIn = yield* SignedIn
   const holdAlice = yield* HoldAlice
   // What the page's buttons start runs in the program's scope.
-  const run = yield* FiberSet.makeRuntime<NextScenario | Store.Store>()
+  const run = yield* FiberSet.makeRuntime<NextScenario | Store.Ports>()
 
   const controls = yield* Effect.acquireRelease(
     Effect.sync(() => new AbortController()),

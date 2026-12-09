@@ -2,6 +2,9 @@ import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } f
 import { expect, expectTypeOf, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import * as Cache from "../src/core/Cache"
+import * as Loads from "../src/core/Loads"
+import { sessions } from "./support/caches"
 
 class Database extends Context.Service<Database, { readonly value: number }>()("test/query-contracts/Database") {}
 
@@ -22,9 +25,9 @@ it("preserves the argument, error and service types at each query entry point", 
   const raw = Effect.flatMap(entry.fetcher, (fetch) => fetch(args, options))
   expectTypeOf<Effect.Services<typeof raw>>().toEqualTypeOf<Database | Scope.Scope>()
   const read = Query.read(entry.definition, args, () => Effect.map(Database, (db) => db.value))
-  expectTypeOf<Effect.Services<typeof read>>().toEqualTypeOf<Database | Store.Store>()
+  expectTypeOf<Effect.Services<typeof read>>().toEqualTypeOf<Database | Store.Ports>()
   const get = entry.get(args)
-  expectTypeOf<Effect.Services<typeof get>>().toEqualTypeOf<Database | Store.Store>()
+  expectTypeOf<Effect.Services<typeof get>>().toEqualTypeOf<Database | Store.Ports>()
   expectTypeOf(entry.definition.tags).parameter(0).toEqualTypeOf<{ readonly name: string }>()
   const services = Layer.merge(Store.layerMemory, Layer.succeed(Database, { value: 7 }))
   expect(await Effect.runPromise(get.pipe(Effect.provide(services)))).toBe(7)
@@ -78,12 +81,16 @@ it("keeps an ordinary loader's error with its producer when two routes share a v
     const routes = Route.tree([{ path: "/text", route: text }, { path: "/numbers", route: numbers }])
     const store = yield* Store.Store
     let reads = 0
-    const observed = Store.Store.of({ ...store, read: (name, options) => Effect.gen(function*() {
-      if (++reads === 2) yield* Deferred.succeed(secondRead, undefined)
-      return yield* store.read(name, options)
-    }) })
+    const ports = Store.context(store)
+    const observed = Store.over(sessions((session) => ({
+      ...session,
+      lookup: (name, options, loading) => Effect.gen(function*() {
+        if (++reads === 2) yield* Deferred.succeed(secondRead, undefined)
+        return yield* session.lookup(name, options, loading)
+      }),
+    }))(Context.get(ports, Cache.Cache)), Context.get(ports, Loads.Loads))
     const open = (path: string) => Router.make({ routes }).pipe(
-      Effect.provideService(Store.Store, observed),
+      Store.provide(observed),
       Effect.provide(Navigation.layerMemory("https://app.test" + path)),
     )
     const a = yield* open("/text")

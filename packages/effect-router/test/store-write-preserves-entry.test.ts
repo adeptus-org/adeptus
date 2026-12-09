@@ -45,7 +45,7 @@ it("validates shared in-memory data without making it persistent", () => run(Eff
   const store = yield* Store.make
   const route = Route.define({ id: "memory", key: () => "count", dataSchema: Schema.Number, load: () => Effect.succeed(42) })
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
-    Effect.provideService(Store.Store, store),
+    Store.provide(store),
     Effect.provide(Navigation.layerMemory("https://app.test/")),
     Effect.provide(Session.anonymous),
   )

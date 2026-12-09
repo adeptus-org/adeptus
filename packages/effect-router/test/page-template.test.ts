@@ -11,6 +11,7 @@ import { renderer as templateRenderer, renderTemplate } from "../src/renderer/te
 import type { TemplateView } from "../src/renderer/template"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { memoryCache } from "./support/defaults"
 
 const words = Query.define("test/template/words", { args: {}, success: Schema.Array(Schema.String), fetch: () => Effect.succeed([]) })
 const route = Route.define({
@@ -168,7 +169,7 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
   })
   const href = "https://app.test/"
   const template = '<!doctype html><html><body><div id="host"> <!--router-view--> </div><!--router-tail--></body></html>'
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, {}), DocumentShell.layer(template))(new Request(href)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(template))(new Request(href)), Session.anonymous))
   const parsed = new DOMParser().parseFromString(await response.text(), "text/html")
   document.body.innerHTML = parsed.body.innerHTML
   const state = document.getElementById("router-state")!
@@ -257,7 +258,7 @@ it("renders a ready Page.screen using its server props", async () => {
   })
   const shell = '<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>'
   const response = await Effect.runPromise(
-    served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))(new Request("https://template.test/")).pipe(
+    served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(shell))(new Request("https://template.test/")).pipe(
       Effect.provide(Session.anonymous),
     ),
   )

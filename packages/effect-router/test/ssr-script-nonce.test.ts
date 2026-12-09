@@ -6,6 +6,7 @@ import { Page, WebRouter } from "../src/web"
 import { parseHTML } from "./support/html"
 import { routerOf } from "./support/router"
 import { served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 const marker = "__ROUTER_NONCE__"
 const template = `<!doctype html><html><head><script type="module" nonce="${marker}" src="/app.js"></script></head>
@@ -25,7 +26,7 @@ function application() {
 it.each(["marked", "parsed"])("writes one request nonce throughout the %s shell and stream", async (kind) => {
   const { app, gate } = application()
   const shell = kind === "marked" ? DocumentShell.layer(template) : DocumentShell.layerDom({ template, parse: parseHTML })
-  const handle = served(ServerRouter.handler(app, { scriptNonce: true }), shell)
+  const handle = served(ServerRouter.handler(app, { cache: testCache, scriptNonce: true }), shell)
   const render = () => Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), Session.anonymous))
   const responses = await Promise.all([render(), render()])
   await Effect.runPromise(Deferred.succeed(gate, undefined))
@@ -50,7 +51,7 @@ it.each(["marked", "parsed"])("writes one request nonce throughout the %s shell 
 
 it("shares the supplied nonce with custom response headers and the completed error page", async () => {
   const { app } = application()
-  const handle = served(ServerRouter.handler(app, {
+  const handle = served(ServerRouter.handler(app, { cache: testCache,
     scriptNonce: () => "YW55LXRydXN0ZWQtbWlkZGxld2FyZQ==",
     headers: (_, nonce) => ({ "content-security-policy": `script-src 'nonce-${nonce}'; object-src 'none'` }),
   }), DocumentShell.layer(template))

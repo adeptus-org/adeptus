@@ -114,7 +114,9 @@ const lateEntry = (
     // A defect or an interruption is the cause's own, told below.
     type Answer = { readonly entry: ShippedEntry; readonly state: (routeId: RouteId, query: AnyRouteQuery) => Effect.Effect<ResourceState<unknown, unknown>> }
     const result = yield* Exit.match(read, {
-      onSuccess: (answer) => Bool.match(answer.keep, {
+      // Shipped when its response lets anybody keep it, whether the request's cache
+      // kept it or not: the page's own cache decides what it keeps.
+      onSuccess: (answer) => Bool.match(answer.storable, {
         onTrue: () => Effect.map(shipped(key, query, answer), Option.map(({ entry, data }): Answer => ({
           entry, state: () => Effect.succeed({ _tag: "Ready", value: data }),
         }))),
@@ -147,7 +149,7 @@ const lateEntry = (
       }),
     })
   }).pipe(
-    Effect.provideService(Store.Store, store),
+    Store.provide(store),
     Effect.catchCause(unlessInterrupted((cause) =>
       Effect.as(Effect.logWarning("A streamed query could not be shipped.", cause), Option.none<string>()))),
   )

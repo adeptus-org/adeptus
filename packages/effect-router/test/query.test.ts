@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { Query } from "../src"
 import { Store } from "../src/advanced"
 
-const run = <A>(body: Effect.Effect<A, unknown, Store.Store>) =>
+const run = <A>(body: Effect.Effect<A, unknown, Store.Store | Store.Ports>) =>
   Effect.runPromise(
     body.pipe(Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer())))),
   )

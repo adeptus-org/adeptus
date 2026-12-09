@@ -61,7 +61,7 @@ const feedOf = (source: Source, name: string) => {
  * how long the entry is fresh when its response says nothing. */
 interface Entry {
   readonly key: string
-  readonly read: Effect.Effect<unknown, unknown, Store.Store>
+  readonly read: Effect.Effect<unknown, unknown, Store.Store | Store.Ports>
   readonly unsaid: number
 }
 
@@ -81,7 +81,7 @@ const routerOf = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute
 
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 
-const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Session.SessionIdentity | Scope.Scope>>> = {
+const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>>> = {
   "a query's `get`": (source) =>
     Effect.gen(function*() {
       const Feed = feedOf(source, "get")
@@ -123,7 +123,7 @@ const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, 
 /** The entry's first load is made old in flight, and the store makes it again: how
  * long the entry is then fresh, once the second answer is the one it holds. */
 const freshAfterRetry = (
-  entry: (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Session.SessionIdentity | Scope.Scope>,
+  entry: (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>,
   later: Option.Option<string>,
   lateWord = false,
 ) =>

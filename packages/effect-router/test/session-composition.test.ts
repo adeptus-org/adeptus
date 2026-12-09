@@ -14,6 +14,7 @@ import { WebRouter } from "../src/web"
 import { parseHTML, payloadText } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 /** Who is signed in, and an inbox whose fetches wait on a gate for whoever is named. */
 const world = Effect.gen(function*() {
@@ -48,7 +49,7 @@ const shown = (router: RouterService<AnyRoute>) => {
 }
 
 /** A router of the app on a history of its own, over the services given. */
-const open = (w: World, services: Layer.Layer<Store.Store | Session.SessionIdentity>) =>
+const open = (w: World, services: Layer.Layer<Store.Store | Store.Ports | Session.SessionIdentity>) =>
   Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory("https://app.test/inbox")
     const built = yield* Layer.build(Layer.merge(services, w.Inbox.layer))
@@ -121,7 +122,7 @@ describe("a server's request", () => {
       Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html)).identity)
 
   it("renders for the session its request Layer gives, before the caller's", async () => {
-    const handle = served(ServerRouter.handler(site, { requestLayer: () => Session.fixed("alice") }), DocumentShell.layerDom({ template: template, parse: parseHTML }))
+    const handle = served(ServerRouter.handler(site, { cache: testCache, requestLayer: () => Session.fixed("alice") }), DocumentShell.layerDom({ template: template, parse: parseHTML }))
     const identity = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(
       Effect.provide(Session.fixed("bob")),
       Effect.flatMap(identityOf),
@@ -130,7 +131,7 @@ describe("a server's request", () => {
   })
 
   it("renders for the caller's session when its request Layer gives none", async () => {
-    const handle = served(ServerRouter.handler(site, {}), DocumentShell.layerDom({ template: template, parse: parseHTML }))
+    const handle = served(ServerRouter.handler(site, { cache: testCache }), DocumentShell.layerDom({ template: template, parse: parseHTML }))
     const identity = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(
       Effect.provide(Session.fixed("bob")),
       Effect.flatMap(identityOf),
@@ -139,10 +140,10 @@ describe("a server's request", () => {
   })
 
   it("asks the caller for a session when its request Layer gives none", () => {
-    const handle = served(ServerRouter.handler(site, {}), DocumentShell.layerDom({ template: template, parse: parseHTML }))
+    const handle = served(ServerRouter.handler(site, { cache: testCache }), DocumentShell.layerDom({ template: template, parse: parseHTML }))
     // @ts-expect-error The session is the caller's to give.
     const unsaid: Effect.Effect<Response> = handle(new Request("https://app.test/"))
-    const closed: Effect.Effect<Response> = served(ServerRouter.handler(site, { requestLayer: () => Session.anonymous }), DocumentShell.layerDom({ template: template, parse: parseHTML }))(
+    const closed: Effect.Effect<Response> = served(ServerRouter.handler(site, { cache: testCache, requestLayer: () => Session.anonymous }), DocumentShell.layerDom({ template: template, parse: parseHTML }))(
       new Request("https://app.test/"),
     )
     expect([unsaid, closed]).toHaveLength(2)

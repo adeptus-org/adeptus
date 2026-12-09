@@ -43,10 +43,10 @@ export function queryHandler<Args, A, E, Acquire, Run>(
       }
       const got = result.success
       const body = yield* encodeValue(got.data).pipe(Effect.orDie)
-      const etag = got.keep ? yield* validator(body) : undefined
+      const etag = got.storable ? yield* validator(body) : undefined
       // The time the answer had left as it was read: what its response said, or its
       // query's own time. None for one nobody may keep.
-      const timing = Option.getOrNull(Option.liftPredicate(got.lifetime, () => got.keep))
+      const timing = Option.getOrNull(Option.liftPredicate(got.lifetime, () => got.storable))
       headers.set(lifetimeHeader, yield* Schema.encodeEffect(lifetimeJson)(timing).pipe(Effect.orDie))
       if (etag) {
         // HTTP caches revalidate this representation every time; the client's

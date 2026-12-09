@@ -1,4 +1,6 @@
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
+import { KeyValueStore } from "effect/persistence"
+import { Store } from "effect-router/advanced"
 import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server"
 import type { ApiTransport } from "./playground/api.fake"
 import { app } from "./app/app"
@@ -10,9 +12,12 @@ import { servicesForRequest, statusForScreen } from "./app/services.server"
 // for each page request. The client uses the same templates.
 
 /** Renders a request into the page's template: the same views as the client, the
- * project read on the server through the same query, and its entry shipped with it. */
+ * project read on the server through the same query, and its entry shipped with it.
+ * The demo shows the cache's protocol, so each request keeps what it reads in a
+ * memory cache of its own (a router keeps nothing by default). */
 export function render(request: Request, template: string, transport?: ApiTransport): Promise<Response> {
   const handle = ServerRouter.handler(app, {
+    cache: Store.memory.pipe(Layer.provide(KeyValueStore.layerMemory)),
     requestLayer: request => servicesForRequest(request, transport),
     status: statusForScreen,
   })

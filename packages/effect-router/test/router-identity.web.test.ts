@@ -161,9 +161,9 @@ it("takes only its own tree's actions, and asks for what its loaders need", () =
   expectTypeOf(acting).toExtend<Effect.Effect<Array<string>, unknown, Shop | Admin>>()
 
   // Each router's Layer asks for what its loaders need, besides its history, store and session.
-  expectTypeOf(Shop.layer).toExtend<Layer.Layer<Shop, unknown, Price | Navigation.Navigation | Store.Store | Session.SessionIdentity>>()
-  expectTypeOf(Admin.layer).toExtend<Layer.Layer<Admin, unknown, Navigation.Navigation | Store.Store | Session.SessionIdentity>>()
+  expectTypeOf(Shop.layer).toExtend<Layer.Layer<Shop, unknown, Price | Navigation.Navigation | Store.Ports | Session.SessionIdentity>>()
+  expectTypeOf(Admin.layer).toExtend<Layer.Layer<Admin, unknown, Navigation.Navigation | Store.Ports | Session.SessionIdentity>>()
   // @ts-expect-error Without Price the shop is not whole.
-  const whole: Layer.Layer<Shop, unknown, Navigation.Navigation | Store.Store | Session.SessionIdentity> = Shop.layer
+  const whole: Layer.Layer<Shop, unknown, Navigation.Navigation | Store.Ports | Session.SessionIdentity> = Shop.layer
   expect(whole).toBe(Shop.layer)
 })

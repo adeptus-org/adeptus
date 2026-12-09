@@ -14,7 +14,7 @@ import {
   Result,
   Scope,
 } from "effect"
-import { Store } from "../Store"
+import { fromPorts } from "../Store"
 import type { CacheRead } from "../Store"
 import { NavigationId, ScreenId } from "../Ids"
 import {
@@ -101,7 +101,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly following: Following.Following
 }) {
   const backend = yield* Navigation
-  const store = yield* Store
+  const store = yield* fromPorts
   const scope = yield* Scope.Scope
   const renderer = yield* Renderer
   const { routes, claims, fork, firstRedirect, shown, screenFibers, generation } = deps
@@ -533,7 +533,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                   const ready = yield* readyScreen(found, url, {
                     data: answer.data,
                     layouts: chain.held,
-                    keep: answer.keep,
+                    storable: answer.storable,
                     lifetime: answer.lifetime,
                     screenId: nextScreen(),
                     early: chain.early,
@@ -652,7 +652,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         const ready = yield* readyScreen(found, url, {
           data: answer.data,
           layouts: chain.held,
-          keep: answer.keep,
+          storable: answer.storable,
           lifetime: answer.lifetime,
           screenId: Option.match(inPlace, { onNone: nextScreen, onSome: (shownNow) => shownNow.screenId }),
           early: chain.early,

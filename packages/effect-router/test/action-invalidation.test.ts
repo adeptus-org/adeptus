@@ -6,7 +6,6 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
-import { expiryBatches } from "../src/core/store/Service"
 import type { RouterService, RoutesOfTree } from "../src"
 
 function fixture() {
@@ -98,11 +97,10 @@ describe("the screen refresh after a save", () => {
   it.each([
     { reason: "the page and layout keys", names: ["shell", "page"] },
     { reason: "a shared tag", names: ["collection"] },
-    { reason: "a resource tag on a Store that only exposes key notifications", names: ["details"], legacy: true },
     { reason: "a visible resource's tag", names: ["details"] },
     { reason: "a visible no-store key", names: ["page"], noStore: true },
     { reason: "a tag with no visible entry", names: ["elsewhere"] },
-  ])("loads the page and layout once when the action invalidates $reason", ({ names, noStore, legacy }) =>
+  ])("loads the page and layout once when the action invalidates $reason", ({ names, noStore }) =>
     Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const loads: Array<string> = []
@@ -127,10 +125,9 @@ describe("the screen refresh after a save", () => {
         actions: ({ action }) => ({ save: action({ run: () => Effect.succeed("saved"), invalidates: () => names }) }),
       })
       const store = yield* Store.Store
-      const { [expiryBatches]: _batches, ...keyNotificationsOnly } = store
       const memory = yield* Navigation.makeMemory("https://app.test/s/p")
       const router = yield* Router.make({ routes: Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }]) }).pipe(
-        Effect.provideService(Store.Store, legacy ? keyNotificationsOnly : store),
+        Store.provide(store),
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* Effect.sleep("20 millis")

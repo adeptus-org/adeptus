@@ -3,7 +3,7 @@ import * as Freshness from "../Freshness"
 import type { FreshnessMode } from "../Route"
 import type { Fetch, Metadata } from "../Query"
 import { LoadAttempt } from "../store/LoadAttempt"
-import type { CacheRead, Lifetime, StoreShape } from "../Store"
+import type { Lifetime } from "../Store"
 
 /** An entry's timing as its query reads it: what the response said (or its
  * `staleTime`), never drawn stale when the query waits (`whenStale: "wait"`). */
@@ -67,11 +67,8 @@ const hearing = (): Hearing => ({
 })
 
 /** The loads of one read of `key`, each attempt heard by itself. */
-export const timedLoad = (store: StoreShape, key: string, timing: LoadTiming): TimedLoad & {
-  readonly accepted: (answer: CacheRead) => Effect.Effect<void>
-} => {
+export const timedLoad = (key: string, timing: LoadTiming): TimedLoad => {
   const latest = MutableRef.make(hearing())
-  let legacy: { readonly data: unknown; readonly reads: ReadonlyMap<string, string> } | undefined
   const freshness = (heard: Hearing) => {
     const said = MutableRef.get(heard.said)
     return Freshness.combined(
@@ -92,25 +89,11 @@ export const timedLoad = (store: StoreShape, key: string, timing: LoadTiming): T
         }, { restrict: (bound: Freshness.Freshness) => { remote = Freshness.combined(remote, Option.some(bound)) } })
         const { bound, data, revisions } = yield* capture(timing.ownMillis, run(respond))
         MutableRef.set(mine.bound, Freshness.combined(bound, remote))
+        // Told to the store's load of this key, which commits it with what it read.
         if (owner?.key === key) owner.complete({ reads: revisions, freshness: () => freshness(mine) })
-        else legacy = { data, reads: revisions }
         return data
       }),
     freshness: () => freshness(MutableRef.get(latest)),
-    // A custom Store may implement the original read/subscribe API. It can
-    // attach edges only after accepting the load and while it holds that value.
-    accepted: (answer) => Effect.suspend(() => {
-      const candidate = legacy
-      legacy = undefined
-      if (!candidate || answer.source !== "network" || !Object.is(answer.data, candidate.data)) return Effect.void
-      // A one-shot answer can still be visible after its window closes. A
-      // reusable replacement, however, must not acquire this attempt's edges.
-      if (answer.keep && Option.isSome(store.peek(key))) {
-        const stamp = store.snapshot(key, answer.data)
-        if (Option.isNone(stamp) || (answer.version !== undefined && stamp.value.version !== answer.version)) return Effect.void
-      }
-      return store.dependOn(key, candidate.reads)
-    }),
   }
 }
 

@@ -16,7 +16,7 @@ import type { Found, LayoutScreen } from "./State"
 
 /** Report the inputs that belong to the very answer used to draw this level. */
 export const levelRead = (routeId: LevelRead["routeId"], key: string, answer: CacheRead): LevelRead => ({
-  routeId, key, data: answer.data, keep: answer.keep, version: answer.version, lifetime: answer.lifetime, builtFrom: answer.builtFrom,
+  routeId, key, data: answer.data, keep: answer.keep, storable: answer.storable, version: answer.version, lifetime: answer.lifetime, builtFrom: answer.builtFrom,
   ...(answer.keep ? {} : { inputs: inputsOfRead(answer) }),
 })
 
@@ -56,14 +56,14 @@ export const make = (deps: {
       // The server's own answer: what it drew this screen with, even on a reload of
       // the document (a new document, a new render). A form posted is not it.
       const asked = first ? queryAt(at, url) : Option.none()
-      const shipped = Option.flatMap(asked, (query) => Option.map(shippedFirst.onceOf(key, query), ({ value }) => ({ value, schema: query.source.definition.success })))
+      const shipped = Option.flatMap(asked, (query) => Option.map(shippedFirst.onceOf(key, query), ({ value, storable }) => ({ value, storable, schema: query.source.definition.success })))
       return Effect.result(
         Option.match(Option.flatMap(asked, (query) => shippedFirst.failureOf(key, query, at.route.id)), {
           onSome: (failure) => Effect.fail(failure),
           onNone: () =>
             Option.match(Option.filter(shipped, () => Option.isNone(formData)), {
-              onSome: ({ value, schema }) => store[bindCacheKey](key, schema.ast, schema).pipe(
-                Effect.as<CacheRead>({ data: value, source: "network", keep: false, lifetime: spent, builtFrom: [] }),
+              onSome: ({ value, storable, schema }) => store[bindCacheKey](key, schema.ast, schema).pipe(
+                Effect.as<CacheRead>({ data: value, source: "network", keep: false, storable, lifetime: spent, builtFrom: [] }),
                 Effect.catchCause(asLoadError(at.route.id)),
               ),
               onNone: () =>

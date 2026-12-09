@@ -10,6 +10,8 @@ import * as Renderer from "../core/Renderer"
 import type { ServerPayload, ShippedEntry } from "../core/ServerPayload"
 import { SessionIdentity } from "../core/Session"
 import type * as Store from "../core/Store"
+import type { Cache } from "../core/Cache"
+import type { Loads } from "../core/Loads"
 import { LoadDefect, RouteNotFound } from "../core/errors"
 import type { InvalidRoutes, LoadError } from "../core/errors"
 import { viewKeys } from "../core/router/Addresses"
@@ -83,7 +85,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
   routerScope: Scope.Scope,
   told: MutableHashSet.MutableHashSet<string>,
   nonce: string | undefined,
-): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | SessionIdentity | Store.Store | Navigation | Scope.Scope | DocumentShell> =>
+): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | SessionIdentity | Cache | Loads | Navigation | Scope.Scope | DocumentShell> =>
   Effect.gen(function*() {
     const url = new URL(request.url)
     const render = yield* (yield* RenderIds).next

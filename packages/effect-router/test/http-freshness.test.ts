@@ -11,6 +11,7 @@ import { parseHTML, payloadText } from "./support/html"
 import type { AnyRoute, RouterService } from "../src"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { memoryCache } from "./support/defaults"
 
 /** A query over a fake HTTP API: each answer carries the Cache-Control it is given. */
 function api(cacheControl: string | null) {
@@ -168,7 +169,7 @@ describe("a no-cache answer shipped by a server's render", () => {
     const handle = served(ServerRouter.handler(WebRouter.define({ router: routerOf(routes), pages: {
       home: { views: { ready: (props) => props.document.createTextNode(props.data) } },
       p: { views: { ready: (props) => props.document.createTextNode(props.data) } },
-    } }), {}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
+    } }), { cache: memoryCache }), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
     const html = await Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request("https://app.test/p/1")), (r) => Effect.promise(() => r.text())).pipe(Effect.provide(Item.layer)), Session.anonymous))
     const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html))
     expect(fetches).toBe(1)

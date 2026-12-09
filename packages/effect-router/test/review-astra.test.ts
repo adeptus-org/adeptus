@@ -12,6 +12,7 @@ import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 const withClock = <A, R>(body: Effect.Effect<A, unknown, R>, layer: Layer.Layer<any>) =>
   Effect.runPromise(Effect.gen(function*() {
@@ -99,7 +100,7 @@ describe("a streamed resource that is interrupted on its own", () => {
       load: () => Route.query(Shell, {}),
       resources: () => ({ broken: Route.query(Broken, {}), sound: Route.query(Sound, {}) }),
     })
-    const handle = served(ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), {
+    const handle = served(ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), { cache: testCache,
       // Held until the body ends: a late resource's fetch outlives the handler's Effect.
       requestLayer: () => Layer.mergeAll(Shell.layer, Broken.layer, Sound.layer)}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
     const response = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/")), Session.anonymous))
@@ -154,7 +155,7 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
       return router
     })
   type World = ReturnType<typeof world>
-  const run = (w: World, body: Effect.Effect<void, unknown, Scope.Scope | Store.Store | Session.SessionIdentity | Layer.Success<World["Feed"]["layer"]> | Layer.Success<World["Shell"]["layer"]>>) =>
+  const run = (w: World, body: Effect.Effect<void, unknown, Scope.Scope | Store.Store | Store.Ports | Session.SessionIdentity | Layer.Success<World["Feed"]["layer"]> | Layer.Success<World["Shell"]["layer"]>>) =>
     Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, w.Feed.layer, w.Shell.layer)), Effect.provide(TestClock.layer())))
 
   it("within its max-age: drawn and read without the origin", () => {

@@ -11,6 +11,7 @@ import { parseHTML } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { dependenciesOf } from "./support/inspect"
+import { memoryCache } from "./support/defaults"
 
 const href = "https://fixture.test/"
 const shell = DocumentShell.layer('<html><body><main><!--router-view--></main><!--router-tail--></body></html>')
@@ -49,7 +50,7 @@ it("does not give a late read the dependencies and reuse window of a later revis
     render: (...args) => Effect.andThen(Deferred.succeed(rendering, undefined), Effect.andThen(Deferred.await(release), renderer.render(...args))),
   })
   const request = requestStore()
-  const handle = served(ServerRouter.handler(app, { requestLayer: request.layer }), shell)
+  const handle = served(ServerRouter.handler(app, { cache: memoryCache, requestLayer: request.layer }), shell)
   const response = Effect.runPromise(handle(new Request(href)).pipe(Effect.provide(Layer.merge(delayed, Session.anonymous))))
   await Effect.runPromise(Deferred.await(rendering))
   await open(read)
@@ -89,7 +90,7 @@ it("ships the data that decided a ready branch when another level's encoder lets
     },
   })
   const request = requestStore()
-  const handle = served(ServerRouter.handler(app, {
+  const handle = served(ServerRouter.handler(app, { cache: memoryCache,
     requestLayer: request.layer, status: () => { rendering = true; return Option.none() },
   }), shell)
   const response = Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
@@ -126,7 +127,7 @@ it("does not merge two one-shot revisions just because their scalar values are e
       page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } },
     },
   })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, {}), shell)(new Request(href)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), shell)(new Request(href)), Session.anonymous))
   const { document } = parseHTML(await response.text())
   const payload = decodePayload(document.querySelector("#router-state")?.textContent)
   expect(calls).toBe(2)
@@ -158,7 +159,7 @@ it("ships the inputs of the accepted one-shot retry when the child changes mid-r
     pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } } },
   })
   const request = requestStore()
-  const handle = served(ServerRouter.handler(app, { requestLayer: request.layer }), shell)
+  const handle = served(ServerRouter.handler(app, { cache: memoryCache, requestLayer: request.layer }), shell)
   const response = Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
   await Effect.runPromise(Deferred.await(received))
   try {

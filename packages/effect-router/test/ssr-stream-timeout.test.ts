@@ -7,6 +7,7 @@ import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 const template = "<html><body><main id=view></main></body></html>"
 const dom = (html: string) => parseHTML(html)
@@ -25,7 +26,7 @@ const site = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), 
 /** A handler whose late query never answers, and what it saw of its own end. */
 const setup = (streamTimeout?: Duration.Input) => {
   const seen = { fetchAborted: false, released: false }
-  const handle = served(ServerRouter.handler(site, {
+  const handle = served(ServerRouter.handler(site, { cache: testCache,
     ...(streamTimeout ? { streamTimeout } : {}),
     requestLayer: () => Layer.mergeAll(
       Headline.toLayer(() => Effect.succeed("headline")),

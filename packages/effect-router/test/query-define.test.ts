@@ -10,6 +10,7 @@ import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable", {}) {}
 const Card = Schema.Struct({ id: Schema.String, title: Schema.String })
@@ -39,9 +40,9 @@ describe("types and the services a fetch reads", () => {
     expect(result).toEqual([atlas])
     expect(list).toHaveBeenCalledWith("atlas")
     // What `get` asks for: the API the fetch reads, and the store.
-    expectTypeOf(CatalogList.get({ q: "" })).toEqualTypeOf<Effect.Effect<ReadonlyArray<Card>, Unavailable | import("../src").InvalidQueryArgs, Api | Store.Store>>()
+    expectTypeOf(CatalogList.get({ q: "" })).toEqualTypeOf<Effect.Effect<ReadonlyArray<Card>, Unavailable | import("../src").InvalidQueryArgs, Api | Store.Ports>>()
     // @ts-expect-error Without the API the read does not run.
-    const unprovided: Effect.Effect<ReadonlyArray<Card>, unknown, Store.Store> = CatalogList.get({ q: "" })
+    const unprovided: Effect.Effect<ReadonlyArray<Card>, unknown, Store.Ports> = CatalogList.get({ q: "" })
     void unprovided
   })
 
@@ -121,7 +122,7 @@ describe("one load shared, whoever reads", () => {
       fetch: ({ id }) => Effect.map(OwnerOf.get({ id }), (owner) => `${id} by ${owner}`).pipe(Effect.orDie),
     })
     // What it asks for is what its parts read.
-    expectTypeOf(Titled.get({ id: "1" })).toEqualTypeOf<Effect.Effect<string, import("../src").InvalidQueryArgs, Api | Store.Store>>()
+    expectTypeOf(Titled.get({ id: "1" })).toEqualTypeOf<Effect.Effect<string, import("../src").InvalidQueryArgs, Api | Store.Ports>>()
     const TestApi = Layer.mock(Api, { owner: (id) => Effect.sync(() => owners.get(id) ?? "nobody") })
     const [before, after] = await Effect.runPromise(Effect.gen(function*() {
       const before = yield* Titled.get({ id: "1" })
@@ -413,7 +414,7 @@ describe("in a router", () => {
       router: routerOf([{ path: "/", route: priced }]),
       pages: { priced: { views: { ready: (props) => props.document.createTextNode(`[${props.data}]`) } } },
     })
-    const handle = served(ServerRouter.handler(app, {
+    const handle = served(ServerRouter.handler(app, { cache: testCache,
       requestLayer: (request) => Layer.succeed(Region, new URL(request.url).searchParams.get("region") ?? "none")}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: parseHTML }))
     const [eu, us] = await Promise.all(["eu", "us"].map((region) =>
       Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request(`https://app.test/?region=${region}`)), (response) => Effect.promise(() => response.text())), Session.anonymous))))

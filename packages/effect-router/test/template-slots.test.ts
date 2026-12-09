@@ -8,6 +8,7 @@ import { Page, WebRouter, start } from "../src/web"
 import { parseHTML } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { memoryCache } from "./support/defaults"
 
 const template = '<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>'
 const href = "https://fixture.test/"
@@ -35,7 +36,7 @@ for (const [mode, shell] of [
         } },
       },
     })
-    const handle = served(ServerRouter.handler(app, {}), shell)
+    const handle = served(ServerRouter.handler(app, { cache: memoryCache }), shell)
     const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
     expect(response.status).toBe(200)
     document.body.innerHTML = parseHTML(await response.text()).document.body.innerHTML
@@ -67,7 +68,7 @@ for (const [mode, shell] of [
         } },
       },
     })
-    const handle = served(ServerRouter.handler(app, {}), shell)
+    const handle = served(ServerRouter.handler(app, { cache: memoryCache }), shell)
     const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
     const { document } = parseHTML(await response.text())
     expect(document.querySelector("#view > section > article > h1")?.textContent).toBe("Child")

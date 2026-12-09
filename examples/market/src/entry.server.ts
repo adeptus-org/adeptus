@@ -1,5 +1,7 @@
 import { Effect, Layer, Match, Option } from "effect"
+import { KeyValueStore } from "effect/persistence"
 import { Session } from "effect-router"
+import { Store } from "effect-router/advanced"
 import { DocumentShell, queryHandler, ServerRouter } from "effect-router/server"
 import { app } from "./app"
 import { MarketError, marketDetailEndpoint, marketListEndpoint, marketTradesEndpoint } from "./data"
@@ -30,6 +32,9 @@ export function handleRequest(request: Request): Promise<Response> | undefined {
 
 export function render(request: Request, template: string): Promise<Response> {
   const handle = ServerRouter.handler(app, {
+    // The demo ships the market's detail as a cache entry, with its own lifetime:
+    // each request keeps what it reads in a memory cache of its own.
+    cache: Store.memory.pipe(Layer.provide(KeyValueStore.layerMemory)),
     scriptNonce: import.meta.env.PROD,
     requestLayer: () => marketReads,
     // A market's own failure says its status: not found and too many requests as they

@@ -5,7 +5,7 @@ import { Navigation, Renderer, Store } from "../src/advanced"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 const other = Route.define({ id: "other", load: () => Effect.void })
-const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Session.SessionIdentity | Scope.Scope>) =>
+const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>) =>
   Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
 
 it("settles the logical operation when its redirected destination is superseded", () => run(Effect.gen(function*() {

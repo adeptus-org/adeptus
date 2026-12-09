@@ -55,7 +55,9 @@ it.each(["set", "update", "expire"] as const)("%s settles memory, disk and watch
   })
   const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
   yield* store.read(shared.name, { ...timing, schema: Schema.Number, load: Effect.succeed(1) })
-  const changes = yield* (operation === "expire" ? store.expirations : store.changes)
+  const next = yield* (operation === "expire"
+    ? Effect.map(store.expirations, (batches) => Effect.map(PubSub.take(batches), (batch) => batch.keys[0]))
+    : Effect.map(store.changes, PubSub.take))
   const before = yield* store.version(shared.name)
   const operations = {
     set: store.set(shared, 2), update: store.update(shared, (n) => n + 1),
@@ -68,7 +70,7 @@ it.each(["set", "update", "expire"] as const)("%s settles memory, disk and watch
   yield* Deferred.succeed(release, undefined)
   yield* Fiber.join(stopping)
   expect(Exit.isFailure(yield* Fiber.await(writer))).toBe(true)
-  expect(yield* PubSub.take(changes)).toBe(shared.name)
+  expect(yield* next).toBe(shared.name)
   expect(yield* store.version(shared.name)).not.toBe(before)
   expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(operation === "expire" ? undefined : 2)
   const cold = yield* Store.make
@@ -137,7 +139,7 @@ it("the adopted route entry can be expired by query name before a network read",
     expect(yield* Feed.get({})).toBe("fresh")
     expect(calls).toBeGreaterThan(0)
   })
-  yield* program.pipe(Effect.provide(Navigation.layerMemory("https://app.test/")), Effect.provide(Feed.toLayer(() => Effect.sync(() => { calls++; return "fresh" }))), Effect.provideService(Store.Store, service))
+  yield* program.pipe(Effect.provide(Navigation.layerMemory("https://app.test/")), Effect.provide(Feed.toLayer(() => Effect.sync(() => { calls++; return "fresh" }))), Store.provide(service))
 }), Session.anonymous)))
 
 // A decision (NOTES.md, frescura por HTTP): no-cache is drawn while it is validated.
@@ -158,7 +160,7 @@ it("a history snapshot of a no-cache answer is drawn at once in a new document, 
   const open = Effect.fnUntraced(function*(state?: unknown) {
     const memory = yield* Navigation.makeMemory("https://app.test/v", { state, activation: "reload" })
     const store = yield* Store.make
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(yield* Layer.build(V.layer)))
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(store), Effect.provide(yield* Layer.build(V.layer)))
     return { memory, router }
   })
   const first = yield* open()
@@ -185,7 +187,7 @@ it.each(["no-store"])("a revalidation that says %s removes the previous history 
     "effect-router": { data: { href: "/v", key: V.keyOf({})!, value: "public", version: "", usableUntil: 10000 } },
   } })
   const store = yield* Store.make
-  const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store), Effect.provide(yield* Layer.build(V.layer)))
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(store), Effect.provide(yield* Layer.build(V.layer)))
   expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "public" })
   yield* Deferred.succeed(release, undefined)
   yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "private"))
@@ -209,7 +211,7 @@ it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wa
       resources: { details: { value: "obsolete", version: "", ...stamp } } },
   } })
   const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(
-    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store),
+    Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(store),
     Effect.provide(yield* Layer.build(Layer.mergeAll(Doc.layer, Details.toLayer(() => Effect.as(Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)), "fresh"))))),
   )
   yield* Deferred.await(started)

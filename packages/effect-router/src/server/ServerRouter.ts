@@ -1,6 +1,8 @@
 import { Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, MutableHashSet, MutableRef, Option, Schema, Scope, Stream } from "effect"
 import type { AnyRoute, AsLayout } from "../core/Route"
 import type { SessionIdentity } from "../core/Session"
+import type { Cache } from "../core/Cache"
+import { Loads } from "../core/Loads"
 import * as Store from "../core/Store"
 import type { RouterState } from "../core/router/State"
 import * as Memory from "../navigation/Memory"
@@ -37,6 +39,10 @@ export interface HandlerOptions<Routes extends AnyRoute> {
    * the client loads it. Twice this, the request's scope (its `requestLayer`
    * included) is closed even if nobody reads or cancels the body. */
   readonly streamTimeout?: Duration.Input
+  /** The cache each request reads through, and its loads: built anew for every
+   * request. One that keeps nothing (`Store.none`) by default; `Store.memory` over a
+   * `KeyValueStore` keeps what one request reads for the rest of it. */
+  readonly cache?: Layer.Layer<Cache | Loads>
 }
 
 // CSP accepts standard and URL-safe base64. Validate middleware input before putting
@@ -94,7 +100,7 @@ const headed = (response: Response, headers: Headers) => {
  */
 /** What the handler builds for each request before its `requestLayer`, which may
  * use them: the request's own history and store, and its scope. Never the caller's. */
-type Built = Navigation | Store.Store | Scope.Scope
+type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope
 
 
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In>(
@@ -151,11 +157,13 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const prepare = Effect.gen(function*() {
       // A child MemoMap can reuse its parent's Store. Private layers need a new root.
       const memo = yield* Layer.makeMemoMap
-      const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Store.layerMemory)
+      // The request's cache: one that keeps nothing unless the handler says otherwise.
+      const cache = Layer.fresh(options.cache ?? Store.none)
+      const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(cache)))
       // The request's own store and history, built first: what its `requestLayer` is
       // built over, and so released last, after the services it gave.
       const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
-      const store = Context.get(local, Store.Store)
+      const store = Context.get(local, Loads)
       MutableRef.set(loads, store.interruptLoads)
       const reply = respond(app, options, request, routerScope, told, nonce)
       return yield* Option.match(Option.fromNullishOr(options.requestLayer), {

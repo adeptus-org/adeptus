@@ -4,7 +4,7 @@ import type { ScreenId } from "../Ids"
 import type { MountedRoute, Resource } from "../Route"
 import { boundResource, isRouteQuery } from "../RouteQuery"
 import { holdsRedacted } from "../redacted"
-import { Store } from "../Store"
+import { fromPorts } from "../Store"
 import type { CacheRead, Lifetime } from "../Store"
 import type { Retained } from "./EntryRetention"
 import { address, dataKeyOf } from "./Addresses"
@@ -64,7 +64,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, answer: Retained) => Effect.Effect<void>
 }) {
   const backend = yield* Navigation
-  const store = yield* Store
+  const store = yield* fromPorts
   const scope = yield* Scope.Scope
   const { delivers, screenFibers, now, modify, publishWith, generation, mounted, liveOwner, readKey, read, resourceRead, isReserved, awaitShipped, persistData, persistResource } = deps
   // Resource bindings belong to the match that will be mounted. Preparing a
@@ -136,7 +136,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     readonly data: unknown
     readonly layouts: ReadonlyArray<LayoutScreen>
     /** False for a no-store response: nothing of it goes to the history entry. */
-    readonly keep: boolean
+    readonly storable: boolean
     /** The time its answer had left as it was read: what the history entry keeps with it. */
     readonly lifetime: Lifetime
     /** A new screen's id, or the id of the screen it updates in place. */
@@ -144,7 +144,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     /** Its resources' loads, started as soon as its data was here. */
     readonly early: Started
   }) {
-    const { data, layouts, keep, lifetime, screenId, early } = given
+    const { data, layouts, storable, lifetime, screenId, early } = given
     const key = dataKeyOf(found, url)
     const href = address(url)
     const { bound, resources, loads } = yield* bindResources(found, url, data, Option.some(screenId), early)
@@ -166,11 +166,11 @@ export const make = Effect.fnUntraced(function*(deps: {
     // Started once the screen is drawn, for that screen only: another screen
     // interrupts the waiting, never the load, whose result stays in the cache.
     const persistHeld = Effect.andThen(
-      persistData(found, url, screenId, key, { data, keep, lifetime }),
+      persistData(found, url, screenId, key, { data, storable, lifetime }),
       Effect.when(
         Effect.forEach(held, ({ name, read, held }) =>
-          persistResource(found.route, href, screenId, read, name, { data: held.data, keep: true, lifetime: held.lifetime }), { discard: true }),
-        Effect.succeed(keep),
+          persistResource(found.route, href, screenId, read, name, { data: held.data, storable: true, lifetime: held.lifetime }), { discard: true }),
+        Effect.succeed(storable),
       ),
     )
     const load = Effect.forEach(loads, (job) => FiberSet.run(screenFibers, job), { discard: true })

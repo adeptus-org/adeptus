@@ -10,6 +10,7 @@ import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 class NotFound extends Schema.TaggedError<NotFound>()("NotFound", { id: Schema.String, reason: Schema.String }) {}
 const fetches: Array<string> = []
@@ -43,7 +44,7 @@ const app = WebRouter.define({ router: routerOf(routes), pages: { item: { views:
     p.textContent = props.error._tag === "LoadFailed" ? `not found: ${props.error.error.reason}` : "something broke"
     return p
   } } })
-const handle = served(ServerRouter.handler(app, {
+const handle = served(ServerRouter.handler(app, { cache: testCache,
   status: (state) => Option.as(Option.liftPredicate(state.screen, (screen) => screen._tag === "Failed" && screen.error._tag === "LoadFailed"), 404)}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
 
 const render = (path: string) =>

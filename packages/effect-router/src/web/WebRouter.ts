@@ -3,7 +3,10 @@ import * as Navigation from "../navigation/Navigation"
 import * as Browser from "../navigation/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/Browser"
 import * as Renderer from "../core/Renderer"
+import type { Cache } from "../core/Cache"
+import type { Loads } from "../core/Loads"
 import * as Store from "../core/Store"
+import { KeyValueStore } from "effect/persistence"
 import * as Session from "../core/Session"
 import { SessionIdentity } from "../core/Session"
 import type { ServerPayload } from "../core/ServerPayload"
@@ -27,9 +30,11 @@ import * as Transitions from "./Transitions"
 import * as WebStore from "./WebStore"
 import { hydration, initialPayload, payloadId } from "./DocumentHydration"
 
-/** Where the store keeps what it holds besides memory: `session` (the default) is
- * the tab's, `local` is shared by the tabs of the origin, `memory` goes with the page. */
-export const Storage = Schema.Literals(["session", "local", "memory"])
+/** What the router's cache keeps: `none` (the default) keeps nothing, and every read
+ * loads; the others keep what is read in memory, and besides memory in the tab's
+ * storage (`session`), in the storage shared by the tabs of the origin (`local`), or
+ * nowhere else (`memory`, gone with the page). */
+export const Storage = Schema.Literals(["none", "session", "local", "memory"])
 export type Storage = typeof Storage.Type
 
 /** How a navigation is held until its data is ready: the browser's own precommit
@@ -75,7 +80,7 @@ export interface PlatformOptions {
   /** What views' addresses are resolved against. Defaults to the history's own
    * address, read as it moves. */
   readonly base?: URL
-  /** Where the store keeps what it holds besides memory: `session` by default. */
+  /** What the router's cache keeps (`Storage`): nothing (`none`) by default. */
   readonly storage?: Storage
   /** How the browser's history commits: `auto` by default. */
   readonly navigationMode?: NavigationMode
@@ -104,14 +109,16 @@ export const StartError = Schema.Union([NavigationUnsupported, NoDocument, Page.
 export type StartError = typeof StartError.Type
 
 /** What the open mount asks the app's graph for besides the routes' services. */
-export type Platform = Navigation.Navigation | Store.Store | Dom
+export type Platform = Navigation.Navigation | Cache | Loads | Dom
 
-/** The store each `storage` names: over the storages of the window given, else the page's. */
-const storeOf = (storage: Storage, window: Option.Option<Window>): Layer.Layer<Store.Store> =>
+/** The cache each `storage` names, and its loads: over the storages of the window
+ * given, else the page's. */
+const cacheOf = (storage: Storage, window: Option.Option<Window>): Layer.Layer<Cache | Loads> =>
   Match.value(storage).pipe(
+    Match.when("none", () => Store.none),
     Match.when("session", () => Option.match(window, { onNone: () => WebStore.layerSessionStorage, onSome: WebStore.layerSessionStorageOf })),
     Match.when("local", () => Option.match(window, { onNone: () => WebStore.layerLocalStorage, onSome: WebStore.layerLocalStorageOf })),
-    Match.when("memory", () => Store.layerMemory),
+    Match.when("memory", () => Store.memory.pipe(Layer.provide(KeyValueStore.layerMemory))),
     Match.exhaustive,
   )
 
@@ -152,9 +159,9 @@ const platformOver = <H>(
   history: Layer.Layer<Navigation.Navigation | H, NavigationUnsupported>,
 ): Layer.Layer<Platform | H, NavigationUnsupported> => {
   const window = Option.fromNullishOr(document.defaultView)
-  // A store of this platform's own: the defaults are constants, and a graph that
+  // A cache of this platform's own: the defaults are constants, and a graph that
   // builds two platforms (one MemoMap) would otherwise hand both the first's.
-  const store = Layer.fresh(storeOf(options.storage ?? "session", window))
+  const store = Layer.fresh(cacheOf(options.storage ?? "none", window))
   return Layer.mergeAll(domOf(document, Option.fromNullishOr(options.base)), store).pipe(Layer.provideMerge(history))
 }
 

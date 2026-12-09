@@ -6,7 +6,7 @@ import { isRouteQuery } from "../RouteQuery"
 import type { AnyRouteQuery } from "../RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../ServerPayload"
 import { SessionIdentity } from "../Session"
-import { Store } from "../Store"
+import { fromPorts } from "../Store"
 import { detached } from "../services"
 import { dataKeyOf } from "./Addresses"
 import { claimSnapshot, decoded } from "./Entry"
@@ -25,7 +25,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly identity: MutableRef.MutableRef<string>
   readonly shipped: Effect.Success<ReturnType<typeof Shipped.make>>
 }, hydrate: Hydrate | undefined) {
-  const store = yield* Store
+  const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
   const { routes, initialUrl, identity } = deps
@@ -74,7 +74,7 @@ export const make = Effect.fnUntraced(function*(deps: {
           const claimed = yield* claimSnapshot(store, key, asked.source.definition.success)
           const revoked = claimed && (yield* mine) && (yield* store.revoke(key, version, datum.observes))
           if (revoked && (yield* mine)) {
-            first.once(key, asked, one)
+            first.once(key, asked, one, datum.storable === true)
             return Option.some(one)
           }
         }

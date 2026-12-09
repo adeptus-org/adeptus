@@ -1,18 +1,25 @@
-import { Deferred, Effect, Exit, Fiber, Option, PubSub, Schema } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Option, PubSub, Schema } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query } from "../src"
-import { LoadAttempt } from "../src/core/store/LoadAttempt"
 import * as Store from "../src/core/Store"
 import { dependenciesOf } from "./support/inspect"
+import type { ExpiryBatch } from "../src/core/store/Service"
+import * as Cache from "../src/core/Cache"
+import * as Loads from "../src/core/Loads"
+import { sessions } from "./support/caches"
 
 const part = (name: string, value: number) =>
   Query.define(name, { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.succeed(value) })
-const run = <A>(body: Effect.Effect<A, unknown, Store.Store | Scope.Scope>) =>
+const run = <A>(body: Effect.Effect<A, unknown, Store.Store | Store.Ports | Scope.Scope>) =>
   Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Store.layerMemory)))
-const waitFor = (events: PubSub.Subscription<string>, key: string) => Effect.repeat(PubSub.take(events), { until: (next) => next === key })
+/** The keys every expiry told of since the last time it was asked. */
+const expiredKeys = (events: PubSub.Subscription<ExpiryBatch>) =>
+  Effect.map(PubSub.takeUpTo(events, Infinity), (batches) => batches.flatMap((batch) => batch.keys))
+const waitFor = (events: PubSub.Subscription<ExpiryBatch>, key: string) =>
+  Effect.repeat(PubSub.take(events), { until: (next) => next.keys.includes(key) })
 
 it("preserves both dependencies of a cached answer when its refresh fails", () => run(Effect.gen(function*() {
   const store = yield* Store.Store
@@ -51,11 +58,15 @@ it("retries when a child is written between its value read and its parent's obse
     fetch: () => Effect.gen(function*() { attempts++; return yield* Effect.orDie(child.get({})) }),
   })
   expect(yield* child.get({})).toBe(1)
-  const observed = Store.Store.of({ ...store, read: (name, options) => store.read(name, options).pipe(
-    Effect.tap(() => name === key && attempts === 1
-      ? Effect.andThen(Deferred.succeed(read, undefined), Deferred.await(resume)) : Effect.void),
-  ) })
-  const reader = yield* Effect.forkChild(parent.get({}).pipe(Effect.provideService(Store.Store, observed)))
+  const ports = Store.context(store)
+  const observed = Store.over(sessions((session) => ({
+    ...session,
+    lookup: (name, options, loading) => session.lookup(name, options, loading).pipe(
+      Effect.tap(() => name === key && attempts === 1
+        ? Effect.andThen(Deferred.succeed(read, undefined), Deferred.await(resume)) : Effect.void),
+    ),
+  }))(Context.get(ports, Cache.Cache)), Context.get(ports, Loads.Loads))
+  const reader = yield* Effect.forkChild(parent.get({}).pipe(Store.provide(observed)))
   yield* Deferred.await(read)
   yield* store.set(Store.key(key, Schema.Number), 2)
   yield* Deferred.succeed(resume, undefined)
@@ -116,7 +127,7 @@ it("restores the dependency revisions with a stored value and rejects a stale di
   const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(child.get({})) })
   const key = yield* parent.keyOfEffect({})
   const dep = yield* child.keyOfEffect({})
-  yield* parent.get({}).pipe(Effect.provideService(Store.Store, first))
+  yield* parent.get({}).pipe(Store.provide(first))
   const options = { force: false, staleMillis: 60_000, load: Effect.succeed(9), schema: Schema.Number }
   const restored = yield* cold.read(key, options)
   expect(restored).toMatchObject({ source: "stored", data: 1, version: yield* first.version(key) })
@@ -192,45 +203,12 @@ it("checks child revisions before handing over a no-store answer", () => run(Eff
   expect(store.peek(yield* parent.keyOfEffect({}))).toEqual(Option.none())
 })))
 
-it("uses the original Store contract when an adapter supplies unversioned answers and owns its loaders", () => run(Effect.gen(function*() {
-  const store = yield* Store.Store
-  const original = Store.Store.of({ ...store,
-    read: (name, options) => store.read(name, { ...options, load: Effect.provideService(options.load, LoadAttempt, undefined) }).pipe(
-      Effect.map(({ data, source, keep, lifetime, builtFrom }) => ({ data, source, keep, lifetime, builtFrom })),
-    ),
-  })
-  const child = part("child", 1)
-  const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(child.get({})) })
-  const p = yield* parent.keyOfEffect({})
-  const c = yield* child.keyOfEffect({})
-  expect(yield* parent.get({}).pipe(Effect.provideService(Store.Store, original))).toBe(1)
-  expect(yield* dependenciesOf(store, p)).toEqual([c])
-  yield* original.set(Store.key(c, Schema.Number), 2)
-  expect(yield* parent.get({}).pipe(Effect.provideService(Store.Store, original))).toBe(2)
-})))
-
-it("an unversioned no-store child answers its parent once without caching it", () => run(Effect.gen(function*() {
-  const store = yield* Store.Store
-  const original = Store.Store.of({ ...store, read: (key, options) =>
-    Effect.map(store.read(key, options), ({ data, source, keep, lifetime, builtFrom }) => ({ data, source, keep, lifetime, builtFrom })),
-  })
-  let calls = 0
-  const child = Query.define("private-child", { success: Schema.Number, fetch: (_, { respond }) => {
-    respond(new Headers({ "cache-control": "no-store" }))
-    return Effect.sync(() => ++calls)
-  } })
-  const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(child.get({})) })
-  expect(yield* parent.get({}).pipe(Effect.provideService(Store.Store, original))).toBe(1)
-  expect(calls).toBe(1)
-  expect(original.peek(yield* parent.keyOfEffect({}))).toEqual(Option.none())
-})))
-
 it("rejects a cold grandparent after a child tag was expired before loading either ancestor", () => Effect.runPromise(Effect.gen(function*() {
   const warm = yield* Store.make
   const child = Query.define("child", { success: Schema.Number, staleTime: "1 hour", tags: () => ["pricing"], fetch: () => Effect.succeed(1) })
   const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(child.get({})) })
   const top = Query.define("top", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(parent.get({})) })
-  expect(yield* top.get({}).pipe(Effect.provideService(Store.Store, warm))).toBe(1)
+  expect(yield* top.get({}).pipe(Store.provide(warm))).toBe(1)
   const cold = yield* Store.make
   yield* cold.expire(["pricing"])
   const key = yield* top.keyOfEffect({})
@@ -249,42 +227,12 @@ it("keeps in-memory dependency revisions when persistent storage refuses writes"
     calls++
     return yield* Effect.orDie(child.get({}))
   }) })
-  expect(yield* parent.get({}).pipe(Effect.provideService(Store.Store, store))).toBe(1)
+  expect(yield* parent.get({}).pipe(Store.provide(store))).toBe(1)
   expect(calls).toBe(1)
   yield* store.set(Store.key(yield* child.keyOfEffect({}), Schema.Number), 2)
-  expect(yield* parent.get({}).pipe(Effect.provideService(Store.Store, store))).toBe(2)
+  expect(yield* parent.get({}).pipe(Store.provide(store))).toBe(2)
   expect(calls).toBe(2)
 }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
-
-it("does not reuse a derived result when an unversioned child is rewritten with the same scalar before return", () => run(Effect.gen(function*() {
-  const store = yield* Store.Store
-  const child = part("child", 1)
-  const key = yield* child.keyOfEffect({})
-  const typed = Store.key(key, Schema.Number)
-  expect(yield* child.get({})).toBe(1)
-  let change = true
-  const original = Store.Store.of({ ...store, read: (name, options) => Effect.gen(function*() {
-    const answer = yield* store.read(name, options)
-    if (name !== key) return answer
-    if (change) {
-      change = false
-      yield* store.set(typed, 2)
-      yield* store.set(typed, 1)
-    }
-    const { data, source, keep, lifetime, builtFrom } = answer
-    return { data, source, keep, lifetime, builtFrom }
-  }) })
-  let loads = 0
-  const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.gen(function*() {
-    loads++
-    return yield* Effect.orDie(child.get({}))
-  }) })
-  const read = parent.get({}).pipe(Effect.provideService(Store.Store, original))
-  expect(yield* read).toBe(1)
-  expect(store.peek(yield* parent.keyOfEffect({}))).toEqual(Option.none())
-  expect(yield* read).toBe(1)
-  expect(loads).toBe(2)
-})))
 
 it("follows only the declared query family of a private shipped value while a screen owns it", () => run(Effect.gen(function*() {
   const store = yield* Store.Store
@@ -301,20 +249,20 @@ it("follows only the declared query family of a private shipped value while a sc
   })
   yield* hydrate
   yield* store.set(b, 3)
-  expect(yield* PubSub.takeUpTo(events, Infinity)).not.toContain(page)
+  expect(yield* expiredKeys(events)).not.toContain(page)
   yield* store.set(a, 4)
-  expect(yield* PubSub.takeUpTo(events, Infinity)).toContain(page)
+  expect(yield* expiredKeys(events)).toContain(page)
   yield* hydrate
   yield* store.expire([Query.tagOf("item:detail")])
-  expect(yield* PubSub.takeUpTo(events, Infinity)).toContain(page)
+  expect(yield* expiredKeys(events)).toContain(page)
   yield* hydrate
   visible = false
   yield* store.set(a, 5)
-  expect(yield* PubSub.takeUpTo(events, Infinity)).not.toContain(page)
+  expect(yield* expiredKeys(events)).not.toContain(page)
   visible = true
   yield* store.set(Store.key(page, Schema.Number), 9)
   yield* store.set(a, 6)
-  expect(yield* PubSub.takeUpTo(events, Infinity)).not.toContain(page)
+  expect(yield* expiredKeys(events)).not.toContain(page)
 })))
 
 it("an interrupted refresh leaves the previous value and its subscriptions intact", () => run(Effect.gen(function*() {

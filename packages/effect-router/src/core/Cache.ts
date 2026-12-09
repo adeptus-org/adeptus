@@ -1,9 +1,11 @@
-import { Context, Data } from "effect"
+import { Context, Layer } from "effect"
 import type { Effect, Option, PubSub, Scope } from "effect"
 import type { bindCacheKey } from "./CacheKey"
 import type { CacheKey } from "./CacheKey"
 import type { Freshness } from "./Freshness"
-import type { CacheRead, Codec, ExpiryBatch, expiryBatches, Lifetime, readInputs, ReadOptions, SnapshotStamp } from "./store/Service"
+import type { Lookup } from "./cache/Lookup"
+import * as None from "./cache/None"
+import type { Codec, ExpiryBatch, Lifetime, readInputs, ReadOptions, SnapshotStamp } from "./store/Service"
 
 /** What one load brought, as its cache took it: its answer, at the version it was
  * written at, with the time it has left and what it was built from. */
@@ -11,22 +13,15 @@ export interface Landed {
   readonly [readInputs]?: ReadonlyArray<string>
   readonly data: unknown
   readonly keep: boolean
+  readonly storable: boolean
   readonly version: string
   readonly lifetime: Lifetime
   readonly builtFrom: ReadonlyArray<string>
 }
 
-/** A read's answer with the version it was given at. */
-export type VersionedRead = CacheRead & { readonly version: string }
+export type { VersionedRead } from "./cache/Lookup"
 
-/** What a cache says of a read before anything loads: its answer, to ask again
- * (with these options), or that the network must answer it. */
-export type Lookup = Data.TaggedEnum<{
-  Answered: { readonly read: VersionedRead }
-  Again: { readonly options: ReadOptions }
-  Network: {}
-}>
-export const Lookup = Data.taggedEnum<Lookup>()
+export { Lookup } from "./cache/Lookup"
 
 /** What a load brought back to its cache: the answer, when its load began (the clock
  * `begin` gave), how many times it began again, what it read and what its response
@@ -91,7 +86,9 @@ export class Cache extends Context.Service<Cache, {
    * and nothing changes (a write made since is newer). */
   readonly revoke: (key: string, ifVersion: string, observed?: { readonly keys?: ReadonlyArray<string>; readonly queries?: ReadonlyArray<string> }) => Effect.Effect<boolean>
   /** Writes a value, as a change made by the app would. A value that does not fit the
-   * schema the key is read with dies with `InvalidCacheWrite`, and nothing is written. */
+   * schema the key is read with dies with `InvalidCacheWrite`, and nothing is written.
+   * A cache that keeps nothing (`none`) writes nothing either: what a screen shows
+   * changes with an action's optimistic change, or with the load that follows it. */
   readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<void>
   readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => Effect.Effect<void>
   /** Marks the key stale: the next read draws it and loads it again behind it. */
@@ -101,17 +98,10 @@ export class Cache extends Context.Service<Cache, {
   /** Makes old every key named, or tagged with a name given, including a load of
    * one still in flight: each is loaded again before it is drawn next. */
   readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
-  /** What a key's value was built from: the keys its load read, each at the version
-   * it read. A successful replacement publishes its own dependencies. When one of them
-   * changes or is made old after that, the key is made old too (and whatever was
-   * built from it, in turn): a screen showing it loads it again, and what did not
-   * change comes from memory. A key made old forgets what it was built from until it
-   * loads again, so keys that read each other never expire each other for ever. */
-  readonly dependOn: (key: string, reads: ReadonlyMap<string, string>) => Effect.Effect<void>
   /** The keys made old from now on (`expire`, a query's `invalidate`), for as long as
-   * the scope lasts: a screen showing one loads it again. */
-  readonly expirations: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
-  readonly [expiryBatches]?: Effect.Effect<PubSub.Subscription<ExpiryBatch>, never, Scope.Scope>
+   * the scope lasts, by the expiry that made them old together: a screen showing one
+   * loads it again. */
+  readonly expirations: Effect.Effect<PubSub.Subscription<ExpiryBatch>, never, Scope.Scope>
   /** Keeps entries visible to a consumer while its scope is open. */
   readonly retainWhile: (holds: (key: string) => boolean) => Effect.Effect<void, never, Scope.Scope>
   /** The keys whose value changes from now on, for as long as the scope lasts. */
@@ -123,3 +113,7 @@ export class Cache extends Context.Service<Cache, {
 }>()("effect-router/Cache") {}
 
 export type CacheShape = Cache["Service"]
+
+/** A cache that keeps nothing: every read loads, joined by whoever asks while it
+ * runs, and nothing it answers is kept (see `cache/None`). The default of a router. */
+export const none: Layer.Layer<Cache> = Layer.effect(Cache, None.make)

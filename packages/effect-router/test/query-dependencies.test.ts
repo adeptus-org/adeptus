@@ -45,7 +45,7 @@ function api() {
 }
 
 /** What a test's body may ask for: the router's services and the api's queries. */
-type Provided = Scope.Scope | Store.Store | Session.SessionIdentity | Layer.Success<ReturnType<typeof api>["layer"]>
+type Provided = Scope.Scope | Store.Store | Store.Ports | Session.SessionIdentity | Layer.Success<ReturnType<typeof api>["layer"]>
 
 const run = <A>(a: ReturnType<typeof api>, body: Effect.Effect<A, unknown, Provided>) =>
   Effect.runPromise(Effect.gen(function*() {

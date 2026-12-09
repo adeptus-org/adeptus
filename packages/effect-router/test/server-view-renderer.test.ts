@@ -8,6 +8,7 @@ import { WebRouter } from "../src/web"
 import { parseHTML } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 const template = '<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>'
 const url = "https://renderer.test/"
@@ -30,7 +31,7 @@ it("interrupts an asynchronous view renderer when its request aborts before the 
   })
   const controller = new AbortController()
   const request = new Request(url, { signal: controller.signal })
-  const result = Effect.runPromiseExit(Effect.provide(served(ServerRouter.handler(app, {}), DocumentShell.layer(template))(request).pipe(Effect.provide(renderer)), Session.anonymous))
+  const result = Effect.runPromiseExit(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(template))(request).pipe(Effect.provide(renderer)), Session.anonymous))
   await started.promise
   controller.abort()
   await stopped.promise
@@ -68,7 +69,7 @@ it("round-trips renderer-selected region ids as HTML attributes on late patches"
       })
     }),
   })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, {}), DocumentShell.layer(template))(new Request(url)).pipe(Effect.provide(renderer)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(template))(new Request(url)).pipe(Effect.provide(renderer)), Session.anonymous))
   expect(released).toBe(false)
   const text = response.text()
   await Effect.runPromise(Deferred.succeed(gate, undefined))

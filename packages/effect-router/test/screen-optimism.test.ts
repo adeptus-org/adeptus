@@ -79,7 +79,7 @@ const shown = (router: RouterService<AnyRoute>) =>
     (screen) => ({ page: screen.data, layout: screen.layouts[0]?.data }),
   ))
 
-const run = <A>(program: Effect.Effect<A, unknown, Store.Store | Session.SessionIdentity | Scope.Scope>) =>
+const run = <A>(program: Effect.Effect<A, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>) =>
   Effect.runPromise(Effect.scoped(program).pipe(
     Effect.provide(Layer.mergeAll(Store.layer.pipe(Layer.provide(KeyValueStore.layerMemory)), Session.anonymous)),
   ))

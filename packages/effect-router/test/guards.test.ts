@@ -10,6 +10,7 @@ import { WebRouter } from "../src/web"
 import type { AnyRoute, RouterService } from "../src"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 class CurrentUser extends Context.Service<CurrentUser, { readonly name: string }>()("test/guards/CurrentUser") {}
 class Forbidden extends Schema.TaggedError<Forbidden>()("Forbidden", { where: Schema.Literals(["origin", "destination"]) }) {}
@@ -154,7 +155,7 @@ describe("guards", () => {
         settings: { views: { ready: (props) => text(props.document, props.data) } },
       },
     })
-    const handle = served(ServerRouter.handler(site, {}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
+    const handle = served(ServerRouter.handler(site, { cache: testCache }), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
     const response = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/admin/users")), Session.anonymous))
     expect(response.status).toBe(302)
     expect(response.headers.get("location")).toBe("https://app.test/login")
