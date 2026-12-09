@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect"
+import { Boolean as Bool, Effect, Option } from "effect"
 import { Navigation } from "../../navigation/Navigation"
 import type { ScreenId } from "../Ids"
 import type { CacheRead } from "../Store"
@@ -9,6 +9,14 @@ import type { Owner } from "./Owners"
 import { pageOf } from "./Parts"
 import { layoutsOf } from "./State"
 import type { Found, LoadErrorData, Part, State } from "./State"
+
+/** An answer drawn, and written to the history entry after it: but a copy nobody may
+ * keep (`no-store`) is taken away from the entry before its answer is drawn. */
+export const drawnThenRetained = (answer: Pick<CacheRead, "storable">, draw: Effect.Effect<void>, retain: Effect.Effect<void>) =>
+  Bool.match(answer.storable, {
+    onTrue: () => Effect.andThen(draw, retain),
+    onFalse: () => Effect.andThen(retain, draw),
+  })
 
 /** What is on screen, loaded again behind what it shows. */
 export const make = Effect.fnUntraced(function*(deps: {
@@ -36,12 +44,16 @@ export const make = Effect.fnUntraced(function*(deps: {
       byKey.values(),
       (at) =>
         read(at, url, Option.none(), keys === undefined).pipe(
-          // The entry's snapshot follows, so a reload draws what the server said.
-          Effect.tap((answer) => persistData(at, url, screen.screenId, dataKeyOf(at, url), answer)),
           Effect.tap(() => deps.arrived(dataKeyOf(at, url))),
-          Effect.tap((answer) => Effect.forEach(parts.filter((part) => part.key === dataKeyOf(at, url)), (part) =>
-            Effect.forEach(Option.toArray(liveOwner(part)), (owner) => acceptRead(owner.found, url,
-              "screenId" in part ? Option.some(part.screenId) : Option.none(), answer), { discard: true }), { discard: true })),
+          // Drawn as it arrives, in the order the reads arrive: an encoder that takes its
+          // time never holds an answer back behind a later one. The entry's snapshot
+          // follows, so a reload draws what the server said; a copy nobody may keep
+          // (`no-store`) goes before the answer is drawn.
+          Effect.tap((answer) => drawnThenRetained(answer,
+            Effect.forEach(parts.filter((part) => part.key === dataKeyOf(at, url)), (part) =>
+              Effect.forEach(Option.toArray(liveOwner(part)), (owner) => acceptRead(owner.found, url,
+                "screenId" in part ? Option.some(part.screenId) : Option.none(), answer), { discard: true }), { discard: true }),
+            persistData(at, url, screen.screenId, dataKeyOf(at, url), answer))),
           keepShown,
         ),
       { concurrency: "unbounded", discard: true },

@@ -99,9 +99,14 @@ export const makeMemory = (
       activation: () => options.activation ?? "push",
       // As the browser's: a value that cannot be cloned is not written, and the entry
       // keeps what it had.
-      setState: (state) => {
-        for (const kept of Option.toArray(cloneState(state))) at().state = kept
-      },
+      setState: (state) =>
+        Option.match(cloneState(state), {
+          onNone: () => false,
+          onSome: (kept) => {
+            at().state = kept
+            return true
+          },
+        }),
       listen: (handler) =>
         Effect.gen(function*() {
           const runner = yield* makeRunner(handler)

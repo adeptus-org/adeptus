@@ -7,7 +7,7 @@ import type { Landed } from "../src/core/Cache"
 import * as Loads from "../src/core/Loads"
 import { spent } from "../src/core/Store"
 
-const landed = (data: unknown): Landed => ({ data, keep: true, storable: true, version: "v", lifetime: spent, builtFrom: [] })
+const landed = (data: unknown): Landed => ({ data, keep: true, storable: true, version: "v", lifetime: spent, at: 0, builtFrom: [] })
 const run = <A, E>(program: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(program))
 
 describe("Loads", () => {

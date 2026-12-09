@@ -1,4 +1,5 @@
-import { Cause, Effect, Option, Schema } from "effect"
+import { Cause, Clock, Effect, Option, Schema } from "effect"
+import { remainingAt } from "../core/Store"
 import { read } from "../core/Query"
 import { lifetimeHeader, lifetimeJson, type Endpoint } from "../core/QueryEndpoint"
 import { runRequest } from "./Request"
@@ -46,7 +47,8 @@ export function queryHandler<Args, A, E, Acquire, Run>(
       const etag = got.storable ? yield* validator(body) : undefined
       // The time the answer had left as it was read: what its response said, or its
       // query's own time. None for one nobody may keep.
-      const timing = Option.getOrNull(Option.liftPredicate(got.lifetime, () => got.storable))
+      const now = yield* Clock.currentTimeMillis
+      const timing = Option.getOrNull(Option.map(Option.liftPredicate(got, (got) => got.storable), (got) => remainingAt(got.lifetime, got.at, now)))
       headers.set(lifetimeHeader, yield* Schema.encodeEffect(lifetimeJson)(timing).pipe(Effect.orDie))
       if (etag) {
         // HTTP caches revalidate this representation every time; the client's

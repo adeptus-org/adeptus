@@ -9,7 +9,7 @@ import type { StoreShape } from "./store/Service"
 export { InvalidCacheWrite, key } from "./CacheKey"
 export type { CacheKey } from "./CacheKey"
 export { VersionToken } from "./store/Service"
-export { CacheRead, CacheSource, IncompatibleLoadFailure, Lifetime, ReadTiming, SnapshotStamp, spent, Store } from "./store/Service"
+export { CacheRead, CacheSource, IncompatibleLoadFailure, Lifetime, ReadTiming, remainingAt, SnapshotStamp, spent, Store } from "./store/Service"
 export type { Codec, ReadOptions, StoreShape } from "./store/Service"
 
 /** What a router reads through: a cache, and the loads in flight. */

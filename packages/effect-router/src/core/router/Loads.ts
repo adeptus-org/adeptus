@@ -60,8 +60,9 @@ export interface LevelRead {
   /** Whether its response lets anybody keep it. */
   readonly storable: boolean
   readonly version?: string | undefined
-  /** The time its answer had left as it was read. */
+  /** The time its answer had left as it was read, at `at`. */
   readonly lifetime: Lifetime
+  readonly at: number
   /** The keys its answer was built from. */
   readonly builtFrom: ReadonlyArray<string>
   /** Query keys observed by this revision of a one-shot read. */

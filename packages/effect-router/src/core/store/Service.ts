@@ -31,6 +31,15 @@ export type Lifetime = typeof Lifetime.Type
 /** No time left: what is told of a value nobody may reuse. */
 export const spent: Lifetime = { freshFor: 0, usableFor: 0 }
 
+/** The time a lifetime told at `at` has left at `now`, by one clock. */
+export const remainingAt = (lifetime: Lifetime, at: number, now: number): Lifetime => {
+  const passed = Math.max(0, now - at)
+  return {
+    freshFor: Math.max(0, lifetime.freshFor - passed),
+    usableFor: Option.getOrNull(Option.map(Option.fromNullOr(lifetime.usableFor), (left) => Math.max(0, left - passed))),
+  }
+}
+
 export const CacheRead = Schema.Struct({
   data: Schema.Unknown,
   source: CacheSource,
@@ -42,9 +51,12 @@ export const CacheRead = Schema.Struct({
   /** Whether its response lets anybody keep it at all: false for `no-store`. What a
    * history entry, or an HTTP cache downstream, may keep, whatever the cache does. */
   storable: Schema.Boolean,
-  /** How much longer this answer may be reused, from when it was read: what its
-   * response said, or its reader's own time. Spent for a one-shot response. */
+  /** How much longer this answer may be reused, from `at`: what its response said,
+   * or its reader's own time. Spent for a one-shot response. */
   lifetime: Lifetime,
+  /** When `lifetime` was told, by this machine's clock: what passed since is taken off
+   * it wherever the answer is composed, written or sent (`remainingAt`). */
+  at: Schema.Number,
   /** The keys this answer was built from, as its load said. */
   builtFrom: Schema.Array(Schema.String),
 })

@@ -29,6 +29,7 @@ interface Loaded {
   readonly storable: boolean
   readonly version: string
   readonly lifetime: Lifetime
+  readonly at: number
   readonly builtFrom: ReadonlyArray<string>
 }
 
@@ -40,7 +41,7 @@ const remaining = (held: Held, at: number): Lifetime => ({
 /** A held value as a read answers it: with the time it has left at `at`, and what it
  * was built from. */
 const readHeld = (held: Held, at: number, builtFrom: ReadonlyArray<string>): Loaded => ({
-  data: held.data, version: held.version, keep: true, storable: true, lifetime: remaining(held, at), builtFrom,
+  data: held.data, version: held.version, keep: true, storable: true, lifetime: remaining(held, at), at, builtFrom,
 })
 
 
@@ -266,7 +267,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       Effect.uninterruptible(Effect.gen(function*() {
         const inputs = yield* inputsOf(reads)
         const version = yield* revoked(name, reads)
-        return Option.some<Loaded>({ data, keep: false, storable: false, version, lifetime: spent, builtFrom: [...reads.keys()], [readInputs]: inputs })
+        return Option.some<Loaded>({ data, keep: false, storable: false, version, lifetime: spent, at: now(), builtFrom: [...reads.keys()], [readInputs]: inputs })
       }))
     // Made old while in flight: the server changed after this load asked, so its
     // answer may not have the change. Whoever waits gets a load that starts now;

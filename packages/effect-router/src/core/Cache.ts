@@ -16,6 +16,8 @@ export interface Landed {
   readonly storable: boolean
   readonly version: string
   readonly lifetime: Lifetime
+  /** When `lifetime` was told, by this machine's clock. */
+  readonly at: number
   readonly builtFrom: ReadonlyArray<string>
 }
 

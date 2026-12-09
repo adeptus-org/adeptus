@@ -26,6 +26,8 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly planBindings: (owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: boolean) => Effect.Effect<BindingUpdate, never, Scope.Scope>
   readonly startJobs: (jobs: ReadonlyArray<Effect.Effect<void>>) => Effect.Effect<void>
   readonly refreshBehind: (keys?: ReadonlySet<string>) => Effect.Effect<void>
+  /** Keys made old: what a server's render was still sending of them is older. */
+  readonly expired: (keys: ReadonlyArray<string>) => Effect.Effect<void>
   /** A load or a write reached the key: the optimistic changes shown over it are over. */
   readonly arrived: (key: string) => Effect.Effect<void>
   /** What the screen shows of a key's value, with the changes still pending over it. */
@@ -110,7 +112,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   }
   yield* store.retainWhile(visibleKey)
   const next = PubSub.takeAll(yield* store.expirations)
-  const refreshBatch = Effect.flatMap(next, (batch) => {
+  const refreshBatch = Effect.flatMap(Effect.tap(next, (batch) => deps.expired(batch.flatMap((event) => event.keys))), (batch) => {
     const visible = batch.filter((event) => event.keys.some(visibleKey))
     if (!visible.length) return Effect.void
     // An explicit invalidation preserves the action's full-screen refresh. A

@@ -125,6 +125,7 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = Effect.gen(fu
         storable: Option.getOrElse(Option.map(landing.said, (said) => said.keep), () => true),
         version: "",
         lifetime: lifetimeOf(landing.said, options.staleMillis),
+        at: now(),
         builtFrom: reads,
         [readInputs]: reads,
       })

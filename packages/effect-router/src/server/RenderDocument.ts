@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Data, Effect, Exit, Fiber, Match, MutableHashSet, Option, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Clock, Context, Data, Effect, Exit, Fiber, Match, MutableHashSet, Option, Scope } from "effect"
 import type { RouteId, ScreenId } from "../core/Ids"
 import * as Query from "../core/Query"
 import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../core/Route"
@@ -9,7 +9,7 @@ import type { LevelRead } from "../core/router/Loads"
 import * as Renderer from "../core/Renderer"
 import type { ServerPayload, ShippedEntry } from "../core/ServerPayload"
 import { SessionIdentity } from "../core/Session"
-import type * as Store from "../core/Store"
+import * as Store from "../core/Store"
 import type { Cache } from "../core/Cache"
 import type { Loads } from "../core/Loads"
 import { LoadDefect, RouteNotFound } from "../core/errors"
@@ -250,10 +250,13 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         // Answered already, and fresh as it was read: it goes with the screen. The rest
         // goes later, as its read ends.
         const answered = (key: string) =>
-          Effect.sync(() =>
-            Option.flatMap(Option.flatMapNullishOr(Option.fromNullishOr(started.get(key)), (fiber) => fiber.pollUnsafe()), (exit) =>
-              Option.filter(Exit.getSuccess(exit), (answer) => answer.keep && answer.lifetime.freshFor > 0))
-          )
+          Effect.flatMap(Clock.currentTimeMillis, (now) =>
+            Effect.sync(() =>
+              Option.flatMap(Option.flatMapNullishOr(Option.fromNullishOr(started.get(key)), (fiber) => fiber.pollUnsafe()), (exit) =>
+                // Its response let it be kept, and it is still fresh: it goes with the screen,
+                // whether the request's cache kept it or not.
+                Option.filter(Exit.getSuccess(exit), (answer) => answer.storable && Store.remainingAt(answer.lifetime, answer.at, now).freshFor > 0))
+            ))
         const fresh = Arr.getSomes(yield* Effect.forEach(news, (one) => Effect.map(answered(one.key), Option.map((answer) => ({ ...one, answer })))))
         const freshKeys = new Set(fresh.map(({ key }) => key))
         const late = news.filter(({ key }) => !freshKeys.has(key))

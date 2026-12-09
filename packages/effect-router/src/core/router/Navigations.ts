@@ -535,6 +535,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                     layouts: chain.held,
                     storable: answer.storable,
                     lifetime: answer.lifetime,
+          at: answer.at,
                     screenId: nextScreen(),
                     early: chain.early,
                   })
@@ -654,6 +655,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           layouts: chain.held,
           storable: answer.storable,
           lifetime: answer.lifetime,
+          at: answer.at,
           screenId: Option.match(inPlace, { onNone: nextScreen, onSome: (shownNow) => shownNow.screenId }),
           early: chain.early,
         })
