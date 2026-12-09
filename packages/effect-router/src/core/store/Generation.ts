@@ -10,7 +10,7 @@ import type { Freshness } from "../Freshness"
 import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
 import * as Durable from "./Persistence"
 import { expiryNames } from "./Persistence"
-import { IncompatibleLoadFailure, readInputs } from "./Service"
+import { IncompatibleLoadFailure, readInputs, spent } from "./Service"
 import type { CacheRead, Codec, ExpiryBatch, Lifetime, ReadOptions, StoreShape } from "./Service"
 import { entryOf, expiredEntry, heldOf, holding, noReads, staled, touchedAt, touchedSince, touching, withEntry, withReads } from "./State"
 import type { Entry, Held, State } from "./State"
@@ -26,13 +26,20 @@ interface Loaded {
   readonly data: unknown
   readonly keep: boolean
   readonly version: string
+  readonly lifetime: Lifetime
+  readonly builtFrom: ReadonlyArray<string>
 }
-const readHeld = (held: Held): Loaded => ({ data: held.data, version: held.version, keep: true })
 type VersionedRead = CacheRead & { readonly version: string }
 
 const remaining = (held: Held, at: number): Lifetime => ({
   freshFor: Math.max(0, held.freshUntil - at),
-  usableFor: Option.getOrNull(Option.map(ending(held.usableUntil), (until) => until - at)),
+  usableFor: Option.getOrNull(Option.map(ending(held.usableUntil), (until) => Math.max(0, until - at))),
+})
+
+/** A held value as a read answers it: with the time it has left at `at`, and what it
+ * was built from. */
+const readHeld = (held: Held, at: number, builtFrom: ReadonlyArray<string>): Loaded => ({
+  data: held.data, version: held.version, keep: true, lifetime: remaining(held, at), builtFrom,
 })
 
 /** No version written yet, or the one the snapshot was taken at. */
@@ -65,7 +72,7 @@ interface Services {
   readonly expired: PubSub.PubSub<string>
   readonly batches: PubSub.PubSub<ExpiryBatch>
 }
-type Generation = Omit<StoreShape, "rotate" | "changes" | "expirations" | "retainWhile"> & Required<Pick<StoreShape, "inspect">>
+type Generation = Omit<StoreShape, "rotate" | "changes" | "expirations" | "retainWhile">
 
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
 export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, expired, batches }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
@@ -109,6 +116,10 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
   const readsOf = (s: State, key: string) =>
     entryOf(s, key).once ? visibleReads(s, key, retainedInputs(s, retained)) : Option.getOrElse(HashMap.get(s.builtFrom, key), () => noReads)
   const used = (name: string) => access.set(name, now())
+  /** What a key's value was built from, as memory says now. */
+  const builtFromOf = (name: string) => [...readsOf(Ref.getUnsafe(state), name).keys()]
+  /** A held value as a read answers it now. */
+  const answering = (name: string, held: Held) => readHeld(held, now(), builtFromOf(name))
   /** One reader more, or one less, of a key: counted while its read lasts. */
   const reading = (key: string, by: 1 | -1) => Effect.sync(() => {
     const count = (readers.get(key) ?? 0) + by
@@ -262,7 +273,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       tags: new Set(tags),
       schema: Option.orElse(Option.fromNullishOr(options.schema), () => entry.schema),
     })
-    const kept = (held: Held): Option.Option<Loaded> => Option.some(readHeld(held))
+    const kept = (held: Held): Option.Option<Loaded> => Option.some(answering(name, held))
     const writtenSince = touchedSince(current, [name], from)
     const latest = Option.filter(entry.held, (held) => writtenSince && held.usableUntil > at)
 
@@ -272,7 +283,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       Effect.uninterruptible(Effect.gen(function*() {
         const inputs = yield* inputsOf(reads)
         const version = yield* revoked(name, reads)
-        return Option.some<Loaded>({ data, keep: false, version, [readInputs]: inputs })
+        return Option.some<Loaded>({ data, keep: false, version, lifetime: spent, builtFrom: [...reads.keys()], [readInputs]: inputs })
       }))
     // Made old while in flight: the server changed after this load asked, so its
     // answer may not have the change. Whoever waits gets a load that starts now;
@@ -436,7 +447,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
           onNone: () => fromNetwork(name, options, Option.some(schema)),
           onSome: (saved) => Effect.flatMap(install(name, options, schema, saved, asked), Option.match({
             onNone: () => read(name, options),
-            onSome: ({ data, version }) => Effect.succeed<VersionedRead>({ data, version, source: "stored", keep: true }),
+            onSome: (held) => Effect.succeed<VersionedRead>({ ...answering(name, held), source: "stored" }),
           })),
         }),
       })
@@ -478,7 +489,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       Match.when({ another: true }, () => read(name, { ...options, force: true })),
       Match.orElse(() => Option.match(usable, {
         onSome: (held) => Effect.succeed<VersionedRead>({
-          ...readHeld(held),
+          ...readHeld(held, at, builtFromOf(name)),
           source: Bool.match(at >= held.freshUntil, { onTrue: () => "stale-cache", onFalse: () => "cache" }),
         }),
         onNone: () => beyondMemory(name, options, schema, held),
@@ -595,16 +606,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       const at = now()
       return Option.map(
         Option.filter(held, (held) => at < held.usableUntil),
-        (held) => ({ data: held.data, stale: at >= held.freshUntil }),
-      )
-    },
-    inspect: (name) => {
-      const s = Ref.getUnsafe(state)
-      const entry = entryOf(s, name)
-      const at = now()
-      return Option.map(
-        Option.filter(entry.held, (held) => at < held.usableUntil),
-        (held) => ({ data: held.data, version: held.version, lifetime: remaining(held, at), builtFrom: [...readsOf(s, name).keys()] }),
+        (held) => ({ data: held.data, stale: at >= held.freshUntil, lifetime: remaining(held, at) }),
       )
     },
     knows: (name) => peekEntry(name).known,
@@ -676,14 +678,6 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
         if (wanted) yield* revoked(name, yield* shippedReads(observed.keys ?? []), observed.queries)
         return wanted
       }).pipe(Effect.withSpan("Store.revoke", { attributes: { key: name } }))),
-    lifetime: Effect.fn("Store.lifetime")(function*(name: string) {
-      const held = (yield* entryNow(name)).held
-      const at = now()
-      return Option.map(
-        Option.filter(held, (held) => at < held.usableUntil),
-        (held) => remaining(held, at),
-      )
-    }),
     isCurrent: (name, snapshot) => Effect.map(version(name), (current) => isLatest(current, snapshot)),
     set: (key, data) => mutating(key.name)(setValue(key, data)),
     update: <A>(key: CacheKey<A>, change: (data: A) => A) =>

@@ -115,7 +115,7 @@ const lateEntry = (
     type Answer = { readonly entry: ShippedEntry; readonly state: (routeId: RouteId, query: AnyRouteQuery) => Effect.Effect<ResourceState<unknown, unknown>> }
     const result = yield* Exit.match(read, {
       onSuccess: (answer) => Bool.match(answer.keep, {
-        onTrue: () => Effect.map(shipped(store, key, query, answer), Option.map(({ entry, data }): Answer => ({
+        onTrue: () => Effect.map(shipped(key, query, answer), Option.map(({ entry, data }): Answer => ({
           entry, state: () => Effect.succeed({ _tag: "Ready", value: data }),
         }))),
         onFalse: () => Effect.succeedNone,

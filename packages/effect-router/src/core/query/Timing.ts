@@ -3,7 +3,7 @@ import * as Freshness from "../Freshness"
 import type { FreshnessMode } from "../Route"
 import type { Fetch, Metadata } from "../Query"
 import { LoadAttempt } from "../store/LoadAttempt"
-import type { CacheRead, StoreShape } from "../Store"
+import type { CacheRead, Lifetime, StoreShape } from "../Store"
 
 /** An entry's timing as its query reads it: what the response said (or its
  * `staleTime`), never drawn stale when the query waits (`whenStale: "wait"`). */
@@ -90,7 +90,7 @@ export const timedLoad = (store: StoreShape, key: string, timing: LoadTiming): T
         const respond: Fetch["respond"] = Object.assign((response: Response | Headers) => {
           MutableRef.set(mine.said, Option.filter(Freshness.fromResponse(response), () => timing.mode === "http"))
         }, { restrict: (bound: Freshness.Freshness) => { remote = Freshness.combined(remote, Option.some(bound)) } })
-        const { bound, data, revisions } = yield* capture(store, timing.ownMillis, run(respond))
+        const { bound, data, revisions } = yield* capture(timing.ownMillis, run(respond))
         MutableRef.set(mine.bound, Freshness.combined(bound, remote))
         if (owner?.key === key) owner.complete({ reads: revisions, freshness: () => freshness(mine) })
         else legacy = { data, reads: revisions }
@@ -120,25 +120,33 @@ export const Reads = Context.Reference<Option.Option<Ref.Ref<ReadonlyMap<string,
   defaultValue: () => Option.none(),
 })
 
-/** What a load read of one entry: whether it may be kept, and its version then. */
+/** What a load read of one entry: whether it may be kept, its version then, and the
+ * time its answer had left when it was read. */
 export interface Read {
   /** False for a Store adapter that cannot stamp the value it returned. */
   readonly stamped?: boolean
   readonly keep: boolean
   readonly version: string
+  readonly lifetime: Lifetime
 }
 
-/** How long what was built from these reads may be reused: no longer than its own
- * time or than any entry it read, and not at all past one `no-store`. */
-export const boundByReads = (store: StoreShape, read: ReadonlyMap<string, Read>, ownMillis: number): Effect.Effect<Option.Option<Freshness.Freshness>> =>
-  Effect.map(
-    Effect.forEach([...read.keys()], (key) => Effect.map(store.lifetime(key), Option.getOrElse(() => spent))),
-    (lifetimes) => bound([...read.values()], lifetimes, ownMillis),
-  )
+/** The shorter of two lifetimes: fresh, and usable, for as long as both are. One
+ * usable for as long as nothing replaces it (`null`) leaves it to the other. */
+export const shorterLifetime = (a: Lifetime, b: Lifetime): Lifetime => ({
+  freshFor: Math.min(a.freshFor, b.freshFor),
+  usableFor: Option.getOrNull(Option.map(
+    Option.liftPredicate(Arr.getSomes([Option.fromNullOr(a.usableFor), Option.fromNullOr(b.usableFor)]), Arr.isReadonlyArrayNonEmpty),
+    (each) => Math.min(...each),
+  )),
+})
 
-/** What an entry read has left once memory may no longer reuse it (`must-revalidate`
- * at `max-age=0`, or no longer held): nothing, and so neither has what was built from it. */
-const spent = { freshFor: 0, usableFor: 0 }
+/** How long what was built from these reads may be reused, as each read was told:
+ * no longer than its own time or than any entry it read, and not at all past one
+ * `no-store`. */
+export const boundByReads = (read: ReadonlyMap<string, Read>, ownMillis: number): Option.Option<Freshness.Freshness> => {
+  const reads = [...read.values()]
+  return bound(reads, reads.map((one) => one.lifetime), ownMillis)
+}
 
 /** Read from one entry that may not be kept: neither is what was built from it. */
 const notKept: Freshness.Freshness = { freshFor: 0, staleFor: 0, keep: false }
@@ -163,24 +171,13 @@ const bound = (
  * store hears what the key was built from, so a later change to one of them makes it
  * old, and its timing is bounded by theirs. `ownMillis`: its own time, if it has one.
  */
-const capture = <A, E, R>(store: StoreShape, ownMillis: number, run: Effect.Effect<A, E, R>) =>
+const capture = <A, E, R>(ownMillis: number, run: Effect.Effect<A, E, R>) =>
   Effect.gen(function*() {
     const reads = yield* Ref.make<ReadonlyMap<string, Read>>(new Map())
     const data = yield* Effect.provideService(run, Reads, Option.some(reads))
     const read = yield* Ref.get(reads)
     const revisions = new Map([...read].map(([dep, { version }]) => [dep, version]))
-    return { data, bound: yield* boundByReads(store, read, ownMillis), keys: new Set(read.keys()), revisions }
-  })
-
-/** Tracks an independently managed load. Store-owned attempts defer publication
- * to the commit that installs their result. */
-export const tracking = <A, E, R>(store: StoreShape, key: string, ownMillis: number, run: Effect.Effect<A, E, R>) =>
-  Effect.gen(function*() {
-    const owner = yield* LoadAttempt
-    const { data, bound, keys, revisions } = yield* capture(store, ownMillis, run)
-    if (owner?.key === key) owner.complete({ reads: revisions })
-    else yield* store.dependOn(key, revisions)
-    return { data, bound, keys }
+    return { data, bound: boundByReads(read, ownMillis), revisions }
   })
 
 /** How a fetch asks the browser's HTTP cache: to check with the server when the data

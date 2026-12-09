@@ -1,7 +1,7 @@
 import { Boolean as Bool, Context, Duration, Effect, Fiber, FiberSet, Layer, Match, Option, Predicate, Ref, Schema, Tracer } from "effect"
 import { Scope } from "effect"
 import { entryKey, keyOf, tagOf } from "./query/Key"
-import { Reads, queryTiming, revalidating, timedLoad } from "./query/Timing"
+import { Reads, queryTiming, revalidating, shorterLifetime, timedLoad } from "./query/Timing"
 export { entryKey, keyOf, tagOf } from "./query/Key"
 export * from "./query/Timing"
 import * as Freshness from "./Freshness"
@@ -219,6 +219,10 @@ export const read = <Args, A, E, R>(
           keep: (previous?.keep ?? true) && got.keep,
           stamped: previous?.stamped !== false && got.version !== undefined,
           version: previous?.version ?? version,
+          lifetime: Option.match(Option.fromUndefinedOr(previous), {
+            onNone: () => got.lifetime,
+            onSome: (previous) => shorterLifetime(previous.lifetime, got.lifetime),
+          }),
         })
       })
     }

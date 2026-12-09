@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Data, Effect, Match, MutableHashSet, Option, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Data, Effect, Exit, Fiber, Match, MutableHashSet, Option, Scope } from "effect"
 import type { RouteId, ScreenId } from "../core/Ids"
 import * as Query from "../core/Query"
 import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../core/Route"
@@ -173,9 +173,9 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const drawing: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
       // The resources that are queries start as soon as their route's data is here,
       // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
-      const started = new Map<string, Effect.Effect<Store.CacheRead, typeof LoadError.Type>>()
-      // The read each level of a Ready screen was decided with, by screen: the one drawn
-      // says which of its answers nobody may keep.
+      const started = new Map<string, Fiber.Fiber<Store.CacheRead, typeof LoadError.Type>>()
+      // The read each level of a screen was decided with, by screen: the one drawn says
+      // what each of its entries holds, for how long, and which nobody may keep.
       const readsOf = new Map<ScreenId, ReadonlyArray<LevelRead>>()
       // Built for one render, which runs no action: what only the routes' actions use
       // is never read, so the server asks for what reading them needs alone.
@@ -204,10 +204,10 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
 
       // Only the entries this screen reads, each encoded with its own query's JSON codec
       // and with the time it may still be used: nothing else the store holds goes out.
-      const screenReads = screen._tag === "Ready" ? readsOf.get(screen.screenId) ?? [] : undefined
+      const screenReads = readsOf.get(screen.screenId) ?? []
       const ofBranch = Arr.getSomes(yield* Effect.forEach(
         Arr.dedupeWith(branch.map((level) => ({ key: keyAt(level), query: level.query })), sameKey),
-        branchEntry(router.store, screenReads),
+        branchEntry(screenReads),
       ))
 
       // A first screen whose load failed: the failure of the level that failed goes with it, so
@@ -245,11 +245,17 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           Effect.option(Effect.map(Query.entryKey(one.query.source.definition, one.query.args), (key) => ({ ...one, key })))))
         const withBranch = new Set(ofBranch.map(({ entry }) => entry.key))
         const news = Arr.dedupeWith(keyed, sameKey).filter(({ key }) => !withBranch.has(key))
-        const isFresh = ({ key }: { readonly key: string }) => Option.exists(router.store.peek(key), (held) => !held.stale)
-        const fresh = news.filter(isFresh)
+        // Answered already, and fresh as it was read: it goes with the screen. The rest
+        // goes later, as its read ends.
+        const answered = (key: string) =>
+          Effect.sync(() =>
+            Option.flatMap(Option.flatMapNullishOr(Option.fromNullishOr(started.get(key)), (fiber) => fiber.pollUnsafe()), (exit) =>
+              Option.filter(Exit.getSuccess(exit), (answer) => answer.keep && answer.lifetime.freshFor > 0))
+          )
+        const fresh = Arr.getSomes(yield* Effect.forEach(news, (one) => Effect.map(answered(one.key), Option.map((answer) => ({ ...one, answer })))))
         const freshKeys = new Set(fresh.map(({ key }) => key))
         const late = news.filter(({ key }) => !freshKeys.has(key))
-        const entries = Arr.getSomes(yield* Effect.forEach(fresh, ({ key, query }) => shipped(router.store, key, query)))
+        const entries = Arr.getSomes(yield* Effect.forEach(fresh, ({ key, query, answer }) => shipped(key, query, answer)))
         // Use the same eligible snapshot for the initial HTML and payload. An early
         // read can finish between firstScreen and serialization, or fail its codec.
         const included = new Map([...ofBranch, ...entries].map(({ entry, data }) => [entry.key, data]))
@@ -263,7 +269,10 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           bindings: keyed.filter((binding) => binding.key === key).map(({ part, name, query }) => ({ routeId: part.routeId, name, query })),
           key,
           query,
-          read: resourceAnswer(started.get(key) ?? router.readResource(part, url, name, query), part.routeId, query.source.definition),
+          read: resourceAnswer(Option.match(Option.fromNullishOr(started.get(key)), {
+            onSome: Fiber.join,
+            onNone: () => router.readResource(part, url, name, query),
+          }), part.routeId, query.source.definition),
         }))
         return Beyond.Resources({ entries: entries.map(({ entry }) => entry), pending, states })
       })

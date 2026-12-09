@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Effect, FiberSet, Option, Result } from "effect"
 import { bindCacheKey } from "../CacheKey"
-import { inputsOfRead } from "../store/Service"
+import { inputsOfRead, spent } from "../store/Service"
 import type { CacheRead, StoreShape } from "../Store"
 import { dataKeyOf } from "./Addresses"
 import type { Availability } from "./Availability"
@@ -15,7 +15,7 @@ import type { Found, LayoutScreen } from "./State"
 
 /** Report the inputs that belong to the very answer used to draw this level. */
 export const levelRead = (routeId: LevelRead["routeId"], key: string, answer: CacheRead): LevelRead => ({
-  routeId, key, data: answer.data, keep: answer.keep, version: answer.version,
+  routeId, key, data: answer.data, keep: answer.keep, version: answer.version, lifetime: answer.lifetime, builtFrom: answer.builtFrom,
   ...(answer.keep ? {} : { inputs: inputsOfRead(answer) }),
 })
 
@@ -60,7 +60,7 @@ export const make = (deps: {
           onNone: () =>
             Option.match(Option.filter(shipped, () => Option.isNone(formData)), {
               onSome: ({ value, schema }) => store[bindCacheKey](key, schema.ast, schema).pipe(
-                Effect.as<CacheRead>({ data: value, source: "network", keep: false }),
+                Effect.as<CacheRead>({ data: value, source: "network", keep: false, lifetime: spent, builtFrom: [] }),
                 Effect.catchCause(asLoadError(at.route.id)),
               ),
               onNone: () => read(at, url, formData, force),

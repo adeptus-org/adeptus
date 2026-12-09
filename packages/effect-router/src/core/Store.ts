@@ -8,8 +8,8 @@ import type { ExpiryBatch, StoreShape } from "./store/Service"
 export { InvalidCacheWrite, key } from "./CacheKey"
 export type { CacheKey } from "./CacheKey"
 export { VersionToken } from "./store/Persistence"
-export { CacheRead, CacheSource, IncompatibleLoadFailure, inspect, Lifetime, ReadTiming, SnapshotStamp, Store } from "./store/Service"
-export type { Codec, InspectedEntry, ReadOptions, StoreShape } from "./store/Service"
+export { CacheRead, CacheSource, IncompatibleLoadFailure, Lifetime, ReadTiming, SnapshotStamp, spent, Store } from "./store/Service"
+export type { Codec, ReadOptions, StoreShape } from "./store/Service"
 
 /**
  * The data the app has loaded, by key: the one place that says what the current
@@ -64,13 +64,11 @@ export const make: Effect.Effect<
     interruptLoads: Effect.suspend(() => service().interruptLoads),
     peek: (name) => service().peek(name),
     knows: (key) => service().knows(key),
-    inspect: (key) => service().inspect(key),
     holds: (...args) => Effect.suspend(() => service().holds(...args)),
     snapshot: (...args) => service().snapshot(...args),
     seed: (...args) => Effect.suspend(() => service().seed(...args)),
     adopt: (...args) => Effect.suspend(() => service().adopt(...args)),
     revoke: (...args) => Effect.suspend(() => service().revoke(...args)),
-    lifetime: (key) => Effect.suspend(() => service().lifetime(key)),
     isCurrent: (...args) => Effect.suspend(() => service().isCurrent(...args)),
     set: (key, data) => Effect.suspend(() => service().set(key, data)),
     update: (key, change) => Effect.suspend(() => service().update(key, change)),

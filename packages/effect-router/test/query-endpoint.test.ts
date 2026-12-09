@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { Query } from "../src"
 import { Store } from "../src/advanced"
 import { CurrentRequest, queryHandler } from "../src/server"
+import { lifetimeOf } from "./support/lifetime"
 
 class Detail extends Query.Service<Detail>()("transport/detail", {
   args: { id: Schema.NumberFromString.check(Schema.isInt()) }, success: Schema.String, error: Schema.String,
@@ -66,7 +67,7 @@ describe("query endpoints", () => {
       const key = yield* Detail.keyOfEffect(args)
       expect(yield* Detail.get(args)).toBe("1")
       expect(yield* Detail.get(args)).toBe("1")
-      const lifetime = Option.getOrThrow(yield* store.lifetime(key))
+      const lifetime = Option.getOrThrow(yield* lifetimeOf(store, key))
       expect(lifetime.freshFor).toBeGreaterThan(0)
       expect(lifetime.freshFor).toBeLessThanOrEqual(3000)
       cache = "private, no-store"

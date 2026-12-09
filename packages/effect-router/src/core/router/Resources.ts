@@ -37,7 +37,7 @@ export const shippable = (resource: Resource) =>
 export const make = Effect.fnUntraced(function*(deps: {
   /** Whether a screen's resources are delivered to it: not on a server's render. */
   readonly delivers: boolean
-  readonly onResourceStarted: ((key: string, answer: Effect.Effect<CacheRead, LoadErrorData>) => void) | undefined
+  readonly onResourceStarted: ((key: string, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void) | undefined
   /** Where the work behind the screen on display runs: interrupted when another takes its place. */
   readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
   readonly now: () => State
@@ -82,12 +82,16 @@ export const make = Effect.fnUntraced(function*(deps: {
         Effect.gen(function*() {
           const read = yield* resourceRead(at, url, name, resource, into.keys)
           if (read.keyError) return
-          const held = isReserved(read.key, read.asked.source.definition.name) || into.loads.has(read.key) || Option.isSome(store.peek(read.key))
+          // On a server (no `resources`) it starts even when the store holds it: its
+          // answer, and the time it has left, are what the render ships.
+          const held = isReserved(read.key, read.asked.source.definition.name) || into.loads.has(read.key) ||
+            (delivers && Option.isSome(store.peek(read.key)))
           yield* Effect.when(
             Effect.gen(function*() {
-              const fiber = yield* Effect.forkIn(readKey(read, false), scope)
+              // What a server finds stale it loads again: never ships it as it is.
+              const fiber = yield* Effect.forkIn(readKey(read, !delivers && Option.exists(store.peek(read.key), (held) => held.stale)), scope)
               into.loads.set(read.key, fiber)
-              deps.onResourceStarted?.(read.key, Fiber.join(fiber))
+              deps.onResourceStarted?.(read.key, fiber)
             }),
             Effect.succeed(!held),
           )

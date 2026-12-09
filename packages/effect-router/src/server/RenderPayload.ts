@@ -30,7 +30,7 @@ export interface Queried {
 }
 
 /** No time left: an entry that says what happened, and is never drawn as fresh. */
-export const SPENT: Store.Lifetime = { freshFor: 0, usableFor: 0 }
+export const SPENT: Store.Lifetime = Store.spent
 
 /** Whether a query's schemas hold a `Schema.Redacted`: one that does never leaves the
  * server, and the client loads it. */
@@ -74,29 +74,26 @@ export const entryOf = (
 
 type EncodedRead = { readonly entry: ShippedEntry; readonly data: unknown }
 
-/** Capture the value and its provenance before its codec can suspend. A completed
- * late read whose entry is already gone may be shown once with no reusable lifetime. */
-export function shipped(
-  store: Store.StoreShape, key: string, query: AnyRouteQuery, expected?: Pick<Store.CacheRead, "data" | "version">
-): Effect.Effect<Option.Option<EncodedRead>> {
-  return Effect.flatMap(Store.inspect(store, key, expected), (snapshot) => {
-    if (Option.isNone(snapshot) && !expected) return Effect.succeedNone
-    const { data, lifetime, builtFrom } = Option.getOrElse(snapshot, () => ({ data: expected?.data, lifetime: SPENT, builtFrom: [] }))
-    return Effect.map(successOf(query, data), Option.map((result) => ({ entry: entryOf(key, query, lifetime, result, builtFrom), data })))
-  })
-}
+/** A read's answer as an entry: its value, with the time it had left as it was read
+ * and what it was built from, as the read told them. None if its value does not encode. */
+export const shipped = (
+  key: string, query: AnyRouteQuery, answer: Pick<Store.CacheRead, "data" | "lifetime" | "builtFrom">,
+): Effect.Effect<Option.Option<EncodedRead>> =>
+  Effect.map(successOf(query, answer.data), Option.map((result) => ({
+    entry: entryOf(key, query, answer.lifetime, result, answer.builtFrom),
+    data: answer.data,
+  })))
 
 /** A shared key can represent several levels only when they all drew the same revision. */
-export const branchEntry = (store: Store.StoreShape, reads: ReadonlyArray<LevelRead> | undefined) => {
-  const byKey = reads && Map.groupBy(reads, (read) => read.key)
+export const branchEntry = (reads: ReadonlyArray<LevelRead>) => {
+  const byKey = Map.groupBy(reads, (read) => read.key)
   return ({ key, query }: { readonly key: string; readonly query: AnyRouteQuery }) => {
-    if (!byKey) return shipped(store, key, query)
     const levels = byKey.get(key) ?? []
     const [first] = levels
     if (!first || !levels.every((level) => level.keep && level.version === first.version && Object.is(level.data, first.data))) {
       return Effect.succeedNone
     }
-    return shipped(store, key, query, first)
+    return shipped(key, query, first)
   }
 }
 

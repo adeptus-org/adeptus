@@ -15,21 +15,6 @@ export type CacheSource = typeof CacheSource.Type
  * which of these keys or query names they may disclose. */
 export const readInputs: unique symbol = Symbol("effect-router/Store/readInputs")
 
-export const CacheRead = Schema.Struct({
-  data: Schema.Unknown,
-  source: CacheSource,
-  /** Opaque revision of this read. Older Store implementations may omit it. */
-  version: Schema.optional(Schema.String),
-  /** False for a one-shot response. */
-  keep: Schema.Boolean,
-})
-export type CacheRead = typeof CacheRead.Type
-const isKeyList = Schema.is(Schema.Array(Schema.String))
-export const inputsOfRead = (answer: CacheRead): ReadonlyArray<string> =>
-  readInputs in answer && isKeyList(answer[readInputs]) ? answer[readInputs] : []
-
-export type Codec = Schema.Codec<unknown, unknown>
-
 /** How much longer a value is fresh, and may be drawn at all (`null`: as long as
  * nothing replaces it), in milliseconds from when it is told: relative, so two
  * machines' clocks never have to agree. */
@@ -38,6 +23,29 @@ export const Lifetime = Schema.Struct({
   usableFor: Schema.NullOr(Schema.Number),
 })
 export type Lifetime = typeof Lifetime.Type
+
+/** No time left: what is told of a value nobody may reuse. */
+export const spent: Lifetime = { freshFor: 0, usableFor: 0 }
+
+export const CacheRead = Schema.Struct({
+  data: Schema.Unknown,
+  source: CacheSource,
+  /** Opaque revision of this read. Older Store implementations may omit it. */
+  version: Schema.optional(Schema.String),
+  /** False for a one-shot response. */
+  keep: Schema.Boolean,
+  /** How much longer this answer may be reused, from when it was read: what its
+   * response said, or its reader's own time. Spent for a one-shot response. */
+  lifetime: Lifetime,
+  /** The keys this answer was built from, as its load said. */
+  builtFrom: Schema.Array(Schema.String),
+})
+export type CacheRead = typeof CacheRead.Type
+const isKeyList = Schema.is(Schema.Array(Schema.String))
+export const inputsOfRead = (answer: CacheRead): ReadonlyArray<string> =>
+  readInputs in answer && isKeyList(answer[readInputs]) ? answer[readInputs] : []
+
+export type Codec = Schema.Codec<unknown, unknown>
 
 /** A committed value's version and absolute reuse deadline on this device. */
 export const SnapshotStamp = Schema.Struct({
@@ -85,21 +93,12 @@ export interface ExpiryBatch {
 }
 export const expiryBatches: unique symbol = Symbol("effect-router/Store/expiryBatches")
 
-/** A committed value, its reuse window and dependency keys from one observation. */
-export interface InspectedEntry {
-  readonly data: unknown
-  readonly version: string
-  readonly lifetime: Lifetime
-  readonly builtFrom: ReadonlyArray<string>
-}
-
 /**
  * The store, as an Effect service: the tag declares what it does (operations that are
  * Effects, so a schema describes none of them), and `StoreShape` is derived from it.
  * Its Layers say where it keeps what it holds.
  */
 export class Store extends Context.Service<Store, {
-  readonly inspect?: (key: string) => Option.Option<InspectedEntry>
   /** Claims the value contract before a router uses a snapshot or resource. */
   readonly [bindCacheKey]: (name: string, owner: object, schema?: Codec) => Effect.Effect<void>
   /** What is held, or loads it, once for all who ask at the same time. Fails with
@@ -113,9 +112,10 @@ export class Store extends Context.Service<Store, {
    * What a server's request does before it releases the services those loads used,
    * while those services and the store are still there for their own finalizers. */
   readonly interruptLoads: Effect.Effect<void>
-  /** What memory holds and may be drawn, without loading or asking the store, and
-   * whether it is past its time. None for a key it does not hold, or holds too old to draw. */
-  readonly peek: (key: string) => Option.Option<{ readonly data: unknown; readonly stale: boolean }>
+  /** What memory holds and may be drawn, without loading or asking the store, whether
+   * it is past its time, and the time it has left. None for a key it does not hold, or
+   * holds too old to draw. */
+  readonly peek: (key: string) => Option.Option<{ readonly data: unknown; readonly stale: boolean; readonly lifetime: Lifetime }>
   /** Whether memory remembers a previous value: its next load is a revalidation. */
   readonly knows: (key: string) => boolean
   /** Whether a read would find something to draw without loading: in memory, or in the store. */
@@ -138,11 +138,6 @@ export class Store extends Context.Service<Store, {
    * still at `ifVersion` and this session's store is the one open: false otherwise,
    * and nothing changes (a write made since is newer). */
   readonly revoke: (key: string, ifVersion: string, observed?: { readonly keys?: ReadonlyArray<string>; readonly queries?: ReadonlyArray<string> }) => Effect.Effect<boolean>
-  /** How much longer the value held under the key is fresh, and may be drawn at all,
-   * from now: what a server's render ships with an entry, so the client keeps the
-   * response's own timing (`max-age`, `must-revalidate`), not a definition's. None
-   * for a key that holds nothing to draw. */
-  readonly lifetime: (key: string) => Effect.Effect<Option.Option<Lifetime>>
   /** Whether a snapshot taken at `version` is still the latest value of the key. */
   readonly isCurrent: (key: string, version: string) => Effect.Effect<boolean>
   /** Writes a value, as a change made by the app would. A value that does not fit the
@@ -163,8 +158,8 @@ export class Store extends Context.Service<Store, {
    * change comes from memory. A key made old forgets what it was built from until it
    * loads again, so keys that read each other never expire each other for ever. */
   readonly dependOn: (key: string, reads: ReadonlyMap<string, string>) => Effect.Effect<void>
-  /** The keys a key's value was built from, as its last load said: what a server's
-   * render ships with it, so the client's store knows it too. */
+  /** The keys a key's value was built from, as its last load said: the `builtFrom` a
+   * read of it tells. */
   readonly dependencies: (key: string) => Effect.Effect<ReadonlyArray<string>>
   /** Gives each key a new version, for a value it names that is kept elsewhere (a
    * query's entry): a snapshot taken before is no longer current. */
@@ -187,21 +182,3 @@ export class Store extends Context.Service<Store, {
 /** What the store does: the service's own shape, derived from its tag. */
 export type StoreShape = Store["Service"]
 
-/** The reusable value and its metadata, captured before an encoder can suspend.
- * An older Store implementation proves the same value survived its metadata reads. */
-export const inspect = Effect.fnUntraced(function*(
-  store: StoreShape, key: string, expected?: Pick<CacheRead, "data" | "version">,
-): Effect.fn.Return<Option.Option<InspectedEntry>> {
-  const matches = (data: unknown, version: string) => !expected || (version === expected.version && Object.is(data, expected.data))
-  if (store.inspect) return Option.filter(store.inspect(key), (entry) => matches(entry.data, entry.version))
-  const held = store.peek(key)
-  if (Option.isNone(held)) return Option.none()
-  const data = held.value.data
-  const before = store.snapshot(key, data)
-  if (Option.isNone(before) || !matches(data, before.value.version)) return Option.none()
-  const lifetime = yield* store.lifetime(key)
-  const builtFrom = yield* store.dependencies(key)
-  const after = store.snapshot(key, data)
-  if (Option.isNone(lifetime) || Option.isNone(after) || before.value.version !== after.value.version) return Option.none()
-  return Option.some({ data, version: after.value.version, lifetime: lifetime.value, builtFrom })
-})

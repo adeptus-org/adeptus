@@ -61,8 +61,9 @@ it("does not give a late read the dependencies and reuse window of a later revis
   expect(decodePayload(document.querySelector("#router-state")?.textContent).pending).toEqual([{ key, query: "provenance/detail" }])
   const late = decodeLate(document.querySelector("script[data-router-late]")?.textContent).entry
   expect(late.result).toEqual({ _tag: "Success", value: "same" })
-  expect(late.lifetime).toEqual({ freshFor: 0, usableFor: 0 })
-  expect(late.builtFrom ?? []).toEqual([])
+  // Its own reuse window and dependencies, as its read told them: never the later revision's.
+  expect(late.lifetime).toEqual({ freshFor: 0, usableFor: null })
+  expect(late.builtFrom ?? []).toEqual([original.keyOf({})])
 })
 
 it("ships the data that decided a ready branch when another level's encoder lets a replacement commit", async () => {
@@ -101,7 +102,8 @@ it("ships the data that decided a ready branch when another level's encoder lets
   const payload = decodePayload(document.querySelector("#router-state")?.textContent)
   expect(payload.entries.find(entry => entry.key === key)).toEqual({
     key, query: "provenance/page", result: { _tag: "Success", value: "first" },
-    lifetime: { freshFor: 0, usableFor: 0 },
+    // The reuse window of the read that decided it: never the replacement's.
+    lifetime: { freshFor: 0, usableFor: null },
   })
 })
 
