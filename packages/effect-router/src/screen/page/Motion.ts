@@ -4,7 +4,7 @@ import { Match, Option, Schema } from "effect"
  * How a screen enters and leaves, as View Transition types. Each motion is a
  * type name and the CSS that animates the root under that type; the router
  * passes the names to `document.startViewTransition({ types })` and writes the
- * CSS into the document the first time a motion is used.
+ * CSS into the document the first time a motion is used (`web/MotionSheet`).
  *
  * `enter` animates the new screen (`::view-transition-new(root)`) and `exit` the
  * old one (`::view-transition-old(root)`). Going from A to B uses A's exit and
@@ -77,30 +77,3 @@ const asMotion: (input: MotionInput) => Motion = Match.type<MotionInput>().pipe(
 /** The motion an app gave, if it gave one: the one place its `undefined` is read. */
 export const motionOf = (input: MotionInput | undefined): Option.Option<Motion> =>
   Option.map(Option.fromNullishOr(input), asMotion)
-
-/** What each document's sheet holds already: a document has its own, so a second one
- * (another request's on a server, a test's) is written its motions too. */
-const written = new WeakMap<Document, Set<string>>()
-const writtenIn = (document: Document): Set<string> => {
-  const names = written.get(document) ?? new Set<string>()
-  written.set(document, names)
-  return names
-}
-
-const newSheet = (document: Document): HTMLStyleElement => {
-  const sheet = document.createElement("style")
-  sheet.dataset.effectRouterMotion = ""
-  document.head.append(sheet)
-  return sheet
-}
-const sheetIn = (document: Document): HTMLStyleElement =>
-  document.querySelector<HTMLStyleElement>("style[data-effect-router-motion]") ?? newSheet(document)
-
-/** Writes a motion's CSS into a document, once for that document. A motion with no
- * CSS is a type the app animates: there is nothing to write. */
-export const install = (document: Document, motion: Motion): void => {
-  const names = writtenIn(document)
-  if (motion.css === "" || names.has(motion.name)) return
-  names.add(motion.name)
-  sheetIn(document).append(motion.css + "\n")
-}
