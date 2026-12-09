@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import type { AnyRoute, RouteTree } from "../src"
+import { lifetimeOf } from "./support/lifetime"
 
 /** What the first answer says, and the attempt that said it is dropped. */
 const AN_HOUR = "max-age=3600"
@@ -138,7 +139,7 @@ const freshAfterRetry = (
       yield* Fiber.join(reading)
       // A resource lands behind its page: until the store holds the entry.
       yield* Effect.repeat(Effect.yieldNow, { until: () => Option.isSome(store.peek(key)) })
-      const lifetime = yield* store.lifetime(key)
+      const lifetime = yield* lifetimeOf(store, key)
       return {
         attempts: source.attempts.count,
         held: Option.getOrUndefined(Option.map(store.peek(key), (held) => held.data)),

@@ -6,6 +6,7 @@ import { expect, it } from "vitest"
 import { AsyncQueryKey, InvalidQueryArgs, Query, QueryKeyDefect, RedirectLoop, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as KeyedLock from "../src/core/KeyedLock"
+import { lifetimeOf } from "./support/lifetime"
 
 const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
 
@@ -97,11 +98,11 @@ it("the store reads one clock, its own, whatever clock the fiber that asks has",
     // Written by a fiber with the other clock, asked by one with the store's.
     const first = Store.key("first", Schema.Number)
     yield* store.adopt(first.name, 42, { lifetime }).pipe(Effect.provideService(Clock.Clock, ahead))
-    expect(yield* store.lifetime(first.name)).toEqual(Option.some(lifetime))
+    expect(yield* lifetimeOf(store, first.name)).toEqual(Option.some(lifetime))
     // And the other way round: it has not expired a day early.
     const second = Store.key("second", Schema.Number)
     yield* store.adopt(second.name, 42, { lifetime })
-    expect(yield* store.lifetime(second.name).pipe(Effect.provideService(Clock.Clock, ahead))).toEqual(Option.some(lifetime))
+    expect(yield* lifetimeOf(store, second.name).pipe(Effect.provideService(Clock.Clock, ahead))).toEqual(Option.some(lifetime))
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),

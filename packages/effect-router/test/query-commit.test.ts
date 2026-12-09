@@ -128,16 +128,14 @@ it("restores the dependency revisions with a stored value and rejects a stale di
 
 it("keeps an accepted SSR value and its dependencies together across rotation", () => run(Effect.gen(function*() {
   const store = yield* Store.Store
+  const held = { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.die("held") }
   yield* store.adopt("page", 1, { schema: Schema.Number, lifetime: { freshFor: 60_000, usableFor: null }, builtFrom: ["a", "b"] })
-  const expected = { data: 1, version: yield* store.version("page") }
-  const before = yield* Store.inspect(store, "page", expected)
-  expect(Option.getOrUndefined(before)).toMatchObject({ data: 1, builtFrom: ["a", "b"] })
+  expect(yield* store.read("page", held)).toMatchObject({ data: 1, builtFrom: ["a", "b"] })
   const stale = yield* store.version("page")
   yield* store.set(Store.key("page", Schema.Number), 2)
   expect(yield* store.adopt("page", 1, { lifetime: { freshFor: 60_000, usableFor: null }, ifVersion: stale, builtFrom: ["obsolete"] })).toBe(false)
   expect(yield* store.dependencies("page")).toEqual([])
-  expect(yield* Store.inspect(store, "page", expected)).toEqual(Option.none())
-  expect(Option.getOrUndefined(before)).toMatchObject({ data: 1, builtFrom: ["a", "b"] })
+  expect(yield* store.read("page", held)).toMatchObject({ data: 2, builtFrom: [] })
   const started = yield* Deferred.make<void>()
   const load = yield* Effect.forkChild(store.read("page", { force: true, staleMillis: 60_000, schema: Schema.Number,
     load: Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
@@ -145,18 +143,8 @@ it("keeps an accepted SSR value and its dependencies together across rotation", 
   yield* Deferred.await(started)
   yield* store.rotate("another")
   expect(Exit.isFailure(yield* Fiber.await(load))).toBe(true)
-  expect(yield* Store.inspect(store, "page")).toEqual(Option.none())
+  expect(store.peek("page")).toEqual(Option.none())
   expect(yield* store.dependencies("page")).toEqual([])
-})))
-
-it("an older Store adapter refuses to serialize an entry written during inspection, even with equal data", () => run(Effect.gen(function*() {
-  const store = yield* Store.Store
-  const key = Store.key("page", Schema.Number)
-  yield* store.set(key, 1)
-  const older = Store.Store.of({ ...store, inspect: undefined,
-    dependencies: (name) => Effect.andThen(store.set(key, 1), store.dependencies(name)),
-  })
-  expect(yield* Store.inspect(older, "page")).toEqual(Option.none())
 })))
 
 it("removes every transitive dependent before acknowledging a write or tag expiry", () => run(Effect.gen(function*() {
@@ -205,9 +193,9 @@ it("checks child revisions before handing over a no-store answer", () => run(Eff
 
 it("uses the original Store contract when an adapter supplies unversioned answers and owns its loaders", () => run(Effect.gen(function*() {
   const store = yield* Store.Store
-  const original = Store.Store.of({ ...store, inspect: undefined,
+  const original = Store.Store.of({ ...store,
     read: (name, options) => store.read(name, { ...options, load: Effect.provideService(options.load, LoadAttempt, undefined) }).pipe(
-      Effect.map(({ data, source, keep }) => ({ data, source, keep })),
+      Effect.map(({ data, source, keep, lifetime, builtFrom }) => ({ data, source, keep, lifetime, builtFrom })),
     ),
   })
   const child = part("child", 1)
@@ -223,7 +211,7 @@ it("uses the original Store contract when an adapter supplies unversioned answer
 it("an unversioned no-store child answers its parent once without caching it", () => run(Effect.gen(function*() {
   const store = yield* Store.Store
   const original = Store.Store.of({ ...store, read: (key, options) =>
-    Effect.map(store.read(key, options), ({ data, source, keep }) => ({ data, source, keep })),
+    Effect.map(store.read(key, options), ({ data, source, keep, lifetime, builtFrom }) => ({ data, source, keep, lifetime, builtFrom })),
   })
   let calls = 0
   const child = Query.define("private-child", { success: Schema.Number, fetch: (_, { respond }) => {
@@ -282,8 +270,8 @@ it("does not reuse a derived result when an unversioned child is rewritten with 
       yield* store.set(typed, 2)
       yield* store.set(typed, 1)
     }
-    const { data, source, keep } = answer
-    return { data, source, keep }
+    const { data, source, keep, lifetime, builtFrom } = answer
+    return { data, source, keep, lifetime, builtFrom }
   }) })
   let loads = 0
   const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.gen(function*() {

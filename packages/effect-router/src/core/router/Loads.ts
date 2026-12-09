@@ -3,7 +3,7 @@ import * as Query from "../Query"
 import type * as Freshness from "../Freshness"
 import { Store } from "../Store"
 import { bindCacheKey, cacheFailureOwner, cacheOwner } from "../CacheKey"
-import type { CacheRead, Codec } from "../Store"
+import type { CacheRead, Codec, Lifetime } from "../Store"
 import { runLoader } from "../Route"
 import { isDecoded } from "../Route"
 import type { Chain, GuardedRoute } from "../Route"
@@ -57,6 +57,10 @@ export interface LevelRead {
   readonly data: unknown
   readonly keep: boolean
   readonly version?: string | undefined
+  /** The time its answer had left as it was read. */
+  readonly lifetime: Lifetime
+  /** The keys its answer was built from. */
+  readonly builtFrom: ReadonlyArray<string>
   /** Query keys observed by this revision of a one-shot read. */
   readonly inputs?: ReadonlyArray<string>
 }

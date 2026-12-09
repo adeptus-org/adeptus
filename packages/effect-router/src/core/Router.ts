@@ -85,11 +85,12 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
    * that renders the first screen leaves them to the client, and only starts those
    * that are queries, into its store, as soon as their route's data is here. */
   readonly resources?: boolean
-  /** Told of each resource's load started before its screen commits, with its answer:
-   * a server ships that answer instead of loading it again. */
-  readonly onResourceStarted?: (key: string, answer: Effect.Effect<CacheRead, LoadErrorData>) => void
-  /** Told, as a Ready screen is decided, of the read each of its levels was drawn with
-   * (outermost first): a server ships the `no-store` ones the screen it drew read. */
+  /** Told of each resource's load started before its screen commits, with the fiber
+   * of its answer: a server ships that answer instead of loading it again. */
+  readonly onResourceStarted?: (key: string, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void
+  /** Told, as a Ready or Failed screen is decided, of the read each of its levels that
+   * loaded was drawn with (outermost first): a server ships those answers, with the
+   * time each had left, and the `no-store` ones the screen it drew read. */
   readonly onScreenReads?: (screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void
   /** Entries a server's render shipped (`ServerPayload.entries`): those the first
    * screen reads are put in the store as answers of the network, before it is

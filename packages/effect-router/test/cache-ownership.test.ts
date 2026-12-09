@@ -24,7 +24,7 @@ it.each(["initial", "immediate"] as const)("retains data and resource claims dur
     const other = Route.define({ id: "other", load: () => Effect.void })
     const router = yield* Router.make({
       routes: Route.tree([{ path: "/other", route: other }, { path: "/", layout, children: [{ path: "page", route: page }] }]),
-      onResourceStarted: (_, answer) => { Deferred.doneUnsafe(resourceReady, Effect.asVoid(Effect.orDie(answer))) },
+      onResourceStarted: (_, answer) => { Deferred.doneUnsafe(resourceReady, Effect.asVoid(Effect.orDie(Fiber.join(answer)))) },
     }).pipe(Effect.provide(Navigation.layerMemory(mode === "initial" ? "https://app.test/page" : "https://app.test/other")))
     if (mode === "immediate") {
       yield* router.firstScreen

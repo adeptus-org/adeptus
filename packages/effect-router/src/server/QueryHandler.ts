@@ -1,7 +1,6 @@
 import { Cause, Effect, Option, Schema } from "effect"
 import { read } from "../core/Query"
 import { lifetimeHeader, lifetimeJson, type Endpoint } from "../core/QueryEndpoint"
-import { Store } from "../core/Store"
 import { runRequest } from "./Request"
 
 const problem = (status: number, message: string, headers?: HeadersInit) =>
@@ -34,7 +33,6 @@ export function queryHandler<Args, A, E, Acquire, Run>(
       if (Option.isNone(decoded)) return problem(400, "Invalid query arguments")
       const parsed = decoded.value
       const fetch = yield* query.fetcher
-      const key = yield* query.keyOfEffect(parsed).pipe(Effect.orDie)
       const result = yield* Effect.result(read(query.definition, parsed, fetch, { force: false, signal: request.signal }))
       const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store", vary: "Cookie, Authorization" })
       if (result._tag === "Failure") {
@@ -44,11 +42,11 @@ export function queryHandler<Args, A, E, Acquire, Run>(
         return new Response(body, { headers, status: status >= 400 && status <= 599 ? status : 422 })
       }
       const got = result.success
-      const store = yield* Store
       const body = yield* encodeValue(got.data).pipe(Effect.orDie)
       const etag = got.keep ? yield* validator(body) : undefined
-      const lifetime = yield* store.lifetime(key)
-      const timing = got.keep ? Option.getOrElse(lifetime, () => ({ freshFor: 0, usableFor: 0 })) : null
+      // The time the answer had left as it was read: what its response said, or its
+      // query's own time. None for one nobody may keep.
+      const timing = Option.getOrNull(Option.liftPredicate(got.lifetime, () => got.keep))
       headers.set(lifetimeHeader, yield* Schema.encodeEffect(lifetimeJson)(timing).pipe(Effect.orDie))
       if (etag) {
         // HTTP caches revalidate this representation every time; the client's

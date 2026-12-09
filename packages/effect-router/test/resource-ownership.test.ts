@@ -3,6 +3,7 @@ import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import { lifetimeOf } from "./support/lifetime"
 
 class Label extends Query.Service<Label>()("regression/label", {
   args: { id: Schema.String }, success: Schema.String, freshness: "http",
@@ -166,7 +167,7 @@ it("expires a resource at its HTTP max-age minus Age under must-revalidate", () 
     yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" &&
       screen.resources.label._tag === "Ready")))
     const key = Label.keyOf({ id: "timed" })!
-    expect(yield* router.store.lifetime(key)).toEqual(Option.some({ freshFor: 2000, usableFor: 2000 }))
+    expect(yield* lifetimeOf(router.store, key)).toEqual(Option.some({ freshFor: 2000, usableFor: 2000 }))
     yield* TestClock.adjust("2 seconds")
     expect(Option.getOrNull(router.store.peek(key))).toBeNull()
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://app.test/"),

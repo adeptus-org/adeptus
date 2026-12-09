@@ -498,10 +498,11 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           Effect.map(views, Result.mapBoth({ onSuccess: () => answer, onFailure: (error) => ({ at: found, error }) })),
       })
 
-    /** Tells whoever asked (a server) which read each level of a Ready screen is drawn with. */
-    const tellReads = (screenId: ScreenId, chain: ChainLoaded, answer: CacheRead) =>
+    /** Tells whoever asked (a server) which read each level of a screen is drawn with:
+     * its layouts that loaded, and its page if it did. */
+    const tellReads = (screenId: ScreenId, chain: ChainLoaded, answer: Option.Option<CacheRead>) =>
       Effect.sync(() =>
-        deps.onScreenReads?.(screenId, [...chain.reads, BranchReads.levelRead(route.id, pageKey, answer)])
+        deps.onScreenReads?.(screenId, [...chain.reads, ...Option.toArray(Option.map(answer, (answer) => BranchReads.levelRead(route.id, pageKey, answer)))])
       )
 
     // An immediate commit moves the URL now and loads in place. It loads what a
@@ -523,6 +524,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                 Effect.gen(function*() {
                   yield* prepareError(at, chain.held)
                   const screen = failed(url, at, error, chain.held)
+                  yield* tellReads(screen.screenId, chain, Option.none())
                   yield* publishWith((state) => Option.map(Option.liftPredicate(state.screen, isScreen(shownNow.screenId)), () => ({ screen })))
                   if (now().screen.screenId === screen.screenId) yield* chain.startLayouts
                 }),
@@ -535,7 +537,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                     screenId: nextScreen(),
                     early: chain.early,
                   })
-                  yield* tellReads(ready.screen.screenId, chain, answer)
+                  yield* tellReads(ready.screen.screenId, chain, Option.some(answer))
                   // The loading view goes, and the focus it held with it: the renderer moves it to the page.
                   const published = yield* show("arrived", () => ({ screen: ready.screen, source: answer.source }),
                     (state) => state.screen.screenId === shownNow.screenId)
@@ -610,7 +612,10 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                   onFalse: () =>
                     Effect.andThen(
                       prepareError(at, chain.held),
-                      Effect.sync(() => commit({ screen: failed(url, at, error, chain.held) }, chain.startLayouts, false)),
+                      Effect.suspend(() => {
+                        const screen = failed(url, at, error, chain.held)
+                        return Effect.as(tellReads(screen.screenId, chain, Option.none()), commit({ screen }, chain.startLayouts, false))
+                      }),
                     ),
                 }),
               // The data and its views are here; the data is in the store too, so a retry
@@ -648,7 +653,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           screenId: Option.match(inPlace, { onNone: nextScreen, onSome: (shownNow) => shownNow.screenId }),
           early: chain.early,
         })
-        yield* tellReads(ready.screen.screenId, chain, answer)
+        yield* tellReads(ready.screen.screenId, chain, Option.some(answer))
         const behind = Bool.match(again, { onTrue: () => revalidate(found, url, ready.screen.screenId), onFalse: () => Effect.void })
         return commit(
           { screen: ready.screen, source },
