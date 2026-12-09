@@ -38,7 +38,7 @@ import type { PreparedEntry } from "./PayloadTiming"
 import { loadingResources, writeScreen } from "./RenderScreen"
 import type { DocumentScreen, Drawn, ResourceStates, RouteRegion } from "./RenderScreen"
 import { unlessInterrupted } from "./Request"
-import type { HandlerOptions } from "./ServerRouter"
+import type { HandlerOptions } from "./HandlerOptions"
 import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
 
@@ -97,7 +97,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     // The app's pages, made now, in the request's scope and with its services: a table
     // of this request's own.
     const views = yield* tableOf(app.tree, yield* app.pages)
-    const lookup = lookupFor(app.tree, views)
+    // The table was made just above, of this tree: it cannot be of another.
+    const lookup = yield* Effect.orDie(lookupFor(app.tree, views))
     const template = yield* DocumentShell
     const shell = nonce === undefined ? template : Shell.withNonce(template, nonce)
     const fallbacks = defaults.fallbacksOf(app.screens)

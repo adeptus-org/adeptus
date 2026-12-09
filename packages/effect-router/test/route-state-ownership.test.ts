@@ -118,9 +118,9 @@ it("rejects a tree assembled with another tree's mounted routes, even at runtime
   const mixed = { ...tree, mounted: other.mounted }
   // @ts-expect-error Mounted nodes and their type evidence belong to the same Route.tree instance.
   const result = await Effect.runPromiseExit(Router.make({ routes: mixed }).pipe(Effect.scoped, Effect.provide(platform)))
-  expect(Exit.isFailure(result) && Cause.squash(result.cause)).toBeInstanceOf(TypeError)
+  expect(Exit.isFailure(result) && Cause.squash(result.cause)).toMatchObject({ _tag: "InvalidDeclaration", reason: "not-a-tree" })
   // @ts-expect-error A copy has no mount tied to its loader and schemas.
-  expect(() => Route.tree([{ path: "/", route: { ...price } }])).toThrow(/descriptor returned by Route.define/)
+  expect(() => Route.tree([{ path: "/", route: { ...price } }])).toThrow(expect.objectContaining({ _tag: "InvalidDeclaration", reason: "not-a-route" }))
   const duplicate = Route.tree([{ path: "/", route: price }, { path: "/other", route: otherPrice }])
   const failure = await Effect.runPromise(Effect.flip(Router.make({ routes: duplicate })).pipe(Effect.scoped, Effect.provide(platform)))
   expect(failure).toMatchObject({ _tag: "InvalidRoutes", shared: ["price"] })

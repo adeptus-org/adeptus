@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option } from "effect"
+import { Context, Effect, Layer } from "effect"
 import { Cache, none as CacheNone } from "./Cache"
 import type { CacheShape } from "./Cache"
 import * as Loads from "./Loads"
@@ -15,8 +15,6 @@ export type { Codec, ReadOptions, StoreShape } from "./store/Service"
 /** What a router reads through: a cache, and the loads in flight. */
 export type Ports = Cache | Loads.Loads
 
-const parts = new WeakMap<object, { readonly cache: CacheShape; readonly loads: Loads.Loads["Service"] }>()
-
 /**
  * A store over a cache and the loads in flight: a read asks the cache, and what it
  * does not answer loads once for all who ask at the same time (`Loads`), its answer
@@ -32,8 +30,8 @@ export const over = (cache: CacheShape, loads: Loads.Loads["Service"]): StoreSha
     // Every load of the session it leaves ends with it: its answer, however late, is
     // never written.
     rotate: (identity) => Effect.flatMap(rotate(identity), (moved) => Effect.when(loads.rotate, Effect.succeed(moved))).pipe(Effect.asVoid),
+    ports: { cache, loads },
   }
-  parts.set(store, { cache, loads })
   return store
 }
 
@@ -41,16 +39,11 @@ export const over = (cache: CacheShape, loads: Loads.Loads["Service"]): StoreSha
 export const fromPorts: Effect.Effect<StoreShape, never, Cache | Loads.Loads> =
   Effect.map(Effect.all([Cache, Loads.Loads]), ([cache, loads]) => over(cache, loads))
 
-/** A store made with `over` (or `make`) as the cache and the loads it is made of,
- * and as itself. */
+/** A store as the cache and the loads it is made of, and as itself. */
 export const context = (store: StoreShape): Context.Context<Cache | Loads.Loads | Store> =>
-  Option.match(Option.fromUndefinedOr(parts.get(store)), {
-    onNone: () => { throw new Error("Only a store made with Store.over or Store.make has parts to provide") },
-    onSome: ({ cache, loads }) => Context.make(Cache, cache).pipe(Context.add(Loads.Loads, loads), Context.add(Store, store)),
-  })
+  Context.make(Cache, store.ports.cache).pipe(Context.add(Loads.Loads, store.ports.loads), Context.add(Store, store))
 
-/** Provides a store made with `over` (or `make`) as the cache and the loads it is
- * made of, and as itself. */
+/** Provides a store as the cache and the loads it is made of, and as itself. */
 export const provide = (store: StoreShape) =>
 <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, Cache | Loads.Loads | Store>> =>
   Effect.provide(effect, context(store))

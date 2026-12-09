@@ -1,0 +1,33 @@
+import type { Duration, Layer, Option } from "effect"
+import type { Cache } from "../core/Cache"
+import type { Loads } from "../core/Loads"
+import type { AnyRoute } from "../core/Route"
+import type { RouterState } from "../core/router/State"
+
+/** The HTTP response settings of a handler. The document it writes in is the
+ * `DocumentShell` the server provides. */
+export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, CacheNeeds = Loads> {
+  /** Response headers. Personalized documents are private and uncached by default.
+   * A custom Content-Security-Policy can use the same nonce as the document. */
+  readonly headers?: (request: Request, nonce?: string) => HeadersInit
+  /** Generate a fresh cryptographically random nonce per document, or use one supplied
+   * by trusted server middleware. The default policy is script-src 'nonce-…'.
+   * Mark trusted entries in the app's HTML with nonce="__ROUTER_NONCE__". */
+  readonly scriptNonce?: boolean | ((request: Request) => string)
+  /** The HTTP status of a screen the server loaded (one of routes that read a query),
+   * typed by the routes (a failure's own error), or none for the default: 200,
+   * Failed 500. An address no route has is 404, one that does not decode 400, and
+   * one whose data the server does not load 200, before anything loads. */
+  readonly status?: (state: RouterState<Routes>) => Option.Option<number>
+  /** How long, from the first screen, the response waits for its late entries (60
+   * seconds by default). One still loading then is not sent: the document ends, and
+   * the client loads it. Twice this, the request's scope (its `requestLayer`
+   * included) is closed even if nobody reads or cancels the body. */
+  readonly streamTimeout?: Duration.Input
+  /** The cache each request reads through: built anew for every request, over the
+   * loads in flight the handler adds (`Loads`, which a cache may need). One that keeps
+   * nothing by default; `Cache.memory` of `effect-router/cache` keeps what one request
+   * reads for the rest of it. One that fails to be built answers the request with a
+   * 500; what else it needs, the handler needs. */
+  readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
+}

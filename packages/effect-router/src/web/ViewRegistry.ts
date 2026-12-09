@@ -7,7 +7,7 @@ import type { ViewUnavailable } from "../core/errors"
 import type { PagesOf } from "./Definition"
 import { motionOf } from "./Motion"
 import type { MotionInput } from "./Motion"
-import { InvalidPages } from "./Page"
+import { ForeignViews } from "./Page"
 import { missingSlot, slotOf } from "./ViewSlots"
 import type { DrawnRoute, DrawnSlots, ErrorViewProps, FrameProps, ReadyProps, ViewInput, ViewsTable } from "./View"
 
@@ -23,12 +23,13 @@ export interface Views<in out R extends AnyRoute> {
 type Lookup = (id: RouteId) => Option.Option<DrawnRoute>
 const registries = new WeakMap<object, { readonly mounted: ReadonlyArray<MountedRoute>; readonly lookup: Lookup }>()
 
-/** Called only at mount. The table and the router must share their mounted descriptors. */
-export const lookupFor = (tree: Parameters<typeof rootsOf>[0], views: object): Lookup => {
-  const registry = registries.get(views)
-  if (!registry || registry.mounted !== rootsOf(tree)) throw new Error("The view table belongs to a different route tree")
-  return registry.lookup
-}
+/** Called only at mount. The table and the router must share their mounted descriptors:
+ * a table of another tree fails with `ForeignViews`. */
+export const lookupFor = (tree: Parameters<typeof rootsOf>[0], views: object): Effect.Effect<Lookup, ForeignViews> =>
+  Option.match(Option.filter(Option.fromUndefinedOr(registries.get(views)), (registry) => registry.mounted === rootsOf(tree)), {
+    onNone: () => Effect.fail(new ForeignViews()),
+    onSome: (registry) => Effect.succeed(registry.lookup),
+  })
 
 interface Slots<Ready, Frame, Failure> {
   readonly ready: ViewInput<Ready>
@@ -53,12 +54,10 @@ type Stored = DrawnSlots<never, never, never>
 const registry = <R extends AnyRoute>(
   tree: RouteTree<R, unknown, unknown>, entries: ReadonlyMap<RouteId, Stored>,
 ): Views<R> => {
-  const mountedSlots = new Map<RouteId, Stored | undefined>()
   const mounted = rootsOf(tree)
-  for (const route of flatten(mounted)) {
-    if (mountedSlots.has(route.id)) throw new InvalidPages({ shared: [route.id], missing: [], extra: [] })
-    mountedSlots.set(route.id, entries.get(route.id))
-  }
+  // One entry per id: a tree whose routes share an id is refused where the router is
+  // made (`InvalidRoutes`) and where its pages are (`InvalidPages`).
+  const mountedSlots = new Map<RouteId, Stored | undefined>(flatten(mounted).map((route) => [route.id, entries.get(route.id)]))
   // Both constructors accept a table mapped over R. A mounted id identifies one descriptor.
   // Only the public, id-specific projection escapes. The erased renderer lookup is private
   // and can only be obtained with the same mounted tree.

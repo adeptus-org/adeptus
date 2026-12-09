@@ -75,7 +75,7 @@ it("checks the binding against the actual route contract before serving", () => 
   const other = FormAction.define({ input: form.input, success: form.success, error: form.error })
   expect(() => ServerActions.handler(tree, [
     ServerActions.bind(book, "rename", other, () => Effect.succeed("other")),
-  ])).toThrow("does not match")
+  ])).toThrow(expect.objectContaining({ _tag: "InvalidDeclaration", reason: "contract-mismatch" }))
 })
 
 it("accepts a copied form only with the three codecs of the declared contract", () => {
@@ -86,12 +86,12 @@ it("accepts a copied form only with the three codecs of the declared contract", 
     { ...form, error: Schema.String.check(Schema.isMinLength(4)) },
   ]) {
     const copied = ServerActions.bind(book, "rename", changed, () => Effect.never)
-    expect(() => ServerActions.handler(tree, [copied])).toThrow("does not match")
+    expect(() => ServerActions.handler(tree, [copied])).toThrow(expect.objectContaining({ _tag: "InvalidDeclaration", reason: "contract-mismatch" }))
     const changedOwner = Route.define({
       id: "changed", load: () => Effect.void, actions: ({ action }) => ({ rename: action(changed) }),
     })
     const original = ServerActions.bind(changedOwner, "rename", form, () => Effect.never)
-    expect(() => ServerActions.handler(Route.tree([{ path: "/", route: changedOwner }]), [original])).toThrow("does not match")
+    expect(() => ServerActions.handler(Route.tree([{ path: "/", route: changedOwner }]), [original])).toThrow(expect.objectContaining({ _tag: "InvalidDeclaration", reason: "contract-mismatch" }))
   }
 })
 
