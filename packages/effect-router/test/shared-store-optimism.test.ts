@@ -40,7 +40,7 @@ describe("two routers sharing a store", () => {
         const memory = yield* Navigation.makeMemory("https://app.test/")
         return yield* Router.make({ routes }).pipe(
           Effect.provideService(Navigation.Navigation, memory.backend),
-          Effect.provideService(Store.Store, store),
+          Store.provide(store),
         )
       })
       const first = yield* open

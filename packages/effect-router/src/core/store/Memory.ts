@@ -4,7 +4,6 @@ import { bindCacheKey } from "../CacheKey"
 import type { CacheShape } from "../Cache"
 import type { LoadSession } from "../Loads"
 import * as Generation from "./Generation"
-import { expiryBatches } from "./Service"
 import type { ExpiryBatch } from "./Service"
 
 /** What a test may inspect of a memory cache, beside its port: what a key's value was
@@ -52,9 +51,8 @@ export const make = (loads: () => Pick<LoadSession, "loading" | "size">): Effect
     const random = yield* Random.Random
     const consumers = new Set<(key: string) => boolean>()
     const changed = yield* PubSub.unbounded<string>()
-    const expired = yield* PubSub.unbounded<string>()
     const batches = yield* PubSub.unbounded<ExpiryBatch>()
-    const shared = { clock, kvs, persistence, random, consumers, changed, expired, batches, loads }
+    const shared = { clock, kvs, persistence, random, consumers, changed, batches, loads }
     const acquire = Effect.fnUntraced(function*(id: string) {
       const child = yield* Scope.fork(scope)
       const service = yield* Generation.open(id, shared).pipe(
@@ -82,7 +80,6 @@ export const make = (loads: () => Pick<LoadSession, "loading" | "size">): Effect
       invalidate: (key) => Effect.suspend(() => service().invalidate(key)),
       version: (key) => Effect.suspend(() => service().version(key)),
       expire: (keys) => Effect.suspend(() => service().expire(keys)),
-      dependOn: (key, reads) => Effect.suspend(() => service().dependOn(key, reads)),
       // Moved only to another session: two routers over one cache that follow one
       // session both hear its change, and the second finds it already the session's,
       // with what the first loaded for it.
@@ -102,8 +99,7 @@ export const make = (loads: () => Pick<LoadSession, "loading" | "size">): Effect
           () => Effect.sync(() => { consumers.delete(holds) }),
         )),
       changes: PubSub.subscribe(changed),
-      expirations: PubSub.subscribe(expired),
-      [expiryBatches]: PubSub.subscribe(batches),
+      expirations: PubSub.subscribe(batches),
     }
     inspections.set(cache, { dependencies: (key) => Effect.suspend(() => service().dependencies(key)) })
     return cache

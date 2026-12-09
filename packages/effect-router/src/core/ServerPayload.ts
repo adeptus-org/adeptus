@@ -46,6 +46,9 @@ export const InitialDatum = Schema.Struct({
   key: Schema.String,
   query: Schema.String,
   value: Schema.Unknown,
+  /** Whether its response let anybody keep it (absent: `no-store`): what the page's
+   * history entry may keep of it. */
+  storable: Schema.optionalKey(Schema.Boolean),
   /** One-screen invalidations. Exact keys already occur elsewhere in this document.
    * For other inputs only the query definition name crosses the wire. */
   observes: Schema.optionalKey(Schema.Struct({

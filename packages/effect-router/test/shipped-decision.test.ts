@@ -62,7 +62,7 @@ const writtenWhileDecoded = (result: Parameters<typeof shippedWith>[0]) =>
     const making = yield* Effect.forkChild(
       Router.make({ routes: App.tree, hydrate: shippedWith(result) }).pipe(
         Effect.provideService(Navigation.Navigation, memory.backend),
-        Effect.provideService(Store.Store, store),
+        Store.provide(store),
       ),
     )
     yield* Deferred.await(entered)

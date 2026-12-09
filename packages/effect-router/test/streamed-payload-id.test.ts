@@ -6,6 +6,7 @@ import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 it("patches the payload's own document before client startup, including when the integration renamed its id", async () => {
   const href = "https://fixture.test/item?order=a"
@@ -22,7 +23,7 @@ it("patches the payload's own document before client startup, including when the
     }))) } } },
   })
   const shell = DocumentShell.layer("<html><body><!--router-view--><!--router-tail--></body></html>")
-  const handle = served(ServerRouter.handler(app, {}), shell)
+  const handle = served(ServerRouter.handler(app, { cache: testCache }), shell)
   const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   const html = await response.text()

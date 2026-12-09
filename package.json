@@ -20,6 +20,7 @@
     "build:framework": "vp -C packages/effect-router pack",
     "build": "vp run build:framework && vp run typecheck && vp run --filter '@effect-router-example/*' build",
     "test": "vp test run",
+    "test:memory": "EFFECT_ROUTER_TEST_CACHE=memory vp test run",
     "typecheck": "tsc --noEmit && vp run --filter effect-router --filter '@effect-router-example/*' typecheck",
     "check": "vp run lint --quiet && vp run typecheck && vp test run",
     "lint": "vp lint vite.config.ts packages examples/docs examples/playground examples/market examples/supply scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs",

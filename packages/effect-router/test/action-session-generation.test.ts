@@ -4,21 +4,19 @@
 import { Deferred, Effect, Fiber, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemoryWith } from "./support/caches"
 import { RunId } from "../src/core/Ids"
 import * as Runs from "../src/core/router/Runs"
 import * as Screens from "../src/core/router/Screens"
 
 /** A memory store whose `expire` waits for the test: the save's upkeep, held. */
 const heldExpiry = (expiring: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
-  Layer.effect(Store.Store, Effect.gen(function*() {
-    const store = yield* Store.Store
-    return {
-      ...store,
-      expire: (names: ReadonlyArray<string>) =>
-        Effect.andThen(Effect.andThen(Deferred.succeed(expiring, undefined), Deferred.await(release)), store.expire(names)),
-    }
-  })).pipe(Layer.provide(Store.layerMemory))
+  layerMemoryWith((cache) => ({
+    ...cache,
+    expire: (names: ReadonlyArray<string>) =>
+      Effect.andThen(Effect.andThen(Deferred.succeed(expiring, undefined), Deferred.await(release)), cache.expire(names)),
+  }))
 
 const accountPage = (identity: SubscriptionRef.SubscriptionRef<string>) =>
   Route.define({

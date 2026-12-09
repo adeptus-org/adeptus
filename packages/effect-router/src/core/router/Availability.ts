@@ -1,5 +1,5 @@
 import { Boolean as Bool, Effect, Option } from "effect"
-import { Store } from "../Store"
+import { fromPorts } from "../Store"
 import { dataKeyOf } from "./Addresses"
 import { storageCodecOf, queryAt } from "./Loads"
 import type * as Shipped from "./Shipped"
@@ -19,7 +19,7 @@ export interface Activation {
 }
 
 export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"]) {
-  const store = yield* Store
+  const store = yield* fromPorts
 
   /** Whether a read of the level finds something to draw without loading: memory (an
    * ordinary loader's too), or the storage its query is kept in. */

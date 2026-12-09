@@ -1,5 +1,6 @@
 import { Boolean as Bool, Cause, Context, Effect, Fiber, Option } from "effect"
-import { Store, layerMemory } from "../core/Store"
+import { Loads } from "../core/Loads"
+import * as Store from "../core/Store"
 
 /** The current HTTP request, available to guards and loaders during a server operation. */
 export const CurrentRequest = Context.Reference<Option.Option<Request>>("effect-router/ServerRequest", { defaultValue: () => Option.none() })
@@ -12,20 +13,21 @@ export const aborted = (signal: AbortSignal) => Effect.callback<void>((resume) =
   return Effect.sync(() => signal.removeEventListener("abort", abort))
 })
 
-/** Runs a complete data or action response with a private Store. A reader can lend its
- * services to a store-owned fiber. Interrupt both before the request Layers close. */
+/** Runs a complete data or action response with a private cache that keeps nothing,
+ * and loads of its own. A reader can lend its services to a load's fiber. Interrupt
+ * both before the request Layers close. */
 export const runRequest = <A, E, R>(request: Request, work: Effect.Effect<A, E, R>) =>
   Effect.uninterruptibleMask(restore => Effect.gen(function*() {
     if (request.signal.aborted) return yield* Effect.interrupt
-    const store = yield* Store
+    const loads = yield* Loads
     // Register cleanup before an interruption can reach the parent of this fiber.
     const operation = yield* Effect.forkChild(restore(Effect.scoped(work)))
     const disconnect = Effect.andThen(aborted(request.signal), Effect.interrupt)
     return yield* restore(Effect.raceFirst(Fiber.join(operation), disconnect)).pipe(
-      Effect.onInterrupt(() => Effect.all([Fiber.interrupt(operation), store.interruptLoads], { concurrency: "unbounded", discard: true })),
+      Effect.onInterrupt(() => Effect.all([Fiber.interrupt(operation), loads.interruptLoads], { concurrency: "unbounded", discard: true })),
     )
   })).pipe(
-    Effect.provide(layerMemory, { local: true }),
+    Effect.provide(Store.none, { local: true }),
     Effect.provideService(CurrentRequest, Option.some(request)),
   )
 

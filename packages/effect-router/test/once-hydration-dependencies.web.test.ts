@@ -8,6 +8,7 @@ import { Page, WebRouter, start } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { dependenciesOf } from "./support/inspect"
+import { memoryCache } from "./support/defaults"
 
 const shell = DocumentShell.layer('<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>')
 const href = "https://fixture.test/"
@@ -59,7 +60,7 @@ for (const exposure of ["private", "layout", "resource"] as const) {
         away: { views: { ready: Page.template(away, (props, ui) => ui.el("p", {}, props.data)) } },
       },
     })
-    const handle = served(ServerRouter.handler(site, {}), shell)
+    const handle = served(ServerRouter.handler(site, { cache: memoryCache }), shell)
     const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), Session.anonymous))
     const html = await response.text()
     document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML

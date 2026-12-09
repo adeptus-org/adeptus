@@ -6,7 +6,7 @@ import type { Definition } from "../core/FormAction"
 import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, runGuards } from "../core/Route"
 import type { ActionFields, AnyRoute, DecodedMatch, FormContract, GivesOf, GuardServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/Route"
 import { runRequest } from "./Request"
-import type { Store } from "../core/Store"
+import type { Ports } from "../core/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
@@ -152,7 +152,7 @@ export const handler = <Routes extends AnyRoute, Services, Reads, R>(tree: Route
     const at = branch.findLast(entry => Object.hasOwn(entry.route.actionsOf, intent))
     const binding = at && registered.get(at.route.descriptor)?.get(intent)
     if (!at || !binding) return problem("Unknown action", 404)
-    const context = yield* Effect.context<GuardServicesOf<Routes> | R | Scope.Scope | Store>()
+    const context = yield* Effect.context<GuardServicesOf<Routes> | R | Scope.Scope | Ports>()
     // A layout action inherits the same guards and services as its enhanced submission.
     const guarded = yield* runGuards(branch.slice(0, branch.indexOf(at) + 1), url, context)
     const enhanced = request.headers.get("accept")?.split(",").some(type => type.split(";")[0].trim() === actionMediaType) ?? false

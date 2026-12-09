@@ -9,7 +9,7 @@ import { marketIds, product, stats, trade } from "./support/coinbase"
 
 afterEach(() => vi.unstubAllGlobals())
 const id = "BTC-USD"
-const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store | MarketDetail | MarketList | MarketTrades>) =>
+const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store | Store.Ports | MarketDetail | MarketList | MarketTrades>) =>
   Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(Store.layerMemory)))
 
 describe("REST público", () => {

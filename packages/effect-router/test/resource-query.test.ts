@@ -38,7 +38,7 @@ const resourcesOf = (router: RouterService<AnyRoute>) => {
   return screen._tag === "Ready" ? screen.resources : null
 }
 
-const run = <A>(a: ReturnType<typeof app>, body: (router: RouterService<AnyRoute>) => Effect.Effect<A, unknown, Store.Store>) =>
+const run = <A>(a: ReturnType<typeof app>, body: (router: RouterService<AnyRoute>) => Effect.Effect<A, unknown, Store.Store | Store.Ports>) =>
   Effect.runPromise(Effect.gen(function*() {
     // The test's clock, a millisecond a turn: every sleep ends in the order it says.
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))

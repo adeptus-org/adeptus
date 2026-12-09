@@ -32,8 +32,12 @@ export const CacheRead = Schema.Struct({
   source: CacheSource,
   /** Opaque revision of this read. Older Store implementations may omit it. */
   version: Schema.optional(Schema.String),
-  /** False for a one-shot response. */
+  /** Whether the cache keeps it for later reads: false for a one-shot response, and
+   * for every answer of a cache that keeps nothing. */
   keep: Schema.Boolean,
+  /** Whether its response lets anybody keep it at all: false for `no-store`. What a
+   * history entry, or an HTTP cache downstream, may keep, whatever the cache does. */
+  storable: Schema.Boolean,
   /** How much longer this answer may be reused, from when it was read: what its
    * response said, or its reader's own time. Spent for a one-shot response. */
   lifetime: Lifetime,
@@ -91,7 +95,6 @@ export interface ExpiryBatch {
   readonly cause: "explicit" | "dependency"
   readonly keys: ReadonlyArray<string>
 }
-export const expiryBatches: unique symbol = Symbol("effect-router/Store/expiryBatches")
 
 /** What the store does: its cache's port, read through the loads in flight. */
 export interface StoreOperations extends Omit<CacheShape, "current" | "rotate"> {

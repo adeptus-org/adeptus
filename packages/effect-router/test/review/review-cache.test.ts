@@ -59,7 +59,7 @@ it("a no-store response opted into route.persist is absent from the browser entr
   const memory = yield* Navigation.makeMemory("https://app.test/")
   const cache = yield* Store.make
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/account", route: route }]) }).pipe(
-    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache), Effect.provide(yield* Layer.build(Account.layer)))
+    Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(cache), Effect.provide(yield* Layer.build(Account.layer)))
   yield* router.navigate("/account")
   yield* Effect.yieldNow
   // `?? null`: once fixed, the entry may hold no state at all.
@@ -139,7 +139,7 @@ it("on a cold reload, a resource found only in durable storage is also revalidat
   const memory = yield* Navigation.makeMemory("https://app.test/feed", { activation: "reload" })
   const cache = yield* Store.make
   const router = yield* Router.make({ routes: Route.tree([{ path: "/feed", route: page }]) }).pipe(
-    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache),
+    Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(cache),
     Effect.provide(yield* Layer.build(Layer.mergeAll(Feed.layer, Detail.layer))))
   yield* Effect.sleep("20 millis")
   const screen = router.snapshot().screen
@@ -168,7 +168,7 @@ it.each([
   const memory = yield* Navigation.makeMemory("https://app.test/")
   const cache = yield* Store.make
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/docs", route: route }]) }).pipe(
-    Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, cache))
+    Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(cache))
   yield* router.navigate("/docs")
   yield* router.navigate("/")
   yield* Effect.sleep("5 millis")

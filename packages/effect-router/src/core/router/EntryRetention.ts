@@ -19,7 +19,7 @@ import type { Found, State } from "./State"
 
 /** An answer as the entry retains it: what it shows, whether anybody may keep it, and
  * the time it had left as it was read. */
-export type Retained = Pick<CacheRead, "data" | "keep" | "lifetime">
+export type Retained = Pick<CacheRead, "data" | "storable" | "lifetime">
 
 /** What an entry kept of a screen, drawn again on a return to it: the page's data,
  * already stale, and its resources' values by the key each is read under now. */
@@ -75,12 +75,12 @@ export const make = Effect.fnUntraced(function*(deps: {
     const session = MutableRef.get(identity)
     const entryId = backend.currentEntryId?.()
     const unmoved = () => here() && MutableRef.get(identity) === session && backend.currentEntryId?.() === entryId
-    const snapshot = yield* Option.match(Option.liftPredicate(answer, (answer) => answer.keep), {
+    const snapshot = yield* Option.match(Option.liftPredicate(answer, (answer) => answer.storable), {
       onNone: () => Effect.succeed(Option.none<Snapshot>()),
       onSome: (kept) => Effect.map(encoded(schema, kept.data), Option.map((value): Snapshot => ({ value, usableUntil: usableUntil(kept.lifetime) }))),
     })
     // A value its encoder refuses is not written; one nobody may keep is taken away.
-    const written = Option.isSome(snapshot) || !answer.keep
+    const written = Option.isSome(snapshot) || !answer.storable
     yield* Effect.when(writeOwn(href, (own) => merge(own, snapshot)), Effect.sync(() => written && unmoved()))
   })
 
@@ -148,7 +148,7 @@ export const make = Effect.fnUntraced(function*(deps: {
             Effect.map(resourcesOf(found, url, data, own), (resources) =>
               Option.some<Restored>({
                 key,
-                answer: { data, source: "stale-cache", keep: true, lifetime: leftOf(kept), builtFrom: [] },
+                answer: { data, source: "stale-cache", keep: true, storable: true, lifetime: leftOf(kept), builtFrom: [] },
                 resources,
               })),
         })),

@@ -4,7 +4,7 @@ import { LoadDefect, ResourceNotAQuery } from "../errors"
 import type { Resource } from "../Route"
 import { isRouteQuery } from "../RouteQuery"
 import type { AnyRouteQuery } from "../RouteQuery"
-import { Store } from "../Store"
+import { fromPorts } from "../Store"
 import { bindCacheKey } from "../CacheKey"
 import type { Codec } from "../Store"
 import { dataKeyOf, resourceKeyOf } from "./Addresses"
@@ -22,7 +22,7 @@ export interface ResourceRead extends KeyRead {
 /** How each resource of a route is read: the key its query's arguments name, and its
  * query's timing, schema and fetcher. */
 export const make = Effect.fnUntraced(function*() {
-  const store = yield* Store
+  const store = yield* fromPorts
   const resourceRead = Effect.fnUntraced(function*(owner: Found, url: URL, name: string, resource: Resource, retained?: Set<string>) {
     // Only queries: what the types say (`Route.query`), and the app's bug otherwise.
     const asked = yield* Option.match(Option.liftPredicate(resource, isRouteQuery), {
@@ -36,7 +36,7 @@ export const make = Effect.fnUntraced(function*() {
       retained?.add(key)
       yield* store[bindCacheKey](key, query.success.ast, query.success)
     }
-    const timed = Query.timedLoad(store, key, Query.queryTiming(query))
+    const timed = Query.timedLoad(key, Query.queryTiming(query))
     const read: ResourceRead = {
       owner,
       key,
@@ -48,7 +48,6 @@ export const make = Effect.fnUntraced(function*() {
       asked,
       tags: () => queryTags(asked),
       freshness: timed.freshness,
-      accepted: timed.accepted,
       load: (signal) => timed.attempt((respond) =>
         asked.fetch({ signal, cache: Query.revalidating(store.knows(key)), respond })),
     }

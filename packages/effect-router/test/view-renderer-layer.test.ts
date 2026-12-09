@@ -12,6 +12,7 @@ import { Page, start, WebRouter } from "../src/web"
 import type { ReadyProps } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { memoryCache, testCache } from "./support/defaults"
 
 const template = '<!doctype html><html><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>'
 const url = "https://renderer.test/"
@@ -82,7 +83,7 @@ it("installs Effect UI through a layer, hydrates its own HTML and updates the sa
     }),
   })
   const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { detail: { views: { ready } } } })
-  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(template))
+  const handle = served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(template))
   const [custom, standard] = await Promise.all([
     Effect.runPromise(Effect.provide(handle(new Request(url)).pipe(Effect.provide(effectUi)), Session.anonymous)),
     Effect.runPromise(Effect.provide(handle(new Request(url)), Session.anonymous)),
@@ -128,7 +129,7 @@ it("ships late query data when the selected SSR renderer supplies HTML without s
     ...templateRenderer,
     render: () => Effect.succeedSome({ html: "<h1>Market summary</h1>", regions: [] }),
   })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, {}), DocumentShell.layer(template))(new Request(url)).pipe(Effect.provide(render)), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(template))(new Request(url)).pipe(Effect.provide(render)), Session.anonymous))
   const reader = response.body!.getReader()
   const decode = new TextDecoder()
   try {

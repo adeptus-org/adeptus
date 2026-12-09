@@ -1,6 +1,6 @@
 import { Deferred, Effect, Exit, FiberSet, MutableRef, Queue, Scope, Stream } from "effect"
 import { SessionIdentity } from "../Session"
-import { Store } from "../Store"
+import { fromPorts } from "../Store"
 import { detached } from "../services"
 import { reportBackground, reportDrawFailure } from "./Background"
 import type * as Generations from "./Generations"
@@ -23,7 +23,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly runs: Runs.Runs
   readonly navigations: Pick<Navigations.Navigations<Services>, "redecide">
 }) {
-  const store = yield* Store
+  const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
   const { identity, screenFibers } = deps

@@ -10,6 +10,7 @@ import { Page, WebRouter } from "../src/web"
 import { payloadText } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { memoryCache, testCache } from "./support/defaults"
 
 // Who asked, and for which product: the server's render and the browser apart.
 const calls = { server: [] as Array<string>, client: [] as Array<string> }
@@ -129,13 +130,15 @@ const app = WebRouter.define({
 })
 
 const template = '<!doctype html><html><body><div id="host"><!--router-view--></div><!--router-tail--></body></html>'
-const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(template))
+const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(template))
+/** The same server, keeping what it reads: what ships the entry protocol for a cacheable answer. */
+const handleCached = served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(template))
 
 /** The server's render of an address: its HTML and its payload. */
-const render = (path: string) =>
+const render = (path: string, server = handle) =>
   Effect.gen(function*() {
     side = "server"
-    const response = yield* Effect.provide(handle(new Request(`https://app.test${path}`)), Session.anonymous)
+    const response = yield* Effect.provide(server(new Request(`https://app.test${path}`)), Session.anonymous)
     const html = yield* Effect.promise(() => response.text())
     side = "client"
     return { html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html)) }
@@ -161,7 +164,7 @@ const client = Effect.fnUntraced(function*(at: string, hydrate: (ReturnType<type
   const store = options.store ?? (yield* Store.make)
   const router = yield* Router.make({ routes: app.tree, ...(hydrate ? { hydrate } : {}) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend),
-    Effect.provideService(Store.Store, store),
+    Store.provide(store),
   )
   return { memory, store, router }
 })
@@ -192,7 +195,7 @@ describe("the server ships what it drew a no-store screen with", () => {
   it("a cacheable screen keeps the entry protocol, and ships no one-shot data", () =>
     run(Effect.gen(function*() {
       cacheControl = "private, max-age=60"
-      const { payload } = yield* render("/p/a")
+      const { payload } = yield* render("/p/a", handleCached)
       expect(payload.entries.map((entry) => entry.key)).toContain(keyOf("a"))
       expect(payload.initialData).toBeUndefined()
     })))
@@ -342,7 +345,7 @@ describe("the resources of a screen drawn with one-shot data", () => {
           initialData: [{ key: keyOf("a"), query: "once/core/product", value: { slug: "a", name: "From render", n: 1 } }],
           entries: [{ key, query: "once/core/extra", lifetime: { freshFor: 60_000, usableFor: null }, result: { _tag: "Success", value: "extra from render" } }],
         },
-      }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Effect.provideService(Store.Store, store))
+      }).pipe(Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(store))
       yield* router.firstScreen
       expect(router.snapshot().screen).toMatchObject({
         _tag: "Ready", data: { name: "From render" }, layouts: [{ data: { name: "From render" } }],
@@ -449,7 +452,7 @@ describe("a cacheable entry the server shipped", () => {
   it("a write made while it was being decoded is newer: it stays, and is drawn", () =>
     run(Effect.gen(function*() {
       cacheControl = "private, max-age=60"
-      const { payload } = yield* render("/p/a")
+      const { payload } = yield* render("/p/a", handleCached)
       expect(payload.entries.map((entry) => entry.key)).toContain(keyOf("a"))
       const store = yield* Store.make
       const entered = yield* Deferred.make<void>()
@@ -479,7 +482,7 @@ describe("a navigation heard while the first screen is still being had", () => {
       const store = yield* Store.make
       const making = yield* Effect.forkChild(Router.make({ routes: app.tree, hydrate: hydrateOf(payload) }).pipe(
         Effect.provideService(Navigation.Navigation, memory.backend),
-        Effect.provideService(Store.Store, store),
+        Store.provide(store),
       ))
       yield* Deferred.await(entered)
       holdDecode = Option.none()

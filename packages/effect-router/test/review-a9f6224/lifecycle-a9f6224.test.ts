@@ -3,7 +3,7 @@ import { Cause, Effect, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../../src"
 import { Store, Navigation } from "../../src/advanced"
-const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Session.SessionIdentity | Navigation.Navigation | Scope.Scope>) =>
+const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Store.Ports | Session.SessionIdentity | Navigation.Navigation | Scope.Scope>) =>
   Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/"))))
 const fulfilled = (read: () => boolean) => Effect.promise(() => expect.poll(read, { interval: 5, timeout: 400 }).toBe(true))
 

@@ -8,6 +8,7 @@ import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { memoryCache } from "./support/defaults"
 
 const Project = Schema.Struct({ id: Schema.String, title: Schema.String })
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
@@ -59,7 +60,7 @@ const app = WebRouter.define({ router: routerOf(routes), pages: {
 } })
 
 const template = `<!doctype html><html><head><title>t</title></head><body><main id="view"></main></body></html>`
-const handle = served(ServerRouter.handler(app, {}), DocumentShell.layerDom({ template: template, parse: (html) => parseHTML(html) }))
+const handle = served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layerDom({ template: template, parse: (html) => parseHTML(html) }))
 
 const render = (path: string) =>
   Effect.runPromise(Effect.gen(function*() {

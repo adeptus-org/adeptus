@@ -6,6 +6,7 @@ import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { memoryCache, testCache } from "./support/defaults"
 
 const shell = "<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>"
 
@@ -38,7 +39,7 @@ it("streams two aliases of a query from its decoded answer without constructing 
   const head = "<head><script>const suffix = '</main></body>'</script></head>"
   const trailing = "<script>const example = '</body>'</script></body></html>"
   const marked = shell.replace("<body>", head + "<body>").replace("</body></html>", trailing)
-  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(marked))
+  const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(marked))
   const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), Session.anonymous))
   const reader = response.body!.getReader()
   const decode = new TextDecoder()
@@ -103,7 +104,7 @@ it("composes the page, frame and layout and routes reverse-order results to thei
       } },
     },
   })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))(new Request("https://fixture.test/")), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))(new Request("https://fixture.test/")), Session.anonymous))
   const reader = response.body!.getReader()
   const decode = new TextDecoder()
   try {
@@ -145,7 +146,7 @@ it("writes loading, invalid, not-found and typed error views with the status and
       client: { views: { ready: Page.template(client, (props, ui) => ui.el("p", {}, props.data)) } },
     },
   })
-  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))
+  const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
   for (const [path, status, message] of [
     ["/items/1", 500, "missing (retry)"], ["/items/oops", 400, "InvalidRouteParams"],
     ["/client", 200, "Cargando…"], ["/none", 404, "Página no encontrada"],
@@ -180,7 +181,7 @@ it.each(["success", "failure"] as const)("uses the mounted resource's %s codec i
     router: routerOf([{ path: "/first", route: first }, { path: "/second", route: second }]),
     pages: { positive: { views: { ready } }, negative: { views: { ready } } },
   })
-  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))
+  const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
   try {
     const response = await Effect.runPromise(handle(new Request("https://fixture.test/second")).pipe(Effect.provide(Session.anonymous)))
     await Effect.runPromise(Deferred.succeed(gate, undefined))
@@ -218,7 +219,7 @@ it("checks a shared streamed failure against the error schema of each region", a
     }),
   ))
   const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { detail: { views: { ready } } } })
-  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))
+  const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
   const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), Session.anonymous))
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   const html = await response.text()
@@ -253,7 +254,7 @@ it("renders the same resource value it encoded if a concurrent write lands durin
   })))
   const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { snapshot: { views: { ready } } } })
   let store: Store.StoreShape
-  const handle = served(ServerRouter.handler(app, { requestLayer: () => Layer.effectDiscard(Effect.gen(function*() {
+  const handle = served(ServerRouter.handler(app, { cache: memoryCache, requestLayer: () => Layer.effectDiscard(Effect.gen(function*() {
       store = yield* Store.Store
       yield* store.adopt(key, "original", { ...options, builtFrom: ["snapshot/original-input"] })
     }))}), DocumentShell.layer(shell))
@@ -294,7 +295,7 @@ it("emits neither a typed entry nor a patch for uncacheable or unencodable late 
     return ui.el("div", {}, ui.stream(props.resources.private, branches), ui.stream(props.resources.invalid, branches))
   })
   const app = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { restricted: { views: { ready } } } })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))(new Request("https://fixture.test/")), Session.anonymous))
+  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(shell))(new Request("https://fixture.test/")), Session.anonymous))
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   const html = await response.text()
   expect(html.match(/data-router-state="Loading"/g)).toHaveLength(2)
@@ -320,7 +321,7 @@ it("renders the public defect from hydration and logs the original server cause"
   })
   const diagnostics: string[] = []
   const logger = Logger.make(({ cause }) => diagnostics.push(Cause.pretty(cause)))
-  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))
+  const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
   const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")).pipe(Effect.provide(Logger.layer([logger]))), Session.anonymous))
   const html = await response.text()
   expect(response.status).toBe(500)

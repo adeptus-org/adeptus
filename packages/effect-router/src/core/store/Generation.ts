@@ -12,7 +12,7 @@ import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./
 import * as Durable from "./Persistence"
 import { expiryNames } from "./Persistence"
 import { readInputs, spent } from "./Service"
-import type { Codec, ExpiryBatch, expiryBatches, Lifetime, ReadOptions } from "./Service"
+import type { Codec, ExpiryBatch, Lifetime, ReadOptions } from "./Service"
 import { entryOf, expiredEntry, heldOf, holding, noReads, staled, touchedAt, touchedSince, touching, withEntry, withReads } from "./State"
 import type { Entry, Held, State } from "./State"
 
@@ -26,6 +26,7 @@ interface Loaded {
   readonly [readInputs]?: ReadonlyArray<string>
   readonly data: unknown
   readonly keep: boolean
+  readonly storable: boolean
   readonly version: string
   readonly lifetime: Lifetime
   readonly builtFrom: ReadonlyArray<string>
@@ -39,7 +40,7 @@ const remaining = (held: Held, at: number): Lifetime => ({
 /** A held value as a read answers it: with the time it has left at `at`, and what it
  * was built from. */
 const readHeld = (held: Held, at: number, builtFrom: ReadonlyArray<string>): Loaded => ({
-  data: held.data, version: held.version, keep: true, lifetime: remaining(held, at), builtFrom,
+  data: held.data, version: held.version, keep: true, storable: true, lifetime: remaining(held, at), builtFrom,
 })
 
 
@@ -67,7 +68,6 @@ interface Services {
   readonly random: Random.Random
   readonly consumers: ReadonlySet<(key: string) => boolean>
   readonly changed: PubSub.PubSub<string>
-  readonly expired: PubSub.PubSub<string>
   readonly batches: PubSub.PubSub<ExpiryBatch>
   /** The loads in flight of this session: what keeps an entry from being collected. */
   readonly loads: () => Pick<LoadSession, "loading" | "size">
@@ -76,11 +76,14 @@ interface Services {
  * a test may inspect of it (`dependencies`). */
 export type Generation =
   & CacheSession
-  & Omit<CacheShape, "current" | "rotate" | "changes" | "expirations" | "retainWhile" | typeof expiryBatches>
-  & { readonly dependencies: (key: string) => Effect.Effect<ReadonlyArray<string>> }
+  & Omit<CacheShape, "current" | "rotate" | "changes" | "expirations" | "retainWhile">
+  & {
+    readonly dependencies: (key: string) => Effect.Effect<ReadonlyArray<string>>
+    readonly dependOn: (key: string, reads: ReadonlyMap<string, string>) => Effect.Effect<void>
+  }
 
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
-export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, expired, batches, loads }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
+export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, batches, loads }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
   const generationScope = yield* Scope.Scope
   const durable = yield* Durable.open(identity, kvs, persistence, random)
   const { version, nextVersion, setVersion, versionIs, epochsOf, fromStore, unstore } = durable
@@ -263,7 +266,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       Effect.uninterruptible(Effect.gen(function*() {
         const inputs = yield* inputsOf(reads)
         const version = yield* revoked(name, reads)
-        return Option.some<Loaded>({ data, keep: false, version, lifetime: spent, builtFrom: [...reads.keys()], [readInputs]: inputs })
+        return Option.some<Loaded>({ data, keep: false, storable: false, version, lifetime: spent, builtFrom: [...reads.keys()], [readInputs]: inputs })
       }))
     // Made old while in flight: the server changed after this load asked, so its
     // answer may not have the change. Whoever waits gets a load that starts now;
@@ -467,10 +470,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       // What was asked for too, held or not: what was built from it must hear. In one
       // batch: who follows them hears what one expiry made old together.
       const affectedKeys = [...new Set([...hit, ...keys])]
-      yield* whileOpen(Effect.andThen(
-        PubSub.publish(batches, { keys: affectedKeys, cause }),
-        PubSub.publishAll(expired, affectedKeys),
-      ))
+      yield* whileOpen(PubSub.publish(batches, { keys: affectedKeys, cause }))
       return hit
     }))
   }).pipe(Effect.withSpan("Store.expire")))

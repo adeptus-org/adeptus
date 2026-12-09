@@ -1,7 +1,7 @@
 import { Array as Arr, Context, Effect, Option, Scope } from "effect"
 import * as Query from "../Query"
 import type * as Freshness from "../Freshness"
-import { Store } from "../Store"
+import { fromPorts } from "../Store"
 import { bindCacheKey, cacheFailureOwner, cacheOwner } from "../CacheKey"
 import type { CacheRead, Codec, Lifetime } from "../Store"
 import { runLoader } from "../Route"
@@ -44,7 +44,6 @@ export interface KeyRead {
   /** Keeps the value in the store's storage too, encoded with it. */
   readonly schema: Option.Option<Codec>
   readonly failure?: Query.Metadata
-  readonly accepted: (answer: CacheRead) => Effect.Effect<void>
   readonly freshness: () => Option.Option<Freshness.Freshness>
   readonly tags: (data: unknown) => ReadonlyArray<string>
 }
@@ -56,6 +55,8 @@ export interface LevelRead {
   readonly key: string
   readonly data: unknown
   readonly keep: boolean
+  /** Whether its response lets anybody keep it. */
+  readonly storable: boolean
   readonly version?: string | undefined
   /** The time its answer had left as it was read. */
   readonly lifetime: Lifetime
@@ -73,7 +74,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly branchesOf: (at: GuardedRoute) => ReadonlyArray<Scope.Closeable>
   readonly borrow: (leases: ReadonlyArray<Scope.Closeable>) => Effect.Effect<void, never, Scope.Scope>
 }) {
-  const store = yield* Store
+  const store = yield* fromPorts
   const { generation, servicesFor, branchesOf, borrow } = deps
   /** Reads a key through the store, with the loader's services and an abort
    * signal for it, and its failures as the route's typed load errors. */
@@ -106,7 +107,6 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         onNonEmpty: (leases) => owned(owner.scope, Effect.scoped(Effect.andThen(borrow(leases), task))),
       }),
     })).pipe(
-      Effect.tap(read.accepted),
       Effect.catch((error) => read.failure ? Query.checkedFailure(read.failure, error) : Effect.fail(error)),
       Effect.catchCause(asLoadError(found.route.id)),
     )
@@ -122,7 +122,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     // Each load timed by itself: by what its response says (for a route that goes by
     // HTTP) and by what the queries it read allow, if it read any. A query's entry
     // is timed as its query reads it (`whenStale`).
-    const timed = Query.timedLoad(store, key, Option.match(query, {
+    const timed = Query.timedLoad(key, Option.match(query, {
       onNone: (): Query.LoadTiming => ({ mode: found.route.freshness, ownMillis: found.route.staleMillis, query: Option.none() }),
       onSome: Query.queryTiming,
     }))
@@ -149,7 +149,6 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       schema: dataCodecOf(found, url),
       failure: Option.getOrUndefined(query),
       freshness: timed.freshness,
-      accepted: timed.accepted,
       // What the data answers to besides its key, for an action's `invalidates`. A
       // query's entries answer to the query (`invalidate()`) and to its own tags.
       tags: (data) =>

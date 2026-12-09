@@ -11,6 +11,7 @@ import { WebRouter } from "../src/web"
 import type { AnyRoute, RouterService } from "../src"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 class NotesMissing extends Schema.TaggedError<NotesMissing>()("NotesMissing", { artwork: Schema.String }) {}
 
@@ -56,7 +57,7 @@ function app() {
     other: { views: { ready: (props) => props.document.createTextNode(props.data) } },
   } })
   const services = Layer.mergeAll(ProjectOf.layer, NotesOf.layer)
-  const handle = served(ServerRouter.handler(app, {
+  const handle = served(ServerRouter.handler(app, { cache: testCache,
     // Held until the body ends: a late resource's fetch outlives the handler's Effect.
     requestLayer: () => services}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main><script type="module" src="/main.js"></script></body></html>`, parse: (html) => parseHTML(html) }))
   return { fetches, gate, failNotes: () => (failNotes = true), NotesOf, routes, handle, services }
@@ -94,7 +95,7 @@ const client = (a: ReturnType<typeof app>, payload: ServerPayload, late: Queue.Q
     return { router, memory }
   })
 
-const runClient = <A>(a: ReturnType<typeof app>, body: Effect.Effect<A, unknown, Scope.Scope | Store.Store | Session.SessionIdentity | Layer.Success<ReturnType<typeof app>["services"]>>) =>
+const runClient = <A>(a: ReturnType<typeof app>, body: Effect.Effect<A, unknown, Scope.Scope | Store.Store | Store.Ports | Session.SessionIdentity | Layer.Success<ReturnType<typeof app>["services"]>>) =>
   Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, a.services))))
 
 describe("streaming a first screen's resources", () => {

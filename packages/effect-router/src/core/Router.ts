@@ -15,7 +15,9 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
-import { Store } from "./Store"
+import { fromPorts } from "./Store"
+import type { Cache } from "./Cache"
+import type { Loads as InFlight } from "./Loads"
 import type { CacheRead, StoreShape } from "./Store"
 import { SessionIdentity } from "./Session"
 import { ScreenId } from "./Ids"
@@ -167,7 +169,7 @@ export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteT
 
 export type { LevelRead }
 
-type Platform = Navigation | Store | SessionIdentity | Scope.Scope
+type Platform = Navigation | Cache | InFlight | SessionIdentity | Scope.Scope
 
 /** The tree describes route addresses. Router state also marks the routes mounted as layouts. */
 export type RouterOf<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute> =
@@ -221,7 +223,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const shared = sharedRouteIds(flatten(routes))
     if (intents.length || shared.length) return yield* new InvalidRoutes({ intents, shared })
     const backend = yield* Navigation
-    const store = yield* Store
+    const store = yield* fromPorts
     const scope = yield* Scope.Scope
     // Whose data the store holds: the app's session says, the router follows it.
     const session = yield* SessionIdentity
@@ -514,7 +516,7 @@ export interface ServiceClass<Self, Id extends string, Rt extends AnyRoute, Serv
   /** Its routes, each at its path. */
   readonly tree: RouteTree<Rt, Services, Reads, Layouts>
   /** The router on its own, closed with the Layer's scope. */
-  readonly layer: Layer.Layer<Self, InvalidRoutes, Navigation | Store | SessionIdentity | Services>
+  readonly layer: Layer.Layer<Self, InvalidRoutes, Navigation | Cache | InFlight | SessionIdentity | Services>
 }
 
 export const Service = <Self>() =>

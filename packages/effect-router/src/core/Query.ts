@@ -7,8 +7,10 @@ export * from "./query/Timing"
 import * as Freshness from "./Freshness"
 import type { FreshnessMode } from "./Route"
 import { InvalidQueryArgs, QueryLayerClosed } from "./errors"
-import { Store } from "./Store"
+import { fromPorts } from "./Store"
 import { cacheOwner } from "./CacheKey"
+import { Cache } from "./Cache"
+import { Loads } from "./Loads"
 
 export { endpoint } from "./QueryEndpoint"
 export type { Endpoint } from "./QueryEndpoint"
@@ -101,10 +103,10 @@ export interface Source<in out Args, in out A, in out E, out Acquire, out Run = 
   readonly fetcher: Effect.Effect<Fetcher<Args, A, E, Run>, never, Acquire>
   /** What the store holds under one entry if it is fresh, or the load of it, once for
    * every reader: never a value past its time. */
-  get(args: Args): Effect.Effect<A, E | InvalidQueryArgs, Acquire | Exclude<Run, Scope.Scope> | Store>
+  get(args: Args): Effect.Effect<A, E | InvalidQueryArgs, Acquire | Exclude<Run, Scope.Scope> | Cache | Loads>
   /** Makes one entry old, or every entry of the query without arguments: what a
    * screen shows is loaded again at once, the rest before it is drawn next. */
-  invalidate(args?: Args): Effect.Effect<void, InvalidQueryArgs, Store>
+  invalidate(args?: Args): Effect.Effect<void, InvalidQueryArgs, Cache | Loads>
   /** The store key if encoding succeeds synchronously. Use keyOfEffect to
    * wait for an asynchronous encoder or inspect InvalidQueryArgs. */
   keyOf(args: Args): string | null
@@ -118,7 +120,7 @@ export interface Defined<in out Name extends string, in out Args, in out A, in o
 
 /** The type of a query class, as `Service` makes it. */
 export interface Query<in out Self, in out Name extends string, in out Args, in out A, in out E>
-  extends Context.ServiceClass<Self, Name, Fetcher<Args, A, E, Store | Scope.Scope>>, Source<Args, A, E, Self, Store | Scope.Scope>
+  extends Context.ServiceClass<Self, Name, Fetcher<Args, A, E, Cache | Loads | Scope.Scope>>, Source<Args, A, E, Self, Cache | Loads | Scope.Scope>
 {
   /** Provides the fetcher, from a function or an Effect that builds one once (and may
    * use services: they are captured as the Layer is built). A query built from others
@@ -126,7 +128,7 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
    * router's own, the one each read runs in, never one captured here. */
   toLayer<R = never, LE = never, LR = never>(
     build: Fetcher<Args, A, E> | ((args: Args, fetch: Fetch) => Effect.Effect<A, E, R>) | Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, LE, LR>,
-  ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<Exclude<R, Store>, Scope.Scope>>
+  ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<Exclude<R, Cache | Loads>, Scope.Scope>>
 }
 
 /** An unbound query may expose its metadata. Supplying arguments needs the concrete source. */
@@ -161,10 +163,10 @@ export const read = <Args, A, E, R>(
   } = { force: false },
 ) =>
   Effect.gen(function*() {
-    const store = yield* Store
+    const store = yield* fromPorts
     const key = yield* entryKey(definition, args)
     const reads = yield* Reads
-    const timed = timedLoad(store, key, queryTiming(definition))
+    const timed = timedLoad(key, queryTiming(definition))
     // The reader's services, for a fetch that reads them where it is read (`define`):
     // what the types asked the read for. Without its Scope and its span: the load runs
     // in one of its own, and goes on for the other readers if this one leaves.
@@ -204,7 +206,6 @@ export const read = <Args, A, E, R>(
           Effect.updateContext((own: Context.Context<never>) => Context.merge(services, own)),
         )),
     }).pipe(Effect.catch((error) => checkedFailure(definition, error))), () => Effect.when(Effect.forEach(borrowers, (fiber) => Fiber.await(fiber), { discard: true }), Effect.sync(() => options.lends !== false)))
-    yield* timed.accepted(got)
     // Told to a load that listens: which entry it read, and whether it may be kept.
     if (Option.isSome(reads) && (!options.freshOnly || got.source === "network" || got.source === "cache")) {
       // A legacy adapter may return a value without its revision. Even an
@@ -216,7 +217,7 @@ export const read = <Args, A, E, R>(
         // first revision detects that change when the parent commits.
         const previous = seen.get(key)
         return new Map(seen).set(key, {
-          keep: (previous?.keep ?? true) && got.keep,
+          keep: (previous?.keep ?? true) && got.storable,
           stamped: previous?.stamped !== false && got.version !== undefined,
           version: previous?.version ?? version,
           lifetime: Option.match(Option.fromUndefinedOr(previous), {
@@ -308,7 +309,7 @@ const operations = <Args, A, E, Acquire, Run>(
     })
   }),
   invalidate: Effect.fnUntraced(function*(value?: Args) {
-    const store = yield* Store
+    const store = yield* fromPorts
     // Without arguments, every entry of the query: they all answer to its tag.
     const target = yield* Option.match(Option.liftPredicate(value, Predicate.isNotUndefined), {
       onNone: () => Effect.succeed(tagOf(definition.name)),
@@ -397,7 +398,7 @@ export const Service = <Self>() =>
 ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
   const definition = definitionOf(name, options)
   type ArgsType = ArgsSchema<Args>["Type"]
-  type Bound = Fetcher<ArgsType, Success["Type"], Error["Type"], Store | Scope.Scope>
+  type Bound = Fetcher<ArgsType, Success["Type"], Error["Type"], Cache | Loads | Scope.Scope>
   const Base = Context.Service<Self, Bound>()(name)
   // Its fetcher is its Layer's, which awaits the fetches under way before it releases
   // what it acquired: a read lends nothing.
@@ -416,7 +417,7 @@ export const Service = <Self>() =>
           // The services the fetcher needs, captured as the Layer is built.
           // Without the Scope and the span of the Layer's build: a fetch runs in its
           // caller's.
-          const captured = Context.omit(Tracer.ParentSpan)(Context.omit(Scope.Scope)(yield* Effect.context<Exclude<R, Store>>()))
+          const captured = Context.omit(Tracer.ParentSpan)(Context.omit(Scope.Scope)(yield* Effect.context<Exclude<R, Cache | Loads>>()))
           // A fetcher, or an Effect that builds one once.
           const made = yield* Match.value(build).pipe(
             Match.when(Effect.isEffect, (building) => building),
@@ -434,11 +435,12 @@ export const Service = <Self>() =>
             // captured: a branch that gives its own (a region, a language) is read as
             // the branch says. What the fetcher took as it was built stays its own.
             const fetching = Effect.gen(function*() {
-              // Resolve the read's own store and scope before merging in application services.
-              const store = yield* Store
+              // Resolve the read's own cache, loads and scope before merging in application services.
+              const cache = yield* Cache
+              const loads = yield* Loads
               const scope = yield* Scope.Scope
               return yield* made(args, fetch).pipe(
-                Effect.provideService(Store, store),
+                Effect.provide(Context.make(Cache, cache).pipe(Context.add(Loads, loads))),
                 Scope.provide(scope),
                 inFetchSpan,
                 Effect.updateContext((own: Context.Context<never>) => Context.merge(captured, own)),

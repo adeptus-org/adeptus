@@ -113,7 +113,7 @@ export const onceAnswers = Effect.fnUntraced(function*(
     const level = eligible ? branch.find(level => level.at.route.id === first.routeId) : undefined
     if (!level) return Effect.succeedNone
     return Effect.map(encodedSuccess(level.query, first.data), Option.map(value => ({
-      datum: { key: first.key, query: level.query.source.definition.name, value }, inputs: first.inputs ?? [],
+      datum: { key: first.key, query: level.query.source.definition.name, value, ...(first.storable ? { storable: true } : {}) }, inputs: first.inputs ?? [],
     })))
   }))
 

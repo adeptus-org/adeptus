@@ -9,6 +9,7 @@ import { ServerRouter } from "../src/server"
 import { Page, WebRouter, start } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 const fetched = { server: [] as Array<string>, client: [] as Array<string> }
 let side: "server" | "client" = "server"
@@ -51,7 +52,7 @@ const app = WebRouter.define({
 })
 
 const template = '<!doctype html><html><body><div id="host"><!--router-view--></div><!--router-tail--></body></html>'
-const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(template))
+const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(template))
 
 /** The server's document for an address, written into the test's own document. */
 const serve = async (href: string) => {

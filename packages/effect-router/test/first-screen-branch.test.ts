@@ -21,7 +21,7 @@ describe("a first screen whose page is at hand and whose layout is not", () => {
       const memory = yield* Navigation.makeMemory("https://app.test/s/p")
       const making = yield* Effect.forkChild(Router.make({ routes: Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }]) }).pipe(
         Effect.provideService(Navigation.Navigation, memory.backend),
-        Effect.provideService(Store.Store, store),
+        Store.provide(store),
       ))
       yield* Effect.sleep("20 millis")
       expect(making.pollUnsafe()?._tag).toBe("Success")
@@ -52,7 +52,7 @@ describe("a first screen already warm in the store it shares", () => {
         const memory = yield* Navigation.makeMemory("https://app.test/s/p")
         return yield* Router.make({ routes: tree }).pipe(
           Effect.provideService(Navigation.Navigation, memory.backend),
-          Effect.provideService(Store.Store, store),
+          Store.provide(store),
         )
       })
       const first = yield* open

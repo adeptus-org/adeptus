@@ -12,6 +12,7 @@ import { WebRouter } from "../src/web"
 import type { AnyRoute, RouterService } from "../src"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { memoryCache } from "./support/defaults"
 
 class NoOwner extends Schema.TaggedError<NoOwner>()("NoOwner", { id: Schema.String }) {}
 
@@ -152,7 +153,7 @@ const navigateTo = (
 /** A server answering `href`: when each chunk of its body went out, and the log. */
 const serve = (href: string) => {
   const a = app()
-  const handle = served(ServerRouter.handler(a.app, {}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
+  const handle = served(ServerRouter.handler(a.app, { cache: memoryCache }), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
   return Effect.runPromise(Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     // The services live as long as the body is read: a late resource loads after the handler answers.

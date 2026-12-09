@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Predicate, Record as Rec, Ref, Scope } from "effect"
 import { Navigation } from "../../navigation/Navigation"
-import { Store } from "../Store"
+import { fromPorts } from "../Store"
 import { ActionDefect, ActionFailed, ActionGuardFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../errors"
 import { RunId } from "../Ids"
 import { formFields, matchChain, prepareFormAction, rootsOf, selectRoute } from "../Route"
@@ -15,6 +15,8 @@ import { branchOf } from "./Loads"
 import type { Optimism, Settle } from "./Optimism"
 import type * as Runs from "./Runs"
 import type { ActionRunData, Found } from "./State"
+import type { Cache } from "../Cache"
+import type { Loads } from "../Loads"
 
 // The actions a screen sends: each run through its branch's guards, told as it goes.
 
@@ -39,10 +41,10 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   readonly refreshBehind: Effect.Effect<void>
   readonly runs: ReturnType<typeof Runs.make>
   readonly optimism: Optimism
-}): Effect.fn.Return<ActionRuntime<Rt | AsLayout<Layouts>>, never, Navigation | Store | Scope.Scope> {
+}): Effect.fn.Return<ActionRuntime<Rt | AsLayout<Layouts>>, never, Navigation | Cache | Loads | Scope.Scope> {
   type Tree = Rt | AsLayout<Layouts>
   const backend = yield* Navigation
-  const store = yield* Store
+  const store = yield* fromPorts
   const scope = yield* Scope.Scope
   const { visibleKey, generation, guardBranch, refreshBehind } = deps
   const routes = rootsOf(deps.tree)

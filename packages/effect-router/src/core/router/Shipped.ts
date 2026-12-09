@@ -6,7 +6,7 @@ import type { Metadata } from "../Query"
 import { sameQueryContract, sameQueryData } from "../RouteQuery"
 import type { AnyRouteQuery } from "../RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../ServerPayload"
-import { Store } from "../Store"
+import { fromPorts } from "../Store"
 import { claimSnapshot, decoded } from "./Entry"
 import { queryTags } from "./Loads"
 import type { LoadErrorData } from "./State"
@@ -72,7 +72,7 @@ interface Reservation {
 /** What a server's render shipped, as this router takes it: the entries reserved until
  * they come, and the first screen's answers, failures and `no-store` values. */
 export const make = Effect.fnUntraced(function*() {
-  const store = yield* Store
+  const store = yield* fromPorts
   const reserved = new Map<string, Reservation>()
   // Decided ------------------------------------------------------------------
 
@@ -127,7 +127,7 @@ export const make = Effect.fnUntraced(function*() {
 
   type FirstAnswer =
     | { readonly _tag: "Held"; readonly value: unknown; readonly version: string }
-    | { readonly _tag: "Once"; readonly value: unknown }
+    | { readonly _tag: "Once"; readonly value: unknown; readonly storable: boolean }
     | { readonly _tag: "Failure"; readonly forRoute: (routeId: RouteId) => LoadErrorData }
   const answers = new Map<string, { readonly query: Metadata; readonly answer: FirstAnswer }>()
   const answerFor = (key: string, asked: AnyRouteQuery) => {
@@ -156,8 +156,8 @@ export const make = Effect.fnUntraced(function*() {
     defect: (key: string, asked: AnyRouteQuery) => {
       if (!answers.has(key)) answers.set(key, { query: asked.source.definition, answer: { _tag: "Failure", forRoute: LoadDefect.fromServer } })
     },
-    once: (key: string, asked: AnyRouteQuery, value: unknown) => {
-      answers.set(key, { query: asked.source.definition, answer: { _tag: "Once", value } })
+    once: (key: string, asked: AnyRouteQuery, value: unknown, storable: boolean) => {
+      answers.set(key, { query: asked.source.definition, answer: { _tag: "Once", value, storable } })
     },
     /** The render's own answer, while its committed version still supplies the read. */
     wasShipped: (key: string, asked: AnyRouteQuery) => {

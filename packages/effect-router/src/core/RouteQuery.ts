@@ -1,9 +1,10 @@
 import { Effect, Predicate } from "effect"
 import type { Scope } from "effect"
-import type { Store } from "./Store"
 import type { InvalidQueryArgs } from "./errors"
 import type { ResourceState } from "./Route"
 import * as Query from "./Query"
+import type { Cache } from "./Cache"
+import type { Loads } from "./Loads"
 
 const BoundQuery: unique symbol = Symbol("effect-router/RouteQuery")
 
@@ -18,7 +19,7 @@ export interface RouteQuery<A, E, R> {
   readonly source: { readonly definition: Query.Metadata<A, E> }
   readonly tags: () => ReadonlyArray<string>
   readonly fetch: (options: Query.Fetch) => Effect.Effect<A, E, R | Scope.Scope>
-  readonly read: () => Effect.Effect<{ readonly data: A; readonly keep: boolean }, E | InvalidQueryArgs, R | Store>
+  readonly read: () => Effect.Effect<{ readonly data: A; readonly keep: boolean }, E | InvalidQueryArgs, R | Cache | Loads>
   readonly args: unknown
 }
 

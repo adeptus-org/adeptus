@@ -4,7 +4,7 @@ import { Route, Router, Session } from "../../src"
 import { Store, Navigation } from "../../src/advanced"
 import { matchChain, rootsOf, selectRoute } from "../../src/core/Route"
 
-const scope = <A,E>(program: Effect.Effect<A,E,Store.Store | Session.SessionIdentity | Navigation.Navigation | import("effect/Scope").Scope>) =>
+const scope = <A,E>(program: Effect.Effect<A,E,Store.Store | Store.Ports | Session.SessionIdentity | Navigation.Navigation | import("effect/Scope").Scope>) =>
   Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/"))))
 
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })

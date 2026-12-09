@@ -1,9 +1,7 @@
 import { Effect, FiberSet, Option, PubSub, Scope } from "effect"
 import { Navigation } from "../../navigation/Navigation"
 import type { ScreenId } from "../Ids"
-import { Store } from "../Store"
-import { expiryBatches } from "../store/Service"
-import type { ExpiryBatch } from "../store/Service"
+import { fromPorts } from "../Store"
 import { boundResource } from "../RouteQuery"
 import { detached } from "../services"
 import { reportBackground, reportDrawFailure } from "./Background"
@@ -30,7 +28,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly refreshBehind: (keys?: ReadonlySet<string>) => Effect.Effect<void>
 }) {
   const backend = yield* Navigation
-  const store = yield* Store
+  const store = yield* fromPorts
   const scope = yield* Scope.Scope
   const { now, modify, generation, screenFibers, mounted, liveOwner, boundKeys, planBindings, startJobs, refreshBehind } = deps
   // A key written anywhere (a load, a revalidation, a change the app made) reaches
@@ -104,10 +102,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     return parts.some((part) => part.key === key || boundKeys(part).includes(key))
   }
   yield* store.retainWhile(visibleKey)
-  const subscribe = store[expiryBatches]
-  const next = subscribe
-    ? PubSub.takeAll(yield* subscribe)
-    : Effect.map(PubSub.takeAll(yield* store.expirations), (keys): ReadonlyArray<ExpiryBatch> => [{ cause: "explicit", keys }])
+  const next = PubSub.takeAll(yield* store.expirations)
   const refreshBatch = Effect.flatMap(next, (batch) => {
     const visible = batch.filter((event) => event.keys.some(visibleKey))
     if (!visible.length) return Effect.void

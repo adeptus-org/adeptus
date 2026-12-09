@@ -2,7 +2,7 @@ import { Boolean as Bool, Duration, Effect, Match as Matching, Option, Predicate
 import type { Types } from "effect"
 import type { RouteId } from "./Ids"
 import { synchronousResult } from "./synchronous"
-import type { CacheKey, Codec, Store } from "./Store"
+import type { CacheKey, Codec } from "./Store"
 import { dataKeyOfMatch, key as schemaKey, routeKey } from "./CacheKey"
 import { AsyncQueryKey, HrefEncoderError, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadError, QueryKeyDefect, RouteNotMounted } from "./errors"
 import * as Query from "./Query"
@@ -13,6 +13,8 @@ import { encoder, Values } from "./route/Address"
 import { guard, redirect, type AnyGuard, type GuardError, type Guards, type GuardsGive, type GuardsNeed } from "./route/Guards"
 import { tree } from "./route/Tree"
 import { RouteDescriptor, type MountRole } from "./route/Mount"
+import type { Cache } from "./Cache"
+import type { Loads } from "./Loads"
 
 export { ActionFields, ActionStatus, FormFields, contractOf, formContractOf, formFields, prepareFormAction } from "./route/Actions"
 export type { ActionBuilder, ActionErrorOf, ActionFailureOf, ActionInput, ActionResultOf, ActionSpec, Actions, ActionsOf, BuiltAction, FormContract, IntentOf } from "./route/Actions"
@@ -378,12 +380,12 @@ export interface DefinedRoute<
      * its own, closed when it ends. Mounted as a layout, what its guards give reaches
      * the routes under it too (`ServicesIn`). */
     readonly services:
-      | Exclude<R | ResourceServices<Res> | ActionServices<Acts>, GuardsGive<G> | Store | Scope.Scope>
+      | Exclude<R | ResourceServices<Res> | ActionServices<Acts>, GuardsGive<G> | Cache | Loads | Scope.Scope>
       | Exclude<GuardsNeed<G>, Scope.Scope>
     /** What reading it needs, its guards, loads and resources, without what only its
      * actions use: what a server that draws it, and runs no action, asks for. */
     readonly reads:
-      | Exclude<R | ResourceServices<Res>, GuardsGive<G> | Store | Scope.Scope>
+      | Exclude<R | ResourceServices<Res>, GuardsGive<G> | Cache | Loads | Scope.Scope>
       | Exclude<GuardsNeed<G>, Scope.Scope>
     /** What its guards give the routes under it. */
     readonly gives: GuardsGive<G>

@@ -13,6 +13,7 @@ import { WebRouter } from "../src/web"
 import { valueQuery } from "./support/value-query"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
+import { testCache } from "./support/defaults"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -194,7 +195,7 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
       // No element marked data-router-outlet: the outlet adds one, and warns.
       shell: { views: { ready: (props) => props.document.createElement("section") } },
       item: { views: { ready: (props) => props.document.createTextNode(props.data.id) } },
-    } }), {}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
+    } }), { cache: testCache }), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
     const response = yield* handle(new Request("https://app.test/items/7")).pipe(
       Effect.provide(ItemById.layer),
       Effect.provide(Logger.layer([capture])),
