@@ -1,6 +1,7 @@
-import { Array as Arr, Boolean as Bool, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option, Order, Record as Rec } from "effect"
 import type { RunId } from "../../Ids"
 import type { ActionRunData, State } from "../screen/State"
+import { ScreenState } from "../screen/Screens"
 
 // The runs of the actions sent from a screen, and which of them each intent and source shows.
 
@@ -46,11 +47,8 @@ const sourcePatch = (runs: State["runs"], source: unknown, run: Option.Option<Ac
 /** The runs each intent on each page, and each source, may still tell, and what the
  * state shows of them: the page's summary and the button's run change together, in
  * one publication. */
-export const make = (deps: {
-  readonly now: () => State
-  readonly publishWith: (change: (state: State) => Option.Option<Partial<State>>) => Effect.Effect<void>
-}) => {
-  const { now, publishWith } = deps
+export const make = Effect.fnUntraced(function*() {
+  const { now, publishWith } = yield* ScreenState
 
   // The runs that may still be told, of each intent on each page (by its actionKey)
   // and of each source: the latest one not interrupted is the one shown. An older
@@ -112,6 +110,11 @@ export const make = (deps: {
   }
 
   return { ofSession, keepPendingRuns, clear }
-}
+})
 
-export type Runs = ReturnType<typeof make>
+export type Runs = Effect.Success<ReturnType<typeof make>>
+
+/** The action runs the screen shows, by session. */
+export class ActionRuns extends Context.Service<ActionRuns, Runs>()("effect-router/router/ActionRuns") {}
+
+export const layer = Layer.effect(ActionRuns, make())

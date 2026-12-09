@@ -12,8 +12,13 @@ import type * as Branches from "../session/Branches"
 import { owned } from "../session/Generations"
 import type { Generation } from "../session/Generations"
 import { branchOf } from "../reads/Loads"
-import type { Optimism, Settle } from "./Optimism"
-import type * as Runs from "./Runs"
+import type { Settle } from "./Optimism"
+import { OptimisticChanges } from "./Optimism"
+import { ActionRuns } from "./Runs"
+import { Lifetimes } from "../session/Generations"
+import { Refreshing } from "../resources/Refresh"
+import { ScreenFollowing } from "../resources/Following"
+import { ShippedAnswers } from "../firstscreen/Shipped"
 import type { ActionRunData, Found } from "../screen/State"
 import type { Cache } from "../../cache/CachePort"
 import type { Loads } from "../../loads/Loads"
@@ -43,17 +48,28 @@ interface ActionRuntime<Tree extends AnyRoute> {
  * the services they give, its optimistic change shown and taken back if it fails. */
 export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, Layouts extends AnyRoute>(deps: {
   readonly tree: RouteTree<Rt, unknown, unknown, Layouts>
-  readonly generation: () => Generation
+  /** The one generic piece: guards run with the app's services, whose context the action runs with. */
   readonly guardBranch: Effect.Success<ReturnType<typeof Branches.make<Services>>>["guardBranch"]
-  readonly refreshBehind: (expired: ReadonlySet<string>) => Effect.Effect<void>
-  readonly runs: ReturnType<typeof Runs.make>
-  readonly optimism: Optimism
-}): Effect.fn.Return<ActionRuntime<Rt | AsLayout<Layouts>>, never, Navigation | Cache | Loads | Scope.Scope> {
+}): Effect.fn.Return<
+  ActionRuntime<Rt | AsLayout<Layouts>>,
+  never,
+  Navigation | Cache | Loads | Scope.Scope | Lifetimes | ActionRuns | OptimisticChanges | Refreshing | ScreenFollowing | ShippedAnswers
+> {
   type Tree = Rt | AsLayout<Layouts>
   const backend = yield* Navigation
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
-  const { generation, guardBranch, refreshBehind } = deps
+  const { generation } = yield* Lifetimes
+  const runs = yield* ActionRuns
+  const optimism = yield* OptimisticChanges
+  const refreshing = yield* Refreshing
+  const following = yield* ScreenFollowing
+  const shipped = yield* ShippedAnswers
+  const { guardBranch } = deps
+  /** After a save: what a server's render was still sending of the keys it made old is
+   * older, and the screen loads again behind what it shows. */
+  const refreshBehind = (expired: ReadonlySet<string>) => Effect.suspend(() =>
+    Effect.andThen(shipped.releaseExpired(following.visibleKeys()), refreshing.refreshBehind(undefined, true, expired)))
   const routes = rootsOf(deps.tree)
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()
@@ -96,7 +112,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     source: Option.Option<{}>,
   ) {
     const isCurrent = () => generation() === owner
-    const { tell, untell } = deps.runs.ofSession(isCurrent)
+    const { tell, untell } = runs.ofSession(isCurrent)
     const href = address(url)
     const { action, at, branch } = yield* Option.match(
       yield* selection,
@@ -118,7 +134,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     // The optimistic change this run shows on screen, if it shows one: what a failure
     // or an interruption takes back, and a success keeps. Settling a change never
     // shown, or settled already, does nothing.
-    const settleChange = (how: Settle) => deps.optimism.settle(id, key, how)
+    const settleChange = (how: Settle) => optimism.settle(id, key, how)
 
     // Whether `action.run` saved: from then on the run is done, whatever its upkeep
     // (its change kept, what it made old) or the drawing of it does. A failure there
@@ -156,7 +172,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         )
         const optimistic = Option.fromNullishOr(prepared.optimistic)
         for (const change of Option.toArray(optimistic)) {
-          yield* deps.optimism.apply(id, key, change)
+          yield* optimism.apply(id, key, change)
         }
         // In a scope of its own: what the action acquires is released when it ends.
         // Interrupted while it runs, it is forgotten; once it has ended, what it ended

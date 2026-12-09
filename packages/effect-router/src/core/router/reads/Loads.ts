@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Effect, Option, Scope } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Scope } from "effect"
 import * as Query from "../../query/Query"
 import type * as Freshness from "../../cache/Freshness"
 import { fromPorts } from "../../store/Store"
@@ -172,3 +172,13 @@ export const branchOf = (chain: Chain): Option.Option<ReadonlyArray<Found>> =>
   Option.map(Option.liftPredicate(chain.page, isDecoded), (page) => [...chain.layouts, page])
 
 export type Loads<Services> = Effect.Success<ReturnType<typeof make<Services>>>
+
+/** How the engine reads a key or an address through the store: the one piece that runs
+ * the app's loaders, with their services, built for this router only. */
+export class KeyReads extends Context.Service<KeyReads, {
+  readonly readKey: (read: KeyRead, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
+  readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
+}>()("effect-router/router/KeyReads") {}
+
+/** Every read through this router's store, with the services its guarded levels gave. */
+export const layer = <Services>(deps: Parameters<typeof make<Services>>[0]) => Layer.effect(KeyReads, make(deps))

@@ -1,4 +1,4 @@
-import { Effect, FiberSet, MutableRef, Option, PubSub, Scope } from "effect"
+import { Context, Effect, FiberSet, Layer, MutableRef, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
 import { Navigation } from "../../../navigation/Navigation"
 import type { ScreenId } from "../../Ids"
@@ -6,38 +6,34 @@ import { fromPorts } from "../../store/Store"
 import { boundResource } from "../../query/RouteQuery"
 import { detached } from "../../effect/services"
 import { reportBackground, reportDrawFailure } from "../Background"
-import type { Generation } from "../session/Generations"
-import type { Owner } from "../session/Owners"
 import { hasLayouts, pageOf } from "../screen/Parts"
 import type { BindingUpdate } from "./ResourceBindings"
 import type { Changed } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
-import type { Part, ScreenData, State } from "../screen/State"
+import type { Part, ScreenData } from "../screen/State"
+import { ScreenState } from "../screen/Screens"
+import { Lifetimes } from "../session/Generations"
+import { ScreenWork } from "../screen/ScreenWork"
+import { Owners } from "../session/Owners"
+import { ScreenResources } from "./Resources"
+import { Refreshing } from "./Refresh"
+import { ShippedAnswers } from "../firstscreen/Shipped"
+import { PendingChanges } from "../actions/PendingChanges"
 
 /** The store's changes and expirations, followed to the screen that shows their keys:
  * a change reaches it in place, an expired key it shows loads again behind it. */
-export const make = Effect.fnUntraced(function*(deps: {
-  readonly now: () => State
-  readonly modify: <A>(change: (state: State) => Changed<A>, afterDraw?: (result: A) => Effect.Effect<void>) => Effect.Effect<A>
-  readonly generation: () => Generation
-  readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
-  readonly mounted: WeakMap<object, Owner>
-  readonly liveOwner: (part: { readonly params: object }) => Option.Option<Owner>
-  readonly boundKeys: (part: { readonly params: object }) => ReadonlyArray<string>
-  readonly planBindings: (owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: (key: string) => boolean) => Effect.Effect<BindingUpdate, never, Scope.Scope>
-  readonly startJobs: (jobs: ReadonlyArray<Effect.Effect<void>>) => Effect.Effect<void>
-  readonly refreshBehind: (keys?: ReadonlySet<string>, force?: boolean) => Effect.Effect<void>
-  /** Keys made old: what a server's render was still sending of them is older. */
-  readonly expired: (keys: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
-  /** A load or a write reached the key: the optimistic changes shown over it are over. */
-  readonly arrived: (key: string) => Effect.Effect<void>
-  /** What the screen shows of a key's value, with the changes still pending over it. */
-  readonly shownOver: (key: string, data: unknown) => Effect.Effect<unknown>
-}) {
+export const make = Effect.fnUntraced(function*() {
+  const { now, modify } = yield* ScreenState
+  const { generation } = yield* Lifetimes
+  const { fibers: screenFibers } = yield* ScreenWork
+  const { mounted, liveOwner, boundKeys } = yield* Owners
+  const { planBindings, startJobs } = yield* ScreenResources
+  const { refreshBehind } = yield* Refreshing
+  const { releaseExpired: expired } = yield* ShippedAnswers
+  const { arrived, shownOver } = yield* PendingChanges
   const backend = yield* Navigation
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
-  const { now, modify, generation, screenFibers, mounted, liveOwner, boundKeys, planBindings, startJobs, refreshBehind } = deps
   // A key written anywhere (a load, a revalidation, a change the app made) reaches
   // the screen that shows it, in place.
 
@@ -64,7 +60,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     for (const held of Option.toArray(store.peek(key))) {
       // What the screen shows of it: with the optimistic changes still pending over this
       // very value, which a screen just drawn catches up with too.
-      const data = yield* deps.shownOver(key, held.data)
+      const data = yield* shownOver(key, held.data)
       const shown = now().screen
       const url = new URL(shown.href, backend.currentUrl())
       const plans = new Map<object, BindingUpdate>()
@@ -111,7 +107,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     return [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)].flatMap((part) => [part.key, ...boundKeys(part)])
   }
   const changes = yield* store.changes
-  yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => Effect.andThen(deps.arrived(key), followChange(key))))), scope)
+  yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => Effect.andThen(arrived(key), followChange(key))))), scope)
   // A key made old by anyone (a query's `invalidate`): what the screen shows of it
   // loads again now, behind it, and its change reaches the screen in place. The keys
   // one expiry made old together (an action's layout and page, say) are one batch:
@@ -134,7 +130,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   const listenBeforeCommit = PubSub.subscribe(madeOld)
   const next = PubSub.takeAll(yield* store.expirations)
   const released = Effect.flatMap(next, (batch) => Effect.forEach(batch, (event) =>
-    Effect.map(deps.expired(event.keys), (pending) => ({ ...event, keys: [...event.keys, ...pending] }))))
+    Effect.map(expired(event.keys), (pending) => ({ ...event, keys: [...event.keys, ...pending] }))))
   const tellCommitting = (batch: ReadonlyArray<{ readonly keys: ReadonlyArray<string> }>) =>
     Effect.suspend(() => {
       // What the screen showed as the batch was heard, with it.
@@ -173,3 +169,8 @@ export interface ExpiredBefore {
   readonly turn: number
   readonly shown: ReadonlyArray<Shown>
 }
+
+/** The screen following what its keys hold: every change reaches what shows it. */
+export class ScreenFollowing extends Context.Service<ScreenFollowing, Following>()("effect-router/router/ScreenFollowing") {}
+
+export const layer = Layer.effect(ScreenFollowing, make())

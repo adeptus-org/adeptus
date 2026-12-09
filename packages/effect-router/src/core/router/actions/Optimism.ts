@@ -3,66 +3,14 @@ import { Navigation } from "../../../navigation/Navigation"
 import type { RunId, ScreenId } from "../../Ids"
 import { pageOf } from "../screen/Parts"
 import { layoutsOf } from "../screen/State"
-import type { Part, State } from "../screen/State"
+import type { Part } from "../screen/State"
+import { ScreenState } from "../screen/Screens"
+import { ScreenResources } from "../resources/Resources"
+import { epochIn, pendingOf } from "./PendingChanges"
+import type { Change, Overlay } from "./PendingChanges"
+import { PendingChanges } from "./PendingChanges"
 
-// The optimistic changes of the actions in flight, shown over the data on screen, as
-// `useOptimistic` does: the store never holds them. What a part shows while changes
-// are made over its key is what it showed before the first of them, with each change
-// over it in the order it was made: on every part of the screen showing that key, and
-// on a screen drawn meanwhile with that same data. A change kept stays shown until a
-// load replaces it; one taken back leaves the others shown over that same base. A load
-// that reaches the part meanwhile is newer than all of them, and none is shown over it.
-
-/** One action's change over a key: pending, or kept once the action saved. */
-interface Change {
-  readonly id: RunId
-  readonly change: (data: unknown) => unknown
-  readonly kept: boolean
-}
-
-/** A key's changes over what its parts showed before the first, and what they make. */
-interface Overlay {
-  readonly base: unknown
-  readonly changes: ReadonlyArray<Change>
-  readonly shown: unknown
-  /** How many loads had reached the key when it was made: one more, and it is over. */
-  readonly epoch: number
-}
-
-/** The overlays of a router, by key, and how many loads have reached each key: what
- * the screen's own reads consult, apart from what changes them. */
-export interface Overlays {
-  readonly overlays: Ref.Ref<HashMap.HashMap<string, Overlay>>
-  readonly epochs: Ref.Ref<HashMap.HashMap<string, number>>
-}
-
-export const overlays: Effect.Effect<Overlays> = Effect.all({
-  overlays: Ref.make(HashMap.empty<string, Overlay>()),
-  epochs: Ref.make(HashMap.empty<string, number>()),
-})
-
-const epochIn = (epochs: HashMap.HashMap<string, number>, key: string) => Option.getOrElse(HashMap.get(epochs, key), () => 0)
-const pendingOf = (overlay: Overlay) => overlay.changes.some((change) => !change.kept)
-
-/** A load reached the key: what it brought is newer than every change shown over it. */
-export const arrived = (state: Overlays) => (key: string): Effect.Effect<void> =>
-  Ref.update(state.epochs, HashMap.modify(key, (epoch) => epoch + 1))
-
-/** Another session: the changes of the one before are nobody's now. */
-export const reset = (state: Overlays): Effect.Effect<void> =>
-  Effect.andThen(Ref.set(state.overlays, HashMap.empty()), Ref.set(state.epochs, HashMap.empty()))
-
-/** What a screen about to be drawn shows of a key's data: with the changes still
- * pending over it, when it is the very data they were made over. */
-export const shownOver = (state: Overlays) => (key: string, data: unknown): Effect.Effect<unknown> =>
-  Effect.map(Effect.all([Ref.get(state.overlays), Ref.get(state.epochs)]), ([all, epochs]) =>
-    Option.getOrElse(
-      Option.map(
-        Option.filter(HashMap.get(all, key), (overlay) => pendingOf(overlay) && overlay.epoch === epochIn(epochs, key) && Object.is(overlay.base, data)),
-        (overlay) => overlay.shown,
-      ),
-      () => data,
-    ))
+// Applying and settling an action's optimistic changes over the screen (see PendingChanges).
 
 /** A part of the screen that shows a key's data, with the page it is (None: a layout). */
 interface Shown {
@@ -82,19 +30,17 @@ const settling: { readonly [How in Settle]: (changes: ReadonlyArray<Change>, id:
 /** The changes applied in order over a base. Each is the app's function, and may throw. */
 const compose = (base: unknown, changes: ReadonlyArray<Change>) => Arr.reduce(changes, base, (data, { change }) => change(data))
 
-export const make = Effect.fnUntraced(function*(deps: {
-  readonly now: () => State
-  /** Shows `data` in place of what the part shows, in place, if it still shows it. */
-  readonly redraw: (part: Part, url: URL, page: Option.Option<ScreenId>, data: unknown) => Effect.Effect<void>
-  readonly state: Overlays
-}) {
+export const make = Effect.fnUntraced(function*() {
+  const { now } = yield* ScreenState
+  const { redraw } = yield* ScreenResources
+  const { state } = yield* PendingChanges
   const backend = yield* Navigation
-  const { overlays, epochs } = deps.state
+  const { overlays, epochs } = state
   // One change of the overlays at a time: each reads what the screen shows and redraws it.
   const lock = yield* Semaphore.make(1)
 
   const partsOf = (key: string): ReadonlyArray<Shown> => {
-    const screen = deps.now().screen
+    const screen = now().screen
     return [
       ...layoutsOf(screen).map((part): Shown => ({ part, page: Option.none() })),
       ...Option.toArray(pageOf(screen)).map((part): Shown => ({ part, page: Option.some(part.screenId) })),
@@ -108,10 +54,10 @@ export const make = Effect.fnUntraced(function*(deps: {
    * is newer, and stays. */
   const show = (key: string, from: (shown: Shown) => boolean, data: unknown) =>
     Effect.suspend(() => {
-      const url = new URL(deps.now().screen.href, backend.currentUrl())
+      const url = new URL(now().screen.href, backend.currentUrl())
       return Effect.forEach(
         partsOf(key).filter((shown) => from(shown) && !Object.is(shown.part.data, data)),
-        ({ part, page }) => deps.redraw(part, url, page, data),
+        ({ part, page }) => redraw(part, url, page, data),
         { discard: true },
       )
     })
@@ -197,14 +143,7 @@ export const make = Effect.fnUntraced(function*(deps: {
 
 export type Optimism = Effect.Success<ReturnType<typeof make>>
 
-/** The optimistic changes shown over the screen's data, as the screen's reads consult them. */
-export class PendingChanges extends Context.Service<PendingChanges, {
-  readonly state: Overlays
-  readonly shownOver: (key: string, data: unknown) => Effect.Effect<unknown>
-  readonly arrived: (key: string) => Effect.Effect<void>
-  readonly reset: Effect.Effect<void>
-}>()("effect-router/router/PendingChanges") {}
+/** The optimistic changes an action shows over the screen, until its answer arrives. */
+export class OptimisticChanges extends Context.Service<OptimisticChanges, Optimism>()("effect-router/router/OptimisticChanges") {}
 
-export const pendingLayer = Layer.effect(PendingChanges, Effect.map(overlays, (state) => ({
-  state, shownOver: shownOver(state), arrived: arrived(state), reset: reset(state),
-})))
+export const layer = Layer.effect(OptimisticChanges, make())

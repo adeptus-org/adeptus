@@ -27,6 +27,7 @@ import * as Runs from "./actions/Runs"
 import * as Following from "./resources/Following"
 import * as Actions from "./actions/Actions"
 import * as Optimism from "./actions/Optimism"
+import * as PendingChanges from "./actions/PendingChanges"
 import * as Availability from "./reads/Availability"
 import * as Hydration from "./firstscreen/Hydration"
 import * as Navigations from "./navigation/Navigations"
@@ -116,7 +117,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
         Identity.layer(yield* session.current),
         Shipped.layer,
         ResourceReads.layer,
-        Optimism.pendingLayer,
+        PendingChanges.layer,
         Config.layer({ delivers, onResourceStarted: options.onResourceStarted }),
       )),
     ))
@@ -138,14 +139,14 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     // starts its own trace.
     const fork = yield* detached(FiberSet.makeRuntime<never>())
     const screens = Context.get(engine, Screens.ScreenState)
-    const { drawers, ref, now, modify, publishWith } = screens
+    const { drawers, ref, now } = screens
 
     // Where a guard led the document's first screen instead, if one did.
     const firstRedirect = MutableRef.make(Option.none<string>())
 
     // Guards ------------------------------------------------------------------
 
-    const { mounted, liveOwner, boundKeys } = Context.get(engine, Owners.Owners)
+    const { liveOwner } = Context.get(engine, Owners.Owners)
     /** The last navigation to take the screen. */
     const shown = yield* Ref.make(0)
     const branches = yield* Branches.make({
@@ -158,81 +159,30 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       branchRegistry,
     })
 
-    // The cache -------------------------------------------------------------
-
-    const loads = yield* Loads.make({ generation, servicesFor: branches.servicesFor, branchesOf: branches.branchesOf, borrow: branches.borrow })
-    const { readKey, read } = loads
-
-    // Resources -------------------------------------------------------------
+    // Resources and actions ---------------------------------------------------
 
     // Late entries: see Shipped.
     const shipped = Context.get(engine, Shipped.ShippedAnswers)
     const availability = Context.get(engine, Availability.LevelAvailability)
-    const { isReserved, awaitShipped } = shipped
-
-    const { resourceRead } = Context.get(engine, ResourceReads.ResourceReading)
-    // The optimistic changes shown over the screen's data, which its reads consult.
-    const { state: overlays } = Context.get(engine, Optimism.PendingChanges)
     const entryRetention = Context.get(engine, EntryRetention.EntryHistory)
-    const resources = yield* Resources.make({
-      delivers,
-      onResourceStarted: options.onResourceStarted,
-      screenFibers,
-      now,
-      modify,
-      publishWith,
-      generation,
-      mounted,
-      liveOwner,
-      readKey,
-      read,
-      resourceRead,
-      isReserved,
-      awaitShipped,
-      shownOver: Optimism.shownOver(overlays),
-      arrived: Optimism.arrived(overlays),
-      onceOf: shipped.first.onceOf,
-      persistData: entryRetention.persistData,
-      persistResource: entryRetention.persistResource,
-    })
-    const { refreshBehind } = yield* Refresh.make({
-      now,
-      liveOwner,
-      read,
-      persistData: entryRetention.persistData,
-      acceptRead: resources.acceptRead,
-      refreshResources: resources.refreshResources,
-      duringRefresh: resources.duringRefresh,
-      arrived: Optimism.arrived(overlays),
-    })
-    const following = yield* Following.make({
-      now,
-      modify,
-      generation,
-      screenFibers,
-      mounted,
-      liveOwner,
-      boundKeys,
-      planBindings: resources.planBindings,
-      startJobs: resources.startJobs,
-      refreshBehind,
-      arrived: Optimism.arrived(overlays),
-      shownOver: Optimism.shownOver(overlays),
-      expired: shipped.releaseExpired,
-    })
-    const runs = Runs.make({ now, publishWith })
-
-    // Actions -----------------------------------------------------------------
-
-    const optimism = yield* Optimism.make({ now, redraw: resources.redraw, state: overlays })
-    const refreshAfterSave = (expired: ReadonlySet<string>) => Effect.suspend(() => {
-      const visible = following.visibleKeys()
-      return Effect.andThen(shipped.releaseExpired(visible), refreshBehind(undefined, true, expired))
-    })
+    const { resourceRead } = Context.get(engine, ResourceReads.ResourceReading)
+    // The pieces over the cache, each from the engine's services and the reads that run
+    // the app's loaders: the one generic part, built here with this router's branches.
+    const pieces = yield* Layer.build(Layer.mergeAll(Following.layer, Optimism.layer, Runs.layer).pipe(
+      Layer.provideMerge(Refresh.layer),
+      Layer.provideMerge(Resources.layer),
+      Layer.provideMerge(Loads.layer({ generation, servicesFor: branches.servicesFor, branchesOf: branches.branchesOf, borrow: branches.borrow })),
+      Layer.provideMerge(Layer.succeedContext(engine)),
+    ))
+    const loads = Context.get(pieces, Loads.KeyReads)
+    const resources = Context.get(pieces, Resources.ScreenResources)
+    const following = Context.get(pieces, Following.ScreenFollowing)
+    const runs = Context.get(pieces, Runs.ActionRuns)
+    const optimism = Context.get(pieces, Optimism.OptimisticChanges)
+    const pending = Context.get(pieces, PendingChanges.PendingChanges)
     const { hasAction, submit, act, runAction_ } = yield* Actions.make({
-      tree: options.routes, generation, guardBranch: branches.guardBranch, refreshBehind: refreshAfterSave, runs, optimism,
-    })
-
+      tree: options.routes, guardBranch: branches.guardBranch,
+    }).pipe(Effect.provide(pieces))
 
     // Navigations -----------------------------------------------------------
 
@@ -286,7 +236,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
 
 
     const firstDrawn = yield* FirstScreen.make({ routes, initialUrl, firstId, navigations, entryRetention, shipped, availability })
-    yield* Sessions.make({ identity, generations: lifetimes, screenFibers, screens, shipped, runs, navigations, resetOptimism: Optimism.reset(overlays) })
+    yield* Sessions.make({ identity, generations: lifetimes, screenFibers, screens, shipped, runs, navigations, resetOptimism: pending.reset })
 
     // Every route of the tree, the one the router's state and errors are typed by, its
     // layouts marked.
@@ -363,7 +313,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const readResource: Engine<typeof router>["readResource"] = (part, url, name, query) =>
       Option.match(Option.filter(liveOwner(part), (owner) => owner.found.route.id === part.routeId), {
         onNone: () => Effect.die(new Error(`No active owner for resource ${part.routeId}.${name}`)),
-        onSome: ({ found }) => Effect.flatMap(resourceRead(found, url, name, query), (read) => readKey(read, Option.exists(store.peek(read.key), (held) => held.stale))),
+        onSome: ({ found }) => Effect.flatMap(resourceRead(found, url, name, query), (read) => loads.readKey(read, Option.exists(store.peek(read.key), (held) => held.stale))),
       })
     return { router, readResource }
   }).pipe(Effect.withSpan("Router.make"))
