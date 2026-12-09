@@ -26,6 +26,10 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly planBindings: (owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: boolean) => Effect.Effect<BindingUpdate, never, Scope.Scope>
   readonly startJobs: (jobs: ReadonlyArray<Effect.Effect<void>>) => Effect.Effect<void>
   readonly refreshBehind: (keys?: ReadonlySet<string>) => Effect.Effect<void>
+  /** A load or a write reached the key: the optimistic changes shown over it are over. */
+  readonly arrived: (key: string) => Effect.Effect<void>
+  /** What the screen shows of a key's value, with the changes still pending over it. */
+  readonly shownOver: (key: string, data: unknown) => Effect.Effect<unknown>
 }) {
   const backend = yield* Navigation
   const store = yield* fromPorts
@@ -37,12 +41,12 @@ export const make = Effect.fnUntraced(function*(deps: {
   /** A part of the screen as a key's new value leaves it: its data, if the key is
    * its own (its resources then follow from the data, bound again), and each of its
    * resources that reads the key. None if nothing of it changed. */
-  const told = <P extends Part>(part: P, key: string, data: unknown, plans: ReadonlyMap<object, BindingUpdate>) => {
+  const told = <P extends Part>(part: P, key: string, data: unknown, raw: unknown, plans: ReadonlyMap<object, BindingUpdate>) => {
     const owner = mounted.get(part.params)
     const arrived = Array.from(owner?.resources ?? [])
       .filter(([name, entry]) =>
-        !entry.keyError && entry.key === key && !Option.exists(Option.fromUndefinedOr(part.resources[name]), (shown) => shown._tag === "Ready" && shown.value === data))
-      .map(([name, read]) => [name, boundResource(read.asked, { _tag: "Ready", value: data })] as const)
+        !entry.keyError && entry.key === key && !Option.exists(Option.fromUndefinedOr(part.resources[name]), (shown) => shown._tag === "Ready" && shown.value === raw))
+      .map(([name, read]) => [name, boundResource(read.asked, { _tag: "Ready", value: raw })] as const)
     const resources = arrived.length ? { ...part.resources, ...Object.fromEntries(arrived) } : part.resources
     const plan = plans.get(part.params)
     if (part.key === key && !Object.is(part.data, data) && plan && plan.owner === owner) {
@@ -55,21 +59,24 @@ export const make = Effect.fnUntraced(function*(deps: {
 
   const onChange = Effect.fn("Router.onChange")(function*(key: string) {
     for (const held of Option.toArray(store.peek(key))) {
+      // What the screen shows of it: with the optimistic changes still pending over this
+      // very value, which a screen just drawn catches up with too.
+      const data = yield* deps.shownOver(key, held.data)
       const shown = now().screen
       const url = new URL(shown.href, backend.currentUrl())
       const plans = new Map<object, BindingUpdate>()
       const preparePart = Effect.fnUntraced(function*(part: Part, page: Option.Option<ScreenId>) {
-        if (part.key !== key || Object.is(part.data, held.data)) return
+        if (part.key !== key || Object.is(part.data, data)) return
         for (const owner of Option.toArray(liveOwner(part))) {
-          plans.set(part.params, yield* planBindings(owner, url, page, held.data, false))
+          plans.set(part.params, yield* planBindings(owner, url, page, data, false))
         }
       })
       for (const part of layoutsOf(shown)) yield* preparePart(part, Option.none())
       for (const part of Option.toArray(pageOf(shown))) yield* preparePart(part, Option.some(part.screenId))
       yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
         if (!hasLayouts(screen) || !Option.exists(store.peek(key), (latest) => Object.is(latest.data, held.data))) return [[], Option.none()]
-        const layouts = screen.layouts.map((layout) => ({ layout, change: told(layout, key, held.data, plans) }))
-        const page = Option.flatMap(pageOf(screen), (page) => told(page, key, held.data, plans))
+        const layouts = screen.layouts.map((layout) => ({ layout, change: told(layout, key, data, held.data, plans) }))
+        const page = Option.flatMap(pageOf(screen), (page) => told(page, key, data, held.data, plans))
         const changes = [...layouts.flatMap(({ change }) => Option.toArray(change)), ...Option.toArray(page)]
         if (!changes.length) return [[], Option.none()]
         return [changes.flatMap(({ jobs }) => jobs), Option.some({ screen: {
@@ -90,7 +97,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     return Effect.forEach(keys, followChange, { discard: true })
   }
   const changes = yield* store.changes
-  yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), followChange))), scope)
+  yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => Effect.andThen(deps.arrived(key), followChange(key))))), scope)
   // A key made old by anyone (a query's `invalidate`): what the screen shows of it
   // loads again now, behind it, and its change reaches the screen in place. The keys
   // one expiry made old together (an action's layout and page, say) are one batch:

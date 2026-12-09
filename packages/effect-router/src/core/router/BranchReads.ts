@@ -38,7 +38,7 @@ export const make = (deps: {
   readonly store: StoreShape
   readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
   readonly read: Loads<never>["read"]
-  readonly resources: Pick<Resources, "startResources" | "bindResources" | "acceptRead">
+  readonly resources: Pick<Resources, "startResources" | "bindResources" | "acceptRead" | "shownOver">
   readonly shippedFirst: Shipped["first"]
   readonly fromRender: Availability["fromRender"]
 }) => {
@@ -95,8 +95,10 @@ export const make = (deps: {
      * resource starts only once its layout can receive the result). */
     const layoutLevel = Effect.fnUntraced(function*(layout: Found, answer: CacheRead, early: Started) {
       const key = dataKeyOf(layout, url)
-      const { resources, loads } = yield* bindResources(layout, url, answer.data, Option.none(), early)
-      const screen: LayoutScreen = { routeId: layout.route.id, key, params: layout.params, search: layout.search, data: answer.data, resources }
+      // Drawn with the changes still pending over it: never the base first.
+      const data = yield* deps.resources.shownOver(key, answer.data)
+      const { resources, loads } = yield* bindResources(layout, url, data, Option.none(), early)
+      const screen: LayoutScreen = { routeId: layout.route.id, key, params: layout.params, search: layout.search, data, resources }
       // Loaded again behind it when stale; the cache's change reaches the layout.
       const again = Bool.match(loadedAgain[answer.source], {
         onTrue: () => [keepShown(Effect.flatMap(read(layout, url, Option.none(), true),

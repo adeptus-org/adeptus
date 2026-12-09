@@ -22,6 +22,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly shipped: Shipped.Shipped
   readonly runs: Runs.Runs
   readonly navigations: Pick<Navigations.Navigations<Services>, "redecide">
+  /** Forgets the optimistic changes shown for the session before. */
+  readonly resetOptimism: Effect.Effect<void>
 }) {
   const store = yield* fromPorts
   const session = yield* SessionIdentity
@@ -54,6 +56,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         const nextGeneration = yield* newGeneration
         MutableRef.set(generations, nextGeneration)
         deps.runs.clear()
+        // Its actions' changes were the session before's: none is shown, nor taken back, here.
+        yield* deps.resetOptimism
         yield* publish({ screen: cleared(now().screen), actions: {}, runs: [], pending: null, origin: null, linkFailure: null })
           .pipe(Effect.catchCause(reportDrawFailure))
         // The new session is ready only once its store is its own; what waits for it is

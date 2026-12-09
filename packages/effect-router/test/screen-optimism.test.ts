@@ -1,12 +1,13 @@
 // An action's optimistic change is shown over the data on screen (the page and the
 // layouts of its key), as `useOptimistic` does: the store never holds it.
-import { Boolean as Bool, Data, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema } from "effect"
+import { Boolean as Bool, Data, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, SubscriptionRef } from "effect"
 import type { Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { Query, ReadyScreen, Route, Router, Session } from "../src"
 import type { AnyRoute, RouterService } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
+import { testCache } from "./support/defaults"
 
 class Refused extends Data.TaggedError("Refused")<{}> {}
 class NotYet extends Data.TaggedError("NotYet")<{}> {}
@@ -175,6 +176,34 @@ describe("an optimistic change on screen", () => {
       expect(Exit.isFailure(yield* Fiber.join(add.fiber))).toBe(true)
       expect(shown(router)).toEqual({ page: 1, layout: 1 })
     })))
+
+  it("is never carried into another session, nor taken back there", () =>
+    Effect.runPromise(Effect.gen(function*() {
+      const user = yield* SubscriptionRef.make("alice")
+      const entered = yield* Deferred.make<void>()
+      const total = Route.define({
+        id: "total",
+        key: () => "total",
+        load: () => Effect.succeed(1),
+        actions: ({ action }) => ({
+          add: action({ optimistic: ({ data }) => data + 1, run: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never) }),
+        }),
+      })
+      const memory = yield* Navigation.makeMemory("https://app.test/")
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: total }]) }).pipe(
+        Effect.provideService(Navigation.Navigation, memory.backend),
+        Effect.provide(Session.fromRef(user)),
+      )
+      yield* router.firstScreen
+      yield* Effect.forkChild(Effect.exit(router.act(total, "add", "/")))
+      yield* Deferred.await(entered)
+      yield* until(() => shown(router)?.page === 2)
+      // Another session draws its own data: the change pending in the one before is not its own.
+      yield* SubscriptionRef.set(user, "bob")
+      yield* until(() => router.snapshot().screen._tag === "Ready" && shown(router)?.page === 1)
+      yield* Effect.sleep("20 millis")
+      expect(shown(router)?.page).toBe(1)
+    }).pipe(Effect.scoped, Effect.provide(Store.layer.pipe(Layer.provideMerge(testCache))))))
 
   it("over nothing on screen shows nothing, and the action still runs", () =>
     run(Effect.gen(function*() {

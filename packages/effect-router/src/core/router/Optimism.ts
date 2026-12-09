@@ -25,7 +25,44 @@ interface Overlay {
   readonly base: unknown
   readonly changes: ReadonlyArray<Change>
   readonly shown: unknown
+  /** How many loads had reached the key when it was made: one more, and it is over. */
+  readonly epoch: number
 }
+
+/** The overlays of a router, by key, and how many loads have reached each key: what
+ * the screen's own reads consult, apart from what changes them. */
+export interface Overlays {
+  readonly overlays: Ref.Ref<HashMap.HashMap<string, Overlay>>
+  readonly epochs: Ref.Ref<HashMap.HashMap<string, number>>
+}
+
+export const overlays: Effect.Effect<Overlays> = Effect.all({
+  overlays: Ref.make(HashMap.empty<string, Overlay>()),
+  epochs: Ref.make(HashMap.empty<string, number>()),
+})
+
+const epochIn = (epochs: HashMap.HashMap<string, number>, key: string) => Option.getOrElse(HashMap.get(epochs, key), () => 0)
+const pendingOf = (overlay: Overlay) => overlay.changes.some((change) => !change.kept)
+
+/** A load reached the key: what it brought is newer than every change shown over it. */
+export const arrived = (state: Overlays) => (key: string): Effect.Effect<void> =>
+  Ref.update(state.epochs, (epochs) => HashMap.set(epochs, key, epochIn(epochs, key) + 1))
+
+/** Another session: the changes of the one before are nobody's now. */
+export const reset = (state: Overlays): Effect.Effect<void> =>
+  Effect.andThen(Ref.set(state.overlays, HashMap.empty()), Ref.set(state.epochs, HashMap.empty()))
+
+/** What a screen about to be drawn shows of a key's data: with the changes still
+ * pending over it, when it is the very data they were made over. */
+export const shownOver = (state: Overlays) => (key: string, data: unknown): Effect.Effect<unknown> =>
+  Effect.map(Effect.all([Ref.get(state.overlays), Ref.get(state.epochs)]), ([all, epochs]) =>
+    Option.getOrElse(
+      Option.map(
+        Option.filter(HashMap.get(all, key), (overlay) => pendingOf(overlay) && overlay.epoch === epochIn(epochs, key) && Object.is(overlay.base, data)),
+        (overlay) => overlay.shown,
+      ),
+      () => data,
+    ))
 
 /** A part of the screen that shows a key's data, with the page it is (None: a layout). */
 interface Shown {
@@ -49,9 +86,10 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly now: () => State
   /** Shows `data` in place of what the part shows, in place, if it still shows it. */
   readonly redraw: (part: Part, url: URL, page: Option.Option<ScreenId>, data: unknown) => Effect.Effect<void>
+  readonly state: Overlays
 }) {
   const backend = yield* Navigation
-  const overlays = yield* Ref.make(HashMap.empty<string, Overlay>())
+  const { overlays, epochs } = deps.state
   // One change of the overlays at a time: each reads what the screen shows and redraws it.
   const lock = yield* Semaphore.make(1)
 
@@ -78,9 +116,14 @@ export const make = Effect.fnUntraced(function*(deps: {
       )
     })
 
-  /** The key's overlay, while a part still shows it: one a newer load replaced is over. */
+  /** The key's overlay, while no load reached it and a part still shows it: one a
+   * newer load replaced is over, whatever value it brought. */
   const liveOverlay = (key: string) =>
-    Effect.map(Ref.get(overlays), (all) => Option.filter(HashMap.get(all, key), (overlay) => partsOf(key).some(showsOverlay(overlay))))
+    Effect.gen(function*() {
+      const epoch = epochIn(yield* Ref.get(epochs), key)
+      return Option.filter(HashMap.get(yield* Ref.get(overlays), key), (overlay) =>
+        overlay.epoch === epoch && partsOf(key).some(showsOverlay(overlay)))
+    })
 
   /** Shows the change over the key's data, on every part that shows it. Nothing on
    * screen shows the key: nothing to change. A change that throws is a defect of the
@@ -88,14 +131,15 @@ export const make = Effect.fnUntraced(function*(deps: {
   const apply = (id: RunId, key: string, change: (data: unknown) => unknown) =>
     lock.withPermits(1)(Effect.gen(function*() {
       const live = yield* liveOverlay(key)
+      const epoch = epochIn(yield* Ref.get(epochs), key)
       const start = Option.match(live, {
         onSome: (overlay) => Option.some(overlay),
-        onNone: () => Option.map(Arr.head(partsOf(key)), ({ part }): Overlay => ({ base: part.data, changes: [], shown: part.data })),
+        onNone: () => Option.map(Arr.head(partsOf(key)), ({ part }): Overlay => ({ base: part.data, changes: [], shown: part.data, epoch })),
       })
       for (const overlay of Option.toArray(start)) {
         const changes: ReadonlyArray<Change> = [...overlay.changes, { id, change, kept: false }]
         const shown = yield* Effect.sync(() => compose(overlay.base, changes))
-        yield* Ref.update(overlays, HashMap.set(key, { base: overlay.base, changes, shown } satisfies Overlay))
+        yield* Ref.update(overlays, HashMap.set(key, { base: overlay.base, changes, shown, epoch: overlay.epoch } satisfies Overlay))
         yield* show(key, showsOverlay(overlay), shown)
       }
     }))
@@ -107,7 +151,10 @@ export const make = Effect.fnUntraced(function*(deps: {
   const settle = (id: RunId, key: string, how: Settle) =>
     lock.withPermits(1)(Effect.gen(function*() {
       const mine = Option.filter(HashMap.get(yield* Ref.get(overlays), key), (overlay) => overlay.changes.some((change) => change.id === id))
+      const epoch = epochIn(yield* Ref.get(epochs), key)
       for (const overlay of Option.toArray(mine)) {
+        // A load reached the key since: what it brought is newer, and stays.
+        const replaced = overlay.epoch !== epoch
         const changes = settling[how](overlay.changes, id)
         const next = yield* Match.value(how).pipe(
           Match.when("keep", () => Effect.succeed({ changes, shown: overlay.shown })),
@@ -127,17 +174,18 @@ export const make = Effect.fnUntraced(function*(deps: {
         )
         yield* Ref.update(overlays, (all) =>
           Bool.match(next.changes.some((change) => !change.kept), {
-            onTrue: () => HashMap.set(all, key, { base: overlay.base, changes: next.changes, shown: next.shown }),
+            onTrue: () => HashMap.set(all, key, { base: overlay.base, changes: next.changes, shown: next.shown, epoch: overlay.epoch }),
             onFalse: () => HashMap.remove(all, key),
           }))
-        yield* show(key, showsOverlay(overlay), next.shown)
+        yield* Effect.when(show(key, showsOverlay(overlay), next.shown), Effect.sync(() => !replaced))
       }
     }))
 
   /** A screen just drawn shows the changes still pending over each key it shows, on
    * each part that shows the same data they were made over. */
   const catchUp = lock.withPermits(1)(Effect.gen(function*() {
-    const pending = [...yield* Ref.get(overlays)].filter(([, overlay]) => overlay.changes.some((change) => !change.kept))
+    const all = yield* Ref.get(epochs)
+    const pending = [...yield* Ref.get(overlays)].filter(([key, overlay]) => pendingOf(overlay) && overlay.epoch === epochIn(all, key))
     yield* Effect.forEach(pending, ([key, overlay]) => show(key, ({ part }) => Object.is(part.data, overlay.base), overlay.shown), { discard: true })
   }))
 
