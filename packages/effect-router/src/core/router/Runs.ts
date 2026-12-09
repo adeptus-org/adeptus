@@ -21,9 +21,12 @@ export const latestOf = (told: Told): Option.Option<ActionRunData> =>
  * no change. */
 const intentPatch = (actions: State["actions"], actionKey: string, run: Option.Option<ActionRunData>): Option.Option<State["actions"]> =>
   Option.match(run, {
-    onSome: (run) => Option.some({ ...actions, [actionKey]: { ...run, source: null } }),
+    onSome: (run) => Option.some({ ...actions, [actionKey]: run }),
     onNone: () => Option.map(Option.liftPredicate(actions, Rec.has(actionKey)), ({ [actionKey]: _, ...rest }) => rest),
   })
+
+/** A run as the page's summary of its intent tells it: without what sent it. */
+const withoutSource = (run: ActionRunData): ActionRunData => ({ ...run, source: null })
 
 /** A source's run in `runs`: its latest that may be told, or none. None: no change. */
 const sourcePatch = (runs: State["runs"], source: unknown, run: Option.Option<ActionRunData>): Option.Option<State["runs"]> => {
@@ -69,13 +72,15 @@ export const make = (deps: {
   const untold = (id: RunId) => (others: Told): Told => others.filter((run) => run.id !== id)
 
   /** Shows what a change to a run's groups leaves: the intent's summary, and the
-   * source's run if it has one, in one publication. */
-  const show = (actionKey: string, source: Option.Option<unknown>, change: (others: Told) => Told) =>
+   * source's run if it has one, in one publication. The intent's runs are kept
+   * without their source from the start: what sent them (an element, say) is held
+   * by the source's run alone, which goes with its screen. */
+  const show = (actionKey: string, source: Option.Option<unknown>, change: (run: (run: ActionRunData) => ActionRunData) => (others: Told) => Told) =>
     Effect.suspend(() => {
-      const ofIntent = retell(byIntent, actionKey, change)
-      const ofSource = Option.map(source, (source) => ({ source, run: retell(bySource, source, change) }))
+      const ofIntent = retell(byIntent, actionKey, change(withoutSource))
+      const ofSource = Option.map(source, (source) => ({ source, run: retell(bySource, source, change((run) => run)) }))
       return publishWith(({ actions, runs }) => {
-        const nextActions = intentPatch(actions, actionKey, Option.map(ofIntent, (run) => ({ ...run, source: null })))
+        const nextActions = intentPatch(actions, actionKey, ofIntent)
         const nextRuns = Option.flatMap(ofSource, ({ source, run }) => sourcePatch(runs, source, run))
         return Bool.match(Option.isNone(nextActions) && Option.isNone(nextRuns), {
           onTrue: () => Option.none(),
@@ -86,9 +91,9 @@ export const make = (deps: {
     }).pipe(Effect.withSpan("Router.showRun"))
 
   /** A run as it is now: told for its intent and, if it has one, its source. */
-  const tell = (actionKey: string, source: Option.Option<unknown>, run: ActionRunData) => show(actionKey, source, told(run))
+  const tell = (actionKey: string, source: Option.Option<unknown>, run: ActionRunData) => show(actionKey, source, (as) => told(as(run)))
   /** A run let go of (interrupted): the run before it, if any, speaks again. */
-  const untell = (actionKey: string, source: Option.Option<unknown>, id: RunId) => show(actionKey, source, untold(id))
+  const untell = (actionKey: string, source: Option.Option<unknown>, id: RunId) => show(actionKey, source, () => untold(id))
 
   /** What the buttons of the screen left said goes with it; what still runs stays. */
   const keepPendingRuns = () => {
