@@ -1,6 +1,6 @@
 ---------------------------- MODULE ActionRuns ----------------------------
 (* What the router says of the runs of one action on one page
-   (src/router/core/Router.ts, `runAction`): the page's summary of the intent,
+   (packages/effect-router/src/core/Router.ts, `runAction`): the page's summary of the intent,
    `state.actions[runId]`, and the button's, `state.runs` by `source`.
 
    Every run here is of the same intent on the same page, sent by the same

@@ -1,7 +1,7 @@
 ---------------------------- MODULE Navigations ----------------------------
-(* Who owns the screen: the router's navigations (src/router/core/Router.ts,
+(* Who owns the screen: the router's navigations (packages/effect-router/src/core/Router.ts,
    `decide`, `decideAs`, the `commit` decision's `render`) over the browser's
-   Navigation API with the native precommit (src/router/navigation/
+   Navigation API with the native precommit (packages/effect-router/src/navigation/
    Navigation.ts, `makeBrowser`, `makeRunner`).
 
    Navigations, each started once:

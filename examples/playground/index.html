@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Effect Router</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="layout">
+      <div class="content">
+        <header class="topbar">
+          <nav class="site-nav">
+            <a class="brand" href="/">Effect Router</a>
+            <a href="/activity" data-router-link="nav-activity">Actividad</a>
+            <a href="/inbox" data-router-link="nav-inbox">Bandeja</a>
+          </nav>
+        </header>
+        <main id="view" tabindex="-1"><!--router-view--></main>
+      </div>
+
+      <!-- The demo's controls. Fixed beside the page: what they say changes as
+           navigations run, and none of it moves the page. -->
+      <aside class="sidebar" aria-label="Controles de la demo">
+        <section class="side-block">
+          <h2 class="side-title">Estado del router</h2>
+          <dl class="status">
+            <div><dt>URL</dt><dd id="current-path"></dd></div>
+            <div><dt>Commit</dt><dd id="mode"></dd></div>
+            <div><dt>Datos</dt><dd id="source"></dd></div>
+            <div><dt>Estado</dt><dd id="pending"></dd></div>
+          </dl>
+        </section>
+
+        <fieldset class="side-block" id="session-panel">
+          <legend class="side-title">Sesión</legend>
+          <label><input type="radio" name="user" value="alice" /> Alice</label>
+          <label><input type="radio" name="user" value="bob" /> Bob</label>
+          <label><input type="checkbox" id="hold-alice" /> Retener la respuesta de Alice</label>
+          <p class="side-note">El router sigue la identidad de la sesión: al cambiar, no queda nada de la anterior, ni su respuesta tardía.</p>
+        </fieldset>
+
+        <fieldset class="side-block" id="commit-panel">
+          <legend class="side-title">Modo de commit</legend>
+          <label><input type="radio" name="commit" value="auto" /> Automático</label>
+          <label><input type="radio" name="commit" value="native" /> Nativo (<code>precommitHandler</code>)</label>
+          <label><input type="radio" name="commit" value="emulated" /> Emulado (como Safari)</label>
+          <p class="side-note" id="mode-explained"></p>
+        </fieldset>
+
+        <fieldset class="side-block" id="storage-panel">
+          <legend class="side-title">Almacenamiento del cache</legend>
+          <label><input type="radio" name="storage" value="memory" /> Solo memoria</label>
+          <label><input type="radio" name="storage" value="session" /> sessionStorage (esta pestaña)</label>
+          <label><input type="radio" name="storage" value="local" /> localStorage (todas las pestañas)</label>
+          <p class="side-note">Una Layer de <code>Store</code> sobre el <code>KeyValueStore</code> de Effect.</p>
+          <div class="side-buttons"><button type="button" id="clear-storage">Vaciar el almacenamiento y recargar</button></div>
+        </fieldset>
+
+        <fieldset class="side-block">
+          <legend class="side-title">Próximo pedido al servidor</legend>
+          <label><input type="radio" name="scenario" value="success" checked /> Funciona</label>
+          <label><input type="radio" name="scenario" value="origin" /> Falla en el enlace</label>
+          <label><input type="radio" name="scenario" value="destination" /> Falla en el destino</label>
+          <label><input type="radio" name="scenario" value="action" /> Falla la próxima acción</label>
+        </fieldset>
+
+        <fieldset class="side-block">
+          <legend class="side-title">Otras formas de navegar</legend>
+          <p class="side-note">Todas pasan por el evento <code>navigate</code>.</p>
+          <div class="side-buttons">
+            <button type="button" id="via-navigation">navigation.navigate(Órbita)</button>
+            <button type="button" id="via-location">location.href = Prisma</button>
+            <button type="button" id="via-router">router.navigate(Atlas)</button>
+            <button type="button" id="via-back">Atrás</button>
+            <button type="button" id="via-reload">Recargar datos</button>
+            <button type="button" id="invalidate-projects">ProjectById.invalidate()</button>
+          </div>
+          <p class="side-note">El panel invalida en el mismo <code>Store</code> del que lee el router: la app se lo da a los dos.</p>
+          <p class="side-note result" id="navigate-result"></p>
+        </fieldset>
+      </aside>
+    </div>
+    <!-- async: under npm run dev:ssr the page's response stays open while its
+         resources arrive; the app starts as soon as its code is here, not when the
+         response ends. -->
+    <script type="module" async src="/src/entry.client.ts"></script>
+    <!--router-tail-->
+  </body>
+</html>
