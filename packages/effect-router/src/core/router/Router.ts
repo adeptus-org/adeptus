@@ -106,7 +106,6 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const scope = yield* Scope.Scope
     // Whose data the store holds: the app's session says, the router follows it.
     const session = yield* SessionIdentity
-    const branchRegistry = yield* Branches.registry
     const initialUrl = backend.currentUrl()
     /** Whether an address is the router's: of this origin, and of one of its routes. */
     const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
@@ -130,10 +129,12 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
           initialUrl,
           claims,
           delivers: options.resources !== false,
+          initialGuards: Option.fromUndefinedOr(initialGuards),
           onResourceStarted: options.onResourceStarted,
           onScreenReads: options.onScreenReads,
         }),
       )),
+      Layer.provideMerge(Branches.registryLayer),
     ))
     const { identity } = Context.get(engine, Identity.SessionNow)
     yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
@@ -145,12 +146,12 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     // The one generic part: guards run with the app's services, and loads with what
     // they gave. Built here, with this router's branches; every other piece sees them
     // through `Guarding` and `KeyReads`, apart from the app's services.
-    const branches = yield* Branches.make({ services, initialGuards, branchRegistry }).pipe(Effect.provide(engine))
+    const branches = yield* Branches.make(services).pipe(Effect.provide(engine))
     const pieces = yield* Layer.build(Navigations.layer.pipe(
       Layer.provideMerge(Layer.mergeAll(Following.layer, Optimism.layer, Runs.layer)),
       Layer.provideMerge(Refresh.layer),
       Layer.provideMerge(Resources.layer),
-      Layer.provideMerge(Loads.layer({ generation: Context.get(engine, Generations.Lifetimes).generation, servicesFor: branches.servicesFor, branchesOf: branches.branchesOf, borrow: branches.borrow })),
+      Layer.provideMerge(Loads.layer),
       Layer.provideMerge(Branches.guarding(branches)),
       Layer.provideMerge(Layer.succeedContext(engine)),
     ))

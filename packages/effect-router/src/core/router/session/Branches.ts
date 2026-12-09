@@ -1,7 +1,8 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, MutableRef, Option, RcMap, Ref, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
 import { runGuards } from "../../route/Route"
-import type { GuardedRoute, MountedRoute } from "../../route/Route"
+import type { GuardedRoute } from "../../route/Route"
+import { EngineConfig } from "../Config"
 import { Lifetimes } from "./Generations"
 import { Owners } from "./Owners"
 import { ScreenState } from "../screen/Screens"
@@ -21,22 +22,34 @@ export const registry = RcMap.make({
 
 export type Registry = Effect.Success<typeof registry>
 
+/** The router's registry of guarded scopes. */
+export class BranchRegistry extends Context.Service<BranchRegistry, Registry>()("effect-router/router/BranchRegistry") {}
+
+/** Built before the router's generations, so it is closed after them. */
+export const registryLayer = Layer.effect(BranchRegistry, registry)
+
 /** Where a guarded level's services live: one scope per level, under its parents',
  * held by every attempt, display, action and load that uses it. */
-export const make = Effect.fnUntraced(function*<Services>(deps: {
-  /** The app's services: what a branch's first guards start from. */
-  readonly services: Context.Context<Services>
-  /** What a server's render already acquired for the first screen. */
-  readonly initialGuards: ReadonlyMap<MountedRoute, Context.Context<never>> | undefined
-  readonly branchRegistry: Registry
-}) {
-  const { services, branchRegistry } = deps
+export const make = Effect.fnUntraced(function*<Services>(
+  /** The app's services: what a branch's first guards start from. The one input that
+   * is not a service: it is typed by the app's tree. */
+  services: Context.Context<Services>,
+) {
+  const branchRegistry = yield* BranchRegistry
+  const { initialGuards } = yield* EngineConfig
   const { now } = yield* ScreenState
   const { generation } = yield* Lifetimes
   const { liveOwner } = yield* Owners
   const { shown } = yield* LastShown
   const guarded = new WeakMap<GuardedRoute, Context.Context<Services>>()
   const servicesFor = (at: Found) => guarded.get(at) ?? services
+  /** A level's load, in a scope of its own closed when it ends, with an abort signal
+   * for it and what its branch's guards gave. The one place the loader's erased
+   * requirements meet their services: the tree typed each loader by the app's services
+   * and by what the guards above it add, and those are the ones given here. */
+  const runLoad = (at: Found, load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>) =>
+    Effect.scoped(Effect.flatMap(Effect.abortSignal, (signal) =>
+      load(signal) as Effect.Effect<unknown, unknown, Services | Scope.Scope>).pipe(Effect.provide(servicesFor(at))))
 
   const branches = new WeakMap<GuardedRoute, ReadonlyArray<Scope.Closeable>>()
   const branchesOf = (at: GuardedRoute) => branches.get(at) ?? []
@@ -82,7 +95,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
      * of its own if it has guards. */
     const scopesOf = (at: Found, parents: ReadonlyArray<Scope.Closeable>): Effect.Effect<ReadonlyArray<Scope.Closeable>> =>
       // What a server's render already acquired for the first screen is used as it is.
-      Option.match(Option.filter(Option.fromNullishOr(deps.initialGuards?.get(at.route)), () => initial), {
+      Option.match(Option.filter(Option.flatMap(initialGuards, (given) => Option.fromUndefinedOr(given.get(at.route))), () => initial), {
         onSome: (context) => Effect.sync(() => reuse(at, Context.merge(services, context), parents)),
         onNone: () =>
           Bool.match(at.route.guards.length > 0, {
@@ -121,7 +134,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     })
   }))
 
-  return { guarded, servicesFor, branchesOf, borrow, guardBranch, mountBranches }
+  return { guarded, runLoad, branchesOf, borrow, guardBranch, mountBranches }
 })
 
 export type Branches<Services> = Effect.Success<ReturnType<typeof make<Services>>>
@@ -136,11 +149,26 @@ export class Guarding extends Context.Service<Guarding, {
   readonly mountBranches: (leases: ReadonlyArray<Scope.Closeable>, id: NavigationId) => Effect.Effect<void>
 }>()("effect-router/router/Guarding") {}
 
-/** This router's branches, as the navigations use them. */
+/** A branch's services as the loads see them, apart from the app's: a level's load run
+ * with what its guards gave, and the guarded scopes a load borrows until it ends. */
+export class BranchServices extends Context.Service<BranchServices, {
+  readonly runLoad: (at: Found, load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>) => Effect.Effect<unknown, unknown>
+  readonly branchesOf: (at: GuardedRoute) => ReadonlyArray<Scope.Closeable>
+  readonly borrow: (leases: ReadonlyArray<Scope.Closeable>) => Effect.Effect<void, never, Scope.Scope>
+}>()("effect-router/router/BranchServices") {}
+
+/** This router's branches, as the navigations and the loads use them. */
 export const guarding = <Services>(branches: Branches<Services>) =>
-  Layer.succeed(Guarding, {
-    guardBranch: branches.guardBranch,
-    isGuarded: (at) => branches.guarded.has(at),
-    branchesOf: branches.branchesOf,
-    mountBranches: branches.mountBranches,
-  })
+  Layer.mergeAll(
+    Layer.succeed(Guarding, {
+      guardBranch: branches.guardBranch,
+      isGuarded: (at) => branches.guarded.has(at),
+      branchesOf: branches.branchesOf,
+      mountBranches: branches.mountBranches,
+    }),
+    Layer.succeed(BranchServices, {
+      runLoad: branches.runLoad,
+      branchesOf: branches.branchesOf,
+      borrow: branches.borrow,
+    }),
+  )

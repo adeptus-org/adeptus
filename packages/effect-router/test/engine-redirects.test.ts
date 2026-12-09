@@ -43,6 +43,7 @@ const redirecting = (told: Queue.Queue<Told>) =>
         initialUrl,
         claims: (url) => url.pathname.startsWith("/app"),
         delivers: true,
+        initialGuards: Option.none(),
         onResourceStarted: undefined,
         onScreenReads: undefined,
       }),
