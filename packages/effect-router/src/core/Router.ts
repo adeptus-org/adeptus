@@ -15,7 +15,6 @@ import {
   MutableRef,
   Option,
   Predicate,
-  PubSub,
   Record as Rec,
   Ref,
   Result,
@@ -72,13 +71,13 @@ import * as Shipped from "./router/Shipped"
 import * as ResourceReads from "./router/ResourceReads"
 import * as Persistence from "./router/Persistence"
 import * as Resources from "./router/Resources"
-import type { BindingUpdate, Started } from "./router/Resources"
+import type { Started } from "./router/Resources"
 import * as Refresh from "./router/Refresh"
 import * as Runs from "./router/Runs"
+import * as Following from "./router/Following"
 import type { Received } from "./router/Shipped"
 import { decoded } from "./router/Entry"
-import type { Changed } from "./router/Screens"
-import { hasLayouts, isScreen, loadedAgain, pageOf } from "./router/Parts"
+import { isScreen, loadedAgain, pageOf } from "./router/Parts"
 import type {
   ActionErrorData,
   ActionRunData,
@@ -91,7 +90,6 @@ import type {
   LoadErrorData,
   OriginError,
   OriginErrorData,
-  Part,
   Pending,
   RouterState,
   ScreenData,
@@ -971,88 +969,20 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     })
 
     const { refreshBehind } = yield* Refresh.make({ now, liveOwner, read, persistData, acceptRead, refreshResources })
+    const { catchUp } = yield* Following.make({
+      now,
+      modify,
+      generation,
+      screenFibers,
+      mounted,
+      liveOwner,
+      boundKeys,
+      planBindings,
+      startJobs,
+      refreshBehind,
+    })
     const { byIntent, bySource, tellIn, untellIn, keepPendingRuns, showIntent, showSource } = Runs.make({ now, publishWith })
 
-    // A key written anywhere (a load, a revalidation, a change the app made) reaches
-    // the screen that shows it, in place.
-
-    /** A part of the screen as a key's new value leaves it: its data, if the key is
-     * its own (its resources then follow from the data, bound again), and each of its
-     * resources that reads the key. None if nothing of it changed. */
-    const told = <P extends Part>(part: P, key: string, data: unknown, plans: ReadonlyMap<object, BindingUpdate>) => {
-      const owner = mounted.get(part.params)
-      const arrived = Array.from(owner?.resources ?? [])
-        .filter(([name, entry]) =>
-          entry === key && !Option.exists(Option.fromUndefinedOr(part.resources[name]), (shown) => shown._tag === "Ready" && shown.value === data))
-        .map(([name]) => [name, { _tag: "Ready", value: data }] as const)
-      const resources = arrived.length ? { ...part.resources, ...Object.fromEntries(arrived) } : part.resources
-      const plan = plans.get(part.params)
-      if (part.key === key && !Object.is(part.data, data) && plan && plan.owner === owner) {
-        const changed = { ...part, data, resources }
-        const update = plan.apply(changed)
-        return Option.some({ part: { ...changed, resources: update.resources }, jobs: update.jobs })
-      }
-      return Option.map(Option.liftPredicate({ ...part, resources }, () => arrived.length > 0), (part) => ({ part, jobs: [] }))
-    }
-
-    const onChange = Effect.fn("Router.onChange")(function*(key: string): Effect.fn.Return<void> {
-      for (const held of Option.toArray(store.peek(key))) {
-        const shown = now().screen
-        const url = new URL(shown.href, backend.currentUrl())
-        const plans = new Map<object, BindingUpdate>()
-        const preparePart = Effect.fnUntraced(function*(part: Part, page: Option.Option<ScreenId>) {
-          if (part.key !== key || Object.is(part.data, held.data)) return
-          for (const owner of Option.toArray(liveOwner(part))) {
-            plans.set(part.params, yield* planBindings(owner, url, page, held.data, false))
-          }
-        })
-        for (const part of layoutsOf(shown)) yield* preparePart(part, Option.none())
-        for (const part of Option.toArray(pageOf(shown))) yield* preparePart(part, Option.some(part.screenId))
-        yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
-          if (!hasLayouts(screen) || !Option.exists(store.peek(key), (latest) => Object.is(latest.data, held.data))) return [[], Option.none()]
-          const layouts = screen.layouts.map((layout) => ({ layout, change: told(layout, key, held.data, plans) }))
-          const page = Option.flatMap(pageOf(screen), (page) => told(page, key, held.data, plans))
-          const changes = [...layouts.flatMap(({ change }) => Option.toArray(change)), ...Option.toArray(page)]
-          if (!changes.length) return [[], Option.none()]
-          return [changes.flatMap(({ jobs }) => jobs), Option.some({ screen: {
-            ...Option.match(page, { onNone: () => screen, onSome: ({ part }) => part }),
-            layouts: layouts.map(({ layout, change }) => Option.match(change, { onNone: () => layout, onSome: ({ part }) => part })),
-          } })]
-        }, startJobs)
-      }
-    })
-    // An asynchronous argument encoder for one key must not block subsequent writes
-    // (including a newer value for that key). Screen work starts immediately.
-    const followChange = (key: string) => FiberSet.run(screenFibers, onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
-    /** Tells a screen just committed of what its keys hold now: its data, its layouts'
-     * and its resources'. A key that did not change since it was read changes nothing. */
-    const catchUp = (screen: ScreenData) => {
-      const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
-      const keys = new Set(parts.flatMap((part) => [part.key, ...boundKeys(part)]))
-      return Effect.forEach(keys, followChange, { discard: true })
-    }
-    const changes = yield* store.changes
-    yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), followChange))), scope)
-    // A key made old by anyone (a query's `invalidate`): what the screen shows of it
-    // loads again now, behind it, and its change reaches the screen in place.
-    const visibleKey = (key: string) => {
-      const screen = now().screen
-      const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
-      return parts.some((part) => part.key === key || boundKeys(part).includes(key))
-    }
-    yield* store.retainWhile(visibleKey)
-    const expirations = yield* store.expirations
-    yield* Effect.forkIn(
-      detached(Effect.forever(Effect.flatMap(PubSub.take(expirations), (key) =>
-        Effect.when(
-          Effect.suspend(() => Effect.forkIn(refreshBehind, generation().scope)),
-          Effect.sync(() => visibleKey(key)),
-        ).pipe(
-          // The loop outlives one key's failure: the next key made old is still followed.
-          Effect.catchCause(reportBackground("A key made old could not be loaded again")),
-        )))),
-      scope,
-    )
 
     // Actions -----------------------------------------------------------------
 
