@@ -111,7 +111,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { read } = deps.loads
   const { startResources, bindResources, readyScreen, acceptRead, revalidate } = deps.resources
   const { seedFromEntry } = deps.persistence
-  const { shippedForFirst, failedForFirst, onceForFirst } = deps.shipped
+  const shippedFirst = deps.shipped.first
   const { keepPendingRuns } = deps.runs
   const { catchUp } = deps.following
   /** What the renderer needs to draw a screen, got ready before it is committed. No
@@ -462,9 +462,9 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       const key = dataKeyOf(at, url)
       // The server's own answer: what it drew this screen with, even on a reload of
       // the document (a new document, a new render). A form posted is not it.
-      const shipped = Option.filter(Option.fromUndefinedOr(onceForFirst.get(key)), () => first && Option.isNone(formData))
+      const shipped = Option.filter(shippedFirst.onceOf(key), () => first && Option.isNone(formData))
       return Effect.result(
-        Option.match(Option.filter(Option.fromUndefinedOr(failedForFirst.get(key)), () => first), {
+        Option.match(Option.filter(shippedFirst.failureOf(key), () => first), {
           onSome: (failure) => Effect.fail(failure),
           onNone: () =>
             Option.match(shipped, {
@@ -474,7 +474,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         }),
       ).pipe(
         Effect.map(Result.map((answer): CacheRead =>
-          Bool.match(first && answer.source === "stale-cache" && shippedForFirst.has(key), {
+          Bool.match(first && answer.source === "stale-cache" && shippedFirst.wasShipped(key), {
             onTrue: () => ({ ...answer, source: "cache" as const }),
             onFalse: () => answer,
           })

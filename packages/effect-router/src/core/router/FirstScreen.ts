@@ -29,7 +29,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { routes, initialUrl, firstId } = deps
   const { decideAs, ownRequest } = deps.navigations
   const { keptData } = deps.persistence
-  const { failedForFirst, onceForFirst } = deps.shipped
+  const { first: shippedFirst } = deps.shipped
   // The first screen of the document. With data its entry kept (a reload, a
   // traversal into a fresh document) that is drawn at once and loaded again
   // behind it, so the router waits for it here: nothing reaches the network.
@@ -38,12 +38,12 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   // loadingView, and the data replaces it when it comes.
   // Numbered before the history was listened to (`firstId`): whatever came after it is newer.
   const firstDrawn = yield* Deferred.make<void>()
-  yield* Effect.addFinalizer(() => Effect.andThen(Effect.sync(() => onceForFirst.clear()), Deferred.interrupt(firstDrawn)))
+  yield* Effect.addFinalizer(() => Effect.andThen(Effect.sync(shippedFirst.end), Deferred.interrupt(firstDrawn)))
 
   const first = decideAs({ ...ownRequest(backend.activation()), url: initialUrl, initial: true }, firstId).pipe(
     Effect.flatMap(rendering),
     // The server's no-store answers were for this decision alone: they go however it ends.
-    Effect.onExit((exit) => Effect.andThen(Effect.sync(() => onceForFirst.clear()), Deferred.done(firstDrawn, exit))),
+    Effect.onExit((exit) => Effect.andThen(Effect.sync(shippedFirst.end), Deferred.done(firstDrawn, exit))),
   )
   // At hand: in the entry, in the store's storage (a reload over sessionStorage or
   // localStorage), or shipped by a server's render. A first screen whose every level is
@@ -57,7 +57,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     })
   /** Whether a server's render answered the level for this first screen: its no-store
    * answer, or its failure, ready to draw. */
-  const shippedNow = (at: Found) => onceForFirst.has(dataKeyOf(at, initialUrl)) || failedForFirst.has(dataKeyOf(at, initialUrl))
+  const shippedNow = (at: Found) =>
+    Option.isSome(shippedFirst.onceOf(dataKeyOf(at, initialUrl))) || Option.isSome(shippedFirst.failureOf(dataKeyOf(at, initialUrl)))
   /** The page: also what its history entry kept of it. */
   const pageAtHand = (page: Found) =>
     Effect.gen(function*() {

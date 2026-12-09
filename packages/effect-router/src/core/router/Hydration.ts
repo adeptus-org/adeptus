@@ -1,4 +1,4 @@
-import { Array as Arr, Clock, Deferred, Effect, Match as Matching, MutableRef, Option, Schema, Scope, Stream } from "effect"
+import { Array as Arr, Clock, Effect, Match as Matching, MutableRef, Option, Schema, Scope, Stream } from "effect"
 import { LoadDefect, LoadFailed } from "../errors"
 import * as Query from "../Query"
 import { matchChain } from "../Route"
@@ -13,7 +13,7 @@ import { dataKeyOf } from "./Addresses"
 import { decoded } from "./Entry"
 import { branchOf, queryAt } from "./Loads"
 import type * as Shipped from "./Shipped"
-import type { Hydrate, Received } from "./Shipped"
+import type { Hydrate } from "./Shipped"
 import type { Found } from "./State"
 
 // What a server's render shipped for the first screen: each entry its layouts and
@@ -30,7 +30,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
   const { routes, initialUrl, identity } = deps
-  const { adopt, reserved, releaseReserved, shippedForFirst, failedForFirst, onceForFirst } = deps.shipped
+  const { accept, first, reserve, arrive, releaseReserved } = deps.shipped
 
   /** A resource of a level whose data was shipped: adopted too, if it came fresh with it. */
   const adoptResource = Effect.fnUntraced(function*(entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, asked: AnyRouteQuery) {
@@ -38,14 +38,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     const shipped = Option.flatMap(key, (key) => Option.map(Arr.findFirst(entries, (entry) => entry.key === key), (entry) => ({ key, entry })))
     for (const { key, entry } of Option.toArray(shipped)) {
       yield* Matching.valueTags(entry.result, {
-        // The key's version before the answer is decoded: a write made meanwhile stays.
-        Success: ({ value }) =>
-          Effect.gen(function*() {
-            const version = yield* store.version(key)
-            for (const one of Option.toArray(yield* decoded(Schema.toCodecJson(asked.source.definition.success), value))) {
-              yield* adopt(key, asked, { entry, receivedAt }, one, version)
-            }
-          }),
+        Success: ({ value }) => accept(key, asked, { entry, receivedAt }, value, Option.none()),
         Failure: () => Effect.void,
         Defect: () => Effect.void,
       })
@@ -80,7 +73,7 @@ export const make = Effect.fnUntraced(function*(deps: {
         yield* Effect.when(
           Effect.andThen(
             Effect.sync(() => {
-              onceForFirst.set(key, { value: one })
+              first.once(key, one)
             }),
             adoptResourcesOf(shipped.entries, Option.fromUndefinedOr(shipped.receivedAt), at, one),
           ),
@@ -100,7 +93,7 @@ export const make = Effect.fnUntraced(function*(deps: {
         (entry) => ({ asked, entry }),
       ))
     // Read by a layout and its page alike: taken once.
-    const once = Option.flatMap(Option.filter(queryAt(at, initialUrl), () => !onceForFirst.has(key)), (asked) =>
+    const once = Option.flatMap(Option.filter(queryAt(at, initialUrl), () => Option.isNone(first.onceOf(key))), (asked) =>
       Option.map(
         Arr.findFirst(shipped.initialData ?? [], (datum) => datum.key === key && datum.query === asked.source.definition.name),
         (datum) => ({ asked, datum }),
@@ -115,23 +108,19 @@ export const make = Effect.fnUntraced(function*(deps: {
         Matching.valueTags(entry.result, {
           Defect: () =>
             Effect.sync(() => {
-              failedForFirst.set(key, LoadDefect.fromServer(at.route.id))
+              first.failed(key, LoadDefect.fromServer(at.route.id))
             }),
           Failure: ({ error }) =>
             Effect.map(decoded(Schema.toCodecJson(asked.source.definition.error), error), (error) => {
-              for (const failure of Option.toArray(error)) failedForFirst.set(key, new LoadFailed({ routeId: at.route.id, error: failure }))
+              for (const failure of Option.toArray(error)) first.failed(key, new LoadFailed({ routeId: at.route.id, error: failure }))
             }),
-          // The key's version before the answer is decoded: a write made meanwhile is
-          // newer, and stays. Only an answer put in the store is the first screen's,
-          // with the resources shipped beside it.
+          // Only an answer put in the store is the first screen's, with the resources
+          // shipped beside it: a write made while it was decoded is newer, and stays.
           Success: ({ value }) =>
             Effect.gen(function*() {
-              const version = yield* store.version(key)
-              for (const one of Option.toArray(yield* decoded(Schema.toCodecJson(asked.source.definition.success), value))) {
-                if (yield* adopt(key, asked, { entry, receivedAt }, one, version)) {
-                  shippedForFirst.add(key)
-                  yield* adoptResourcesOf(entries, receivedAt, at, one)
-                }
+              for (const one of Option.toArray(yield* accept(key, asked, { entry, receivedAt }, value, Option.none()))) {
+                first.shipped(key)
+                yield* adoptResourcesOf(entries, receivedAt, at, one)
               }
             }),
         }),
@@ -150,23 +139,13 @@ export const make = Effect.fnUntraced(function*(deps: {
    * as it arrives in the same response, from its render and its session only. */
   const reserveLate = Effect.fnUntraced(function*(shipped: Hydrate) {
     for (const { key } of shipped.pending ?? []) {
-      reserved.set(key, { arrived: yield* Deferred.make<Option.Option<Received>>(), version: yield* store.version(key) })
+      yield* reserve(key)
     }
     const take = (late: ReceivedLate) =>
-      Effect.suspend(() =>
-        Option.match(
-          Option.filter(Option.fromUndefinedOr(reserved.get(late.entry.key)), () =>
-            late.render === shipped.render && late.identity === MutableRef.get(identity)),
-          {
-            onNone: () => Effect.void,
-            onSome: (reservation) =>
-              Effect.flatMap(Clock.currentTimeMillis, (now) =>
-                Deferred.succeed(reservation.arrived, Option.some({
-                  entry: late.entry,
-                  receivedAt: Option.some(late.receivedAt ?? now),
-                }))),
-          },
-        )
+      Effect.when(
+        Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          arrive(late.entry.key, { entry: late.entry, receivedAt: Option.some(late.receivedAt ?? now) })),
+        Effect.sync(() => late.render === shipped.render && late.identity === MutableRef.get(identity)),
       )
     // Once the response has ended (or was cut, or this session is no longer the one it
     // was for), what never came is released, and loaded as any other.
