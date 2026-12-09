@@ -1,20 +1,22 @@
-import { Array as Arr, Boolean as Bool, Effect, Match, Option, Ref } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option, Ref } from "effect"
 import { cacheOwner, contractMismatch } from "../../core/cache/CacheKey"
 import type { Landed, Landing } from "../../core/cache/CachePort"
 import { spent } from "../../core/cache/CacheContract"
 import type { ReadOptions } from "../../core/cache/CacheContract"
-import type { Entries } from "./Entries"
+import { SessionEntries } from "./Entries"
 import { fitting } from "./Held"
 import { entryOf, touchedSince } from "./State"
 import type { Entry, Held } from "./State"
-import type { Writes } from "./Writes"
+import { SessionWrites } from "./Writes"
 
 // What becomes of a load's answer, under its key's lock.
 
 /** How many times a load made old in flight starts again before it settles for its answer. */
 export const MAX_RELOADS = 3
 
-export const make = (entries: Entries, writes: Writes) => {
+export const make = Effect.gen(function*() {
+  const entries = yield* SessionEntries
+  const writes = yield* SessionWrites
   const { state, now, peekEntry, answering, readsCurrent } = entries
   const { write, revoked, inputsOf } = writes
 
@@ -96,4 +98,13 @@ export const make = (entries: Entries, writes: Writes) => {
         ),
     })
   })
+})
+
+/** How a load's answer lands in one session's entries. */
+export interface Landings {
+  readonly commit: Effect.Success<typeof make>
 }
+
+export class SessionLandings extends Context.Service<SessionLandings, Landings>()("effect-router/cache/SessionLandings") {}
+
+export const layer = Layer.effect(SessionLandings, Effect.map(make, (commit) => ({ commit })))

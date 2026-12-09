@@ -1,18 +1,23 @@
-import { Boolean as Bool, Effect, Match, Option, Ref } from "effect"
+import { Boolean as Bool, Context, Effect, Layer, Match, Option, Ref } from "effect"
 import { cacheOwner } from "../../core/cache/CacheKey"
 import { Lookup } from "../../core/cache/Cache"
 import type { Codec, ReadOptions } from "../../core/cache/CacheContract"
-import type { Entries } from "./Entries"
+import { SessionEntries } from "./Entries"
+import { SessionContracts } from "./Contracts"
 import { fits, readHeld } from "./Held"
+import { SessionStorage } from "../Persistence"
 import type * as Durable from "../Persistence"
 import { entryOf, heldOf, holding, touchedSince, withEntry, withReads } from "./State"
 import type { Held } from "./State"
 
 // What a read finds before it loads: memory, or what the storage kept, put in memory.
 
-type Storage = Pick<Effect.Success<ReturnType<typeof Durable.open>>, "versionIs" | "storedReadsCurrent" | "fromStore">
+type Storage = Pick<Durable.Storage, "versionIs" | "storedReadsCurrent" | "fromStore">
 
-export const make = (entries: Entries, durable: Storage, checkReader: (name: string, options: ReadOptions) => Effect.Effect<void>) => {
+export const make = Effect.gen(function*() {
+  const entries = yield* SessionEntries
+  const durable: Storage = yield* SessionStorage
+  const { checkReader } = yield* SessionContracts
   const { state, now, used, serially, peekEntry, entryNow, answering, builtFromOf } = entries
   const { versionIs, fromStore } = durable
 
@@ -102,4 +107,10 @@ export const make = (entries: Entries, durable: Storage, checkReader: (name: str
   })
 
   return { lookup }
-}
+})
+
+export type Lookups = Effect.Success<typeof make>
+
+export class SessionLookups extends Context.Service<SessionLookups, Lookups>()("effect-router/cache/SessionLookups") {}
+
+export const layer = Layer.effect(SessionLookups, make)

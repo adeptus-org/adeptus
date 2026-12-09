@@ -1,6 +1,6 @@
-import { Boolean as Bool, Effect, HashMap, Option, Ref, Schema } from "effect"
-import type { Entries } from "./Entries"
-import { expiryNames } from "../Persistence"
+import { Boolean as Bool, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
+import { SessionEntries } from "./Entries"
+import { expiryNames, SessionStorage } from "../Persistence"
 import type * as Durable from "../Persistence"
 import { entryOf, heldOf, holding, noReads, touching, withEntry, withReads } from "./State"
 import type { Entry } from "./State"
@@ -8,9 +8,11 @@ import type { Entry } from "./State"
 // What writes a key: its version, memory and the storage, as one step; or, for a
 // `no-store` answer, its mark that nothing is held or stored of it.
 
-type Storage = Pick<Effect.Success<ReturnType<typeof Durable.open>>, "version" | "nextVersion" | "setVersion" | "unstore" | "epochsOf" | "save">
+type Storage = Pick<Durable.Storage, "version" | "nextVersion" | "setVersion" | "unstore" | "epochsOf" | "save">
 
-export const make = (entries: Entries, durable: Storage) => {
+export const make = Effect.gen(function*() {
+  const entries = yield* SessionEntries
+  const durable: Storage = yield* SessionStorage
   const { state, used, entryNow, tell } = entries
   const { version, nextVersion, setVersion, unstore, epochsOf } = durable
 
@@ -83,6 +85,10 @@ export const make = (entries: Entries, durable: Storage) => {
   })
 
   return { inputsOf, revoked, write }
-}
+})
 
-export type Writes = ReturnType<typeof make>
+export type Writes = Effect.Success<typeof make>
+
+export class SessionWrites extends Context.Service<SessionWrites, Writes>()("effect-router/cache/SessionWrites") {}
+
+export const layer = Layer.effect(SessionWrites, make)

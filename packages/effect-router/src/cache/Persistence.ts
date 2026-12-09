@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Exit, Option, PrimaryKey, Record, Schema } from "effect"
+import { Boolean as Bool, Context, Effect, Exit, Layer, Option, PrimaryKey, Record, Schema } from "effect"
 import { KeyValueStore, Persistable, Persistence } from "effect/persistence"
 import type { Random } from "effect"
 import { VersionToken } from "../core/cache/CacheContract"
@@ -136,3 +136,10 @@ export const open = Effect.fnUntraced(function*(
   })).pipe(unkept("A key's value could not be written to the storage"))
   return { version, nextVersion, setVersion, versionIs, epochsOf, currentEpochs, storedReadsCurrent, fromStore, unstore, nextEpoch, setEpoch, save }
 })
+
+export type Storage = Effect.Success<ReturnType<typeof open>>
+
+/** One session's storage, as its pieces read it: each names only what it uses. */
+export class SessionStorage extends Context.Service<SessionStorage, Storage>()("effect-router/cache/SessionStorage") {}
+
+export const layer = (...given: Parameters<typeof open>) => Layer.effect(SessionStorage, open(...given))
