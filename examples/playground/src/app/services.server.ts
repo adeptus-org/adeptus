@@ -1,7 +1,7 @@
 import { Layer, Option } from "effect"
 import { Session } from "effect-router"
 import type { WebRouter } from "effect-router/web"
-import { ApiOrigin, HoldAlice, NextScenario, ProjectApiFake } from "../playground/api.fake"
+import { ApiOrigin, ApiTransport, HoldAlice, NextScenario, ProjectApiFake } from "../playground/api.fake"
 import type { app } from "./app"
 import { SignedIn, userFromCookie } from "./session"
 
@@ -11,11 +11,12 @@ import { SignedIn, userFromCookie } from "./session"
  * request is for, from the demo's cookie as the client's session writes it. The render
  * carries that identity; a client of another session adopts none of it.
  */
-export const servicesForRequest = (request: Request) => {
+export const servicesForRequest = (request: Request, transport: ApiTransport = (url, init) => fetch(url, init)) => {
   const user = userFromCookie(request.headers.get("cookie"))
   return ProjectApiFake.pipe(
     Layer.provide(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(user), HoldAlice.layer)),
     Layer.provide(Layer.succeed(ApiOrigin, new URL(request.url).origin)),
+    Layer.provide(Layer.succeed(ApiTransport, transport)),
     Layer.merge(Session.fixed(user)),
   )
 }

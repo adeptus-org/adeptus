@@ -73,10 +73,13 @@ const Refusal = Schema.Struct({
 
 const UNREACHED = "No se pudo contactar con el servidor."
 
-const askAt = (url: string, init?: RequestInit) =>
+export type ApiTransport = (url: string, init?: RequestInit) => Promise<Response>
+export const ApiTransport = Context.Reference<ApiTransport>("demo/ApiTransport", { defaultValue: () => (url, init) => fetch(url, init) })
+
+const askAt = (transport: ApiTransport, url: string, init?: RequestInit) =>
   Effect.tryPromise({
     try: async (signal): Promise<Answer> => {
-      const response = await fetch(url, { ...init, signal })
+      const response = await transport(url, { ...init, signal })
       // A 304 has no body: the browser hands over the cached one with a 200.
       const body: unknown = response.status === 204 ? null : await response.json()
       return { ok: response.ok, status: response.status, response, body }
@@ -107,7 +110,8 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | Signe
     const signedIn = yield* SignedIn
     const hold = yield* HoldAlice
     const origin = yield* ApiOrigin
-    const ask = (path: string, init?: RequestInit) => askAt(origin + path, init)
+    const transport = yield* ApiTransport
+    const ask = (path: string, init?: RequestInit) => askAt(transport, origin + path, init)
     // A scenario other than success is spent by the call it is meant for.
     const next = (forAction: boolean) =>
       Ref.modify(scenario, (now) =>

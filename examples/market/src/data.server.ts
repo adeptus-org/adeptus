@@ -12,8 +12,10 @@ const request = Effect.fn("Coinbase.get")(function*<A>(path: string, schema: Sch
     try: async (signal) => {
       const response = await fetch(productsUrl + path, {
         signal: AbortSignal.any([signal, ctx.signal]),
-        cache: ctx.cache,
+        // Workers use the default HTTP cache policy when the option is omitted.
+        cache: ctx.cache === "default" ? undefined : ctx.cache,
         credentials: "omit",
+        headers: { "user-agent": "EffectRouter-Market/0.1" },
       })
       if (!response.ok) {
         await response.body?.cancel()

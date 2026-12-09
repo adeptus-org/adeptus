@@ -112,7 +112,7 @@ export const tree = Route.tree([
       {
         id: "build-a-link",
         title: "Build a link from a route",
-        body: "Pass the route and its typed arguments to the tree. Changing its path in the tree updates every link built this way. Inside a view, `page.href` uses the mounted tree. For an encoder that can fail, `tree.hrefEffect` exposes the failure in the Effect error channel.",
+        body: "Pass the route and its typed arguments to the tree. Changing its path in the tree updates every link built this way. Inside a view, `page.href` uses the mounted tree. For an encoder that can fail, `tree.link` exposes the failure in the Effect error channel.",
         file: "links.ts",
         code: `import { project, tree } from "./routes"
 

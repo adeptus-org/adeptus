@@ -47,16 +47,17 @@ describe("REST público", () => {
     expect(await inStore(Effect.flip(MarketById.get({ id })))).toMatchObject({ kind: "network", status: null })
   })
 
-  it("pasa cache y signal al transporte y comunica la política HTTP al router", async () => {
+  it.each([["default", undefined], ["no-cache", "no-cache"]] as const)("aplica la política %s al fetch del proveedor y comunica su respuesta al router", async (cache, expected) => {
     const response = Response.json(marketIds.map(product), { headers: { "cache-control": "public, max-age=5" } })
     const fetch = vi.fn(async () => response)
     vi.stubGlobal("fetch", fetch)
     const respond = vi.fn()
-    const options = { signal: new AbortController().signal, cache: "no-cache" as const, respond }
+    const options = { signal: new AbortController().signal, cache, respond }
     const list = await Effect.runPromise(fetchList({}, options))
     expect(list.map((m) => m.id)).toEqual(marketIds)
     expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/products$/), expect.objectContaining({
-      cache: "no-cache", credentials: "omit", signal: expect.any(AbortSignal),
+      cache: expected, credentials: "omit", signal: expect.any(AbortSignal),
+      headers: { "user-agent": "EffectRouter-Market/0.1" },
     }))
     expect(respond).toHaveBeenCalledWith(response)
   })

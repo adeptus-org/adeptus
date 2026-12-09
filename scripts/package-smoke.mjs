@@ -4,8 +4,9 @@ import { existsSync } from "node:fs"
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { demos, runPackagedDemo } from "./packaged-demo.mjs"
 
 const require = createRequire(import.meta.url)
 const framework = fileURLToPath(new URL("../packages/effect-router/", import.meta.url))
@@ -15,26 +16,9 @@ const vp = join(dirname(require.resolve("vite-plus/package.json")), "bin/vp")
 const tsc = join(dirname(require.resolve("typescript/package.json")), "bin/tsc")
 const sandbox = await mkdtemp(join(tmpdir(), "effect-router-consumers-"))
 const consumer = join(sandbox, "consumer")
-const excluded = new Set(["node_modules", "dist", ".vp", ".vite", ".vite-temp", ".wrangler", ".cloudflare", ".DS_Store"])
 
 function node(cwd, ...args) {
   execFileSync(process.execPath, args, { cwd, stdio: "inherit" })
-}
-
-async function buildExample(name, tarball) {
-  const directory = join(sandbox, name)
-  await cp(new URL(`../examples/${name}/`, import.meta.url), directory, {
-    recursive: true,
-    filter: source => !excluded.has(basename(source)),
-  })
-  const path = join(directory, "package.json")
-  const project = JSON.parse(await readFile(path, "utf8"))
-  assert.ok(project.dependencies[manifest.name], `${name} must declare ${manifest.name}`)
-  project.dependencies[manifest.name] = "file:" + tarball
-  project.packageManager ??= workspace.packageManager
-  await writeFile(path, JSON.stringify(project))
-  node(directory, vp, "install", "--prefer-offline", "--no-frozen-lockfile")
-  node(directory, join(directory, "node_modules/vite-plus/bin/vp"), "run", "build")
 }
 
 try {
@@ -104,8 +88,8 @@ try {
   node(consumer, "--test", "pilot/pilot.test.ts")
   node(consumer, "adapter.ts")
   console.log("Tarball verified in an external application, with and without the Vite adapter.")
-  for (const name of ["docs", "playground", "market", "supply"]) {
-    await buildExample(name, join(consumer, tarballs[0]))
+  for (const name of demos) {
+    await runPackagedDemo(name, join(consumer, tarballs[0]), ["build"])
   }
 } finally {
   await rm(sandbox, { recursive: true, force: true })

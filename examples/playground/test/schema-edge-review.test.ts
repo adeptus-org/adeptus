@@ -1,11 +1,11 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect"
-import { EventEmitter } from "node:events"
 import { afterEach, expect, it, vi } from "vite-plus/test"
 import { ProjectApi } from "../src/app/api"
 import { atlasId, Project } from "../src/app/projects/domain"
 import { SignedIn } from "../src/app/session"
 import { HoldAlice, NextScenario, ProjectApiFake } from "../src/playground/api.fake"
-import { projectsApi } from "../src/playground/backend/projects"
+import { matchesEtag } from "../src/playground/backend/etag"
+import { memoryCatalog, projectsApi } from "../src/playground/backend/projects"
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -43,13 +43,15 @@ it("fallo de red del catálogo llega como error recuperable, no como Die", async
 })
 
 it("server rechaza JSON null antes de la escritura del titulo", async () => {
-  vi.useFakeTimers()
-  const request = Object.assign(new EventEmitter(), { method: "POST", url: "/api/projects/" + atlasId + "/title" })
-  const response = { statusCode: 200, setHeader: vi.fn(), end: vi.fn() }
-  const handle = projectsApi()
-  handle(request as never, response as never, () => {})
-  request.emit("data", Buffer.from("null"))
-  request.emit("end")
-  await vi.runAllTimersAsync()
-  expect(response.statusCode).toBeGreaterThanOrEqual(400)
+  const request = new Request("https://app.test/api/projects/" + atlasId + "/title", { method: "POST", body: "null" })
+  const response = await projectsApi(request, memoryCatalog())
+  expect(response.status).toBe(400)
+})
+
+it("recognizes a cached representation when edge compression weakens its ETag", () => {
+  expect(matchesEtag('W/"abc"', '"abc"')).toBe(true)
+  expect(matchesEtag('"old", W/"abc"', '"abc"')).toBe(true)
+  expect(matchesEtag('W/"old"', '"abc"')).toBe(false)
+  expect(matchesEtag("*", '"abc"')).toBe(true)
+  expect(matchesEtag(null, '"abc"')).toBe(false)
 })
