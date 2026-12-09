@@ -1,10 +1,10 @@
 import { Boolean as Bool, Effect, MutableRef, Option } from "effect"
-import type { CacheSession, CacheShape, Landed } from "./Cache"
+import type { CacheSession, CacheShape, Landed } from "./CachePort"
 import { cacheOwner, contractMismatch } from "./CacheKey"
 import { Lookup } from "./CacheLookup"
 import type { Freshness } from "./Freshness"
 import { queryNameOfKey, tagOf } from "./query/Key"
-import type { Lifetime, ReadOptions } from "./store/Service"
+import type { Lifetime, ReadOptions } from "./CacheContract"
 
 /** How many times a load made old in flight begins again before it settles for its answer. */
 const MAX_RELOADS = 3

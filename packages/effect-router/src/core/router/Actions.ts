@@ -15,7 +15,7 @@ import { branchOf } from "./Loads"
 import type { Optimism, Settle } from "./Optimism"
 import type * as Runs from "./Runs"
 import type { ActionRunData, Found } from "./State"
-import type { Cache } from "../Cache"
+import type { Cache } from "../CachePort"
 import type { Loads } from "../Loads"
 
 // The actions a screen sends: each run through its branch's guards, told as it goes.

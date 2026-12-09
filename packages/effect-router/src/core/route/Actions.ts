@@ -1,5 +1,5 @@
 import { Effect, Predicate, Schema, Option } from "effect"
-import type { Codec } from "../Store"
+import type { Codec } from "../CacheContract"
 import type { Values } from "./Address"
 
 /** A form's fields, by name, as an action receives them before its own schema. */

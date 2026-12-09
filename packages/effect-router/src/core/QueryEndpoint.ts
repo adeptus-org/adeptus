@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect"
 import { InvalidDeclaration } from "./errors"
 import { holdsRedacted } from "./redacted"
-import type { Fetcher, Source } from "./Query"
-import { Lifetime } from "./Store"
+import type { Fetcher, Source } from "./query/Types"
+import { Lifetime } from "./CacheContract"
 
 export const lifetimeHeader = "x-router-lifetime"
 export const lifetimeJson = Schema.fromJsonString(Schema.toCodecJson(Schema.NullOr(Lifetime)))

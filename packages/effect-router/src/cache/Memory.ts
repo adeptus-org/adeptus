@@ -1,9 +1,9 @@
 import { Clock, Effect, Exit, MutableRef, Option, PubSub, Random, Scope, Semaphore } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import type { CacheShape } from "../core/Cache"
+import type { CacheShape } from "../core/CachePort"
 import type { LoadSession } from "../core/Loads"
 import * as Generation from "./Generation"
-import type { ExpiryBatch } from "../core/store/Service"
+import type { ExpiryBatch } from "../core/CacheContract"
 
 /** What a test may inspect of a memory cache, beside its port: what a key's value was
  * built from, as its last load said. */

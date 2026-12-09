@@ -1,5 +1,5 @@
 import type { Duration, Layer, Option } from "effect"
-import type { Cache } from "../core/Cache"
+import type { Cache } from "../core/CachePort"
 import type { Loads } from "../core/Loads"
 import type { AnyRoute } from "../core/Route"
 import type { RouterState } from "../core/router/State"

@@ -1,8 +1,8 @@
 import { Clock, Effect, MutableRef, Option, PubSub } from "effect"
 import type { Scope } from "effect"
-import type { CacheShape } from "./Cache"
+import type { CacheShape } from "./CachePort"
 import { generation, IDLE_MILLIS } from "./CacheNoneSession"
-import type { ExpiryBatch } from "./store/Service"
+import type { ExpiryBatch } from "./CacheContract"
 
 /**
  * The cache that keeps nothing. Every read loads (the loads in flight still share one

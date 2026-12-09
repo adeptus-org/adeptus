@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Effect, Exit, Match, Option, Order, Predicate, Schema } from "effect"
 import { synchronousExit } from "../synchronous"
 import { InvalidQueryArgs } from "../errors"
-import type { Metadata } from "../Query"
+import type { Metadata } from "./Types"
 
 /**
  * JSON with its object keys sorted, `undefined` properties dropped and `-0` kept
