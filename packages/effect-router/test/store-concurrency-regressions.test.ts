@@ -55,12 +55,12 @@ it.each(["set", "update", "keep", "expire"] as const)("%s settles memory, disk a
   })
   const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
   yield* store.read(shared, { ...timing, schema: Schema.Number, load: Effect.succeed(1) })
-  if (operation === "keep") yield* store.patch(shared, 5, (n) => Number(n) + 1)
+  const patch = operation === "keep" ? yield* store.patch(shared, (n) => Number(n) + 1) : Option.none<Store.PatchId>()
   const changes = yield* (operation === "expire" ? store.expirations : store.changes)
   const before = yield* store.version(shared)
   const operations = {
     set: store.set(shared, 2), update: store.update(shared, (n) => n + 1),
-    keep: store.keep(shared, 5), expire: Effect.asVoid(store.expire([shared])),
+    keep: Option.match(patch, { onNone: () => Effect.void, onSome: (id) => store.keep(shared, id) }), expire: Effect.asVoid(store.expire([shared])),
   }
   armed = true
   const writer = yield* Effect.forkChild(operations[operation])
@@ -100,12 +100,12 @@ it("interrupting a codec or a waiter releases the key before any commit", () => 
 it("two patch confirmations that overlap at persistence both count", () => run(Effect.gen(function*() {
   const { store, inside, release, arm } = yield* gatedStore
   yield* store.set(shared, 0)
-  yield* store.patch(shared, 1, (value) => Number(value) + 1)
-  yield* store.patch(shared, 2, (value) => Number(value) + 1)
+  const one = Option.getOrThrow(yield* store.patch(shared, (value) => Number(value) + 1))
+  const two = Option.getOrThrow(yield* store.patch(shared, (value) => Number(value) + 1))
   arm()
-  const first = yield* Effect.forkChild(store.keep(shared, 1))
+  const first = yield* Effect.forkChild(store.keep(shared, one))
   yield* Deferred.await(inside)
-  const second = yield* Effect.forkChild(store.keep(shared, 2), { startImmediately: true })
+  const second = yield* Effect.forkChild(store.keep(shared, two), { startImmediately: true })
   yield* Deferred.succeed(release, undefined)
   yield* Fiber.join(first)
   yield* Fiber.join(second)
@@ -115,11 +115,11 @@ it("two patch confirmations that overlap at persistence both count", () => run(E
 it("settles noncommuting patches in issue order even when the later one finishes first", () => run(Effect.gen(function*() {
   const store = yield* Store.make
   yield* store.set(shared, 1)
-  yield* store.patch(shared, 1, (v) => Number(v) + 1)
-  yield* store.patch(shared, 2, (v) => Number(v) * 10)
-  yield* store.keep(shared, 2)
+  const plus = Option.getOrThrow(yield* store.patch(shared, (v) => Number(v) + 1))
+  const times = Option.getOrThrow(yield* store.patch(shared, (v) => Number(v) * 10))
+  yield* store.keep(shared, times)
   expect(Option.getOrNull(store.peek(shared))?.data).toBe(20)
-  yield* store.unpatch(shared, 1)
+  yield* store.unpatch(shared, plus)
   expect(Option.getOrNull(store.peek(shared))?.data).toBe(10)
 })))
 
@@ -290,7 +290,7 @@ it("collects idle entries and preserves visible and pending keys", () => run(Eff
   const store = yield* Store.make
   yield* store.retainWhile((key) => key === "visible")
   for (const key of ["idle", "visible", "pending"]) yield* store.set(Store.key<number>(key), 1)
-  yield* store.patch("pending", 1, (n) => Number(n) + 1)
+  yield* store.patch("pending", (n) => Number(n) + 1)
   yield* TestClock.adjust("10 minutes")
   expect(store.knows("idle")).toBe(false)
   expect(Option.getOrNull(store.peek("visible"))?.data).toBe(1)

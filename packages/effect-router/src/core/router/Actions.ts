@@ -1,6 +1,7 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Predicate, Record as Rec, Ref, Schema, Scope } from "effect"
 import { Navigation } from "../../navigation/Navigation"
 import { Store } from "../Store"
+import type { PatchId } from "../Store"
 import { ActionDefect, ActionFailed, ActionGuardFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../errors"
 import { RunId } from "../Ids"
 import { FormFields, matchChain, runnable, selectRoute } from "../Route"
@@ -100,9 +101,9 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const key = dataKeyOf(at, url)
     // Whether the optimistic change is shown and not yet settled: what a failure
     // or an interruption takes back, and a success keeps, once.
-    const patched = MutableRef.make(false)
-    const settlePatch = (how: (key: string, id: RunId) => Effect.Effect<void>) =>
-      Effect.when(Effect.suspend(() => how(key, id)), Effect.sync(() => MutableRef.getAndSet(patched, false)))
+    const patched = MutableRef.make(Option.none<PatchId>())
+    const settlePatch = (how: (key: string, id: PatchId) => Effect.Effect<void>) =>
+      Effect.suspend(() => Option.match(MutableRef.getAndSet(patched, Option.none()), { onNone: () => Effect.void, onSome: (patch) => how(key, patch) }))
     // An interrupted action is no failure of the app's: this run's change is taken
     // back, and it is no longer pending, as if it had never been sent. It covers the
     // whole life of the run from its pending on, its input's decoding included.
@@ -135,7 +136,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         // or is interrupted. Only over a value memory holds: a relative change applied
         // to a value not loaded yet could count twice once the load brings it.
         for (const optimistic of Option.toArray(Option.fromNullishOr(action.optimistic))) {
-          MutableRef.set(patched, yield* store.patch(key, id, (data) => optimistic({ input, data })))
+          MutableRef.set(patched, yield* store.patch(key, (data) => optimistic({ input, data })))
         }
         // The action's own effect, with what it needs: the services of the routes.
         const made: Effect.Effect<unknown, unknown, Services> = Effect.suspend(() =>
