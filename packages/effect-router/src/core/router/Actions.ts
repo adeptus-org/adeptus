@@ -212,7 +212,15 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           })),
       })
     })
-    return yield* sent.pipe(Effect.onInterrupt(() => forget))
+    // A run published as pending always ends. One that died outside the action's own
+    // effect (its optimistic change threw, say) ends as its defect: its change, if it
+    // was shown, taken back. A typed failure was told already; an interruption is forgotten.
+    const died = (cause: Cause.Cause<ActionErrorData>) =>
+      Bool.match(Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)), {
+        onTrue: () => Effect.failCause(cause),
+        onFalse: () => Effect.andThen(settlePatch(store.unpatch), fail(new ActionDefect({ intent, cause }))),
+      })
+    return yield* sent.pipe(Effect.catchCause(died), Effect.onInterrupt(() => forget))
   })
 
   const runAction = (url: URL, intent: string, form: FormData, route: Option.Option<AnyRoute>, source: unknown) =>
