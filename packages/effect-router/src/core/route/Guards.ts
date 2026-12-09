@@ -1,6 +1,7 @@
 import { Boolean as Bool, Cause, Context, Effect, Match as Matching, Option, Schema, Scope } from "effect"
 import type { Tracer } from "effect"
-import type { AnyRoute, HrefBuilder, MountedRoute } from "../Route"
+import type { HrefBuilder } from "./Href"
+import type { AnyRoute, MountedRoute } from "./Shapes"
 import { RouteNotMounted } from "../errors"
 import { appServices } from "../services"
 import type { Values } from "./Address"

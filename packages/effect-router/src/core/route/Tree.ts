@@ -1,6 +1,7 @@
 import { Array as Arr, Boolean as Bool, Effect, Match as Matching, Option, Result } from "effect"
 import { InvalidTree, RouteNotMounted } from "../errors"
-import type { AnyRoute, GivesOf, HrefBuilder, HrefError, MountedRoute, ParamsOf, ReadServicesOf, SearchOf, ServicesOf } from "../Route"
+import type { HrefBuilder, HrefError } from "./Href"
+import type { AnyRoute, GivesOf, MountedRoute, ParamsOf, ReadServicesOf, SearchOf, ServicesOf } from "./Shapes"
 import type { InvalidRouteParams, InvalidSearch } from "../errors"
 import { addressOf } from "./Address"
 import { MountedTree, RouteDescriptor, nodeOf } from "./Mount"

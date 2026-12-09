@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import { InvalidDeclaration } from "../errors"
-import type { AnyRoute, MountedRoute as MountedNode } from "../Route"
+import type { AnyRoute, MountedRoute as MountedNode } from "./Shapes"
 
 export type MountRole = "Page" | "Layout"
 

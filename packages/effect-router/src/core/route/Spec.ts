@@ -1,0 +1,191 @@
+import type { Duration, Effect, Schema } from "effect"
+import type { RouteId } from "../Ids"
+import type { Codec } from "../Store"
+import type { FreshnessMode } from "../Freshness"
+import type { ResourceState } from "../ResourceState"
+import type { AnyRouteQuery, RouteQuery } from "../RouteQuery"
+import type { ActionBuilder, Actions, ActionsFor } from "./Actions"
+import type { Values } from "./Address"
+import type { GuardError, Guards } from "./Guards"
+import type { CommitWhen, DecodedSearch, ErrorPlacement, ParamsSchema, SearchSchema } from "./Schemas"
+
+// What a route is declared with: what its load is handed, where its data comes from,
+// and its options, typed by the overloads of `define` and erased once they are checked.
+
+export interface LoadContext<Params extends Values = Values, Search extends Values = Values> {
+  readonly params: Params
+  /** The query, decoded with the route's `search` schema: `{}` without one. */
+  readonly search: Search
+  readonly url: URL
+  /** The load's own: aborted when the load ends, and when it is interrupted (the
+   * router stops, the session changes). A load is shared by every navigation that
+   * asks for the same route and params, so a navigation that is replaced does
+   * not abort it: the result still goes to the cache. The load also runs in a Scope
+   * of its own, closed when it ends: what it acquires is released then. */
+  readonly signal: AbortSignal
+  /** The body of a submitted form (POST). A GET form puts its fields in `url`. */
+  readonly formData?: FormData | null
+  /** For `fetch(url, { cache })`: `no-cache` when the router loads it again behind
+   * what it shows, so the browser's HTTP cache asks the server (a conditional
+   * request with the ETag, a 304 when nothing changed) instead of answering with
+   * the copy that is stale. `default` otherwise. */
+  readonly cache?: RequestCache
+  /** Hands the router the response, for a route with `freshness: "http"`: its
+   * `Cache-Control` and `Age` decide how long the data is fresh. */
+  readonly respond?: (response: Response | Headers) => void
+}
+
+// Resources -------------------------------------------------------------------
+
+/** Data a screen can be drawn without: each starts as soon as its route's data is
+ * here, and arrives by itself. The keys are the app's. Each is a query's entry
+ * (`Route.query(NotesOf, { … })`): shared by every screen and route that reads it,
+ * made old by the query's `invalidate`, kept and shipped with its schemas. Something
+ * asynchronous and the client's alone is a query whose Layer only the client has, or
+ * the view's own work. */
+export type Resource = AnyRouteQuery
+export type Resources = Readonly<Record<string, Resource>>
+
+export type ResourceStates<Res> = {
+  readonly [K in keyof Res]: Res[K] extends RouteQuery<infer A, infer E, infer _R> ? ResourceState<A, E> : never
+}
+
+export type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends RouteQuery<infer _A, infer _E, infer R> ? R
+  : never
+  : never
+
+// Persist ---------------------------------------------------------------------
+
+/** `persist: true` keeps the route's data, and its resources, in the history entry
+ * too, each encoded with its own query's `success`: a load of its own (an Effect) is
+ * not kept. A reload of the page, or a traversal into a fresh document, then draws
+ * what the entry holds at once and loads it again behind it (stale-while-revalidate).
+ * A value that cannot be encoded, does not fit the browser's limit, or no longer
+ * decodes is dropped, and the page loads as it would without it. The entry is this
+ * one's: another tab, or a link to the same address, starts from the network. */
+export type Persist = boolean
+
+/** Where a route's data comes from, and what says what it is and how long it is
+ * fresh: its `load`, which returns either an Effect of its own (with the route's key,
+ * tags and timing) or a query's entry (`Route.query`), whose cache says all three, so
+ * the route says none of them.
+ *
+ * The function itself must do nothing but say which: the router calls it to learn
+ * whether an address reads a query's entry before it loads anything, and calls it
+ * again to load. The work goes inside the Effect it returns (`Effect.suspend`,
+ * `Effect.gen`), never in its body. */
+export type DataSource<Params extends Values, Search extends Values, Data, E, R> =
+  | {
+    readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
+    /** A shared data contract. Routes and external writers sharing this entry use the same schema. */
+    readonly dataSchema?: Schema.Codec<NoInfer<Data>, unknown>
+    /** What the data is, as a key of the store: the thing it is, not the
+     * address it was loaded at (`project:42`). Routes that give one key share one
+     * value, so a change seen on one is what Back finds on the other. Defaults to
+     * the route's id with the path and the query. Each resource is kept under this
+     * key and its own name. */
+    readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
+    /** Names this data answers to, besides its key, for an action's `invalidates`
+     * (a list of projects: `projects`). */
+    readonly tags?: (context: { readonly params: Params; readonly search: Search; readonly data: Data }) => ReadonlyArray<string>
+    /** How long a loaded result (and each resource) is fresh. A stale one is shown at
+     * once and loaded again behind it. Defaults to 30 seconds. */
+    readonly staleTime?: Duration.Input
+    /** `staleTime` (the default) or `http`: how long the data is fresh, and how long it
+     * may then be drawn while it loads again, are what the response's `Cache-Control`
+     * says (handed to `respond`). A response that says nothing falls back to `staleTime`. */
+    readonly freshness?: FreshnessMode
+  }
+  | {
+    /** The data, read from a query (its entry in the store): `({ params }) => Route.query(ProjectById, { id: params.id })`,
+     * a description of which entry an address reads. The router asks it before any
+     * load (to key the data, share one fetch, ship it from a server), so it runs
+     * nothing: `Route.query` only builds the pair. */
+    readonly load: (context: LoadContext<Params, Search>) => RouteQuery<Data, E, R>
+    readonly dataSchema?: never
+    readonly key?: never
+    readonly tags?: never
+    readonly staleTime?: never
+    readonly freshness?: never
+  }
+
+export type RouteOptions<
+  Id extends string,
+  Params extends Values,
+  Search extends Values,
+  Data,
+  E,
+  R,
+  Res extends Resources,
+  Acts extends Actions = {},
+  G extends Guards = [],
+> = DataSource<Params, Search, Data, E, R> & {
+  readonly id: Id
+  /** Run in their order, before anything of the branch loads (its own data, its
+   * children's, its resources, an action sent to it): see `Route.guard`. A layout's
+   * guards stay passed while its children change, for one session and its params. */
+  readonly guards?: G
+  /** What changes this route's page can send, by name. */
+  readonly actions?: (builder: ActionBuilder<Params, Data, Search>) => Acts & ActionsFor<NoInfer<Params>, NoInfer<Data>, NoInfer<Search>>
+  readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
+  readonly persist?: Persist
+  /** Defaults to `when-ready`. */
+  readonly commit?: CommitWhen
+  /** Only a `when-ready` navigation whose URL has not moved can show the error
+   * at its origin; every other one shows it at the destination. Defaults to `origin`. */
+  readonly onLoadError?: ErrorPlacement | ((error: E | GuardError<G[number]>) => ErrorPlacement)
+}
+
+export type WithParams<
+  S extends ParamsSchema,
+  Id extends string,
+  Data,
+  E,
+  R,
+  Res extends Resources,
+  Acts extends Actions,
+  SS extends SearchSchema | undefined,
+  G extends Guards,
+> =
+  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, G>
+  & {
+    /** The params of the address it is mounted at, the layouts' above it included:
+     * the app's tree checks that its path names these and no other. */
+    readonly params: S
+    /** The query's fields, typed: what the loader, the key, the actions and the views
+     * receive, and what a link to it asks for. */
+    readonly search?: SS
+  }
+export type WithoutParams<
+  Id extends string,
+  Data,
+  E,
+  R,
+  Res extends Resources,
+  Acts extends Actions,
+  SS extends SearchSchema | undefined,
+  G extends Guards,
+> =
+  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, G>
+  & { readonly params?: never; readonly search?: SS }
+
+/** The options of any route, its own types erased: what `define` reads once the
+ * overloads have checked them. Its callbacks take what `match` decoded with this
+ * route's own schemas, which is what they were typed for. */
+export interface ErasedSpec {
+  readonly dataSchema?: Codec
+  readonly id: RouteId
+  readonly params?: ParamsSchema
+  readonly search?: SearchSchema
+  readonly load: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown> | AnyRouteQuery
+  readonly key?: (context: { readonly params: Values; readonly search: Values; readonly url: URL }) => string
+  readonly actions?: (builder: ActionBuilder<Values, unknown, Values>) => ActionsFor<Values, unknown, Values>
+  readonly tags?: (context: { readonly params: Values; readonly search: Values; readonly data: unknown }) => ReadonlyArray<string>
+  readonly resources?: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
+  readonly persist?: Persist
+  readonly commit?: CommitWhen
+  readonly onLoadError?: ErrorPlacement | ((error: unknown) => ErrorPlacement)
+  readonly staleTime?: Duration.Input
+  readonly freshness?: FreshnessMode
+  readonly guards?: Guards
+}

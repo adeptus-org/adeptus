@@ -1,5 +1,5 @@
 import { Option } from "effect"
-import type { MountedRoute } from "../Route"
+import type { MountedRoute } from "./Shapes"
 
 /** The name of the param a path's part stands for, if it is one (`:id`). */
 export const paramName = (part: string): Option.Option<string> =>
