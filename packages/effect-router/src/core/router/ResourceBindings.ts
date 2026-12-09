@@ -32,9 +32,10 @@ export const bindingPlan = ({ store, resourceRead, load }: {
   readonly resourceRead: (found: Found, url: URL, name: string, resource: Resource, retained: Set<string>) => Effect.Effect<ResourceRead>
   readonly load: ((binding: Binding, force: boolean) => Effect.Effect<void>) | undefined
 }) => {
+  // `force` says which keys load again even when bound and fresh.
   // Encoding query arguments may suspend. Prepare all keys before publishing the
   // data that declares them. Read current resource states only inside the commit.
-  return Effect.fnUntraced(function*(owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: boolean) {
+  return Effect.fnUntraced(function*(owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: (key: string) => boolean) {
     const found = owner.found
     const keys = new Set<string>()
     yield* store.retainWhile((key) => keys.has(key))
@@ -50,8 +51,8 @@ export const bindingPlan = ({ store, resourceRead, load }: {
           const shown = Option.filter(Option.fromUndefinedOr(part.resources[name]), () => same)
           return { name, read, same, held, shown: Option.getOrElse(shown, () => boundResource(read.asked, shownAs(held))) }
         })
-        const jobs = load ? rows.filter(({ same, held }) => force || (!same && !isFresh(held))).map(({ name, read, held }) =>
-          load({ found, url, page, name, read }, force || Option.isSome(held))) : []
+        const jobs = load ? rows.filter(({ read, same, held }) => force(read.key) || (!same && !isFresh(held))).map(({ name, read, held }) =>
+          load({ found, url, page, name, read }, force(read.key) || Option.isSome(held))) : []
         if (owner.resources.size === rows.length && rows.every(({ same }) => same)) return { resources: part.resources, jobs }
         owner.resources.clear()
         for (const { name, read } of rows) owner.resources.set(name, read)
