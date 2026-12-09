@@ -1,0 +1,73 @@
+import { Effect, Fiber, Match, MutableRef, Option } from "effect"
+import type { Held } from "./Attempts"
+import { drawingOf } from "../DrawingNavigation"
+import type { Drawing } from "../DrawingNavigation"
+import { quiet, wrapInfo } from "./Envelope"
+import type { Claims, InfoEnvelope } from "./Envelope"
+import { abandoned } from "../Navigation"
+import type { Commit } from "../Navigation"
+import type { Runner } from "../Runner"
+
+// The emulated deferred commit (and a form posted to its own page, in both modes): the
+// URL stays where it is while the data loads, then the navigation is made again, as
+// the kind it should be, marked to commit what was decided at once.
+
+/** A decision waiting for its second navigation, with the address it is for. */
+export interface Waiting {
+  readonly decided: Commit
+  readonly href: string
+  readonly drawing: Drawing
+}
+
+export const make = (deps: {
+  readonly runner: Pick<Runner, "start" | "fork">
+  readonly navigation: typeof globalThis.navigation
+  readonly claims: Pick<Claims, "claim">
+  readonly keepPosition: () => void
+}) => {
+  const { runner, navigation } = deps
+  // A marker that names none of the decisions waiting (used already, or copied by
+  // other code) is no commit, and the navigation is taken as any other.
+  const commitCount = MutableRef.make(0)
+  const commits = new Map<string, Waiting>()
+
+  /** The decision an event's marker names, if one waits for it: taken. */
+  const takeCommit = (envelope: InfoEnvelope): Option.Option<Waiting> =>
+    Option.flatMap(Option.fromUndefinedOr(envelope.commit), (marker) => {
+      const waiting = Option.fromNullishOr(commits.get(marker))
+      commits.delete(marker)
+      return waiting
+    })
+
+  const replayed = ({ event, url, request, kind, info }: Held): void => {
+    deps.claims.claim(event)
+    event.preventDefault()
+    const fiber = runner.start(request)
+    const again = (decided: Commit) => {
+      const commit = `${url.href}#${MutableRef.incrementAndGet(commitCount)}`
+      commits.set(commit, { decided, href: url.href, drawing: drawingOf(event) })
+      deps.keepPosition()
+      const result = navigation.navigate(url.href, {
+        history: kind,
+        state: event.destination.getState(),
+        info: wrapInfo({ ...info, key: Option.getOrNull(request.key) }, commit),
+      })
+      result.committed?.catch(() => {
+        commits.delete(commit)
+        runner.fork(abandoned(decided))
+      })
+      quiet(result)
+    }
+    runner.fork(Effect.map(Fiber.join(fiber), (decided) =>
+      Match.value(decided).pipe(
+        Match.tag("Commit", again),
+        Match.tag("Cancel", () => undefined),
+        Match.exhaustive,
+      )))
+  }
+
+  /** Lets go of every decision waiting, as the listener stops. */
+  const clear = () => commits.clear()
+
+  return { replayed, takeCommit, clear }
+}

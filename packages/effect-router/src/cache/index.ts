@@ -16,9 +16,9 @@
 import { Effect, Layer } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { Cache } from "../core/CachePort"
-import * as Loads from "../core/Loads"
-import * as Store from "../core/Store"
+import { Cache } from "../core/cache/CachePort"
+import * as Loads from "../core/loads/Loads"
+import * as Store from "../core/store/Store"
 import * as Memory from "./Memory"
 
 /** The memory cache, kept besides memory over the `KeyValueStore` provided, and the

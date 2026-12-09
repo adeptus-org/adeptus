@@ -1,5 +1,5 @@
 import { Effect, Option } from "effect"
-import type { Lifetime, StoreShape } from "../../src/core/Store"
+import type { Lifetime, StoreShape } from "../../src/core/store/Store"
 
 /** The time a key's value has left, as memory holds it: None when it holds nothing it
  * may draw. */

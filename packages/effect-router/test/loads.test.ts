@@ -3,9 +3,9 @@
 import { Deferred, Effect, Exit, Fiber, MutableRef, Option } from "effect"
 import type { Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import type { Landed } from "../src/core/Cache"
-import * as Loads from "../src/core/Loads"
-import { spent } from "../src/core/Store"
+import type { Landed } from "../src/core/cache/Cache"
+import * as Loads from "../src/core/loads/Loads"
+import { spent } from "../src/core/store/Store"
 
 const landed = (data: unknown): Landed => ({ data, keep: true, storable: true, version: "v", lifetime: spent, at: 0, builtFrom: [] })
 const run = <A, E>(program: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(program))

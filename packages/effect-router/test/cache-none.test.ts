@@ -4,7 +4,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, MutableRef, Option, PubSub, Schem
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
-import * as Freshness from "../src/core/Freshness"
+import * as Freshness from "../src/core/cache/Freshness"
 import { headless } from "./support/headless"
 
 const run = <A>(program: Effect.Effect<A, unknown, Store.Store | Store.Ports | Scope.Scope>) =>

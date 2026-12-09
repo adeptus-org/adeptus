@@ -7,8 +7,8 @@ import { Route, Router, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import { layerMemoryWith } from "./support/caches"
 import { RunId } from "../src/core/Ids"
-import * as Runs from "../src/core/router/Runs"
-import * as Screens from "../src/core/router/Screens"
+import * as Runs from "../src/core/router/actions/Runs"
+import * as Screens from "../src/core/router/screen/Screens"
 import { drawsNothing } from "./support/headless"
 
 /** A memory store whose `expire` waits for the test: the save's upkeep, held. */

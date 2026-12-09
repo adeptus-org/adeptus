@@ -1,6 +1,6 @@
 import { Effect, Option, Predicate, Schema } from "effect"
 import { HrefEncoderError, InvalidRouteParams, InvalidSearch } from "../errors"
-import { synchronousResult } from "../synchronous"
+import { synchronousResult } from "../effect/synchronous"
 import { addressIssues, Values } from "./Schemas"
 import type { ParamsSchema, SearchSchema } from "./Schemas"
 import { paramName } from "./Selection"

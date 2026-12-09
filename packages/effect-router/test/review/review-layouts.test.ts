@@ -2,7 +2,7 @@ import { Context, Deferred, Effect, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { Route, Router, Session } from "../../src"
 import { Store, Navigation } from "../../src/advanced"
-import { matchChain, rootsOf, selectRoute } from "../../src/core/Route"
+import { matchChain, rootsOf, selectRoute } from "../../src/core/route/Route"
 import { layerMemory } from "../support/defaults"
 import { headless, type Drawing } from "../support/headless"
 

@@ -4,11 +4,11 @@
  * keys and timing, the endpoints and the routes read it without reading each other.
  */
 import type { Context, Effect, Layer, Schema, Scope } from "effect"
-import type { Cache } from "../CachePort"
+import type { Cache } from "../cache/CachePort"
 import type { InvalidQueryArgs } from "../errors"
-import type * as Freshness from "../Freshness"
-import type { FreshnessMode } from "../Freshness"
-import type { Loads } from "../Loads"
+import type * as Freshness from "../cache/Freshness"
+import type { FreshnessMode } from "../cache/Freshness"
+import type { Loads } from "../loads/Loads"
 
 /** What a fetch is handed besides its arguments, as a route's loader is. */
 export interface Fetch {

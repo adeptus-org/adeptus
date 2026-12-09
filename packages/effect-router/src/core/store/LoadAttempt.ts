@@ -1,6 +1,6 @@
 import { Context } from "effect"
 import type { Option } from "effect"
-import type { Freshness } from "../Freshness"
+import type { Freshness } from "../cache/Freshness"
 
 export interface Report {
   readonly reads: ReadonlyMap<string, string>

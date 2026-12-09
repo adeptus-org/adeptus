@@ -5,7 +5,7 @@
  */
 import { Match, Predicate } from "effect"
 import type { Effect } from "effect"
-import type { ResourceState } from "../../core/Route"
+import type { ResourceState } from "../../core/route/Route"
 import type { Events, Ref } from "./Description"
 import type { InvalidTemplate } from "./errors"
 

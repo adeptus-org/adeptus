@@ -3,7 +3,7 @@ import { expect, expectTypeOf, it } from "vitest"
 import { Route, Router } from "../src"
 import type { ActionsOf, AnyRoute, ErrorOf, ReadServicesIn, ServicesIn, ServicesOf, TreeEntry } from "../src"
 import { Navigation } from "../src/advanced"
-import type { AnyGuard, GivesOf } from "../src/core/Route"
+import type { AnyGuard, GivesOf } from "../src/core/route/Route"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

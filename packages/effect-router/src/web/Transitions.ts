@@ -1,15 +1,15 @@
 import { Array as Arr, Boolean as Bool, Effect, FiberSet, Layer, Option, Schema } from "effect"
 import * as Renderer from "../core/Renderer"
-import { detached } from "../core/services"
-import type { AnyRoute } from "../core/Route"
-import { layoutsOf } from "../core/router/State"
-import type { Screen } from "../core/router/State"
+import { detached } from "../core/effect/services"
+import type { AnyRoute } from "../core/route/Route"
+import { layoutsOf } from "../core/router/screen/State"
+import type { Screen } from "../core/router/screen/State"
 import { DrawingNavigation } from "../navigation/DrawingNavigation"
 import type { Drawing } from "../navigation/DrawingNavigation"
 import { Dom, isElement } from "../screen/Dom"
-import { install } from "../screen/Motion"
-import type { Motion } from "../screen/Motion"
-import type { Views } from "../screen/ViewRegistry"
+import { install } from "../screen/page/Motion"
+import type { Motion } from "../screen/page/Motion"
+import type { Views } from "../screen/view/ViewRegistry"
 
 export interface TransitionOptions {
   /** What takes the focus once a screen is drawn. Defaults to the first element

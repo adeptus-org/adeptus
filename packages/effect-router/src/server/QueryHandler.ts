@@ -1,7 +1,7 @@
 import { Cause, Clock, Effect, Option, Schema } from "effect"
-import { remainingAt } from "../core/Store"
-import { read } from "../core/Query"
-import { lifetimeHeader, lifetimeJson, type Endpoint } from "../core/QueryEndpoint"
+import { remainingAt } from "../core/store/Store"
+import { read } from "../core/query/Query"
+import { lifetimeHeader, lifetimeJson, type Endpoint } from "../core/query/QueryEndpoint"
 import { runRequest } from "./Request"
 
 const problem = (status: number, message: string, headers?: HeadersInit) =>

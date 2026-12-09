@@ -1,9 +1,9 @@
 import { Effect, Layer } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import type { CacheSession, CacheShape } from "../../src/core/Cache"
-import * as Loads from "../../src/core/Loads"
-import * as Store from "../../src/core/Store"
+import type { CacheSession, CacheShape } from "../../src/core/cache/Cache"
+import * as Loads from "../../src/core/loads/Loads"
+import * as Store from "../../src/core/store/Store"
 import * as Memory from "../../src/cache/Memory"
 
 /** A store over the memory cache, as `change` leaves it: a test's way to watch or

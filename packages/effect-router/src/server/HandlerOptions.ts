@@ -1,8 +1,8 @@
 import type { Duration, Layer, Option } from "effect"
-import type { Cache } from "../core/CachePort"
-import type { Loads } from "../core/Loads"
-import type { AnyRoute } from "../core/Route"
-import type { RouterState } from "../core/router/State"
+import type { Cache } from "../core/cache/CachePort"
+import type { Loads } from "../core/loads/Loads"
+import type { AnyRoute } from "../core/route/Route"
+import type { RouterState } from "../core/router/screen/State"
 
 /** The HTTP response settings of a handler. The document it writes in is the
  * `DocumentShell` the server provides. */

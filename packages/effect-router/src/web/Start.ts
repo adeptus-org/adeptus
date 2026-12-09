@@ -3,18 +3,18 @@
  * and gives back an `App` whose methods return Promises, for code that is not Effect.
  * Built over `WebRouter.layer` and `WebRouter.platform`.
  */
-import * as ActionState from "../core/ActionState"
+import * as ActionState from "../core/router/actions/ActionState"
 import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, MutableRef, Schema } from "effect"
-import type { Loads } from "../core/Loads"
+import type { Loads } from "../core/loads/Loads"
 import * as Session from "../core/Session"
 import { SessionIdentity } from "../core/Session"
-import type { Router as RouterService } from "../core/Router"
-import type { ActionRunOf, Committed, DocumentLoad, RouterState } from "../core/router/State"
-import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../core/Route"
+import type { Router as RouterService } from "../core/router/Router"
+import type { ActionRunOf, Committed, DocumentLoad, RouterState } from "../core/router/screen/State"
+import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../core/route/Route"
 import type { NavigationAborted } from "../core/errors"
-import type { OriginError } from "../core/router/State"
-import type { Definition } from "../screen/Definition"
-export type { Definition, PagesOf, RoutesOfApp, Screens } from "../screen/Definition"
+import type { OriginError } from "../core/router/screen/State"
+import type { Definition } from "../screen/page/Definition"
+export type { Definition, PagesOf, RoutesOfApp, Screens } from "../screen/page/Definition"
 
 import { WebRouter } from "./WebRouter"
 import type { Options, PlatformOptions } from "./WebRouter"
