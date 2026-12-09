@@ -1,4 +1,4 @@
-import { Array as Arr, Deferred, Effect, Match as Matching, Option, Schema } from "effect"
+import { Array as Arr, Deferred, Effect, Match as Matching, MutableRef, Option, Schema } from "effect"
 import type { Stream } from "effect"
 import { LoadError, LoadFailed } from "../errors"
 import type { RouteId } from "../Ids"
@@ -81,8 +81,15 @@ export const make = Effect.fnUntraced(function*() {
   // record its failure, take its `no-store` value, or refuse it), and every other
   // level or resource that reads the key takes that decision. Asked again, a refused
   // entry would be judged against a version that already has the write it lost to.
+  // A decision holds the value it decided, so it lasts only as long as someone may
+  // still ask for it: the first screen's, until that screen's first decision ends
+  // (its levels and resources all ask while it lasts); a late entry's, while it is
+  // being decided (whoever waits for the same arrival meanwhile takes it; one who asks
+  // after finds it in the store, at a version the reservation no longer has).
   const decisions = new Map<string, Deferred.Deferred<Option.Option<unknown>>>()
-  /** The key's decision for the render: taken by `decide` the first time, then kept. */
+  const firstLasts = MutableRef.make(true)
+  /** The key's decision for the render: taken by `decide` the first time, then shared
+   * for as long as it may be asked for. */
   const decide = (key: string, decision: Effect.Effect<Option.Option<unknown>>) =>
     Effect.suspend(() =>
       Option.match(Option.fromUndefinedOr(decisions.get(key)), {
@@ -90,7 +97,13 @@ export const make = Effect.fnUntraced(function*() {
         onNone: () => {
           const decided = Deferred.makeUnsafe<Option.Option<unknown>>()
           decisions.set(key, decided)
-          return Effect.onExit(decision, (exit) => Deferred.done(decided, exit))
+          return Effect.onExit(decision, (exit) =>
+            Effect.andThen(
+              Deferred.done(decided, exit),
+              Effect.sync(() => {
+                if (!MutableRef.get(firstLasts) && decisions.get(key) === decided) decisions.delete(key)
+              }),
+            ))
         },
       })
     )
@@ -170,9 +183,12 @@ export const make = Effect.fnUntraced(function*() {
     wasShipped: (key: string) => shippedForFirst.has(key),
     failureOf: (key: string) => Option.fromUndefinedOr(failedForFirst.get(key)),
     onceOf: (key: string) => Option.fromUndefinedOr(onceForFirst.get(key)),
-    /** The first decision ended, or its session did: the no-store answers go. */
+    /** The first decision ended, or its session did: the no-store answers go, and what
+     * was decided of the render's keys with them. */
     end: () => {
+      MutableRef.set(firstLasts, false)
       onceForFirst.clear()
+      decisions.clear()
     },
   }
 
