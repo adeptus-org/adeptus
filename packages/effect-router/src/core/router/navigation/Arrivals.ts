@@ -4,7 +4,7 @@ import type { ViewUnavailable } from "../../errors"
 import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
 import type { CacheRead } from "../../store/Store"
 import { pathOf } from "../reads/Addresses"
-import * as BranchReads from "../reads/BranchReads"
+import { levelRead } from "../reads/BranchReads"
 import type { ChainLoaded } from "../reads/BranchReads"
 import type { Committing } from "./Commits"
 import type { Restored } from "../history/EntryRetention"
@@ -78,7 +78,7 @@ export const make = Effect.fnUntraced(function*() {
     Effect.sync(() =>
       onScreenReads?.(screenId, [
         ...chain.reads,
-        ...Option.toArray(Option.map(answer, (answer) => BranchReads.levelRead(to.found.route.id, to.pageKey, answer))),
+        ...Option.toArray(Option.map(answer, (answer) => levelRead(to.found.route.id, to.pageKey, answer))),
       ])
     )
 
