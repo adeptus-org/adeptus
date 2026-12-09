@@ -14,8 +14,9 @@ import { Views } from "../src/web/advanced"
 import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../src/screen/outlet/OutletPlan"
 import type { Fallbacks, Lookup, Mounted, PageKit } from "../src/screen/outlet/OutletPlan"
 import { templateRenderer as template } from "../src/renderer/template/adapter"
-import { dom } from "../src/screen/view/View"
-import type { AnyFrameProps, AnyRouteView, ErrorViewProps, ViewTools } from "../src/screen/view/View"
+import { dom } from "../src/renderer/view/ViewFunctions"
+import type { AnyFrameProps, ErrorViewProps, ViewTools } from "../src/renderer/view/View"
+import type { AnyRouteView } from "../src/screen/view/View"
 
 type ScreenData = typeof Screen.Type
 

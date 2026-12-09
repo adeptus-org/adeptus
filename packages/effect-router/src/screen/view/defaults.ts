@@ -3,8 +3,8 @@ import type { RouteNotFound } from "../../core/errors"
 import { screen, type TemplateUI } from "../../renderer/template/Template"
 import type { AnyRoute, ErrorOf } from "../../core/route/Route"
 import type { Fallbacks } from "../outlet/OutletPlan"
-import { viewOf } from "./View"
-import type { Draw, ErrorViewProps, View, ViewTools } from "./View"
+import { viewOf } from "../../renderer/view/View"
+import type { Draw, ErrorViewProps, View, ViewTools } from "../../renderer/view/View"
 
 /** What the not-found view is given. */
 export type NotFoundProps = ViewTools & { readonly error: RouteNotFound }

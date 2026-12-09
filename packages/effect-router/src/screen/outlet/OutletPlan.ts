@@ -6,7 +6,8 @@ import type { ViewRendererShape } from "../../renderer/view/ViewRenderer"
 import { sameLayout } from "../../core/router/screen/Parts"
 import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../../core/router/screen/State"
 import type { CacheKey } from "../../core/store/Store"
-import type { AnyFrameProps, AnyReadyProps, DrawnRoute, ErrorViewProps, Slot, View, ViewTools } from "../view/View"
+import type { AnyFrameProps, AnyReadyProps, ErrorViewProps, View, ViewTools } from "../../renderer/view/View"
+import type { DrawnRoute, Slot } from "../view/View"
 
 /**
  * What the outlet decides before it touches the document, as functions of values: what

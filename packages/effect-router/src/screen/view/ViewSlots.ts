@@ -1,8 +1,9 @@
 import { Effect, Match, MutableRef, Option, Predicate } from "effect"
 import type { RouteId } from "../../core/Ids"
 import { ViewUnavailable } from "../../core/errors"
-import { viewOf } from "./View"
-import type { Draw, Lazy, Slot, View, ViewInput } from "./View"
+import { viewOf } from "../../renderer/view/View"
+import type { Draw, View } from "../../renderer/view/View"
+import type { Lazy, Slot, ViewInput } from "./View"
 
 /** Whether something is a view: a function, or a value with a view's tag. */
 const isViewLike = (value: unknown): value is View<never> | Draw<never> =>

@@ -2,7 +2,8 @@ import { Schema } from "effect"
 import type { AnyRoute, ErrorOf } from "../../core/route/Route"
 import { MotionInput } from "./Motion"
 import { lazy as lazyView } from "../view/View"
-import type { ErrorViewProps, FrameProps, Lazy as LazyOf, ReadyProps, RouteView, ViewInput } from "../view/View"
+import type { ErrorViewProps, FrameProps, ReadyProps } from "../../renderer/view/View"
+import type { Lazy as LazyOf, RouteView, ViewInput } from "../view/View"
 
 /**
  * A page: how one route is drawn on the web, by its state, and how its screen comes

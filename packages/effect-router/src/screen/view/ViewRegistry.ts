@@ -9,7 +9,8 @@ import { motionOf } from "../page/Motion"
 import type { MotionInput } from "../page/Motion"
 import { ForeignViews } from "../page/Page"
 import { missingSlot, slotOf } from "./ViewSlots"
-import type { DrawnRoute, DrawnSlots, ErrorViewProps, FrameProps, ReadyProps, ViewInput, ViewsTable } from "./View"
+import type { ErrorViewProps, FrameProps, ReadyProps } from "../../renderer/view/View"
+import type { DrawnRoute, DrawnSlots, ViewInput, ViewsTable } from "./View"
 
 type DrawnAt<R, K> = R extends AnyRoute ? [R["id"] & K] extends [never] ? never
   : DrawnSlots<ReadyProps<R>, FrameProps<R>, ErrorViewProps<ErrorOf<R>>> : never

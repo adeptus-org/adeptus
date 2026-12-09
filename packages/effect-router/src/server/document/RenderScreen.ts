@@ -9,7 +9,8 @@ import { noSlots, viewScope } from "../../renderer/Markers"
 import type { RenderId, ViewKind } from "../../renderer/Markers"
 import type { RegionWriter, ServerView, ServerViewInput, ServerViewTarget, ViewRendererShape } from "../../renderer/view/ViewRenderer"
 import type { Fallbacks, Lookup, ScreenData } from "../../screen/outlet/OutletPlan"
-import type { DrawnRoute, ErrorViewProps, Slot, View, ViewTools } from "../../screen/view/View"
+import type { ErrorViewProps, View, ViewTools } from "../../renderer/view/View"
+import type { DrawnRoute, Slot } from "../../screen/view/View"
 
 export type ResourceStates = Record<string, ResourceState<unknown, unknown>>
 export type RouteRegion = RegionWriter & { readonly routeId: RouteId }
