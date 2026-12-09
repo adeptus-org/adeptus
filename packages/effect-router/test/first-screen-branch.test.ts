@@ -1,6 +1,6 @@
 // The router is handed over at once unless its whole first screen can be drawn without
 // the network: a page at hand under a layout that is not waits for nobody.
-import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
+import { Context, Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
@@ -65,11 +65,15 @@ describe("a first screen already warm in the store it shares", () => {
 })
 
 describe("a document reloaded, whose page does not persist", () => {
-  it("draws the fresh answer the server's render shipped, without waiting for the network", () =>
+  it("draws the fresh answer the server's render shipped without asking for it again", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const never = yield* Deferred.make<string>()
-      const pageQ = Query.define("test/first-branch/shipped-page", { args: {}, success: Schema.String, fetch: () => Deferred.await(never) })
+      const reads: string[] = []
+      const pageQ = Query.define("test/first-branch/shipped-page", {
+        args: {}, success: Schema.String,
+        fetch: () => Effect.andThen(Effect.sync(() => reads.push("page")), Deferred.await(never)),
+      })
       const page = Route.define({ id: "page", load: () => Route.query(pageQ, {}) })
       const memory = yield* Navigation.makeMemory("https://app.test/p", { activation: "reload" })
       const making = yield* Effect.forkChild(Router.make({
@@ -82,5 +86,103 @@ describe("a document reloaded, whose page does not persist", () => {
       yield* Effect.sleep("20 millis")
       const router = Option.getOrThrow(Option.fromUndefinedOr(making.pollUnsafe()?._tag === "Success" ? yield* Fiber.join(making) : undefined))
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "shipped" })
+      expect(reads).toEqual([])
+      yield* router.reload
+      yield* Effect.sleep("20 millis")
+      expect(reads).toEqual(["page"])
+    })).pipe(Effect.provide(Layer.merge(services, Store.layerMemory)))))
+})
+
+describe("a reload with a mix of server-rendered and locally cached data", () => {
+  it.each(["page", "layout"] as const)("revalidates the local level when the render supplied the %s", (shipped) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const reads: string[] = []
+      const query = (level: string) => Query.define("test/first-branch/" + level, {
+        args: {}, success: Schema.String, staleTime: "1 minute",
+        fetch: () => Effect.sync(() => {
+          reads.push(level)
+          return "network " + level
+        }),
+      })
+      const pageQuery = query("page")
+      const layoutQuery = query("layout")
+      const page = Route.define({ id: "page", persist: true, load: () => Route.query(pageQuery, {}) })
+      const layout = Route.define({ id: "layout", load: () => Route.query(layoutQuery, {}) })
+      const local = shipped === "page" ? "layout" : "page"
+      const localQuery = local === "layout" ? layoutQuery : pageQuery
+      const shippedQuery = shipped === "page" ? pageQuery : layoutQuery
+      const store = yield* Store.Store
+      yield* store.set(Store.key<string>(localQuery.keyOf({})!), "old " + local)
+      const memory = yield* Navigation.makeMemory("https://app.test/s/p", { activation: "reload" })
+      const router = yield* Router.make({
+        routes: Route.tree([{ path: "/s", layout, children: [{ path: "p", route: page }] }]),
+        hydrate: {
+          identity: "",
+          entries: [{
+            key: shippedQuery.keyOf({})!, query: shippedQuery.definition.name,
+            lifetime: { freshFor: 60_000, usableFor: null }, result: { _tag: "Success", value: "SSR " + shipped },
+          }],
+        },
+      }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
+      yield* router.firstScreen
+      yield* TestClock.adjust("1 millis")
+      expect(reads).toEqual([local])
+      expect(router.snapshot().screen).toMatchObject({
+        _tag: "Ready",
+        data: shipped === "page" ? "SSR page" : "network page",
+        layouts: [{ data: shipped === "layout" ? "SSR layout" : "network layout" }],
+      })
+    })).pipe(Effect.provide(Layer.merge(services, Store.layerMemory)))))
+
+  it("revalidates a local write that replaced the accepted render before the page opened", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const store = yield* Store.Store
+      const fetched = yield* Deferred.make<void>()
+      const query = Query.define("test/first-branch/updated", {
+        args: {}, success: Schema.String, staleTime: "1 minute",
+        fetch: () => Effect.as(Deferred.succeed(fetched, undefined), "revalidated"),
+      })
+      const key = Store.key<string>(query.keyOf({})!)
+      const page = Route.define({
+        id: "page", persist: true, load: () => Route.query(query, {}),
+        // The value is equal; the newer store version is the local writer's.
+        guards: [Route.guard(Effect.as(store.set(key, "SSR"), Context.empty()))],
+      })
+      const memory = yield* Navigation.makeMemory("https://app.test/p", { activation: "reload" })
+      const router = yield* Router.make({
+        routes: Route.tree([{ path: "/p", route: page }]),
+        hydrate: { identity: "", entries: [{
+          query: query.definition.name, key, lifetime: { freshFor: 60_000, usableFor: null },
+          result: { _tag: "Success", value: "SSR" },
+        }] },
+      }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
+      yield* TestClock.adjust("1 millis")
+      expect(yield* Deferred.isDone(fetched)).toBe(true)
+      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "revalidated" })
+    })).pipe(Effect.provide(Layer.merge(services, Store.layerMemory)))))
+
+  it.each([
+    { reason: "expired", usableFor: 0, value: "expired SSR" },
+    { reason: "invalid", usableFor: 60_000, value: 123 },
+  ])("fetches the page once when the render supplied an $reason answer", ({ usableFor, value }) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      let fetches = 0
+      const query = Query.define("test/first-branch/fallback", {
+        args: {}, success: Schema.String,
+        fetch: () => Effect.sync(() => `network ${++fetches}`),
+      })
+      const page = Route.define({ id: "page", load: () => Route.query(query, {}) })
+      const memory = yield* Navigation.makeMemory("https://app.test/p", { activation: "reload" })
+      const router = yield* Router.make({
+        routes: Route.tree([{ path: "/p", route: page }]),
+        hydrate: { identity: "", entries: [{
+          query: query.definition.name, key: query.keyOf({})!, lifetime: { freshFor: 0, usableFor },
+          result: { _tag: "Success", value },
+        }] },
+      }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
+      yield* router.firstScreen
+      yield* TestClock.adjust("1 millis")
+      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "network 1" })
+      expect(fetches).toBe(1)
     })).pipe(Effect.provide(Layer.merge(services, Store.layerMemory)))))
 })

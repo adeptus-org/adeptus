@@ -136,7 +136,7 @@ export const make = Effect.fnUntraced(function*() {
   // Its data as a server's render shipped it: answered by the network for this very
   // response, so that screen draws it as it is, without asking again (a `no-cache`
   // entry is stale at once). The next visit asks.
-  const shippedForFirst = new Set<string>()
+  const shippedForFirst = new Map<string, { readonly value: unknown; readonly version: string }>()
   // Its failure as a server's render shipped it: that screen draws it (its error view,
   // its retry) instead of loading again. A retry or the next visit loads.
   const failedForFirst = new Map<string, LoadErrorData>()
@@ -161,8 +161,11 @@ export const make = Effect.fnUntraced(function*() {
       }),
     )
   const first = {
-    shipped: (key: string) => {
-      shippedForFirst.add(key)
+    shipped: (key: string, value: unknown) => {
+      if (shippedForFirst.has(key)) return
+      for (const stamp of Option.toArray(store.snapshot(key, value))) {
+        shippedForFirst.set(key, { value, version: stamp.version })
+      }
     },
     failed: (key: string, error: LoadErrorData) => {
       failedForFirst.set(key, error)
@@ -170,13 +173,17 @@ export const make = Effect.fnUntraced(function*() {
     once: (key: string, value: unknown) => {
       onceForFirst.set(key, { value })
     },
-    /** Whether the first screen's data under the key is the render's own answer. */
-    wasShipped: (key: string) => shippedForFirst.has(key),
+    /** The render's own answer, while its committed version still supplies the read. */
+    wasShipped: (key: string) => {
+      const accepted = shippedForFirst.get(key)
+      return accepted !== undefined && Option.exists(store.snapshot(key, accepted.value), (stamp) => stamp.version === accepted.version)
+    },
     failureOf: (key: string) => Option.fromUndefinedOr(failedForFirst.get(key)),
     onceOf: (key: string) => Option.fromUndefinedOr(onceForFirst.get(key)),
     /** The first decision ended, or its session did: the no-store answers go, and what
      * was decided of the render's keys with them. */
     end: () => {
+      shippedForFirst.clear()
       onceForFirst.clear()
       decisions.clear()
     },
