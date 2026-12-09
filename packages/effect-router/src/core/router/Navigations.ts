@@ -32,7 +32,6 @@ import { address, dataKeyOf, pathOf } from "./Addresses"
 import { loadErrorOf, placementOf } from "./Failures"
 import { keepShown } from "./Background"
 import { owned } from "./Generations"
-import { dataCodecOf } from "./Loads"
 import type { Started } from "./Resources"
 import { isScreen, loadedAgain, pageOf } from "./Parts"
 import type {
@@ -57,6 +56,7 @@ import type * as Persistence from "./Persistence"
 import type * as Resources from "./Resources"
 import type * as Runs from "./Runs"
 import type * as Screens from "./Screens"
+import type * as Availability from "./Availability"
 import type * as Shipped from "./Shipped"
 import type { Generation } from "./Generations"
 
@@ -97,6 +97,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly resources: Resources.Resources<Services>
   readonly persistence: Persistence.Persistence<Services>
   readonly shipped: Shipped.Shipped
+  readonly availability: Availability.Availability
   readonly runs: Runs.Runs
   readonly following: Following.Following
 }) {
@@ -112,6 +113,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { startResources, bindResources, readyScreen, acceptRead, revalidate } = deps.resources
   const { seedFromEntry } = deps.persistence
   const shippedFirst = deps.shipped.first
+  const { forced, keepsThroughReload } = deps.availability
   const { keepPendingRuns } = deps.runs
   const { catchUp } = deps.following
   // The newest navigation that has marked its pending and origin: which one may mark
@@ -509,14 +511,14 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     // that share the page's key share its one load, through the cache. A form posts
     // to the page; its layouts only read, and hear the page's write. A failure is
     // drawn at its own level: inside the layouts that loaded.
-    const loadChain = Effect.fn("Router.loadChain")(function*(pageForce: boolean, layoutForce: boolean) {
+    const loadChain = Effect.fn("Router.loadChain")(function*(pageForce: boolean, layoutForce: (layout: Found) => boolean) {
       const early: Started = new Map()
       const [layoutReads, pageRead] = yield* Effect.all([
         Effect.forEach(
           layouts,
           // A layout under the page's own key reads it as the page does: from the store too.
           (layout) =>
-            Effect.map(reading(layout, Option.none(), layoutForce, early), Result.mapBoth({
+            Effect.map(reading(layout, Option.none(), layoutForce(layout), early), Result.mapBoth({
               onSuccess: (answer) => ({ layout, answer }),
               onFailure: (error) => ({ at: layout, error }),
             })),
@@ -743,10 +745,12 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       // entry kept, and load it again behind it.
       const fromEntry = !request.deferred && (yield* seedFromEntry(found, url, request.entryState))
       // A route that persists: a reload draws what is held (memory, store or entry)
-      // and loads behind it, instead of waiting for the network.
-      const swr = !request.deferred && route.persists && (yield* store.holds(pageKey, Option.getOrUndefined(dataCodecOf(found, url))))
-      const force = (reloads && !swr) || Option.isSome(request.formData)
-      const load = (pageForce: boolean) => loadChain(pageForce, reloads && !swr)
+      // and loads behind it, instead of waiting for the network. Which reads a reload
+      // forces is judged as the wait for the first screen judges it (`Availability`).
+      const keeps = !request.deferred && (yield* keepsThroughReload(found, url))
+      const activation = { reloads, keeps, first }
+      const force = forced(found, url, activation) || Option.isSome(request.formData)
+      const load = (pageForce: boolean) => loadChain(pageForce, (layout) => forced(layout, url, activation))
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.
       return yield* Bool.match(route.commitWhen === "immediate" && request.deferred && !force && Option.isNone(store.peek(pageKey)), {

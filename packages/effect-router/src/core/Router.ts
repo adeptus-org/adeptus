@@ -44,6 +44,7 @@ import * as Refresh from "./router/Refresh"
 import * as Runs from "./router/Runs"
 import * as Following from "./router/Following"
 import * as Actions from "./router/Actions"
+import * as Availability from "./router/Availability"
 import * as Hydration from "./router/Hydration"
 import * as Navigations from "./router/Navigations"
 import * as FirstScreen from "./router/FirstScreen"
@@ -233,6 +234,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     // Late entries: see Shipped.
     const shipped = yield* Shipped.make()
+    const availability = yield* Availability.make(shipped.first)
     const { isReserved, awaitShipped } = shipped
 
     const resourceRead = yield* ResourceReads.make<Services>()
@@ -300,6 +302,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       resources,
       persistence,
       shipped,
+      availability,
       runs,
       following,
     })
@@ -329,7 +332,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
 
 
-    const firstDrawn = yield* FirstScreen.make({ routes, initialUrl, firstId, navigations, persistence, shipped })
+    const firstDrawn = yield* FirstScreen.make({ routes, initialUrl, firstId, navigations, persistence, shipped, availability })
     yield* Sessions.make({ identity, generations: lifetimes, screenFibers, screens, shipped, runs, navigations })
 
     // Every route of the tree, the one the router's state and errors are typed by, its

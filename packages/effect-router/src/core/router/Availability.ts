@@ -1,0 +1,55 @@
+import { Boolean as Bool, Effect, Option } from "effect"
+import { Store } from "../Store"
+import { dataKeyOf } from "./Addresses"
+import { dataCodecOf } from "./Loads"
+import type * as Shipped from "./Shipped"
+import type { Found } from "./State"
+
+// What a level of a screen has at hand without the network, and which reads an
+// activation forces to it: the one criterion the wait for the first screen and each
+// decision share, so the router never waits for a screen its decision then loads.
+
+/** What forces a decision's reads to the network: a reload, unless its page keeps
+ * what it shows through it (it persists, and its data is held), on the document's
+ * first decision or not. */
+export interface Activation {
+  readonly reloads: boolean
+  readonly keeps: boolean
+  readonly first: boolean
+}
+
+export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"]) {
+  const store = yield* Store
+
+  /** Whether a read of the level finds something to draw without loading: memory (an
+   * ordinary loader's too), or the storage its query is kept in. */
+  const held = (at: Found, url: URL) => store.holds(dataKeyOf(at, url), Option.getOrUndefined(dataCodecOf(at, url)))
+
+  /** Whether a server's render answered the level for the first screen with what it
+   * draws as it is: its `no-store` answer, or its failure. */
+  const answered = (at: Found, url: URL) => {
+    const key = dataKeyOf(at, url)
+    return Option.isSome(shipped.onceOf(key)) || Option.isSome(shipped.failureOf(key))
+  }
+
+  /** Whether a page keeps what it shows through a reload, and loads behind it. */
+  const keepsThroughReload = (page: Found, url: URL) =>
+    Bool.match(page.route.persists, { onTrue: () => held(page, url), onFalse: () => Effect.succeed(false) })
+
+  /** Whether the activation forces the level's read to the network. Not a level of the
+   * document's first screen that its own render shipped: that is the network's answer
+   * for this very document, reloaded or not. */
+  const forced = (at: Found, url: URL, activation: Activation) =>
+    activation.reloads && !activation.keeps && !(activation.first && shipped.wasShipped(dataKeyOf(at, url)))
+
+  /** Whether the level can be drawn without the network under this activation. */
+  const atHand = (at: Found, url: URL, activation: Activation) =>
+    Bool.match(answered(at, url) || forced(at, url, activation), {
+      onTrue: () => Effect.succeed(answered(at, url)),
+      onFalse: () => held(at, url),
+    })
+
+  return { held, answered, keepsThroughReload, forced, atHand }
+})
+
+export type Availability = Effect.Success<ReturnType<typeof make>>
