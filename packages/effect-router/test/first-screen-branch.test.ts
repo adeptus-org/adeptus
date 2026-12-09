@@ -28,7 +28,7 @@ describe("a first screen whose page is at hand and whose layout is not", () => {
       yield* Fiber.interrupt(making)
     })).pipe(
       Effect.provide(Layer.mergeAll(Session.anonymous, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
-    ) as Effect.Effect<void, unknown, never>))
+    )))
 })
 
 const services = Layer.mergeAll(Session.anonymous, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())

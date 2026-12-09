@@ -49,7 +49,7 @@ const run = <A>(body: (router: RouterService<R>, f: F) => Effect.Effect<A, unkno
     return yield* body(router, f)
   })
   const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
+  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 
 const bump = () => {

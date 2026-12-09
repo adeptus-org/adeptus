@@ -88,7 +88,7 @@ describe("a route with freshness: http", () => {
       return yield* body(router, modes)
     })
     const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous))
-    return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, never, never>)
+    return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
   }
 
   it("goes by the response's headers, not staleTime, and revalidates with cache: no-cache", () =>

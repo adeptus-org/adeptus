@@ -146,7 +146,7 @@ const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Server | KeyValueS
         Layer.provideMerge(KeyValueStore.layerMemory),
         Layer.provideMerge(TestClock.layer()),
       )),
-    ) as Effect.Effect<A, unknown, never>,
+    ),
   )
 
 describe("Route.query", () => {

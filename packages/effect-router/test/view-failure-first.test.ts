@@ -41,5 +41,5 @@ describe("a held navigation whose page view cannot be had", () => {
       yield* Deferred.succeed(layoutView, undefined)
     })).pipe(
       Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
-    ) as Effect.Effect<void, unknown, never>))
+    )))
 })

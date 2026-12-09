@@ -1,7 +1,7 @@
 // A first screen streamed from a server: the page at once, its resources that are
 // queries after it in the same response, adopted by the client instead of fetched.
 import { Deferred, Effect, Layer, Queue, Schema, Stream } from "effect"
-import type { Cause } from "effect"
+import type { Cause, Scope } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
@@ -94,8 +94,8 @@ const client = (a: ReturnType<typeof app>, payload: ServerPayload, late: Queue.Q
     return { router, memory }
   })
 
-const runClient = <A>(a: ReturnType<typeof app>, body: Effect.Effect<A, unknown, any>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, a.services))) as Effect.Effect<A, unknown, never>)
+const runClient = <A>(a: ReturnType<typeof app>, body: Effect.Effect<A, unknown, Scope.Scope | Store.Store | Session.SessionIdentity | Layer.Success<ReturnType<typeof app>["services"]>>) =>
+  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, a.services))))
 
 describe("streaming a first screen's resources", () => {
   it("a) the page arrives before its notes, the notes follow in the same response, loaded once, on the server", async () => {

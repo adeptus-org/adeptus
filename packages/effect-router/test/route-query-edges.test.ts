@@ -88,7 +88,7 @@ const run = <A>(body: (router: RouterService<typeof counter | typeof reordered>)
         Layer.provideMerge(KeyValueStore.layerMemory),
         Layer.provideMerge(TestClock.layer()),
       )),
-    ) as Effect.Effect<A, unknown, never>,
+    ),
   )
 
 describe("Route.query: what a review found", () => {

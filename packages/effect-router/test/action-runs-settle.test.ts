@@ -36,7 +36,7 @@ const run = <A>(body: (router: RouterService<R>) => Effect.Effect<A, unknown>) =
     return yield* body(router)
   })
   const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
+  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 
 describe("a run's two views, the page's and its button's", () => {

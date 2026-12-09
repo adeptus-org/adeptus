@@ -57,7 +57,7 @@ const run = <A>(body: (router: RouterService<R>, t: T) => Effect.Effect<A, unkno
     return yield* body(router, t)
   })
   const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous))
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
+  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 
 const layoutsOf = (router: RouterService<AnyRoute>) => {

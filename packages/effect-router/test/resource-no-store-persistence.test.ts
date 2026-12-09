@@ -7,6 +7,11 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 
+/** What a history entry keeps of the resources it was drawn with, as far as this test reads it. */
+const EntryResources = Schema.Struct({
+  "effect-router": Schema.optional(Schema.Struct({ resources: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)) })),
+})
+
 describe("a kept resource whose answer becomes no-store", () => {
   it("is drawn, and its entry's snapshot goes", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -33,7 +38,7 @@ describe("a kept resource whose answer becomes no-store", () => {
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* Effect.sleep("20 millis")
-      const kept = () => (memory.backend.currentState() as { readonly "effect-router"?: { readonly resources?: Record<string, unknown> } })["effect-router"]?.resources ?? {}
+      const kept = () => Schema.decodeUnknownSync(EntryResources)(memory.backend.currentState())["effect-router"]?.resources ?? {}
       expect(kept()).toHaveProperty("note")
       server.value = "v2"
       server.cacheControl = "private, no-store"
@@ -43,5 +48,5 @@ describe("a kept resource whose answer becomes no-store", () => {
       expect(kept()).not.toHaveProperty("note")
     })).pipe(
       Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
-    ) as Effect.Effect<void, unknown, never>))
+    )))
 })

@@ -35,7 +35,7 @@ describe("work run for a screen", () => {
       expect((yield* Fiber.await(work))._tag).toBe("Failure")
     })).pipe(
       Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
-    ) as Effect.Effect<void, unknown, never>))
+    )))
 
   it("started for the new screen as soon as it is heard: the old screen's end leaves it running", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {

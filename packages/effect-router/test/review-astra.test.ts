@@ -1,6 +1,6 @@
 // The eight cases of the Effect 4.2.0 review of 1404368: each one as the app sees it.
 import { Clock, Context, Deferred, Effect, Fiber, Layer, Result, Schema, Stream, SubscriptionRef } from "effect"
-import type { Duration } from "effect"
+import type { Duration, Scope } from "effect"
 import { parseHTML } from "./support/html"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
@@ -17,7 +17,7 @@ const withClock = <A, R>(body: Effect.Effect<A, unknown, R>, layer: Layer.Layer<
   Effect.runPromise(Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     return yield* body
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, layer)), Effect.provide(TestClock.layer())) as Effect.Effect<A, unknown, never>)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, layer)), Effect.provide(TestClock.layer())))
 
 describe("a query built from one that must be revalidated at once", () => {
   it("is not reused past it: the next read asks the origin again", async () => {
@@ -79,7 +79,7 @@ describe("a session change whose cleanup fails", () => {
       yield* router.navigate("/inbox").pipe(Effect.timeout("1 second"))
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "inbox of bob" })
       expect(fetches).toEqual(["alice", "bob"])
-    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory), Effect.provide(TestClock.layer())) as Effect.Effect<void, unknown, never>))
+    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory), Effect.provide(TestClock.layer()))))
 })
 
 describe("a streamed resource that is interrupted on its own", () => {
@@ -153,8 +153,9 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
       yield* router.firstScreen
       return router
     })
-  const run = (w: ReturnType<typeof world>, body: Effect.Effect<void, unknown, any>) =>
-    Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, w.Feed.layer, w.Shell.layer)), Effect.provide(TestClock.layer())) as Effect.Effect<void, unknown, never>)
+  type World = ReturnType<typeof world>
+  const run = (w: World, body: Effect.Effect<void, unknown, Scope.Scope | Store.Store | Session.SessionIdentity | Layer.Success<World["Feed"]["layer"]> | Layer.Success<World["Shell"]["layer"]>>) =>
+    Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, w.Feed.layer, w.Shell.layer)), Effect.provide(TestClock.layer())))
 
   it("within its max-age: drawn and read without the origin", () => {
     const w = world()
