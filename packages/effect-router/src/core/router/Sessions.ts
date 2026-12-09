@@ -5,7 +5,6 @@ import { detached } from "../services"
 import { reportBackground, reportDrawFailure } from "./Background"
 import type * as Generations from "./Generations"
 import type * as Navigations from "./Navigations"
-import { rendering } from "./Navigations"
 import type * as Runs from "./Runs"
 import type * as Screens from "./Screens"
 import type * as Shipped from "./Shipped"
@@ -22,7 +21,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly screens: Screens.Screens
   readonly shipped: Shipped.Shipped
   readonly runs: Runs.Runs
-  readonly navigations: Pick<Navigations.Navigations<Services>, "nextNavigation" | "ownRequest" | "counted" | "decideAs">
+  readonly navigations: Pick<Navigations.Navigations<Services>, "redecide">
 }) {
   const store = yield* Store
   const session = yield* SessionIdentity
@@ -30,7 +29,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { identity, screenFibers } = deps
   const { generations, generation, newGeneration } = deps.generations
   const { nextScreen, now, publish } = deps.screens
-  const { nextNavigation, ownRequest, counted, decideAs } = deps.navigations
+  const { redecide } = deps.navigations
   // Another session (Bob where Alice was, without a navigation): nothing of Alice's is
   // shown a moment longer. The store moves to Bob's (her loads under way interrupted,
   // so a late answer is never written), the screen of the address goes to its loading
@@ -67,9 +66,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           yield* FiberSet.clear(screenFibers)
           yield* store.rotate(next)
         }).pipe(Effect.onExit((exit) => Deferred.done(nextGeneration.ready, exit)))
-        const request = ownRequest("reload")
-        const id = nextNavigation()
-        yield* Effect.forkIn(Effect.flatMap(counted(decideAs(request, id)), rendering), nextGeneration.scope)
+        yield* redecide(nextGeneration.scope)
       }),
       Effect.sync(() => next !== MutableRef.get(identity)),
     )
