@@ -1,0 +1,94 @@
+// What an action names in `invalidates` is made old when the action is saved, on
+// screen or not: a later visit never takes an answer from before the change as fresh.
+import { Effect, Layer } from "effect"
+import { KeyValueStore } from "effect/persistence"
+import { TestClock } from "effect/testing"
+import { describe, expect, it } from "vitest"
+import { Route, Router, Session } from "../src"
+import { Navigation, Store } from "../src/advanced"
+import type { RouterService, RoutesOfTree } from "../src"
+
+function fixture() {
+  const server = { count: 0 }
+  const failNext = { load: false }
+  const counter = Route.define({
+    id: "counter",
+    key: () => "counter",
+    staleTime: "1 hour",
+    // Reads the server as it starts, and answers a while later: a change saved
+    // meanwhile is not in its answer.
+    load: () =>
+      Effect.suspend(() => {
+        if (failNext.load) {
+          failNext.load = false
+          return Effect.andThen(Effect.sleep("50 millis"), Effect.fail("offline" as const))
+        }
+        const count = server.count
+        return Effect.as(Effect.sleep("50 millis"), count)
+      }),
+    actions: ({ action }) => ({
+      bump: action({
+        run: () => Effect.sync(() => ++server.count).pipe(Effect.delay("5 millis")),
+        invalidates: () => ["counter"],
+      }),
+    }),
+  })
+  const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+  return { server, failNext, routes: Route.tree([{ path: "/counter", route: counter }, { path: "/", route: home }]) }
+}
+type F = ReturnType<typeof fixture>
+type R = RoutesOfTree<F["routes"]>
+
+const run = <A>(body: (router: RouterService<R>, f: F) => Effect.Effect<A, unknown>) => {
+  const f = fixture()
+  const program = Effect.gen(function*() {
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    const memory = yield* Navigation.makeMemory("https://app.test/counter")
+    const router = yield* Router.make({ routes: f.routes }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    yield* Effect.sleep("80 millis")
+    return yield* body(router, f)
+  })
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
+  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
+}
+
+const bump = () => {
+  const data = new FormData()
+  data.set("intent", "bump")
+  return data
+}
+const shown = (router: RouterService<R>) => {
+  const screen = router.snapshot().screen
+  return screen._tag === "Ready" ? screen.data : screen._tag
+}
+
+describe("an action's invalidates, over a key on screen", () => {
+  it("two saves in a row: the screen and the next visit show the second", () =>
+    run((router, f) =>
+      Effect.gen(function*() {
+        expect(shown(router)).toBe(0)
+        yield* router.submit("/counter", bump())
+        // The first save's load is under way, with the server at 1, when the second is saved.
+        yield* Effect.sleep("10 millis")
+        yield* router.submit("/counter", bump())
+        yield* Effect.sleep("200 millis")
+        expect(f.server.count).toBe(2)
+        expect(shown(router)).toBe(2)
+        yield* router.navigate("/")
+        yield* router.navigate("/counter")
+        yield* Effect.sleep("150 millis")
+        expect(shown(router)).toBe(2)
+      })))
+
+  it("a save whose refresh fails: the next visit loads again", () =>
+    run((router, f) =>
+      Effect.gen(function*() {
+        f.failNext.load = true
+        yield* router.submit("/counter", bump())
+        yield* Effect.sleep("150 millis")
+        yield* router.navigate("/")
+        yield* router.navigate("/counter")
+        yield* Effect.sleep("150 millis")
+        expect(shown(router)).toBe(1)
+      })))
+})

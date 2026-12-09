@@ -172,11 +172,19 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                 Effect.catchCause((cause) =>
                   Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), [])),
               )
+              // Every key named is made old, on screen too: its version moves, so a load
+              // that started before this save is never joined nor kept as fresh, and a
+              // refresh that fails leaves it old for the next visit.
               const shownNow = now().screen
               const onScreen = new Set([...layoutsOf(shownNow), ...Option.toArray(pageOf(shownNow))].map((part) => part.key))
-              yield* store.expire(named.filter((name) => !onScreen.has(name)))
+              yield* store.expire(named)
               yield* say("done", Option.none())
-              yield* Effect.forkIn(refreshBehind, generation().scope)
+              // A key on screen made old is loaded again behind it as the store tells it
+              // (`Following`); with none, what is on screen loads again here, once.
+              yield* Effect.when(
+                Effect.forkIn(refreshBehind, generation().scope),
+                Effect.sync(() => !named.some((name) => onScreen.has(name))),
+              )
               return result
             }),
         })
