@@ -8,7 +8,6 @@ import {
   Fiber,
   FiberSet,
   Match as Matching,
-  MutableHashMap,
   MutableRef,
   Option,
   Ref,
@@ -107,7 +106,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const renderer = yield* Renderer
   const { routes, claims, fork, firstRedirect, shown, screenFibers, generation } = deps
   const { nextScreen, loading, notFound, invalid, failed, now, publishWith, publish } = deps.screens
-  const { tokens, operationOf, settle, breakOperation, abortAttempt } = deps.operations
+  const { redirect, settle, breakOperation, abortAttempt } = deps.operations
   const { guarded, branchesOf, guardBranch, mountBranches } = deps.branches
   const { read } = deps.loads
   const { startResources, bindResources, readyScreen, acceptRead, revalidate } = deps.resources
@@ -427,9 +426,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       Effect.gen(function*() {
         MutableRef.update(firstRedirect, (before) => Option.orElse(Option.liftPredicate(address(to), () => first), () => before))
         // The navigation that asked is told once, when the redirect's is drawn.
-        for (const operation of Option.toArray(operationOf(request.info))) {
-          MutableHashMap.set(tokens, operation.token, { ...operation, attempt: redirects, href: address(to) })
-        }
+        yield* redirect(request.info, address(to), redirects)
         // A link (the URL has not moved) goes on to the target, leaving no entry of the
         // guarded address; Back, a reload or the first screen (it moved) replace it.
         const history = Bool.match(request.deferred, { onTrue: () => "push" as const, onFalse: () => "replace" as const })

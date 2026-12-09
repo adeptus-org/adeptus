@@ -8,7 +8,6 @@ import {
   FiberSet,
   Layer,
   Match as Matching,
-  MutableHashMap,
   MutableRef,
   Option,
   Ref,
@@ -61,7 +60,6 @@ import type {
   LinkState,
   LoadErrorData,
   OriginError,
-  OriginErrorData,
   Pending,
   RouterState,
   State,
@@ -198,7 +196,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     /** Whether an address is the router's: of this origin, and of one of its routes. */
     const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
     const operations = yield* Operations.make()
-    const { tokens, tokenCount, abortAttempt } = operations
+    const { abortAttempt } = operations
     const screenFibers = yield* FiberSet.make<unknown, unknown>()
     // Runs what the history or the renderer starts from their own callbacks (a dropped
     // request, a renderer's update) in this scope, and ends with it. Detached: each
@@ -351,19 +349,12 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     /** A navigation `router.navigate` starts and waits for, by the token it sends with it. */
     const asked = (url: URL, history: "push" | "replace", key: Option.Option<string>) =>
-      Effect.gen(function*() {
-        const token = `navigation:${MutableRef.incrementAndGet(tokenCount)}`
-        const deferred = yield* Deferred.make<Committed | DocumentLoad, NavigationAborted | OriginErrorData>()
-        MutableHashMap.set(tokens, token, { token, deferred, href: address(url), attempt: 0 })
-        return yield* Effect.suspend(() => {
-          navigateBackend(url, history, { token, key: Option.getOrNull(key) })
-          return Deferred.await(deferred)
-        }).pipe(
-          Effect.ensuring(Effect.sync(() => MutableHashMap.remove(tokens, token))),
-          // A load error the navigation's own route failed with, typed by it.
-          Effect.mapError((error) => unsafeCoerce<NavigationAborted | OriginError<ErrorOf<Tree>>>(error)),
-        )
-      })
+      operations.awaitOperation(address(url), (token) => {
+        navigateBackend(url, history, { token, key: Option.getOrNull(key) })
+      }).pipe(
+        // A load error the navigation's own route failed with, typed by it.
+        Effect.mapError((error) => unsafeCoerce<NavigationAborted | OriginError<ErrorOf<Tree>>>(error)),
+      )
 
     const router: Router<Tree> = {
       tree: unsafeCoerce<RouteTree<Tree, unknown, unknown, AnyRoute>>(options.routes),

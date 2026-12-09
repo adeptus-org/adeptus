@@ -12,8 +12,9 @@ export interface Operation {
   readonly attempt: number
 }
 
-/** The navigations someone waits for, told how each ended. Those still waiting when
- * the router stops are told they were aborted. */
+/** The navigations someone waits for (`router.navigate`), told how each ended: the
+ * whole protocol of one, from its start to its answer, through its redirects. Those
+ * still waiting when the router stops are told they were aborted. */
 export const make = Effect.fnUntraced(function*() {
   const tokens = MutableHashMap.empty<string, Operation>()
   yield* Effect.addFinalizer(() => Effect.forEach(MutableHashMap.values(tokens), (operation) =>
@@ -26,6 +27,26 @@ export const make = Effect.fnUntraced(function*() {
       Option.flatMap(Option.fromUndefinedOr(info.token), (token) => MutableHashMap.get(tokens, token)),
       (operation) => operation.attempt === (info.redirects ?? 0),
     )
+  /** Starts a navigation by the token it is given, and waits for how it ends; it is
+   * forgotten when the waiting ends, however it ends. */
+  const awaitOperation = (href: string, start: (token: string) => void) =>
+    Effect.gen(function*() {
+      const token = `navigation:${MutableRef.incrementAndGet(tokenCount)}`
+      const deferred = yield* Deferred.make<Committed | DocumentLoad, NavigationAborted | OriginErrorData>()
+      MutableHashMap.set(tokens, token, { token, deferred, href, attempt: 0 })
+      return yield* Effect.suspend(() => {
+        start(token)
+        return Deferred.await(deferred)
+      }).pipe(Effect.ensuring(Effect.sync(() => MutableHashMap.remove(tokens, token))))
+    })
+  /** A guard of this attempt led elsewhere: the one waiting is told by the next attempt,
+   * to `href`, and this one speaks for it no more. */
+  const redirect = (info: RouterInfo, href: string, attempt: number) =>
+    Effect.sync(() => {
+      for (const operation of Option.toArray(operationOf(info))) {
+        MutableHashMap.set(tokens, operation.token, { ...operation, attempt, href })
+      }
+    })
   const settle = Effect.fn("Router.settle")(function*(
     info: RouterInfo,
     outcome: Result.Result<Committed | DocumentLoad, NavigationAborted | OriginErrorData>,
@@ -47,7 +68,7 @@ export const make = Effect.fnUntraced(function*() {
     })
   const abortAttempt = (info: RouterInfo, href: string) =>
     settle(info, Result.fail(new NavigationAborted({ href })))
-  return { tokens, tokenCount, operationOf, settle, breakOperation, abortAttempt }
+  return { awaitOperation, redirect, settle, breakOperation, abortAttempt }
 })
 
 export type Operations = Effect.Success<ReturnType<typeof make>>
