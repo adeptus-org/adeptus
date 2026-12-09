@@ -77,12 +77,14 @@ export const make = Effect.fnUntraced(function*() {
   /** Tells whoever asked (a server) which read each level of a screen is drawn with:
    * its layouts that loaded, and its page if it did. */
   const tellReads = (to: Destination, screenId: ScreenId, chain: ChainLoaded, answer: Option.Option<CacheRead>) =>
-    Effect.sync(() =>
-      onScreenReads?.(screenId, [
-        ...chain.reads,
-        ...Option.toArray(Option.map(answer, (answer) => levelRead(to.found.route.id, to.pageKey, answer))),
-      ])
-    )
+    Effect.sync(() => {
+      for (const tell of Option.toArray(onScreenReads)) {
+        tell(screenId, [
+          ...chain.reads,
+          ...Option.toArray(Option.map(answer, (answer) => levelRead(to.found.route.id, to.pageKey, answer))),
+        ])
+      }
+    })
 
   /** An immediate commit moves the URL now and loads in place. It loads what a
    * deferred one would: its layouts and its page, side by side. */

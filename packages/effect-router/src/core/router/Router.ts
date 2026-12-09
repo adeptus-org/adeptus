@@ -71,7 +71,7 @@ type InitialRouter<R extends Router<AnyRoute>> =
 export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
   options: RouterOptions<Rt, Services, Reads, Layouts>,
   given: ReadonlyMap<MountedRoute, Context.Context<never>>,
-): Effect.Effect<InitialRouter<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | Reads> => Effect.map(makeEngine(options, Effect.context<Reads>(), given), ({ router, readResource }) => ({
+): Effect.Effect<InitialRouter<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | Reads> => Effect.map(makeEngine(options, Effect.context<Reads>(), Option.some(given)), ({ router, readResource }) => ({
   readResource,
   firstScreen: router.firstScreen,
   store: router.store,
@@ -94,7 +94,7 @@ interface Engine<R> {
 const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute, R>(
   options: RouterOptions<Rt, Services, Reads, Layouts>,
   context: Effect.Effect<Context.Context<R>, never, R>,
-  initialGuards?: ReadonlyMap<MountedRoute, Context.Context<never>>,
+  initialGuards: Option.Option<ReadonlyMap<MountedRoute, Context.Context<never>>> = Option.none(),
 ): Effect.Effect<Engine<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | R> =>
   Effect.gen(function*() {
     // An intent names one action on a branch: a form says no route, and an action's
@@ -132,9 +132,9 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
           initialUrl,
           claims,
           delivers: options.resources !== false,
-          initialGuards: Option.fromUndefinedOr(initialGuards),
-          onResourceStarted: options.onResourceStarted,
-          onScreenReads: options.onScreenReads,
+          initialGuards,
+          onResourceStarted: Option.fromUndefinedOr(options.onResourceStarted),
+          onScreenReads: Option.fromUndefinedOr(options.onScreenReads),
         }),
       )),
       Layer.provideMerge(Branches.registryLayer),
@@ -182,7 +182,8 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const firstId = navigations.nextNavigation()
     yield* backend.listen({
       acts: (url, formData, _key, source) => {
-        if (initialGuards !== undefined) return false
+        // A server's render runs no action.
+        if (Option.isSome(initialGuards)) return false
         const claimed = Option.filter(intentOf(formData), (intent) => hasAction(url, intent))
         // Several at once, and none stops a navigation or another action.
         for (const intent of Option.toArray(claimed)) runAction_(Effect.ignore(submit(url, intent, formData, source)))
@@ -196,7 +197,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       },
     })
 
-    yield* Hydration.make(options.hydrate).pipe(Effect.provide(pieces))
+    yield* Hydration.make(Option.fromUndefinedOr(options.hydrate)).pipe(Effect.provide(pieces))
     const firstDrawn = yield* FirstScreen.make(firstId).pipe(Effect.provide(pieces))
     yield* Sessions.make().pipe(Effect.provide(pieces))
 

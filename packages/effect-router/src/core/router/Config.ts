@@ -21,8 +21,10 @@ export class EngineConfig extends Context.Service<EngineConfig, {
   /** On a server's render, what it already acquired for the first screen, by route:
    * used as it is, the guards not run again. None in a browser. */
   readonly initialGuards: Option.Option<ReadonlyMap<MountedRoute, Context.Context<never>>>
-  readonly onResourceStarted: ((key: string, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void) | undefined
-  readonly onScreenReads: ((screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void) | undefined
+  /** Who hears each resource load a screen starts: a server's render, which ships them. */
+  readonly onResourceStarted: Option.Option<(key: string, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void>
+  /** Who hears what each screen read: a server's render, which tells the client. */
+  readonly onScreenReads: Option.Option<(screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void>
 }>()("effect-router/router/EngineConfig") {}
 
 export const layer = (config: EngineConfig["Service"]) => Layer.succeed(EngineConfig, config)
