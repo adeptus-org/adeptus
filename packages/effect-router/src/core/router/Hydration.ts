@@ -38,11 +38,14 @@ export const make = Effect.fnUntraced(function*(deps: {
     const shipped = Option.flatMap(key, (key) => Option.map(Arr.findFirst(entries, (entry) => entry.key === key), (entry) => ({ key, entry })))
     for (const { key, entry } of Option.toArray(shipped)) {
       yield* Matching.valueTags(entry.result, {
+        // The key's version before the answer is decoded: a write made meanwhile stays.
         Success: ({ value }) =>
-          Effect.flatMap(decoded(Schema.toCodecJson(asked.source.definition.success), value), Option.match({
-            onNone: () => Effect.void,
-            onSome: (value) => adopt(key, asked, { entry, receivedAt }, value, Option.none()),
-          })),
+          Effect.gen(function*() {
+            const version = yield* store.version(key)
+            for (const one of Option.toArray(yield* decoded(Schema.toCodecJson(asked.source.definition.success), value))) {
+              yield* adopt(key, asked, { entry, receivedAt }, one, version)
+            }
+          }),
         Failure: () => Effect.void,
         Defect: () => Effect.void,
       })
@@ -118,16 +121,19 @@ export const make = Effect.fnUntraced(function*(deps: {
             Effect.map(decoded(Schema.toCodecJson(asked.source.definition.error), error), (error) => {
               for (const failure of Option.toArray(error)) failedForFirst.set(key, new LoadFailed({ routeId: at.route.id, error: failure }))
             }),
+          // The key's version before the answer is decoded: a write made meanwhile is
+          // newer, and stays. Only an answer put in the store is the first screen's,
+          // with the resources shipped beside it.
           Success: ({ value }) =>
-            Effect.flatMap(decoded(Schema.toCodecJson(asked.source.definition.success), value), Option.match({
-              onNone: () => Effect.void,
-              onSome: (value) =>
-                Effect.gen(function*() {
-                  yield* adopt(key, asked, { entry, receivedAt }, value, Option.none())
+            Effect.gen(function*() {
+              const version = yield* store.version(key)
+              for (const one of Option.toArray(yield* decoded(Schema.toCodecJson(asked.source.definition.success), value))) {
+                if (yield* adopt(key, asked, { entry, receivedAt }, one, version)) {
                   shippedForFirst.add(key)
-                  yield* adoptResourcesOf(entries, receivedAt, at, value)
-                }),
-            })),
+                  yield* adoptResourcesOf(entries, receivedAt, at, one)
+                }
+              }
+            }),
         }),
     })
   }

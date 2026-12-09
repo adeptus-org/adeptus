@@ -163,8 +163,9 @@ export class Store extends Context.Service<Store, {
    * and usable for its `lifetime`, over whatever memory held, and kept in the storage
    * when a schema is given. The lifetime counts from `receivedAt`, by this store's
    * clock (when the page received it): what has passed since is taken off it. From
-   * now without one, or for one ahead of now. */
-  readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly receivedAt?: number | undefined; readonly schema?: Codec | undefined; readonly tags?: ReadonlyArray<string>; readonly ifVersion?: string }) => Effect.Effect<void>
+   * now without one, or for one ahead of now. With `ifVersion`, only while the key is
+   * still at it: true when it was put, false when a write made since is kept. */
+  readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly receivedAt?: number | undefined; readonly schema?: Codec | undefined; readonly tags?: ReadonlyArray<string>; readonly ifVersion?: string }) => Effect.Effect<boolean>
   /** A `no-store` answer the network gave elsewhere (a server's render): what memory
    * and the storage held of the key goes, its version moves, and nothing of the answer
    * is kept, as a `no-store` read of this store would leave it. Only while the key is
@@ -922,6 +923,7 @@ export const make: Effect.Effect<
             })),
             Effect.succeed(wanted),
           )
+          return wanted
         }).pipe(Effect.withSpan("Store.adopt", { attributes: { key: name } }))),
       revoke: (name, ifVersion) =>
         serially(name)(Effect.gen(function*() {
