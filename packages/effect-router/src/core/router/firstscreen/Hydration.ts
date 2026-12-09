@@ -19,7 +19,7 @@ import { ShippedAnswers } from "./Shipped"
 // What a server's render shipped for the first screen: each entry its layouts and
 // page read, decoded with its own query, goes in the store as the network's answer.
 // One of another key, query or shape is left out, and loaded as it would be.
-export const make = Effect.fnUntraced(function*(hydrate: Hydrate | undefined) {
+export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>) {
   const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
@@ -156,7 +156,7 @@ export const make = Effect.fnUntraced(function*(hydrate: Hydrate | undefined) {
   })
 
   // Shipped for another session (the page was rendered for Alice, Bob is here now): left out.
-  for (const shipped of Option.toArray(Option.filter(Option.fromUndefinedOr(hydrate), (shipped) => shipped.identity === MutableRef.get(identity)))) {
+  for (const shipped of Option.toArray(Option.filter(hydrate, (shipped) => shipped.identity === MutableRef.get(identity)))) {
     yield* Effect.when(adoptFirst(shipped), Effect.succeed(shipped.entries.length + (shipped.initialData ?? []).length > 0))
     yield* Effect.when(reserveLate(shipped), Effect.succeed((shipped.pending ?? []).length > 0))
   }

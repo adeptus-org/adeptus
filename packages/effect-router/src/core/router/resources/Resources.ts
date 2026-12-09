@@ -106,7 +106,7 @@ export const make = Effect.fnUntraced(function*() {
               const load = readKey(read, !delivers && Option.exists(store.peek(read.key), (held) => held.stale))
               const fiber = yield* Effect.forkIn(Effect.tap(load, () => Effect.sync(() => into.received(read.key))), scope)
               into.loads.set(read.key, fiber)
-              onResourceStarted?.(read.key, fiber)
+              for (const tell of Option.toArray(onResourceStarted)) tell(read.key, fiber)
             }),
             Effect.succeed(!held),
           )
