@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Effect, Layer, Option, Scope } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option } from "effect"
 import * as Query from "../../query/Query"
 import type * as Freshness from "../../cache/Freshness"
 import { fromPorts } from "../../store/Store"
@@ -6,12 +6,12 @@ import { cacheFailureOwner, cacheOwner } from "../../cache/CacheKey"
 import type { CacheRead, Codec, Lifetime } from "../../store/Store"
 import { runLoader } from "../../route/Route"
 import { isDecoded } from "../../route/Route"
-import type { Chain, GuardedRoute } from "../../route/Route"
+import type { Chain } from "../../route/Route"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import { dataKeyOf } from "./Addresses"
 import { asLoadError } from "../screen/Failures"
-import { owned } from "../session/Generations"
-import type { Generation } from "../session/Generations"
+import { Lifetimes, owned } from "../session/Generations"
+import { BranchServices } from "../session/Branches"
 import type { RouteId } from "../../Ids"
 import type { LoadDefect } from "../../errors"
 import type { Found, LoadErrorData } from "../screen/State"
@@ -71,14 +71,10 @@ export interface LevelRead {
 
 /** Reads a route's data and its resources' keys through the store, each load with its
  * level's services and the guarded scopes it borrows held until it ends. */
-export const make = Effect.fnUntraced(function*<Services>(deps: {
-  readonly generation: () => Generation
-  readonly servicesFor: (at: Found) => Context.Context<Services>
-  readonly branchesOf: (at: GuardedRoute) => ReadonlyArray<Scope.Closeable>
-  readonly borrow: (leases: ReadonlyArray<Scope.Closeable>) => Effect.Effect<void, never, Scope.Scope>
-}) {
+export const make = Effect.gen(function*() {
   const store = yield* fromPorts
-  const { generation, servicesFor, branchesOf, borrow } = deps
+  const { generation } = yield* Lifetimes
+  const { runLoad, branchesOf, borrow } = yield* BranchServices
   /** Reads a key through the store, with the loader's services and an abort
    * signal for it, and its failures as the route's typed load errors. */
   const readKey = (read: KeyRead, force: boolean): ReturnType<typeof readMade> => Option.match(read.keyError, {
@@ -90,10 +86,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const owner = generation()
     // In a scope of its own, closed when the load ends: what the loader acquires is
     // released then, not when the router stops, and its signal is aborted with it.
-    // The loader or bound resource was selected from this match. The tree requires the
-    // application's services and the guard pass adds the remaining ones for this branch.
-    const load = (signal: AbortSignal) => read.load(signal, force) as Effect.Effect<unknown, unknown, Services | Scope.Scope>
-    const task = Effect.scoped(Effect.flatMap(Effect.abortSignal, load).pipe(Effect.provide(servicesFor(found))))
+    const task = runLoad(found, (signal) => read.load(signal, force))
     const codec = Option.getOrUndefined(read.schema)
     const contract = codec?.ast ?? found.route.descriptor
     // A plain loader's dataSchema validates its shared memory key. Only a query opts its value into storage.
@@ -171,7 +164,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
 export const branchOf = (chain: Chain): Option.Option<ReadonlyArray<Found>> =>
   Option.map(Option.liftPredicate(chain.page, isDecoded), (page) => [...chain.layouts, page])
 
-export type Loads<Services> = Effect.Success<ReturnType<typeof make<Services>>>
+export type Loads = Effect.Success<typeof make>
 
 /** How the engine reads a key or an address through the store: the one piece that runs
  * the app's loaders, with their services, built for this router only. */
@@ -181,4 +174,4 @@ export class KeyReads extends Context.Service<KeyReads, {
 }>()("effect-router/router/KeyReads") {}
 
 /** Every read through this router's store, with the services its guarded levels gave. */
-export const layer = <Services>(deps: Parameters<typeof make<Services>>[0]) => Layer.effect(KeyReads, make(deps))
+export const layer = Layer.effect(KeyReads, make)
