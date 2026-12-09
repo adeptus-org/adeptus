@@ -1,10 +1,12 @@
-import { Effect, Option } from "effect"
-import * as Memory from "../../src/core/store/Memory"
+import { Context, Effect, Option } from "effect"
+import * as Memory from "../../src/cache/Memory"
+import { Cache } from "../../src/core/Cache"
+import * as Store from "../../src/core/Store"
 
-/** What a key's value was built from, as a memory store holds it: inspected on the
- * concrete cache, since the port does not tell it. */
-export const dependenciesOf = (store: object, key: string): Effect.Effect<ReadonlyArray<string>> =>
-  Option.match(Memory.inspection(store), {
+/** What a key's value was built from, as a store over the memory cache holds it:
+ * inspected on the concrete cache, since the port does not tell it. */
+export const dependenciesOf = (store: Store.StoreShape, key: string): Effect.Effect<ReadonlyArray<string>> =>
+  Option.match(Memory.inspection(Context.get(Store.context(store), Cache)), {
     onNone: () => Effect.die(new Error("Only a store over the memory cache can be inspected")),
     onSome: (inspected) => inspected.dependencies(key),
   })

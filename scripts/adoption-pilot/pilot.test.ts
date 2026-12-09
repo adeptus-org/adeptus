@@ -6,6 +6,7 @@ import { Router, Session } from "effect-router"
 import { Navigation, Store } from "effect-router/advanced"
 import { browserReads, profile, profileRead, tree } from "./account.ts"
 import { accountServer, type Account } from "./account.server.ts"
+import * as Cache from "effect-router/cache"
 
 const origin = "https://pilot.test"
 
@@ -51,7 +52,7 @@ test("a packaged consumer can read, rename and switch accounts", { timeout: 10_0
     return response
   })
   const identity = Effect.runSync(SubscriptionRef.make(alice.id))
-  const services = Layer.mergeAll(Session.fromRef(identity), browserReads, Store.layerMemory, Navigation.layerMemory(url.href))
+  const services = Layer.mergeAll(Session.fromRef(identity), browserReads, Store.layer.pipe(Layer.provideMerge(Cache.memory)), Navigation.layerMemory(url.href))
   try {
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const client = yield* Router.make({ routes: tree })

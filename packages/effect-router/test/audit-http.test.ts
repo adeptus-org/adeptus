@@ -3,7 +3,8 @@ import { Effect, Layer, Option, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Freshness, Store } from "../src/advanced"
+import { Freshness } from "../src/advanced"
+import * as Caches from "../src/cache"
 
 const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(program).pipe(
@@ -25,7 +26,7 @@ const reading = (control: string) => {
 // A decision (NOTES.md, frescura por HTTP): a no-cache answer is stale at once, and
 // drawn while its reader asks again behind it; waiting is the query's choice.
 it("draws a no-cache answer stale at once, in the same millisecond too, for its reader to ask again", () => run(Effect.gen(function*() {
-  const store = yield* Store.make
+  const store = yield* Caches.make
   const { loads, options } = reading("no-cache")
   yield* store.read("feed", options)
   const second = yield* store.read("feed", options)
@@ -37,7 +38,7 @@ it("draws a no-cache answer stale at once, in the same millisecond too, for its 
 })))
 
 it("asks again on every read of a no-cache answer whose reader waits for it", () => run(Effect.gen(function*() {
-  const store = yield* Store.make
+  const store = yield* Caches.make
   const { loads, options } = reading("no-cache")
   const waiting = { ...options, freshness: () => Option.map(options.freshness(), (said) => ({ ...said, staleFor: 0 })) }
   yield* store.read("feed", waiting)
@@ -47,7 +48,7 @@ it("asks again on every read of a no-cache answer whose reader waits for it", ()
 })))
 
 it("never draws a must-revalidate answer stale, with no max-age to go by", () => run(Effect.gen(function*() {
-  const store = yield* Store.make
+  const store = yield* Caches.make
   const { loads, options } = reading("must-revalidate")
   yield* store.read("feed", options)
   yield* TestClock.adjust("500 millis")

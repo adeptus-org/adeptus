@@ -4,7 +4,7 @@ import { KeyValueStore, Persistence } from "effect/persistence"
 import type { CacheSession, CacheShape } from "../../src/core/Cache"
 import * as Loads from "../../src/core/Loads"
 import * as Store from "../../src/core/Store"
-import * as Memory from "../../src/core/store/Memory"
+import * as Memory from "../../src/cache/Memory"
 
 /** A store over the memory cache, as `change` leaves it: a test's way to watch or
  * hold what the router asks of its cache. */

@@ -1,11 +1,11 @@
 import { Array as Arr, Effect, MutableRef, Option, PubSub } from "effect"
 import type { Scope } from "effect"
-import { bindCacheKey } from "../CacheKey"
-import type { CacheSession, CacheShape, Landed } from "../Cache"
-import type { Freshness } from "../Freshness"
-import { readInputs } from "../store/Service"
-import type { ExpiryBatch, Lifetime, ReadOptions } from "../store/Service"
-import { Lookup } from "./Lookup"
+import { bindCacheKey } from "./CacheKey"
+import type { CacheSession, CacheShape, Landed } from "./Cache"
+import type { Freshness } from "./Freshness"
+import { readInputs } from "./store/Service"
+import type { ExpiryBatch, Lifetime, ReadOptions } from "./store/Service"
+import { Lookup } from "./CacheLookup"
 
 /** How many times a load made old in flight begins again before it settles for its answer. */
 const MAX_RELOADS = 3

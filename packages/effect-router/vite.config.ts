@@ -11,6 +11,7 @@ export default defineConfig({
       server: "src/server/index.ts",
       navigation: "src/navigation/public.ts",
       advanced: "src/advanced.ts",
+      cache: "src/cache/index.ts",
       renderer: "src/renderer/index.ts",
       template: "src/renderer/template/index.ts",
       vite: "src/vite/index.ts",

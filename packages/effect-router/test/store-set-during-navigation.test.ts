@@ -5,6 +5,7 @@ import { Schema, Deferred, Effect, Fiber, Layer } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 it("a store.set between the page's load and the commit is what the committed screen draws", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -30,4 +31,4 @@ it("a store.set between the page's load and the commit is what the committed scr
     yield* Fiber.join(going)
     const screen = router.snapshot().screen
     expect(screen._tag === "Ready" && screen.data).toBe("changed meanwhile")
-  }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.scoped)))
+  }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.scoped)))

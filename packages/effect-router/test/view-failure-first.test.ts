@@ -6,8 +6,9 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
 import { ViewUnavailable } from "../src/core/errors"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import * as Renderer from "../src/core/Renderer"
+import { storeLayer } from "./support/defaults"
 
 describe("a held navigation whose page view cannot be had", () => {
   it("fails with it while its layout's view is still on its way", () =>
@@ -40,6 +41,6 @@ describe("a held navigation whose page view cannot be had", () => {
       expect(Exit.isFailure(exit) && exit.cause.toString()).toContain("ViewUnavailable")
       yield* Deferred.succeed(layoutView, undefined)
     })).pipe(
-      Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
     )))
 })

@@ -8,6 +8,7 @@ import { Navigation } from "../src/advanced"
 import { Page, WebRouter } from "../src/web"
 import type { Draw } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
 
 class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
 const text = (value: string) => document.createTextNode(value)
@@ -36,7 +37,7 @@ it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
     const scope = yield* Scope.make()
     const site = WebRouter.define({ router: routerOf([{ path: "/", route: home }, { path: "/feed", route: feed }]), pages: pages as never })
     const context = yield* Layer.buildWithScope(
-      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
+      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
       scope,
     )
     const router = (yield* Effect.provide(site.router, context)) as RouterService<AnyRoute>

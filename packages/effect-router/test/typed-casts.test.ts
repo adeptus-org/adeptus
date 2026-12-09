@@ -2,7 +2,8 @@ import { Effect, Exit, Layer } from "effect"
 import { expect, it } from "vitest"
 import { InvalidRoutes, Route, Router, Session } from "../src"
 import type { AnyRoute, RouteTree } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 const make = <Rt extends AnyRoute, Services>(routes: RouteTree<Rt, Services>, at: string) =>
   Effect.gen(function*() {
@@ -29,7 +30,7 @@ it("refuses an intent declared by a layout and by a route under it", () =>
     const failure = Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" ? exit.cause.reasons[0].error : null
     expect(failure).toBeInstanceOf(InvalidRoutes)
     expect(failure).toMatchObject({ intents: [{ intent: "save", routeIds: ["shell", "page"] }] })
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))
 
 it("builds with one intent on two pages of a layout, and acts with a layout's own from its page's address", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -53,4 +54,4 @@ it("builds with one intent on two pages of a layout, and acts with a layout's ow
     expect(fromLayout).toBe("layout")
     const fromPage: number = yield* router.act(two, "save", router.tree.href(two))
     expect(fromPage).toBe(2)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))

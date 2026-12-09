@@ -7,6 +7,7 @@ import { Navigation } from "../src/advanced"
 import { Page, WebRouter } from "../src/web"
 import type { Definition, Draw } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -30,7 +31,7 @@ const mount = <Routes extends AnyRoute, Services, Reads, Layouts extends AnyRout
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`)
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(
-      WebRouter.layer(app, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
+      WebRouter.layer(app, { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))),
       scope,
     )
     const router: RouterService<AnyRoute> = yield* Effect.provide(app.router, context)

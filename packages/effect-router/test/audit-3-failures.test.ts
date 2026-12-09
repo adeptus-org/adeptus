@@ -9,6 +9,8 @@ import { Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
+import { layerMemory } from "./support/defaults"
 
 /** A logger that keeps each line as `Level: message`, and the Layer that installs it. */
 const capturing = () => {
@@ -27,7 +29,7 @@ it("a storage that refuses a write is said in the log, and memory keeps the valu
       ...kv,
       set: (key) => Effect.fail(new KeyValueStore.KeyValueStoreError({ message: "quota exceeded", method: "set", key })),
     })
-    const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, full))
+    const store = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, full))
     const counter = Store.key("counter", Schema.Number)
     yield* store.read(counter.name, { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.succeed(1) })
     expect(Option.getOrNull(store.peek(counter.name))?.data).toBe(1)
@@ -56,7 +58,7 @@ it("a load behind a screen that fails is said in the log, and the screen stays",
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "first" })
   }).pipe(
     Effect.scoped,
-    Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))),
+    Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))),
     Effect.provide(layer),
   ), Session.anonymous))
 })
@@ -75,7 +77,7 @@ it("a session whose stream of identities breaks is logged, not lost with its fib
       line.startsWith("Error:") && line.includes("The session's identity is no longer followed"))).toBe(true))
   }).pipe(
     Effect.scoped,
-    Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))),
+    Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))),
     Effect.provide(layer),
   ))
 })
@@ -100,7 +102,7 @@ it("what a view asks of the cache and fails is logged", () => {
             },
           },
         },
-      } }), { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/") }))),
+      } }), { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }))),
       scope,
     )
     yield* Deferred.await(asked)

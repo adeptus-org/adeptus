@@ -1,8 +1,9 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { ActionFailed, LoadDefect, LoadFailed, Route, Router, Session } from "../../src"
-import { Store, Navigation } from "../../src/advanced"
+import { Navigation } from "../../src/advanced"
 import { match, rootsOf } from "../../src/core/Route"
+import { layerMemory } from "../support/defaults"
 
 // From the review of a9f6224 (contract audit). Where the finding was a type that
 // promised more than it held, the case is now a type error, kept as one.
@@ -23,7 +24,7 @@ it("accepts a legitimate asynchronous param decoder just as effectful decode doe
     const router = yield* Router.make({ routes: Route.tree([{ path: "/:value", route }]) })
     yield* router.firstScreen
     return router.snapshot().screen
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://app.test/abc"), Store.layerMemory, Session.anonymous))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://app.test/abc"), layerMemory, Session.anonymous))))
   expect(screen._tag === "Ready" && screen.data).toBe("abc")
 })
 
@@ -46,7 +47,7 @@ it("settles a POST that uses a valid asynchronous field decoder", async () => {
     const exit = yield* Effect.exit(router.submit("/", form))
     return { value: Exit.isSuccess(exit) ? exit.value : Cause.pretty(exit.cause), status: router.snapshot().actions["/#save"]?.status }
   })
-  const observation = await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+  const observation = await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
   expect(observation).toEqual({ value: "abc", status: "done" })
 })
 
@@ -111,7 +112,7 @@ it("a no-schema action receives the form's fields, as strings", async () => {
     form.set("amount", "42")
     return yield* router.submit("/", form)
   })
-  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))).toBe("42")
+  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))).toBe("42")
 })
 
 class Extra extends Context.Service<Extra, { s: string }>()("Extra") {}

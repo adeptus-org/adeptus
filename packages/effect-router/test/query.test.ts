@@ -5,10 +5,11 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query } from "../src"
 import { Store } from "../src/advanced"
+import { storeLayer } from "./support/defaults"
 
 const run = <A>(body: Effect.Effect<A, unknown, Store.Store | Store.Ports>) =>
   Effect.runPromise(
-    body.pipe(Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer())))),
+    body.pipe(Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer())))),
   )
 
 describe("Query", () => {

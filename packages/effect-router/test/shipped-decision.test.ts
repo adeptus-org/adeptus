@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
 
 // A decoder the test can hold: set to a barrier to suspend the next decode.
 let hold: Option.Option<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }> = Option.none()
@@ -54,7 +55,7 @@ const shippedWith = (result: { readonly _tag: "Success"; readonly value: unknown
 /** A router hydrating the shipped result, with a local write made while its first decode is held. */
 const writtenWhileDecoded = (result: Parameters<typeof shippedWith>[0]) =>
   Effect.gen(function*() {
-    const store = yield* Store.make
+    const store = yield* Caches.make
     const memory = yield* Navigation.makeMemory("https://app.test/i/a")
     const entered = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()

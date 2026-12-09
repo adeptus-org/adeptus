@@ -4,8 +4,9 @@ import { Effect, Exit, Layer, ManagedRuntime, Option, Schema, Scope } from "effe
 import { Window } from "happy-dom"
 import { Store, Navigation } from "effect-router/advanced"
 import { Route, Router, Session } from "effect-router"
+import * as Cache from "effect-router/cache"
 
-const runtime = ManagedRuntime.make(Layer.mergeAll(Store.layerMemory, Navigation.layerMemory("https://test.local/"), Session.anonymous))
+const runtime = ManagedRuntime.make(Layer.mergeAll(Store.layer.pipe(Layer.provideMerge(Cache.memory)), Navigation.layerMemory("https://test.local/"), Session.anonymous))
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 const detail = Route.define({
   id: "item",

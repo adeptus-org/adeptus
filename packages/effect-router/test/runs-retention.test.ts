@@ -5,7 +5,8 @@ import { runInNewContext } from "node:vm"
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 setFlagsFromString("--expose-gc")
 const gc: () => void = runInNewContext("gc")
@@ -36,5 +37,5 @@ describe("the source of a run that is done", () => {
         gc()
       }
       expect(sent.ref.deref()).toBeUndefined()
-    })).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous)))))
+    })).pipe(Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous)))))
 })

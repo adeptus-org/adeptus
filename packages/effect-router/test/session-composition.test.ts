@@ -14,7 +14,7 @@ import { WebRouter } from "../src/web"
 import { parseHTML, payloadText } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { testCache } from "./support/defaults"
+import { storeLayer, testCache } from "./support/defaults"
 
 /** Who is signed in, and an inbox whose fetches wait on a gate for whoever is named. */
 const world = Effect.gen(function*() {
@@ -75,7 +75,7 @@ describe("two routers over one store and one session", () => {
       const w = yield* world
       // One store, one session: built once, given to both. The second router hears
       // of a change later than the first, as a slower subscriber would.
-      const store = yield* Layer.build(Store.layer)
+      const store = yield* Layer.build(storeLayer)
       const session = Session.fromRef(w.signedIn)
       const late = Layer.succeed(Session.SessionIdentity, {
         current: SubscriptionRef.get(w.signedIn),
@@ -110,7 +110,7 @@ describe("two routers over one store and one session", () => {
       expect(Option.getOrNull(store.peek(inbox.name))?.data).toBe("inbox of alice")
       yield* store.rotate("bob")
       expect(Option.isNone(store.peek(inbox.name))).toBe(true)
-    }).pipe(Effect.provide(Store.layer))))
+    }).pipe(Effect.provide(storeLayer))))
 })
 
 describe("a server's request", () => {

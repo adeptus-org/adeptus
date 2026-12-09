@@ -50,10 +50,11 @@
 
         <fieldset class="side-block" id="storage-panel">
           <legend class="side-title">Almacenamiento del cache</legend>
+          <label><input type="radio" name="storage" value="none" /> Sin caché (por defecto del router)</label>
           <label><input type="radio" name="storage" value="memory" /> Solo memoria</label>
           <label><input type="radio" name="storage" value="session" /> sessionStorage (esta pestaña)</label>
           <label><input type="radio" name="storage" value="local" /> localStorage (todas las pestañas)</label>
-          <p class="side-note">Una Layer de <code>Store</code> sobre el <code>KeyValueStore</code> de Effect.</p>
+          <p class="side-note">Una Layer de <code>effect-router/cache</code> compuesta en <code>WebRouter.platform({ cache })</code>: <code>Cache.memory</code>, <code>Cache.sessionStorage</code> o <code>Cache.localStorage</code>.</p>
           <div class="side-buttons"><button type="button" id="clear-storage">Vaciar el almacenamiento y recargar</button></div>
         </fieldset>
 

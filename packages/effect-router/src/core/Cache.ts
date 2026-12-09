@@ -3,8 +3,8 @@ import type { Effect, Option, PubSub, Scope } from "effect"
 import type { bindCacheKey } from "./CacheKey"
 import type { CacheKey } from "./CacheKey"
 import type { Freshness } from "./Freshness"
-import type { Lookup } from "./cache/Lookup"
-import * as None from "./cache/None"
+import type { Lookup } from "./CacheLookup"
+import * as None from "./CacheNone"
 import type { Codec, ExpiryBatch, Lifetime, readInputs, ReadOptions, SnapshotStamp } from "./store/Service"
 
 /** What one load brought, as its cache took it: its answer, at the version it was
@@ -19,9 +19,9 @@ export interface Landed {
   readonly builtFrom: ReadonlyArray<string>
 }
 
-export type { VersionedRead } from "./cache/Lookup"
+export type { VersionedRead } from "./CacheLookup"
 
-export { Lookup } from "./cache/Lookup"
+export { Lookup } from "./CacheLookup"
 
 /** What a load brought back to its cache: the answer, when its load began (the clock
  * `begin` gave), how many times it began again, what it read and what its response
@@ -115,5 +115,5 @@ export class Cache extends Context.Service<Cache, {
 export type CacheShape = Cache["Service"]
 
 /** A cache that keeps nothing: every read loads, joined by whoever asks while it
- * runs, and nothing it answers is kept (see `cache/None`). The default of a router. */
+ * runs, and nothing it answers is kept (see `CacheNone`). The default of a router. */
 export const none: Layer.Layer<Cache> = Layer.effect(Cache, None.make)

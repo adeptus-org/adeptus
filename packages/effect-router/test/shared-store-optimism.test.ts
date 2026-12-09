@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
 import type { AnyRoute, RouterService } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import * as Caches from "../src/cache"
 
 class Refused extends Data.TaggedError("Refused")<{}> {}
 
@@ -35,7 +36,7 @@ describe("two routers sharing a store", () => {
         }),
       })
       const routes = Route.tree([{ path: "/", route: total }])
-      const store = yield* Store.make
+      const store = yield* Caches.make
       const open = Effect.gen(function*() {
         const memory = yield* Navigation.makeMemory("https://app.test/")
         return yield* Router.make({ routes }).pipe(

@@ -6,7 +6,6 @@ import * as Renderer from "../core/Renderer"
 import type { Cache } from "../core/Cache"
 import type { Loads } from "../core/Loads"
 import * as Store from "../core/Store"
-import { KeyValueStore } from "effect/persistence"
 import * as Session from "../core/Session"
 import { SessionIdentity } from "../core/Session"
 import type { ServerPayload } from "../core/ServerPayload"
@@ -27,15 +26,7 @@ import { define, tableOf } from "./Definition"
 import type { Definition } from "./Definition"
 export type { Definition, PagesOf, RoutesOfApp, Screens } from "./Definition"
 import * as Transitions from "./Transitions"
-import * as WebStore from "./WebStore"
 import { hydration, initialPayload, payloadId } from "./DocumentHydration"
-
-/** What the router's cache keeps: `none` (the default) keeps nothing, and every read
- * loads; the others keep what is read in memory, and besides memory in the tab's
- * storage (`session`), in the storage shared by the tabs of the origin (`local`), or
- * nowhere else (`memory`, gone with the page). */
-export const Storage = Schema.Literals(["none", "session", "local", "memory"])
-export type Storage = typeof Storage.Type
 
 /** How a navigation is held until its data is ready: the browser's own precommit
  * where it has one (`auto`, the default), or one of the two forced. */
@@ -75,13 +66,15 @@ export interface Options<Routes extends AnyRoute>
 export interface PlatformOptions {
   /** The document it draws in, handed to every view (`ViewTools.document`), and the
    * one a selector for `root` and the server's payload are looked up in: the page's
-   * by default. Its window is the one whose history and storage are used. */
+   * by default. Its window is the one whose history is used. */
   readonly document?: Document
   /** What views' addresses are resolved against. Defaults to the history's own
    * address, read as it moves. */
   readonly base?: URL
-  /** What the router's cache keeps (`Storage`): nothing (`none`) by default. */
-  readonly storage?: Storage
+  /** The router's cache, and the loads it is read through: one that keeps nothing
+   * (`Store.none`) by default. Built anew for each platform. To keep what is read,
+   * one of `effect-router/cache` (`Cache.memory`, `Cache.sessionStorage`, ...). */
+  readonly cache?: Layer.Layer<Cache | Loads>
   /** How the browser's history commits: `auto` by default. */
   readonly navigationMode?: NavigationMode
   /** The history itself, in place of the browser's: `Navigation.layerMemory(url)` for
@@ -110,17 +103,6 @@ export type StartError = typeof StartError.Type
 
 /** What the open mount asks the app's graph for besides the routes' services. */
 export type Platform = Navigation.Navigation | Cache | Loads | Dom
-
-/** The cache each `storage` names, and its loads: over the storages of the window
- * given, else the page's. */
-const cacheOf = (storage: Storage, window: Option.Option<Window>): Layer.Layer<Cache | Loads> =>
-  Match.value(storage).pipe(
-    Match.when("none", () => Store.none),
-    Match.when("session", () => Option.match(window, { onNone: () => WebStore.layerSessionStorage, onSome: WebStore.layerSessionStorageOf })),
-    Match.when("local", () => Option.match(window, { onNone: () => WebStore.layerLocalStorage, onSome: WebStore.layerLocalStorageOf })),
-    Match.when("memory", () => Store.memory.pipe(Layer.provide(KeyValueStore.layerMemory))),
-    Match.exhaustive,
-  )
 
 /** Where the screens are drawn: the element given, or the one its selector finds in the document. */
 const rootIn = (document: Document, root: string | HTMLElement): Effect.Effect<HTMLElement, RootNotFound> =>
@@ -158,10 +140,9 @@ const platformOver = <H>(
   options: PlatformOptions,
   history: Layer.Layer<Navigation.Navigation | H, NavigationUnsupported>,
 ): Layer.Layer<Platform | H, NavigationUnsupported> => {
-  const window = Option.fromNullishOr(document.defaultView)
   // A cache of this platform's own: the defaults are constants, and a graph that
   // builds two platforms (one MemoMap) would otherwise hand both the first's.
-  const store = Layer.fresh(cacheOf(options.storage ?? "none", window))
+  const store = Layer.fresh(options.cache ?? Store.none)
   return Layer.mergeAll(domOf(document, Option.fromNullishOr(options.base)), store).pipe(Layer.provideMerge(history))
 }
 
@@ -171,10 +152,10 @@ const documentOf = (options: PlatformOptions): Effect.Effect<Document, NoDocumen
 
 /**
  * The default platform of a router on the web: the browser's history (or the one
- * given), a store of its own over the storage asked for, and the document it draws
- * in. History and storage are the document's window's. Provided with
- * `Layer.provideMerge`, what else the app runs (a panel) reads the same store and
- * history as the router; each `platform` builds a store of its own. Over the
+ * given), a cache of its own (the one given, else one that keeps nothing), and the
+ * document it draws in. Its history is the document's window's. Provided with
+ * `Layer.provideMerge`, what else the app runs (a panel) reads the same cache and
+ * history as the router; each `platform` builds a cache of its own. Over the
  * browser's history it also says how that history commits (`BrowserNavigation`);
  * over a history of the app's own (`navigation`), it cannot.
  */
@@ -208,7 +189,7 @@ function platform(options: PlatformOptions = {}): Layer.Layer<Platform | Browser
  * ```ts
  * const AppLive = WebRouter.layer(app, { root: "#view" }).pipe(
  *   Layer.provide(ProjectApi.layer),
- *   Layer.provideMerge(WebRouter.platform({ storage: "session" })),
+ *   Layer.provideMerge(WebRouter.platform({ cache: Cache.sessionStorage })),
  * )
  * ```
  */
@@ -262,10 +243,10 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
 export const WebRouter = {
   /**
    * The default platform of a router on the web: the browser's history (or the one
-   * given), a store of its own over the storage asked for, and the document it draws
-   * in. History and storage are the document's window's. Provided with
-   * `Layer.provideMerge`, what else the app runs (a panel) reads the same store and
-   * history as the router; each `platform` builds a store of its own. Over the
+   * given), a cache of its own (the one given, else one that keeps nothing), and the
+   * document it draws in. Its history is the document's window's. Provided with
+   * `Layer.provideMerge`, what else the app runs (a panel) reads the same cache and
+   * history as the router; each `platform` builds a cache of its own. Over the
    * browser's history it also says how that history commits (`BrowserNavigation`);
    * over a history of the app's own (`navigation`), it cannot.
    */

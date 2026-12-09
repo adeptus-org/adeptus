@@ -11,7 +11,7 @@ import { WebRouter } from "../src/web"
 import type { AnyRoute, RouterService } from "../src"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { testCache } from "./support/defaults"
+import { layerMemory, testCache } from "./support/defaults"
 
 class NotesMissing extends Schema.TaggedError<NotesMissing>()("NotesMissing", { artwork: Schema.String }) {}
 
@@ -96,7 +96,7 @@ const client = (a: ReturnType<typeof app>, payload: ServerPayload, late: Queue.Q
   })
 
 const runClient = <A>(a: ReturnType<typeof app>, body: Effect.Effect<A, unknown, Scope.Scope | Store.Store | Store.Ports | Session.SessionIdentity | Layer.Success<ReturnType<typeof app>["services"]>>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, a.services))))
+  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, a.services))))
 
 describe("streaming a first screen's resources", () => {
   it("a) the page arrives before its notes, the notes follow in the same response, loaded once, on the server", async () => {
@@ -132,6 +132,29 @@ describe("streaming a first screen's resources", () => {
       expect(yield* a.NotesOf.get({ artwork: "art-1" })).toEqual(["note of art-1"])
       expect(a.fetches.notes).toBe(1)
     }))
+  })
+
+  it("with a client cache that keeps nothing, a late entry is drawn as it came, and not loaded again", async () => {
+    const a = app()
+    const response = await Effect.runPromise(Effect.provide(a.handle(new Request("https://app.test/p/1")), Session.anonymous))
+    const body = chunks(response)
+    const payload = payloadIn((await body.next())!)
+    await Effect.runPromise(Deferred.succeed(a.gate, undefined))
+    let rest = ""
+    for (let chunk = await body.next(); chunk !== null; chunk = await body.next()) rest += chunk
+    const [late] = lateIn(rest)
+    expect(a.fetches.notes).toBe(1)
+    const keepsNothing = Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(Store.none))
+    await Effect.runPromise(Effect.gen(function*() {
+      const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
+      const { router } = yield* client(a, payload, queue)
+      yield* Effect.sleep("10 millis")
+      expect(resourcesOf(router)?.notes).toEqual({ _tag: "Loading" })
+      yield* Queue.offer(queue, late!)
+      yield* Effect.sleep("10 millis")
+      expect(resourcesOf(router)?.notes).toEqual({ _tag: "Ready", value: ["note of art-1"] })
+      expect(a.fetches.notes).toBe(1)
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(keepsNothing, Session.anonymous, a.services))))
   })
 
   it("b) notes that fail arrive as their typed failure", async () => {

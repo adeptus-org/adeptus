@@ -1,11 +1,12 @@
 import { Context, Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 class Connection extends Context.Service<Connection, { open: boolean }>()("test/branch/connection") {}
 
-const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
+const app = Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))
 const home = Route.define({ id: "home", load: () => Effect.void })
 
 it("holds the mounted layout's service across siblings and releases it after an action still using it", () =>

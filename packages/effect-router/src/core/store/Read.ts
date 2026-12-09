@@ -6,7 +6,6 @@ import type { LoadSession } from "../Loads"
 import { LoadAttempt } from "./LoadAttempt"
 import type { Report } from "./LoadAttempt"
 import type { ReadOptions } from "./Service"
-import { noReads } from "./State"
 
 // A read, as the store makes it: what the cache answers, or the load of its key,
 // joined or started, whose answer the cache takes. One session's cache and loads,
@@ -24,7 +23,7 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
         complete: (completed) => MutableRef.set(report, Option.some(completed)),
       })
       const heard = MutableRef.get(report)
-      const reads = Option.getOrElse(Option.map(heard, (report) => report.reads), () => noReads)
+      const reads = Option.getOrElse(Option.map(heard, (report) => report.reads), (): ReadonlyMap<string, string> => new Map())
       // What the attempt's response said, or the read's own word when it says nothing.
       const freshness = Option.orElse(Option.flatMapNullishOr(heard, (report) => report.freshness), () => Option.fromNullishOr(options.freshness))
       const said = Option.flatMap(freshness, (freshness) => freshness())

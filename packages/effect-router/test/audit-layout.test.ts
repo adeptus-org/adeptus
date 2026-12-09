@@ -7,6 +7,7 @@ import { Navigation } from "../src/advanced"
 import { Page, WebRouter } from "../src/web"
 import type { Draw } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
 
 it("draws a layout's view on a reload once its module loads, though route and key are the same", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -29,7 +30,7 @@ it("draws a layout's view on a reload once its module loads, though route and ke
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(
-      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/team/members") }))),
+      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/team/members") }))),
       scope,
     )
     const router = yield* Effect.provide(site.router, context)
@@ -54,7 +55,7 @@ it("a first screen waits for its page's view though a layout's import failed fir
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(
-      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/team/members") }))),
+      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/team/members") }))),
       scope,
     )
     const router = yield* Effect.provide(site.router, context)

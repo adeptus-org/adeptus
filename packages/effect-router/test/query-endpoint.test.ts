@@ -4,6 +4,7 @@ import { Query } from "../src"
 import { Store } from "../src/advanced"
 import { CurrentRequest, queryHandler } from "../src/server"
 import { lifetimeOf } from "./support/lifetime"
+import { layerMemory } from "./support/defaults"
 
 class Detail extends Query.Service<Detail>()("transport/detail", {
   args: { id: Schema.NumberFromString.check(Schema.isInt()) }, success: Schema.String, error: Schema.String,
@@ -77,13 +78,13 @@ describe("query endpoints", () => {
       expect(last?.headers.has("etag")).toBe(false)
       expect(Option.isNone(store.peek(key))).toBe(true)
       expect(yield* Detail.get(args)).toBe("3")
-    }).pipe(Effect.provide(Detail.toLayer(remote.fetch)), Effect.provide(Store.layerMemory)))
+    }).pipe(Effect.provide(Detail.toLayer(remote.fetch)), Effect.provide(layerMemory)))
   })
 
   it("keeps a typed failure and interrupts request-owned work when the connection closes", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(Response.json("denied", { status: 403 })))
     await expect(Effect.runPromise(Effect.flip(Detail.get({ id: 2 })).pipe(
-      Effect.provide(Detail.toLayer(remote.fetch)), Effect.provide(Store.layerMemory),
+      Effect.provide(Detail.toLayer(remote.fetch)), Effect.provide(layerMemory),
     ))).resolves.toBe("denied")
     const started = Effect.runSync(Deferred.make<void>())
     let released = false

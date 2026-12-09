@@ -5,6 +5,8 @@ import { KeyValueStore, Persistence } from "effect/persistence"
 import { Query, Route, Router, Session } from "../src"
 import { Store, Navigation } from "../src/advanced"
 import type { AnyRoute, RoutesOfTree, RouterService } from "../src"
+import * as Caches from "../src/cache"
+import { storeLayer } from "./support/defaults"
 
 class Missing extends Schema.TaggedError<Missing>()("Missing", { where: Schema.Literals(["origin", "destination"]) }) {}
 
@@ -94,7 +96,7 @@ async function withRouter<A>(
     // goes on with them.
   }).pipe(Effect.provide(f.queries))
   // The cache over a store the test can see: KeyValueStore in memory, on the test's clock.
-  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
+  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 
@@ -315,7 +317,7 @@ describe("Router over the memory backend", () => {
       // An earlier document loaded it, over the same store.
       before: Effect.scoped(
         Effect.gen(function*() {
-          const earlier = yield* Store.make
+          const earlier = yield* Caches.make
           yield* Effect.orDie(earlier.read(itemKey(32), {
             staleMillis: 60_000,
             force: false,

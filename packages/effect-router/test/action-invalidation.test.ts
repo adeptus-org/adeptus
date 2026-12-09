@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import type { RouterService, RoutesOfTree } from "../src"
+import { storeLayer } from "./support/defaults"
 
 function fixture() {
   const server = { count: 0 }
@@ -48,7 +49,7 @@ const run = <A>(body: (router: RouterService<R>, f: F) => Effect.Effect<A, unkno
     yield* Effect.sleep("80 millis")
     return yield* body(router, f)
   })
-  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
+  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 
@@ -140,7 +141,7 @@ describe("the screen refresh after a save", () => {
       expect(loads.toSorted()).toEqual(["page", "shell"])
     }).pipe(
       Effect.scoped,
-      Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
       Effect.runPromise,
     ))
 })

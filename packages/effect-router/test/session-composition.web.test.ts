@@ -5,16 +5,17 @@
 import { Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { Query, Route, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { Dom, start, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
+import { layerMemory } from "./support/defaults"
 
 type InboxRouter = Effect.Success<typeof inboxApp>["app"]["router"]["Identifier"]
 
 const platformAt = (start: string) =>
   Layer.mergeAll(
     Navigation.layerMemory(start),
-    Layer.fresh(Store.layerMemory),
+    Layer.fresh(layerMemory),
     Dom.layer({ document, base: () => new URL(start) }),
   )
 

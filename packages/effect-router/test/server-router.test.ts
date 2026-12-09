@@ -3,12 +3,12 @@ import { Effect, Layer, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { memoryCache } from "./support/defaults"
+import { layerMemory, memoryCache } from "./support/defaults"
 
 const Project = Schema.Struct({ id: Schema.String, title: Schema.String })
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
@@ -116,7 +116,7 @@ describe("ServerRouter.handler", () => {
       const memory = yield* Navigation.makeMemory("https://app.test/")
       const router = yield* Router.make({ routes: Route.tree(routes) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* router.firstScreen
-    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped), Session.anonymous))
+    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, ProjectById.layer)), Effect.scoped), Session.anonymous))
     expect(homeLoads).toBe(1)
   })
 
@@ -132,7 +132,7 @@ describe("ServerRouter.handler", () => {
       const first = router.snapshot()
       return { first: first.screen, source: first.source }
     }).pipe(
-      Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer, Session.anonymous)),
+      Effect.provide(Layer.mergeAll(layerMemory, ProjectById.layer, Session.anonymous)),
       Effect.scoped,
     ))
     expect(screen.first).toMatchObject({ _tag: "Ready", routeId: "detail", data: { title: "Project 2 <b>&</b>" } })
@@ -149,7 +149,7 @@ describe("ServerRouter.handler", () => {
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* router.firstScreen
-    }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ProjectById.layer)), Effect.scoped), Session.anonymous))
+    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, ProjectById.layer)), Effect.scoped), Session.anonymous))
     expect(fetches).toEqual(["3"])
   })
 

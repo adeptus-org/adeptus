@@ -10,6 +10,7 @@ import { Page, WebRouter, start } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { testCache } from "./support/defaults"
+import * as Caches from "../src/cache"
 
 const fetched = { server: [] as Array<string>, client: [] as Array<string> }
 let side: "server" | "client" = "server"
@@ -65,7 +66,7 @@ const serve = async (href: string) => {
 }
 
 const mount = (href: string, session?: Layer.Layer<Session.SessionIdentity>) =>
-  start(app, { root: "#host", hydrate: true, storage: "memory", navigation: Navigation.layerMemory(href), ...(session ? { session } : {}) })
+  start(app, { root: "#host", hydrate: true, cache: Caches.memory, navigation: Navigation.layerMemory(href), ...(session ? { session } : {}) })
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
 

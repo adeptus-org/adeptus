@@ -9,6 +9,7 @@ import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { dependenciesOf } from "./support/inspect"
 import { memoryCache } from "./support/defaults"
+import * as Caches from "../src/cache"
 
 const shell = DocumentShell.layer('<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>')
 const href = "https://fixture.test/"
@@ -75,7 +76,7 @@ for (const exposure of ["private", "layout", "resource"] as const) {
     }
     expect(projections).toBe(1)
     const original = document.querySelector("h1")
-    const mounted = await start(site, { root: "#view", hydrate: true, storage: "memory", navigation: Navigation.layerMemory(href) })
+    const mounted = await start(site, { root: "#view", hydrate: true, cache: Caches.memory, navigation: Navigation.layerMemory(href) })
     try {
       expect(document.querySelector("h1")).toBe(original)
       expect(original?.textContent).toBe("10")

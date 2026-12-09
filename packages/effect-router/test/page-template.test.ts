@@ -12,6 +12,7 @@ import type { TemplateView } from "../src/renderer/template"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
 import { memoryCache } from "./support/defaults"
+import * as Caches from "../src/cache"
 
 const words = Query.define("test/template/words", { args: {}, success: Schema.Array(Schema.String), fetch: () => Effect.succeed([]) })
 const route = Route.define({
@@ -184,7 +185,7 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
   draft.value = "pre-hydration"
   draft.focus()
   const parsing = vi.spyOn(document, "readyState", "get").mockReturnValue("loading")
-  const boot = start(app, { root: "#host", hydrate: "custom-state", storage: "memory", navigation: Navigation.layerMemory(href) })
+  const boot = start(app, { root: "#host", hydrate: "custom-state", cache: Caches.memory, navigation: Navigation.layerMemory(href) })
   try {
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(announced).toEqual([])

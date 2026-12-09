@@ -2,13 +2,14 @@ import { Cause, Effect, Exit, Fiber, Layer, Option, Result, Stream } from "effec
 import { expect, expectTypeOf, it } from "vitest"
 import { Route, Router, Session } from "../src"
 import type { ActionFailureOf, ActionResultOf, AnyRoute, ErrorOf, RouteTree, TreeEntry } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { rootsOf } from "../src/core/Route"
 import { LoadFailed } from "../src/core/errors"
 import * as Operations from "../src/core/router/Operations"
 import * as Screens from "../src/core/router/Screens"
+import { layerMemory } from "./support/defaults"
 
-const platform = Layer.mergeAll(Store.layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))
+const platform = Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))
 const price = Route.define({ id: "price", load: () => Effect.succeed(42) })
 const word = Route.define({ id: "word", load: () => Effect.succeed("text") })
 const denied = Route.define({ id: "denied", load: () => Effect.fail("denied" as const) })

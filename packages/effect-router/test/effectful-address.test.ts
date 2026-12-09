@@ -1,8 +1,9 @@
 import { Context, Effect, Layer, Result, Schema, SchemaGetter, Option } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, Session, type ServicesOf } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { match, rootsOf, type Match } from "../src/core/Route"
+import { layerMemory } from "./support/defaults"
 
 const asyncText = Schema.String.pipe(Schema.decodeTo(Schema.String, {
   decode: SchemaGetter.transform((text) => text),
@@ -44,7 +45,7 @@ it("reads a single canonical store entry for the route and Query.get with an asy
     expect(yield* ByName.get({ name: "ADA" })).toBe("loaded 1")
     expect(loads).toBe(1)
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
-    Navigation.layerMemory("https://app.test/p/ada"), Store.layerMemory,
+    Navigation.layerMemory("https://app.test/p/ada"), layerMemory,
     ByName.toLayer(() => Effect.sync(() => "loaded " + ++loads)),
   ))), Session.anonymous))
 })
@@ -122,7 +123,7 @@ it("preserves all validation paths and messages for both an address and an actio
       ],
     })
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(
-    Navigation.layerMemory("https://app.test/p/1/slug?rows=1&tag=tag"), Store.layerMemory,
+    Navigation.layerMemory("https://app.test/p/1/slug?rows=1&tag=tag"), layerMemory,
   ))), Session.anonymous))
 })
 

@@ -3,9 +3,11 @@
 import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session, ViewUnavailable } from "../src"
-import { Navigation, Renderer, Store } from "../src/advanced"
+import { Navigation, Renderer } from "../src/advanced"
 import { Page, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
+import { layerMemory } from "./support/defaults"
 
 it("fails a when-ready navigation at its origin as soon as its views fail, without waiting for its data", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -28,7 +30,7 @@ it("fails a when-ready navigation at its origin as soon as its views fail, witho
       .toBe("ViewUnavailable")
     expect(router.link(router.snapshot(), "/slow")._tag).toBe("Failed")
     yield* Deferred.succeed(release, undefined)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/")))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/")))))
 
 it("loads a route's lazy error view before it draws the address that does not decode", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -52,7 +54,7 @@ it("loads a route's lazy error view before it draws the address that does not de
     const host = document.createElement("main")
     const scope = yield* Scope.make()
     yield* Layer.buildWithScope(
-      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/items/x") }))),
+      WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/items/x") }))),
       scope,
     )
     yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("the item's own error"))

@@ -2,10 +2,12 @@
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Route, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { WebRouter } from "../src/web"
 import type { SubmitStatus } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
+import { layerMemory } from "./support/defaults"
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
 
@@ -44,7 +46,7 @@ it("marks the button that sent an action, and only it, while it runs and when it
     } })
     const host = document.createElement("main")
     const memory = yield* Navigation.makeMemory("https://app.test/item")
-    const context = yield* Layer.build(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))))
+    const context = yield* Layer.build(WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Layer.succeed(Navigation.Navigation, memory.backend) }))))
     const router = yield* Effect.provide(site.router, context)
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     const data = new FormData()
@@ -62,4 +64,4 @@ it("marks the button that sent an action, and only it, while it runs and when it
     expect(states[0]).toEqual({ _tag: "Idle" })
     expect(states[1]).toEqual({ _tag: "Pending", input: {} })
     expect(states[2]).toMatchObject({ _tag: "Failed", retry: expect.any(Function) })
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))

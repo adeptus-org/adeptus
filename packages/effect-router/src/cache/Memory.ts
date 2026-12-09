@@ -1,10 +1,10 @@
 import { Clock, Effect, Exit, MutableRef, Option, PubSub, Random, Scope, Semaphore } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { bindCacheKey } from "../CacheKey"
-import type { CacheShape } from "../Cache"
-import type { LoadSession } from "../Loads"
+import { bindCacheKey } from "../core/CacheKey"
+import type { CacheShape } from "../core/Cache"
+import type { LoadSession } from "../core/Loads"
 import * as Generation from "./Generation"
-import type { ExpiryBatch } from "./Service"
+import type { ExpiryBatch } from "../core/store/Service"
 
 /** What a test may inspect of a memory cache, beside its port: what a key's value was
  * built from, as its last load said. */
@@ -14,13 +14,8 @@ export interface MemoryInspection {
 
 const inspections = new WeakMap<object, MemoryInspection>()
 
-/** The inspection of a memory cache, or of a store over one: None for any other. */
+/** The inspection of a memory cache: None for any other. */
 export const inspection = (cache: object): Option.Option<MemoryInspection> => Option.fromUndefinedOr(inspections.get(cache))
-
-/** Lets a store over a memory cache be inspected as the cache is. */
-export const inspectAs = (cache: object, by: object): void => {
-  for (const inspected of Option.toArray(inspection(cache))) inspections.set(by, inspected)
-}
 
 /**
  * The `Cache` that keeps what it holds in memory, and behind memory in the

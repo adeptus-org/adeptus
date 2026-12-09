@@ -1,6 +1,7 @@
-import { Effect, FiberSet, Option, Ref, Schema, SubscriptionRef } from "effect"
+import { Effect, FiberSet, Layer, Match, Option, Ref, Schema, SubscriptionRef } from "effect"
 import { Navigation, Store } from "effect-router/advanced"
-import { BrowserNavigation, NavigationMode, Storage } from "effect-router/web"
+import * as Cache from "effect-router/cache"
+import { BrowserNavigation, NavigationMode } from "effect-router/web"
 import { atlasId, ProjectId } from "../app/projects/domain"
 import { ProjectById } from "../app/projects/queries"
 import { project } from "../app/projects/routes"
@@ -21,10 +22,21 @@ const PREFERENCE_KEY = "effect-router:commit"
 /** How the browser's history commits, as the panel chose it. */
 export const navigationMode: NavigationMode = kept(PREFERENCE_KEY, NavigationMode, "auto")
 
-// Where the store keeps what it holds besides memory.
+// What the router's cache keeps: a router keeps nothing unless the app composes a
+// cache from `effect-router/cache`, and the panel chooses which.
 const STORAGE_KEY = "effect-router:storage"
-/** The cache's storage the panel chose. */
+const Storage = Schema.Literals(["none", "memory", "session", "local"])
+type Storage = typeof Storage.Type
+/** The cache the panel chose. */
 export const storage: Storage = kept(STORAGE_KEY, Storage, "session")
+/** That cache, as the Layer the platform is composed with. */
+export const cache: Layer.Layer<Store.Ports> = Match.value(storage).pipe(
+  Match.when("none", () => Store.none),
+  Match.when("memory", () => Cache.memory),
+  Match.when("session", () => Cache.sessionStorage),
+  Match.when("local", () => Cache.localStorage),
+  Match.exhaustive,
+)
 
 const orbitaId = Schema.decodeUnknownSync(ProjectId)("732215c3-80d5-42c1-b515-10842e90b860")
 const prismaId = Schema.decodeUnknownSync(ProjectId)("62f6c459-e617-40b8-8506-e77225feae2b")

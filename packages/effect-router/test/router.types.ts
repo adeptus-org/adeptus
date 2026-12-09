@@ -326,7 +326,7 @@ type MountErrors = InvalidPages | InvalidRoutes | RootNotFound
 
 // The platform says how the browser's history commits only when it is the browser's.
 export function platforms(options: Parameters<typeof WebRouter.platform>[0] & {}) {
-  const browser: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform({ storage: "memory", navigationMode: "native" })
+  const browser: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform({ cache: Caches.memory, navigationMode: "native" })
   const byDefault: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform()
   const memory: Layer.Layer<Platform, PlatformError> = WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/") })
   // @ts-expect-error A history of the app's own says nothing of how the browser's commits.
@@ -485,6 +485,7 @@ export function checkLinks(id: ProjectId) {
 // A route that reads a query: its data, error and services are the query's, and it
 // names no key, freshness or tags of its own, which are the query's too.
 import { Query } from "../src"
+import * as Caches from "../src/cache"
 class QueryMissing extends Schema.TaggedError<QueryMissing>()("QueryMissing", {}) {}
 const Item = Schema.Struct({ id: ProjectId, title: Schema.String })
 class ItemById extends Query.Service<ItemById>()("types/ItemById", {

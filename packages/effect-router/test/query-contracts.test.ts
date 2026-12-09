@@ -5,6 +5,7 @@ import { Navigation, Store } from "../src/advanced"
 import * as Cache from "../src/core/Cache"
 import * as Loads from "../src/core/Loads"
 import { sessions } from "./support/caches"
+import { layerMemory } from "./support/defaults"
 
 class Database extends Context.Service<Database, { readonly value: number }>()("test/query-contracts/Database") {}
 
@@ -29,7 +30,7 @@ it("preserves the argument, error and service types at each query entry point", 
   const get = entry.get(args)
   expectTypeOf<Effect.Services<typeof get>>().toEqualTypeOf<Database | Store.Ports>()
   expectTypeOf(entry.definition.tags).parameter(0).toEqualTypeOf<{ readonly name: string }>()
-  const services = Layer.merge(Store.layerMemory, Layer.succeed(Database, { value: 7 }))
+  const services = Layer.merge(layerMemory, Layer.succeed(Database, { value: 7 }))
   expect(await Effect.runPromise(get.pipe(Effect.provide(services)))).toBe(7)
 })
 
@@ -55,7 +56,7 @@ it("checks each reader's expected error when it joins another query's fetch", as
     const reader = yield* Effect.forkChild(Effect.exit(numbers.get({})), { startImmediately: true })
     yield* Deferred.succeed(unblock, undefined)
     return { producer: yield* Fiber.join(producer), reader: yield* Fiber.join(reader), fetched }
-  }).pipe(Effect.provide(Store.layerMemory)))
+  }).pipe(Effect.provide(layerMemory)))
   expect(result.producer).toMatchObject({ _tag: "Failure", failure: "offline" })
   expect(result.fetched).toBe(false)
   expect(Exit.isFailure(result.reader) && Cause.squash(result.reader.cause)).toBeInstanceOf(Query.QueryContractMismatch)
@@ -101,7 +102,7 @@ it("keeps an ordinary loader's error with its producer when two routes share a v
     yield* a.firstScreen
     yield* b.firstScreen
     return [a.snapshot().screen, b.snapshot().screen]
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
   expect(result).toMatchObject([
     { _tag: "Failed", error: { _tag: "LoadFailed", error: "offline" } },
     { _tag: "Failed", error: { _tag: "LoadDefect" } },
@@ -122,7 +123,7 @@ it("claims a no-store hydration value before later writes can reach the mounted 
     expect(store.peek(key)._tag).toBe("None")
     const write = yield* Effect.exit(store.set(Store.key(key, Schema.String), "wrong"))
     expect(Exit.isFailure(write) && Cause.squash(write.cause)).toMatchObject({ _tag: "InvalidCacheWrite" })
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
 
 it("does not pass the layout's decoded no-store answer to an incompatible page under the same query name", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -144,7 +145,7 @@ it("does not pass the layout's decoded no-store answer to an incompatible page u
     expect(router.snapshot().screen).toMatchObject({
       _tag: "Failed", routeId: "page", error: { _tag: "LoadDefect" }, layouts: [{ routeId: "layout", data: 5 }],
     })
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
 
 it("refuses a history snapshot before seeding a key already owned by another codec", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -159,4 +160,4 @@ it("refuses a history snapshot before seeding a key already owned by another cod
     const router = yield* Router.make({ routes })
     yield* router.firstScreen
     expect(router.snapshot().screen).toMatchObject({ _tag: "Failed", error: { _tag: "LoadDefect" } })
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory("https://app.test/"))))))

@@ -4,6 +4,7 @@ import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { isRouteQuery } from "../src/core/RouteQuery"
 import * as Shipped from "../src/core/router/Shipped"
+import { layerMemory } from "./support/defaults"
 
 it("two bindings share a late entry being decoded when the first screen finishes", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
@@ -51,7 +52,7 @@ it("two bindings share a late entry being decoded when the first screen finishes
     expect(fetches).toBe(0)
     expect(decodes).toBe(1)
     expect(ready.screen).toMatchObject({ resources: { large: { value: "server" }, small: { value: "server" } } })
-  })).pipe(Effect.provide(Layer.mergeAll(Session.anonymous, Store.layerMemory, Navigation.layerMemory("https://app.test/"))))))
+  })).pipe(Effect.provide(Layer.mergeAll(Session.anonymous, layerMemory, Navigation.layerMemory("https://app.test/"))))))
 
 const reservation = Effect.gen(function*() {
   const shipped = yield* Shipped.make()
@@ -91,7 +92,7 @@ it("interrupting the first reader leaves the adoption running for the second", (
     yield* Deferred.succeed(release, undefined)
     expect(yield* Fiber.join(second)).toEqual({ _tag: "Adopted" })
     expect(shipped.isReserved(key, "test/shared-late/detail")).toBe(false)
-  }).pipe(Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.provide(layerMemory))))
 
 it("the last reader may leave before arrival, and abandons an in-flight decode when it leaves after", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -105,7 +106,7 @@ it("the last reader may leave before arrival, and abandons an in-flight decode w
     yield* Fiber.interrupt(decodingReader)
     expect(yield* Deferred.isDone(stopped)).toBe(true)
     expect(shipped.isReserved(key, "test/shared-late/detail")).toBe(false)
-  }).pipe(Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.provide(layerMemory))))
 
 it("both readers refuse an entry if a newer value is written while decoding", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -121,7 +122,7 @@ it("both readers refuse an entry if a newer value is written while decoding", ()
     expect(yield* Fiber.join(second)).toEqual({ _tag: "Missing" })
     expect(Option.getOrThrow(store.peek(key)).data).toBe("newer")
     expect(shipped.isReserved(key, "test/shared-late/detail")).toBe(false)
-  }).pipe(Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.provide(layerMemory))))
 
 it("shares a shipped failure only with matching error contracts and assigns each reader its own route id", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -155,7 +156,7 @@ it("shares a shipped failure only with matching error contracts and assigns each
     expect(Option.getOrThrow(shipped.first.failureOf(key, text, "page"))).toMatchObject({ error: "offline", routeId: "page" })
     shipped.first.end()
     expect(shipped.first.failureOf(key, text, "page")).toEqual(Option.none())
-  }).pipe(Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.provide(layerMemory))))
 
 it("a render entry naming a different query cannot satisfy the reservation for the same key", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -172,4 +173,4 @@ it("a render entry naming a different query cannot satisfy the reservation for t
     yield* shipped.releaseReserved
     expect(yield* shipped.awaitShipped(key, asked, "page")).toEqual({ _tag: "Missing" })
     expect((yield* Store.Store).peek(key)).toEqual(Option.none())
-  }).pipe(Effect.provide(Store.layerMemory))))
+  }).pipe(Effect.provide(layerMemory))))

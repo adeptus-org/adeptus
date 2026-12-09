@@ -4,6 +4,7 @@ import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Scope, Schema } f
 import { describe, expect, it } from "vitest"
 import { Query, QueryLayerClosed } from "../src"
 import { Store } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 class Region extends Context.Service<Region, string>()("test/query-layer/Region") {}
 
@@ -20,7 +21,7 @@ describe("a query's Layer", () => {
         // The branch says the region; the Layer was built in the app's.
         Effect.provideService(Region, "branch"),
         Effect.provide(Price.layer.pipe(Layer.provide(Layer.succeed(Region, "app")))),
-        Effect.provide(Store.layerMemory),
+        Effect.provide(layerMemory),
       ),
     )
     expect(seen).toBe("atlas@branch")
@@ -38,7 +39,7 @@ describe("a query's Layer", () => {
       Price.get({ item: "atlas" }).pipe(
         Effect.provideService(Region, "branch"),
         Effect.provide(Price.layer.pipe(Layer.provide(Layer.succeed(Region, "app")))),
-        Effect.provide(Store.layerMemory),
+        Effect.provide(layerMemory),
       ),
     )
     expect(seen).toBe("atlas@app")
@@ -82,7 +83,7 @@ describe("a query's Layer", () => {
       yield* Effect.yieldNow
       yield* Effect.sleep("5 millis")
     })
-    await Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(Store.layerMemory)))
+    await Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(layerMemory)))
     expect(log).toEqual(["fetch interrupted", "released"])
   })
 
@@ -108,7 +109,7 @@ describe("a query's Layer", () => {
         return yield* Fiber.join(second)
       }).pipe(Effect.provide(Notes.layer))
     })
-    expect(await Effect.runPromise(program.pipe(Effect.provide(Store.layerMemory)))).toBe("atlas")
+    expect(await Effect.runPromise(program.pipe(Effect.provide(layerMemory)))).toBe("atlas")
   })
 
   it("used once it has closed, its fetcher is not run: the read dies with QueryLayerClosed", async () => {
@@ -118,7 +119,7 @@ describe("a query's Layer", () => {
     }
     // The Layer's scope ends with the Effect it is provided to; the fetcher is kept past it.
     const fetcher = await Effect.runPromise(Effect.provide(Effect.map(Late, (fetcher) => fetcher), Late.layer))
-    const exit = await Effect.runPromiseExit(Late.get({}).pipe(Effect.provideService(Late, fetcher), Effect.provide(Store.layerMemory)))
+    const exit = await Effect.runPromiseExit(Late.get({}).pipe(Effect.provideService(Late, fetcher), Effect.provide(layerMemory)))
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(QueryLayerClosed)
     expect(fetched).toBe(0)
   })

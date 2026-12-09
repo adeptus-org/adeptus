@@ -8,6 +8,7 @@ import { expect, expectTypeOf, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { Dom, WebRouter } from "../src/web"
+import { layerMemory } from "./support/defaults"
 
 class Price extends Query.Service<Price>()("test/identity/Price", { args: { sku: Schema.String }, success: Schema.Number }) {
   /** A fetcher that holds something while its Layer lives, and says when it lets go. */
@@ -77,7 +78,7 @@ const adminApp = WebRouter.define({
 const platformAt = (url: string) =>
   Layer.mergeAll(
     Navigation.layerMemory(url),
-    Layer.fresh(Store.layerMemory),
+    Layer.fresh(layerMemory),
     Dom.layer({ document, base: () => new URL(url) }),
   )
 
@@ -130,7 +131,7 @@ it("in the core too: two routers of one tree, one graph, each over its own histo
     const graph = Layer.merge(
       Shop.layer.pipe(Layer.provide(Navigation.layerMemory("https://shop.test/products/a"))),
       Mirror.layer.pipe(Layer.provide(Navigation.layerMemory("https://shop.test/"))),
-    ).pipe(Layer.provide(Price.held(released)), Layer.provide(Layer.merge(Store.layerMemory, Session.anonymous)))
+    ).pipe(Layer.provide(Price.held(released)), Layer.provide(Layer.merge(layerMemory, Session.anonymous)))
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(graph, scope)
     const shop = Context.get(context, Shop)

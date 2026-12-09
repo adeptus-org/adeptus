@@ -7,7 +7,7 @@ import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { memoryCache, testCache } from "./support/defaults"
+import { layerMemory, memoryCache, testCache } from "./support/defaults"
 
 const template = "<html><body><main id=view></main></body></html>"
 const dom = (html: string) => parseHTML(html)
@@ -557,7 +557,7 @@ it("allocates isolated stores when the ambient runtime has memoized that same la
     expect(responses.map((response) => response.headers.get("cache-control"))).toEqual(["private, no-store", "private, no-store"])
     expect(seen).toHaveLength(2)
     expect(new Set([ambient, ...seen]).size).toBe(3)
-  }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+  }).pipe(Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
 })
 
 it("renders an initial URL with a BigInt parameter and ships the query value", async () => {

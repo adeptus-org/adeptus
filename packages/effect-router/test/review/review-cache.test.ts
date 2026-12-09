@@ -3,6 +3,7 @@ import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../../src"
 import { Store, Freshness, Navigation } from "../../src/advanced"
+import * as Caches from "../../src/cache"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
@@ -10,7 +11,7 @@ const readOptions = { force: false, staleMillis: 60_000 }
 const key = Store.key("shared", Schema.String)
 
 it("coalesces two overlapping forced revalidations of the same key", () => run(Effect.gen(function* () {
-  const cache = yield* Store.make
+  const cache = yield* Caches.make
   const started = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   let loads = 0
@@ -32,7 +33,7 @@ it("coalesces two overlapping forced revalidations of the same key", () => run(E
 })))
 
 it("a late network result cannot overwrite a later explicit write", () => run(Effect.gen(function* () {
-  const cache = yield* Store.make
+  const cache = yield* Caches.make
   const started = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   const request = yield* Effect.forkChild(cache.read(key.name, {
@@ -57,7 +58,7 @@ it("a no-store response opted into route.persist is absent from the browser entr
   const route = Route.define({ id: "account", persist: true, load: () => Route.query(Account, {}) })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
   const memory = yield* Navigation.makeMemory("https://app.test/")
-  const cache = yield* Store.make
+  const cache = yield* Caches.make
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/account", route: route }]) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(cache), Effect.provide(yield* Layer.build(Account.layer)))
   yield* router.navigate("/account")
@@ -67,8 +68,8 @@ it("a no-store response opted into route.persist is absent from the browser entr
 }), Session.anonymous)))
 
 it("an expired must-revalidate value cannot be returned as stored in a fresh document", () => run(Effect.gen(function* () {
-  const first = yield* Store.make
-  const second = yield* Store.make  // independent in-memory caches over the same durable KeyValueStore
+  const first = yield* Caches.make
+  const second = yield* Caches.make  // independent in-memory caches over the same durable KeyValueStore
   const headers = new Headers({ "cache-control": "max-age=0, must-revalidate" })
   yield* first.read(key.name, { ...readOptions, schema: Schema.String, load: Effect.succeed("old"), freshness: () => Freshness.fromHeaders(headers) })
   yield* Effect.sleep("5 millis")
@@ -85,7 +86,7 @@ it("no-cache is drawn while it is validated, whatever stale-while-revalidate say
 })
 
 it("a previously cacheable value is not resurrected after its forced refresh says no-store", () => run(Effect.gen(function* () {
-  const cache = yield* Store.make
+  const cache = yield* Caches.make
   yield* cache.read(key.name, { ...readOptions, load: Effect.succeed("previous account") })
   const noStore = new Headers({ "cache-control": "no-store" })
   yield* cache.read(key.name, { ...readOptions, force: true, load: Effect.succeed("current account"), freshness: () => Freshness.fromHeaders(noStore) })
@@ -108,7 +109,7 @@ it("overlapping version writes in two independent tabs cannot accept the same ol
     }
     return captured
   }) }
-  const tab = Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, shared))
+  const tab = Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, shared))
   const a = yield* tab, b = yield* tab
   yield* Effect.all([a.set(key, "A"), b.set(key, "B")], { concurrency: "unbounded" })
   // Adapted to the fix: a version is a token per write, not a counter. Both tabs read the
@@ -121,7 +122,7 @@ it("overlapping version writes in two independent tabs cannot accept the same ol
 })))
 
 it("on a cold reload, a resource found only in durable storage is also revalidated", () => run(Effect.provide(Effect.gen(function* () {
-  const previousTab = yield* Store.make
+  const previousTab = yield* Caches.make
   let mainRequests = 0, resourceRequests = 0
   class Feed extends Query.Service<Feed>()("review/Feed", { success: Schema.String, staleTime: "1 minute" }) {
     static readonly layer = this.toLayer(() => Effect.sync(() => { mainRequests++; return "new main" }))
@@ -137,7 +138,7 @@ it("on a cold reload, a resource found only in durable storage is also revalidat
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const memory = yield* Navigation.makeMemory("https://app.test/feed", { activation: "reload" })
-  const cache = yield* Store.make
+  const cache = yield* Caches.make
   const router = yield* Router.make({ routes: Route.tree([{ path: "/feed", route: page }]) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(cache),
     Effect.provide(yield* Layer.build(Layer.mergeAll(Feed.layer, Detail.layer))))
@@ -166,7 +167,7 @@ it.each([
   })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
   const memory = yield* Navigation.makeMemory("https://app.test/")
-  const cache = yield* Store.make
+  const cache = yield* Caches.make
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/docs", route: route }]) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(cache))
   yield* router.navigate("/docs")

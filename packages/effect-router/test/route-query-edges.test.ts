@@ -5,8 +5,9 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import type { AnyRoute, RouterService } from "../src"
+import { storeLayer } from "./support/defaults"
 
 /** The server: one count, what it was asked, and which changes it accepts. */
 class Server extends Context.Service<Server, {
@@ -84,7 +85,7 @@ const run = <A>(body: (router: RouterService<typeof counter | typeof reordered>)
       return yield* body(router)
     }).pipe(
       Effect.scoped,
-      Effect.provide(Layer.mergeAll(Store.layer, Server.layer, Session.anonymous).pipe(
+      Effect.provide(Layer.mergeAll(storeLayer, Server.layer, Session.anonymous).pipe(
         Layer.provideMerge(KeyValueStore.layerMemory),
         Layer.provideMerge(TestClock.layer()),
       )),

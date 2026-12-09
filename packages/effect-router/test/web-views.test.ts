@@ -5,6 +5,7 @@ import { Route, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
+import * as Caches from "../src/cache"
 
 const text = (value: string) => document.createTextNode(value)
 
@@ -39,7 +40,7 @@ it("draws the route's frame once around its loading and ready states, and takes 
       const host = document.createElement("main")
       const scope = yield* Scope.make()
       const built = yield* Layer.buildWithScope(
-        WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory("https://app.test/p") }))),
+        WebRouter.layer(site, { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/p") }))),
         scope,
       )
       const router = yield* site.router.pipe(Effect.provide(built))

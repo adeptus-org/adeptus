@@ -5,9 +5,10 @@
 import { Effect, Fiber, Layer, References } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
-const app = Layer.merge(Store.layerMemory, Navigation.layerMemory("https://example.test/"))
+const app = Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))
 
 const page = Route.define({
   id: "page",

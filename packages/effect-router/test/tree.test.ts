@@ -6,14 +6,15 @@ import { parseHTML } from "./support/html"
 import { expect, it } from "vitest"
 import { InvalidTree, Query, Route, Router, Session } from "../src"
 import type { AnyRoute, TreeEntry } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { matchChain, rootsOf } from "../src/core/Route"
 import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import type { Definition, Page } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { testCache } from "./support/defaults"
+import { layerMemory, testCache } from "./support/defaults"
+import * as Caches from "../src/cache"
 
 const params = Schema.Struct({ id: Schema.String })
 const catalog = Route.define({ id: "catalog", load: () => Effect.succeed("catalog") })
@@ -112,7 +113,7 @@ it("keeps the layout, and its key, while its pages change", () =>
     expect(screen.routeId).toBe("project-edit")
     expect(screen._tag === "Ready" && screen.layouts.map((layout) => [layout.routeId, layout.key])).toEqual([["counted", "counted:7"]])
     expect(layoutLoads).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))
 
 class Title extends Query.Service<Title>()("tree/Title", { args: { id: Schema.String }, success: Schema.String }) {
   static readonly layer = this.toLayer(({ id }) => Effect.succeed(`title ${id}`))
@@ -158,7 +159,7 @@ const mounted = <Routes extends AnyRoute, Reads, Layouts extends AnyRoute, Self>
   Layer.buildWithScope(
     WebRouter.layer(app, { root: host }).pipe(
       Layer.provide(Title.layer),
-      Layer.provide(WebRouter.platform({ storage: "memory", navigation: Navigation.layerMemory(url) })),
+      Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory(url) })),
     ),
     scope,
   )
@@ -220,7 +221,7 @@ it("redirects to a route where the router's tree mounts it, typed by the route, 
     const response = yield* handle(new Request("https://app.test/privado/7"))
     expect(response.status).toBe(302)
     expect(response.headers.get("location")).toBe("https://app.test/entrar?next=%2Fprivado%2F7")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))
 
 it("a redirect to a route the tree does not mount is a bug of the app's: a defect, not a navigation", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -233,4 +234,4 @@ it("a redirect to a route the tree does not mount is a bug of the app's: a defec
     yield* Effect.exit(router.navigate("/lost"))
     expect(memory.entries()).not.toContain("/elsewhere")
     expect(router.snapshot().screen.routeId).not.toBe("elsewhere")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)))))
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous)))))

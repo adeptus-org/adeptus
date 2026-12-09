@@ -5,12 +5,12 @@ import { Effect, Layer, Option, Schema } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { testCache } from "./support/defaults"
+import { layerMemory, testCache } from "./support/defaults"
 
 class NotFound extends Schema.TaggedError<NotFound>()("NotFound", { id: Schema.String, reason: Schema.String }) {}
 const fetches: Array<string> = []
@@ -68,7 +68,7 @@ const hydrate = (path: string, payload: ServerPayload) =>
     yield* Effect.exit(router.reload)
     yield* Effect.sleep("20 millis")
     return { first, fetchesBefore, fetchesAfterRetry: fetches.length }
-  }).pipe(Effect.provide(Layer.mergeAll(Store.layerMemory, ItemById.layer)), Effect.scoped), Session.anonymous))
+  }).pipe(Effect.provide(Layer.mergeAll(layerMemory, ItemById.layer)), Effect.scoped), Session.anonymous))
 
 describe("a first screen that fails on the server", () => {
   it("an error its query declares: drawn with its status, shipped typed, adopted without loading again", async () => {

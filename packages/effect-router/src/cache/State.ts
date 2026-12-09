@@ -1,6 +1,6 @@
 import { Array as Arr, HashMap, Option, Schema } from "effect"
-import { VersionToken } from "./Persistence"
-import type { Codec } from "./Service"
+import { VersionToken } from "../core/store/Service"
+import type { Codec } from "../core/store/Service"
 
 const Held = Schema.Struct({
   /** The value as written. */

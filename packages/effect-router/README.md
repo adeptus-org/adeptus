@@ -37,11 +37,28 @@ export const app = WebRouter.define({
 | `effect-router/web` | Page definitions, browser mounting, hydration and transitions |
 | `effect-router/web/advanced` | The outlet, views and services for building a web adapter |
 | `effect-router/server` | HTTP handlers for server rendering, queries and actions, plus the document shell and hydration payload |
-| `effect-router/advanced` | The router store, HTTP freshness policies, navigation and renderer services |
+| `effect-router/advanced` | The `Cache` and `Loads` ports, the store over them, HTTP freshness policies, navigation and renderer services |
+| `effect-router/cache` | Caches that keep what the router reads: `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
 | `effect-router/navigation` | Browser and in-memory navigation implementations |
 | `effect-router/renderer` | The view renderer contract for implementing a renderer |
 | `effect-router/renderer/template` | Template primitives and the default template renderer |
 | `effect-router/vite` | A Vite development server that handles server-rendered routes |
+
+## Choose a cache
+
+By default a router keeps nothing: every read loads, one load per key is shared, and an action's invalidations reload what the screen shows. To keep what is read, compose a Layer from `effect-router/cache`. The core entry points never import it.
+
+```ts
+import * as Cache from "effect-router/cache"
+
+const AppLive = WebRouter.layer(app, { root: "#view" }).pipe(
+  Layer.provideMerge(WebRouter.platform({ cache: Cache.sessionStorage })),
+)
+
+const handle = ServerRouter.handler(app, { cache: Cache.memory })
+```
+
+`start(app, { cache })` takes the same option. On the server the cache is built anew for each request.
 
 ## Build and install the package
 

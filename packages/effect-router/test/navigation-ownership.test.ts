@@ -2,11 +2,12 @@ import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effe
 import { expect, it, vi } from "vitest"
 import { Route, Router, Session } from "../src"
 import { Navigation, Renderer, Store } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 const other = Route.define({ id: "other", load: () => Effect.void })
 const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Store.Ports | Session.SessionIdentity | Scope.Scope>) =>
-  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
+  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Session.anonymous))))
 
 it("settles the logical operation when its redirected destination is superseded", () => run(Effect.gen(function*() {
   const started = yield* Deferred.make<void>()

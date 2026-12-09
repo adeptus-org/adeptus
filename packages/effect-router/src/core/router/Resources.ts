@@ -227,6 +227,14 @@ export const make = Effect.fnUntraced(function*(deps: {
       Failed: ({ error }) => deliver({ _tag: "Failed", error }),
       Missing: () => answered(true),
       Adopted: () => answered(false),
+      // Drawn as it came, and kept in the entry as a read's answer would be.
+      Delivered: ({ value, lifetime }) =>
+        Effect.gen(function*() {
+          for (const screenId of Option.toArray(Option.filter(page, () => bound()))) {
+            yield* persistResource(found.route, address(url), screenId, read, name, { data: value, storable: true, lifetime })
+          }
+          yield* deliver({ _tag: "Ready", value })
+        }),
     })
   })
 

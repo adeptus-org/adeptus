@@ -3,6 +3,7 @@ import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import * as Caches from "../src/cache"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)))
@@ -23,7 +24,7 @@ it("a write waiting on its version keeps the schema a read installed meanwhile",
       return Effect.andThen(Deferred.succeed(inside, undefined), Deferred.await(release))
     })),
   })
-  const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
+  const store = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
   const writer = yield* Effect.forkChild(store.set(counter, 2))
   yield* Deferred.await(inside)
   // Installs the key's schema and starts a load that never answers.
@@ -42,7 +43,7 @@ it("a write waiting on its version keeps the schema a read installed meanwhile",
 })))
 
 it("validates shared in-memory data without making it persistent", () => run(Effect.gen(function*() {
-  const store = yield* Store.make
+  const store = yield* Caches.make
   const route = Route.define({ id: "memory", key: () => "count", dataSchema: Schema.Number, load: () => Effect.succeed(42) })
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
     Store.provide(store),
@@ -52,6 +53,6 @@ it("validates shared in-memory data without making it persistent", () => run(Eff
   yield* router.firstScreen
   yield* store.update(Store.key("count", Schema.Number), (n) => n + 1)
   expect(Option.getOrNull(store.peek("count"))?.data).toBe(43)
-  const restored = yield* Store.make
+  const restored = yield* Caches.make
   expect(yield* restored.holds("count", Schema.Number)).toBe(false)
 })))

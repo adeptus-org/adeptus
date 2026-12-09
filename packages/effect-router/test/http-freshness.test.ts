@@ -4,14 +4,14 @@ import { Effect, Layer, Schema, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Navigation } from "../src/advanced"
 import { ServerPayload, ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { parseHTML, payloadText } from "./support/html"
 import type { AnyRoute, RouterService } from "../src"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
-import { memoryCache } from "./support/defaults"
+import { layerMemory, memoryCache } from "./support/defaults"
 
 /** A query over a fake HTTP API: each answer carries the Cache-Control it is given. */
 function api(cacheControl: string | null) {
@@ -32,7 +32,7 @@ function api(cacheControl: string | null) {
 }
 
 const withClock = <A, R>(body: Effect.Effect<A, unknown, R>, layer: Layer.Layer<any>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, layer)), Effect.provide(TestClock.layer())))
+  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, layer)), Effect.provide(TestClock.layer())))
 
 describe("a query without a staleTime", () => {
   it("is fresh for what its response's max-age says", async () => {

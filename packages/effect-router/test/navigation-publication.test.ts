@@ -1,10 +1,11 @@
 import { Deferred, Effect, Fiber, Layer } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Renderer, Store } from "../src/advanced"
+import { Navigation, Renderer } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 const platform = (path: string) =>
-  Layer.mergeAll(Store.layerMemory, Session.anonymous, Navigation.layerMemory(new URL(path, "https://app.test").href))
+  Layer.mergeAll(layerMemory, Session.anonymous, Navigation.layerMemory(new URL(path, "https://app.test").href))
 
 it("ends the screen's work when distinct sequences of layout keys contain the same separator", () =>
   Effect.runPromise(Effect.gen(function*() {

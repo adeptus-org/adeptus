@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import { layerMemory } from "./support/defaults"
 
 function api() {
   const counts = { project: 0, owner: 0, composite: 0 }
@@ -51,7 +52,7 @@ const run = <A>(a: ReturnType<typeof api>, body: Effect.Effect<A, unknown, Provi
   Effect.runPromise(Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     return yield* body
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, a.layer)), Effect.provide(TestClock.layer())))
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Session.anonymous, a.layer)), Effect.provide(TestClock.layer())))
 
 describe("what an entry was built from", () => {
   it("a part made old makes the query built from it old: the next read builds it again, and asks only for what changed", async () => {

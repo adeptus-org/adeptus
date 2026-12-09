@@ -10,11 +10,13 @@ import type { ExpiryBatch } from "../src/core/store/Service"
 import * as Cache from "../src/core/Cache"
 import * as Loads from "../src/core/Loads"
 import { sessions } from "./support/caches"
+import * as Caches from "../src/cache"
+import { layerMemory } from "./support/defaults"
 
 const part = (name: string, value: number) =>
   Query.define(name, { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.succeed(value) })
 const run = <A>(body: Effect.Effect<A, unknown, Store.Store | Store.Ports | Scope.Scope>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Store.layerMemory)))
+  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(layerMemory)))
 /** The keys every expiry told of since the last time it was asked. */
 const expiredKeys = (events: PubSub.Subscription<ExpiryBatch>) =>
   Effect.map(PubSub.takeUpTo(events, Infinity), (batches) => batches.flatMap((batch) => batch.keys))
@@ -118,11 +120,11 @@ it("returns a no-store result without retaining its old value or dependency grap
   yield* TestClock.adjust("6 minutes")
   expect(store.knows(key)).toBe(false)
   expect(yield* dependenciesOf(store, key)).toEqual([])
-}).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer()))))
+}).pipe(Effect.scoped, Effect.provide(layerMemory), Effect.provide(TestClock.layer()))))
 
 it("restores the dependency revisions with a stored value and rejects a stale disk copy", () => Effect.runPromise(Effect.gen(function*() {
-  const first = yield* Store.make
-  const cold = yield* Store.make
+  const first = yield* Caches.make
+  const cold = yield* Caches.make
   const child = part("child", 1)
   const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(child.get({})) })
   const key = yield* parent.keyOfEffect({})
@@ -133,7 +135,7 @@ it("restores the dependency revisions with a stored value and rejects a stale di
   expect(restored).toMatchObject({ source: "stored", data: 1, version: yield* first.version(key) })
   expect(yield* dependenciesOf(cold, key)).toEqual([dep])
   yield* first.set(Store.key(dep, Schema.Number), 2)
-  const next = yield* Store.make
+  const next = yield* Caches.make
   expect(yield* next.read(key, options)).toMatchObject({ source: "network", data: 9 })
   expect(yield* dependenciesOf(next, key)).toEqual([])
 }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
@@ -204,12 +206,12 @@ it("checks child revisions before handing over a no-store answer", () => run(Eff
 })))
 
 it("rejects a cold grandparent after a child tag was expired before loading either ancestor", () => Effect.runPromise(Effect.gen(function*() {
-  const warm = yield* Store.make
+  const warm = yield* Caches.make
   const child = Query.define("child", { success: Schema.Number, staleTime: "1 hour", tags: () => ["pricing"], fetch: () => Effect.succeed(1) })
   const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(child.get({})) })
   const top = Query.define("top", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(parent.get({})) })
   expect(yield* top.get({}).pipe(Store.provide(warm))).toBe(1)
-  const cold = yield* Store.make
+  const cold = yield* Caches.make
   yield* cold.expire(["pricing"])
   const key = yield* top.keyOfEffect({})
   expect(yield* cold.read(key, { force: false, staleMillis: 60_000, schema: Schema.Number, load: Effect.succeed(9) })).toMatchObject({ source: "network", data: 9 })
@@ -218,7 +220,7 @@ it("rejects a cold grandparent after a child tag was expired before loading eith
 it("keeps in-memory dependency revisions when persistent storage refuses writes", () => Effect.runPromise(Effect.gen(function*() {
   const kvs = yield* KeyValueStore.KeyValueStore
   const refused = new KeyValueStore.KeyValueStoreError({ method: "set", message: "quota" })
-  const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, KeyValueStore.KeyValueStore.of({
+  const store = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, KeyValueStore.KeyValueStore.of({
     ...kvs, set: (key, value) => key.includes(":version:") ? Effect.fail(refused) : kvs.set(key, value),
   })))
   const child = part("child", 1)
