@@ -31,19 +31,19 @@ const heading = (ui: TemplateUI, title: string) =>
 
 export const notFound = screen<NotFoundProps>((_, ui) =>
   ui.el("section", { class: "router-screen" },
-    heading(ui, "Página no encontrada"),
-    ui.el("p", {}, "Ninguna ruta coincide con esta dirección."),
+    heading(ui, "Page not found"),
+    ui.el("p", {}, "No route matches this address."),
   ))
 
 export const errorView = screen<ErrorViewProps<unknown>>(({ error, retry }, ui) =>
   ui.el("section", { class: "router-screen", role: "alert" },
-    heading(ui, "No se pudo abrir esta página"),
+    heading(ui, "This page could not be opened"),
     ui.option(Option.liftPredicate(error.message, (message) => message !== ""), (message) => ui.el("p", {}, message)),
-    ui.option(retry, (again) => ui.el("button", { type: "button", on: { click: () => again() } }, "Reintentar")),
+    ui.option(retry, (again) => ui.el("button", { type: "button", on: { click: () => again() } }, "Try again")),
   ))
 
 export const loadingView = screen((_, ui) =>
-  ui.el("section", { class: "router-screen", role: "status", "aria-busy": "true" }, heading(ui, "Cargando…")))
+  ui.el("section", { class: "router-screen", role: "status", "aria-busy": "true" }, heading(ui, "Loading…")))
 
 /** The app's view for an address no route has, or this one. */
 export const notFoundOf = (given: View<NotFoundProps> | Draw<NotFoundProps> | undefined): View<NotFoundProps> =>

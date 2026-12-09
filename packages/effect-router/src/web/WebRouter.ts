@@ -36,7 +36,7 @@ export class RootNotFound extends Schema.TaggedError<RootNotFound>()("RootNotFou
   selector: Schema.String,
 }) {
   override get message() {
-    return `Ningún elemento coincide con ${this.selector}: no hay dónde dibujar el router.`
+    return `No element matches ${this.selector}: there is nowhere to draw the router.`
   }
 }
 
@@ -88,7 +88,7 @@ export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
 /** There is no document to draw in: none given, and the page has none (a server). */
 export class NoDocument extends Schema.TaggedError<NoDocument>()("NoDocument", {}) {
   override get message() {
-    return "No hay documento donde dibujar: dale uno al router (`document`)."
+    return "There is no document to draw in: give the router one (`document`)."
   }
 }
 

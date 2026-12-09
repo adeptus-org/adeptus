@@ -60,7 +60,7 @@ export class MountedTree {
   }
 
   static rootsOf(this: void, tree: MountedTree): ReadonlyArray<MountedNode> {
-    if (!(#roots in tree)) throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-tree", subject: "el árbol" })
+    if (!(#roots in tree)) throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-tree", subject: "the tree" })
     return tree.#roots
   }
 

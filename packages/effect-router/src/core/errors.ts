@@ -18,7 +18,7 @@ export class RouteNotFound extends Schema.TaggedError<RouteNotFound>()("RouteNot
   href: Schema.String,
 }) {
   override get message() {
-    return "Página no encontrada."
+    return "Page not found."
   }
 }
 
@@ -35,8 +35,8 @@ export class InvalidRoutes extends Schema.TaggedError<InvalidRoutes>()("InvalidR
   override get message() {
     const said = this.intents.map(({ intent, routeIds }) => `"${intent}" (${routeIds.join(", ")})`)
     return [
-      ...(said.length ? [`Un intent solo puede declararlo una ruta de cada rama. Repetidos: ${said.join("; ")}.`] : []),
-      ...(this.shared?.length ? [`Hay varias rutas con el mismo id: ${this.shared.join(", ")}.`] : []),
+      ...(said.length ? [`An intent can be declared by only one route of each branch. Repeated: ${said.join("; ")}.`] : []),
+      ...(this.shared?.length ? [`Several routes share an id: ${this.shared.join(", ")}.`] : []),
     ].join(" ")
   }
 }
@@ -48,7 +48,7 @@ export class QueryLayerClosed extends Schema.TaggedError<QueryLayerClosed>()("Qu
   query: Schema.String,
 }) {
   override get message() {
-    return `La Layer de la query ${this.query} ya se cerró: tiene que vivir tanto como quien la lee.`
+    return `The Layer of query ${this.query} is already closed: it must live as long as whatever reads it.`
   }
 }
 
@@ -60,7 +60,7 @@ export class InvalidQueryArgs extends Schema.TaggedError<InvalidQueryArgs>()("In
   issue: Schema.String,
 }) {
   override get message() {
-    return `Los argumentos de ${this.query} no son válidos: ${this.issue}`
+    return `The arguments of ${this.query} are not valid: ${this.issue}`
   }
 }
 
@@ -149,7 +149,7 @@ export class RouteNotMounted extends Schema.TaggedError<RouteNotMounted>()("Rout
   routeId: Schema.String,
 }) {
   override get message() {
-    return `La ruta ${this.routeId} no está en el árbol de esta app: no tiene dirección.`
+    return `Route ${this.routeId} is not in this app's tree: it has no address.`
   }
 }
 
@@ -171,13 +171,13 @@ export class InvalidTree extends Schema.TaggedError<InvalidTree>()("InvalidTree"
 }) {
   override get message() {
     const said = [
-      ...this.collisions.map(({ paths, routeIds }) => `${routeIds.join(" y ")} reclaman las mismas URLs (${paths.join(", ")})`),
+      ...this.collisions.map(({ paths, routeIds }) => `${routeIds.join(" and ")} claim the same URLs (${paths.join(", ")})`),
       ...this.params.map(({ path, pathParams, routeId, routeParams }) =>
-        `${routeId} está en ${path}, que nombra [${pathParams.join(", ")}], y su schema nombra [${routeParams.join(", ")}]`
+        `${routeId} is at ${path}, which names [${pathParams.join(", ")}], and its schema names [${routeParams.join(", ")}]`
       ),
-      ...this.repeated.map((routeId) => `${routeId} está montada más de una vez`),
+      ...this.repeated.map((routeId) => `${routeId} is mounted more than once`),
     ]
-    return `El árbol de rutas no es válido: ${said.join("; ")}.`
+    return `The route tree is not valid: ${said.join("; ")}.`
   }
 }
 
@@ -188,8 +188,8 @@ export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()
   issues: Schema.optional(ValidationIssues),
 }) {
   override get message() {
-    const noun = counted(this.fields.length, "el parámetro", "los parámetros")
-    return `La URL no es válida. Revisa ${noun} ${this.fields.join(", ")}.`
+    const noun = counted(this.fields.length, "parameter", "parameters")
+    return `The URL is not valid. Check the ${noun} ${this.fields.join(", ")}.`
   }
 }
 
@@ -201,8 +201,8 @@ export class InvalidSearch extends Schema.TaggedError<InvalidSearch>()("InvalidS
   issues: Schema.optional(ValidationIssues),
 }) {
   override get message() {
-    const noun = counted(this.fields.length, "el campo", "los campos")
-    return `La consulta de la URL no es válida. Revisa ${noun} ${this.fields.join(", ")}.`
+    const noun = counted(this.fields.length, "field", "fields")
+    return `The URL's query is not valid. Check the ${noun} ${this.fields.join(", ")}.`
   }
 }
 
@@ -242,7 +242,7 @@ export class LoadDefect extends Schema.TaggedError<LoadDefect>()("LoadDefect", {
   }
 
   override get message() {
-    return "Algo salió mal al cargar esta página."
+    return "Something went wrong loading this page."
   }
 }
 
@@ -264,7 +264,7 @@ export class ViewUnavailable extends Schema.TaggedError<ViewUnavailable>()("View
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message() {
-    return "No se pudo preparar esta página."
+    return "This page could not be prepared."
   }
 }
 
@@ -316,7 +316,7 @@ export class InvalidActionInput extends Schema.TaggedError<InvalidActionInput>()
   issue: Schema.String,
 }) {
   override get message() {
-    return `El formulario no es válido: ${this.issue}`
+    return `The form is not valid: ${this.issue}`
   }
 }
 
@@ -326,7 +326,7 @@ export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefe
   cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
 }) {
   override get message() {
-    return "Algo salió mal al guardar el cambio."
+    return "Something went wrong saving the change."
   }
 }
 
@@ -359,13 +359,13 @@ export class InvalidDeclaration extends Schema.TaggedError<InvalidDeclaration>()
 }) {
   override get message() {
     const said = {
-      "not-a-route": "no es el descriptor que devuelve Route.define",
-      "not-a-tree": "no es un árbol hecho con Route.tree",
-      "path-not-same-origin": "necesita una ruta absoluta del mismo origen",
-      "redacted-schema": "no puede enviar un Schema Redacted",
-      "not-a-binding": "no es un binding hecho con ServerActions.bind",
-      "contract-mismatch": "no coincide con el contrato que declara su ruta",
-      "duplicate-binding": "tiene más de un binding",
+      "not-a-route": "is not the descriptor Route.define returns",
+      "not-a-tree": "is not a tree made with Route.tree",
+      "path-not-same-origin": "needs an absolute same-origin path",
+      "redacted-schema": "cannot send a Redacted schema",
+      "not-a-binding": "is not a binding made with ServerActions.bind",
+      "contract-mismatch": "does not match the contract its route declares",
+      "duplicate-binding": "has more than one binding",
     }[this.reason]
     return `${this.api}: ${this.subject} ${said}.`
   }

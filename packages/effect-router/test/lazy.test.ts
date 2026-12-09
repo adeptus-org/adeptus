@@ -88,7 +88,7 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
     expect(host.textContent).toContain("ready home")
     // The link says why, and offers to try again.
     expect(router.link(router.snapshot(), "/target", "card")._tag).toBe("Failed")
-    expect(host.querySelector(".status")?.textContent).toBe("error: No se pudo preparar esta página.")
+    expect(host.querySelector(".status")?.textContent).toBe("error: This page could not be prepared.")
     expect(host.querySelector<HTMLButtonElement>(".retry")?.hidden).toBe(false)
 
     // 2. The module loads on the retry: the data is reused, one entry, the page drawn.
@@ -132,8 +132,8 @@ it("fails an immediate commit whose module cannot be had, drawn by the app's vie
     const screen = router.snapshot().screen
     expect(screen._tag === "Failed" && screen.error).toMatchObject({ _tag: "ViewUnavailable", routeId: "feed" })
     expect(screen._tag === "Failed" && screen.error._tag === "ViewUnavailable" && screen.error.cause).toBeInstanceOf(Error)
-    expect(host.textContent).toContain("No se pudo preparar esta página.")
-    const retry = [...host.querySelectorAll("button")].find((button) => button.textContent === "Reintentar")
+    expect(host.textContent).toContain("This page could not be prepared.")
+    const retry = [...host.querySelectorAll("button")].find((button) => button.textContent === "Try again")
     expect(retry).toBeDefined()
 
     // A retry loads the page again, and its module with it.
