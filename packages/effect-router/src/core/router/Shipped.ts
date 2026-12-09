@@ -1,4 +1,4 @@
-import { Array as Arr, Deferred, Effect, Match as Matching, MutableRef, Option, Schema } from "effect"
+import { Array as Arr, Deferred, Effect, Match as Matching, Option, Schema } from "effect"
 import type { Stream } from "effect"
 import { LoadError, LoadFailed } from "../errors"
 import type { RouteId } from "../Ids"
@@ -58,11 +58,19 @@ export interface Hydrate {
   readonly initialData?: ReadonlyArray<InitialDatum>
 }
 
+/** A late failure belongs to the route asking for it. Only the decoded query error is shared. */
+type LateDecision = Exclude<Arrival, { readonly _tag: "Failed" }> | { readonly _tag: "Failed"; readonly error: unknown }
+
+interface Reservation {
+  readonly arrived: Deferred.Deferred<Option.Option<Received>>
+  readonly read: (asked: AnyRouteQuery) => Effect.Effect<LateDecision>
+}
+
 /** What a server's render shipped, as this router takes it: the entries reserved until
  * they come, and the first screen's answers, failures and `no-store` values. */
 export const make = Effect.fnUntraced(function*() {
   const store = yield* Store
-  const reserved = new Map<string, { readonly arrived: Deferred.Deferred<Option.Option<Received>>; readonly version: string }>()
+  const reserved = new Map<string, Reservation>()
   /** What a shipped entry was built from, told to this store at the versions it has
    * of them now: a later change to one of them here makes it old. */
   const builtFromShipped = (key: string, entry: ShippedEntry) =>
@@ -81,15 +89,8 @@ export const make = Effect.fnUntraced(function*() {
   // record its failure, take its `no-store` value, or refuse it), and every other
   // level or resource that reads the key takes that decision. Asked again, a refused
   // entry would be judged against a version that already has the write it lost to.
-  // A decision holds the value it decided, so it lasts only as long as someone may
-  // still ask for it: the first screen's, until that screen's first decision ends
-  // (its levels and resources all ask while it lasts); a late entry's, while it is
-  // being decided (whoever waits for the same arrival meanwhile takes it; one who asks
-  // after finds it in the store, at a version the reservation no longer has).
+  // Only the initial payload uses this table. Each late reservation owns its own decision.
   const decisions = new Map<string, Deferred.Deferred<Option.Option<unknown>>>()
-  const firstLasts = MutableRef.make(true)
-  /** The key's decision for the render: taken by `decide` the first time, then shared
-   * for as long as it may be asked for. */
   const decide = (key: string, decision: Effect.Effect<Option.Option<unknown>>) =>
     Effect.suspend(() =>
       Option.match(Option.fromUndefinedOr(decisions.get(key)), {
@@ -97,13 +98,7 @@ export const make = Effect.fnUntraced(function*() {
         onNone: () => {
           const decided = Deferred.makeUnsafe<Option.Option<unknown>>()
           decisions.set(key, decided)
-          return Effect.onExit(decision, (exit) =>
-            Effect.andThen(
-              Deferred.done(decided, exit),
-              Effect.sync(() => {
-                if (!MutableRef.get(firstLasts) && decisions.get(key) === decided) decisions.delete(key)
-              }),
-            ))
+          return Effect.onExit(decision, (exit) => Deferred.done(decided, exit))
         },
       })
     )
@@ -115,30 +110,26 @@ export const make = Effect.fnUntraced(function*() {
    * max-age, say), counted from when the page received it. Only while the key is at
    * the version it had before the answer was decoded (or reserved): a write made
    * meanwhile is newer, and stays. The value when it was put; only then is what it
-   * was built from told to the store. The one rule for every shipped answer, decided
-   * once for the key. */
-  const accept = (key: string, asked: AnyRouteQuery, received: Received, raw: unknown, reservedAt: Option.Option<string>) =>
-    decide(
-      key,
-      Effect.gen(function*() {
-        const version = yield* Option.match(reservedAt, { onNone: () => store.version(key), onSome: Effect.succeed })
-        const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw)
-        for (const one of Option.toArray(value)) {
-          const put = yield* store.adopt(key, one, {
-            lifetime: received.entry.lifetime,
-            receivedAt: Option.getOrUndefined(received.receivedAt),
-            schema: asked.source.definition.success,
-            tags: queryTags(asked),
-            ifVersion: version,
-          })
-          if (put) {
-            yield* builtFromShipped(key, received.entry)
-            return Option.some(one)
-          }
-        }
-        return Option.none<unknown>()
-      }),
-    )
+   * was built from told to the store. */
+  const acceptAt = Effect.fnUntraced(function*(key: string, asked: AnyRouteQuery, received: Received, raw: unknown, version: string) {
+    const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw)
+    for (const one of Option.toArray(value)) {
+      const put = yield* store.adopt(key, one, {
+        lifetime: received.entry.lifetime,
+        receivedAt: Option.getOrUndefined(received.receivedAt),
+        schema: asked.source.definition.success,
+        tags: queryTags(asked),
+        ifVersion: version,
+      })
+      if (put) {
+        yield* builtFromShipped(key, received.entry)
+        return Option.some(one)
+      }
+    }
+    return Option.none<unknown>()
+  })
+  const accept = (key: string, asked: AnyRouteQuery, received: Received, raw: unknown) =>
+    decide(key, Effect.flatMap(store.version(key), (version) => acceptAt(key, asked, received, raw, version)))
 
   // The first screen ---------------------------------------------------------
 
@@ -186,7 +177,6 @@ export const make = Effect.fnUntraced(function*() {
     /** The first decision ended, or its session did: the no-store answers go, and what
      * was decided of the render's keys with them. */
     end: () => {
-      MutableRef.set(firstLasts, false)
       onceForFirst.clear()
       decisions.clear()
     },
@@ -194,11 +184,48 @@ export const make = Effect.fnUntraced(function*() {
 
   // Late entries -------------------------------------------------------------
 
-  /** Whoever would load the key waits for what the render is still sending instead. */
-  const reserve = (key: string) =>
-    Effect.gen(function*() {
-      reserved.set(key, { arrived: yield* Deferred.make<Option.Option<Received>>(), version: yield* store.version(key) })
+  const taken = (key: string, asked: AnyRouteQuery, received: Received, version: string): Effect.Effect<LateDecision> =>
+    Matching.valueTags(received.entry.result, {
+      Success: ({ value }) =>
+        Effect.map(acceptAt(key, asked, received, value, version), (put) => Option.isSome(put) ? adopted : missing),
+      Failure: ({ error }) =>
+        Effect.gen(function*(): Effect.fn.Return<LateDecision> {
+          const failure = yield* decoded(Schema.toCodecJson(asked.source.definition.error), error)
+          return Option.isSome(failure) && (yield* store.version(key)) === version
+            ? { _tag: "Failed", error: failure.value }
+            : missing
+        }),
+      Defect: () => Effect.succeed(missing),
     })
+
+  /** The reservation shares its decision through decoding and adoption, even across the
+   * first commit. Interrupting one reader leaves the work running for its other readers. */
+  const reserve = Effect.fnUntraced(function*(key: string) {
+    const version = yield* store.version(key)
+    const arrived = yield* Deferred.make<Option.Option<Received>>()
+    const requested = yield* Deferred.make<Effect.Effect<LateDecision>>()
+    let active: object
+    const decision = yield* Effect.cached(Effect.suspend(() => {
+      const run = {}
+      active = run
+      return Effect.flatten(Deferred.await(requested)).pipe(Effect.ensuring(Effect.sync(() => {
+        // A replacement can start while an abandoned decoder runs its finalizers.
+        if (active === run && reserved.get(key) === reservation) reserved.delete(key)
+      })))
+    }))
+    const reservation: Reservation = {
+      arrived,
+      read: Effect.fnUntraced(function*(asked) {
+        // Until an entry arrives there is no adoption to cancel: a later screen can still await it.
+        const received = yield* Deferred.await(arrived)
+        if (Option.isNone(received)) return missing
+        yield* Deferred.succeed(requested, Effect.flatMap(store.version(key), (current) =>
+          current === version ? taken(key, asked, received.value, version) : Effect.succeed(missing)))
+        return yield* decision
+      }),
+    }
+    reserved.set(key, reservation)
+  })
   const isReserved = (key: string) => reserved.has(key)
   /** A late entry came for a reserved key: whoever waits for it takes it. */
   const arrive = (key: string, received: Received) =>
@@ -210,41 +237,21 @@ export const make = Effect.fnUntraced(function*() {
     )
   /** Lets go of what never came: whoever waits for it loads it as any other. */
   const releaseReserved = Effect.suspend(() =>
-    Effect.forEach(reserved.values(), (reservation) => Deferred.succeed(reservation.arrived, Option.none()), { discard: true })
+    Effect.forEach(reserved, ([key, reservation]) => Effect.map(Deferred.succeed(reservation.arrived, Option.none()), (released) => {
+      if (released && reserved.get(key) === reservation) reserved.delete(key)
+    }), { discard: true })
   )
   /** Another session: what the render was still sending was for the one before. */
   const endReservations = Effect.andThen(releaseReserved, Effect.sync(() => reserved.clear()))
 
-  /** A reserved entry that came, taken as its query reads it. */
-  const taken = (key: string, asked: AnyRouteQuery, routeId: RouteId, received: Received, version: string): Effect.Effect<Arrival> =>
-    Matching.valueTags(received.entry.result, {
-      Success: ({ value }) =>
-        // Not put (it did not decode, or a write made since is newer): read as any other.
-        Effect.map(accept(key, asked, received, value, Option.some(version)), (put): Arrival =>
-          Option.match(put, { onSome: () => adopted, onNone: () => missing })),
-      Failure: ({ error }) =>
-        Effect.map(decoded(Schema.toCodecJson(asked.source.definition.error), error), Option.match({
-          onNone: (): Arrival => missing,
-          onSome: (error): Arrival => ({ _tag: "Failed", error: new LoadFailed({ routeId, error }) }),
-        })),
-      Defect: () => Effect.succeed(missing),
-    })
-
   /** What a resource came as, if a server's render was still sending it. */
   const awaitShipped = Effect.fn("Router.awaitShipped")(function*(key: string, asked: AnyRouteQuery, routeId: RouteId): Effect.fn.Return<Arrival> {
-    return yield* Option.match(Option.fromUndefinedOr(reserved.get(key)), {
-      onNone: () => Effect.succeed(missing),
-      onSome: (reservation) =>
-        Effect.gen(function*() {
-          const received = yield* Deferred.await(reservation.arrived)
-          reserved.delete(key)
-          const current = Option.isSome(received) && (yield* store.version(key)) === reservation.version
-          return yield* Option.match(Option.filter(received, () => current), {
-            onNone: () => Effect.succeed(missing),
-            onSome: (received) => taken(key, asked, routeId, received, reservation.version),
-          })
-        }),
-    })
+    const reservation = reserved.get(key)
+    if (!reservation) return missing
+    const decision = yield* reservation.read(asked)
+    return decision._tag === "Failed"
+      ? { _tag: "Failed", error: new LoadFailed({ routeId, error: decision.error }) }
+      : decision
   })
 
   return { accept, acceptFailure, decide, first, reserve, isReserved, arrive, releaseReserved, endReservations, awaitShipped }

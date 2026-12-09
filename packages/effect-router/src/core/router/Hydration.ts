@@ -38,7 +38,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     const shipped = Option.flatMap(key, (key) => Option.map(Arr.findFirst(entries, (entry) => entry.key === key), (entry) => ({ key, entry })))
     for (const { key, entry } of Option.toArray(shipped)) {
       yield* Matching.valueTags(entry.result, {
-        Success: ({ value }) => accept(key, asked, { entry, receivedAt }, value, Option.none()),
+        Success: ({ value }) => accept(key, asked, { entry, receivedAt }, value),
         Failure: () => Effect.void,
         Defect: () => Effect.void,
       })
@@ -116,7 +116,7 @@ export const make = Effect.fnUntraced(function*(deps: {
           // shipped beside it: a write made while it was decoded is newer, and stays.
           Success: ({ value }) =>
             Effect.gen(function*() {
-              for (const one of Option.toArray(yield* accept(key, asked, { entry, receivedAt }, value, Option.none()))) {
+              for (const one of Option.toArray(yield* accept(key, asked, { entry, receivedAt }, value))) {
                 first.shipped(key)
                 yield* adoptResourcesOf(entries, receivedAt, at, one)
               }
