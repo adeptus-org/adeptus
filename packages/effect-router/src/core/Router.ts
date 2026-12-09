@@ -29,7 +29,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import { Store } from "./Store"
-import { SnapshotStamp, VersionToken } from "./Store"
+import { SnapshotStamp } from "./Store"
 import type { CacheRead, Codec, StoreShape } from "./Store"
 import * as Query from "./Query"
 import { holdsRedacted } from "./redacted"
@@ -62,10 +62,15 @@ import type { Commit, Decision, NavigationRequest, RouterInfo } from "../navigat
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
 import { CurrentTree, FormFields, isDecoded, match, matchChain, rank, runGuards, runLoader, runnable, selectRoute, sharedIntents } from "./Route"
-import type { Chain, ErrorPlacement, GuardedRoute, InvalidMatch, LoadContext, Resource, } from "./Route"
+import type { Chain, GuardedRoute, InvalidMatch, LoadContext, Resource, } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 import type { AnyRouteQuery } from "./RouteQuery"
 import { layoutsOf, Screen } from "./router/State"
+import { actionKeyOf, address, dataKeyOf, pathOf, resourceKeyOf } from "./router/Addresses"
+import { ownState, STATE_KEY } from "./router/Entry"
+import type { OwnState, Snapshot } from "./router/Entry"
+import { loadErrorOf, placementOf } from "./router/Failures"
+import { hasLayouts, isFresh, isScreen, loadedAgain, pageOf, partAt, shownAs, withPart } from "./router/Parts"
 import type {
   ActionErrorData,
   ActionRunData,
@@ -102,7 +107,6 @@ import type {
   MountedRoute,
   RouteTree,
 } from "./Route"
-
 
 export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> {
   /** The app's routes, each at its path (`Route.tree`). */
@@ -213,50 +217,11 @@ export interface Router<Rt extends AnyRoute> {
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
 }
 
-
-const STATE_KEY = "effect-router"
 /** How many redirects in a row a navigation follows before it is a failure. */
 const MAX_REDIRECTS = 5
 
-const address = (url: URL) => url.pathname + url.search + url.hash
-/** An address without its fragment, as screens are told apart. */
-const pathOf = (href: string) => href.split("#")[0]!
-const dataKeyOf = (found: Found, url: URL) => found.route.keyOf(found.params, url, found.search)
-const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
-
-/** What names an intent's runs in the state's `actions`: the page's path and the
- * intent. By path, so whatever query the page was opened with: a form posts to its
- * page's path. Said here once, for the router that writes it and whoever reads it. */
-export const actionKeyOf = (url: URL, intent: string): string => `${url.pathname}#${intent}`
-
 /** The loads of a navigation's resources started before it commits, by key. */
 type Started = Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>
-
-/** What the router keeps in a history entry, under its own key. The entry's state
- * outlives the page and any code may write it: it is decoded as it is read. Each
- * value in it is encoded with its own route's schema, and decoded with it in turn. */
-const Snapshot = Schema.Struct({
-  version: VersionToken,
-  usableUntil: Schema.optional(SnapshotStamp.fields.usableUntil),
-  epochs: Schema.optional(SnapshotStamp.fields.epochs),
-  value: Schema.Unknown,
-})
-type Snapshot = typeof Snapshot.Type
-const OwnState = Schema.Struct({
-  /** The session it was written for: another session's is not read as its own. */
-  identity: Schema.optional(Schema.String),
-  /** The loader's data: a snapshot of its cache key at `version`. */
-  data: Schema.optional(Schema.Struct({ href: Schema.String, key: Schema.String, ...Snapshot.fields })),
-  resources: Schema.optional(Schema.Record(Schema.String, Schema.Struct({ ...Snapshot.fields, key: Schema.optional(Schema.String) }))),
-})
-type OwnState = typeof OwnState.Type
-const EntryState = Schema.Struct({ [STATE_KEY]: OwnState })
-
-const ownState = (entryState: unknown): OwnState =>
-  Option.match(Schema.decodeUnknownOption(EntryState)(entryState), {
-    onNone: () => ({}),
-    onSome: (state) => state[STATE_KEY],
-  })
 
 /** What a resource a server's render was still sending came as: it never came (or
  * was never reserved), so it is loaded as any other; it was adopted in the store, so
@@ -271,80 +236,6 @@ const missing: Arrival = { _tag: "Missing" }
 const adopted: Arrival = { _tag: "Adopted" }
 
 const cancel: Decision = { _tag: "Cancel" }
-
-/** The page of a screen that has its data. */
-const pageOf = (screen: ScreenData): Option.Option<ReadyData> => Option.liftPredicate(screen, Screen.guards.Ready)
-/** The screens that have layouts: those whose layouts loaded (see `layoutsOf`). */
-const hasLayouts = Screen.isAnyOf(["Ready", "Failed"])
-const isScreen = (screenId: ScreenId) => (screen: ScreenData) => screen.screenId === screenId
-
-/** The page on display, if it is still this one: this screen, drawn for this match. */
-const shownPage = (screen: ScreenData, found: Found, screenId: ScreenId): Option.Option<ReadyData> =>
-  Option.filter(pageOf(screen), (page) => page.screenId === screenId && page.params === found.params)
-
-/** The part of a screen a match draws: its page (of this screen's id) when one is
- * named, or else the layout of its params. None if the screen does not show it. */
-const partAt = (screen: ScreenData, found: Found, page: Option.Option<ScreenId>): Option.Option<Part> =>
-  Option.match(page, {
-    onSome: (screenId): Option.Option<Part> => shownPage(screen, found, screenId),
-    onNone: () => Arr.findFirst(layoutsOf(screen), (layout) => layout.params === found.params),
-  })
-
-/** The screen with that part changed. None if the screen does not show it. */
-const withPart = (
-  screen: ScreenData,
-  found: Found,
-  page: Option.Option<ScreenId>,
-  change: <P extends Part>(part: P) => P,
-): Option.Option<ScreenData> =>
-  Option.match(page, {
-    onSome: (screenId): Option.Option<ScreenData> => Option.map(shownPage(screen, found, screenId), change),
-    onNone: () =>
-      Option.map(
-        Option.filter(Option.liftPredicate(screen, hasLayouts), (screen) => screen.layouts.some((layout) => layout.params === found.params)),
-        (screen) => ({
-          ...screen,
-          layouts: screen.layouts.map((layout) => Bool.match(layout.params === found.params, { onTrue: () => change(layout), onFalse: () => layout })),
-        }),
-      ),
-  })
-
-/** A resource's state from what memory holds of it. */
-const shownAs = (held: Option.Option<{ readonly data: unknown }>): ResourceShown =>
-  Option.match(held, {
-    onNone: (): ResourceShown => ({ _tag: "Loading" }),
-    onSome: (held): ResourceShown => ({ _tag: "Ready", value: held.data }),
-  })
-
-/** Whether memory holds something of a key that is not past its time. */
-const isFresh = (held: Option.Option<{ readonly stale: boolean }>) => Option.exists(held, (held) => !held.stale)
-
-/** Whether data read from a source is loaded again behind what it draws. */
-const loadedAgain: { readonly [S in Source]: boolean } = {
-  network: false,
-  cache: false,
-  "stale-cache": true,
-  stored: true,
-  persisted: true,
-}
-
-
-/** A load's failure as its route's typed load error: the error its loader failed
- * with, or the defect it died of. */
-const loadErrorOf = (routeId: RouteId, cause: Cause.Cause<unknown>): LoadErrorData =>
-  Option.match(Cause.findErrorOption(cause), {
-    onSome: (error): LoadErrorData => new LoadFailed({ routeId, error }),
-    onNone: (): LoadErrorData => new LoadDefect({ routeId, cause }),
-  })
-
-/** Where a route's failure is drawn: where the route says for an error of its own,
- * at the origin for views that could not be had, at the destination for a defect. */
-const placementOf = (at: Found, error: OriginErrorData): ErrorPlacement =>
-  Matching.value(error).pipe(
-    Matching.tag("LoadFailed", (failed) => at.route.placementOf(failed.error)),
-    Matching.tag("ViewUnavailable", (): ErrorPlacement => "origin"),
-    Matching.orElse((): ErrorPlacement => "destination"),
-  )
 
 /** What a query's entry answers to besides its key: the query, and its own tags. */
 const queryTags = (asked: AnyRouteQuery): ReadonlyArray<string> =>
