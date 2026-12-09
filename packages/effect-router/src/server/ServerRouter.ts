@@ -3,6 +3,7 @@ import type { AnyRoute, AsLayout } from "../core/Route"
 import type { SessionIdentity } from "../core/Session"
 import { none as CacheNone } from "../core/Cache"
 import type { Cache } from "../core/Cache"
+import { OnNoStore } from "../core/query/ReadPolicy"
 import { Loads } from "../core/Loads"
 import * as Store from "../core/Store"
 import type { RouterState } from "../core/router/State"
@@ -124,7 +125,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, CE = never, CR = never>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR>,
-): (request: Request) => Effect.Effect<Response, never, Reads | SessionIdentity | Exclude<PR, Built> | Exclude<CR, Loads> | DocumentShell>
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR, Built> | SessionIdentity | Exclude<CR, Loads> | DocumentShell>
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
@@ -165,6 +166,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
             (result) => Effect.asVoid(Deferred.done(mine, result)),
           ),
         })))
+    const privateRead = MutableRef.make(false)
     const prepare = Effect.gen(function*() {
       // A child MemoMap can reuse its parent's Store. Private layers need a new root.
       const memo = yield* Layer.makeMemoMap
@@ -190,7 +192,11 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           (services) => Effect.provide(reply, Context.merge(services, local)),
         ),
       })
-    }).pipe(Effect.provideService(Scope.Scope, scope), Effect.provideService(CurrentRequest, Option.some(request)))
+    }).pipe(
+      Effect.provideService(OnNoStore, () => { MutableRef.set(privateRead, true) }),
+      Effect.provideService(Scope.Scope, scope),
+      Effect.provideService(CurrentRequest, Option.some(request)),
+    )
 
     // Keep cleanup outside the mask so a pending interruption during response setup
     // still closes the scope before the handler hands the response to its caller.
@@ -212,7 +218,8 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       }
       // A document nobody may keep goes so, whatever the app's headers say of it.
       const kept = (personal: Option.Option<Personal>) =>
-        Option.match(personal, {
+        Option.match(Option.orElse(personal, () => Option.as(Option.liftPredicate(MutableRef.get(privateRead), Boolean),
+          { routeId: null, reason: "a no-store read" as const })), {
           onNone: () => Effect.succeed(said),
           onSome: ({ routeId, reason }) =>
             Effect.as(

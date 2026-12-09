@@ -313,7 +313,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       persistData: entryRetention.persistData,
       acceptRead: resources.acceptRead,
       refreshResources: resources.refreshResources,
-      turn: resources.turn,
+      duringRefresh: resources.duringRefresh,
       arrived: Optimism.arrived(overlays),
     })
     const following = yield* Following.make({
@@ -336,7 +336,13 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     // Actions -----------------------------------------------------------------
 
     const optimism = yield* Optimism.make({ now, redraw: resources.redraw, state: overlays })
-    const { hasAction, submit, act, runAction_ } = yield* Actions.make({ tree: options.routes, generation, guardBranch: branches.guardBranch, refreshBehind: refreshBehind(), runs, optimism })
+    const refreshAfterSave = (expired: ReadonlySet<string>) => Effect.suspend(() => {
+      const visible = following.visibleKeys()
+      return Effect.andThen(shipped.releaseExpired(visible), refreshBehind(undefined, true, expired))
+    })
+    const { hasAction, submit, act, runAction_ } = yield* Actions.make({
+      tree: options.routes, generation, guardBranch: branches.guardBranch, refreshBehind: refreshAfterSave, runs, optimism,
+    })
 
 
     // Navigations -----------------------------------------------------------

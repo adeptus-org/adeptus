@@ -46,7 +46,7 @@ const pendingOf = (overlay: Overlay) => overlay.changes.some((change) => !change
 
 /** A load reached the key: what it brought is newer than every change shown over it. */
 export const arrived = (state: Overlays) => (key: string): Effect.Effect<void> =>
-  Ref.update(state.epochs, (epochs) => HashMap.set(epochs, key, epochIn(epochs, key) + 1))
+  Ref.update(state.epochs, HashMap.modify(key, (epoch) => epoch + 1))
 
 /** Another session: the changes of the one before are nobody's now. */
 export const reset = (state: Overlays): Effect.Effect<void> =>
@@ -139,6 +139,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       for (const overlay of Option.toArray(start)) {
         const changes: ReadonlyArray<Change> = [...overlay.changes, { id, change, kept: false }]
         const shown = yield* Effect.sync(() => compose(overlay.base, changes))
+        yield* Ref.update(epochs, HashMap.set(key, epoch))
         yield* Ref.update(overlays, HashMap.set(key, { base: overlay.base, changes, shown, epoch: overlay.epoch } satisfies Overlay))
         yield* show(key, showsOverlay(overlay), shown)
       }
@@ -172,8 +173,10 @@ export const make = Effect.fnUntraced(function*(deps: {
             )),
           Match.exhaustive,
         )
+        const pending = next.changes.some((change) => !change.kept)
+        if (!pending) yield* Ref.update(epochs, HashMap.remove(key))
         yield* Ref.update(overlays, (all) =>
-          Bool.match(next.changes.some((change) => !change.kept), {
+          Bool.match(pending, {
             onTrue: () => HashMap.set(all, key, { base: overlay.base, changes: next.changes, shown: next.shown, epoch: overlay.epoch }),
             onFalse: () => HashMap.remove(all, key),
           }))

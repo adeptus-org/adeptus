@@ -6,7 +6,9 @@ import type { DecodedMatch } from "../core/Route"
 import type { AnyRouteQuery } from "../core/RouteQuery"
 import type { LevelRead } from "../core/router/Loads"
 import { LateEntry, ServerPayload } from "../core/ServerPayload"
-import type { InitialDatum, ShippedEntry } from "../core/ServerPayload"
+import { shorterLifetime } from "../core/query/Timing"
+import type { PreparedDatum, PreparedEntry } from "./PayloadTiming"
+import type { ShippedEntry } from "../core/ServerPayload"
 import * as Store from "../core/Store"
 import { holdsRedacted } from "../core/redacted"
 
@@ -72,19 +74,16 @@ export const entryOf = (
   ...Arr.match(builtFrom, { onEmpty: () => ({}), onNonEmpty: (builtFrom) => ({ builtFrom }) }),
 })
 
-type EncodedRead = { readonly entry: ShippedEntry; readonly data: unknown }
+type EncodedRead = { readonly entry: PreparedEntry; readonly data: unknown }
 
-/** A read's answer as an entry: its value, with the time it has left as it is sent
- * (what passed since it was read is taken off) and what it was built from, as the read
- * told them. None if its value does not encode. */
+/** Prepare the encoded value now and keep the read's timing until the document is emitted. */
 export const shipped = (
   key: string, query: AnyRouteQuery, answer: Pick<Store.CacheRead, "data" | "lifetime" | "at" | "builtFrom">,
 ): Effect.Effect<Option.Option<EncodedRead>> =>
-  Effect.map(Effect.all([successOf(query, answer.data), Clock.currentTimeMillis]), ([encoded, now]) =>
-    Option.map(encoded, (result) => ({
-      entry: entryOf(key, query, Store.remainingAt(answer.lifetime, answer.at, now), result, answer.builtFrom),
-      data: answer.data,
-    })))
+  Effect.map(successOf(query, answer.data), Option.map((result) => ({
+    entry: { ...entryOf(key, query, answer.lifetime, result, answer.builtFrom), at: answer.at },
+    data: answer.data,
+  })))
 
 /** A shared key can represent several levels only when they all drew the same revision. */
 export const branchEntry = (reads: ReadonlyArray<LevelRead>) => {
@@ -99,29 +98,26 @@ export const branchEntry = (reads: ReadonlyArray<LevelRead>) => {
   }
 }
 
-/**
- * The no-store answers a Ready screen was decided with: each key whose every reader got
- * the same answer, and none of them may keep it, encoded with its query's `success`.
- * Not one the store holds (it ships as an entry), nor one that does not encode.
- */
+/** Encode unretained answers for the initial draw. Shared scalars can come from
+ * different reads in a non-retaining cache, so all their reuse limits and inputs apply. */
 export const onceAnswers = Effect.fnUntraced(function*(
   reads: ReadonlyArray<LevelRead>, branch: ReadonlyArray<Queried>, payload: Pick<ServerPayload, "entries" | "pending">,
-): Effect.fn.Return<ReadonlyArray<InitialDatum>> {
+): Effect.fn.Return<ReadonlyArray<PreparedDatum>> {
   const cached = new Set(payload.entries.map(entry => entry.key))
   const answers = Arr.getSomes(yield* Effect.forEach(Object.values(Arr.groupBy(reads, read => read.key)), readers => {
     const [first] = readers
     const eligible = !cached.has(first.key) && readers.every(read =>
       !read.keep && read.version === first.version && Object.is(read.data, first.data))
-    const level = eligible ? branch.find(level => level.at.route.id === first.routeId) : undefined
+    if (!eligible) return Effect.succeedNone
+    const level = branch.find(level => level.at.route.id === first.routeId)
     if (!level) return Effect.succeedNone
     return Effect.map(Effect.all([encodedSuccess(level.query, first.data), Clock.currentTimeMillis]), ([encoded, now]) =>
       Option.map(encoded, (value) => {
-        // What its response let be kept goes with it, with the time it has left now.
-        const kept = Option.match(Option.liftPredicate(first, (read) => read.storable), {
-          onNone: () => ({}),
-          onSome: (read) => ({ storable: true, lifetime: Store.remainingAt(read.lifetime, read.at, now) }),
-        })
-        return { datum: { key: first.key, query: level.query.source.definition.name, value, ...kept }, inputs: first.inputs ?? [] }
+        const datum = { key: first.key, query: level.query.source.definition.name, value }
+        const inputs = Arr.dedupe(readers.flatMap((read) => read.inputs ?? []))
+        if (!readers.every((read) => read.storable)) return { datum, inputs }
+        const lifetime = readers.map((read) => Store.remainingAt(read.lifetime, read.at, now)).reduce(shorterLifetime)
+        return { datum: { ...datum, storable: true, lifetime, at: now }, inputs }
       }))
   }))
 

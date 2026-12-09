@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Option } from "effect"
+import { Boolean as Bool, Effect, Option, type Scope } from "effect"
 import { Navigation } from "../../navigation/Navigation"
 import type { ScreenId } from "../Ids"
 import type { CacheRead } from "../Store"
@@ -6,6 +6,7 @@ import { dataKeyOf } from "./Addresses"
 import { keepShown, reportBackground } from "./Background"
 import type { Retained } from "./EntryRetention"
 import type { Owner } from "./Owners"
+import * as RefreshReads from "./RefreshReads"
 import { pageOf } from "./Parts"
 import { layoutsOf } from "./State"
 import type { Found, LoadErrorData, Part, State } from "./State"
@@ -25,31 +26,33 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) => Effect.Effect<void>
   readonly acceptRead: (found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) => Effect.Effect<void>
-  readonly refreshResources: (keys?: ReadonlySet<string>, since?: number, force?: boolean) => Effect.Effect<void>
-  /** The turn a refresh begins at: resource loads that begin later answer for it. */
-  readonly turn: () => number
+  readonly refreshResources: (includes: (key: string) => boolean, force: boolean, read: RefreshReads.RefreshRead) => Effect.Effect<void>
+  readonly duringRefresh: (parts: ReadonlySet<object>, read: RefreshReads.RefreshRead, force: boolean, includes: (key: string) => boolean) => Effect.Effect<void, never, Scope.Scope>
   /** A load reached the key: the changes shown over it are over. */
   readonly arrived: (key: string) => Effect.Effect<void>
 }) {
+  const newRefresh = yield* RefreshReads.make
   const backend = yield* Navigation
   const { now, liveOwner, read, persistData, acceptRead, refreshResources } = deps
   /** Loads again what is on screen, behind what it shows: after a change, so the
    * page and its layouts show what the server now has, even where nothing named it.
    * Given `keys`, only theirs; `force`, past what HTTP caches hold (what was made old
    * on purpose): the whole screen is always loaded so. */
-  const refreshScreen = Effect.fn("Router.refreshScreen")(function*(keys?: ReadonlySet<string>, force = false) {
+  const refreshScreen = Effect.fn("Router.refreshScreen")(function*(keys?: ReadonlySet<string>, force = false, except?: ReadonlySet<string>) {
     const forced = keys === undefined || force
-    const since = deps.turn()
+    const once = newRefresh()
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
     const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
     // Each key once, whichever of them read it.
-    const included = parts.filter((part) => !keys || keys.has(part.key))
+    const includes = (key: string) => (!keys || keys.has(key)) && !except?.has(key)
+    const included = parts.filter((part) => includes(part.key))
     const byKey = new Map(included.flatMap((part) => Option.toArray(liveOwner(part)).map((owner) => [part.key, owner.found] as const)))
+    yield* deps.duringRefresh(new Set(included.map((part) => part.params)), once, forced, includes)
     yield* Effect.forEach(
-      byKey.values(),
-      (at) =>
-        read(at, url, Option.none(), forced).pipe(
+      byKey.entries(),
+      ([key, at]) =>
+        once.read(key, read(at, url, Option.none(), forced)).pipe(
           Effect.tap(() => deps.arrived(dataKeyOf(at, url))),
           // Drawn as it arrives, in the order the reads arrive: an encoder that takes its
           // time never holds an answer back behind a later one. The entry's snapshot
@@ -64,9 +67,9 @@ export const make = Effect.fnUntraced(function*(deps: {
         ),
       { concurrency: "unbounded", discard: true },
     )
-    yield* refreshResources(keys, since, forced)
+    if (now().screen.screenId === screen.screenId) yield* refreshResources((key) => includes(key) && once.current(key), forced, once)
   })
   /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
-  const refreshBehind = (keys?: ReadonlySet<string>, force?: boolean) => refreshScreen(keys, force).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
+  const refreshBehind = (keys?: ReadonlySet<string>, force?: boolean, except?: ReadonlySet<string>) => refreshScreen(keys, force, except).pipe(Effect.scoped, Effect.catchCause(reportBackground("The screen could not be loaded again")))
   return { refreshBehind }
 })

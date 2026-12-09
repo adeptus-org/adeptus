@@ -1,11 +1,12 @@
 // Regressions found in the review of store-opcional (docs/qa/revision-store-opcional-9b1ec83.md):
 // an optimistic change is over once a load reaches its key, and a screen drawn while it
 // is pending draws it from its first Ready.
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
+import { Deferred, Effect, Fiber, HashMap, Layer, Ref, Schema } from "effect"
 import type { Scope } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import * as Optimism from "../src/core/router/Optimism"
 import { testCache } from "./support/defaults"
 
 const storeLayer = Store.layer.pipe(Layer.provideMerge(testCache))
@@ -14,6 +15,12 @@ const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<type
   Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(platform)))
 // Da paso a las fibras que publican el refresco detrás de la pantalla.
 const settle = Effect.sleep("30 millis")
+
+it("keeps generation counters only for pending optimistic changes", () => Effect.runPromise(Effect.gen(function*() {
+  const state = yield* Optimism.overlays
+  yield* Effect.forEach(Array.from({ length: 32 }, (_, n) => String(n)), Optimism.arrived(state))
+  expect(HashMap.size(yield* Ref.get(state.epochs))).toBe(0)
+})))
 
 it("A8 conserva la lectura posterior que coincide con el valor optimista", () => run(Effect.gen(function*() {
   const entered = yield* Deferred.make<void>()

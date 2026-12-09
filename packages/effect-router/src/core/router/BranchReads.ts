@@ -26,6 +26,7 @@ interface BranchRead {
   readonly first: boolean
   readonly formData: Option.Option<FormData>
   readonly keys: Set<string>
+  readonly received: (key: string) => void
   readonly pageForce: boolean
   readonly layoutForce: (layout: Found) => boolean
   /** What the history entry kept of this screen, drawn stale instead of read. */
@@ -84,7 +85,10 @@ export const make = (deps: {
         )),
         Effect.tap(Result.match({
           onFailure: () => Effect.void,
-          onSuccess: (answer) => startResources(at, url, answer.data, early),
+          onSuccess: (answer) => {
+            branch.received(key)
+            return startResources(at, url, answer.data, early)
+          },
         })),
       )
     }
@@ -109,7 +113,7 @@ export const make = (deps: {
 
     const early: Started = {
       loads: new Map(),
-      keys,
+      keys, received: branch.received,
       kept: Option.match(branch.restored, { onNone: () => new Map(), onSome: (restored) => restored.resources }),
     }
     const [layoutReads, pageRead] = yield* Effect.all([

@@ -1,0 +1,55 @@
+import { Effect, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
+import { expect, it } from "vitest"
+import { Query, Route, Session } from "../src"
+import { Store } from "../src/advanced"
+import { ViewRenderer } from "../src/renderer"
+import { renderer } from "../src/renderer/template"
+import { ServerPayload, ServerRouter } from "../src/server"
+import { Page, WebRouter } from "../src/web"
+import { memoryCache } from "./support/defaults"
+import { payloadText } from "./support/html"
+import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
+
+const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
+const decode = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))
+const request = () => new Request("https://app.test/")
+
+it.each([["none", Store.none], ["memory", memoryCache]] as const)("charges time spent drawing the document to its TTL (%s)", async (_, cache) => {
+  const q = Query.define("document/value", { success: Schema.Number, fetch: (_, { respond }) => Effect.sync(() => {
+    respond(new Headers({ "cache-control": "max-age=1, must-revalidate" }))
+    return 42
+  }) })
+  const page = Route.define({ id: "page", load: () => Route.query(q, {}) })
+  const app = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: {
+    page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, String(p.data))) } },
+  } })
+  const slow = Layer.succeed(ViewRenderer, { ...renderer, render: (...args) =>
+    TestClock.adjust(1500).pipe(Effect.andThen(renderer.render(...args))) })
+  const response = await Effect.runPromise(served(ServerRouter.handler(app, { cache }), shell)(request()).pipe(
+    Effect.provide(Layer.merge(slow, Session.anonymous)), Effect.provide(TestClock.layer())))
+  const state = decode(payloadText(await response.text()))
+  const sent = [...state.entries, ...(state.initialData ?? [])]
+  expect(sent.map(({ lifetime }) => lifetime)).toEqual([{ freshFor: 0, usableFor: 0 }])
+})
+
+it.each(["max-age=0, must-revalidate", "no-store"])("honors each reader's policy when equal scalars are shipped once (%s)", async (policy) => {
+  const headers = ["max-age=60, must-revalidate", policy]
+  const q = Query.define("document/shared", { success: Schema.Number, fetch: (_, { respond }) => Effect.sync(() => {
+    respond(new Headers({ "cache-control": headers.shift() ?? policy }))
+    return 42
+  }) })
+  const layout = Route.define({ id: "layout", load: () => Route.query(q, {}) })
+  const page = Route.define({ id: "page", load: () => Route.query(q, {}) })
+  const app = WebRouter.define({ router: routerOf([{ path: "/", layout, index: page }]), pages: {
+    layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("main", { "data-router-outlet": "" })) } },
+    page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, String(p.data))) } },
+  } })
+  const response = await Effect.runPromise(served(ServerRouter.handler(app, {}), shell)(request()).pipe(Effect.provide(Session.anonymous)))
+  const shared = decode(payloadText(await response.text())).initialData
+  expect(headers).toHaveLength(0)
+  expect(shared).toHaveLength(1)
+  if (policy === "no-store") expect(shared?.[0]?.storable).toBeUndefined()
+  else expect(shared?.[0]?.lifetime).toEqual({ freshFor: 0, usableFor: 0 })
+})

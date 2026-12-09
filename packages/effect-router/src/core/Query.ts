@@ -8,6 +8,7 @@ import * as Freshness from "./Freshness"
 import type { FreshnessMode } from "./Route"
 import { InvalidQueryArgs, QueryLayerClosed } from "./errors"
 import { fromPorts, remainingAt } from "./Store"
+import { inputsOfRead } from "./store/Service"
 import { cacheOwner } from "./CacheKey"
 import { Cache } from "./Cache"
 import { Loads } from "./Loads"
@@ -220,6 +221,7 @@ export const read = <Args, A, E, R>(
           keep: (previous?.keep ?? true) && got.storable,
           stamped: previous?.stamped !== false && got.version !== undefined,
           version: previous?.version ?? version,
+          inputs: [...new Set([...(previous?.inputs ?? []), ...inputsOfRead(got)])],
           lifetime: Option.match(Option.fromUndefinedOr(previous), {
             onNone: () => got.lifetime,
             onSome: (previous) => shorterLifetime(remainingAt(previous.lifetime, previous.at, got.at), got.lifetime),

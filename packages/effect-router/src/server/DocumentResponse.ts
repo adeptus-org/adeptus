@@ -1,8 +1,10 @@
-import { Boolean as Bool, Cause, Data, Deferred, Duration, Effect, Exit, Fiber, Option, Result, Scope, Stream } from "effect"
+import { Boolean as Bool, Cause, Clock, Data, Deferred, Duration, Effect, Exit, Fiber, Option, Result, Scope, Stream } from "effect"
 import type { RouteId } from "../core/Ids"
 import type { ResourceState } from "../core/Route"
 import type { AnyRouteQuery } from "../core/RouteQuery"
-import type { LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
+import { entryAt } from "./PayloadTiming"
+import type { PreparedEntry } from "./PayloadTiming"
+import type { ServerPayload } from "../core/ServerPayload"
 import * as Store from "../core/Store"
 import type { LoadError } from "../core/errors"
 import { resourceFailure } from "../core/router/Failures"
@@ -15,6 +17,8 @@ import * as Shell from "./Shell"
 import type { DocumentParts } from "./Shell"
 
 export const HTML = { "content-type": "text/html; charset=utf-8" }
+
+type LateScript = (now: number) => string
 
 export const DEFAULT_STREAM_TIMEOUT: Duration.Input = "60 seconds"
 
@@ -84,12 +88,13 @@ export const streaming = Effect.fnUntraced(function*({
   yield* Effect.forkIn(Effect.andThen(Effect.sleep(timeout), Deferred.succeed(expired, undefined)), requestScope)
   const outlived = Effect.as(
     Effect.andThen(Deferred.await(expired), Effect.logWarning("A streamed query outlived streamTimeout; the client loads it.")),
-    Option.none<string>(),
+    Option.none<LateScript>(),
   )
   const late = Stream.fromIterable(loads).pipe(
     Stream.mapEffect((fiber) => Effect.raceFirst(settled(fiber), outlived), { concurrency: "unbounded", unordered: true }),
     Stream.map(Option.toArray),
     Stream.flattenIterable,
+    Stream.mapEffect((script) => Effect.map(Clock.currentTimeMillis, script)),
   )
   return Reply.Streamed({
     personal: Option.some({ routeId, reason: "late entries" }),
@@ -100,10 +105,10 @@ export const streaming = Effect.fnUntraced(function*({
 /** How one late entry ended, without its interruption: one interrupted on its own is
  * left to the client, as one that failed, and the response goes on with the others.
  * The request's own end still ends them all, with the stream that reads them. */
-const settled = (fiber: Fiber.Fiber<Option.Option<string>>) =>
+const settled = (fiber: Fiber.Fiber<Option.Option<LateScript>>) =>
   Effect.map(Fiber.await(fiber), Exit.match({
     onSuccess: (script) => script,
-    onFailure: () => Option.none<string>(),
+    onFailure: () => Option.none<LateScript>(),
   }))
 
 /**
@@ -115,7 +120,7 @@ const settled = (fiber: Fiber.Fiber<Option.Option<string>>) =>
 const lateEntry = (
   pending: Pending, render: string, identity: string, store: Store.StoreShape, regions: ReadonlyArray<RouteRegion & { readonly query: AnyRouteQuery }>,
   nonce: string | undefined,
-): Effect.Effect<Option.Option<string>> =>
+): Effect.Effect<Option.Option<LateScript>> =>
   Effect.gen(function*() {
     const { key, query } = pending
     const read = yield* Effect.exit(pending.read.pipe(Effect.catchTags({
@@ -124,7 +129,7 @@ const lateEntry = (
     })))
     // None for what nobody may keep (`no-store`), or a value its codec does not encode.
     // A defect or an interruption is the cause's own, told below.
-    type Answer = { readonly entry: ShippedEntry; readonly state: (routeId: RouteId, query: AnyRouteQuery) => Effect.Effect<ResourceState<unknown, unknown>> }
+    type Answer = { readonly entry: PreparedEntry; readonly state: (routeId: RouteId, query: AnyRouteQuery) => Effect.Effect<ResourceState<unknown, unknown>> }
     const result = yield* Exit.match(read, {
       // Shipped when its response lets anybody keep it, whether the request's cache
       // kept it or not: the page's own cache decides what it keeps.
@@ -145,7 +150,6 @@ const lateEntry = (
     return yield* Option.match(result, {
       onNone: () => Effect.succeedNone,
       onSome: ({ entry, state }) => Effect.gen(function*() {
-        const late: LateEntry = { render, identity, entry }
         const attr = Shell.nonceAttribute(nonce)
         const patches = yield* Effect.forEach(regions, (region) =>
           Effect.flatMap(state(region.routeId, region.query), (value) => Effect.map(region.html(value), (html) =>
@@ -154,16 +158,18 @@ const lateEntry = (
             Effect.catchCause(unlessInterrupted((cause) =>
               Effect.as(Effect.logWarning("A streamed region could not be drawn; the client draws it.", cause), ""))),
           ))
-        return Option.some(
-          patches.join("") + `<script type="application/json" data-router-late${attr}>${serializeLate(late)}</script>` +
-            `<script${attr}>self.${LATE_QUEUE}.take(document.currentScript)</script>`,
-        )
+        const html = patches.join("")
+        return Option.some((now: number) => {
+          const late = { render, identity, entry: entryAt(entry, now) }
+          return html + `<script type="application/json" data-router-late${attr}>${serializeLate(late)}</script>` +
+            `<script${attr}>self.${LATE_QUEUE}.take(document.currentScript)</script>`
+        })
       }),
     })
   }).pipe(
     Store.provide(store),
     Effect.catchCause(unlessInterrupted((cause) =>
-      Effect.as(Effect.logWarning("A streamed query could not be shipped.", cause), Option.none<string>()))),
+      Effect.as(Effect.logWarning("A streamed query could not be shipped.", cause), Option.none<LateScript>()))),
   )
 
 export const complete = (parts: DocumentParts, status: number, personal: Option.Option<Personal>) =>

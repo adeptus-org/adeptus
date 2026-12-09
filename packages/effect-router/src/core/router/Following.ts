@@ -28,7 +28,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly startJobs: (jobs: ReadonlyArray<Effect.Effect<void>>) => Effect.Effect<void>
   readonly refreshBehind: (keys?: ReadonlySet<string>, force?: boolean) => Effect.Effect<void>
   /** Keys made old: what a server's render was still sending of them is older. */
-  readonly expired: (keys: ReadonlyArray<string>) => Effect.Effect<void>
+  readonly expired: (keys: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
   /** A load or a write reached the key: the optimistic changes shown over it are over. */
   readonly arrived: (key: string) => Effect.Effect<void>
   /** What the screen shows of a key's value, with the changes still pending over it. */
@@ -99,6 +99,15 @@ export const make = Effect.fnUntraced(function*(deps: {
     const keys = new Set(parts.flatMap((part) => [part.key, ...boundKeys(part)]))
     return Effect.forEach(keys, followChange, { discard: true })
   }
+  const shows = (part: { readonly params: object }, key: string) => {
+    const screen = now().screen
+    return [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)].some((shown) =>
+      shown.params === part.params && (shown.key === key || boundKeys(shown).includes(key)))
+  }
+  const visibleKeys = () => {
+    const screen = now().screen
+    return [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)].flatMap((part) => [part.key, ...boundKeys(part)])
+  }
   const changes = yield* store.changes
   yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => Effect.andThen(deps.arrived(key), followChange(key))))), scope)
   // A key made old by anyone (a query's `invalidate`): what the screen shows of it
@@ -112,8 +121,19 @@ export const make = Effect.fnUntraced(function*(deps: {
     return parts.some((part) => part.key === key || boundKeys(part).includes(key))
   }
   yield* store.retainWhile(visibleKey)
+  // A navigation may already have read its destination while a layout, import or
+  // browser commit is still pending. Remember expiries for those completed reads.
+  const waiting = new Set<(keys: ReadonlyArray<string>) => void>()
+  const listenBeforeCommit = (notify: (keys: ReadonlyArray<string>) => void) =>
+    Effect.acquireRelease(
+      Effect.sync(() => { waiting.add(notify) }),
+      () => Effect.sync(() => { waiting.delete(notify) }),
+    )
   const next = PubSub.takeAll(yield* store.expirations)
-  const refreshBatch = Effect.flatMap(Effect.tap(next, (batch) => deps.expired(batch.flatMap((event) => event.keys))), (batch) => {
+  const released = Effect.flatMap(next, (batch) => Effect.forEach(batch, (event) =>
+    Effect.map(deps.expired(event.keys), (pending) => ({ ...event, keys: [...event.keys, ...pending] }))))
+  const refreshBatch = Effect.flatMap(released, (batch) => {
+    for (const event of batch) for (const notify of waiting) notify(event.keys)
     const visible = batch.filter((event) => event.keys.some(visibleKey))
     if (!visible.length) return Effect.void
     // Only what was made old and is on screen loads again, each key once, whoever
@@ -124,7 +144,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   }).pipe(Effect.catchCause(reportBackground("A key made old could not be loaded again")))
   yield* Effect.forkIn(detached(Effect.forever(refreshBatch)), scope)
 
-  return { catchUp, visibleKey }
+  return { catchUp, visibleKey, visibleKeys, listenBeforeCommit, refreshBehind, shows }
 })
 
 export type Following = Effect.Success<ReturnType<typeof make>>

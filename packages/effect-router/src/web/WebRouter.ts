@@ -274,14 +274,16 @@ export declare namespace WebRouter {
 type Provide<S> = [S] extends [never] ? { readonly provide?: Layer.Layer<never, unknown, never> }
   : { readonly provide: Layer.Layer<S, unknown, never> }
 
-export type StartOptions<Routes extends AnyRoute, Services = never, PR = never> =
+type StartPlatform<Routes extends AnyRoute, CE, CR> =
   & Options<Routes>
-  & PlatformOptions
-  & Provide<Services | PR>
+  & PlatformOptions<CE, CR>
   & {
     /** The session the router follows (`Session.fromRef`, say). None: `Session.anonymous`. */
     readonly session?: Layer.Layer<SessionIdentity, unknown, never>
   }
+
+export type StartOptions<Routes extends AnyRoute, Services = never, PR = never, CE = never, CR = Loads> =
+  StartPlatform<Routes, CE, CR> & Provide<Services | PR | Exclude<CR, Loads>>
 
 /** What `navigate` rejects with: the navigation was replaced, or failed at its origin. */
 export type NavigateError<Rt extends AnyRoute> = NavigationAborted | OriginError<ErrorOf<Rt>>
@@ -328,38 +330,43 @@ export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed"
  * `WebRouter.layer` with Promises, for an app that does not use Effect: builds the
  * layer on `WebRouter.platform` (its options are the same), in a scope of its own,
  * with `provide`'s services and the `session` given (none: `Session.anonymous`), and
- * resolves once the
- * outlet is mounted and the router hears navigations. Rejects with a `StartError`
- * (a `NavigationUnsupported` when the browser has no Navigation API: the app draws
- * what it likes in its place).
+ * resolves once the outlet is mounted and the router hears navigations. Building
+ * a supplied layer may reject with its acquisition error. A default platform
+ * reports `NavigationUnsupported` when the browser has no Navigation API.
  *
  * ```ts
  * const running = await start(app, { root: "#view", provide: ProjectApi.layer })
  * await running.navigate(project.href({ id }))
  * ```
  */
-export function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown>(
+export function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown, CE = never, CR = Loads>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: StartOptions<Routes, Services, PR>,
+  options: StartOptions<Routes, Services, PR, CE, CR>,
 ): Promise<App<Routes | AsLayout<Layouts>, RouteTree<Routes, Services, Reads, Layouts>>>
-export async function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown>(
+export async function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown, CE = never, CR = Loads>(
   ...args:
-    | [Definition<Routes, never, Reads, never, Layouts, Self>, StartOptions<Routes> & { readonly provide?: undefined }]
-    | [Definition<Routes, Services, Reads, PR, Layouts, Self>, StartOptions<Routes, never> & { readonly provide: Layer.Layer<Services | PR, unknown> }]
+    | [Definition<Routes, never, Reads, never, Layouts, Self>, StartPlatform<Routes, CE, Loads> & { readonly provide?: undefined }]
+    | [Definition<Routes, Services, Reads, PR, Layouts, Self>, StartPlatform<Routes, CE, CR> & { readonly provide: Layer.Layer<Services | PR | Exclude<CR, Loads>, unknown> }]
 ): Promise<App<Routes | AsLayout<Layouts>, RouteTree<Routes, Services, Reads, Layouts>>> {
   const [app, options] = args
   // An app started without a provider must have no outstanding requirements.
-  type Supplied = Extract<typeof args, [unknown, { readonly provide: Layer.Layer<Services | PR, unknown> }]>
+  type Supplied = Extract<typeof args, [unknown, { readonly provide: Layer.Layer<Services | PR | Exclude<CR, Loads>, unknown> }]>
   const supplied = (entry: typeof args): entry is Supplied => entry[1].provide !== undefined
-  const mounted = supplied(args)
-    ? Layer.provide(WebRouter.layer(args[0], args[1]), args[1].provide)
-    : WebRouter.layer(args[0], args[1])
-  const runtime = ManagedRuntime.make(
-    mounted.pipe(
-      Layer.provide(options.session ?? Session.anonymous),
-      Layer.provide(WebRouter.platform(options)),
-    ),
-  )
+  const mount = () => {
+    const session = options.session ?? Session.anonymous
+    if (supplied(args)) {
+      return Layer.flatMap(args[1].provide, (context) => {
+        const services = Layer.succeedContext(context)
+        return WebRouter.layer(args[0], args[1]).pipe(
+          Layer.provide(services),
+          Layer.provide(session),
+          Layer.provide(WebRouter.platform(args[1]).pipe(Layer.provide(services))),
+        )
+      })
+    }
+    return WebRouter.layer(args[0], args[1]).pipe(Layer.provide(session), Layer.provide(WebRouter.platform(args[1])))
+  }
+  const runtime = ManagedRuntime.make(mount())
   const context = await Effect.runPromise(runtime.contextEffect.pipe(Effect.onError(() => runtime.disposeEffect)))
   const router = Context.get(context, app.router)
   // What is asked after the app is disposed rejects with AppDisposed.

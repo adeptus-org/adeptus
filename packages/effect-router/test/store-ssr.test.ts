@@ -1,10 +1,10 @@
-import { Cause, Deferred, Effect, Layer, Queue, Schema, Stream } from "effect"
+import { Cause, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import { queryHandler, ServerPayload, ServerRouter, type LateEntry } from "../src/server"
 import { Page, WebRouter } from "../src/web"
-import { memoryCache } from "./support/defaults"
+import { memoryCache, testCache } from "./support/defaults"
 import { payloadText } from "./support/html"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
@@ -41,15 +41,27 @@ it("time to live runs while the layout loads", async () => {
   expect(entry?.lifetime.usableFor).toBe(0)
 })
 
-it("expiring a resource releases a reservation the render made before", () => Effect.runPromise(
+it.each(["key", "tag", "dependency", "screen"] as const)("a %s refresh releases an earlier SSR reservation", (target) => Effect.runPromise(
   Effect.gen(function*() {
-    const source = { value: 1 }
-    const count = Query.define("qa/count", { success: Schema.Number, fetch: () => Effect.succeed(source.value) })
+    const source = { value: 1, reads: 0 }
+    const count = Query.define("qa/count", { success: Schema.Number, tags: () => ["family"], fetch: () => Effect.sync(() => {
+      source.reads++
+      return source.value
+    }) })
     const key = yield* count.keyOfEffect({})
+    const invalidates = {
+      key: Option.some([key]),
+      tag: Option.some(["family"]),
+      dependency: Option.some(["stock-key"]),
+      screen: Option.none<ReadonlyArray<string>>(),
+    }[target]
     const page = Route.define({
-      id: "page", load: () => Effect.succeed("p"), resources: () => ({ count: Route.query(count, {}) }),
+      id: "page", load: () => Effect.succeed("p"), resources: () => ({ count: Route.query(count, {}), mirror: Route.query(count, {}) }),
       actions: ({ action }) => ({ save: action({
-        run: () => Effect.sync(() => { source.value = 2 }), invalidates: () => [key],
+        run: () => Effect.sync(() => { source.value = 2 }),
+        ...Option.match(invalidates, {
+          onNone: () => ({}), onSome: (keys) => ({ invalidates: () => keys }),
+        }),
       }) }),
     })
     const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
@@ -61,11 +73,12 @@ it("expiring a resource releases a reservation the render made before", () => Ef
     yield* router.firstScreen
     yield* router.act(page, "save", "/")
     yield* Queue.offer(queue, { identity, render, entry: {
-      key, query, result: { _tag: "Success", value: 1 }, lifetime: { freshFor: 2000, usableFor: null },
+      key, query, builtFrom: ["stock-key"], result: { _tag: "Success", value: 1 }, lifetime: { freshFor: 2000, usableFor: null },
     } })
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen, { timeout: 1000 })
-      .toMatchObject({ resources: { count: { _tag: "Ready", value: 2 } } }))
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.none, Session.anonymous, Navigation.layerMemory("https://app.test/")))),
+      .toMatchObject({ resources: { count: { _tag: "Ready", value: 2 }, mirror: { _tag: "Ready", value: 2 } } }))
+    expect(source.reads).toBe(1)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(testCache, Session.anonymous, Navigation.layerMemory("https://app.test/")))),
 ))
 
 it("the first document carries a resource that already ended", async () => {

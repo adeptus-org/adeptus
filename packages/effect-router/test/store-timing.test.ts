@@ -110,7 +110,8 @@ it("an older encoder that ends after a later read writes nothing and draws nothi
     }))
     const query = Query.define("qa/t5", { success: codec, fetch: (_, { respond }) => Effect.sync(() => {
       count.reads++
-      respond(policy(count.reads < 3 ? "max-age=60" : "no-store"))
+      if (count.reads < 3) respond(policy("max-age=60"))
+      else respond(policy("no-store"))
       return count.reads
     }) })
     const route = Route.define({ id: "page", persist: true, load: () => Route.query(query, {}) })
@@ -153,3 +154,77 @@ it("a write the entry cannot keep takes the router's older copy away", () =>
     yield* TestClock.adjust(1)
     expect(ownState(history.state()).data).toBeUndefined()
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)), Effect.provide(TestClock.layer()))))
+
+it("a resource snapshot expires counted from the read before encoding the page", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const start = yield* Clock.currentTimeMillis
+    const codec = Schema.Number.pipe(Schema.decodeTo(Schema.Number, {
+      decode: SchemaGetter.transform(n => n),
+      encode: SchemaGetter.transformEffect(n => TestClock.adjust(1500).pipe(Effect.as(n))),
+    }))
+    const query = Query.define("qa/t4", { success: codec, fetch: (_, { respond }) => Effect.sync(() => {
+      respond(limit)
+      return 1
+    }) })
+    const detail = Query.define("qa/detail-ttl", { success: Schema.Number, fetch: () => Effect.succeed(7) })
+    const key = yield* query.keyOfEffect({})
+    const keyDetail = yield* detail.keyOfEffect({})
+    const route = Route.define({ id: "page", persist: true, load: () => Route.query(query, {}), resources: () => ({ detail: Route.query(detail, {}) }) })
+    const history = yield* Navigation.makeMemory(url)
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]), hydrate: { identity: "", receivedAt: start,
+      initialData: [{ key, query: query.definition.name, value: 1, storable: true, lifetime: { freshFor: 60000, usableFor: null } }],
+      entries: [{ key: keyDetail, query: detail.definition.name, result: { _tag: "Success", value: 7 }, lifetime: { freshFor: 1000, usableFor: 1000 } }],
+    } }).pipe(
+      Effect.provideService(Navigation.Navigation, history.backend))
+    yield* router.firstScreen
+    // Leaving out a copy that already expired keeps the contract too.
+    expect(ownState(history.state()).resources?.detail?.usableUntil ?? 0).toBeLessThanOrEqual(start + 1000)
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)), Effect.provide(TestClock.layer()))))
+
+it("a delayed history encoder for a resource keeps its newer display", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const entered = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const count = { reads: 0 }
+    const codec = Schema.Number.pipe(Schema.decodeTo(Schema.Number, {
+      decode: SchemaGetter.transform(n => n),
+      encode: SchemaGetter.transformEffect(n => {
+        if (n !== 2) return Effect.succeed(n)
+        return Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)), Effect.as(n))
+      }),
+    }))
+    const query = Query.define("qa/t5", { success: codec, fetch: (_, { respond }) => Effect.sync(() => {
+      count.reads++
+      respond(policy(["max-age=60", "max-age=60"][count.reads - 1] ?? "no-store"))
+      return count.reads
+    }) })
+    const route = Route.define({ id: "page", persist: true, load: () => Effect.succeed(0), resources: () => ({ detail: Route.query(query, {}) }) })
+    const history = yield* Navigation.makeMemory(url)
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
+      Effect.provideService(Navigation.Navigation, history.backend))
+    yield* router.firstScreen
+    yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.resources.detail?._tag === "Ready" && screen.resources.detail.value === 1))
+    const key = yield* query.keyOfEffect({})
+    yield* router.store.expire([key])
+    yield* Deferred.await(entered)
+    yield* router.store.expire([key])
+    yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.resources.detail?._tag === "Ready" && screen.resources.detail.value === 3))
+    expect(ownState(history.state()).resources?.detail).toBeUndefined()
+    yield* Deferred.succeed(release, undefined)
+    yield* TestClock.adjust(1)
+    const screen = router.snapshot().screen
+    expect(screen).toMatchObject({ _tag: "Ready", resources: { detail: { _tag: "Ready", value: 3 } } })
+    expect(ownState(history.state()).resources?.detail).toBeUndefined()
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)), Effect.provide(TestClock.layer()))))
+
+it("keeps state written by a navigation backend implementing the previous API", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const history = yield* Navigation.makeMemory("https://app.test/")
+    const oldBackend = { ...history.backend, setState: (value: unknown) => { history.backend.setState(value) } }
+    const q = Query.define("quantity", { success: Schema.Number, fetch: () => Effect.succeed(1), staleTime: "1 hour" })
+    const page = Route.define({ id: "page", persist: true, load: () => Route.query(q, {}) })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
+      Effect.provideService(Navigation.Navigation, oldBackend))
+    yield* router.firstScreen
+    expect(ownState(history.state()).data?.value).toBe(1)
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.none, Session.anonymous)))))

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as Caches from "../src/cache"
-import { layerMemory } from "./support/defaults"
+import { layerMemory, testCache } from "./support/defaults"
 
 describe("a first screen whose page is at hand and whose layout is not", () => {
   it("does not keep the router from being handed over", () =>
@@ -186,5 +186,5 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
       yield* TestClock.adjust("1 millis")
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "network 1" })
       expect(fetches).toBe(1)
-    })).pipe(Effect.provide(Layer.merge(services, layerMemory)))))
+    })).pipe(Effect.provide(Layer.merge(services, Store.layer.pipe(Layer.provideMerge(testCache)))))))
 })
