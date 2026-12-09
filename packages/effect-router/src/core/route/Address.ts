@@ -1,5 +1,6 @@
 import { Array as Arr, Cause, Effect, Match as Matching, Option, Predicate, Result, Schema, Tuple } from "effect"
-import type { AnyRoute, MountedRoute, ParamsSchema, SearchSchema } from "../Route"
+import type { ParamsSchema, SearchSchema } from "./Schemas"
+import type { AnyRoute, MountedRoute } from "./Shapes"
 import type { LayoutMatch, TreeMatch } from "./Tree"
 import { HrefEncoderError, InvalidRouteParams, InvalidSearch, LoadDefect, validationIssues } from "../errors"
 import { synchronousResult } from "../synchronous"

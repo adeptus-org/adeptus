@@ -1,0 +1,132 @@
+import { Boolean as Bool, Duration, Match as Matching, Option, Predicate, Result } from "effect"
+import { dataKeyOfMatch } from "../CacheKey"
+import { buildAction } from "./Actions"
+import type { Actions } from "./Actions"
+import { encoder } from "./Address"
+import type { Values } from "./Address"
+import type { AnyGuard, Guards } from "./Guards"
+import * as Keys from "./Keys"
+import * as Loader from "./Loader"
+import { RouteDescriptor } from "./Mount"
+import type { MountRole } from "./Mount"
+import * as Queries from "./Queries"
+import type { ParamsSchema, SearchSchema } from "./Schemas"
+import { routeResources, runLoader } from "./Shapes"
+import type { DefinedRoute, MountedRoute } from "./Shapes"
+import type { ErasedSpec, LoadContext, Resources, WithParams, WithoutParams } from "./Spec"
+
+// A route's declaration made a descriptor: what an address loads and how, with no
+// address of its own, and what it becomes mounted at a path of a tree.
+
+const DEFAULT_STALE = Duration.seconds(30)
+
+/**
+ * A route: what an address loads and how, with no address of its own. Its params
+ * schema names the params of the path it is mounted at, its layouts' included; the
+ * app's tree (`Route.tree`, `WebRouter.define`) gives it that path and its place, and
+ * checks the two agree.
+ *
+ * ```ts
+ * export const project = Route.define({
+ *   id: "project",
+ *   params: Schema.Struct({ id: ProjectId }),
+ *   load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+ * })
+ * ```
+ */
+export function define<
+  const S extends ParamsSchema,
+  const Id extends string,
+  Data,
+  E = never,
+  R = never,
+  Res extends Resources = {},
+  Acts extends Actions = {},
+  const SS extends SearchSchema | undefined = undefined,
+  const G extends Guards = [],
+>(
+  spec: WithParams<S, Id, Data, E, R, Res, Acts, SS, G>,
+): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, G>
+export function define<
+  const Id extends string,
+  Data,
+  E = never,
+  R = never,
+  Res extends Resources = {},
+  Acts extends Actions = {},
+  const SS extends SearchSchema | undefined = undefined,
+  const G extends Guards = [],
+>(
+  spec: WithoutParams<Id, Data, E, R, Res, Acts, SS, G>,
+): DefinedRoute<undefined, Id, Data, E, R, Res, Acts, SS, G>
+export function define(options: ErasedSpec): unknown {
+  const spec = { ...options }
+  // What the route leaves unsaid, said once.
+  const paramsSchema = Option.fromNullishOr(spec.params)
+  const searchSchema = Option.fromNullishOr(spec.search)
+  // A mutable guard object may be reused by the caller. Keep the run function
+  // whose input and output were counted when this descriptor was declared.
+  const guards = Object.freeze((spec.guards ?? []).map((one): AnyGuard =>
+    Object.freeze({ _tag: "Guard", run: one.run.bind(one) })))
+  const tags = spec.tags ?? (() => [])
+  const resources = spec.resources ?? (() => ({}))
+  const actionsOf = Object.freeze({ ...(spec.actions ?? (() => ({})))({ action: buildAction }) })
+  const placementOf = Matching.value(spec.onLoadError ?? "origin").pipe(
+    Matching.when(Predicate.isFunction, (decide) => decide),
+    Matching.orElse((placement) => () => placement),
+  )
+  const queries = Queries.make(spec)
+  const loading = Loader.make(spec, queries)
+  const keys = Keys.make({ spec, queries, owner: () => route })
+  const atAddress = Keys.addressKey(spec.id)
+
+  /** The route at a path of a tree, with the routes under it. */
+  const mount = (path: string, role: MountRole, children: ReadonlyArray<MountedRoute>): MountedRoute => {
+    // Without a key: the address the route itself matched. A layout matches only its
+    // prefix, so its pages, and their queries, never change what it is.
+    const ownSegments = Bool.match(path === "/", { onTrue: () => 1, onFalse: () => path.split("/").length })
+    const atPrefix = (url: URL) => `${spec.id}:${url.pathname.split("/").slice(0, ownSegments).join("/") || "/"}`
+    const unkeyed = Bool.match(role === "Page", { onTrue: () => atAddress, onFalse: () => atPrefix })
+    return {
+      id: spec.id,
+      descriptor: route,
+      dataSchema: spec.dataSchema,
+      [dataKeyOfMatch]: keys.matchedKey,
+      path,
+      params: spec.params,
+      search: spec.search,
+      staleMillis: Duration.toMillis(spec.staleTime ?? DEFAULT_STALE),
+      freshness: spec.freshness ?? "staleTime",
+      commitWhen: spec.commit ?? "when-ready",
+      // A query's data is kept with its own schema, unless the route names another.
+      persists: spec.persist === true,
+      prepareKey: queries.prepareKey,
+      queryOf: queries.queryOf,
+      placementOf,
+      tagsOf: (params: Values, data: unknown, search: Values) => tags({ params, search, data }),
+      actionsOf,
+      keyOf: keys.keyWith(unkeyed),
+      resourcesOf: resources,
+      role,
+      children,
+      guards,
+      [runLoader]: loading.loader,
+      ...encoder(path, paramsSchema, searchSchema),
+    }
+  }
+
+  const route = Object.assign(new RouteDescriptor(mount), {
+    ...spec,
+    guards,
+    params: spec.params,
+    search: spec.search,
+    load: (context: LoadContext) => loading.load(context),
+    cacheKeyResult: keys.cacheKeyResult,
+    // The synchronous facade: it throws what the Result says.
+    cacheKey: (address: { params: Values; search?: Values; url: URL }) => Result.getOrThrow(keys.cacheKeyResult(address)),
+    cacheKeyEffect: keys.cacheKeyEffect,
+    [routeResources]: resources,
+  })
+  Object.freeze(route)
+  return route
+}
