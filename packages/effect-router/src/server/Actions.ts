@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Data, Effect, Match, Option, Predicate, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Data, Effect, Match, Option, Predicate, Record as Rec, Schema } from "effect"
 import type { Context, Scope } from "effect"
 import { InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType } from "../core/route/FormAction"
@@ -87,7 +87,7 @@ function invalid(request: Request, intent: string, values: Fields, names: Readon
   const url = new URL(request.url)
   const fields = names.map(name => {
     const invalid = issues.includes(name)
-    return `<label>${escapeText(name)} <input name="${escapeAttribute(name)}" value="${escapeAttribute(Object.hasOwn(values, name) ? values[name]! : "")}"${invalid ? ' aria-invalid="true"' : ''}>${invalid ? ' <span>Invalid value.</span>' : ''}</label>`
+    return `<label>${escapeText(name)} <input name="${escapeAttribute(name)}" value="${escapeAttribute(Option.getOrElse(Rec.get(values, name), () => ""))}"${invalid ? ' aria-invalid="true"' : ''}>${invalid ? ' <span>Invalid value.</span>' : ''}</label>`
   }).join("")
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Check the form</title><main><h1>Check the form</h1><p role="alert">The submitted values could not be saved.</p><form method="post" action="${escapeAttribute(url.href)}">${fields}<button name="intent" value="${escapeAttribute(intent)}">Submit</button></form></main></html>`
   return new Response(html, { status: 422, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } })

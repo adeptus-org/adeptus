@@ -143,7 +143,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       const kept = planned._tag === "Keep" ? on.levels.length : planned.kept
       const levels = on.levels.map((level, index) => {
         if (index >= kept) return level
-        const next = told(level.content, planned.layouts[index]!)
+        const next = Option.flatMap(Arr.get(planned.layouts, index), (layout) => told(level.content, layout))
         return Option.isSome(next) ? { ...level, content: notify(level.own, next.value) } : level
       })
       let page = on.page
