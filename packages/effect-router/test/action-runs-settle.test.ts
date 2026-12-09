@@ -1,0 +1,55 @@
+// Every run an action publishes as pending ends: a defect before its effect runs too.
+import { Effect, Layer } from "effect"
+import { KeyValueStore } from "effect/persistence"
+import { TestClock } from "effect/testing"
+import { describe, expect, it } from "vitest"
+import { Route, Router, Session } from "../src"
+import { Navigation, Store } from "../src/advanced"
+import type { RouterService, RoutesOfTree } from "../src"
+
+const fixture = () => {
+  const counter = Route.define({
+    id: "counter",
+    key: () => "counter",
+    load: () => Effect.succeed(0),
+    actions: ({ action }) => ({
+      bump: action({
+        optimistic: (): number => {
+          throw new Error("the app's optimistic change threw")
+        },
+        run: () => Effect.succeed(1),
+      }),
+    }),
+  })
+  return { routes: Route.tree([{ path: "/", route: counter }]) }
+}
+type R = RoutesOfTree<ReturnType<typeof fixture>["routes"]>
+
+const run = <A>(body: (router: RouterService<R>) => Effect.Effect<A, unknown>) => {
+  const f = fixture()
+  const program = Effect.gen(function*() {
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    const memory = yield* Navigation.makeMemory("https://app.test/")
+    const router = yield* Router.make({ routes: f.routes }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    yield* Effect.sleep("10 millis")
+    return yield* body(router)
+  })
+  const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
+  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
+}
+
+describe("an action whose optimistic change throws", () => {
+  it("ends as an error, for the page and for the button that sent it", () =>
+    run((router) =>
+      Effect.gen(function*() {
+        const button = {}
+        const data = new FormData()
+        data.set("intent", "bump")
+        const exit = yield* Effect.exit(router.submit("/", data, button))
+        expect(exit._tag).toBe("Failure")
+        expect(router.snapshot().actions["/#bump"]).toMatchObject({ status: "error", error: { _tag: "ActionDefect" } })
+        expect(router.actionOf(router.snapshot(), button)).toMatchObject({ status: "error" })
+        const screen = router.snapshot().screen
+        expect(screen._tag === "Ready" ? screen.data : screen._tag).toBe(0)
+      })))
+})
