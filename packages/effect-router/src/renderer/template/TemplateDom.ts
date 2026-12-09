@@ -1,6 +1,8 @@
 import { Array as Arr, Boolean as Bool, Match, MutableRef, Option, Predicate } from "effect"
 import type { ViewTools } from "../../web/View"
 import { withLifetime } from "../../web/View"
+import { voidTags } from "../Html"
+import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
 import { isElement } from "../../web/Dom"
 import type { Description, ElementDescription, Ref, TextDescription } from "./Template"
 
@@ -23,7 +25,7 @@ const isInput = (element: HTMLElement): element is HTMLInputElement => element.l
 
 /** The attributes that name an element to the router: such an element is only ever
  * reused for the same name, never for an ordinary sibling of the same tag. */
-const keys = ["data-router-outlet", "data-router-slot", "data-router-key", "data-router-region"] as const
+const keys = [slotAttributes.outlet, slotAttributes.frame, "data-router-key", "data-router-region"] as const
 
 const domKey = (node: Node): Option.Option<string> =>
   Option.flatMap(elementOf(Option.some(node)), (element) =>
@@ -53,9 +55,11 @@ export interface Mounted {
 }
 
 /** A template's DOM: adopted from `existing`, or made, and kept up to date. */
-export function mountDescription(props: ViewTools, existing: Option.Option<Element>, initial: ElementDescription): Mounted {
+export function mountDescription(props: ViewTools & SlotOwner, existing: Option.Option<Element>, initial: ElementDescription): Mounted {
   const { document, signal } = props
   const render = attribute(existing, "data-router-render")
+  const slot = props[childSlot]
+  let owner: HTMLElement | undefined
   const previous = new WeakMap<Node, Description>()
   const bindings = new Map<HTMLElement, AbortController>()
   const queued: Array<() => void> = []
@@ -132,9 +136,11 @@ export function mountDescription(props: ViewTools, existing: Option.Option<Eleme
       }
     }
     previous.set(element, next)
-    const outletOwned = Object.hasOwn(next.attributes, "data-router-outlet") || Object.hasOwn(next.attributes, "data-router-slot")
+    // The outlet will put its child in the first matching element. Keep that same
+    // element's children through updates; other marks belong to this template.
+    if (owner === undefined && slot !== undefined && !voidTags.has(next.tag) && Object.hasOwn(next.attributes, slotAttributes[slot])) owner = element
     const sameChildren = Option.exists(old, (was) => was.children === next.children || (was.children.length === 0 && next.children.length === 0))
-    if (!outletOwned && !sameChildren) placeChildren(element, next.children)
+    if (owner !== element && !sameChildren) placeChildren(element, next.children)
     bindRef(element, Option.flatMap(old, (was) => was.ref), next.ref)
     const oldOn = Option.match(old, { onNone: () => ({}), onSome: (was) => was.on })
     for (const [name, handler] of Object.entries(oldOn).filter(([event, was]) => was !== next.on[event])) element.removeEventListener(name, handler)
@@ -172,14 +178,14 @@ export function mountDescription(props: ViewTools, existing: Option.Option<Eleme
   function placeChildren(parent: HTMLElement, wanted: ReadonlyArray<Description>) {
     // If the server patched this region while the client was running, release the detached fallback.
     for (const node of (knownChildren.get(parent) ?? []).filter((one) => one.parentNode !== parent)) retire(node)
-    const keyed = new Map<string, Node>(
-      Array.from(parent.childNodes).flatMap((child) => Option.toArray(Option.map(domKey(child), (key) => [key, child] as const))),
-    )
+    // A view can have several matching outlet marks. Adopt those nodes in document
+    // order so the first marker keeps the child view the server placed in it.
+    const keyed = Map.groupBy(Array.from(parent.childNodes), child => Option.getOrUndefined(domKey(child)))
     const cursor = MutableRef.make(Option.fromNullishOr(parent.firstChild))
     for (const child of wanted) {
       const key = templateKey(child)
       const candidate = Option.match(key, {
-        onSome: (name) => Option.fromNullishOr(keyed.get(name)),
+        onSome: (name) => Option.fromNullishOr(keyed.get(name)?.shift()),
         onNone: () => Option.filter(MutableRef.get(cursor), (node) => Option.isNone(domKey(node))),
       })
       const node = reconcile(candidate, child)
@@ -190,7 +196,6 @@ export function mountDescription(props: ViewTools, existing: Option.Option<Eleme
           for (const sibling of siblingsBefore(at, node)) parent.insertBefore(sibling, node.nextSibling)
         } else parent.insertBefore(node, at)
       }
-      for (const name of Option.toArray(key)) keyed.delete(name)
       MutableRef.set(cursor, Option.fromNullishOr(node.nextSibling))
     }
     for (const removed of siblingsFrom(Option.getOrNull(MutableRef.get(cursor)))) {

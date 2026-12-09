@@ -2,7 +2,7 @@ import { Context, Deferred, Effect, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { Route, Router, Session } from "../../src"
 import { Store, Navigation } from "../../src/advanced"
-import { matchChain, selectRoute } from "../../src/core/Route"
+import { matchChain, rootsOf, selectRoute } from "../../src/core/Route"
 
 const scope = <A,E>(program: Effect.Effect<A,E,Store.Store | Session.SessionIdentity | Navigation.Navigation | import("effect/Scope").Scope>) =>
   Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous)), Effect.provide(Navigation.layerMemory("https://app.test/"))))
@@ -64,7 +64,7 @@ describe("regresiones del contrato de navegación", () => {
   it("un layout raíz puede contener una ruta con URL absoluta", () => {
     const child = Route.define({id:"child",load:() => Effect.succeed("child")})
     const layout = Route.define({id:"root",load:() => Effect.succeed("root")})
-    expect(Option.getOrNull(selectRoute(Route.tree([{ path: "/", layout, children: [{ path: "c", route: child }] }]).mounted,"/c"))?.page.route.id).toBe("child")
+    expect(Option.getOrNull(selectRoute(rootsOf(Route.tree([{ path: "/", layout, children: [{ path: "c", route: child }] }])),"/c"))?.page.route.id).toBe("child")
   })
 
   it("los servicios de descendientes forman parte del contrato estático de Router.make", async () => {
@@ -86,7 +86,7 @@ describe("regresiones del contrato de navegación", () => {
   it("un escape de porcentaje mal formado en un parámetro de hoja se rechaza", () => {
     const r = Route.define({id:"p",params:Schema.Struct({id:Schema.String}),load:()=>Effect.void})
     // Adapted: matching is an Effect, since a params schema may be asynchronous.
-    expect(Option.getOrNull(Effect.runSync(matchChain(Route.tree([{ path: "/p/:id", route: r }]).mounted,new URL("https://app.test/p/%zz"))))?.page).toMatchObject({ _tag: "Invalid", error: { _tag: "InvalidRouteParams" } })
+    expect(Option.getOrNull(Effect.runSync(matchChain(rootsOf(Route.tree([{ path: "/p/:id", route: r }])),new URL("https://app.test/p/%zz"))))?.page).toMatchObject({ _tag: "Invalid", error: { _tag: "InvalidRouteParams" } })
   })
 })
 

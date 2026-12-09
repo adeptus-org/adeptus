@@ -1,17 +1,36 @@
-import { apiOrigin, wireResponse } from "../test/support/coinbase.ts"
+import { createServer } from "node:http"
+import { once } from "node:events"
+import { wireResponse } from "../test/support/coinbase.ts"
 
-export async function fixtures(page, override = () => undefined) {
-  const calls = []
-  await page.route(apiOrigin + "/**", async (route) => {
-    const request = route.request()
-    const url = new URL(request.url())
+// The application server makes the REST calls. Keep their log independent of
+// the browser and serve exactly the same controlled responses as the real API.
+export async function startProvider() {
+  let calls, override
+  function fixtures(respond = () => undefined) {
+    calls = []
+    override = respond
+    return calls
+  }
+  fixtures()
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://fixture.local")
     calls.push(url.pathname)
-    const response = await override(url)
-    await route.fulfill({
-      json: wireResponse(url),
-      headers: { "cache-control": "public, max-age=120", "access-control-allow-origin": "*" },
-      ...response,
-    })
+    try {
+      const result = await override(url)
+      res.writeHead(result?.status ?? 200, { "content-type": "application/json", "cache-control": "public, max-age=120" })
+      res.end(JSON.stringify(result?.json ?? wireResponse(url)))
+    } catch (error) {
+      res.writeHead(500).end(String(error))
+    }
   })
-  return calls
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  return {
+    origin: "http://127.0.0.1:" + server.address().port, fixtures,
+    close() {
+      const closed = new Promise(resolve => server.close(resolve))
+      server.closeAllConnections()
+      return closed
+    },
+  }
 }

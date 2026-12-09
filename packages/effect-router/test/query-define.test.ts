@@ -157,13 +157,15 @@ describe("who keeps a service alive during a shared load", () => {
       }),
     })
 
-  it("a reader whose own Layer owns the service lends it: released after the load's last use, and the reader that joined gets that load", async () => {
+  it.each(["get", "read"])("%s keeps the first reader's Layer alive until the shared load ends", async (entry) => {
     const log: Array<string> = []
     const result = await Effect.runPromise(Effect.gen(function*() {
       const started = yield* Deferred.make<void>()
       const gate = yield* Deferred.make<void>()
       const Q = using("query-define/lent", log, started, gate)
-      const a = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("A", log))))
+      const read = entry === "get" ? Q.get({}) :
+        Effect.flatMap(Q.fetcher, (fetch) => Effect.map(Query.read(Q.definition, {}, fetch), (answer) => answer.data))
+      const a = yield* Effect.forkChild(read.pipe(Effect.provide(connection("A", log))))
       yield* Deferred.await(started)
       const b = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("B", log))))
       yield* Effect.yieldNow
@@ -248,7 +250,7 @@ describe("who keeps a service alive during a shared load", () => {
             // A forced read of the same key: its load replaces A's, which is interrupted.
             yield* Owned.invalidate({})
             const key = yield* Owned.keyOfEffect({})
-            yield* store.read(key, { force: true, staleMillis: 0, load: Effect.succeed("other") })
+            yield* store.read(key, { force: true, staleMillis: 0, schema: Owned.success, load: Effect.succeed("other") })
           })),
           Match.orElse(() => store.rotate("someone else")),
         ))

@@ -1,5 +1,5 @@
 import { Context, Effect, Schema } from "effect"
-import { Query, Route, Router } from "effect-router"
+import { FormAction, Query, Route, Router } from "effect-router"
 import { Cart, Catalog, Product, type Profile } from "./data"
 import { FilterError, filterCatalog } from "./filter"
 
@@ -17,7 +17,7 @@ export class SupplyError extends Schema.TaggedError<SupplyError>()("SupplyError"
   message: Schema.String,
 }) {}
 
-const request = Effect.fn("Supply.request")(function*<A>(
+export const request = Effect.fn("Supply.request")(function*<A>(
   path: string, schema: Schema.Codec<A, unknown>, init: RequestInit, query?: Query.Fetch,
 ) {
   const transport = yield* Transport
@@ -78,14 +78,12 @@ const bagQuery = Query.define("supply/bag", {
 
 const line = Schema.Struct({ slug: Schema.String, variantId: Schema.String, quantity: Schema.NumberFromString,
   lineId: optional, recipientName: optional, recipientEmail: optional, giftMessage: optional, sendOn: optional })
-function changeBag(method: "POST" | "PATCH", input: typeof line.Type) {
-  return request("/api/cart", Cart, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(input) })
-}
+export const cartForm = FormAction.define({ input: line, success: Cart, error: SupplyError })
 export const shell = Route.define({
   id: "shop", load: () => Route.query(bagQuery, {}),
   actions: ({ action }) => ({
-    add: action({ input: line, run: ({ input }) => changeBag("POST", input), invalidates: () => ["bag"] }),
-    update: action({ input: line, run: ({ input }) => changeBag("PATCH", input), invalidates: () => ["bag"] }),
+    add: action({ ...cartForm, invalidates: () => ["bag"] }),
+    update: action({ ...cartForm, invalidates: () => ["bag"] }),
   }),
 })
 

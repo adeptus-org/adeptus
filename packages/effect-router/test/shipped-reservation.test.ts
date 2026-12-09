@@ -68,7 +68,7 @@ const reservation = Effect.gen(function*() {
     fetch: () => Effect.succeed("client"),
   })
   const key = query.keyOf({})!
-  yield* shipped.reserve(key)
+  yield* shipped.reserve(key, query.definition.name)
   const arrive = shipped.arrive(key, {
     entry: { key, query: "test/shared-late/detail", lifetime: { freshFor: 60_000, usableFor: null }, result: { _tag: "Success", value: "server" } },
     receivedAt: Option.none(),
@@ -90,7 +90,7 @@ it("interrupting the first reader leaves the adoption running for the second", (
     expect(yield* Deferred.isDone(stopped)).toBe(false)
     yield* Deferred.succeed(release, undefined)
     expect(yield* Fiber.join(second)).toEqual({ _tag: "Adopted" })
-    expect(shipped.isReserved(key)).toBe(false)
+    expect(shipped.isReserved(key, "test/shared-late/detail")).toBe(false)
   }).pipe(Effect.provide(Store.layerMemory))))
 
 it("the last reader may leave before arrival, and abandons an in-flight decode when it leaves after", () =>
@@ -98,13 +98,13 @@ it("the last reader may leave before arrival, and abandons an in-flight decode w
     const { read, arrive, decoding, stopped, key, shipped } = yield* reservation
     const waiting = yield* Effect.forkChild(read, { startImmediately: true })
     yield* Fiber.interrupt(waiting)
-    expect(shipped.isReserved(key)).toBe(true)
+    expect(shipped.isReserved(key, "test/shared-late/detail")).toBe(true)
     yield* arrive
     const decodingReader = yield* Effect.forkChild(read, { startImmediately: true })
     yield* Deferred.await(decoding)
     yield* Fiber.interrupt(decodingReader)
     expect(yield* Deferred.isDone(stopped)).toBe(true)
-    expect(shipped.isReserved(key)).toBe(false)
+    expect(shipped.isReserved(key, "test/shared-late/detail")).toBe(false)
   }).pipe(Effect.provide(Store.layerMemory))))
 
 it("both readers refuse an entry if a newer value is written while decoding", () =>
@@ -115,10 +115,61 @@ it("both readers refuse an entry if a newer value is written while decoding", ()
     const second = yield* Effect.forkChild(read, { startImmediately: true })
     yield* arrive
     yield* Deferred.await(decoding)
-    yield* store.set(Store.key<string>(key), "newer")
+    yield* store.set(Store.key(key, Schema.String), "newer")
     yield* Deferred.succeed(release, undefined)
     expect(yield* Fiber.join(first)).toEqual({ _tag: "Missing" })
     expect(yield* Fiber.join(second)).toEqual({ _tag: "Missing" })
     expect(Option.getOrThrow(store.peek(key)).data).toBe("newer")
-    expect(shipped.isReserved(key)).toBe(false)
+    expect(shipped.isReserved(key, "test/shared-late/detail")).toBe(false)
+  }).pipe(Effect.provide(Store.layerMemory))))
+
+it("shares a shipped failure only with matching error contracts and assigns each reader its own route id", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const name = "test/shared-late/failure"
+    const key = "shared"
+    const decoding = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const error = Schema.String.pipe(Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transformEffect((value) => Effect.andThen(Deferred.succeed(decoding, undefined), Effect.as(Deferred.await(release), value))),
+      encode: SchemaGetter.transform((value) => value),
+    }))
+    const source = Query.define(name, { success: Schema.Number, error, fetch: () => Effect.succeed(1) })
+    const numbers = Query.define(name, { success: Schema.Number, error: Schema.Number, fetch: () => Effect.succeed(2) })
+    const text = Route.query(source, {})
+    const other = Route.query(numbers, {})
+    const shipped = yield* Shipped.make()
+    yield* shipped.reserve(key, name)
+    yield* shipped.arrive(key, {
+      receivedAt: Option.none(), entry: { key, query: name, lifetime: { freshFor: 10, usableFor: null }, result: { _tag: "Failure", error: "offline" } },
+    })
+    const first = yield* Effect.forkChild(shipped.awaitShipped(key, text, "layout"), { startImmediately: true })
+    yield* Deferred.await(decoding)
+    const second = yield* Effect.forkChild(shipped.awaitShipped(key, text, "page"), { startImmediately: true })
+    expect(yield* shipped.awaitShipped(key, other, "numbers")).toEqual({ _tag: "Missing" })
+    yield* Deferred.succeed(release, undefined)
+    expect(yield* Fiber.join(first)).toMatchObject({ _tag: "Failed", error: { error: "offline", routeId: "layout" } })
+    expect(yield* Fiber.join(second)).toMatchObject({ _tag: "Failed", error: { error: "offline", routeId: "page" } })
+    yield* shipped.acceptFailure(key, text, "offline")
+    expect(yield* shipped.acceptFailure(key, other, "offline")).toEqual(Option.none())
+    expect(shipped.first.failureOf(key, other, "numbers")).toEqual(Option.none())
+    expect(Option.getOrThrow(shipped.first.failureOf(key, text, "page"))).toMatchObject({ error: "offline", routeId: "page" })
+    shipped.first.end()
+    expect(shipped.first.failureOf(key, text, "page")).toEqual(Option.none())
+  }).pipe(Effect.provide(Store.layerMemory))))
+
+it("a render entry naming a different query cannot satisfy the reservation for the same key", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const source = Query.define("test/shared-late/expected", { success: Schema.Number, fetch: () => Effect.succeed(1) })
+    const other = Query.define("test/shared-late/unexpected", { success: Schema.Number, fetch: () => Effect.succeed(2) })
+    const asked = Route.query(source, {})
+    const key = yield* source.keyOfEffect({})
+    const shipped = yield* Shipped.make()
+    yield* shipped.reserve(key, source.definition.name)
+    expect(yield* shipped.awaitShipped(key, Route.query(other, {}), "other")).toEqual({ _tag: "Missing" })
+    yield* shipped.arrive(key, {
+      receivedAt: Option.none(), entry: { key, query: other.definition.name, lifetime: { freshFor: 10, usableFor: null }, result: { _tag: "Success", value: 3 } },
+    })
+    yield* shipped.releaseReserved
+    expect(yield* shipped.awaitShipped(key, asked, "page")).toEqual({ _tag: "Missing" })
+    expect((yield* Store.Store).peek(key)).toEqual(Option.none())
   }).pipe(Effect.provide(Store.layerMemory))))

@@ -51,19 +51,8 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
           "cache-control": "public, max-age=31536000, immutable", ...(gzip && { "content-encoding": "gzip" }) } })
       } catch { result = text("File not found", 404) }
     } else if (method === "POST" && !url.pathname.startsWith("/api/")) {
-      const fields = await request.formData()
-      const intent = fields.get("intent")
-      if (intent !== "add" && intent !== "update") result = text("Unknown action", 400)
-      else {
-        const changed = await backend(new Request(new URL("/api/cart", origin), {
-          method: intent === "add" ? "POST" : "PATCH",
-          headers: { cookie: headers.get("cookie") ?? "", "content-type": "application/json" },
-          body: JSON.stringify({ ...Object.fromEntries(fields), quantity: Number(fields.get("quantity")) }),
-          signal: request.signal,
-        }))
-        cookie = changed.headers.get("set-cookie")
-        result = changed.ok ? new Response(null, { status: 303, headers: { location: "/cart" } }) : changed
-      }
+      const { submit } = entry ?? await vite.ssrLoadModule("/entry.server.ts")
+      result = await submit(request, apiOrigin ?? origin)
     } else if (method === "GET" || method === "HEAD") {
       if (!/text\/html|\*\/\*/.test(headers.get("accept") ?? "*/*") || /\.[a-z0-9]+$/i.test(url.pathname)) result = text("Not found", 404)
       else {

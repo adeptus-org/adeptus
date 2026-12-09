@@ -2,12 +2,15 @@ import { Effect, FiberSet, Option, PubSub, Scope } from "effect"
 import { Navigation } from "../../navigation/Navigation"
 import type { ScreenId } from "../Ids"
 import { Store } from "../Store"
+import { expiryBatches } from "../store/Service"
+import type { ExpiryBatch } from "../store/Service"
+import { boundResource } from "../RouteQuery"
 import { detached } from "../services"
 import { reportBackground, reportDrawFailure } from "./Background"
 import type { Generation } from "./Generations"
 import type { Owner } from "./Owners"
 import { hasLayouts, pageOf } from "./Parts"
-import type { BindingUpdate } from "./Resources"
+import type { BindingUpdate } from "./ResourceBindings"
 import type { Changed } from "./Screens"
 import { layoutsOf } from "./State"
 import type { Part, ScreenData, State } from "./State"
@@ -22,9 +25,9 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly mounted: WeakMap<object, Owner>
   readonly liveOwner: (part: { readonly params: object }) => Option.Option<Owner>
   readonly boundKeys: (part: { readonly params: object }) => ReadonlyArray<string>
-  readonly planBindings: (owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: boolean) => Effect.Effect<BindingUpdate>
+  readonly planBindings: (owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: boolean) => Effect.Effect<BindingUpdate, never, Scope.Scope>
   readonly startJobs: (jobs: ReadonlyArray<Effect.Effect<void>>) => Effect.Effect<void>
-  readonly refreshBehind: Effect.Effect<void>
+  readonly refreshBehind: (keys?: ReadonlySet<string>) => Effect.Effect<void>
 }) {
   const backend = yield* Navigation
   const store = yield* Store
@@ -40,8 +43,8 @@ export const make = Effect.fnUntraced(function*(deps: {
     const owner = mounted.get(part.params)
     const arrived = Array.from(owner?.resources ?? [])
       .filter(([name, entry]) =>
-        entry === key && !Option.exists(Option.fromUndefinedOr(part.resources[name]), (shown) => shown._tag === "Ready" && shown.value === data))
-      .map(([name]) => [name, { _tag: "Ready", value: data }] as const)
+        !entry.keyError && entry.key === key && !Option.exists(Option.fromUndefinedOr(part.resources[name]), (shown) => shown._tag === "Ready" && shown.value === data))
+      .map(([name, read]) => [name, boundResource(read.asked, { _tag: "Ready", value: data })] as const)
     const resources = arrived.length ? { ...part.resources, ...Object.fromEntries(arrived) } : part.resources
     const plan = plans.get(part.params)
     if (part.key === key && !Object.is(part.data, data) && plan && plan.owner === owner) {
@@ -52,7 +55,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     return Option.map(Option.liftPredicate({ ...part, resources }, () => arrived.length > 0), (part) => ({ part, jobs: [] }))
   }
 
-  const onChange = Effect.fn("Router.onChange")(function*(key: string): Effect.fn.Return<void> {
+  const onChange = Effect.fn("Router.onChange")(function*(key: string) {
     for (const held of Option.toArray(store.peek(key))) {
       const shown = now().screen
       const url = new URL(shown.href, backend.currentUrl())
@@ -77,7 +80,7 @@ export const make = Effect.fnUntraced(function*(deps: {
         } })]
       }, startJobs)
     }
-  })
+  }, Effect.scoped)
   // An asynchronous argument encoder for one key must not block subsequent writes
   // (including a newer value for that key). Screen work starts immediately.
   const followChange = (key: string) => FiberSet.run(screenFibers, onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
@@ -101,18 +104,19 @@ export const make = Effect.fnUntraced(function*(deps: {
     return parts.some((part) => part.key === key || boundKeys(part).includes(key))
   }
   yield* store.retainWhile(visibleKey)
-  const expirations = yield* store.expirations
-  yield* Effect.forkIn(
-    detached(Effect.forever(Effect.flatMap(PubSub.takeAll(expirations), (keys) =>
-      Effect.when(
-        Effect.suspend(() => Effect.forkIn(refreshBehind, generation().scope)),
-        Effect.sync(() => keys.some(visibleKey)),
-      ).pipe(
-        // The loop outlives one batch's failure: the next key made old is still followed.
-        Effect.catchCause(reportBackground("A key made old could not be loaded again")),
-      )))),
-    scope,
-  )
+  const subscribe = store[expiryBatches]
+  const next = subscribe
+    ? PubSub.takeAll(yield* subscribe)
+    : Effect.map(PubSub.takeAll(yield* store.expirations), (keys): ReadonlyArray<ExpiryBatch> => [{ cause: "explicit", keys }])
+  const refreshBatch = Effect.flatMap(next, (batch) => {
+    const visible = batch.filter((event) => event.keys.some(visibleKey))
+    if (!visible.length) return Effect.void
+    // An explicit invalidation preserves the action's full-screen refresh. A
+    // changed input only reloads its dependents; the input may have just been set.
+    const keys = visible.some((event) => event.cause === "explicit") ? undefined : new Set(visible.flatMap((event) => event.keys))
+    return Effect.forkIn(refreshBehind(keys), generation().scope)
+  }).pipe(Effect.catchCause(reportBackground("A key made old could not be loaded again")))
+  yield* Effect.forkIn(detached(Effect.forever(refreshBatch)), scope)
 
   return { catchUp, visibleKey }
 })

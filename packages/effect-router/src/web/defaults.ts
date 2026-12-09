@@ -1,8 +1,7 @@
 import { Option } from "effect"
-import { unsafeCoerce } from "../core/coerce"
 import type { RouteNotFound } from "../core/errors"
 import { screen, type TemplateUI } from "../renderer/template/Template"
-import type { AnyRoute } from "../core/Route"
+import type { AnyRoute, ErrorOf } from "../core/Route"
 import type { Screens } from "./Definition"
 import type { Fallbacks } from "./OutletPlan"
 import { viewOf } from "./View"
@@ -36,15 +35,6 @@ export const errorView = screen<ErrorViewProps<unknown>>(({ error, retry }, ui) 
 export const loadingView = screen((_, ui) =>
   ui.el("section", { class: "router-screen", role: "status", "aria-busy": "true" }, heading(ui, "Cargando…")))
 
-/** The outlet's error view: the app's, read as any route's (typed by the errors of the
- * tree's routes, the only ones the outlet draws it for), or this one. The one place
- * the app's error view loses its type. */
-export const errorViewOf = <E>(given: View<ErrorViewProps<E>> | Draw<ErrorViewProps<E>> | undefined): View<ErrorViewProps<unknown>> =>
-  Option.match(Option.fromUndefinedOr(given), {
-    onNone: () => errorView,
-    onSome: (view) => unsafeCoerce<View<ErrorViewProps<unknown>>>(viewOf(view)),
-  })
-
 /** The app's view for an address no route has, or this one. */
 export const notFoundOf = (given: View<NotFoundProps> | Draw<NotFoundProps> | undefined): View<NotFoundProps> =>
   Option.match(Option.fromUndefinedOr(given), { onNone: () => notFound, onSome: viewOf })
@@ -54,8 +44,8 @@ export const loadingViewOf = (given: View<ViewTools> | Draw<ViewTools> | undefin
   Option.match(Option.fromUndefinedOr(given), { onNone: () => loadingView, onSome: viewOf })
 
 /** The app's own screens, each its own or the router's: what the outlet falls back on. */
-export const fallbacksOf = <Routes extends AnyRoute>(screens: Screens<Routes>): Fallbacks => ({
+export const fallbacksOf = <Routes extends AnyRoute>(screens: Screens<Routes>): Fallbacks<ErrorOf<Routes>> => ({
   notFound: notFoundOf(screens.notFound),
-  errorView: errorViewOf(screens.error),
+  errorView: screens.error === undefined ? errorView : viewOf(screens.error),
   loadingView: loadingViewOf(screens.loading),
 })

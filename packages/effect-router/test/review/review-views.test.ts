@@ -15,7 +15,7 @@ const renderTitle = (props: { data: { title: string } }): Node =>
 it("tsc rechaza la vista por nombre incompatible", () => {
   const project = Route.define({id:"project",load:()=>readProject})
   // @ts-expect-error El loader puede devolver un proyecto sin título.
-  Views.make<typeof project>({project:{view:{ready:renderTitle}}})
+  Views.make(Route.tree([{ path: "/", route: project }]), {project:{view:{ready:renderTitle}}})
 })
 
 it("un layout recibe el recurso que su propia vista tiene garantizado por tipos", () => {
@@ -24,7 +24,8 @@ it("un layout recibe el recurso que su propia vista tiene garantizado por tipos"
   const label = valueQuery("review/views/label", Schema.String, Effect.succeed("padre"))
   const layout = Route.define({id:"p",load:()=>Effect.succeed("p"),
     resources:()=>({label:Route.query(label.query, {})})})
-  const views = Views.make<typeof layout | typeof child>({
+  const tree = Route.tree([{ path: "/p", layout, children: [{ path: "c", route: child }] }])
+  const views = Views.make(tree, {
     c:{view:{ready:()=>document.createTextNode("c")}},
     p:{view:{ready:props=>{
       renders.push(props.resources.label._tag)
@@ -35,7 +36,7 @@ it("un layout recibe el recurso que su propia vista tiene garantizado por tipos"
     }}},
   })
   return Effect.runPromise(Effect.gen(function*() {
-    const router=yield* Router.make({routes:Route.tree([{ path: "/p", layout: layout, children: [{ path: "c", route: child }] }])}).pipe(Effect.provide(label.layer))
+    const router=yield* Router.make({routes:tree}).pipe(Effect.provide(label.layer))
     yield* Effect.promise(()=>expect.poll(()=>router.snapshot().screen._tag).toBe("Ready"))
     yield* Outlet.mount(router,document.createElement("main"),views,{loadingView:dom(()=>document.createTextNode("…")),errorView:dom(()=>document.createTextNode("error")),notFound:dom(()=>document.createTextNode("404"))}).pipe(Effect.provide(Dom.layer({document,base:()=>new URL("https://app.test/")})))
     expect(renders[0]).toBeDefined()

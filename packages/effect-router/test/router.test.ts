@@ -273,7 +273,7 @@ describe("Router over the memory backend", () => {
         yield* router.navigate("/items/30/edit")
         // The child found the item in the cache: no second load.
         expect(f.loads.filter((label) => label === "item 30")).toHaveLength(1)
-        yield* router.store.update(Store.key<string>(itemKey(30)), (data) => `${data} (renamed)`)
+        yield* router.store.update(Store.key(itemKey(30), Schema.String), (data) => `${data} (renamed)`)
         yield* Effect.sleep("10 millis") // changes reach the screens through a PubSub
         const child = router.snapshot().screen
         expect(child._tag === "Ready" && child.data).toBe("item 30 (renamed)")

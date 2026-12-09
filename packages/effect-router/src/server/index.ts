@@ -8,3 +8,6 @@ export { CurrentRequest, handler, InitialDatum, LateEntry, PAYLOAD_ID, RenderIds
 export type { HandlerOptions } from "./ServerRouter"
 export { DocumentParts, DocumentShell, InvalidShell } from "./Shell"
 export type { ServerDom, Shell } from "./Shell"
+export { queryHandler } from "./QueryHandler"
+
+export { ServerActions } from "./Actions"

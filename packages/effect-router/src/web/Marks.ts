@@ -46,7 +46,7 @@ const speaking = (runs: ReadonlyArray<typeof ActionRun.Type>): ReadonlyArray<rea
   )
 
 export const make = <Rt extends AnyRoute>(
-  router: Router<Rt>,
+  router: Pick<Router<Rt>, "snapshot">,
   options: { readonly pendingAfter: Duration.Duration; readonly run: (effect: Effect.Effect<unknown>) => unknown },
 ): Effect.Effect<Marks<Rt>, never, Scope.Scope> =>
   Effect.gen(function*() {

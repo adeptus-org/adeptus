@@ -1,3 +1,6 @@
+import { dataKeyOfMatch } from "../CacheKey"
+import { flatten } from "../Route"
+import type { MountedRoute, Values } from "../Route"
 import type { Found } from "./State"
 
 // How the router names what it keeps: an address, its data's key, a resource's key, an intent's runs.
@@ -15,3 +18,14 @@ export const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${na
  * intent. By path, so whatever query the page was opened with: a form posts to its
  * page's path. Said here once, for the router that writes it and whoever reads it. */
 export const actionKeyOf = (url: URL, intent: string): string => `${url.pathname}#${intent}`
+
+/** Recover the write capability for the exact match being drawn, using its resolved
+ * string key even when the address encoder is asynchronous. */
+export const viewKeys = (mounted: ReadonlyArray<MountedRoute>) => {
+  const routes = new Map(flatten(mounted).map((route) => [route.id, route]))
+  return (part: { readonly routeId: string; readonly key: string; readonly params: Values; readonly search: Values }, url: URL) => {
+    const route = routes.get(part.routeId)
+    if (!route) throw new Error(`No mounted route for screen ${part.routeId}`)
+    return route[dataKeyOfMatch](part.key, part.params, url, part.search)
+  }
+}

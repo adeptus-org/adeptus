@@ -4,11 +4,62 @@ import { ScreenId } from "../Ids"
 import { match } from "../Route"
 import type { InvalidMatch, Match, MountedRoute } from "../Route"
 import { address } from "./Addresses"
-import type { Found, LayoutScreen, LoadingData, OriginErrorData, ScreenData, State } from "./State"
+import type { ActionRunData, FailedNavigationState, Found, LayoutScreen, LoadingData, OriginErrorData, ScreenData, State } from "./State"
 
 /** A change worked out from the state it changes: what it says besides, and its patch
  * (None: no change). */
 export type Changed<A> = readonly [said: A, patch: Option.Option<Partial<State>>]
+
+/** Protect the fields the router publishes under a route id. Data returned by the
+ * app, the source element and the domain error inside a LoadFailed remain its own. */
+function freezeState(state: State, previous?: State): State {
+  const { screen, actions, runs, pending, linkFailure, origin } = state
+  if (screen !== previous?.screen) {
+    if ("params" in screen) {
+      Object.freeze(screen.params)
+      Object.freeze(screen.search)
+    }
+    const previousScreen = previous?.screen
+    if ("layouts" in screen && !(previousScreen && "layouts" in previousScreen && previousScreen.layouts === screen.layouts)) {
+      for (const layout of screen.layouts) {
+        if (Object.isFrozen(layout)) continue
+        Object.freeze(layout.params)
+        Object.freeze(layout.search)
+        Object.freeze(layout.resources)
+        Object.freeze(layout)
+      }
+      Object.freeze(screen.layouts)
+    }
+    if ("resources" in screen) Object.freeze(screen.resources)
+    if ("error" in screen) Object.freeze(screen.error)
+    Object.freeze(screen)
+  }
+  if (actions !== previous?.actions) {
+    Object.values(actions).forEach(freezeRun)
+    Object.freeze(actions)
+  }
+  if (runs !== previous?.runs) {
+    runs.forEach(freezeRun)
+    Object.freeze(runs)
+  }
+  if (pending !== previous?.pending) Object.freeze(pending)
+  if (linkFailure && linkFailure !== previous?.linkFailure) {
+    Object.freeze(linkFailure.error)
+    Object.freeze(linkFailure)
+  }
+  if (origin && origin !== previous?.origin) {
+    Object.freeze(origin.error)
+    Object.freeze(origin)
+  }
+  return Object.freeze(state)
+}
+
+function freezeRun(run: ActionRunData): void {
+  if (Object.isFrozen(run)) return
+  Object.freeze(run.input)
+  Object.freeze(run.error)
+  Object.freeze(run)
+}
 
 /** The router's state and who draws it: the one SubscriptionRef it is kept in, the
  * screens it numbers, and the drawers called synchronously on each change. */
@@ -43,7 +94,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
     ({ _tag: "Failed", screenId: nextScreen(), href: address(url), routeId: at.route.id, params: at.params, search: at.search, error, layouts })
 
   // The router's state: one SubscriptionRef, the only place it is kept.
-  const ref = yield* SubscriptionRef.make<State>({
+  const ref = yield* SubscriptionRef.make(freezeState({
     // The screen a document starts on, before anything of it is loaded.
     screen: Option.match(yield* match(routes, initialUrl), {
       onNone: () => notFound(initialUrl),
@@ -58,7 +109,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
     actions: {},
     runs: [],
     source: "network",
-  })
+  }))
   const now = () => SubscriptionRef.getUnsafe(ref)
 
   /** What failed as a state was drawn: the renderer's own drawing (the first of
@@ -92,16 +143,15 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
    * changes (None: no change), draws what it made, and gives what the change says
    * besides. Read and written apart, two changes at once could each write over the
    * other's. */
-  const modify = Effect.fnUntraced(function*<A>(change: (state: State) => Changed<A>, afterDraw?: (result: A) => Effect.Effect<void>) {
+  const update = Effect.fnUntraced(function*<A>(change: (state: State) => readonly [A, Option.Option<State>], afterDraw?: (result: A) => Effect.Effect<void>) {
     const [said, changed, retired] = yield* SubscriptionRef.modifySome(ref, (state) => {
-      const [said, patch] = change(state)
-      const next = Option.map(patch, (patch): State => ({ ...state, ...patch }))
+      const [said, next] = change(state)
       // Another screen: its own owner, in the same step that makes it the state.
       const retired = Option.map(
         Option.filter(next, (next) => next.screen.screenId !== state.screen.screenId),
         () => MutableRef.getAndSet(owner, screenOwner()),
       )
-      return [[said, Option.isSome(next), retired] as const, next] as const
+      return [[said, Option.isSome(next), retired] as const, Option.map(next, (publication) => freezeState(publication, state))] as const
     })
     // What was run for the screen before ends with it, told at once (its interruption
     // is started here, not awaited); only its owner is closed. One updated in place
@@ -119,10 +169,22 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
     yield* Option.match(drawn.render, { onNone: () => Effect.void, onSome: (cause) => Effect.failCause(cause) })
     return said
   })
+  const modify = <A>(change: (state: State) => Changed<A>, afterDraw?: (result: A) => Effect.Effect<void>) =>
+    update((state) => {
+      const [said, patch] = change(state)
+      return [said, Option.map(patch, (patch) => ({ ...state, ...patch }))]
+    }, afterDraw)
+
+  const publishFailure = (patch: Partial<State> & Pick<FailedNavigationState, "linkFailure">) =>
+    update((state) => {
+      const publication = { ...state, ...patch }
+      return [publication, Option.some(publication)]
+    })
+
   const publishWith = (change: (state: State) => Option.Option<Partial<State>>) =>
     modify((state): Changed<void> => [undefined, change(state)])
   const publish = (patch: Partial<State>) => publishWith(() => Option.some(patch))
-  return { drawers, forScreen, nextScreen, loading, notFound, invalid, failed, ref, now, modify, publishWith, publish }
+  return { drawers, forScreen, nextScreen, loading, notFound, invalid, failed, ref, now, modify, publishWith, publish, publishFailure }
 })
 
 export type Screens = Effect.Success<ReturnType<typeof make>>

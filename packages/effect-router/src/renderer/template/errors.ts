@@ -13,6 +13,9 @@ export class InvalidTemplate extends Schema.TaggedError<InvalidTemplate>()("Inva
     "VoidChildren",
     /** A resource's region inside another's: the late HTML of the outer one would drop it. */
     "NestedRegion",
+    /** A patch named a resource outside this view or violated its query schema. */
+    "UnknownResource",
+    "InvalidResource",
     /** HTML given for a slot of the router's that the view does not have. */
     "MissingSlot",
   ]),

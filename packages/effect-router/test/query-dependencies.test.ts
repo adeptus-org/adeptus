@@ -71,7 +71,7 @@ describe("what an entry was built from", () => {
     await run(a, Effect.gen(function*() {
       const store = yield* Store.Store
       yield* a.ProjectWithOwner.get({ id: "1" })
-      yield* store.set(Store.key<string>(a.OwnerOf.keyOf({ artwork: "atlas" })!), "Julia")
+      yield* store.set(Store.key(a.OwnerOf.keyOf({ artwork: "atlas" })!, Schema.String), "Julia")
       yield* Effect.sleep("10 millis")
       expect(yield* a.ProjectWithOwner.get({ id: "1" })).toEqual({ id: "1", owner: "Julia" })
     }))

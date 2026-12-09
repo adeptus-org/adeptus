@@ -6,7 +6,7 @@ import { isRouteQuery } from "../RouteQuery"
 import { Store } from "../Store"
 import type { Codec, SnapshotStamp } from "../Store"
 import { address, dataKeyOf } from "./Addresses"
-import { decoded, encoded, ownState, STATE_KEY } from "./Entry"
+import { claimSnapshot, decoded, encoded, ownState, STATE_KEY } from "./Entry"
 import type { OwnState, Snapshot } from "./Entry"
 import type { Generation } from "./Generations"
 import { persistedCodecOf, queryAt, queryTags } from "./Loads"
@@ -16,12 +16,12 @@ import type { Found, State } from "./State"
 
 /** What the router keeps of a screen in its history entry, for the session that wrote
  * it, and what it puts back in the store from there. */
-export const make = Effect.fnUntraced(function*<Services>(deps: {
+export const make = Effect.fnUntraced(function*(deps: {
   /** The session the store holds data of now. */
   readonly identity: MutableRef.MutableRef<string>
   readonly now: () => State
   readonly generation: () => Generation
-  readonly resourceRead: (owner: Found, url: URL, name: string, resource: Resource) => Effect.Effect<ResourceRead<Services>>
+  readonly resourceRead: (owner: Found, url: URL, name: string, resource: Resource) => Effect.Effect<ResourceRead>
 }) {
   const backend = yield* Navigation
   const store = yield* Store
@@ -96,7 +96,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   /** Kept with its query's own schema, if the route keeps what it shows; a `no-store`
    * answer (`keep` false) takes the copy the entry kept of it away instead. */
   const persistResource = Effect.fn("Router.persistResource")(function*(
-    route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead<Services>, name: string, value: unknown, keep: boolean,
+    route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, value: unknown, keep: boolean,
   ) {
     const key = read.key
     for (const schema of Option.toArray(Option.liftPredicate(read.codec, () => route.persists))) {
@@ -136,6 +136,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           return Option.map(data, (data) => ({
             key,
             stamp: kept,
+            schema,
             tags: Option.match(asked, { onNone: () => found.route.tagsOf(found.params, data, found.search), onSome: queryTags }),
             data,
           }))
@@ -151,6 +152,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       onNone: () => Effect.succeed(false),
       onSome: (kept) =>
         Effect.gen(function*() {
+          if (!(yield* claimSnapshot(store, kept.key, kept.schema))) return false
           const seeded = yield* store.seed(kept.key, kept.data, kept.stamp.version, kept.stamp, kept.tags)
           yield* Effect.when(seedResources(found, url, kept.data, ownState(entryState)), Effect.succeed(seeded))
           return seeded
@@ -174,7 +176,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           const read = yield* resourceRead(found, url, name, asked)
           yield* Effect.when(
             store.seed(read.key, value, raw.version, raw, queryTags(asked)),
-            Effect.succeed(raw.key === undefined || raw.key === read.key),
+            Effect.succeed(!read.keyError && (raw.key === undefined || raw.key === read.key)),
           )
         }
       }), { discard: true })
@@ -183,4 +185,4 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   return { persistData, persistResource, keptData, seedFromEntry }
 })
 
-export type Persistence<Services> = Effect.Success<ReturnType<typeof make<Services>>>
+export type Persistence = Effect.Success<ReturnType<typeof make>>

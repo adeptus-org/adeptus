@@ -1,6 +1,6 @@
 import { Effect, Schema, SchemaGetter } from "effect"
-import { Route } from "effect-router"
-import { ProjectId } from "./domain"
+import { FormAction, Route } from "effect-router"
+import { ChangeRefused, Project, ProjectId } from "./domain"
 import { MembersOf, NotesOf, ProjectById, ProjectWithOwner } from "./queries"
 import { ProjectApi } from "../api"
 
@@ -57,6 +57,14 @@ export const project = Route.define({
   onLoadError: (error) => error.presentation,
 })
 
+/** The SPA demo can run without a document server. Its native SSR form and its
+ * existing client-side API adapter use the same input, domain result and error. */
+export const renameForm = FormAction.define({
+  input: Schema.Struct({ title: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+  success: Project,
+  error: ChangeRefused,
+})
+
 /** The edit page under the same layout, reading the same entry of the query. */
 export const projectEdit = Route.define({
   id: "project-edit",
@@ -67,7 +75,7 @@ export const projectEdit = Route.define({
   actions: ({ action }) => ({
     rename: action({
       // The form's fields, decoded: a title that is empty never reaches the server.
-      input: Schema.Struct({ title: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+      ...renameForm,
       optimistic: ({ data, input }) => ({ ...data, title: input.title }),
       run: ({ input, params }) => Effect.flatMap(ProjectApi, (api) => api.rename(params.id, input.title)),
       // The title is in every list of projects too: those load again before they show.

@@ -1,12 +1,13 @@
 import { Cause, Deferred, Effect, Exit, Fiber, Schema, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
-import { Store } from "../src/advanced"
+import { Route, Router, Session } from "../src"
+import { Navigation, Store } from "../src/advanced"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
   Effect.runPromise(Effect.scoped(task).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)))
 
-const counter = Store.key<number>("counter")
+const counter = Store.key("counter", Schema.Number)
 
 // A write builds the entry it commits after waiting on storage (the key's version).
 // What a read puts in the entry meanwhile, outside the key's lock, must survive it.
@@ -34,8 +35,23 @@ it("a write waiting on its version keeps the schema a read installed meanwhile",
   yield* Fiber.join(writer)
   expect(Option.getOrNull(store.peek("counter"))?.data).toBe(2)
   // The schema is still the key's: a write that does not fit it is refused.
-  const wrong = yield* Effect.exit(store.set(Store.key<string>("counter"), "two"))
+  const wrong = yield* Effect.exit(store.set(Store.key("counter", Schema.String), "two"))
   expect(Exit.isFailure(wrong) && Cause.hasDies(wrong.cause)).toBe(true)
   expect(Option.getOrNull(store.peek("counter"))?.data).toBe(2)
   yield* Fiber.interrupt(reader)
+})))
+
+it("validates shared in-memory data without making it persistent", () => run(Effect.gen(function*() {
+  const store = yield* Store.make
+  const route = Route.define({ id: "memory", key: () => "count", dataSchema: Schema.Number, load: () => Effect.succeed(42) })
+  const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
+    Effect.provideService(Store.Store, store),
+    Effect.provide(Navigation.layerMemory("https://app.test/")),
+    Effect.provide(Session.anonymous),
+  )
+  yield* router.firstScreen
+  yield* store.update(Store.key("count", Schema.Number), (n) => n + 1)
+  expect(Option.getOrNull(store.peek("count"))?.data).toBe(43)
+  const restored = yield* Store.make
+  expect(yield* restored.holds("count", Schema.Number)).toBe(false)
 })))

@@ -157,7 +157,7 @@ type ScreenOf<Rt, All> = Rt extends AnyRoute ?
       readonly routeId: Rt["id"]
       readonly params: ParamsOf<Rt>
       readonly search: SearchOf<Rt>
-      readonly error: LoadError<ErrorOf<Rt>> | ViewUnavailable
+      readonly error: (LoadError<ErrorOf<Rt>> & LoadError<ErrorOf<All>>) | ViewUnavailable
       readonly layouts: ReadonlyArray<LayoutEntry<All>>
     }>
     | Typed<typeof InvalidScreen.Type, { readonly routeId: Rt["id"] }>
@@ -243,14 +243,14 @@ export type ActionRun<E> = Typed<typeof ActionRun.Type, { readonly error: Action
 
 /** A run of one action of one route, typed by it: narrowing on `routeId` and
  * `intent` gives the error that action fails with. */
-export type ActionRunOf<Rt> = Rt extends AnyRoute ? {
+export type ActionRunOf<Rt> = Rt extends AnyRoute & { readonly "~types": unknown } ? {
     readonly [K in IntentOf<Rt>]: Typed<typeof ActionRun.Type, {
       readonly routeId: Rt["id"]
       readonly intent: K
       readonly error: ActionError<ActionFailureOf<Rt, K>> | null
     }>
   }[IntentOf<Rt>]
-  : never
+  : Rt extends AnyRoute ? typeof ActionRun.Type : never
 
 /** The router's state, as a schema: what decodes it from outside (a devtool, a
  * test), the routes' own types `unknown` (their params and query, `Values`). */
@@ -307,6 +307,8 @@ export type DocumentLoad = typeof DocumentLoad.Type
 // the state handed out (snapshot, subscribe, state) is the same value, read typed by
 // the routes, which is the one place it is told it is.
 export type State = typeof RouterState.Type
+/** The exact publication that failed a pending navigation at its origin. */
+export type FailedNavigationState = State & { readonly linkFailure: NonNullable<State["linkFailure"]> }
 export type ScreenData = typeof Screen.Type
 export type ReadyData = typeof ReadyScreen.Type
 export type LoadingData = typeof LoadingScreen.Type

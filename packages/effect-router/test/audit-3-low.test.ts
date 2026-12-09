@@ -52,7 +52,7 @@ it("a route's key is a Result for code that will not throw: its three failures b
   const broken = Route.define({ id: "broken", params, load: ({ params }) => Route.query(Dying, { name: params.name }) })
 
   const found = sync.cacheKeyResult(address("ada"))
-  expect(Result.isSuccess(found) && found.success).toBe(sync.cacheKey(address("ada")))
+  expect(Result.isSuccess(found) && found.success.name).toBe(sync.cacheKey(address("ada")).name)
 
   const refused = sync.cacheKeyResult(address("lovelace"))
   expect(Result.isFailure(refused) && refused.failure).toBeInstanceOf(InvalidQueryArgs)
@@ -95,13 +95,13 @@ it("the store reads one clock, its own, whatever clock the fiber that asks has",
     })
     const lifetime = { freshFor: 1_000, usableFor: 5_000 }
     // Written by a fiber with the other clock, asked by one with the store's.
-    const first = Store.key<number>("first")
-    yield* store.adopt(first, 42, { lifetime }).pipe(Effect.provideService(Clock.Clock, ahead))
-    expect(yield* store.lifetime(first)).toEqual(Option.some(lifetime))
+    const first = Store.key("first", Schema.Number)
+    yield* store.adopt(first.name, 42, { lifetime }).pipe(Effect.provideService(Clock.Clock, ahead))
+    expect(yield* store.lifetime(first.name)).toEqual(Option.some(lifetime))
     // And the other way round: it has not expired a day early.
-    const second = Store.key<number>("second")
-    yield* store.adopt(second, 42, { lifetime })
-    expect(yield* store.lifetime(second).pipe(Effect.provideService(Clock.Clock, ahead))).toEqual(Option.some(lifetime))
+    const second = Store.key("second", Schema.Number)
+    yield* store.adopt(second.name, 42, { lifetime })
+    expect(yield* store.lifetime(second.name).pipe(Effect.provideService(Clock.Clock, ahead))).toEqual(Option.some(lifetime))
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),

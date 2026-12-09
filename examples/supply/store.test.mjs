@@ -262,3 +262,18 @@ test("product navigation animates the selected artwork and respects reduced moti
     } else assert.equal(motion, null)
   }
 })
+
+test("the native product form writes once and redirects to that shopper's cart", async t => {
+  const page = await shopper(t, { javaScriptEnabled: false })
+  await page.goto(url("/products/relay-radio"))
+  const posts = []
+  page.on("response", response => {
+    if (response.request().method() === "POST") posts.push([new URL(response.url()).pathname, response.status()])
+  })
+  await page.getByRole("button", { name: /Add to bag/ }).click()
+  await page.waitForURL(url("/cart"))
+  assert.deepEqual(posts, [["/products/relay-radio", 303]])
+  assert.equal((await (await page.request.get(url("/api/cart"))).json()).quantity, 1)
+  const second = await shopper(t, { javaScriptEnabled: false })
+  assert.equal((await (await second.request.get(url("/api/cart"))).json()).quantity, 0)
+})

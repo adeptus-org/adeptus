@@ -8,10 +8,79 @@ class Label extends Query.Service<Label>()("regression/label", {
   args: { id: Schema.String }, success: Schema.String, freshness: "http",
 }) {}
 
+it("delivers a shared early failure under each route's id and declared error schema", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const entered = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    let calls = 0
+    const name = "resource/shared-failure"
+    const original = Query.define(name, {
+      success: Schema.String, error: Schema.String,
+      fetch: () => Effect.gen(function*() {
+        calls++
+        yield* Deferred.succeed(entered, undefined)
+        yield* Deferred.await(release)
+        return yield* Effect.fail("denied")
+      }),
+    })
+    const incompatible = Query.define(name, {
+      success: Schema.String, error: Schema.Number,
+      fetch: () => Effect.sync(() => { calls++; return "unexpected" }),
+    })
+    const layout = Route.define({
+      id: "layout", load: () => Effect.void, resources: () => ({ original: Route.query(original, {}) }),
+    })
+    const page = Route.define({
+      id: "page", load: () => Deferred.await(entered),
+      resources: () => ({ compatible: Route.query(original, {}), incompatible: Route.query(incompatible, {}) }),
+    })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout, children: [{ path: "page", route: page }] }]) })
+    yield* router.firstScreen
+    yield* Deferred.succeed(release, undefined)
+    yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.routeId === page.id &&
+      screen.resources.compatible._tag === "Failed" && screen.resources.incompatible._tag === "Failed" &&
+      screen.layouts[0]?.resources.original._tag === "Failed"))
+    const screen = router.snapshot().screen
+    expect(screen).toMatchObject({
+      layouts: [{ resources: { original: { error: { _tag: "LoadFailed", routeId: "layout", error: "denied" } } } }],
+      resources: {
+        compatible: { error: { _tag: "LoadFailed", routeId: "page", error: "denied" } },
+        incompatible: { error: { _tag: "LoadDefect", routeId: "page" } },
+      },
+    })
+    if (screen._tag !== "Ready" || screen.routeId !== page.id || screen.resources.compatible._tag !== "Failed") {
+      throw new Error("Expected the mounted resource failure")
+    }
+    const failure = screen.resources.compatible
+    expect(Reflect.set(failure, "_tag", "Ready")).toBe(false)
+    expect(Reflect.set(failure.error, "routeId", "layout")).toBe(false)
+    expect(calls).toBe(1)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://test/page"), Store.layerMemory, Session.anonymous)))))
+
+it("rebinds a resource when its error schema changes under the same cache key", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const name = "resource/changing-error"
+    const text = Query.define(name, { success: Schema.String, error: Schema.String, fetch: () => Effect.fail("first") })
+    const number = Query.define(name, { success: Schema.String, error: Schema.Number, fetch: () => Effect.fail(42) })
+    const page = Route.define({
+      id: "page", dataSchema: Schema.Boolean, key: () => "resource-version", load: () => Effect.succeed(false),
+      resources: ({ data }) => ({ value: data ? Route.query(number, {}) : Route.query(text, {}) }),
+    })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
+    const errorShown = (value: string | number) => Stream.runHead(Stream.filter(router.changes, ({ screen }) => {
+      if (screen._tag !== "Ready" || screen.resources.value._tag !== "Failed") return false
+      const { error } = screen.resources.value
+      return error._tag === "LoadFailed" && error.error === value
+    }))
+    yield* errorShown("first")
+    yield* router.store.set(Store.key("resource-version", Schema.Boolean), true)
+    yield* errorShown(42)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://test/"), Store.layerMemory, Session.anonymous)))))
+
 it("publishes updates to the visible query when two pages share their data key and resource name", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const makePage = (id: string) => Route.define({
-      id, key: () => "shared-data", load: () => Effect.succeed("initial"),
+      id, dataSchema: Schema.String, key: () => "shared-data", load: () => Effect.succeed("initial"),
       resources: () => ({ label: Route.query(Label, { id }) }),
     })
     const a = makePage("a")
@@ -22,13 +91,13 @@ it("publishes updates to the visible query when two pages share their data key a
     yield* ready("a")
     yield* router.navigate("/b")
     yield* ready("b")
-    yield* router.store.set(Store.key<string>(Label.keyOf({ id: "a" })!), "late-a")
+    yield* router.store.set(Store.key(Label.keyOf({ id: "a" })!, Schema.String), "late-a")
     // This write follows the late one in the same Store subscription.
-    yield* router.store.set(Store.key<string>("shared-data"), "seen-after-a")
+    yield* router.store.set(Store.key("shared-data", Schema.String), "seen-after-a")
     yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) =>
       screen._tag === "Ready" && screen.data === "seen-after-a")))
     expect(router.snapshot().screen).toMatchObject({ routeId: "b", resources: { label: { _tag: "Ready", value: "b" } } })
-    yield* router.store.set(Store.key<string>(Label.keyOf({ id: "b" })!), "updated-b")
+    yield* router.store.set(Store.key(Label.keyOf({ id: "b" })!, Schema.String), "updated-b")
     yield* ready("updated-b")
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
     Navigation.layerMemory("https://app.test/a"), Store.layerMemory, Label.toLayer(({ id }) => Effect.succeed(id)),
@@ -111,7 +180,7 @@ it("rebinds a resource when Store.set changes its arguments on the same screen",
     const first = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
     const route = Route.define({
-      id: "changing", key: () => "selection", load: () => Effect.succeed("a"),
+      id: "changing", dataSchema: Schema.String, key: () => "selection", load: () => Effect.succeed("a"),
       resources: ({ data }) => ({ label: Route.query(Label, { id: data }) }),
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: route }]) }).pipe(Effect.provide(yield* Layer.build(Label.toLayer(({ id }) =>
@@ -119,13 +188,13 @@ it("rebinds a resource when Store.set changes its arguments on the same screen",
     yield* Deferred.await(first)
     // Changed before the screen commits (its resource starts with the data): the
     // committed screen draws the store's value all the same.
-    yield* router.store.set(Store.key<string>("selection"), "b")
+    yield* router.store.set(Store.key("selection", Schema.String), "b")
     const visible = (value: string) => Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) =>
       screen._tag === "Ready" && screen.resources.label?._tag === "Ready" && screen.resources.label.value === value)))
     yield* visible("b")
     yield* Deferred.succeed(release, undefined)
-    yield* router.store.set(Store.key<string>(Label.keyOf({ id: "a" })!), "wrong")
-    yield* router.store.set(Store.key<string>(Label.keyOf({ id: "b" })!), "right")
+    yield* router.store.set(Store.key(Label.keyOf({ id: "a" })!, Schema.String), "wrong")
+    yield* router.store.set(Store.key(Label.keyOf({ id: "b" })!, Schema.String), "right")
     yield* visible("right")
     expect(router.snapshot().screen).toMatchObject({ data: "b", resources: { label: { value: "right" } } })
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(Store.layerMemory, Navigation.layerMemory("https://app.test/")))), Session.anonymous)))
@@ -134,7 +203,7 @@ it("publishes new data together with its conditional resource bindings for the l
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const resolve = yield* Deferred.make<void>()
     const label = (id: string) => Route.query(Label, { id })
-    const changing = (id: string) => Route.define({ id, key: () => "selected", load: () => Effect.succeed("complete"),
+    const changing = (id: string) => Route.define({ id, dataSchema: Schema.String, key: () => "selected", load: () => Effect.succeed("complete"),
       resources: ({ data }): Record<string, ReturnType<typeof label>> => data === "complete" ? {} : { label: label(data) },
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout: changing("shell"), children: [{ path: "leaf", route: changing("leaf") }] }]) })
@@ -147,10 +216,10 @@ it("publishes new data together with its conditional resource bindings for the l
       }
     })
     yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready")))
-    yield* router.store.set(Store.key<string>("selected"), "stream")
+    yield* router.store.set(Store.key("selected", Schema.String), "stream")
     yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" &&
       screen.resources.label?._tag === "Loading" && screen.layouts[0]?.resources.label?._tag === "Loading")))
-    yield* router.store.set(Store.key<string>("selected"), "complete")
+    yield* router.store.set(Store.key("selected", Schema.String), "complete")
     yield* Deferred.succeed(resolve, undefined)
     yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" && screen.data === "complete" &&
       !Object.hasOwn(screen.resources, "label") && !Object.hasOwn(screen.layouts[0]!.resources, "label"))))
@@ -172,7 +241,7 @@ it("a newer write can publish its own bindings while an older resource key is st
         }) : Effect.succeed(id)),
     }))
     class SlowKey extends Query.Service<SlowKey>()("regression/slow-key", { args: { id }, success: Schema.String }) {}
-    const route = Route.define({ id: "document", key: () => "document", load: () => Effect.succeed("first"),
+    const route = Route.define({ id: "document", dataSchema: Schema.String, key: () => "document", load: () => Effect.succeed("first"),
       resources: ({ data }) => ({ detail: Route.query(SlowKey, { id: data }) }),
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
@@ -180,10 +249,10 @@ it("a newer write can publish its own bindings while an older resource key is st
     const ready = (value: string) => Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" &&
       screen.data === value && screen.resources.detail._tag === "Ready" && screen.resources.detail.value === value))
     yield* ready("first")
-    yield* router.store.set(Store.key<string>("document"), "slow")
+    yield* router.store.set(Store.key("document", Schema.String), "slow")
     const encoder = yield* Deferred.await(started)
     expect(router.snapshot().screen).toMatchObject({ data: "first", resources: { detail: { value: "first" } } })
-    yield* router.store.set(Store.key<string>("document"), "last")
+    yield* router.store.set(Store.key("document", Schema.String), "last")
     yield* ready("last")
     yield* Deferred.succeed(release, undefined)
     yield* Fiber.await(encoder)
@@ -214,7 +283,7 @@ it("a no-store refresh delivers data and its resources to both levels reading th
 it("a failing renderer cannot strand the resource it was just told is loading", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const label = (id: string) => Route.query(Label, { id })
-    const route = Route.define({ id: "document", key: () => "document", load: () => Effect.succeed("first"),
+    const route = Route.define({ id: "document", dataSchema: Schema.String, key: () => "document", load: () => Effect.succeed("first"),
       resources: ({ data }): Record<string, ReturnType<typeof label>> => data === "first" ? {} : { label: label(data) },
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
@@ -227,7 +296,7 @@ it("a failing renderer cannot strand the resource it was just told is loading", 
         throw new Error("broken loading component")
       }
     }, { render: true })
-    yield* router.store.set(Store.key<string>("document"), "changed")
+    yield* router.store.set(Store.key("document", Schema.String), "changed")
     yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" &&
       screen.resources.label?._tag === "Ready" && screen.resources.label.value === "changed"))
     unwatch()

@@ -4,6 +4,9 @@
  * patches and the payload all use these, so none of them escapes in a way of its own.
  */
 
+/** Elements that cannot contain text, children or a composed view. */
+export const voidTags: ReadonlySet<string> = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"])
+
 /** Text between tags: `&`, `<` and `>` escaped. */
 export const escapeText = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")

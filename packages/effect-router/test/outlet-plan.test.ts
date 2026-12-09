@@ -1,3 +1,5 @@
+import { drawnSlots } from "../src/web/ViewRegistry"
+import { key as cacheKey } from "../src/core/Store"
 // @vitest-environment happy-dom
 // What the outlet decides, tested with values alone: no outlet is mounted here, and
 // the document only makes the nodes the views answer with.
@@ -36,14 +38,14 @@ const tools: ViewTools = {
   actionState: () => undefined,
   submitState: () => undefined,
   onPage: () => undefined,
-  store: { update: () => undefined, invalidate: () => undefined },
+  retryResource: () => undefined, store: { update: () => undefined, invalidate: () => undefined },
 }
-const kit: PageKit = { tools, reload: () => undefined, onUpdate: () => undefined, adopt: Option.none() }
+const kit: PageKit = { dataKey: (part) => cacheKey(part.key, Schema.Unknown), tools, reload: () => undefined, onUpdate: () => undefined, adopt: Option.none() }
 const drawn = (node: Node) => node.textContent
 
 const table = (entries: Readonly<Record<string, AnyRouteView>>): Lookup => {
-  const views = Views.fromEntries(Object.entries(entries).map(([id, view]) => [id, { view }] as const))
-  return views.of
+  const views = new Map(Object.entries(entries).map(([id, view]) => [id, drawnSlots(id, view)]))
+  return id => Option.fromNullishOr(views.get(id))
 }
 const never = Views.lazy<never>(() => new Promise<never>(() => undefined))
 

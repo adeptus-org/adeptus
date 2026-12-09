@@ -1,6 +1,7 @@
 import { Page } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
 import type { Market, MarketStats, Trade } from "./market"
+import { MarketTrades } from "./data"
 import { catalog, detail, live } from "./routes"
 import { marketHeading, marketLink, units, usd, utc } from "./ui"
 import type { ElementBuilder } from "./ui"
@@ -17,13 +18,6 @@ function bindRefresh(form: HTMLElement, tools: ViewTools) {
     retry.hidden = state._tag !== "Failed"
     retry.onclick = state._tag === "Failed" ? state.retry : null
   })
-}
-
-function retryTrades(event: Event) {
-  const retry = event.currentTarget as HTMLButtonElement
-  const form = retry.form
-  const submit = form?.querySelector<HTMLButtonElement>(refreshButton)
-  if (form && submit) form.requestSubmit(submit)
 }
 
 function marketSummary(el: ElementBuilder, market: Market, stats: MarketStats) {
@@ -81,7 +75,7 @@ export const detailView = Page.template(detail, (page, ui) => {
         loading: () => el("p", { class: "muted", role: "status" }, "Cargando operaciones…"),
         error: error => el("div", {},
           el("p", { class: "problem", role: "alert" }, error.message),
-          el("button", { class: "secondary", type: "button", form: formId, on: { click: retryTrades } }, "Reintentar operaciones")),
+          el("button", { class: "secondary", type: "button", ref(button, tools) { button.onclick = () => tools.retryResource(MarketTrades, { id }) } }, "Reintentar operaciones")),
         ready: trades => tradesTable(el, market, trades),
       }, { "data-testid": "trades" })),
   )

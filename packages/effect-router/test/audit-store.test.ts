@@ -22,8 +22,8 @@ it("two updates of one key, one held at the version, both count", () => run(Effe
     })),
   })
   const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, slow))
-  const counter = Store.key<number>("counter")
-  yield* store.read(counter, { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.succeed(0) })
+  const counter = Store.key("counter", Schema.Number)
+  yield* store.read(counter.name, { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.succeed(0) })
   armed = true
   const first = yield* Effect.forkChild(store.update(counter, (n) => n + 1))
   yield* Deferred.await(held)
@@ -32,7 +32,7 @@ it("two updates of one key, one held at the version, both count", () => run(Effe
   yield* Deferred.succeed(release, undefined)
   yield* Fiber.join(first)
   yield* Fiber.join(second)
-  expect(Option.getOrNull(store.peek(counter))?.data).toBe(2)
+  expect(Option.getOrNull(store.peek(counter.name))?.data).toBe(2)
 })))
 
 // Data of two types under one key was a route's own `key` with a `persist.data` each;

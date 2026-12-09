@@ -7,7 +7,7 @@ import { expect, it } from "vitest"
 import { InvalidTree, Query, Route, Router, Session } from "../src"
 import type { AnyRoute, TreeEntry } from "../src"
 import { Navigation, Store } from "../src/advanced"
-import { matchChain } from "../src/core/Route"
+import { matchChain, rootsOf } from "../src/core/Route"
 import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import type { Definition, Page } from "../src/web"
@@ -51,6 +51,15 @@ it("refuses two pages whose params are named apart but claim the same URLs", () 
   expect(error).toMatchObject({ _tag: "InvalidTree", collisions: [{ routeIds: ["project", "by-slug"], paths: ["/projects/:id", "/projects/:slug"] }] })
 })
 
+it("checks each parameter name when the path comes from a widened entry", () => {
+  const joined = Route.define({
+    id: "joined", params: Schema.Struct({ "id/slug": Schema.String }), load: () => Effect.void,
+  })
+  expect(refusal([{ path: "/:id/:slug", route: joined }])).toMatchObject({
+    _tag: "InvalidTree", params: [{ routeId: "joined", pathParams: ["id", "slug"], routeParams: ["id/slug"] }],
+  })
+})
+
 it("compares whole paths: a layout's child and a page at the top with the same URLs", () => {
   const error = refusal([projects, { path: "/projects/:id/editar", route: landingAt }])
   expect(error).toMatchObject({ _tag: "InvalidTree", collisions: [{ routeIds: ["project-edit", "landing-at"], paths: ["/projects/:id/editar", "/projects/:id/editar"] }] })
@@ -60,7 +69,7 @@ const landingAt = Route.define({ id: "landing-at", params, load: () => Effect.vo
 it("lets a layout and its index share their path: one selection, the layout around its index", () =>
   Effect.runPromise(Effect.gen(function*() {
     const tree = Route.tree([projects])
-    const chain = Option.getOrThrow(yield* matchChain(tree.mounted, new URL("https://app.test/projects/7")))
+    const chain = Option.getOrThrow(yield* matchChain(rootsOf(tree), new URL("https://app.test/projects/7")))
     expect(chain.layouts.map((layout) => layout.route.id)).toEqual(["project-layout"])
     expect(chain.page.route.id).toBe("project")
   })))
@@ -68,7 +77,7 @@ it("lets a layout and its index share their path: one selection, the layout arou
 it("lets a static segment and a param share a place: the static one wins its URL", () =>
   Effect.runPromise(Effect.gen(function*() {
     const tree = Route.tree([{ path: "/projects/:id", route: project }, { path: "/projects/new", route: projectNew }])
-    const at = (path: string) => Effect.map(matchChain(tree.mounted, new URL(path, "https://app.test")), (found) => Option.getOrThrow(found).page.route.id)
+    const at = (path: string) => Effect.map(matchChain(rootsOf(tree), new URL(path, "https://app.test")), (found) => Option.getOrThrow(found).page.route.id)
     expect(yield* at("/projects/new")).toBe("project-new")
     expect(yield* at("/projects/7")).toBe("project")
   })))
@@ -84,7 +93,7 @@ it("links a page under its layout, and the link leads back to that page under th
     const href = tree.href(projectEdit, { id: "7" })
     expect(href).toBe("/projects/7/editar")
     expect(tree.href(catalog)).toBe("/")
-    const chain = Option.getOrThrow(yield* matchChain(tree.mounted, new URL(href, "https://app.test")))
+    const chain = Option.getOrThrow(yield* matchChain(rootsOf(tree), new URL(href, "https://app.test")))
     expect(chain.layouts.map((layout) => layout.route.id)).toEqual(["project-layout"])
     expect(chain.page.route.id).toBe("project-edit")
   })))

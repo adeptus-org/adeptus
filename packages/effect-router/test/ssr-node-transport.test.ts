@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net"
 import { setImmediate } from "node:timers/promises"
 import { afterEach, expect, it, vi } from "vitest"
 import { startSsr } from "../src/vite/index"
+import type { ServerEntry } from "../src/vite/index"
 
 // Exercise real sockets and pipeline with an in-memory template and renderer.
 type Render = (request: Request) => Promise<Response>
@@ -12,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   handle: undefined as Awaited<ReturnType<typeof startSsr>> | undefined,
   errors: [] as Array<unknown>,
   render: undefined as Render | undefined,
+  endpoint: undefined as ServerEntry["handleRequest"],
   wrap: undefined as Wrap | undefined,
   handled: Promise.withResolvers<void>(),
 }))
@@ -29,12 +31,12 @@ vi.mock("node:fs/promises", () => ({ readFile: async () => "<html></html>" }))
 vi.mock("vite", () => ({ createServer: async () => ({
   middlewares: (_incoming: IncomingMessage, _outgoing: ServerResponse, serve: () => Promise<void>) => serve().then(fixture.handled.resolve, fixture.handled.reject),
   transformIndexHtml: async () => "<html></html>",
-  ssrLoadModule: async () => ({ render: fixture.render }),
+  ssrLoadModule: async () => ({ render: fixture.render, handleRequest: fixture.endpoint }),
   ssrFixStacktrace: (error: unknown) => fixture.errors.push(error),
   close: async () => {},
 }) }))
 
-const open = async (render: Render, wrap?: Wrap, method = "GET"): Promise<IncomingMessage> => {
+const open = async (render: Render, wrap?: Wrap, method = "GET", body?: URLSearchParams): Promise<IncomingMessage> => {
   fixture.render = render
   fixture.wrap = wrap
   fixture.handled = Promise.withResolvers()
@@ -42,10 +44,12 @@ const open = async (render: Render, wrap?: Wrap, method = "GET"): Promise<Incomi
   fixture.handle = await startSsr({ root: "/fixture", port: 0 })
   const url = "http://127.0.0.1:" + (fixture.server!.address() as AddressInfo).port
   return new Promise((resolve, reject) => {
-    request(url, { method, headers: { accept: "text/html" } }, resolve).on("error", reject).end()
+    const headers = body ? { accept: "application/json", "content-type": "application/x-www-form-urlencoded" } : { accept: "text/html" }
+    request(url, { method, headers }, resolve).on("error", reject).end(body?.toString())
   })
 }
 afterEach(async () => {
+  fixture.endpoint = undefined
   fixture.server?.closeAllConnections()
   await fixture.handle?.close()
 })
@@ -121,5 +125,16 @@ it("leaves POST to the project's own middleware before rendering documents", asy
   expect(response.statusCode).toBe(404)
   response.resume()
   await fixture.handled.promise
+  expect(render).not.toHaveBeenCalled()
+})
+
+it("passes the native form body through the server entry without rendering the document", async () => {
+  fixture.endpoint = async request => Response.json((await request.formData()).getAll("item"))
+  const render = vi.fn(async () => new Response("page"))
+  const response = await open(render, undefined, "POST", new URLSearchParams([["item", "café"], ["item", "pan"]]))
+  expect(response.statusCode).toBe(200)
+  let json = ""
+  for await (const chunk of response) json += chunk
+  expect(JSON.parse(json)).toEqual(["café", "pan"])
   expect(render).not.toHaveBeenCalled()
 })

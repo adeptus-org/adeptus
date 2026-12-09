@@ -28,7 +28,7 @@ export function notify(phase: "mounted" | "adopted" | "error", message?: string)
 export function observeMarket(running: App<RoutesOfApp<typeof app>>, root: HTMLElement) {
   // The probe observes the mounted app and the wire payload to report what it adopted.
   const payload = readPayload(document.getElementById("router-state")?.textContent)
-  const entry = payload.pending.find(({ query }) => query === MarketTrades.name)
+  const entry = payload.pending.find(({ query }) => query === MarketTrades.definition.name)
   if (!entry || !payload.rendered || payload.routeId !== detail.id ||
     payload.href !== location.pathname + location.search) throw new Error("El estado del servidor no corresponde a esta ficha.")
   const snapshot = () => {

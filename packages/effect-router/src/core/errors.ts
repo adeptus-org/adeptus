@@ -1,5 +1,4 @@
 import { Boolean as Bool, Cause, Match, Option, Predicate, Schema, SchemaIssue } from "effect"
-import { unsafeCoerce } from "./coerce"
 import { RouteId } from "./Ids"
 
 /**
@@ -30,10 +29,15 @@ export class RouteNotFound extends Schema.TaggedError<RouteNotFound>()("RouteNot
 export class InvalidRoutes extends Schema.TaggedError<InvalidRoutes>()("InvalidRoutes", {
   /** Each intent declared twice on one branch, with the ids of the routes that declare it. */
   intents: Schema.Array(Schema.Struct({ intent: Schema.String, routeIds: Schema.Array(RouteId) })),
+  /** Route ids that would make the published screen ambiguous. */
+  shared: Schema.optional(Schema.Array(RouteId)),
 }) {
   override get message() {
     const said = this.intents.map(({ intent, routeIds }) => `"${intent}" (${routeIds.join(", ")})`)
-    return `Un intent solo puede declararlo una ruta de cada rama. Repetidos: ${said.join("; ")}.`
+    return [
+      ...(said.length ? [`Un intent solo puede declararlo una ruta de cada rama. Repetidos: ${said.join("; ")}.`] : []),
+      ...(this.shared?.length ? [`Hay varias rutas con el mismo id: ${this.shared.join(", ")}.`] : []),
+    ].join(" ")
   }
 }
 
@@ -208,26 +212,23 @@ const messageOf = (error: unknown): string =>
     onNone: () => String(error),
   })
 
-/** The schema of `LoadFailed`, whose payload is `unknown`: what decoding gives. */
-export class LoadFailedSchema extends Schema.TaggedError<LoadFailedSchema>()("LoadFailed", {
+/** The constructor preserves the supplied error. Decoding at the schema boundary yields unknown. */
+export class LoadFailed<E = unknown> extends Schema.TaggedError<LoadFailed<unknown>>()("LoadFailed", {
   routeId: RouteId,
   error: Schema.Unknown,
 }) {
+  declare readonly error: E
+
+  constructor(props: { readonly _tag?: "LoadFailed"; readonly routeId: RouteId; readonly error: E }, options?: Schema.MakeOptions) {
+    super(props, options)
+  }
+
   override get message() {
     return messageOf(this.error)
   }
 }
 
-/** The loader failed with one of its declared, expected errors. */
-export interface LoadFailed<E = unknown> extends LoadFailedSchema {
-  readonly error: E
-}
-
-type LoadFailedClass = (new<E>(props: { readonly routeId: RouteId; readonly error: E }) => LoadFailed<E>) & typeof LoadFailedSchema
-
-/** Built with the error it carries, whose type it then has; the schema besides. The
- * class keeps what it is given, so the generic constructor says what it does. */
-export const LoadFailed = unsafeCoerce<LoadFailedClass>(LoadFailedSchema)
+export { LoadFailed as LoadFailedSchema }
 
 /** The loader died: a bug, not an expected failure. The cause is kept whole, and only
  * a real `Cause` decodes as one. */
@@ -246,7 +247,7 @@ export class LoadDefect extends Schema.TaggedError<LoadDefect>()("LoadDefect", {
 }
 
 /** Why a load failed, as a schema: what decodes it, its expected error `unknown`. */
-export const LoadError = Schema.Union([LoadFailedSchema, LoadDefect])
+export const LoadError = Schema.Union([LoadFailed, LoadDefect])
 /** Why a load failed, with the loader's own error type: the schema's type, typed by
  * the route (a schema cannot carry the app's type parameter). */
 export type LoadError<E> = LoadFailed<E> | LoadDefect
@@ -274,28 +275,23 @@ export class NavigationAborted extends Schema.TaggedError<NavigationAborted>()("
 }) {}
 
 
-/** The schema of `ActionFailed`, whose payload is `unknown`: what decoding gives. */
-export class ActionFailedSchema extends Schema.TaggedError<ActionFailedSchema>()("ActionFailed", {
+/** The constructor preserves the supplied error. Decoding at the schema boundary yields unknown. */
+export class ActionFailed<E = unknown> extends Schema.TaggedError<ActionFailed<unknown>>()("ActionFailed", {
   intent: Schema.String,
   error: Schema.Unknown,
 }) {
+  declare readonly error: E
+
+  constructor(props: { readonly _tag?: "ActionFailed"; readonly intent: string; readonly error: E }, options?: Schema.MakeOptions) {
+    super(props, options)
+  }
+
   override get message() {
     return messageOf(this.error)
   }
 }
 
-/** An action's own, expected failure: the server refused the change. */
-export interface ActionFailed<E = unknown> extends ActionFailedSchema {
-  readonly error: E
-}
-
-type ActionFailedClass =
-  & (new<E>(props: { readonly intent: string; readonly error: E }) => ActionFailed<E>)
-  & typeof ActionFailedSchema
-
-/** Built with the error it carries, whose type it then has; the schema besides. The
- * class keeps what it is given, so the generic constructor says what it does. */
-export const ActionFailed = unsafeCoerce<ActionFailedClass>(ActionFailedSchema)
+export { ActionFailed as ActionFailedSchema }
 
 /** A guard of the action or an enclosing layout refused the submitted operation. */
 export class ActionGuardFailed extends Schema.TaggedError<ActionGuardFailed>()("ActionGuardFailed", {
@@ -335,6 +331,6 @@ export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefe
 }
 
 /** Why an action failed, as a schema: what decodes it, its expected error `unknown`. */
-export const ActionError = Schema.Union([ActionFailedSchema, InvalidActionInput, ActionDefect, ActionGuardFailed, ActionRedirected])
+export const ActionError = Schema.Union([ActionFailed, InvalidActionInput, ActionDefect, ActionGuardFailed, ActionRedirected])
 /** Why an action failed, with its own error type: the schema's, typed by the action. */
 export type ActionError<E> = ActionFailed<E> | InvalidActionInput | ActionDefect | ActionGuardFailed | ActionRedirected

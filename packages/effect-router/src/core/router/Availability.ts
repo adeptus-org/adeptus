@@ -1,7 +1,7 @@
 import { Boolean as Bool, Effect, Option } from "effect"
 import { Store } from "../Store"
 import { dataKeyOf } from "./Addresses"
-import { dataCodecOf } from "./Loads"
+import { storageCodecOf, queryAt } from "./Loads"
 import type * as Shipped from "./Shipped"
 import type { Found } from "./State"
 
@@ -23,26 +23,27 @@ export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"
 
   /** Whether a read of the level finds something to draw without loading: memory (an
    * ordinary loader's too), or the storage its query is kept in. */
-  const held = (at: Found, url: URL) => store.holds(dataKeyOf(at, url), Option.getOrUndefined(dataCodecOf(at, url)))
+  const held = (at: Found, url: URL) => at.keyError
+    ? Effect.succeed(false) : store.holds(dataKeyOf(at, url), Option.getOrUndefined(storageCodecOf(at, url)))
 
   /** Whether a server's render answered the level for the first screen with what it
    * draws as it is: its `no-store` answer, or its failure. */
   const answered = (at: Found, url: URL) => {
     const key = dataKeyOf(at, url)
-    return Option.isSome(shipped.onceOf(key)) || Option.isSome(shipped.failureOf(key))
+    return Option.exists(queryAt(at, url), (asked) => Option.isSome(shipped.onceOf(key, asked)) || Option.isSome(shipped.failureOf(key, asked, at.route.id)))
   }
 
   /** Whether a page keeps what it shows through a reload, and loads behind it. */
   const keepsThroughReload = (page: Found, url: URL) =>
     Bool.match(page.route.persists, { onTrue: () => held(page, url), onFalse: () => Effect.succeed(false) })
 
-  const fromRender = (key: string, first: boolean) => first && shipped.wasShipped(key)
+  const fromRender = (at: Found, url: URL, first: boolean) => first && Option.exists(queryAt(at, url), (asked) => shipped.wasShipped(dataKeyOf(at, url), asked))
 
   /** Whether the activation forces the level's read to the network. Not a level of the
    * document's first screen that its own render shipped: that is the network's answer
    * for this very document, reloaded or not. */
   const forced = (at: Found, url: URL, activation: Activation) =>
-    activation.reloads && !activation.keeps && !fromRender(dataKeyOf(at, url), activation.first)
+    activation.reloads && !activation.keeps && !fromRender(at, url, activation.first)
 
   /** Whether the level can be drawn without the network under this activation. */
   const atHand = (at: Found, url: URL, activation: Activation) =>

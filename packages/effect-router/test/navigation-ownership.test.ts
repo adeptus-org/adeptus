@@ -132,7 +132,7 @@ it("settles redirects ending at a local fragment", () => run(Effect.provide(Effe
   expect(memory.entries()).toEqual(["/", "/#notes"])
 }), Session.anonymous)))
 
-it("removes per-entry listeners when the browser navigation scope closes", async () => {
+it("watches existing history entries immediately and removes their listeners when the scope closes", async () => {
   const entry = Object.assign(new EventTarget(), { key: "entry", id: "id", url: "https://example.test/" })
   const added = vi.spyOn(entry, "addEventListener")
   const removed = vi.spyOn(entry, "removeEventListener")
@@ -142,6 +142,7 @@ it("removes per-entry listeners when the browser navigation scope closes", async
     await Effect.runPromise(Effect.gen(function*() {
       const backend = yield* Navigation.Navigation
       yield* backend.listen({ claims: () => true, decide: () => Effect.never, dropped: () => {} })
+      expect(added).toHaveBeenCalledWith("dispose", expect.any(Function), { once: true })
       browser.dispatchEvent(new Event("currententrychange"))
       browser.dispatchEvent(new Event("currententrychange"))
       expect(added.mock.calls).toHaveLength(1)

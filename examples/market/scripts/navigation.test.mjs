@@ -1,14 +1,13 @@
 import assert from "node:assert/strict"
 import { it } from "node:test"
 import { createServer } from "node:http"
-import { apiOrigin, feed, product, trade } from "../test/support/coinbase.ts"
+import { feed, product, trade } from "../test/support/coinbase.ts"
 import { catalog, click, detail, inBrowsers, live } from "./browser.mjs"
-import { fixtures } from "./fixtures.mjs"
 
 inBrowsers((current) => {
   it("espera el payload SSR fraccionado e hidrata antes de completar el documento", { timeout: 25000 }, async () => {
-    const { page, base } = current()
-    const calls = await fixtures(page)
+    const { page, base, fixtures } = current()
+    const calls = fixtures()
     const sending = Promise.withResolvers()
     // Hold the document open while Vite serves the real async entry and its dependencies.
     const server = createServer((request, response) => {
@@ -53,9 +52,9 @@ inBrowsers((current) => {
   })
 
   it("muestra el fallo crítico en el enlace de origen y reintenta sin duplicar el historial", async () => {
-    const { page, base } = current()
+    const { page, base, fixtures } = current()
     let failStats = true
-    const calls = await fixtures(page, (url) => {
+    const calls = fixtures((url) => {
       if (failStats && url.pathname.endsWith("/stats")) return { status: 503 }
     })
     await page.goto(base + catalog)
@@ -71,16 +70,16 @@ inBrowsers((current) => {
     await page.waitForFunction(() => document.querySelector('[data-testid="detail"] [data-trade-id="97"]'))
     assert.equal(new URL(page.url()).pathname, detail)
     assert.equal(await page.evaluate(() => navigation.entries().length), entries + 1)
-    assert.equal(calls.filter((path) => path === "/products/BTC-USD").length, 1)
+    assert.equal(calls.filter((path) => path === "/products/BTC-USD").length, 2, "each request for the composed detail has a fresh server Store")
     assert.equal(calls.filter((path) => path.endsWith("/stats")).length, 2)
   })
 
   it("recibe un recurso tardío de BTC mientras muestra ETH y lo reutiliza al volver", async () => {
-    const { page, base } = current()
+    const { page, base, fixtures } = current()
     const release = Promise.withResolvers()
     const btcTrades = "/products/BTC-USD/trades"
     const ethDetail = "/public-demo/item/ETH-USD"
-    const calls = await fixtures(page, async (url) => {
+    const calls = fixtures(async (url) => {
       if (url.pathname === btcTrades) {
         await release.promise
         return { json: [trade(101)] }
@@ -93,7 +92,7 @@ inBrowsers((current) => {
       await click(page.locator(`.page a[href="${catalog}"]`).first())
       await click(page.locator(`a.pair[href="${ethDetail}"]`))
       await page.locator('[data-trade-id="202"]').waitFor()
-      const arrived = page.waitForResponse((r) => r.url().startsWith(apiOrigin + btcTrades))
+      const arrived = page.waitForResponse((r) => new URL(r.url()).pathname === "/public-demo/_data/trades" && r.url().includes("BTC-USD"))
       release.resolve()
       await (await arrived).finished()
       assert.equal(await page.getByTestId("detail").locator("h1").textContent(), "ETH-USD")

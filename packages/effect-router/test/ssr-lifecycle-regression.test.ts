@@ -506,7 +506,7 @@ it("releases the requestLayer's services even when stopping the render's router 
   expect(events).toEqual(["request service released"])
 })
 
-it("runs each guard once and supplies its Context to its owner's streamed resources", async () => {
+it.each(["cold", "stale"])("runs each guard once for a %s streamed resource, including late revalidation", async (cached) => {
   let guards = 0
   const home = Route.define({
     id: "guarded",
@@ -522,10 +522,17 @@ it("runs each guard once and supplies its Context to its owner's streamed resour
     router: routerOf([{ path: "/", route: home }]),
     pages: { guarded: { views: { ready: ({ data, document }) => document.createTextNode(data) } } },
   }), {
-    requestLayer: () => Headline.toLayer(() => Effect.succeed("headline")),
+    requestLayer: () => Layer.merge(Headline.toLayer(() => Effect.succeed("headline")), Layer.effectDiscard(Effect.gen(function*() {
+      if (cached === "stale") {
+        const store = yield* Store.Store
+        yield* store.adopt(Detail.keyOf({})!, "old detail", { lifetime: { freshFor: 0, usableFor: null } })
+      }
+    }))),
   }), shell)
   const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { headers: { "x-request": "from guard" } })), Session.anonymous))
-  expect(await response.text()).toContain('"value":"from guard"')
+  const body = await response.text()
+  expect(body).toContain('"value":"from guard"')
+  expect(body).not.toContain('"value":"old detail"')
   expect(guards).toBe(1)
 })
 

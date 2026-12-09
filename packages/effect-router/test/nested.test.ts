@@ -35,6 +35,7 @@ function teams() {
   const team = Route.define({
     id: "team",
     params,
+    dataSchema: Schema.String,
     key: ({ params }) => `team:${params.t}`,
     load: ({ params }) => slow(`team ${params.t}`),
     onLoadError: () => "destination",
@@ -99,7 +100,7 @@ describe("nested routes", () => {
       Effect.gen(function*() {
         yield* router.navigate("/teams/1/settings")
         const page = router.snapshot().screen.screenId
-        yield* router.store.set(Store.key<string>("team:1"), "renamed")
+        yield* router.store.set(Store.key("team:1", Schema.String), "renamed")
         yield* router.changes.pipe(
           Stream.filter(({ screen }) => screen._tag === "Ready" && screen.layouts[0]?.data === "renamed"),
           Stream.runHead,

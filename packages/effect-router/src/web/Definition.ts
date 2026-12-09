@@ -1,13 +1,11 @@
-import { Array as Arr, Boolean as Bool, Effect, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Effect } from "effect"
 import type { Context } from "effect"
-import type { AnyRoute, AsLayout, ErrorOf, HrefArgs, HrefError, RouteTree } from "../core/Route"
-import { flatten } from "../core/Route"
-import type { Router as RouterService, ServiceClass } from "../core/Router"
-import type { RouteId } from "../core/Ids"
-import { unsafeCoerce } from "../core/coerce"
+import type { AnyRoute, AsLayout, ErrorOf, RouteTree } from "../core/Route"
+import { flatten, rootsOf, sharedRouteIds } from "../core/Route"
+import type { RouterOf, ServiceClass } from "../core/Router"
 import { InvalidPages } from "./Page"
 import type { Spec } from "./Page"
-import { erase, fromEntries } from "./View"
+import { pagesRegistry } from "./ViewRegistry"
 import type { Draw, ErrorViewProps, View, Views, ViewTools } from "./View"
 import type { NotFoundProps } from "./defaults"
 
@@ -45,17 +43,17 @@ export interface Screens<Routes extends AnyRoute> {
 export interface Definition<Routes extends AnyRoute, Services = unknown, Reads = unknown, PR = never, Layouts extends AnyRoute = AnyRoute, Self = unknown> {
   readonly _tag: "WebRouterDefinition"
   /** Its router: what the client's Layer builds, and whoever needs it asks for. */
-  readonly router: Context.Service<Self, RouterService<Routes | AsLayout<Layouts>>>
+  readonly router: Context.Service<Self, RouterOf<Routes, Services, Reads, Layouts>>
   /** Its routes, each at its path: what the router matches and links with. */
   readonly tree: RouteTree<Routes, Services, Reads, Layouts>
   /** The pages, made for each mount or request. */
   readonly pages: Effect.Effect<PagesOf<Routes>, never, PR>
-  readonly screens: Screens<Routes>
+  readonly screens: Screens<Routes | AsLayout<Layouts>>
   /** A route's address in this app, before it is mounted: from its params and
    * `{ search }`. Throws what `hrefResult` says. */
-  readonly href: <R extends Routes>(route: R, ...args: HrefArgs<R>) => string
-  readonly hrefResult: <R extends Routes>(route: R, ...args: HrefArgs<R>) => Result.Result<string, HrefError>
-  readonly link: <R extends Routes>(route: R, ...args: HrefArgs<R>) => Effect.Effect<string, HrefError>
+  readonly href: RouteTree<Routes>["href"]
+  readonly hrefResult: RouteTree<Routes>["hrefResult"]
+  readonly link: RouteTree<Routes>["link"]
 }
 
 /** The routes of an app, its layouts marked as its tree mounts them: what its router
@@ -112,7 +110,7 @@ export const define = <
   definition: {
     readonly router: ServiceClass<Self, Id, Routes, Services, Reads, Layouts>
     readonly pages: (P & NoExtra<Routes, P>) | Effect.Effect<P & NoExtra<Routes, P>, never, PR>
-    readonly screens?: Screens<Routes>
+    readonly screens?: Screens<Routes | AsLayout<Layouts>>
   },
 ): Definition<Routes, Services, Reads, PR, Layouts, Self> => {
   const tree = definition.router.tree
@@ -128,12 +126,6 @@ export const define = <
   }
 }
 
-/** A page as the table holds it, whatever its route. */
-interface AnySpec {
-  readonly views: Parameters<typeof erase>[0]
-  readonly transitions?: Spec<AnyRoute>["transitions"]
-}
-
 /**
  * The table the outlet and the transitions read, from the pages: one for each route of
  * the tree, its layouts and their children included. The types say so already; this
@@ -145,24 +137,17 @@ export const tableOf = <Routes extends AnyRoute>(
   pages: PagesOf<Routes>,
 ): Effect.Effect<Views<Routes>, InvalidPages> =>
   Effect.suspend(() => {
-    const mounted = flatten(tree.mounted)
-    // Read as any route's pages: each was typed by its route by `define`.
-    const given = new Map<RouteId, AnySpec>(Object.entries(unsafeCoerce<Readonly<Record<string, AnySpec>>>(pages)))
+    const mounted = flatten(rootsOf(tree))
+    const given = new Set(Object.keys(pages))
     const ids = Arr.dedupe(mounted.map((route) => route.id))
     const found = {
       // An id is what the router's state and the pages are keyed by: one route each.
-      shared: ids.filter((id) => mounted.filter((route) => route.id === id).length > 1),
+      shared: sharedRouteIds(mounted),
       missing: ids.filter((id) => !given.has(id)),
       extra: [...given.keys()].filter((id) => !ids.includes(id)),
     }
     return Bool.match(Object.values(found).every((wrong) => wrong.length === 0), {
       onFalse: () => Effect.fail(new InvalidPages(found)),
-      onTrue: () =>
-        Effect.succeed(fromEntries<Routes>(
-          // Each page's views, held erased in the table.
-          Arr.getSomes(ids.map((id) =>
-            Option.map(Option.fromNullishOr(given.get(id)), (page) => [id, { view: erase(page.views), ...page.transitions }] as const)
-          )),
-        )),
+      onTrue: () => Effect.succeed(pagesRegistry(tree, pages)),
     })
   })

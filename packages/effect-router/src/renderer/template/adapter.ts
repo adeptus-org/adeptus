@@ -1,8 +1,7 @@
 import { Boolean as Bool, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Result } from "effect"
-import { unsafeCoerce } from "../../core/coerce"
 import type { AnyReadyProps, View, ViewTools } from "../../web/View"
-import type { ServerViewInput, ServerViewTarget, ViewRendererShape } from "../ViewRenderer"
-import { ViewNotRendered } from "../ViewRenderer"
+import type { ServerView, ServerViewInput, ServerViewTarget, ViewRendererShape } from "../ViewRenderer"
+import { ViewNotRendered } from "../ViewNotRendered"
 import { describe, isTemplate, renderOf, renderTemplate, scopeOf } from "./Template"
 import type { BranchCache, TemplateView, Writing } from "./Template"
 import { mountDescription } from "./TemplateDom"
@@ -49,7 +48,7 @@ export const templateRenderer: ViewRendererShape = {
           onNone: () => atEdge(Result.fail(new ViewNotRendered({ family: other.family }))),
         }),
     }),
-  render: (view: View<never>, input: ServerViewInput, target: ServerViewTarget) =>
+  render: <Input extends ServerViewInput>(view: ServerView<NoInfer<Input>>, input: Input, target: ServerViewTarget) =>
     Match.valueTags(view, {
       // Its own DOM code needs a document: written by `DocumentShell.layerDom`, if at all.
       DomView: () => Effect.succeedNone,
@@ -57,7 +56,7 @@ export const templateRenderer: ViewRendererShape = {
         Option.match(Option.liftPredicate(other, isTemplate), {
           onNone: () => Effect.succeedNone,
           // The router hands each view its own route's input, held here as any route's.
-          onSome: (template) => Effect.asSome(Effect.fromResult(renderTemplate(template, unsafeCoerce<never>(input), target))),
+          onSome: (template) => Effect.asSome(Effect.fromResult(renderTemplate(template, input, target))),
         }),
     }),
 }

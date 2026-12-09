@@ -2,7 +2,6 @@ import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, MutableRef
 import type { NavigationId } from "../Ids"
 import { runGuards } from "../Route"
 import type { GuardedRoute, MountedRoute } from "../Route"
-import { unsafeCoerce } from "../coerce"
 import type { Generation } from "./Generations"
 import type { Owner } from "./Owners"
 import { layoutsOf } from "./State"
@@ -60,8 +59,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       ))
 
   const guardBranch = Effect.fnUntraced(function*(branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) {
-    const reused = new Map<GuardedRoute, Context.Context<never>>()
-    const reuse = <A>(at: Found, context: Context.Context<never>, then: A) => {
+    const reused = new Map<GuardedRoute, Context.Context<Services>>()
+    const reuse = <A>(at: Found, context: Context.Context<Services>, then: A) => {
       reused.set(at, context)
       return then
     }
@@ -82,7 +81,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const scopesOf = (at: Found, parents: ReadonlyArray<Scope.Closeable>): Effect.Effect<ReadonlyArray<Scope.Closeable>> =>
       // What a server's render already acquired for the first screen is used as it is.
       Option.match(Option.filter(Option.fromNullishOr(deps.initialGuards?.get(at.route)), () => initial), {
-        onSome: (context) => Effect.sync(() => reuse(at, context, parents)),
+        onSome: (context) => Effect.sync(() => reuse(at, Context.merge(services, context), parents)),
         onNone: () =>
           Bool.match(at.route.guards.length > 0, {
             onTrue: () => guardedUnder(at, parents),
@@ -92,7 +91,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     yield* Effect.reduce(branch, (): ReadonlyArray<Scope.Closeable> => [], (parents, at) =>
       Effect.tap(scopesOf(at, parents), (parents) => Effect.sync(() => branches.set(at, parents))))
     return yield* runGuards(branch, url, services, (at) => reused.get(at),
-      (at, context) => guarded.set(at, unsafeCoerce<Context.Context<Services>>(context)),
+      (at, context) => guarded.set(at, context),
       (at) => branchesOf(at).at(-1),
     ).pipe(Scope.provide(attempt))
   })

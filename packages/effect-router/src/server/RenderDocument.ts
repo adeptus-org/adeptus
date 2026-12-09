@@ -1,0 +1,381 @@
+import { Array as Arr, Boolean as Bool, Cause, Context, Data, Effect, Match, MutableHashSet, Option, Scope } from "effect"
+import type { RouteId, ScreenId } from "../core/Ids"
+import * as Query from "../core/Query"
+import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../core/Route"
+import type { AnyRoute, AsLayout, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../core/Route"
+import { boundResource, queryOfResource } from "../core/RouteQuery"
+import { makeInitial } from "../core/Router"
+import type { LevelRead } from "../core/router/Loads"
+import * as Renderer from "../core/Renderer"
+import type { ServerPayload, ShippedEntry } from "../core/ServerPayload"
+import { SessionIdentity } from "../core/Session"
+import type * as Store from "../core/Store"
+import { LoadDefect, RouteNotFound } from "../core/errors"
+import type { InvalidRoutes, LoadError } from "../core/errors"
+import { viewKeys } from "../core/router/Addresses"
+import { resourceAnswer } from "../core/router/Failures"
+import { Screen } from "../core/router/State"
+import type { FailedScreen, ReadyScreen } from "../core/router/State"
+import { appServices } from "../core/services"
+import type { Navigation } from "../navigation/Navigation"
+import { ViewRenderer } from "../renderer/ViewRenderer"
+import { tableOf } from "../web/Definition"
+import type { Definition } from "../web/Definition"
+import { Dom } from "../web/Dom"
+import { Outlet } from "../web/Outlet"
+import type { InvalidPages } from "../web/Page"
+import type { ViewTools } from "../web/View"
+import { lookupFor } from "../web/ViewRegistry"
+import * as defaults from "../web/defaults"
+import { complete, DEFAULT_STREAM_TIMEOUT, done, streaming } from "./DocumentResponse"
+import type { Pending, Reply } from "./DocumentResponse"
+import { branchEntry, entryOf, failureOf, onceAnswers, RenderIds, secret, serializePayload, shipped, SPENT, tellRedacted } from "./RenderPayload"
+import type { Queried } from "./RenderPayload"
+import { loadingResources, writeScreen } from "./RenderScreen"
+import type { DocumentScreen, Drawn, ResourceStates, RouteRegion } from "./RenderScreen"
+import { unlessInterrupted } from "./Request"
+import type { HandlerOptions } from "./ServerRouter"
+import * as Shell from "./Shell"
+import { DocumentShell } from "./Shell"
+
+/** A screen's status when the app says none. */
+const statusOf: { readonly [Kind in ServerPayload["screen"]]: number } = {
+  NotFound: 404,
+  Invalid: 400,
+  Failed: 500,
+  Loading: 200,
+  Ready: 200,
+}
+
+/** A guard's refusal: an error of its own is 403, a defect 500. */
+const refusalStatus = (cause: Cause.Cause<unknown>) =>
+  Bool.match(Cause.hasFails(cause), { onTrue: () => 403, onFalse: () => 500 })
+
+/** What a first screen has besides its data: nothing the server draws (it is loading,
+ * or its address is none of a route's), the failure of its load, or the states of its
+ * resources, with the entries shipped now and those that follow. */
+type Beyond = Data.TaggedEnum<{
+  Nothing: {}
+  Failed: { readonly entry: Option.Option<ShippedEntry> }
+  Resources: {
+    readonly states: ReadonlyMap<RouteId, ResourceStates>
+    readonly entries: ReadonlyArray<ShippedEntry>
+    readonly pending: ReadonlyArray<Pending>
+  }
+}>
+const Beyond = Data.taggedEnum<Beyond>()
+
+const nothingMore: Effect.Effect<Beyond> = Effect.succeed(Beyond.Nothing())
+
+const sameKey = (a: { readonly key: string }, b: { readonly key: string }) => a.key === b.key
+
+/**
+ * The page for a request, run in the request's scope, with its history and its store.
+ * One decision a step, each ending the reply or handing on to the next: no route has
+ * the address (404); its address does not decode (400); a guard leads elsewhere (302)
+ * or refuses (403, 500); its data is not all a query's (the client loads it); and
+ * otherwise the screen is loaded and drawn here.
+ */
+export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
+  options: HandlerOptions<Routes | AsLayout<Layouts>>,
+  request: Request,
+  routerScope: Scope.Scope,
+  told: MutableHashSet.MutableHashSet<string>,
+  nonce: string | undefined,
+): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | SessionIdentity | Store.Store | Navigation | Scope.Scope | DocumentShell> =>
+  Effect.gen(function*() {
+    const url = new URL(request.url)
+    const render = yield* (yield* RenderIds).next
+    // The session the request is for, as the app provides it (`Session.fixed`, say): its
+    // `requestLayer`'s, before the caller's.
+    const identity = yield* (yield* SessionIdentity).current
+    // The app's pages, made now, in the request's scope and with its services: a table
+    // of this request's own.
+    const views = yield* tableOf(app.tree, yield* app.pages)
+    const lookup = lookupFor(app.tree, views)
+    const template = yield* DocumentShell
+    const shell = nonce === undefined ? template : Shell.withNonce(template, nonce)
+    const fallbacks = defaults.fallbacksOf(app.screens)
+    const renderer = yield* ViewRenderer
+    const tools: Pick<ViewTools, "url" | "href"> = { url, href: hrefIn.bind(undefined, app.tree) }
+    const dataKey = viewKeys(rootsOf(app.tree))
+    type AppScreen = DocumentScreen<ErrorOf<Routes | AsLayout<Layouts>>>
+    const drawViews = (screen: AppScreen, resources: ReadonlyMap<RouteId, ResourceStates> = new Map()) =>
+      writeScreen(renderer, screen, lookup, fallbacks, tools, render, resources, dataKey).pipe(
+        Effect.catchCause(unlessInterrupted((cause) =>
+          Effect.as(Effect.logWarning("The view could not be drawn on the server.", cause), Option.none<Drawn>()))),
+      )
+    /** The client will load its own data. A marked shell can still have the screen drawn. */
+    const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: RouteId | null, initial: Option.Option<AppScreen>) => {
+      const payload: ServerPayload = {
+        href: url.pathname + url.search, status, screen, routeId, rendered: false, render, identity, entries: [], pending: [],
+      }
+      return Match.valueTags(shell, {
+        Marked: (marked) =>
+          Effect.map(
+            Option.match(initial, { onNone: () => Effect.succeedNone, onSome: (first) => drawViews(first) }),
+            (drawn) => complete(Shell.write(marked, {
+              html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
+              payload: serializePayload({ ...payload, rendered: Option.isSome(drawn) }),
+              tail: "None",
+            }, nonce), status),
+          ),
+        Parsed: (parsed) => Effect.map(parsed.parse, (dom) => complete(Shell.writeParsed(dom, serializePayload(payload), false, nonce), status)),
+      })
+    }
+    // Asking a route which query its data is runs nothing.
+    const queriedAt = (at: DecodedMatch): Option.Option<Queried> =>
+      Option.map(at.route.queryOf(at.params, url, at.search), (query) => ({ at, query }))
+    const keyAt = ({ at }: Queried) => at.route.keyOf(at.params, url, at.search)
+
+    // The branch's guards, before the first byte and before anything loads: a redirect
+    // is a 302; a refusal goes to the client, which shows it (403, or 500 for a defect).
+    const guarded = Effect.fnUntraced(function*(page: DecodedMatch, branch: ReadonlyArray<DecodedMatch>) {
+      // Without this fiber's Scope and span, as the router keeps them: a load they are
+      // provided to runs in its own scope, under its own span.
+      // Its tree too: what a guard's redirect to a route finds its address in.
+      const services = Context.add(appServices(yield* Effect.context<Reads>()), CurrentTree, Option.some<RouteTree>(app.tree))
+      const given = new Map<MountedRoute, Context.Context<never>>()
+      const outcome = yield* runGuards(branch, url, services, undefined, (at, context) => given.set(at.route, context))
+      return yield* Match.value(outcome).pipe(
+        Match.tag("Redirect", ({ href }) =>
+          Effect.succeed(done(new Response(null, { status: 302, headers: { location: new URL(href, url).href } })))),
+        Match.tag("Refused", ({ at, cause }) => clientOnly(refusalStatus(cause), "Failed", at.id, Option.none())),
+        Match.tag("Open", () => queried(page, branch, given)),
+        Match.exhaustive,
+      )
+    })
+
+    // Decided from the routes before anything loads: a screen whose data is not all a
+    // query's could not be drawn by the client without the network, so the server
+    // loads none of it (a load here would be paid and thrown away), and the client
+    // loads it once. One whose schema holds a `Schema.Redacted` never leaves the
+    // server either: the client draws that screen and loads it.
+    const queried = Effect.fnUntraced(function*(
+      page: DecodedMatch, branch: ReadonlyArray<DecodedMatch>, given: ReadonlyMap<MountedRoute, Context.Context<never>>,
+    ) {
+      const queries = branch.map(queriedAt)
+      const secrets = Arr.getSomes(queries).filter(({ query }) => secret(query))
+      yield* tellRedacted(told, secrets.map(({ query }) => query))
+      return yield* Option.match(Option.filter(Option.all(queries), () => secrets.length === 0), {
+        onNone: () => clientOnly(200, "Loading", page.route.id, Option.some({ _tag: "Loading", routeId: page.route.id, params: page.params, search: page.search })),
+        onSome: (levels) => rendered(levels, given),
+      })
+    })
+
+    // Every route of the screen reads a query: loaded here, and drawn whether it is
+    // Ready or Failed (its error view, with the status the app says).
+    const rendered = Effect.fnUntraced(function*(
+      branch: ReadonlyArray<Queried>, given: ReadonlyMap<MountedRoute, Context.Context<never>>,
+    ) {
+      // Draws at once, once the views' code is here: a lazy view loads before the commit.
+      const drawing: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
+      // The resources that are queries start as soon as their route's data is here,
+      // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
+      const started = new Map<string, Effect.Effect<Store.CacheRead, typeof LoadError.Type>>()
+      // The read each level of a Ready screen was decided with, by screen: the one drawn
+      // says which of its answers nobody may keep.
+      const readsOf = new Map<ScreenId, ReadonlyArray<LevelRead>>()
+      // Built for one render, which runs no action: what only the routes' actions use
+      // is never read, so the server asks for what reading them needs alone.
+      const router = yield* makeInitial({
+        routes: app.tree,
+        resources: false,
+        onResourceStarted: (key, answer) => started.set(key, answer),
+        onScreenReads: (screenId, reads) => readsOf.set(screenId, reads),
+      }, given).pipe(
+        Effect.provideService(Renderer.Renderer, drawing),
+        // Acquire the router's subscriptions in the render scope.
+        Effect.provideService(Scope.Scope, routerScope),
+      )
+      yield* router.firstScreen
+      const state = router.snapshot()
+      const screen = state.screen
+      const defect = Option.flatMap(Option.liftPredicate(screen, Screen.isAnyOf(["Failed"])), (failed) =>
+        Option.liftPredicate(failed.error, (error): error is LoadDefect => error._tag === "LoadDefect"))
+      yield* Effect.forEach(Option.toArray(defect), (error) =>
+        Effect.logError("The server could not load route " + screen.routeId, error.cause))
+      // The state the router keeps, read typed by the routes it was built with.
+      const status = Option.getOrElse(
+        Option.flatMap(Option.fromNullishOr(options.status), (said) => said(state)),
+        () => statusOf[screen._tag],
+      )
+
+      // Only the entries this screen reads, each encoded with its own query's JSON codec
+      // and with the time it may still be used: nothing else the store holds goes out.
+      const screenReads = screen._tag === "Ready" ? readsOf.get(screen.screenId) ?? [] : undefined
+      const ofBranch = Arr.getSomes(yield* Effect.forEach(
+        Arr.dedupeWith(branch.map((level) => ({ key: keyAt(level), query: level.query })), sameKey),
+        branchEntry(router.store, screenReads),
+      ))
+
+      // A first screen whose load failed: the failure of the level that failed goes with it, so
+      // the client draws the same error view without asking again. An error its query
+      // declares, encoded with that query's `error`; a defect, as a bare marker.
+      const failure = (failed: typeof FailedScreen.Type): Effect.Effect<Option.Option<ShippedEntry>> =>
+        Option.match(Arr.findFirst(branch, ({ at }) => at.route.id === failed.routeId), {
+          onNone: () => Effect.succeedNone,
+          onSome: (level) => Effect.map(
+            Match.value(failed.error).pipe(
+              Match.tag("LoadFailed", ({ error }) => failureOf(level.query, error)),
+              Match.tag("LoadDefect", () => Effect.succeedSome<ShippedEntry["result"]>({ _tag: "Defect" })),
+              // Views the server could not have: nothing of the data failed, so nothing goes.
+              Match.tag("ViewUnavailable", () => Effect.succeedNone),
+              Match.exhaustive,
+            ),
+            Option.map((result) => entryOf(keyAt(level), level.query, SPENT, result, [])),
+          ),
+        })
+
+      // A Ready screen's resources that are queries: shipped now if the store holds them
+      // fresh, or loaded here and sent later. A resource that is an Effect is the client's.
+      const resources = Effect.fnUntraced(function*(ready: typeof ReadyScreen.Type): Effect.fn.Return<Beyond> {
+        const parts = [...ready.layouts, ready]
+        const asked = parts.flatMap((part) =>
+          Object.entries(part.resources).flatMap(([name, state]) => {
+            const query = queryOfResource(state)
+            return query ? [{ part, name, query }] : []
+          }))
+        const queries = asked.map(({ query }) => query)
+        yield* tellRedacted(told, queries.filter(secret))
+        const open = asked.filter(({ query }) => !secret(query))
+        // One whose arguments name no entry is left to the client.
+        const keyed = Arr.getSomes(yield* Effect.forEach(open, (one) =>
+          Effect.option(Effect.map(Query.entryKey(one.query.source.definition, one.query.args), (key) => ({ ...one, key })))))
+        const withBranch = new Set(ofBranch.map(({ entry }) => entry.key))
+        const news = Arr.dedupeWith(keyed, sameKey).filter(({ key }) => !withBranch.has(key))
+        const isFresh = ({ key }: { readonly key: string }) => Option.exists(router.store.peek(key), (held) => !held.stale)
+        const fresh = news.filter(isFresh)
+        const freshKeys = new Set(fresh.map(({ key }) => key))
+        const late = news.filter(({ key }) => !freshKeys.has(key))
+        const entries = Arr.getSomes(yield* Effect.forEach(fresh, ({ key, query }) => shipped(router.store, key, query)))
+        // Use the same eligible snapshot for the initial HTML and payload. An early
+        // read can finish between firstScreen and serialization, or fail its codec.
+        const included = new Map([...ofBranch, ...entries].map(({ entry, data }) => [entry.key, data]))
+        const states = new Map(parts.map((level) => [level.routeId, {
+          ...loadingResources(level),
+          ...Object.fromEntries(keyed
+            .filter(({ part, key }) => part === level && included.has(key))
+            .map(({ name, key, query }) => [name, boundResource(query, { _tag: "Ready", value: included.get(key) })])),
+        }]))
+        const pending = late.map(({ part, name, key, query }): Pending => ({
+          bindings: keyed.filter((binding) => binding.key === key).map(({ part, name, query }) => ({ routeId: part.routeId, name, query })),
+          key,
+          query,
+          read: resourceAnswer(started.get(key) ?? router.readResource(part, url, name, query), part.routeId, query.source.definition),
+        }))
+        return Beyond.Resources({ entries: entries.map(({ entry }) => entry), pending, states })
+      })
+
+      const beyond = yield* Screen.match({
+        Ready: resources,
+        Failed: (failed) => Effect.map(failure(failed), (entry) => Beyond.Failed({ entry })),
+        Loading: () => nothingMore,
+        Invalid: () => nothingMore,
+        NotFound: () => nothingMore,
+      })(screen)
+      const late = Beyond.$match(beyond, {
+        Nothing: () => [],
+        Failed: () => [],
+        Resources: ({ pending }) => pending,
+      })
+
+      const payload: ServerPayload = {
+        render,
+        identity,
+        href: screen.href,
+        status,
+        screen: screen._tag,
+        routeId: screen.routeId,
+        rendered: false,
+        entries: [...ofBranch.map(({ entry }) => entry), ...Beyond.$match(beyond, {
+          Nothing: () => [],
+          Failed: ({ entry }) => Option.toArray(entry),
+          Resources: ({ entries }) => entries,
+        })],
+        pending: late.map(({ key, query }) => ({ key, query: query.source.definition.name })),
+      }
+      // The no-store answers the Ready screen was decided with, each under its query's key,
+      // encoded with its `success` codec: shipped once, for that screen, if it is drawn.
+      // A key two levels read with different answers is left out (neither is the one):
+      // the client loads it. One the store holds (cacheable) goes as an entry instead.
+      const initialData = screenReads
+        ? yield* onceAnswers(screenReads, branch, payload)
+        : []
+      /** What goes with a payload whose screen is drawn: the no-store answers it was drawn with. */
+      const drawnWith = (drawn: boolean) =>
+        Bool.match(drawn && initialData.length > 0, { onTrue: () => ({ initialData }), onFalse: () => ({}) })
+
+      // Whether the screen can be drawn here, and with which states of its resources.
+      const drawable = Beyond.$match(beyond, {
+        Nothing: () => Option.none<ReadonlyMap<RouteId, ResourceStates>>(),
+        Failed: () => Option.some(new Map()),
+        Resources: ({ states }) => Option.some(states),
+      })
+      const written = yield* Match.valueTags(shell, {
+        Marked: (marked) => Effect.map(
+          Option.match(drawable, { onNone: () => Effect.succeedNone, onSome: (states) => drawViews(screen, states) }),
+          (drawn) => {
+            const regions = Option.match(drawn, { onNone: () => [], onSome: (one) => one.regions })
+            return {
+              regions,
+              parts: Shell.write(marked, {
+                html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
+                payload: serializePayload({ ...payload, rendered: Option.isSome(drawn), ...drawnWith(Option.isSome(drawn)) }),
+                tail: Shell.tailOf(late.length > 0, regions.length > 0),
+              }, nonce),
+            }
+          },
+        ),
+        Parsed: (parsed) => Effect.gen(function*() {
+          const dom = yield* parsed.parse
+          const root = Option.fromNullishOr(dom.document.querySelector<HTMLElement>(parsed.root))
+          // Drawn and read in one go, the outlet mounted in a scope of its own: its unmount
+          // empties the element, so the HTML is read before. The views draw with this
+          // request's own document (`ViewTools.document`), never the global scope's, so
+          // requests drawn at once never share one. A view that throws is a defect, and the
+          // client draws that screen instead.
+          const draw = (into: HTMLElement) =>
+            Effect.scoped(Effect.map(
+              Outlet.mount(router, into, views, fallbacks),
+              () => into.innerHTML,
+            )).pipe(Effect.provide(Dom.layer({ document: dom.document, base: () => url })))
+          const html = yield* Option.match(Option.filter(root, () => Option.isSome(drawable)), {
+            onNone: () => Effect.succeedNone,
+            onSome: (into) => Effect.matchCauseEffect(draw(into), {
+              onSuccess: (html) => Effect.succeedSome(html),
+              onFailure: (cause) => Effect.as(
+                Effect.logWarning("The screen could not be drawn on the server; the client draws it.", cause),
+                Option.none<string>(),
+              ),
+            }),
+          })
+          for (const into of Option.toArray(root)) into.innerHTML = Option.getOrElse(html, () => "")
+          return {
+            regions: Arr.empty<RouteRegion>(),
+            parts: Shell.writeParsed(dom, serializePayload({ ...payload, rendered: Option.isSome(html), ...drawnWith(Option.isSome(html)) }), late.length > 0, nonce),
+          }
+        }),
+      })
+      return yield* Arr.match(late, {
+        onEmpty: () => Effect.succeed(complete(written.parts, status)),
+        onNonEmpty: (pending) =>
+          streaming({
+            document: written.parts, payload, pending, regions: written.regions, store: router.store,
+            timeout: options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT, nonce,
+          }),
+      })
+    })
+
+    const found = yield* matchChain(rootsOf(app.tree), url)
+    return yield* Option.match(found, {
+      onNone: () => clientOnly(404, "NotFound", null, Option.some({ _tag: "NotFound", routeId: null, error: new RouteNotFound({ href: url.pathname + url.search }) })),
+      // Its address is decoded, which runs no loader, for its status.
+      onSome: ({ page, layouts }) =>
+        Match.valueTags(page, {
+          Decoded: (decoded) => guarded(decoded, [...layouts, decoded]),
+          Invalid: (invalid) => clientOnly(400, "Invalid", invalid.route.id, Option.some({ _tag: "Invalid", routeId: invalid.route.id, error: invalid.error })),
+        }),
+    })
+  })

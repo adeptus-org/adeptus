@@ -1,33 +1,30 @@
-import { Array as Arr, Boolean as Bool, Cause, Duration, Effect, Equal, FiberSet, MutableRef, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Duration, Effect, FiberSet, MutableRef, Option, Result } from "effect"
 import type { Scope } from "effect"
 import type { ServerPayload } from "../core/ServerPayload"
 import type { RouteId } from "../core/Ids"
-import { ActionStatus } from "../core/Route"
-import type { AnyRoute, LinkStatus } from "../core/Route"
-import { key as storeKey } from "../core/Store"
-import type { PageInfo, SubmitStatus, Views, ViewTools } from "./View"
-import { withLifetime } from "./View"
-import { actionKeyOf } from "../core/router/Addresses"
-import { LinkState } from "../core/router/State"
+import { rootsOf } from "../core/Route"
+import type { AnyRoute, AsLayout, ErrorOf } from "../core/Route"
+import type { Views } from "./View"
+import { lookupFor } from "./ViewRegistry"
+import { end, ended, mountWithListeners, pageInfo, toolsFor } from "./ViewListeners"
+import type { Listeners, ScreenShown } from "./ViewListeners"
+export { resubmit } from "./ViewListeners"
+import { viewKeys } from "../core/router/Addresses"
 import type { Router } from "../core/Router"
-import type { ActionRun, ActionRunStatus, LayoutScreen, RouterState } from "../core/router/State"
-import { unsafeCoerce } from "../core/coerce"
+import type { LayoutScreen, RouterState } from "../core/router/State"
 import { detached } from "../core/services"
-import { viewScope } from "../renderer/Markers"
+import { voidTags } from "../renderer/Html"
+import { slotAttributes, viewScope, withChildSlot } from "../renderer/Markers"
 import type { ViewKind } from "../renderer/Markers"
 import { ViewRenderer } from "../renderer/ViewRenderer"
-import { Dom, isElement, isFocusable, isForm, isParent, isSubmitter } from "./Dom"
+import { Dom, isElement, isFocusable, isParent } from "./Dom"
 import * as Marks from "./Marks"
 import { contentOf, FramePlan, plan, Plan, told } from "./OutletPlan"
 import type { Content, Fallbacks, MountedFrame, MountedLayout, MountedPage } from "./OutletPlan"
 
-/** The outlet draws any routes: it reads the state as the router's schema has it,
- * which is the value the router keeps, before the routes type it. */
-const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState.Type => state
-
 /** How the outlet draws: the app's own views for what a route does not draw itself
  * (`Fallbacks`), and what it does around a screen. */
-export interface OutletOptions extends Fallbacks {
+export interface OutletOptions<E = unknown> extends Fallbacks<E> {
   /** The initial screen whose matching layout, frame and page may adopt the document. */
   readonly adopt?: Pick<ServerPayload, "routeId" | "href" | "render" | "screen">
   /** After a new page is drawn: to set the title, for instance. */
@@ -36,76 +33,6 @@ export interface OutletOptions extends Fallbacks {
    * pending, so a fast one never flashes: a Duration (`"150 millis"`), or a number of
    * milliseconds. Defaults to 100 ms. */
   readonly pendingAfter?: Duration.Input | undefined
-}
-
-// What a view listens to ---------------------------------------------------------
-
-type Update = (next: Content) => void
-type PageListener = (page: PageInfo) => void
-
-/** Something of the router's state a view follows (a link, an action, what an element
- * sent): told now, and again only when what it says changed. */
-interface Watch<Rt extends AnyRoute> {
-  readonly tell: (state: RouterState<Rt>) => void
-}
-
-/** What a watch reads in a state: what it says, and what tells one saying from another. */
-interface Reading<Said> {
-  readonly said: Said
-  /** Compared with the last one: said again only when this is another. */
-  readonly key: unknown
-}
-
-const watching = <Rt extends AnyRoute, Said>(
-  read: (state: RouterState<Rt>) => Reading<Said>,
-  listener: (said: Said) => void,
-): Watch<Rt> => {
-  const last = MutableRef.make(Option.none<unknown>())
-  return {
-    tell: (state) => {
-      const next = read(state)
-      if (Option.exists(MutableRef.get(last), (key) => Equal.equals(key, next.key))) return
-      MutableRef.set(last, Option.some(next.key))
-      listener(next.said)
-    },
-  }
-}
-
-/** What one drawn view listens to, dropped with it. */
-interface Listeners<Rt extends AnyRoute> {
-  readonly lifetime: AbortController
-  readonly updates: Array<Update>
-  readonly pages: Set<PageListener>
-  readonly watches: Set<Watch<Rt>>
-}
-
-const listeners = <Rt extends AnyRoute>(): Listeners<Rt> => ({ lifetime: new AbortController(), updates: [], pages: new Set(), watches: new Set() })
-
-/** The listeners of a view that is not on screen: nothing reaches them. */
-const ended = <Rt extends AnyRoute>(): Listeners<Rt> => {
-  const own = listeners<Rt>()
-  own.lifetime.abort()
-  return own
-}
-
-/** Ends what each of these views listens to: they are on screen no longer. */
-const end = <Rt extends AnyRoute>(views: Iterable<{ readonly own: Listeners<Rt> }>): void => {
-  for (const { own } of views) own.lifetime.abort()
-}
-
-/**
- * The one way a view is mounted, whether a layout's, a frame's or a page's: with
- * listeners of its own, and what its drawing threw as a value. A view may subscribe
- * before throwing while it draws; it is on screen only once mounting completes, so a
- * failed mount ends what it subscribed to here, and nothing of it is told anything
- * afterwards.
- */
-const mountWithListeners = <Rt extends AnyRoute, A>(mount: (own: Listeners<Rt>) => Result.Result<A, unknown>): Result.Result<A, unknown> => {
-  const own = listeners<Rt>()
-  return Result.mapError(mount(own), (error) => {
-    own.lifetime.abort()
-    return error
-  })
 }
 
 /** A layout in the document: where its page goes, and what it listens to. */
@@ -158,73 +85,6 @@ interface Stopped<Rt extends AnyRoute> {
 /** What doing a plan comes to: what is on screen after it, or where it stopped. */
 type Applied<Rt extends AnyRoute> = Result.Result<OnScreen<Rt>, Stopped<Rt>>
 
-// How a run of an action is shown ------------------------------------------------
-
-type Run = typeof ActionRun.Type
-
-/** What a run says to who shows it, by its status: its fields only while it runs,
- * what to tell only when it failed. One that ended well says nothing more. */
-const runShown: { readonly [S in ActionRunStatus]: (run: Run) => ActionStatus } = {
-  pending: (run) => ({ _tag: "Pending", input: run.input }),
-  error: (run) => ({ _tag: "Failed", message: run.error?.message ?? "" }),
-  done: () => idle,
-}
-
-const idle: ActionStatus = { _tag: "Idle" }
-
-const actionStatus = (run: Option.Option<Run>): ActionStatus =>
-  Option.match(run, { onNone: () => idle, onSome: (found) => runShown[found.status](found) })
-
-/**
- * Sends a form again as it was sent: with the same button (`form.requestSubmit(button)`),
- * or the form itself when nothing submitted it. What a failed action's retry does.
- * False when the element is no longer in a form of the document.
- */
-export const resubmit = (source: Element): boolean =>
-  Option.liftPredicate(source, (element) => element.isConnected).pipe(
-    Option.flatMap(sending),
-    Option.match({
-      onNone: () => false,
-      onSome: (send) => {
-        send()
-        return true
-      },
-    }),
-  )
-
-/** How an element sends its form again: a form sends itself, what submits one sends
- * its form with itself as the submitter, anything else sends nothing. */
-const sending = (source: Element): Option.Option<() => void> =>
-  Option.firstSomeOf([
-    Option.map(Option.liftPredicate(source, isForm), (form) => () => form.requestSubmit()),
-    Option.liftPredicate(source, isSubmitter).pipe(
-      Option.flatMap((submitter) => Option.map(Option.fromNullishOr(submitter.form), (form) => () => form.requestSubmit(submitter))),
-    ),
-  ])
-
-/** What an element is told of what it sent: the same, and, when it failed, how to
- * send it again. */
-const submitStatus = (shown: ActionStatus, element: Element): SubmitStatus =>
-  ActionStatus.match(shown, {
-    Idle: (idle): SubmitStatus => idle,
-    Pending: (pending): SubmitStatus => pending,
-    Failed: (failed): SubmitStatus => ({ ...failed, retry: () => void resubmit(element) }),
-  })
-
-/** How a link is doing, as a view is told: of a failed one, what to tell. */
-const linkStatus = (found: typeof LinkState.Type): LinkStatus =>
-  LinkState.match(found, {
-    Idle: (): LinkStatus => ({ _tag: "Idle" }),
-    Loading: (): LinkStatus => ({ _tag: "Loading" }),
-    Failed: ({ error }): LinkStatus => ({ _tag: "Failed", message: error.message }),
-  })
-
-/** The screen the router shows, as its schema has it. */
-type ScreenShown = typeof RouterState.Type["screen"]
-
-/** The page under the layouts, as a layout is told of it. */
-const pageInfo = (screen: ScreenShown): PageInfo => ({ routeId: screen.routeId, href: screen.href })
-
 // Where a view's children go -----------------------------------------------------
 
 /** An element a view marks for what the outlet puts inside it. */
@@ -235,22 +95,25 @@ interface Mark {
 
 /** Where a route's frame puts its state. */
 const slotMark: Mark = {
-  attribute: "data-router-slot",
+  attribute: slotAttributes.frame,
   missing: (routeId) => `The layout of ${routeId} has no element marked data-router-slot; its state goes at its end.`,
 }
 
 /** Where a layout puts its pages. */
 const outletMark: Mark = {
-  attribute: "data-router-outlet",
+  attribute: slotAttributes.outlet,
   missing: (routeId) => `Layout ${routeId} has no element marked data-router-outlet; its pages go at its end.`,
 }
 
-/** The element marked so: the node itself, or the first inside it. */
+const canHoldView = (element: Element): boolean => !voidTags.has(element.localName)
+
+/** The first marked container, including the root. A void element cannot hold the child view. */
 const findMark = (node: Option.Option<Node>, mark: Mark): Option.Option<HTMLElement> =>
   Option.flatMap(node, (at) =>
     Option.orElse(
-      Option.filter(Option.liftPredicate(at, isHtmlElement), (element) => element.hasAttribute(mark.attribute)),
-      () => Option.flatMap(Option.liftPredicate(at, isParent), (parent) => Option.fromNullishOr(parent.querySelector<HTMLElement>(`[${mark.attribute}]`))),
+      Option.filter(Option.liftPredicate(at, isHtmlElement), (element) => element.hasAttribute(mark.attribute) && canHoldView(element)),
+      () => Option.flatMap(Option.liftPredicate(at, isParent), (parent) =>
+        Arr.findFirst(Array.from(parent.querySelectorAll<HTMLElement>(`[${mark.attribute}]`)), canHoldView)),
     ))
 
 /** An element of the page's markup, as the outlet places its pages in. */
@@ -274,12 +137,14 @@ const isHtmlElement = (node: Node): node is HTMLElement => isElement(node)
  * It draws with the document of `Dom`, handed to every view (`ViewTools.document`): a
  * server's own, one per request, or the page's. Nothing of it reads the global scope.
  */
-export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
-  router: Router<Rt>,
+export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L extends AnyRoute = never>(
+  router: Pick<Router<NoInfer<R> | AsLayout<L>>, "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "actionOf" | "link" | "snapshot" | "store">,
   outlet: HTMLElement,
-  views: Views<NoInfer<Rt>>,
-  options: OutletOptions,
+  views: Views<R>,
+  options: OutletOptions<ErrorOf<NoInfer<R> | AsLayout<NoInfer<L>>>>,
 ): Effect.fn.Return<void, never, Scope.Scope | Dom> {
+    type Rt = R | AsLayout<L>
+    const lookup = lookupFor(router.tree, views)
     const dom = yield* Dom
     const renderer = yield* ViewRenderer
     // What the app left unsaid, said once: nothing to do after a screen, 100 ms.
@@ -288,13 +153,11 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     // What a view asks for (a navigation, a change to the cache) runs in this
     // scope, and ends with it.
     const run = yield* detached(FiberSet.makeRuntime<never>())
-    /** Runs what a view asks of the cache. Nobody waits for its fiber, so its failure
-     * (a change that throws, say) is logged instead of lost. */
-    const ask = (message: string, effect: Effect.Effect<unknown, unknown>) =>
-      run(Effect.tapCauseIf(effect, (cause) => !Cause.hasInterruptsOnly(cause), (cause) => Effect.logError(message, cause)))
     /** A warning for the app's developer, through the app's `Logger`. */
     const warn = (message: string) => void run(Effect.logWarning(message))
+    const dataKey = viewKeys(rootsOf(router.tree))
     const reload = () => void run(router.reload)
+    const tools = toolsFor<Rt>(router, dom, run)
 
     // What is on screen ----------------------------------------------------------
 
@@ -327,69 +190,6 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     /** Where the page goes under these layouts: the innermost one's outlet, or the outlet itself. */
     const targetOf = (levels: ReadonlyArray<Level<Rt>>): HTMLElement =>
       Option.match(Arr.last(levels), { onNone: () => outlet, onSome: (level) => level.outlet })
-
-    // What a view is given -------------------------------------------------------
-
-    const tools = (href: string, own: Listeners<Rt>, signal = own.lifetime.signal): ViewTools => {
-      /** The signal given, if it ends before the view: an element ref's. */
-      const shorterThanView = (given: AbortSignal) => [given].filter((one) => one !== own.lifetime.signal)
-      /** A watch is told now and at each state after, until its signal ends (the
-       * view's own, unless it is given a shorter one). One that has ended is never told. */
-      const follow = (watch: Watch<Rt>, until?: AbortSignal) => {
-        if (signal.aborted || until?.aborted) return
-        own.watches.add(watch)
-        watch.tell(router.snapshot())
-        const stop = () => { own.watches.delete(watch) }
-        for (const shorter of shorterThanView(signal)) shorter.addEventListener("abort", stop, { once: true })
-        for (const shorter of Option.toArray(Option.fromNullishOr(until)).filter((one) => one !== signal)) {
-          shorter.addEventListener("abort", stop, { once: true, signal })
-        }
-      }
-      const url = new URL(href, dom.base())
-      return {
-        [withLifetime]: (until) => tools(href, own, until),
-        url,
-        document: dom.document,
-        signal,
-        submitState: (element, listener: (state: SubmitStatus) => void) => {
-          follow(watching((state) => {
-            const sent = Option.fromNullishOr(router.actionOf(state, element))
-            const shown = actionStatus(sent)
-            return {
-              // The run it is about, by its id: a second one that goes the same way is said again.
-              key: { shown, run: Option.getOrNull(Option.map(sent, (run) => run.id)) },
-              said: submitStatus(shown, element),
-            }
-          }, listener))
-        },
-        actionState: (intent, listener) => {
-          follow(watching((state) => {
-            const shown = actionStatus(Option.fromNullishOr(erased(state).actions[actionKeyOf(url, intent)]))
-            return { key: shown, said: shown }
-          }, listener))
-        },
-        linkState: (to, listener, options) => {
-          follow(watching((state) => {
-            const shown = linkStatus(router.link(state, to, options?.key))
-            return { key: shown, said: shown }
-          }, listener), options?.until)
-        },
-        navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
-        // The tree's own, for any route: one it does not mount is said when it runs.
-        href: unsafeCoerce<ViewTools["href"]>(router.tree.href),
-        onPage: (listener) => {
-          if (signal.aborted) return
-          const tell = (page: PageInfo) => listener(page)
-          own.pages.add(tell)
-          for (const shorter of shorterThanView(signal)) shorter.addEventListener("abort", () => own.pages.delete(tell), { once: true })
-          listener(pageInfo(router.snapshot().screen))
-        },
-        store: {
-          update: (key, change) => ask("A view's change to the cache failed", router.store.update(key, change)),
-          invalidate: (key) => ask("A view's invalidation failed", router.store.invalidate(key)),
-        },
-      }
-    }
 
     /** The element a view marked for what goes inside it: one is added at its end,
      * with a warning, when it marked none. */
@@ -443,7 +243,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
         Result.try(() => {
           // A layout whose module is not here is drawn as nothing around its pages: a
           // stand-in, replaced once its view is there.
-          const drawn = Option.match(Option.flatMap(views.of(layout.routeId), (route) => route.ready.now()), {
+          const drawn = Option.match(Option.flatMap(lookup(layout.routeId), (route) => route.ready.now()), {
             onNone: (): LayoutDrawn => {
               warn(`The view of layout ${layout.routeId} is not loaded; its pages are drawn without it.`)
               return { standIn: true, node: dom.document.createDocumentFragment() }
@@ -451,8 +251,8 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
             onSome: (view): LayoutDrawn => ({
               standIn: false,
               node: renderer.mount(view, {
-                ...tools(href, own),
-                dataKey: storeKey(layout.key),
+                ...withChildSlot(tools(href, own), "outlet"),
+                dataKey: dataKey(layout, new URL(href, dom.base())),
                 params: layout.params,
                 search: layout.search,
                 data: layout.data,
@@ -489,7 +289,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
     const mountFrame = (framed: typeof FramePlan.cases.Mount.Type, into: HTMLElement): Result.Result<Frame<Rt>, unknown> =>
       mountWithListeners((own) =>
         Result.try(() => {
-          const made = framed.draw(tools(framed.href, own), adoptFrom(Option.some(into), "frame", framed.routeId))
+          const made = framed.draw(withChildSlot(tools(framed.href, own), "frame"), adoptFrom(Option.some(into), "frame", framed.routeId))
           const slot = markedIn(made, slotMark, framed.routeId)
           place(into, made)
           return { own, routeId: framed.routeId, href: framed.href, slot }
@@ -538,7 +338,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
       const mounted = mountWithListeners<Rt, OnScreen<Rt>>((own) =>
         Result.gen(function*() {
           const node = yield* Result.try(() =>
-            planned.draw({ tools: tools(screen.href, own), adopt, reload, onUpdate: (listener) => own.updates.push(listener) })
+            planned.draw({ dataKey, tools: tools(screen.href, own), adopt, reload, onUpdate: (listener) => own.updates.push(listener) })
           )
           const frame = yield* FramePlan.match(planned.frame, {
             None: () => Result.succeed(on.frame),
@@ -601,13 +401,13 @@ export const mount = Effect.fn("Outlet.mount")(function*<Rt extends AnyRoute>(
       })
 
     const draw = (state: RouterState<Rt>) => {
-      const screen = erased(state).screen
+      const screen = state.screen
       const on = MutableRef.get(shown)
       MutableRef.update(adopting, Option.filter((initial) =>
         screen._tag === initial.screen && screen.routeId === initial.routeId &&
         screen.href.split("#")[0] === initial.href.split("#")[0]
       ))
-      const planned = plan(on, screen, views.of, options, renderer)
+      const planned = plan<ErrorOf<Rt>>(on, screen, lookup, options, renderer)
       const applied = Result.flatMap(updateViews(on, planned), updated => apply(updated, screen, planned))
       MutableRef.set(adopting, Option.none())
       // What is on screen is known either way, and kept before anything is thrown.

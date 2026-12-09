@@ -17,7 +17,7 @@ describe("a first screen whose page is at hand and whose layout is not", () => {
       const page = Route.define({ id: "page", load: () => Route.query(pageQ, {}) })
       const store = yield* Store.make
       // The page's entry is in the store already, as a server's render would have put it.
-      yield* store.set(Store.key<string>(pageQ.keyOf({})!), "page")
+      yield* store.set(Store.key(pageQ.keyOf({})!, Schema.String), "page")
       const memory = yield* Navigation.makeMemory("https://app.test/s/p")
       const making = yield* Effect.forkChild(Router.make({ routes: Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }]) }).pipe(
         Effect.provideService(Navigation.Navigation, memory.backend),
@@ -112,7 +112,7 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
       const localQuery = local === "layout" ? layoutQuery : pageQuery
       const shippedQuery = shipped === "page" ? pageQuery : layoutQuery
       const store = yield* Store.Store
-      yield* store.set(Store.key<string>(localQuery.keyOf({})!), "old " + local)
+      yield* store.set(Store.key(localQuery.keyOf({})!, Schema.String), "old " + local)
       const memory = yield* Navigation.makeMemory("https://app.test/s/p", { activation: "reload" })
       const router = yield* Router.make({
         routes: Route.tree([{ path: "/s", layout, children: [{ path: "p", route: page }] }]),
@@ -142,7 +142,7 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
         args: {}, success: Schema.String, staleTime: "1 minute",
         fetch: () => Effect.as(Deferred.succeed(fetched, undefined), "revalidated"),
       })
-      const key = Store.key<string>(query.keyOf({})!)
+      const key = Store.key(query.keyOf({})!, Schema.String)
       const page = Route.define({
         id: "page", persist: true, load: () => Route.query(query, {}),
         // The value is equal; the newer store version is the local writer's.
@@ -152,7 +152,7 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
       const router = yield* Router.make({
         routes: Route.tree([{ path: "/p", route: page }]),
         hydrate: { identity: "", entries: [{
-          query: query.definition.name, key, lifetime: { freshFor: 60_000, usableFor: null },
+          query: query.definition.name, key: key.name, lifetime: { freshFor: 60_000, usableFor: null },
           result: { _tag: "Success", value: "SSR" },
         }] },
       }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))

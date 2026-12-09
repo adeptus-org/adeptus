@@ -28,9 +28,9 @@ it("a storage that refuses a write is said in the log, and memory keeps the valu
       set: (key) => Effect.fail(new KeyValueStore.KeyValueStoreError({ message: "quota exceeded", method: "set", key })),
     })
     const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, full))
-    const counter = Store.key<number>("counter")
-    yield* store.read(counter, { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.succeed(1) })
-    expect(Option.getOrNull(store.peek(counter))?.data).toBe(1)
+    const counter = Store.key("counter", Schema.Number)
+    yield* store.read(counter.name, { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.succeed(1) })
+    expect(Option.getOrNull(store.peek(counter.name))?.data).toBe(1)
     expect(logged.some((line) => line.startsWith("Warn:") && line.includes("A key's version could not be written to the storage"))).toBe(true)
   }).pipe(
     Effect.scoped,
@@ -50,7 +50,7 @@ it("a load behind a screen that fails is said in the log, and the screen stays",
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
     yield* router.firstScreen
-    yield* router.store.expire([page.cacheKey({ params: {}, url: new URL("https://example.test/") })])
+    yield* router.store.expire([page.cacheKey({ params: {}, url: new URL("https://example.test/") }).name])
     yield* Effect.promise(() => expect.poll(() => logged.some((line) =>
       line.startsWith("Warn:") && line.includes("A screen's data could not be loaded again behind it"))).toBe(true))
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "first" })

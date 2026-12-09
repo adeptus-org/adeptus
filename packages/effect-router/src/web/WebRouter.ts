@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Clock, Context, Effect, Exit, Layer, ManagedRuntime, Match, MutableRef, Option, Predicate, Queue, Schema, Stream } from "effect"
+import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, Match, MutableRef, Option, Schema } from "effect"
 import * as Navigation from "../navigation/Navigation"
 import * as Browser from "../navigation/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/Browser"
@@ -6,10 +6,11 @@ import * as Renderer from "../core/Renderer"
 import * as Store from "../core/Store"
 import * as Session from "../core/Session"
 import { SessionIdentity } from "../core/Session"
+import type { ServerPayload } from "../core/ServerPayload"
 import { Router } from "../core/Router"
 import type { Router as RouterService } from "../core/Router"
 import type { ActionRunOf, Committed, DocumentLoad, RouterState } from "../core/router/State"
-import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf } from "../core/Route"
+import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../core/Route"
 import { InvalidRoutes } from "../core/errors"
 import type { NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/router/State"
@@ -20,14 +21,11 @@ import type { OutletOptions } from "./Outlet"
 import type { Views as ViewsTable } from "./View"
 import * as Page from "./Page"
 import { define, tableOf } from "./Definition"
-import type { Definition, RoutesOfApp } from "./Definition"
+import type { Definition } from "./Definition"
 export type { Definition, PagesOf, RoutesOfApp, Screens } from "./Definition"
 import * as Transitions from "./Transitions"
 import * as WebStore from "./WebStore"
-import { unsafeCoerce } from "../core/coerce"
-import { LateEntry, ServerPayload } from "../core/ServerPayload"
-import type { InitialDatum, ReceivedLate } from "../core/ServerPayload"
-import { LATE_QUEUE, PAYLOAD_ID } from "./Transport"
+import { hydration, initialPayload, payloadId } from "./DocumentHydration"
 
 /** Where the store keeps what it holds besides memory: `session` (the default) is
  * the tab's, `local` is shared by the tabs of the origin, `memory` goes with the page. */
@@ -116,168 +114,6 @@ const storeOf = (storage: Storage, window: Option.Option<Window>): Layer.Layer<S
     Match.when("memory", () => Store.layerMemory),
     Match.exhaustive,
   )
-
-/** A late entry's text, and when it arrived (`performance.now()`). */
-const Arrived = Schema.Struct({ text: Schema.String, at: Schema.Number })
-type Arrived = typeof Arrived.Type
-
-/** The queue a streamed page's first script made (`lateQueueScript`): the late
- * entries as they arrived, whether the response has ended, and who listens. The
- * script's own object on `window`, which it goes on writing: checked as it is, with
- * `Schema.is`, never decoded into a copy. */
-const LateQueue = Schema.Struct({
-  items: Schema.mutable(Schema.Array(Arrived)),
-  ended: Schema.Boolean,
-  listeners: Schema.mutable(Schema.Array(
-    Schema.declare((u): u is (arrived: Arrived | null) => void => typeof u === "function"),
-  )),
-})
-const isLateQueue = Schema.is(LateQueue)
-
-/** The queue of the document's own window, if a streamed page left one there. */
-const lateQueueIn = (document: Document): Option.Option<typeof LateQueue.Type> =>
-  Option.fromNullishOr(document.defaultView).pipe(
-    Option.map((window): unknown => Reflect.get(window, LATE_QUEUE)),
-    Option.filter(isLateQueue),
-  )
-
-/**
- * The late entries of a streamed page: what its queue holds already, then each as it
- * arrives, until the response has ended (or was cut: the document's end says so). One
- * that does not decode is left out. Without a queue, none.
- */
-const lateEntriesIn = (document: Document): Stream.Stream<ReceivedLate> => Stream.callback<Arrived>((queue) =>
-  Option.match(lateQueueIn(document), {
-    onNone: () => Effect.sync(() => Queue.endUnsafe(queue)),
-    onSome: (late) =>
-      Effect.gen(function*() {
-        // The queue's script calls it with each entry as it arrives, and with null at the end.
-        const listener = (arrived: Arrived | null) =>
-          void Option.match(Option.fromNullishOr(arrived), {
-            onNone: () => Queue.endUnsafe(queue),
-            onSome: (arrived) => Queue.offerUnsafe(queue, arrived),
-          })
-        yield* Effect.acquireRelease(
-          Effect.sync(() => late.listeners.push(listener)),
-          () => Effect.sync(() => late.listeners.splice(late.listeners.indexOf(listener), 1)),
-        )
-        for (const text of late.items) Queue.offerUnsafe(queue, text)
-        // Ended before anyone listened: said now.
-        for (const _ of Option.toArray(Option.liftPredicate(late, (queued) => queued.ended))) Queue.endUnsafe(queue)
-      }),
-  })
-).pipe(
-  Stream.flatMap(({ text, at }) =>
-    Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(LateEntry))(text), {
-      onNone: () => Stream.empty,
-      onSome: (entry) => Stream.fromEffect(Effect.map(arrivedAt(document, Option.some(at)), (receivedAt) => ({ ...entry, receivedAt: Option.getOrUndefined(receivedAt) }))),
-    })
-  ),
-)
-
-/**
- * When something arrived, by the router's clock, from when it arrived on the page's
- * own monotonic clock (`performance.now()`): the time passed since is the page's
- * alone to measure, so no clock of the server's comes into it. None without one.
- */
-const arrivedAt = (document: Document, at: Option.Option<number>): Effect.Effect<Option.Option<number>> =>
-  Effect.map(Clock.currentTimeMillis, (now) =>
-    Option.flatMap(Option.fromNullishOr(document.defaultView?.performance), (performance) =>
-      Option.map(at, (at) => now - Math.max(0, performance.now() - at))))
-
-/** When the document's response began to arrive (`responseStart`, on the page's own
- * clock): what the entries it shipped count their lifetimes from. */
-const responseStarted = (document: Document): Option.Option<number> =>
-  Option.fromNullishOr(document.defaultView?.performance).pipe(
-    Option.flatMap((performance) => Arr.head(performance.getEntriesByType?.("navigation") ?? [])),
-    Option.filter(Predicate.hasProperty("responseStart")),
-    Option.map((entry) => entry.responseStart),
-    Option.filter(Predicate.isNumber),
-  )
-
-/** The script a server's render left its payload in, if the app says there was one:
- * `true` is the default id. */
-const payloadId: (hydrate: boolean | string | undefined) => Option.Option<string> = Match.type<boolean | string | undefined>().pipe(
-  Match.when(true, () => Option.some(PAYLOAD_ID)),
-  Match.when(Match.string, (id) => Option.some(id)),
-  Match.orElse(() => Option.none()),
-)
-
-/** The payload a server's render left in the document, if it decodes and is of this address. */
-const payloadIn = (document: Document, address: URL, id: string): Option.Option<ServerPayload> =>
-  Option.fromNullishOr(document.getElementById(id)?.textContent).pipe(
-    Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(ServerPayload))),
-    Option.filter((payload) => payload.href.split("#")[0] === address.pathname + address.search),
-  )
-
-/** An async client bundle can run before the parser has finished the payload's text node. */
-const initialPayload = (document: Document, address: () => URL, id: string, root: string | HTMLElement) =>
-  Effect.callback<Option.Option<ServerPayload>>((resume) => {
-    const available = () => payloadIn(document, address(), id)
-    const first = available()
-    const hasRoot = () => typeof root !== "string" || document.querySelector(root) !== null
-    if (document.readyState !== "loading" || (Option.isSome(first) && hasRoot())) {
-      resume(Effect.succeed(first))
-      return
-    }
-    const Observer = document.defaultView?.MutationObserver
-    const observer = Observer && new Observer(() => {
-      const next = available()
-      if (Option.isSome(next) && hasRoot()) finish(next)
-    })
-    const done = () => finish(available())
-    const cleanup = () => {
-      observer?.disconnect()
-      document.removeEventListener("DOMContentLoaded", done)
-    }
-    const finish = (payload: Option.Option<ServerPayload>) => {
-      cleanup()
-      resume(Effect.succeed(payload))
-    }
-    observer?.observe(document, { subtree: true, childList: true, characterData: true })
-    document.addEventListener("DOMContentLoaded", done, { once: true })
-    return Effect.sync(cleanup)
-  })
-
-/** The renders of each document whose one-shot answers a router has taken. */
-const takenRenders = new WeakMap<Document, Set<string>>()
-
-/**
- * The one-shot answers of a server's render (`ServerPayload.initialData`), for the first
- * router of the document that may take them: of the render's session. Taken by it alone,
- * even if it later fails or is unmounted: another router over the same document (and the
- * same payload) asks the network, as any later visit does.
- */
-const takeInitialData = (document: Document, payload: ServerPayload, identity: string): ReadonlyArray<InitialDatum> => {
-  const taken = takenRenders.get(document) ?? new Set<string>()
-  takenRenders.set(document, taken)
-  return Bool.match(payload.identity === identity && (payload.initialData ?? []).length > 0 && !taken.has(payload.render), {
-    onFalse: () => [],
-    onTrue: () => {
-      taken.add(payload.render)
-      return payload.initialData ?? []
-    },
-  })
-}
-
-/** What the router is handed of a server's render: the entries it shipped go in the
- * store before the first screen is decided, and its one-shot answers, if this router
- * took them, answer that screen. Nothing, with no payload. */
-const hydration = (document: Document, payload: Option.Option<ServerPayload>, identity: string) =>
-  Option.match(payload, {
-    onNone: () => Effect.succeed({}),
-    onSome: (shipped) =>
-      Effect.map(arrivedAt(document, responseStarted(document)), (receivedAt) => {
-        const { entries, identity: rendered, pending, render } = shipped
-        const initialData = takeInitialData(document, shipped, identity)
-        return {
-          hydrate: {
-            identity: rendered, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late: lateEntriesIn(document),
-            ...Arr.match(initialData, { onEmpty: () => ({}), onNonEmpty: (initialData) => ({ initialData }) }),
-          },
-        }
-      }),
-  })
 
 /** Where the screens are drawn: the element given, or the one its selector finds in the document. */
 const rootIn = (document: Document, root: string | HTMLElement): Effect.Effect<HTMLElement, RootNotFound> =>
@@ -434,7 +270,7 @@ export const WebRouter = {
 
 export declare namespace WebRouter {
   /** The router service of an app: `WebRouter.Of<typeof app>`. */
-  export type Of<App> = RouterService<RoutesOfApp<App>>
+  export type Of<App> = App extends { readonly router: infer Key } ? Context.Service.Shape<Key> : never
 }
 
 // The same, with Promises -----------------------------------------------------
@@ -456,9 +292,9 @@ export type StartOptions<Routes extends AnyRoute, Services = never, PR = never> 
 export type NavigateError<Rt extends AnyRoute> = NavigationAborted | OriginError<ErrorOf<Rt>>
 
 /** The router of `start`, with Promises. */
-export interface App<Rt extends AnyRoute> {
+export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
   /** The Effect service under it, for whoever wants it. */
-  readonly router: RouterService<Rt>
+  readonly router: RouterService<Rt, Tree>
   /** Resolves once the screen is committed (or the address is left to the browser);
    * rejects with a `NavigateError`. */
   readonly navigate: (
@@ -507,17 +343,24 @@ export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed"
  * await running.navigate(project.href({ id }))
  * ```
  */
-export const start = async <Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown>(
+export function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: StartOptions<Routes, Services, PR>,
-): Promise<App<Routes | AsLayout<Layouts>>> => {
-  // `Provide` made it required when the routes or the pages need services; Layer.empty when they need none.
-  const services = unsafeCoerce<Layer.Layer<Services | PR, unknown, never>>(options.provide ?? Layer.empty)
-  // The app's runtime: what it is asked runs in it, and disposing it interrupts what
-  // is under way. A start that fails lets go of whatever it built.
+): Promise<App<Routes | AsLayout<Layouts>, RouteTree<Routes, Services, Reads, Layouts>>>
+export async function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown>(
+  ...args:
+    | [Definition<Routes, never, Reads, never, Layouts, Self>, StartOptions<Routes> & { readonly provide?: undefined }]
+    | [Definition<Routes, Services, Reads, PR, Layouts, Self>, StartOptions<Routes, never> & { readonly provide: Layer.Layer<Services | PR, unknown> }]
+): Promise<App<Routes | AsLayout<Layouts>, RouteTree<Routes, Services, Reads, Layouts>>> {
+  const [app, options] = args
+  // An app started without a provider must have no outstanding requirements.
+  type Supplied = Extract<typeof args, [unknown, { readonly provide: Layer.Layer<Services | PR, unknown> }]>
+  const supplied = (entry: typeof args): entry is Supplied => entry[1].provide !== undefined
+  const mounted = supplied(args)
+    ? Layer.provide(WebRouter.layer(args[0], args[1]), args[1].provide)
+    : WebRouter.layer(args[0], args[1])
   const runtime = ManagedRuntime.make(
-    WebRouter.layer(app, options).pipe(
-      Layer.provide(services),
+    mounted.pipe(
       Layer.provide(options.session ?? Session.anonymous),
       Layer.provide(WebRouter.platform(options)),
     ),
