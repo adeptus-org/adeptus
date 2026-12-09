@@ -35,7 +35,6 @@ interface ActionRuntime<Tree extends AnyRoute> {
  * the services they give, its optimistic change shown and taken back if it fails. */
 export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, Layouts extends AnyRoute>(deps: {
   readonly tree: RouteTree<Rt, unknown, unknown, Layouts>
-  readonly visibleKey: (key: string) => boolean
   readonly generation: () => Generation
   readonly guardBranch: Effect.Success<ReturnType<typeof Branches.make<Services>>>["guardBranch"]
   readonly refreshBehind: Effect.Effect<void>
@@ -46,7 +45,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   const backend = yield* Navigation
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
-  const { visibleKey, generation, guardBranch, refreshBehind } = deps
+  const { generation, guardBranch, refreshBehind } = deps
   const routes = rootsOf(deps.tree)
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()
@@ -172,33 +171,36 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
                 ),
             }),
           // Made: the change stays on screen until a load replaces it, so nothing flickers back. What it
-          // made old (named keys and tags) loads again before it is drawn next; what is
-          // on screen loads again now, behind it, as the safety net for what nobody named.
+          // made old (named keys and tags, and what was built from them) loads again: now
+          // what is on screen, behind it, and the rest before it is drawn next. An action
+          // that names nothing cannot say what it changed: the whole screen loads again.
           onSuccess: ({ result, invalidates }) =>
             Effect.gen(function*() {
               MutableRef.set(confirmed, true)
               yield* settleChange("keep")
               // Saved already: an `invalidates` that throws is logged, and the action is
-              // still done. Nothing named is made old, and what is on screen loads
-              // again behind it, as for what nobody named: it never runs again.
+              // still done. Nothing named is made old, and the whole screen loads again
+              // behind it, as for an action that names nothing: it never runs again.
               const named = yield* Effect.try(invalidates).pipe(
                 Effect.catchCause((cause) =>
-                  Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), [])),
+                  Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), Option.none())),
               )
+              const names = Option.getOrElse(named, (): ReadonlyArray<string> => [])
               // Every key named is made old, on screen too: its version moves, so a load
               // that started before this save is never joined nor kept as fresh, and a
               // refresh that fails leaves it old for the next visit. A change shown
               // optimistically names its own key too: the store never held it, and what
               // it held from before this save is old now.
               const own = Option.toArray(Option.as(optimistic, key))
-              const expired = yield* store.expire([...own, ...named])
+              yield* store.expire([...own, ...names])
               yield* done
-              // Following hears the keys matched by tags and the names themselves,
-              // including a visible no-store key. The action refreshes only when
-              // none of those notifications reaches the screen.
+              // Following loads again what of it is on screen (the keys matched by tags,
+              // and the names themselves, a visible no-store key included). An action
+              // that named nothing loads the whole screen again; a load of its own key
+              // that Following starts meanwhile is the same load (it began after the expiry).
               yield* Effect.when(
                 Effect.forkIn(refreshBehind, owner.scope),
-                Effect.sync(() => isCurrent() && !expired.some(visibleKey) && ![...own, ...named].some(visibleKey)),
+                Effect.sync(() => isCurrent() && Option.isNone(named)),
               )
               return result
             }),

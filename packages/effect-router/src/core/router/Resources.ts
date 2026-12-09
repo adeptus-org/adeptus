@@ -300,17 +300,22 @@ export const make = Effect.fnUntraced(function*(deps: {
     if (!delivers) return
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
-    const jobs: Array<Effect.Effect<void>> = []
+    const bindings: Array<Binding> = []
     const collect = (part: Part, page: Option.Option<ScreenId>) => {
       for (const owner of Option.toArray(liveOwner(part))) {
         for (const [name, read] of owner.resources) {
-          if (keys.has(read.key)) jobs.push(loadResource({ found: owner.found, url, page, name, read }, force, Option.none()))
+          if (keys.has(read.key)) bindings.push({ found: owner.found, url, page, name, read })
         }
       }
     }
     for (const layout of layoutsOf(screen)) collect(layout, Option.none())
     for (const page of Option.toArray(pageOf(screen))) collect(page, Option.some(page.screenId))
-    yield* startJobs(jobs)
+    // Each key is read once, however many parts read it: they all take that answer.
+    const reads = new Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>()
+    for (const binding of bindings) {
+      if (!reads.has(binding.read.key)) reads.set(binding.read.key, yield* Effect.forkIn(readKey(binding.read, force), scope))
+    }
+    yield* startJobs(bindings.map((binding) => loadResource(binding, false, Option.fromUndefinedOr(reads.get(binding.read.key)))))
   })
 
   const retryResource = Effect.fn("Router.retryResource")((key: string) => loadBindings(new Set([key]), true))
@@ -325,8 +330,8 @@ export const make = Effect.fnUntraced(function*(deps: {
   /** Every resource on screen loaded again, but one the network answered in a load that
    * began after `since` (bound to new arguments by the data the refresh brought): its
    * answer already is what the server has. Given `keys`, only theirs. */
-  const refreshResources = Effect.fn("Router.refreshResources")(function*(keys?: ReadonlySet<string>, since?: number) {
-    if (keys) return yield* loadBindings(keys, false)
+  const refreshResources = Effect.fn("Router.refreshResources")(function*(keys?: ReadonlySet<string>, since?: number, force = false) {
+    if (keys) return yield* loadBindings(keys, force)
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
     const stale = (key: string) => !Option.exists(Option.all([Option.fromUndefinedOr(fetchedAt.get(key)), Option.fromUndefinedOr(since)]),

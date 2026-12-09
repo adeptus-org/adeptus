@@ -95,18 +95,21 @@ describe("an action's invalidates, over a key on screen", () => {
 })
 
 describe("the screen refresh after a save", () => {
+  // What an action names is what loads again, of what is on screen: each key once. One
+  // that names nothing cannot say what it changed, and the whole screen loads again.
   it.each([
-    { reason: "the page and layout keys", names: ["shell", "page"] },
-    { reason: "a shared tag", names: ["collection"] },
-    { reason: "a visible resource's tag", names: ["details"] },
-    { reason: "a visible no-store key", names: ["page"], noStore: true },
-    { reason: "a tag with no visible entry", names: ["elsewhere"] },
-  ])("loads the page and layout once when the action invalidates $reason", ({ names, noStore }) =>
+    { reason: "invalidates the page and layout keys", names: Option.some(["shell", "page"]), loaded: ["page", "shell"] },
+    { reason: "invalidates a shared tag", names: Option.some(["collection"]), loaded: ["page", "shell"] },
+    { reason: "invalidates a visible resource's tag", names: Option.some(["details"]), loaded: ["detail"] },
+    { reason: "invalidates a visible no-store key", names: Option.some(["page"]), noStore: true, loaded: ["page"] },
+    { reason: "invalidates a tag with no visible entry", names: Option.some(["elsewhere"]), loaded: [] },
+    { reason: "names nothing", names: Option.none(), loaded: ["detail", "page", "shell"] },
+  ])("loads again what it made old on screen when the action $reason", ({ names, noStore, loaded }) =>
     Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const loads: Array<string> = []
       const detail = Query.define("test/action-invalidation/detail", {
-        success: Schema.String, tags: () => ["details"], staleTime: "1 hour", fetch: () => Effect.succeed("detail"),
+        success: Schema.String, tags: () => ["details"], staleTime: "1 hour", fetch: () => Effect.sync(() => (loads.push("detail"), "detail")),
       })
       const shell = Route.define({
         id: "shell", key: () => "shell", tags: () => ["collection"], staleTime: "1 hour",
@@ -123,7 +126,12 @@ describe("the screen refresh after a save", () => {
           return "page"
         }),
         resources: () => ({ detail: Route.query(detail, {}) }),
-        actions: ({ action }) => ({ save: action({ run: () => Effect.succeed("saved"), invalidates: () => names }) }),
+        actions: ({ action }) => ({
+          save: action(Option.match(names, {
+            onNone: () => ({ run: () => Effect.succeed("saved") }),
+            onSome: (names) => ({ run: () => Effect.succeed("saved"), invalidates: () => names }),
+          })),
+        }),
       })
       const store = yield* Store.Store
       const memory = yield* Navigation.makeMemory("https://app.test/s/p")
@@ -138,7 +146,7 @@ describe("the screen refresh after a save", () => {
       data.set("intent", "save")
       yield* router.submit("/s/p", data)
       yield* Effect.sleep("50 millis")
-      expect(loads.toSorted()).toEqual(["page", "shell"])
+      expect(loads.toSorted()).toEqual(loaded)
     }).pipe(
       Effect.scoped,
       Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
