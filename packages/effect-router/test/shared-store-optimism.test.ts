@@ -1,6 +1,6 @@
 // Two routers over one store: an action's optimistic change is shown on the screen of
 // the router that sent it, and never written to the store they share.
-import { Data, Deferred, Effect, Fiber, Layer, Option } from "effect"
+import { Boolean as Bool, Data, Deferred, Effect, Fiber, Layer, Match, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
@@ -13,7 +13,7 @@ class Refused extends Data.TaggedError("Refused")<{}> {}
 
 const dataOf = (router: RouterService<AnyRoute>) => {
   const { screen } = router.snapshot()
-  return screen._tag === "Ready" ? screen.data : undefined
+  return Match.value(screen).pipe(Match.tag("Ready", (ready) => ready.data), Match.orElse(() => undefined))
 }
 
 describe("two routers sharing a store", () => {
@@ -29,9 +29,10 @@ describe("two routers sharing a store", () => {
           add: action({
             optimistic: ({ data, input }) => Number(data) + Number(input.n),
             run: ({ input }) =>
-              input.n === "1"
-                ? Effect.andThen(Deferred.await(gates.one), Effect.fail(new Refused()))
-                : Effect.andThen(Deferred.await(gates.ten), Effect.succeed(10)),
+              Bool.match(input.n === "1", {
+                onTrue: () => Effect.andThen(Deferred.await(gates.one), Effect.fail(new Refused())),
+                onFalse: () => Effect.andThen(Deferred.await(gates.ten), Effect.succeed(10)),
+              }),
           }),
         }),
       })

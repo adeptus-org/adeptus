@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, Fiber, Layer, PubSub, Schema, SchemaGetter, Scope, Stream, Option } from "effect"
+import { Boolean as Bool, Deferred, Effect, Exit, Fiber, Layer, PubSub, Schema, SchemaGetter, Scope, Stream, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
@@ -56,9 +56,10 @@ it.each(["set", "update", "expire"] as const)("%s settles memory, disk and watch
   })
   const store = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
   yield* store.read(shared.name, { ...timing, schema: Schema.Number, load: Effect.succeed(1) })
-  const next = yield* (operation === "expire"
-    ? Effect.map(store.expirations, (batches) => Effect.map(PubSub.take(batches), (batch) => batch.keys[0]))
-    : Effect.map(store.changes, PubSub.take))
+  const next = yield* Bool.match(operation === "expire", {
+    onTrue: () => Effect.map(store.expirations, (batches) => Effect.map(PubSub.take(batches), (batch) => batch.keys[0])),
+    onFalse: () => Effect.map(store.changes, PubSub.take),
+  })
   const before = yield* store.version(shared.name)
   const operations = {
     set: store.set(shared, 2), update: store.update(shared, (n) => n + 1),

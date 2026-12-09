@@ -1,6 +1,6 @@
 // A first screen streamed from a server: the page at once, its resources that are
 // queries after it in the same response, adopted by the client instead of fetched.
-import { Deferred, Effect, Layer, Queue, Schema, Stream } from "effect"
+import { Deferred, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
 import type { Cause, Scope } from "effect"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
@@ -72,6 +72,12 @@ const chunks = (response: Response) => {
     cancel: () => reader.cancel(),
   }
 }
+/** What a body still has to send, to its end. */
+const restOf = async (body: ReturnType<typeof chunks>): Promise<string> =>
+  Option.match(Option.fromNullOr(await body.next()), {
+    onNone: () => "",
+    onSome: async (chunk) => chunk + await restOf(body),
+  })
 const payloadIn = (html: string) =>
   Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html))
 const lateIn = (html: string) =>
@@ -110,8 +116,7 @@ describe("streaming a first screen's resources", () => {
     expect(payload.pending).toEqual([{ key: 'query:test/stream/NotesOf:{"artwork":"art-1"}', query: "test/stream/NotesOf" }])
     expect(first).not.toContain("data-router-late")
     await Effect.runPromise(Deferred.succeed(a.gate, undefined))
-    let rest = ""
-    for (let chunk = await body.next(); chunk !== null; chunk = await body.next()) rest += chunk
+    const rest = await restOf(body)
     const [late] = lateIn(rest)
     expect(late).toMatchObject({ render: payload.render, entry: { result: { _tag: "Success", value: ["note of art-1"] } } })
     expect(rest).toMatch(/<\/body><\/html>$/)
@@ -140,8 +145,7 @@ describe("streaming a first screen's resources", () => {
     const body = chunks(response)
     const payload = payloadIn((await body.next())!)
     await Effect.runPromise(Deferred.succeed(a.gate, undefined))
-    let rest = ""
-    for (let chunk = await body.next(); chunk !== null; chunk = await body.next()) rest += chunk
+    const rest = await restOf(body)
     const [late] = lateIn(rest)
     expect(a.fetches.notes).toBe(1)
     const keepsNothing = Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(Store.none))

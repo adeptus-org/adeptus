@@ -64,8 +64,10 @@ it("retries when a child is written between its value read and its parent's obse
   const observed = Store.over(sessions((session) => ({
     ...session,
     lookup: (name, options, loading) => session.lookup(name, options, loading).pipe(
-      Effect.tap(() => name === key && attempts === 1
-        ? Effect.andThen(Deferred.succeed(read, undefined), Deferred.await(resume)) : Effect.void),
+      Effect.tap(() => Effect.when(
+        Effect.andThen(Deferred.succeed(read, undefined), Deferred.await(resume)),
+        Effect.sync(() => name === key && attempts === 1),
+      )),
     ),
   }))(Context.get(ports, Cache.Cache)), Context.get(ports, Loads.Loads))
   const reader = yield* Effect.forkChild(parent.get({}).pipe(Store.provide(observed)))
