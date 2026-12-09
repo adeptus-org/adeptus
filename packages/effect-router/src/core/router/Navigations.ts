@@ -643,12 +643,17 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
      * commit), or that already moved it and waits to draw (Back, a reload). */
     const waited = (load: (pageForce: boolean) => Effect.Effect<ChainLoaded>, force: boolean, fromEntry: boolean): Effect.Effect<Decision> =>
       Effect.gen(function*() {
-        yield* publish({
-          pending: { href, key: Option.getOrNull(request.key), id },
-          linkFailure: null,
-          // A newer navigation supersedes the one under way, and whatever failed before.
-          origin: { id, phase: "pending", href, key: Option.getOrNull(request.key), source: request.source ?? null, error: null },
-        })
+        // Only while no newer navigation has taken the screen: one held meanwhile (by a
+        // guard, say) that goes on after another page was drawn marks nothing on it.
+        yield* Effect.when(
+          publish({
+            pending: { href, key: Option.getOrNull(request.key), id },
+            linkFailure: null,
+            // A newer navigation supersedes the one under way, and whatever failed before.
+            origin: { id, phase: "pending", href, key: Option.getOrNull(request.key), source: request.source ?? null, error: null },
+          }),
+          Effect.map(Ref.get(shown), (last) => last <= id),
+        )
         // Start the data read before an immediately rejected import can cancel its waiter.
         const loadingData = yield* Effect.forkChild(load(force), { startImmediately: true })
         const views = yield* readyViews
