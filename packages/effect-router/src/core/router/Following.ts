@@ -26,7 +26,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly boundKeys: (part: { readonly params: object }) => ReadonlyArray<string>
   readonly planBindings: (owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: (key: string) => boolean) => Effect.Effect<BindingUpdate, never, Scope.Scope>
   readonly startJobs: (jobs: ReadonlyArray<Effect.Effect<void>>) => Effect.Effect<void>
-  readonly refreshBehind: (keys?: ReadonlySet<string>) => Effect.Effect<void>
+  readonly refreshBehind: (keys?: ReadonlySet<string>, force?: boolean) => Effect.Effect<void>
   /** Keys made old: what a server's render was still sending of them is older. */
   readonly expired: (keys: ReadonlyArray<string>) => Effect.Effect<void>
   /** A load or a write reached the key: the optimistic changes shown over it are over. */
@@ -116,10 +116,11 @@ export const make = Effect.fnUntraced(function*(deps: {
   const refreshBatch = Effect.flatMap(Effect.tap(next, (batch) => deps.expired(batch.flatMap((event) => event.keys))), (batch) => {
     const visible = batch.filter((event) => event.keys.some(visibleKey))
     if (!visible.length) return Effect.void
-    // An explicit invalidation preserves the action's full-screen refresh. A
-    // changed input only reloads its dependents; the input may have just been set.
-    const keys = visible.some((event) => event.cause === "explicit") ? undefined : new Set(visible.flatMap((event) => event.keys))
-    return Effect.forkIn(refreshBehind(keys), generation().scope)
+    // Only what was made old and is on screen loads again, each key once, whoever
+    // made it old (an action's `invalidates`, a query's `invalidate`, a changed input):
+    // what was made old on purpose, past what HTTP caches hold of it.
+    const keys = new Set(visible.flatMap((event) => event.keys))
+    return Effect.forkIn(refreshBehind(keys, visible.some((event) => event.cause === "explicit")), generation().scope)
   }).pipe(Effect.catchCause(reportBackground("A key made old could not be loaded again")))
   yield* Effect.forkIn(detached(Effect.forever(refreshBatch)), scope)
 

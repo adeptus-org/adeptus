@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema } from "effect"
+import { Effect, Predicate, Schema, Option } from "effect"
 import type { Codec } from "../Store"
 import type { Values } from "./Address"
 
@@ -56,8 +56,10 @@ export type ActionStatus = typeof ActionStatus.Type
  *   another change made meanwhile; kept once it is made, until the screen loads again.
  * - `run` makes the change: its error is typed, and reaches the view.
  * - `invalidates` names what else the change made old: keys (`project:42`) or tags
- *   that routes give their data (`projects`). What is on screen is loaded again at
- *   once; the rest is loaded again before it is drawn next.
+ *   that routes give their data (`projects`, and every query's own). What of it is on
+ *   screen is loaded again at once, and only that; the rest is loaded again before it
+ *   is drawn next. An action without it (or whose `invalidates` throws) loads the whole
+ *   screen again, as it cannot say what it changed.
  */
 export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
   readonly [contractOf]?: FormContract
@@ -76,7 +78,8 @@ export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
  * that input, and invalidation also closes over the result of the same run. */
 interface PreparedAction<Data, A, E, R> {
   readonly optimistic?: ((data: Data) => Data) | undefined
-  readonly run: Effect.Effect<{ readonly result: A; readonly invalidates: () => ReadonlyArray<string> }, E, R>
+  /** `invalidates`: None for an action that names nothing (it has none). */
+  readonly run: Effect.Effect<{ readonly result: A; readonly invalidates: () => Option.Option<ReadonlyArray<string>> }, E, R>
 }
 
 const prepareAction = Symbol("effect-router/prepareAction")
@@ -135,7 +138,10 @@ export function buildAction<P, D, Q, I, A, E, R>(
     return {
       optimistic: optimistic && ((data) => optimistic({ input, data })),
       run: Effect.suspend(() => action.run({ input, params, search, formData, url: at.url, intent: at.intent })).pipe(
-        Effect.map((result) => ({ result, invalidates: () => action.invalidates?.({ input, params, search, result }) ?? [] })),
+        Effect.map((result) => ({
+          result,
+          invalidates: () => Option.map(Option.fromUndefinedOr(action.invalidates), (named) => named({ input, params, search, result })),
+        })),
       ),
     }
   }

@@ -336,7 +336,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     // Actions -----------------------------------------------------------------
 
     const optimism = yield* Optimism.make({ now, redraw: resources.redraw, state: overlays })
-    const { hasAction, submit, act, runAction_ } = yield* Actions.make({ tree: options.routes, visibleKey: following.visibleKey, generation, guardBranch: branches.guardBranch, refreshBehind: refreshBehind(), runs, optimism })
+    const { hasAction, submit, act, runAction_ } = yield* Actions.make({ tree: options.routes, generation, guardBranch: branches.guardBranch, refreshBehind: refreshBehind(), runs, optimism })
 
 
     // Navigations -----------------------------------------------------------

@@ -25,7 +25,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) => Effect.Effect<void>
   readonly acceptRead: (found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) => Effect.Effect<void>
-  readonly refreshResources: (keys?: ReadonlySet<string>, since?: number) => Effect.Effect<void>
+  readonly refreshResources: (keys?: ReadonlySet<string>, since?: number, force?: boolean) => Effect.Effect<void>
   /** The turn a refresh begins at: resource loads that begin later answer for it. */
   readonly turn: () => number
   /** A load reached the key: the changes shown over it are over. */
@@ -34,8 +34,11 @@ export const make = Effect.fnUntraced(function*(deps: {
   const backend = yield* Navigation
   const { now, liveOwner, read, persistData, acceptRead, refreshResources } = deps
   /** Loads again what is on screen, behind what it shows: after a change, so the
-   * page and its layouts show what the server now has, even where nothing named it. */
-  const refreshScreen = Effect.fn("Router.refreshScreen")(function*(keys?: ReadonlySet<string>) {
+   * page and its layouts show what the server now has, even where nothing named it.
+   * Given `keys`, only theirs; `force`, past what HTTP caches hold (what was made old
+   * on purpose): the whole screen is always loaded so. */
+  const refreshScreen = Effect.fn("Router.refreshScreen")(function*(keys?: ReadonlySet<string>, force = false) {
+    const forced = keys === undefined || force
     const since = deps.turn()
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
@@ -46,7 +49,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     yield* Effect.forEach(
       byKey.values(),
       (at) =>
-        read(at, url, Option.none(), keys === undefined).pipe(
+        read(at, url, Option.none(), forced).pipe(
           Effect.tap(() => deps.arrived(dataKeyOf(at, url))),
           // Drawn as it arrives, in the order the reads arrive: an encoder that takes its
           // time never holds an answer back behind a later one. The entry's snapshot
@@ -61,9 +64,9 @@ export const make = Effect.fnUntraced(function*(deps: {
         ),
       { concurrency: "unbounded", discard: true },
     )
-    yield* refreshResources(keys, since)
+    yield* refreshResources(keys, since, forced)
   })
   /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
-  const refreshBehind = (keys?: ReadonlySet<string>) => refreshScreen(keys).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
+  const refreshBehind = (keys?: ReadonlySet<string>, force?: boolean) => refreshScreen(keys, force).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
   return { refreshBehind }
 })
