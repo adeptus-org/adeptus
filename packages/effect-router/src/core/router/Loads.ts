@@ -2,41 +2,49 @@ import { Array as Arr, Context, Effect, Option, Scope } from "effect"
 import * as Query from "../Query"
 import type * as Freshness from "../Freshness"
 import { Store } from "../Store"
+import { bindCacheKey, cacheFailureOwner, cacheOwner } from "../CacheKey"
 import type { CacheRead, Codec } from "../Store"
 import { runLoader } from "../Route"
 import { isDecoded } from "../Route"
-import type { Chain, GuardedRoute, LoadContext } from "../Route"
+import type { Chain, GuardedRoute } from "../Route"
 import type { AnyRouteQuery } from "../RouteQuery"
-import { unsafeCoerce } from "../coerce"
 import { dataKeyOf } from "./Addresses"
 import { asLoadError } from "./Failures"
 import { owned } from "./Generations"
 import type { Generation } from "./Generations"
 import type { RouteId } from "../Ids"
+import type { LoadDefect } from "../errors"
 import type { Found, LoadErrorData } from "./State"
 
 // What a route's address reads, and how it is read through the store: the one cache.
 
 /** What a query's entry answers to besides its key: the query, and its own tags. */
 export const queryTags = (asked: AnyRouteQuery): ReadonlyArray<string> =>
-  [Query.tagOf(asked.source.definition.name), ...asked.source.definition.tags(asked.args)]
+  [Query.tagOf(asked.source.definition.name), ...asked.tags()]
 
 /** The query an address of a route reads, if the route reads one. */
 export const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
-/** The schema a route's data is kept with: its query's, if it reads one. */
+/** The contract for the value, including ordinary routes that opt into sharing a memory key. */
 export const dataCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
+  Option.orElse(Option.map(queryAt(found, url), (asked) => asked.source.definition.success), () => Option.fromUndefinedOr(found.route.dataSchema))
+/** Query values may also be kept in the Store backing this router. */
+export const storageCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
   Option.map(queryAt(found, url), (asked) => asked.source.definition.success)
-/** The same, for a route that keeps what it shows across reloads. */
+/** A history entry can restore the value only where the route opted into snapshots. */
 export const persistedCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
-  Option.filter(dataCodecOf(found, url), () => found.route.persists)
+  Option.filter(storageCodecOf(found, url), () => found.route.persists)
 
 /** What a key is read with: its load, its timing, its schema and its tags. */
-export interface KeyRead<Services> {
+export interface KeyRead {
+  readonly owner: Found
   readonly key: string
+  readonly keyError?: LoadDefect | undefined
   readonly staleMillis: number
-  readonly load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, Services>
+  readonly load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>
   /** Keeps the value in the store's storage too, encoded with it. */
   readonly schema: Option.Option<Codec>
+  readonly failure?: Query.Metadata
+  readonly accepted: (answer: CacheRead) => Effect.Effect<void>
   readonly freshness: () => Option.Option<Freshness.Freshness>
   readonly tags: (data: unknown) => ReadonlyArray<string>
 }
@@ -48,6 +56,9 @@ export interface LevelRead {
   readonly key: string
   readonly data: unknown
   readonly keep: boolean
+  readonly version?: string | undefined
+  /** Query keys observed by this revision of a one-shot read. */
+  readonly inputs?: ReadonlyArray<string>
 }
 
 /** Reads a route's data and its resources' keys through the store, each load with its
@@ -62,17 +73,26 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { generation, servicesFor, branchesOf, borrow } = deps
   /** Reads a key through the store, with the loader's services and an abort
    * signal for it, and its failures as the route's typed load errors. */
-  const readKey = (found: Found, read: KeyRead<Services>, force: boolean) => {
+  const readKey = (read: KeyRead, force: boolean) => {
+    if (read.keyError) return Effect.fail(read.keyError)
+    const found = read.owner
     const owner = generation()
     // In a scope of its own, closed when the load ends: what the loader acquires is
     // released then, not when the router stops, and its signal is aborted with it.
-    const task = Effect.scoped(
-      Effect.flatMap(Effect.abortSignal, read.load).pipe(Effect.provide(servicesFor(found))),
-    )
-    return store.read(read.key, {
+    // The loader or bound resource was selected from this match. The tree requires the
+    // application's services and the guard pass adds the remaining ones for this branch.
+    const load = (signal: AbortSignal) => read.load(signal) as Effect.Effect<unknown, unknown, Services | Scope.Scope>
+    const task = Effect.scoped(Effect.flatMap(Effect.abortSignal, load).pipe(Effect.provide(servicesFor(found))))
+    const codec = Option.getOrUndefined(read.schema)
+    const contract = codec?.ast ?? found.route.descriptor
+    // A plain loader's dataSchema validates its shared memory key. Only a query opts its value into storage.
+    const claim = !read.failure && codec ? store[bindCacheKey](read.key, contract, codec) : Effect.void
+    return Effect.andThen(claim, store.read(read.key, {
       staleMillis: read.staleMillis,
       force,
-      schema: Option.getOrUndefined(read.schema),
+      schema: read.failure?.success,
+      [cacheOwner]: contract,
+      [cacheFailureOwner]: read.failure ? undefined : found.route.descriptor,
       freshness: read.freshness,
       tags: read.tags,
       // A shared Store load may outlive its first reader. Hold the services
@@ -81,10 +101,15 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         onEmpty: () => task,
         onNonEmpty: (leases) => owned(owner.scope, Effect.scoped(Effect.andThen(borrow(leases), task))),
       }),
-    }).pipe(Effect.catchCause(asLoadError(found.route.id)))
+    })).pipe(
+      Effect.tap(read.accepted),
+      Effect.catch((error) => read.failure ? Query.checkedFailure(read.failure, error) : Effect.fail(error)),
+      Effect.catchCause(asLoadError(found.route.id)),
+    )
   }
 
   const read = (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean): Effect.Effect<CacheRead, LoadErrorData> => {
+    if (found.keyError) return Effect.fail(found.keyError)
     // A route that reads a query reads its entry as any data, with the query's timing,
     // tags and schema: the store is the one cache.
     const asked = queryAt(found, url)
@@ -99,7 +124,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     }))
     // A load of data memory has held is a revalidation.
     const cache = Query.revalidating(force || store.knows(key))
-    return readKey(found, {
+    return readKey({
+      owner: found,
       key,
       staleMillis: Option.match(query, { onNone: () => found.route.staleMillis, onSome: (query) => query.staleMillis }),
       // What it reads (a load of its own, or a query built from others): the store
@@ -107,8 +133,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       // kept for no longer than they are (`no-store` in one: by nobody).
       load: (signal) =>
         timed.attempt((respond) =>
-          // The route's own services, erased by `AnyRoute`: the tree's, which the app provides.
-          unsafeCoerce<(context: LoadContext) => Effect.Effect<unknown, unknown, Services>>(found.route[runLoader])({
+          found.route[runLoader]({
             params: found.params,
             search: found.search,
             url,
@@ -117,8 +142,10 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
             cache,
             respond,
           })),
-      schema: Option.map(query, (query) => query.success),
+      schema: dataCodecOf(found, url),
+      failure: Option.getOrUndefined(query),
       freshness: timed.freshness,
+      accepted: timed.accepted,
       // What the data answers to besides its key, for an action's `invalidates`. A
       // query's entries answer to the query (`invalidate()`) and to its own tags.
       tags: (data) =>

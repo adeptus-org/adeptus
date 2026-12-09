@@ -19,7 +19,6 @@ export async function startMarketServer(port = 0) {
     configFile: false,
     publicDir: false,
     logLevel: "error",
-    define: { "import.meta.env.VITE_MARKET_REST_ORIGIN": JSON.stringify("/unexpected-market-fetch") },
     build: {
       write: false,
       lib: {
@@ -58,6 +57,17 @@ export async function startMarketServer(port = 0) {
       if (!run) return outgoing.writeHead(404).end()
       run.release()
       return outgoing.writeHead(204, { "cache-control": "no-store", "x-market-reads": String(run.reads) }).end()
+    }
+    if (path.startsWith("/public-demo/_data/") || (incoming.method === "POST" && path === route)) {
+      const request = requestOf(incoming, outgoing, url)
+      try {
+        const { handleRequest } = await vite.ssrLoadModule("/src/entry.server.ts")
+        const response = await handleRequest(request) ?? new Response(null, { status: 404 })
+        await send(response, outgoing, request.signal)
+      } catch (error) {
+        if (!request.signal.aborted) { console.error(error); outgoing.end() }
+      }
+      return
     }
     if (incoming.method !== "GET" || path !== route) {
       return outgoing.writeHead(404).end()

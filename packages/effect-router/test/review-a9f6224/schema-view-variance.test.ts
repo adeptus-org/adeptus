@@ -18,7 +18,7 @@ const page = Route.define({
 })
 
 export function viewAsksForMore() {
-  return Views.make<typeof page>({
+  return Views.make(Route.tree([{ path: "/", route: page }]), {
     p: {
       view: {
         // @ts-expect-error The view asks for `name`, which the loader does not return.
@@ -37,7 +37,7 @@ export function namedViewAsksForMore() {
     id: "p",
     load: ({ url }) => Effect.succeed({ id: url.pathname }),
   })
-  return Views.make<typeof inferred>({
+  return Views.make(Route.tree([{ path: "/", route: inferred }]), {
     // @ts-expect-error Passed by name, for a loader that returns less.
     p: { view: { ready: named } },
   })
@@ -48,10 +48,11 @@ it("a route view is drawn with what its loader returns", async () => {
     id: "p",
     load: () => Effect.succeed({ id: "p", name: "atlas" }),
   })
-  const views = Views.make<typeof fits>({ p: { view: { ready: named } } })
+  const tree = Route.tree([{ path: "/", route: fits }])
+  const views = Views.make(tree, { p: { view: { ready: named } } })
   await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const backend = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: fits }]) }).pipe(
+    const router = yield* Router.make({ routes: tree }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
     )
     yield* router.firstScreen

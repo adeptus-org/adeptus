@@ -2,15 +2,18 @@ import { Boolean as Bool, Effect, Fiber, FiberSet, Option, Result, Scope } from 
 import { Navigation } from "../../navigation/Navigation"
 import type { ScreenId } from "../Ids"
 import type { MountedRoute, Resource } from "../Route"
-import { isRouteQuery } from "../RouteQuery"
+import { boundResource, isRouteQuery } from "../RouteQuery"
 import { holdsRedacted } from "../redacted"
 import { Store } from "../Store"
 import type { CacheRead } from "../Store"
 import { address, dataKeyOf } from "./Addresses"
 import { keepShown, reportDrawFailure } from "./Background"
+import { resourceAnswer } from "./Failures"
 import type { Generation } from "./Generations"
 import type { Owner } from "./Owners"
 import { isFresh, isScreen, pageOf, partAt, shownAs, withPart } from "./Parts"
+import { bindingPlan, sameRead } from "./ResourceBindings"
+import type { Binding } from "./ResourceBindings"
 import type { ResourceRead } from "./ResourceReads"
 import type { Changed } from "./Screens"
 import { Arrival } from "./Shipped"
@@ -18,21 +21,9 @@ import { layoutsOf } from "./State"
 import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown, State } from "./State"
 
 /** The loads of a navigation's resources started before it commits, by key. */
-export type Started = Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>
-
-/** One resource of a mounted match: where its answers are delivered. */
-export interface Binding<Services> {
-  readonly found: Found
-  readonly url: URL
-  /** The screen of the page it belongs to, or none for a layout's. */
-  readonly page: Option.Option<ScreenId>
-  readonly name: string
-  readonly read: ResourceRead<Services>
-}
-
-export interface BindingUpdate {
-  readonly owner: Owner
-  readonly apply: (part: Part) => { readonly resources: Part["resources"]; readonly jobs: ReadonlyArray<Effect.Effect<void>> }
+export interface Started {
+  readonly loads: Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>
+  readonly keys: Set<string>
 }
 
 /** Whether a server may ship a resource: a query, and none whose schemas hold a secret. */
@@ -43,7 +34,7 @@ export const shippable = (resource: Resource) =>
 /** A screen's resources: bound to the match that mounts them, started as soon as their
  * data is here, delivered to the part of the screen that still shows them, and bound
  * again when that data changes. */
-export const make = Effect.fnUntraced(function*<Services>(deps: {
+export const make = Effect.fnUntraced(function*(deps: {
   /** Whether a screen's resources are delivered to it: not on a server's render. */
   readonly delivers: boolean
   readonly onResourceStarted: ((key: string, answer: Effect.Effect<CacheRead, LoadErrorData>) => void) | undefined
@@ -55,14 +46,14 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly generation: () => Generation
   readonly mounted: WeakMap<object, Owner>
   readonly liveOwner: (part: { readonly params: object }) => Option.Option<Owner>
-  readonly readKey: (found: Found, read: ResourceRead<Services>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
+  readonly readKey: (read: ResourceRead, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
   readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
-  readonly resourceRead: (owner: Found, url: URL, name: string, resource: Resource) => Effect.Effect<ResourceRead<Services>>
+  readonly resourceRead: (owner: Found, url: URL, name: string, resource: Resource, retained?: Set<string>) => Effect.Effect<ResourceRead>
   /** Whether a server's render is still sending the key: whoever would load it waits instead. */
-  readonly isReserved: (key: string) => boolean
-  readonly awaitShipped: (key: string, asked: ResourceRead<Services>["asked"], routeId: Found["route"]["id"]) => Effect.Effect<Arrival>
+  readonly isReserved: (key: string, query: string) => boolean
+  readonly awaitShipped: (key: string, asked: ResourceRead["asked"], routeId: Found["route"]["id"]) => Effect.Effect<Arrival>
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, data: unknown, keep: boolean) => Effect.Effect<void>
-  readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead<Services>, name: string, value: unknown, keep: boolean) => Effect.Effect<void>
+  readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, value: unknown, keep: boolean) => Effect.Effect<void>
 }) {
   const backend = yield* Navigation
   const store = yield* Store
@@ -71,7 +62,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   // Resource bindings belong to the match that will be mounted. Preparing a
   // concurrent navigation must never change the bindings of the visible screen.
   const mountOwner = (found: Found): Owner => {
-    const owner = { found, generation: generation(), resources: new Map<string, string>() }
+    const owner: Owner = { found, generation: generation(), resources: new Map() }
     mounted.set(found.params, owner)
     return owner
   }
@@ -89,12 +80,13 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         .filter(([, resource]) => delivers || shippable(resource)),
       ([name, resource]) =>
         Effect.gen(function*() {
-          const read = yield* resourceRead(at, url, name, resource)
-          const held = isReserved(read.key) || into.has(read.key) || Option.isSome(store.peek(read.key))
+          const read = yield* resourceRead(at, url, name, resource, into.keys)
+          if (read.keyError) return
+          const held = isReserved(read.key, read.asked.source.definition.name) || into.loads.has(read.key) || Option.isSome(store.peek(read.key))
           yield* Effect.when(
             Effect.gen(function*() {
-              const fiber = yield* Effect.forkIn(readKey(at, read, false), scope)
-              into.set(read.key, fiber)
+              const fiber = yield* Effect.forkIn(readKey(read, false), scope)
+              into.loads.set(read.key, fiber)
               deps.onResourceStarted?.(read.key, Fiber.join(fiber))
             }),
             Effect.succeed(!held),
@@ -113,16 +105,16 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const bound = yield* Effect.forEach(
       Object.entries(found.route.resourcesOf({ data, params: found.params, search: found.search })),
       ([name, resource]) =>
-        Effect.map(resourceRead(found, url, name, resource), (read) => {
-          owner.resources.set(name, read.key)
-          return { name, read, held: store.peek(read.key) }
+        Effect.map(resourceRead(found, url, name, resource, early.keys), (read) => {
+          owner.resources.set(name, read)
+          return { name, read, held: read.keyError ? Option.none() : store.peek(read.key) }
         }),
     )
     const loads = bound.filter(({ held }) => !isFresh(held)).map(({ name, read, held }) =>
-      loadResource({ found, url, page, name, read }, Option.isSome(held) && !early.has(read.key), Option.fromUndefinedOr(early.get(read.key))))
+      loadResource({ found, url, page, name, read }, Option.isSome(held) && !early.loads.has(read.key), Option.fromUndefinedOr(early.loads.get(read.key))))
     return {
       bound,
-      resources: Object.fromEntries(bound.map(({ name, held }) => [name, shownAs(held)])),
+      resources: Object.fromEntries(bound.map(({ name, read, held }) => [name, boundResource(read.asked, shownAs(held))])),
       loads: Bool.match(delivers, { onTrue: () => loads, onFalse: () => [] }),
     }
   })
@@ -171,19 +163,19 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   /** The binding that requested a value owns its delivery, including no-store
    * responses and failures, which have no Store notification. */
   const loadResource: (
-    binding: Binding<Services>,
+    binding: Binding,
     force: boolean,
     // Its load, if one was started before the screen committed: its answer is this one's.
     early: Option.Option<Fiber.Fiber<CacheRead, LoadErrorData>>,
   ) => Effect.Effect<void> = Effect.fn("Router.loadResource")(function*(binding, force, early) {
     const { found, url, page, name, read } = binding
-    const bound = () => mounted.get(found.params)?.resources.get(name) === read.key && Option.isSome(partAt(now().screen, found, page))
+    const bound = () => sameRead(mounted.get(found.params)?.resources.get(name), read) && Option.isSome(partAt(now().screen, found, page))
     if (!bound()) return
     const deliver = (value: ResourceShown) =>
       publishWith(({ screen }) =>
         Option.map(
           Option.flatMap(Option.liftPredicate(screen, bound), (screen) =>
-            withPart(screen, found, page, (part) => ({ ...part, resources: { ...part.resources, [name]: value } }))),
+            withPart(screen, found, page, (part) => ({ ...part, resources: { ...part.resources, [name]: boundResource(read.asked, value) } }))),
           (screen) => ({ screen }),
         )
       )
@@ -192,8 +184,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const answered = (again: boolean) =>
       Effect.flatMap(
         Effect.result(Option.match(Option.filter(early, () => !force), {
-          onSome: (early) => Fiber.join(early),
-          onNone: () => readKey(found, read, force),
+          onSome: (early) => resourceAnswer(Fiber.join(early), found.route.id, read.asked.source.definition),
+          onNone: () => readKey(read, force),
         })),
         Result.match({
           onFailure: (error) => deliver({ _tag: "Failed", error }),
@@ -211,6 +203,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
             }),
         }),
       )
+    if (read.keyError) return yield* deliver({ _tag: "Failed", error: read.keyError })
     const shipped = yield* awaitShipped(read.key, read.asked, found.route.id)
     if (!bound()) return
     yield* Arrival.match(shipped, {
@@ -220,30 +213,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     })
   })
 
-  // Encoding query arguments may suspend. Prepare all keys before publishing the
-  // data that declares them. Read current resource states only inside the commit.
-  const planBindings = Effect.fnUntraced(function*(owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: boolean) {
-    const found = owner.found
-    const entries = Object.entries(found.route.resourcesOf({ data, params: found.params, search: found.search }))
-    const plan = yield* Effect.forEach(entries, ([name, resource]) =>
-      Effect.map(resourceRead(found, url, name, resource), (read) => ({ name, read })))
-    return {
-      owner,
-      apply(part: Part) {
-        const rows = plan.map(({ name, read }) => {
-          const same = owner.resources.get(name) === read.key
-          const held = store.peek(read.key)
-          const shown = Option.filter(Option.fromUndefinedOr(part.resources[name]), () => same)
-          return { name, read, same, held, shown: Option.getOrElse(shown, () => shownAs(held)) }
-        })
-        const jobs = delivers ? rows.filter(({ same, held }) => force || (!same && !isFresh(held))).map(({ name, read, held }) =>
-          loadResource({ found, url, page, name, read }, force || Option.isSome(held), Option.none())) : []
-        if (owner.resources.size === rows.length && rows.every(({ same }) => same)) return { resources: part.resources, jobs }
-        owner.resources.clear()
-        for (const { name, read } of rows) owner.resources.set(name, read.key)
-        return { resources: Object.fromEntries(rows.map(({ name, shown }) => [name, shown])), jobs }
-      },
-    } satisfies BindingUpdate
+  const planBindings = bindingPlan({
+    store, resourceRead, load: delivers ? (binding, force) => loadResource(binding, force, Option.none()) : undefined,
   })
 
   const startJobs = (jobs: ReadonlyArray<Effect.Effect<void>>) =>
@@ -266,9 +237,31 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           (screen) => ({ screen }))]
       }, startJobs)
     }
+  }, Effect.scoped)
+
+  /** Retry just the mounted bindings for this resource key. The jobs belong to
+   * their screen and use the store's shared fetch even across layouts. */
+  const loadBindings = Effect.fnUntraced(function*(keys: ReadonlySet<string>, force: boolean) {
+    if (!delivers) return
+    const screen = now().screen
+    const url = new URL(screen.href, backend.currentUrl())
+    const jobs: Array<Effect.Effect<void>> = []
+    const collect = (part: Part, page: Option.Option<ScreenId>) => {
+      for (const owner of Option.toArray(liveOwner(part))) {
+        for (const [name, read] of owner.resources) {
+          if (keys.has(read.key)) jobs.push(loadResource({ found: owner.found, url, page, name, read }, force, Option.none()))
+        }
+      }
+    }
+    for (const layout of layoutsOf(screen)) collect(layout, Option.none())
+    for (const page of Option.toArray(pageOf(screen))) collect(page, Option.some(page.screenId))
+    yield* startJobs(jobs)
   })
 
-  const refreshResources = Effect.fn("Router.refreshResources")(function*() {
+  const retryResource = Effect.fn("Router.retryResource")((key: string) => loadBindings(new Set([key]), true))
+
+  const refreshResources = Effect.fn("Router.refreshResources")(function*(keys?: ReadonlySet<string>) {
+    if (keys) return yield* loadBindings(keys, false)
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
     yield* Effect.forEach(layoutsOf(screen), (part) => reconcileResources(part, url, Option.none(), part.data, true), { discard: true })
@@ -298,7 +291,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       Effect.forkIn(generation().scope),
     )
 
-  return { startResources, bindResources, readyScreen, planBindings, startJobs, refreshResources, acceptRead, revalidate }
+  return { startResources, bindResources, readyScreen, planBindings, startJobs, retryResource, refreshResources, acceptRead, revalidate }
 })
 
-export type Resources<Services> = Effect.Success<ReturnType<typeof make<Services>>>
+export type Resources = Effect.Success<ReturnType<typeof make>>

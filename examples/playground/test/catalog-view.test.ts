@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { Option, Schema } from "effect"
 import { expect, it } from "vite-plus/test"
-import { Store } from "effect-router/advanced"
 import type { Page, ViewTools } from "effect-router/web"
 import { catalogView } from "../src/app/catalog/catalog.view"
 import { catalog } from "../src/app/catalog/routes"
@@ -22,11 +21,11 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   const host = document.createElement("main")
   host.append(templateRenderer.mount(catalogView, {
     url: new URL("https://app.test"), signal: lifetime.signal, document, data: [atlas, orbita],
-    params: {}, resources: {}, search: {}, dataKey: Store.key<ReadonlyArray<ProjectCard>>("catalog"), navigate: noop,
+    params: {}, resources: {}, search: {}, dataKey: catalog.cacheKey({ params: {}, search: {}, url: new URL("https://app.test/") }), navigate: noop,
     // The demo app's own links: the view draws them where it mounts its routes.
     href: app.href as ViewTools["href"],
     linkState: (href, _notify, options) => signals.set(href, options!.until!),
-    actionState: noop, submitState: noop, onPage: noop, store: { update: noop, invalidate: noop },
+    actionState: noop, submitState: noop, onPage: noop, retryResource: noop, store: { update: noop, invalidate: noop },
     onUpdate: (notify) => { update = notify },
   }, Option.none()))
   const row = host.querySelector('[data-project="atlas"]')!

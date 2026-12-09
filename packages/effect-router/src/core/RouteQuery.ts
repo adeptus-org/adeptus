@@ -1,5 +1,11 @@
-import { Predicate } from "effect"
-import type * as Query from "./Query"
+import { Effect, Predicate } from "effect"
+import type { Scope } from "effect"
+import type { Store } from "./Store"
+import type { InvalidQueryArgs } from "./errors"
+import type { ResourceState } from "./Route"
+import * as Query from "./Query"
+
+const BoundQuery: unique symbol = Symbol("effect-router/RouteQuery")
 
 /**
  * A route's data read from a query: the query and the arguments one address asks it
@@ -7,13 +13,37 @@ import type * as Query from "./Query"
  * the query's, never the route's.
  */
 export interface RouteQuery<A, E, R> {
+  readonly [BoundQuery]: true
   readonly _tag: "RouteQuery"
-  readonly source: Query.Source<any, A, E, R>
+  readonly source: { readonly definition: Query.Metadata<A, E> }
+  readonly tags: () => ReadonlyArray<string>
+  readonly fetch: (options: Query.Fetch) => Effect.Effect<A, E, R | Scope.Scope>
+  readonly read: () => Effect.Effect<{ readonly data: A; readonly keep: boolean }, E | InvalidQueryArgs, R | Store>
   readonly args: unknown
 }
 
+/** Cacheable answers share the query name and the same runtime data contract. */
+export const sameQueryData = (a: Query.Metadata, b: Query.Metadata) =>
+  a.name === b.name && a.success.ast === b.success.ast
+
+/** A decoded failure also requires the receiving query's error contract. */
+export const sameQueryContract = (a: Query.Metadata, b: Query.Metadata) =>
+  sameQueryData(a, b) && a.error.ast === b.error.ast
+
 /** Any route's query, its own types erased: what the router reads. */
 export type AnyRouteQuery = RouteQuery<unknown, unknown, unknown>
+
+// Keep the exact query selected for this published state, including its codecs and
+// arguments. A later render may reuse a template or the route may rebind the name.
+type Shown = ResourceState<unknown, unknown>
+const boundQueries = new WeakMap<Shown, AnyRouteQuery>()
+export const boundResource = (query: AnyRouteQuery, state: Shown): Shown => {
+  // Freeze only the router's tags and fields. The application's payload keeps its own contract.
+  if (state._tag === "Failed") Object.freeze(state.error)
+  boundQueries.set(state, query)
+  return Object.freeze(state)
+}
+export const queryOfResource = (state: Shown) => boundQueries.get(state)
 
 /**
  * The data of a route, read from a query: `load: ({ params }) => Route.query(ProjectById, { id: params.id })`.
@@ -22,10 +52,18 @@ export type AnyRouteQuery = RouteQuery<unknown, unknown, unknown>
  * the router reads which entry an address needs before any load, and reads it through
  * the store as any route's data, under the entry's key.
  */
-export const query = <Args, A, E, R>(
-  source: Query.Source<Args, A, E, R>,
+export const query = <Args, A, E, Acquire, Run>(
+  source: Query.Source<Args, A, E, Acquire, Run>,
   args: NoInfer<Args>,
-): RouteQuery<A, E, R> => ({ _tag: "RouteQuery", source, args })
+): RouteQuery<A, E, Acquire | Run> => ({
+  [BoundQuery]: true,
+  _tag: "RouteQuery",
+  source,
+  args,
+  tags: () => source.definition.tags(args),
+  fetch: (options) => Effect.flatMap(source.fetcher, (fetcher) => fetcher(args, options)),
+  read: () => Effect.flatMap(source.fetcher, (fetcher) => Query.read(source.definition, args, fetcher, { force: false, lends: true })),
+})
 
 export const isRouteQuery = (value: unknown): value is AnyRouteQuery =>
-  Predicate.isObject(value) && Predicate.hasProperty(value, "_tag") && value._tag === "RouteQuery"
+  Predicate.hasProperty(value, BoundQuery) && value[BoundQuery] === true

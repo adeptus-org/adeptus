@@ -1,10 +1,13 @@
-import { Array as Arr, Boolean as Bool, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Record, Result, Schema } from "effect"
-import type { AnyRoute, ResourceState } from "../../core/Route"
-import { unsafeCoerce } from "../../core/coerce"
-import type { DescribedView, ReadyProps, ViewTools } from "../../web/View"
-import { described, RendererFamily } from "../../web/View"
-import { escapeAttribute, escapeText } from "../Html"
-import { RegionId, regionAttributes, RenderId, rootAttributes } from "../Markers"
+import { Array as Arr, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Record, Result, Schema } from "effect"
+import type { AnyRoute, Resources, ResourceState } from "../../core/Route"
+import { routeResources } from "../../core/Route"
+import { isRouteQuery, queryOfResource } from "../../core/RouteQuery"
+import { LoadFailed } from "../../core/errors"
+import type { DescribedView, ReadyProps, ServerProps, ViewTools } from "../../web/View"
+import { RendererFamily, viewFamily } from "../../web/View"
+import { voidTags } from "../Html"
+import { htmlOf, writeView } from "./TemplateHtml"
+import { RegionId, regionAttributes, RenderId } from "../Markers"
 import type { ViewScope } from "../Markers"
 import type { RegionWriter, RenderedView, ServerViewTarget } from "../ViewRenderer"
 import { InvalidTemplate } from "./errors"
@@ -42,9 +45,6 @@ export const AttributeName = Schema.String.check(
 ).pipe(Schema.brand("AttributeName"))
 export type AttributeName = typeof AttributeName.Type
 
-/** Elements that never have children. */
-const voidTags: ReadonlySet<string> = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"])
-
 // What a template is written with -------------------------------------------------
 
 /** Called once an element is in the document, with its view's tools and a signal that
@@ -66,10 +66,35 @@ export interface Attributes {
 type State = ResourceState<unknown, unknown>
 
 /** A resource of the route, as a template names it: drawn only through `ui.stream`. */
-export interface ResourceRef<S> {
-  readonly _tag: "ResourceRef"
-  readonly name: string
-  readonly state: S
+class ResourceRef<A, E> {
+  constructor(
+    readonly name: string,
+    readonly state: ResourceState<A, E>,
+    private readonly codecs: () => { readonly success: Schema.Codec<A, unknown>; readonly error: Schema.Codec<E, unknown> } | undefined,
+  ) {
+    Object.freeze(this)
+  }
+
+  /** An incoming patch is accepted only by the query that owns this resource. */
+  decode(next: State): Effect.Effect<ResourceState<A, E>, InvalidTemplate> {
+    const codecs = this.codecs()
+    if (!codecs) return Effect.fail(invalid("UnknownResource", this.name))
+    switch (next._tag) {
+      case "Loading": return Effect.succeed(next)
+      case "Ready": return Schema.decodeUnknownEffect(Schema.toType(codecs.success))(next.value).pipe(
+        Effect.map(value => ({ _tag: "Ready" as const, value })),
+        Effect.mapError(issue => invalid("InvalidResource", `${this.name}: ${issue.message}`)),
+      )
+      case "Failed": {
+        const error = next.error
+        if (error._tag === "LoadDefect") return Effect.succeed({ _tag: "Failed", error })
+        return Schema.decodeUnknownEffect(Schema.toType(codecs.error))(error.error).pipe(
+          Effect.map(payload => ({ _tag: "Failed" as const, error: new LoadFailed({ routeId: error.routeId, error: payload }) })),
+          Effect.mapError(issue => invalid("InvalidResource", `${this.name}: ${issue.message}`)),
+        )
+      }
+    }
+  }
 }
 
 export interface TemplateElement {
@@ -80,11 +105,21 @@ export interface TemplateElement {
 }
 
 /** A resource's place: its state drawn now, and drawn again as it arrives. */
-export interface Region {
-  readonly _tag: "Region"
-  readonly attrs: Attributes
-  readonly resource: ResourceRef<State>
-  readonly draw: (state: State) => TemplateNode
+export class Region {
+  readonly _tag = "Region"
+
+  constructor(
+    readonly attrs: Attributes,
+    private readonly source: { readonly name: string; readonly state: State },
+    readonly current: () => TemplateNode,
+    readonly patch: (state: State) => Effect.Effect<TemplateNode, InvalidTemplate>,
+  ) {
+    Object.freeze(this)
+  }
+
+  belongsTo(resources: ReadonlySet<object> | undefined): boolean { return resources?.has(this.source) === true }
+  get name() { return this.source.name }
+  get state() { return this.source.state }
 }
 
 export interface Text {
@@ -110,14 +145,20 @@ const nodeOf = (child: Child): TemplateNode =>
     Match.orElse((node) => node),
   )
 
-type Branches<S extends State> = {
+type Branches<A, E> = {
   readonly loading: () => Child
-  readonly ready: (value: Extract<S, { _tag: "Ready" }>["value"]) => Child
-  readonly error: (error: Extract<S, { _tag: "Failed" }>["error"]) => Child
+  readonly ready: (value: A) => Child
+  readonly error: (error: Extract<ResourceState<A, E>, { _tag: "Failed" }>["error"]) => Child
 }
 
+type RefOf<S> = [S] extends [ResourceState<infer A, infer E>] ? ResourceRef<A, E> : never
+
+type TemplateResources<R extends AnyRoute> = R extends AnyRoute
+  ? { readonly [K in keyof ReadyProps<R>["resources"]]: RefOf<ReadyProps<R>["resources"][K]> }
+  : never
+
 export type TemplatePage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "dataKey" | "params" | "search" | "url" | "href"> & {
-  readonly resources: { readonly [K in keyof ReadyProps<R>["resources"]]: ResourceRef<ReadyProps<R>["resources"][K]> }
+  readonly resources: TemplateResources<R>
 }
 
 const nothing: Fragment = { _tag: "Fragment", children: [] }
@@ -129,7 +170,7 @@ const ui = {
   },
   /** Read a resource in the surrounding template. Later values update the view
    * during client reconciliation without introducing a streamed HTML region. */
-  read<S extends State>(resource: ResourceRef<S>): S {
+  read<A, E>(resource: ResourceRef<A, E>): ResourceState<A, E> {
     return resource.state
   },
   /** Text, said as a node. */
@@ -146,27 +187,23 @@ const ui = {
   },
   /** What a condition draws: nothing when it does not hold. */
   when(condition: boolean, draw: () => Child): TemplateNode {
-    return ui.option(Option.liftPredicate(condition, (holds) => holds), draw)
+    return condition ? nodeOf(draw()) : nothing
   },
+
   /** A resource's region: each of its states drawn by its branch, the value and the error typed by the route. */
-  stream<S extends State>(resource: ResourceRef<S>, branches: Branches<S>, attrs: Attributes = {}): Region {
-    return {
-      _tag: "Region",
-      resource,
-      attrs,
-      // The region's state is its resource's: typed by the route, held as any resource's.
-      draw: (state) =>
-        nodeOf(Match.valueTags(state, {
-          Loading: () => branches.loading(),
-          Ready: (ready) => branches.ready(unsafeCoerce(ready.value)),
-          Failed: (failed) => branches.error(unsafeCoerce(failed.error)),
-        })),
-    }
+  stream<A, E>(resource: ResourceRef<A, E>, branches: Branches<NoInfer<A>, NoInfer<E>>, attrs: Attributes = {}): Region {
+    const draw = (state: ResourceState<A, E>): TemplateNode => nodeOf(Match.valueTags(state, {
+      Loading: () => branches.loading(),
+      Ready: ({ value }) => branches.ready(value),
+      Failed: ({ error }) => branches.error(error),
+    }))
+    return new Region(attrs, resource, () => draw(resource.state), state =>
+      Effect.map(resource.decode(state), draw))
   },
 }
 export type TemplateUI = typeof ui
 
-export type TemplateScreen<P extends ViewTools> = Omit<P, keyof ViewTools> & Pick<ViewTools, "url" | "href">
+export type TemplateScreen<P extends ViewTools> = ServerProps<P>
 
 // What goes on the wire -------------------------------------------------------------
 
@@ -275,7 +312,7 @@ const attributesOf = (attrs: Attributes): Result.Result<Readonly<Record<string, 
  * adjacent texts joined, as the HTML parser joins them. */
 const isText = (node: Description): node is TextDescription => node._tag === "Text"
 const joined = (children: ReadonlyArray<Description>): ReadonlyArray<Description> =>
-  Arr.reduce(children.filter((child) => !isText(child) || child.text !== ""), [] as ReadonlyArray<Description>, (done, child) =>
+  Arr.reduce(children.filter((child) => !isText(child) || child.text !== ""), Arr.empty<Description>(), (done, child) =>
     Option.match(
       Option.all({ previous: Option.flatMap(Arr.last(done), (last) => Option.liftPredicate(last, isText)), next: Option.liftPredicate(child, isText) }),
       {
@@ -310,21 +347,23 @@ export const describe = (root: TemplateElement, writing: Writing): Result.Result
     )
 
   const region = (node: Region): Result.Result<ElementDescription, InvalidTemplate> => {
-    const name = node.resource.name
-    const state = node.resource.state
+    const name = node.name
+    if (!node.belongsTo(pageResources.get(root))) return Result.fail(invalid("UnknownResource", name))
+    const state = node.state
     const occurrence = Option.getOrElse(MutableHashMap.get(occurrences, name), () => 0)
     MutableHashMap.set(occurrences, name, occurrence + 1)
     const id = RegionId.make([...Option.toArray(Option.liftPredicate(writing.prefix, (prefix) => prefix !== "")), `r${occurrence}-${encodeURIComponent(name)}`].join("/"))
     used.add(id)
-    const branch = (next: State) => visitAll([node.draw(next)], true)
-    regions.push({ name, id, html: (next) => Effect.fromResult(Result.map(branch(next), (children) => children.map((child) => htmlOf(child)).join(""))) })
+    const branch = (child: TemplateNode) => visitAll([child], true)
+    regions.push({ name, id, html: (next) => Effect.flatMap(node.patch(next), (child) =>
+      Effect.fromResult(Result.map(branch(child), (children) => children.map((desc) => htmlOf(desc)).join("")))) })
     const kept = Option.filter(
       Option.flatMap(writing.cache, (cache) => MutableHashMap.get(cache, id)),
       (cached) => sameState(cached.state, state),
     )
     const children = Option.match(kept, {
       onSome: (cached) => Result.succeed(cached.children),
-      onNone: () => Result.tap(branch(state), (drawn) => {
+      onNone: () => Result.tap(branch(node.current()), (drawn) => {
         for (const cache of Option.toArray(writing.cache)) MutableHashMap.set(cache, id, { state, children: drawn })
       }),
     })
@@ -341,7 +380,7 @@ export const describe = (root: TemplateElement, writing: Writing): Result.Result
       Element: (el) => Result.map(element(el, inRegion), (described) => [described]),
       Region: (inner) =>
         Result.map(
-          Result.flatMap(Result.liftPredicate(inner, () => !inRegion, () => invalid("NestedRegion", inner.resource.name)), region),
+          Result.flatMap(Result.liftPredicate(inner, () => !inRegion, () => invalid("NestedRegion", inner.name)), region),
           (described) => [described],
         ),
     })
@@ -355,89 +394,53 @@ export const describe = (root: TemplateElement, writing: Writing): Result.Result
   })
 }
 
-// From a description to HTML -------------------------------------------------------
-
-/** Where an element is a slot of the router's: the outlet its children are drawn in,
- * or the frame's slot its page is drawn in. */
-const slotOf = (node: ElementDescription): Option.Option<"outlet" | "frame"> =>
-  Option.orElse(
-    Option.as(Option.liftPredicate(node, (element) => Object.hasOwn(element.attributes, "data-router-outlet")), "outlet" as const),
-    () => Option.as(Option.liftPredicate(node, (element) => Object.hasOwn(element.attributes, "data-router-slot")), "frame" as const),
-  )
-
-/** What HTML drops: the first newline after these opening tags. */
-const keepsLeadingNewline = (tag: string, content: string) =>
-  (tag === "textarea" || tag === "pre") && content.startsWith("\n")
-
-/** Already written HTML for the router's slots. */
-export type Slots = { readonly outlet: Option.Option<string>; readonly frame: Option.Option<string> }
-export const noSlots: Slots = { outlet: Option.none(), frame: Option.none() }
-
-/** A description as HTML: each slot of the router's holds the HTML given for it. */
-export const htmlOf = (node: Description, slots: Slots = noSlots): string =>
-  Match.valueTags(node, {
-    Text: ({ text }) => escapeText(text),
-    Element: (element) => {
-      const open = `<${element.tag}${Object.entries(element.attributes).map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`).join("")}>`
-      const content = Option.getOrElse(
-        Option.flatMap(slotOf(element), (slot) => slots[slot]),
-        () => element.children.map((child) => htmlOf(child, slots)).join(""),
-      )
-      const leading = Option.getOrElse(Option.as(Option.liftPredicate(content, (text) => keepsLeadingNewline(element.tag, text)), "\n"), () => "")
-      return Bool.match(voidTags.has(element.tag), {
-        onTrue: () => open,
-        onFalse: () => open + leading + content + `</${element.tag}>`,
-      })
-    },
-  })
-
-/** The slots a description has. */
-const slotsIn = (node: Description): ReadonlyArray<"outlet" | "frame"> =>
-  Match.valueTags(node, {
-    Text: () => [],
-    Element: (element) => [...Option.toArray(slotOf(element)), ...element.children.flatMap(slotsIn)],
-  })
-
-/** A described view written whole for a server's render, its root marked so the browser
- * can adopt it, and every slot given filled once. */
-export const writeView = (described: Described, target: ServerViewTarget): Result.Result<RenderedView, InvalidTemplate> => {
-  const found = slotsIn(described.node)
-  const missing = (["outlet", "frame"] as const).filter((slot) => Option.isSome(target.slots[slot]) && !found.includes(slot))
-  return Result.map(
-    Result.liftPredicate(missing, Arr.isArrayEmpty, (slots) => invalid("MissingSlot", slots.join(", "))),
-    () => ({
-      html: htmlOf({ ...described.node, attributes: { ...described.node.attributes, ...rootAttributes(target) } }, target.slots),
-      regions: described.regions,
-    }),
-  )
-}
-
 // Templates ------------------------------------------------------------------------
 
 /** What a template is given: its route's input with each resource named for `ui.stream`. */
-const pageOf = <Page>(input: { readonly resources?: unknown }): Page =>
-  unsafeCoerce<Page>({
-    ...input,
-    resources: Record.map(unsafeCoerce<Record<string, State>>(input.resources ?? {}), (state, name): ResourceRef<State> => ({ _tag: "ResourceRef", name, state })),
-  })
+const pageResources = new WeakMap<TemplateElement, ReadonlySet<object>>()
+
+const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>) => {
+  // Standalone renderer calls supply their own props and use the declared route.
+  let contracts: Resources | undefined
+  const refs = Object.freeze(Record.map(props.resources ?? {}, (state: State, name) => new ResourceRef(name, state, () => {
+    const bound = queryOfResource(state)
+    if (bound) return bound.source.definition
+    contracts ??= route[routeResources]({ data: props.data, params: props.params, search: props.search })
+    const resource = contracts[name]
+    return isRouteQuery(resource) ? resource.source.definition : undefined
+  })))
+  // Record.map preserves every key, but its return type describes a homogeneous record.
+  // Each key keeps its own state and the success/error codecs of that state's bound query.
+  const page: TemplatePage<R> = Object.freeze({ ...props, resources: refs as TemplatePage<R>["resources"] })
+  const issued = Object.values<ResourceRef<unknown, unknown>>(refs)
+  return { page, issued }
+}
 
 /** What a template view describes: its tree. */
-export type TemplateView<Props> = DescribedView<Props, TemplateElement>
+export type TemplateView<Props> = DescribedView<ServerProps<Props>, TemplateElement>
+
+const templates = viewFamily<TemplateElement>(TemplateFamily)
 
 /** A route's page as a template: it can be written before a DOM exists, on a server. */
 export const template = <R extends AnyRoute>(
-  _route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateElement,
+  route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateElement,
 ): TemplateView<ReadyProps<R>> =>
-  described(TemplateFamily, (props: ReadyProps<R>) => draw(pageOf<TemplatePage<R>>(props), ui))
+  templates.view((props: ServerProps<ReadyProps<R>>) => {
+    const { page, issued } = pageOf(route, props)
+    // The app may return a previously constructed tree. Each draw has its own resource bindings.
+    const root = { ...draw(page, ui) }
+    if (issued.length) pageResources.set(root, new Set(issued))
+    return root
+  })
 
 /** A loading, error, frame or not-found view. Browser-only work belongs in events or refs. */
 export const screen = <P extends ViewTools = ViewTools>(
   draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement,
 ): TemplateView<P> =>
-  described(TemplateFamily, (props: P) => draw(props, ui))
+  templates.view((props: TemplateScreen<P>) => ({ ...draw(props, ui) }))
 
 /** Whether a view is one of the router's templates. */
-export const isTemplate = <Props>(view: DescribedView<Props>): view is TemplateView<Props> => view.family === TemplateFamily
+export const isTemplate = <Props>(view: DescribedView<Props>): view is DescribedView<Props, TemplateElement> => templates.owns(view)
 
 /** The scope a server's render marked an adopted root with. */
 export const scopeOf = (root: Option.Option<Element>): string =>
@@ -449,7 +452,7 @@ export const renderOf = (root: Option.Option<Element>): Option.Option<RenderId> 
     Option.flatMap(Option.fromNullishOr(element.getAttribute("data-router-render")), (text) => Schema.decodeUnknownOption(RenderId)(text)))
 
 /** Writes a template for a server's render. */
-export const renderTemplate = <Props>(view: TemplateView<Props>, input: Props, target: ServerViewTarget): Result.Result<RenderedView, InvalidTemplate> =>
+export const renderTemplate = <Props>(view: DescribedView<Props, TemplateElement>, input: NoInfer<Props>, target: ServerViewTarget): Result.Result<RenderedView, InvalidTemplate> =>
   Result.flatMap(
     describe(view.describe(input), { render: Option.some(target.render), prefix: target.scope, cache: Option.none() }),
     (described) => writeView(described, target),

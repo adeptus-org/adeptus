@@ -20,7 +20,7 @@ export const projectEditView = Page.template(projectEdit, (page, { el }) =>
   el("section", { ref: bindSave },
     el("header", {}, el("h2", { class: "detail-heading", tabindex: -1, "data-router-focus": "" }, "Editar título"),
       el("p", { class: "view-description" },
-        `Clave en el cache: ${page.dataKey}. El encabezado es del layout y comparte esta clave: el cambio se ve ahí al instante, y en el catálogo al volver.`)),
+        `Clave en el cache: ${page.dataKey.name}. El encabezado es del layout y comparte esta clave: el cambio se ve ahí al instante, y en el catálogo al volver.`)),
     el("form", { class: "search", method: "post", action: page.href(projectEdit, { id: page.params.id }) },
       el("input", { name: "title", value: page.data.title, "aria-label": "Título" }),
       el("button", { name: "intent", value: "rename" }, "Guardar")),

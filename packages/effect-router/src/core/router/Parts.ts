@@ -1,9 +1,14 @@
 import { Array as Arr, Boolean as Bool, Option } from "effect"
 import type { ScreenId } from "../Ids"
 import { layoutsOf, Screen } from "./State"
-import type { Found, Part, ReadyData, ResourceShown, ScreenData, Source } from "./State"
+import type { Found, LayoutScreen, Part, ReadyData, ResourceShown, ScreenData, Source } from "./State"
 
 // The parts of a screen that hold data of their own (its page, its layouts), found and changed.
+
+/** A layout stays mounted while its route and data key stay at the same depth. */
+type LayoutIdentity = Pick<LayoutScreen, "routeId" | "key">
+export const sameLayout = (a: LayoutIdentity, b: LayoutIdentity) => a.routeId === b.routeId && a.key === b.key
+export const sameLayouts = Arr.makeEquivalence(sameLayout)
 
 /** The page of a screen that has its data. */
 export const pageOf = (screen: ScreenData): Option.Option<ReadyData> => Option.liftPredicate(screen, Screen.guards.Ready)

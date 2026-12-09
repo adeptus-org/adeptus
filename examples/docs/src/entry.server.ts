@@ -1,0 +1,28 @@
+import { Effect, Layer, Option } from "effect"
+import { Session } from "effect-router"
+import { escapeAttribute, escapeText } from "effect-router/renderer"
+import { DocumentShell, ServerRouter } from "effect-router/server"
+import { app } from "./app"
+import { articles } from "./articles"
+import { articleHref, headFor } from "./paths"
+
+export const pagePaths = ["/", ...articles.map(({ slug }) => articleHref(slug))]
+
+const handle = ServerRouter.handler(app, {
+  status: ({ screen }) =>
+    screen._tag === "Failed" && screen.error._tag === "LoadFailed" && screen.error.error._tag === "ArticleMissing"
+      ? Option.some(404)
+      : Option.none(),
+})
+
+export function render(request: Request, template: string) {
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const head = yield* headFor(new URL(request.url))
+      const shell = template
+        .replace("<!--docs-title-->", () => escapeText(head.title))
+        .replace("__DOCS_DESCRIPTION__", () => escapeAttribute(head.description))
+      return yield* handle(request).pipe(Effect.provide(Layer.merge(Session.anonymous, DocumentShell.layer(shell))))
+    }),
+  )
+}

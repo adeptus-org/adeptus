@@ -1,7 +1,7 @@
 // A change to a route's data made while its navigation waits for the rest of the
 // screen (a slower layout): the screen that commits draws the store's value, not the
 // one its load answered before the change.
-import { Deferred, Effect, Fiber, Layer } from "effect"
+import { Schema, Deferred, Effect, Fiber, Layer } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
@@ -12,7 +12,8 @@ it("a store.set between the page's load and the commit is what the committed scr
     const pageLoaded = yield* Deferred.make<void>()
     const page = Route.define({
       id: "page",
-      key: () => "page-data",
+      dataSchema: Schema.String,
+    key: () => "page-data",
       load: () => Effect.andThen(Deferred.succeed(pageLoaded, undefined), Effect.succeed("from load")),
     })
     const layout = Route.define({ id: "layout", load: () => Effect.as(Deferred.await(layoutGate), "layout") })
@@ -24,7 +25,7 @@ it("a store.set between the page's load and the commit is what the committed scr
     yield* Deferred.await(pageLoaded)
     yield* Effect.yieldNow
     // The page's data is in the store; the layout still holds the commit.
-    yield* router.store.set(Store.key<string>("page-data"), "changed meanwhile")
+    yield* router.store.set(Store.key("page-data", Schema.String), "changed meanwhile")
     yield* Deferred.succeed(layoutGate, undefined)
     yield* Fiber.join(going)
     const screen = router.snapshot().screen

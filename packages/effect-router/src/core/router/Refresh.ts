@@ -16,22 +16,23 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, data: unknown, keep: boolean) => Effect.Effect<void>
   readonly acceptRead: (found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) => Effect.Effect<void>
-  readonly refreshResources: () => Effect.Effect<void>
+  readonly refreshResources: (keys?: ReadonlySet<string>) => Effect.Effect<void>
 }) {
   const backend = yield* Navigation
   const { now, liveOwner, read, persistData, acceptRead, refreshResources } = deps
   /** Loads again what is on screen, behind what it shows: after a change, so the
    * page and its layouts show what the server now has, even where nothing named it. */
-  const refreshScreen = Effect.fn("Router.refreshScreen")(function*() {
+  const refreshScreen = Effect.fn("Router.refreshScreen")(function*(keys?: ReadonlySet<string>) {
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
     const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
     // Each key once, whichever of them read it.
-    const byKey = new Map(parts.flatMap((part) => Option.toArray(liveOwner(part)).map((owner) => [part.key, owner.found] as const)))
+    const included = parts.filter((part) => !keys || keys.has(part.key))
+    const byKey = new Map(included.flatMap((part) => Option.toArray(liveOwner(part)).map((owner) => [part.key, owner.found] as const)))
     yield* Effect.forEach(
       byKey.values(),
       (at) =>
-        read(at, url, Option.none(), true).pipe(
+        read(at, url, Option.none(), keys === undefined).pipe(
           // The entry's snapshot follows, so a reload draws what the server said.
           Effect.tap(({ data, keep }) => persistData(at, url, screen.screenId, dataKeyOf(at, url), data, keep)),
           Effect.tap((answer) => Effect.forEach(parts.filter((part) => part.key === dataKeyOf(at, url)), (part) =>
@@ -41,9 +42,9 @@ export const make = Effect.fnUntraced(function*(deps: {
         ),
       { concurrency: "unbounded", discard: true },
     )
-    yield* refreshResources()
+    yield* refreshResources(keys)
   })
   /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
-  const refreshBehind = Effect.suspend(refreshScreen).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
+  const refreshBehind = (keys?: ReadonlySet<string>) => refreshScreen(keys).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
   return { refreshBehind }
 })

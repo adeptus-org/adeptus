@@ -1,5 +1,5 @@
-import { addCookie, proxyApi, responseCookies } from "../proxy.ts"
-import { render } from "../../entry.server"
+import { addCookie, proxyApi } from "../proxy.ts"
+import { render, submit } from "../../entry.server"
 import { networkSettings, serveArt, sessionCookie, supplyCookies } from "../../network.ts"
 
 interface StorefrontEnv {
@@ -9,29 +9,6 @@ interface StorefrontEnv {
 
 function problem(message: string, status: number) {
   return new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } })
-}
-
-async function submitCart(request: Request, apiOrigin: string) {
-  let fields: FormData
-  try { fields = await request.formData() }
-  catch (error) {
-    request.signal.throwIfAborted()
-    if (!(error instanceof TypeError)) throw error
-    return problem("Invalid form data", 400)
-  }
-  const intent = fields.get("intent")
-  if (intent !== "add" && intent !== "update") return problem("Unknown action", 400)
-  const changed = await proxyApi(new Request(new URL("/api/cart", request.url), {
-    method: intent === "add" ? "POST" : "PATCH",
-    headers: { "content-type": "application/json", cookie: request.headers.get("cookie") ?? "" },
-    body: JSON.stringify({ ...Object.fromEntries(fields), quantity: Number(fields.get("quantity")) }),
-    signal: request.signal,
-  }), apiOrigin)
-  if (!changed.ok) return changed
-  await changed.body?.cancel()
-  const headers = new Headers({ location: "/cart", "cache-control": "private, no-store" })
-  for (const cookie of responseCookies(changed.headers)) headers.append("set-cookie", cookie)
-  return new Response(null, { status: 303, headers })
 }
 
 async function art(request: Request, env: StorefrontEnv) {
@@ -80,7 +57,7 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       return proxyApi(request, env.API_ORIGIN)
     }
-    if (!read) return request.method === "POST" ? submitCart(request, env.API_ORIGIN) : problem("Method not allowed", 405)
+    if (!read) return request.method === "POST" ? submit(request, env.API_ORIGIN) : problem("Method not allowed", 405)
     if (/^\/art\/[a-z0-9-]+\.webp$/.test(url.pathname)) return art(request, env)
     if (/^\/assets\/[a-zA-Z0-9_.-]+\.(?:css|js)$/.test(url.pathname)) {
       const asset = await env.ASSETS.fetch(request)

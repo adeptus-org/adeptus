@@ -1,5 +1,6 @@
 import { Option } from "effect"
 import type { Generation } from "./Generations"
+import type { ResourceRead } from "./ResourceReads"
 import type { Found } from "./State"
 
 // Which match each part of the screen was mounted for, and what its resources read.
@@ -8,7 +9,7 @@ import type { Found } from "./State"
 export interface Owner {
   readonly found: Found
   readonly generation: Generation
-  readonly resources: Map<string, string>
+  readonly resources: Map<string, ResourceRead>
 }
 
 /** The owners of the parts of the screen, by their params, as the current generation mounted them. */
@@ -19,6 +20,6 @@ export const make = (generation: () => Generation) => {
     Option.filter(Option.fromUndefinedOr(mounted.get(part.params)), (owner) => owner.generation === generation())
   /** The keys a part of the screen reads besides its own: its resources'. */
   const boundKeys = (part: { readonly params: object }): ReadonlyArray<string> =>
-    Array.from(mounted.get(part.params)?.resources.values() ?? [])
+    Array.from(mounted.get(part.params)?.resources.values() ?? []).flatMap((read) => read.keyError ? [] : [read.key])
   return { mounted, liveOwner, boundKeys }
 }

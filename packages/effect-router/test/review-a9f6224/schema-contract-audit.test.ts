@@ -1,9 +1,8 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { ActionFailed, LoadDefect, LoadFailed, Route, Router, Session } from "../../src"
-import type { AnyRoute } from "../../src"
 import { Store, Navigation } from "../../src/advanced"
-import { match } from "../../src/core/Route"
+import { match, rootsOf } from "../../src/core/Route"
 
 // From the review of a9f6224 (contract audit). Where the finding was a type that
 // promised more than it held, the case is now a type error, kept as one.
@@ -13,24 +12,18 @@ const asyncText = Schema.String.pipe(Schema.decodeTo(Schema.String, {
   encode: SchemaGetter.transform((s) => s),
 }))
 
-const runRouter = <A>(path: string, page: AnyRoute, body: (router: any) => Effect.Effect<A, unknown>) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const backend = yield* Navigation.makeMemory("https://app.test/abc")
-    const router = yield* Router.make({ routes: Route.tree([{ path, route: page }]) }).pipe(
-      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
-    )
-    return yield* body(router)
-  })).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))
-
 it("accepts a legitimate asynchronous param decoder just as effectful decode does", async () => {
   const params = Schema.Struct({ value: asyncText })
   const route = Route.define({ id: "a", params, load: ({ params }) => Effect.succeed(params.value) })
   expect(await Effect.runPromise(Schema.decodeUnknownEffect(params)({ value: "abc" }))).toEqual({ value: "abc" })
   // Adapted: matching is an Effect now, since a params schema may be asynchronous.
-  expect(Option.getOrNull(await Effect.runPromise(match(Route.tree([{ path: "/:value", route }]).mounted, new URL("https://app.test/abc"))))?.params).toEqual({ value: "abc" })
+  expect(Option.getOrNull(await Effect.runPromise(match(rootsOf(Route.tree([{ path: "/:value", route }])), new URL("https://app.test/abc"))))?.params).toEqual({ value: "abc" })
   // And the router waits for it before the loader runs.
-  const screen = await runRouter("/:value", route, (router) =>
-    Effect.andThen(Effect.sleep("20 millis"), Effect.sync(() => router.snapshot().screen)))
+  const screen = await Effect.runPromise(Effect.gen(function*() {
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/:value", route }]) })
+    yield* router.firstScreen
+    return router.snapshot().screen
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://app.test/abc"), Store.layerMemory, Session.anonymous))))
   expect(screen._tag === "Ready" && screen.data).toBe("abc")
 })
 

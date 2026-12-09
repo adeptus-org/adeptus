@@ -14,10 +14,10 @@ const grandchild = Route.define({ id: "grandchild", load: () => Effect.succeed("
 const inner = Route.define({ id: "inner", load: () => Effect.succeed("inner") })
 const outer = Route.define({ id: "outer", load: () => Effect.succeed("outer") })
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-const routes: ReadonlyArray<TreeEntry> = [
+const routes = [
   { path: "/", route: home },
   { path: "/a", layout: outer, children: [{ path: "b", route: child }, { path: "c", layout: inner, children: [{ path: "d", route: grandchild }] }] },
-]
+] satisfies ReadonlyArray<TreeEntry>
 // The same id as `grandchild`, another route.
 const impostor = Route.define({ id: "grandchild", load: () => Effect.succeed("other") })
 
@@ -29,12 +29,11 @@ const all = {
   grandchild: { views: { ready: text("grandchild") } },
 }
 
-/** Builds the router with pages and routes the types are told nothing about: what
- * JavaScript, or a type too wide, can hand it. */
+/** A malformed JavaScript page table handed to a tree with known services. */
 const build = (
   pages: Readonly<Record<string, unknown>>,
   root: string | HTMLElement = document.createElement("main"),
-  tree: ReadonlyArray<TreeEntry> = routes,
+  tree: ReadonlyArray<(typeof routes)[number] | { path: string; route: typeof impostor }> = routes,
 ) =>
   Effect.runPromise(Effect.provide(Effect.exit(Effect.scoped(Layer.build(
     WebRouter.layer(WebRouter.define({ router: routerOf(tree), pages: pages as PagesOf<RoutesOf<typeof tree>> }), { root })

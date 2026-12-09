@@ -1,6 +1,7 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, Fiber, FiberHandle, Layer, Match, MutableRef, Option, Predicate, Schema } from "effect"
 import { abandoned, isCommit, Navigation, NavigationCancelled, RouterInfo } from "./Navigation"
 import type { Commit, Decision, NavigationHandler, NavigationKind, NavigationRequest } from "./Navigation"
+import { positionsFor } from "./Scroll"
 import { makeRunner } from "./Runner"
 
 /**
@@ -58,10 +59,6 @@ const InfoEnvelope = Schema.Struct({
   commit: Schema.optional(Schema.String),
 })
 type InfoEnvelope = typeof InfoEnvelope.Type
-
-/** The scroll position of an entry. */
-const Position = Schema.Struct({ left: Schema.Number, top: Schema.Number })
-type Position = typeof Position.Type
 
 // The bridge to the browser's handlers -----------------------------------------
 
@@ -227,37 +224,8 @@ const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window
           yield* Exit.match(exit, { onFailure: () => Effect.void, onSuccess: abandoned })
         }))
 
-        // Where each entry was left, by its key. Chromium's own restoration, called with
-        // `event.scroll()` once the screen is drawn, put a list back where the page
-        // left behind it had been scrolled, not where the list was left; this is the
-        // same position, kept by the router and put back after the data is drawn.
-        const positions = new Map<string, Position>()
-        const keepPosition = () => {
-          for (const entry of Option.toArray(Option.fromNullishOr(navigation.currentEntry))) {
-            positions.set(entry.key, { left: window.scrollX, top: window.scrollY })
-          }
-        }
-        // Positions of entries the browser drops go with them: each entry, with what
-        // forgets it when it is disposed.
-        const watched = new Map<NavigationHistoryEntry, () => void>()
-        const watch = (entry: NavigationHistoryEntry) => {
-          const forget = () => {
-            positions.delete(entry.key)
-            watched.delete(entry)
-          }
-          watched.set(entry, forget)
-          entry.addEventListener("dispose", forget, { once: true })
-        }
+        const { keepPosition, scrolled } = yield* positionsFor(navigation, window)
 
-        /** The scroll of the entry arrived at: where the router kept it, for Back and
-         * Forward, or the browser's own. */
-        const scrolled = (event: NavigateEvent) => Effect.sync(() => {
-          const kept = Option.filter(Option.fromNullishOr(positions.get(event.destination.key)), () => event.navigationType === "traverse")
-          Option.match(kept, {
-            onNone: () => event.scroll(),
-            onSome: ({ left, top }) => window.scrollTo({ left, top, behavior: "instant" }),
-          })
-        })
         /** Draws what was decided, with the drawing of the event that started it, then
          * puts the scroll back. Not tied to the event's signal: a screen being drawn is
          * drawn whole. */
@@ -477,13 +445,8 @@ const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window
         }
 
         yield* listening(navigation, "navigate", onNavigate)
-        yield* listening(navigation, "currententrychange", () => {
-          for (const entry of navigation.entries().filter((entry) => !watched.has(entry))) watch(entry)
-        })
         yield* Effect.addFinalizer(() => Effect.sync(() => {
           for (const one of Option.toArray(MutableRef.get(waiting))) one.detach()
-          for (const [entry, forget] of watched) entry.removeEventListener("dispose", forget)
-          watched.clear()
           commits.clear()
           MutableRef.set(replay, Option.none())
         }))

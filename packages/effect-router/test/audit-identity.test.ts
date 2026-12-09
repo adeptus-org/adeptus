@@ -34,9 +34,8 @@ it("refuses two routes of the tree with one id, children included", async () => 
   const child = Route.define({ id: "same", load: () => Effect.succeed(1) })
   const layout = Route.define({ id: "layout", load: () => Effect.succeed(0) })
   const top = Route.define({ id: "same", load: () => Effect.succeed("c") })
-  // A record cannot hold two pages under one id: the types say so, and so does the mount
-  // of a tree typed too wide to tell.
-  const routes: ReadonlyArray<TreeEntry> = [{ path: "/a", layout, children: [{ path: "b", route: child }] }, { path: "/c", route: top }]
+  // A record cannot hold two pages under one id.
+  const routes = [{ path: "/a", layout, children: [{ path: "b", route: child }] }, { path: "/c", route: top }] satisfies ReadonlyArray<TreeEntry>
   const pages = { layout: { views: { ready: () => text("layout") } }, same: { views: { ready: () => text("same") } } }
   const exit = await build(
     Layer.provide(WebRouter.layer(WebRouter.define({ router: routerOf(routes), pages: pages as PagesOf<RoutesOf<typeof routes>> }), { root: document.createElement("main") })

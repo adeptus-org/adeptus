@@ -35,11 +35,11 @@ export type {
   DefinedRoute,
   ErrorOf,
   HrefArgs,
+  HrefInput,
   HrefError,
   IntentOf,
   LayoutEntry,
   LoadContext,
-  MountedRoute,
   ParamsOf,
   ReadServicesIn,
   ReadServicesOf,
@@ -61,6 +61,7 @@ export type {
   LayoutMatch,
   ValidEntries,
 } from "./core/Route"
+export type { MountedRoute } from "./core/route/Mount"
 export { Router } from "./core/Router"
 export {
   ActionRun,
@@ -91,3 +92,5 @@ export type { RouteQuery } from "./core/RouteQuery"
 export * as Query from "./core/Query"
 /** Whose data the router holds: the app's session publishes it, the router follows it. */
 export * as Session from "./core/Session"
+
+export { FormAction, FormRequestError } from "./core/FormAction"

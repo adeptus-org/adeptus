@@ -436,7 +436,7 @@ describe("an older copy the browser held never wins over the server's answer", (
       const making = yield* Effect.forkChild(client("/p/a", hydrateOf(payload), { store }))
       yield* Deferred.await(entered)
       holdDecode = Option.none()
-      yield* store.set(Store.key<typeof Product.Type>(keyOf("a")), { slug: "a", name: "Written meanwhile", n: 9 })
+      yield* store.set(Store.key(keyOf("a"), Product), { slug: "a", name: "Written meanwhile", n: 9 })
       yield* Deferred.succeed(release, undefined)
       const { router } = yield* Fiber.join(making)
       yield* router.firstScreen
@@ -458,7 +458,7 @@ describe("a cacheable entry the server shipped", () => {
       const making = yield* Effect.forkChild(client("/p/a", hydrateOf(payload), { store }))
       yield* Deferred.await(entered)
       holdDecode = Option.none()
-      yield* store.set(Store.key<typeof Product.Type>(keyOf("a")), { slug: "a", name: "Written meanwhile", n: 9 })
+      yield* store.set(Store.key(keyOf("a"), Product), { slug: "a", name: "Written meanwhile", n: 9 })
       yield* Deferred.succeed(release, undefined)
       const { router } = yield* Fiber.join(making)
       yield* router.firstScreen

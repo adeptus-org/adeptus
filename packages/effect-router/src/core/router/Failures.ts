@@ -1,5 +1,6 @@
 import { Boolean as Bool, Cause, Effect, Match as Matching, Option } from "effect"
 import type { RouteId } from "../Ids"
+import * as Query from "../Query"
 import { LoadDefect, LoadFailed } from "../errors"
 import type { ErrorPlacement } from "../Route"
 import type { Found, LoadErrorData, OriginErrorData } from "./State"
@@ -28,4 +29,15 @@ export const asLoadError = (routeId: RouteId) => (cause: Cause.Cause<unknown>) =
   Bool.match(Cause.hasInterruptsOnly(cause), {
     onTrue: () => Effect.interrupt,
     onFalse: () => Effect.fail(loadErrorOf(routeId, cause)),
+  })
+
+/** A producer's expected failure, as the receiving resource may expose it. */
+export const resourceFailure = (error: unknown, routeId: RouteId, query: Query.Metadata): Effect.Effect<LoadErrorData> =>
+  Effect.flip(Query.checkedFailure(query, error).pipe(Effect.catchCause(asLoadError(routeId))))
+
+/** A shared resource is delivered under the receiving route's id and error schema. */
+export const resourceAnswer = <A>(answer: Effect.Effect<A, LoadErrorData>, routeId: RouteId, query: Query.Metadata) =>
+  Effect.catchTags(answer, {
+    LoadFailed: ({ error }) => Effect.flatMap(resourceFailure(error, routeId, query), Effect.fail),
+    LoadDefect: ({ cause }) => Effect.fail(new LoadDefect({ routeId, cause })),
   })

@@ -125,13 +125,13 @@ it("a key's write lock lives only while a write holds it or waits for it", () =>
 it("the store's writes of many keys keep counting, one at a time per key", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const store = yield* Store.Store
-    const keys = Array.from({ length: 50 }, (_, i) => Store.key<number>(`n${i}`))
-    yield* Effect.forEach(keys, (key) => store.adopt(key, 0, { lifetime: { freshFor: 60_000, usableFor: null } }), { discard: true })
+    const keys = Array.from({ length: 50 }, (_, i) => Store.key(`n${i}`, Schema.Number))
+    yield* Effect.forEach(keys, (key) => store.adopt(key.name, 0, { lifetime: { freshFor: 60_000, usableFor: null } }), { discard: true })
     yield* Effect.forEach(keys.flatMap((key) => [key, key, key]), (key) => store.update(key, (n) => n + 1), {
       concurrency: "unbounded",
       discard: true,
     })
-    expect(keys.map((key) => Option.getOrNull(store.peek(key))?.data)).toEqual(keys.map(() => 3))
+    expect(keys.map((key) => Option.getOrNull(store.peek(key.name))?.data)).toEqual(keys.map(() => 3))
   }).pipe(Effect.provide(Layer.merge(Store.layerMemory, Session.anonymous))))))
 
 it("a value held goes stale when the TestClock says so", () =>
@@ -240,7 +240,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
       while (told.length < 2) yield* Effect.yieldNow
       // Changes the view shows nothing of: it is told nothing.
       yield* router.store.invalidate("elsewhere")
-      yield* router.store.set(Store.key<string>("other"), "changed")
+      yield* router.store.set(Store.key("other", Schema.String), "changed")
       yield* drain
       yield* Deferred.succeed(release, undefined)
       yield* Fiber.join(sending)

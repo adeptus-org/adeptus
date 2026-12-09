@@ -1,12 +1,12 @@
 import { Cause, Deferred, Effect, MutableHashMap, MutableRef, Option, Result } from "effect"
 import { NavigationAborted } from "../errors"
 import type { RouterInfo } from "../../navigation/Navigation"
-import type { Committed, DocumentLoad, OriginErrorData } from "./State"
+import type { Committed, DocumentLoad, FailedNavigationState } from "./State"
 
 /** What `router.navigate` waits for, by the token it sends with its navigation. */
 export interface Operation {
   readonly token: string
-  readonly deferred: Deferred.Deferred<Committed | DocumentLoad, NavigationAborted | OriginErrorData>
+  readonly deferred: Deferred.Deferred<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>
   /** Where it leads now, and by how many redirects: a guard's redirect moves both. */
   readonly href: string
   readonly attempt: number
@@ -32,7 +32,7 @@ export const make = Effect.fnUntraced(function*() {
   const awaitOperation = (href: string, start: (token: string) => void) =>
     Effect.gen(function*() {
       const token = `navigation:${MutableRef.incrementAndGet(tokenCount)}`
-      const deferred = yield* Deferred.make<Committed | DocumentLoad, NavigationAborted | OriginErrorData>()
+      const deferred = yield* Deferred.make<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>()
       MutableHashMap.set(tokens, token, { token, deferred, href, attempt: 0 })
       return yield* Effect.suspend(() => {
         start(token)
@@ -49,7 +49,7 @@ export const make = Effect.fnUntraced(function*() {
     })
   const settle = Effect.fn("Router.settle")(function*(
     info: RouterInfo,
-    outcome: Result.Result<Committed | DocumentLoad, NavigationAborted | OriginErrorData>,
+    outcome: Result.Result<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>,
   ) {
     yield* Option.match(operationOf(info), {
       onNone: () => Effect.void,

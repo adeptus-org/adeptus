@@ -71,7 +71,7 @@ try {
     const compilerOptions = {
       module: "NodeNext", target: "ES2024", lib: ["ES2024", "DOM", "DOM.Iterable"], types, strict: true, noEmit: true,
     }
-    await writeFile(join(consumer, "tsconfig.json"), JSON.stringify({ compilerOptions, include: ["*.ts"] }))
+    await writeFile(join(consumer, "tsconfig.json"), JSON.stringify({ compilerOptions: { ...compilerOptions, allowImportingTsExtensions: true }, include: ["*.ts", "pilot/*.ts"] }))
     node(consumer, tsc, "-p", "tsconfig.json")
   }
   await typecheck([])
@@ -80,6 +80,8 @@ try {
   dependencies.vite = manifest.devDependencies.vite
   dependencies["@types/node"] = require("@types/node/package.json").version
   await install()
+  await cp(new URL("./package-size-smoke.mjs", import.meta.url), join(consumer, "package-size-smoke.mjs"))
+  node(consumer, "package-size-smoke.mjs")
   await mkdir(join(consumer, "src"))
   await writeFile(join(consumer, "index.html"), "<!doctype html><div id='app'></div>")
   await writeFile(join(consumer, "src/entry.server.ts"), `
@@ -97,10 +99,12 @@ try {
       await server.close()
     }
   `)
+  await cp(new URL("./adoption-pilot/", import.meta.url), join(consumer, "pilot"), { recursive: true })
   await typecheck(["node"])
+  node(consumer, "--test", "pilot/pilot.test.ts")
   node(consumer, "adapter.ts")
   console.log("Tarball verified in an external application, with and without the Vite adapter.")
-  for (const name of ["playground", "market", "supply"]) {
+  for (const name of ["docs", "playground", "market", "supply"]) {
     await buildExample(name, join(consumer, tarballs[0]))
   }
 } finally {

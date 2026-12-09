@@ -1,38 +1,64 @@
 # Effect Router
 
-Un framework de rutas para aplicaciones Effect con navegación en el navegador, renderizado en el servidor e hidratación de datos de ruta. La aplicación y el router comparten la misma instalación de Effect.
+Effect Router is a TypeScript router for Effect applications. Define routes and their data loaders once, render the first screen on the server, and hydrate its data in the browser. The application and the router share one installation of Effect.
 
-## Importar el framework
+The [documentation site](../../examples/docs/) is itself an Effect Router application. From the repository root, run `npm ci` and `npm run dev:docs` to serve the guides locally.
+
+## Define a route and its page
+
+The route loads a string. The route tree assigns it a URL, and the page template renders the loaded value as a heading.
 
 ```ts
 import { Effect } from "effect"
 import { Route, Router } from "effect-router"
 import { Page, WebRouter } from "effect-router/web"
 
-const home = Route.define({ id: "home", load: () => Effect.succeed("Inicio") })
+const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
 const tree = Route.tree([{ path: "/", route: home }])
 class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}
 
 export const app = WebRouter.define({
   router: AppRouter,
   pages: {
-    home: { views: { ready: Page.template(home, (page, { el }) => el("h1", {}, page.data)) } },
+    home: {
+      views: {
+        ready: Page.template(home, (page, { el }) => el("h1", {}, page.data)),
+      },
+    },
   },
 })
 ```
 
-| Entrada | Qué ofrece |
+## Package entry points
+
+| Import path | What it provides |
 | --- | --- |
-| `effect-router` | Rutas, queries, esquema de sesión y router tipado |
-| `effect-router/web` | Páginas, montaje, hidratación y transiciones |
-| `effect-router/web/advanced` | Outlet, vistas y servicios para componer un adaptador web |
-| `effect-router/server` | Handler HTTP de SSR, documento y payload |
-| `effect-router/advanced` | Store, frescura HTTP y servicios del router |
-| `effect-router/navigation` | Implementaciones de navegación en memoria y en el navegador |
-| `effect-router/renderer` | Contrato para implementar otro renderer |
-| `effect-router/renderer/template` | Plantillas y renderer de plantillas |
-| `effect-router/vite` | Integración de desarrollo con Vite para servir rutas SSR |
+| `effect-router` | Route definitions, typed router services, queries and sessions |
+| `effect-router/web` | Page definitions, browser mounting, hydration and transitions |
+| `effect-router/web/advanced` | The outlet, views and services for building a web adapter |
+| `effect-router/server` | HTTP handlers for server rendering, queries and actions, plus the document shell and hydration payload |
+| `effect-router/advanced` | The router store, HTTP freshness policies, navigation and renderer services |
+| `effect-router/navigation` | Browser and in-memory navigation implementations |
+| `effect-router/renderer` | The view renderer contract for implementing a renderer |
+| `effect-router/renderer/template` | Template primitives and the default template renderer |
+| `effect-router/vite` | A Vite development server that handles server-rendered routes |
 
-## Distribuir
+## Build and install the package
 
-Desde este directorio, `npm run build` ejecuta `vp pack` y genera los módulos ESM y sus declaraciones TypeScript en `dist/`. `npm pack` crea el archivo instalable. En otra aplicación puedes ejecutar `npm install effect@^4.2.0 /ruta/al/effect-router-0.1.0.tgz` y usar los imports del ejemplo anterior. La integración de desarrollo `effect-router/vite` requiere Vite 8.
+From `packages/effect-router`, run `npm run build` to generate the ES modules and TypeScript declarations in `dist/`. The build uses the workspace's `vp pack` command. Run `npm pack` in the same directory to create the installable tarball.
+
+In a separate application, install the tarball alongside Effect. Replace the path with the location of the file you just built.
+
+```sh
+npm install 'effect@^4.2.0' /path/to/effect-router-0.1.0.tgz
+```
+
+If you use the `effect-router/vite` entry point, install Vite 8 in that application as well.
+
+## Script nonces for server-rendered documents
+
+Pass `{ scriptNonce: true }` to `ServerRouter.handler(app, options)` to generate a fresh cryptographic nonce for each document request. The handler sets the `Content-Security-Policy` header to `script-src 'nonce-…'` and attaches the nonce to the scripts it emits, including those sent later in the stream.
+
+Add `nonce="__ROUTER_NONCE__"` to the client entry script in your trusted HTML template. If Vite generates the HTML, set `html.cspNonce` to `"__ROUTER_NONCE__"` in the build configuration. The router replaces the placeholder before inserting route HTML and data.
+
+To use a nonce from server middleware, pass a `scriptNonce(request)` callback that returns a fresh, unpredictable value for each document. If you set a custom policy through `headers(request, nonce)`, use the same nonce in its script directive and preserve the document's `Cache-Control: private, no-store` header.

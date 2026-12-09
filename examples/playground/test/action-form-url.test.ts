@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url"
 import { createServer } from "vite"
-import { chromium } from "playwright"
+import { chromium, webkit } from "playwright"
+import { startSsr } from "effect-router/vite"
 import { expect, it } from "vite-plus/test"
 
 it("a deep-linked edit page reports its failed POST while preserving the URL and history", async () => {
@@ -30,3 +31,33 @@ it("a deep-linked edit page reports its failed POST while preserving the URL and
     await server.close()
   }
 }, 20000)
+
+for (const engine of [chromium, webkit]) {
+  it(`a native rename can be corrected after a 422 and read back after the 303 in ${engine.name()}`, async () => {
+    const server = await startSsr({ root: fileURLToPath(new URL("..", import.meta.url)), port: 0 })
+    const browser = await engine.launch()
+    try {
+      const origin = `http://127.0.0.1:${server.port}`
+      const href = origin + "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/editar"
+      const page = await browser.newPage({ javaScriptEnabled: false })
+      const posts: number[] = []
+      page.on("response", res => { if (res.request().method() === "POST") posts.push(res.status()) })
+      await page.goto(href)
+      await page.locator('input[name="title"]').fill(" ")
+      await page.getByRole("button", { name: "Guardar" }).click()
+      const editable = page.locator('input[name="title"][aria-invalid=true]')
+      expect(await editable.inputValue()).toBe(" ")
+      expect(await page.getByRole("alert").isVisible()).toBe(true)
+      await editable.fill("Nombre corregido")
+      await page.getByRole("button", { name: "Submit" }).click()
+      expect(await page.locator('input[name="title"]').inputValue()).toBe("Nombre corregido")
+      expect(page.url()).toBe(href)
+      expect(posts).toEqual([422, 303])
+      const stored = await page.request.get(origin + "/api/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d")
+      expect((await stored.json()).title).toBe("Nombre corregido")
+    } finally {
+      await browser.close()
+      await server.close()
+    }
+  }, 20000)
+}

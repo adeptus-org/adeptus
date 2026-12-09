@@ -2,7 +2,7 @@ import { Context, Effect, Layer, Result, Schema, SchemaGetter, Option } from "ef
 import { expect, expectTypeOf, it } from "vitest"
 import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, Session, type ServicesOf } from "../src"
 import { Navigation, Store } from "../src/advanced"
-import { match, type Match } from "../src/core/Route"
+import { match, rootsOf, type Match } from "../src/core/Route"
 
 const asyncText = Schema.String.pipe(Schema.decodeTo(Schema.String, {
   decode: SchemaGetter.transform((text) => text),
@@ -36,7 +36,7 @@ it("reads a single canonical store entry for the route and Query.get with an asy
     expect(ByName.keyOf({ name: "ada" })).toBeNull()
     const address = { params: { name: "ada" }, url: new URL("https://app.test/p/ada") }
     expect(() => route.cacheKey(address)).toThrow(AsyncQueryKey)
-    expect(yield* route.cacheKeyEffect(address)).toBe(expected)
+    expect((yield* route.cacheKeyEffect(address)).name).toBe(expected)
     const router = yield* Router.make({ routes: Route.tree([{ path: "/p/:name", route: route }]) })
     yield* router.firstScreen
     const screen = router.snapshot().screen
@@ -104,11 +104,11 @@ it("preserves all validation paths and messages for both an address and an actio
     const tree = Route.tree([{ path: "/p/:id/:slug", route: address }])
     const whyNot = (found: Option.Option<Match>) =>
       Option.getOrNull(Option.map(Option.filter(found, (found) => found._tag === "Invalid"), (found) => found.error))
-    const params = whyNot(yield* match(tree.mounted, new URL("https://app.test/p/no/a?rows=0&tag=tag")))
+    const params = whyNot(yield* match(rootsOf(tree), new URL("https://app.test/p/no/a?rows=0&tag=tag")))
     expect(params?.issues).toEqual([
       { path: ["id"], message: expect.stringMatching(/./) }, { path: ["slug"], message: expect.stringMatching(/./) },
     ])
-    const search = whyNot(yield* match(tree.mounted, new URL("https://app.test/p/2/slug?rows=no&tag=x")))
+    const search = whyNot(yield* match(rootsOf(tree), new URL("https://app.test/p/2/slug?rows=no&tag=x")))
     expect(search?.fields).toEqual(["rows", "tag"])
     expect(search?.issues?.map((issue) => issue.path)).toEqual([["rows"], ["tag"]])
     const router = yield* Router.make({ routes: tree })
@@ -125,3 +125,25 @@ it("preserves all validation paths and messages for both an address and an actio
     Navigation.layerMemory("https://app.test/p/1/slug?rows=1&tag=tag"), Store.layerMemory,
   ))), Session.anonymous))
 })
+
+it("uses each caller's explicit search for the query key and data", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const byTerm = Query.define("effectful-address/ByTerm", {
+      args: { term: Schema.String }, success: Schema.String, fetch: ({ term }) => Effect.succeed(term),
+    })
+    const route = Route.define({
+      id: "results", search: Schema.Struct({ term: Schema.String }),
+      load: ({ search }) => Route.query(byTerm, { term: search.term }),
+    })
+    const params = {}
+    const url = new URL("https://app.test/results")
+    const signal = new AbortController().signal
+    for (const term of ["first", "second", "first"]) {
+      const address = { params, url, search: { term } }
+      const expected = yield* byTerm.keyOfEffect({ term })
+      expect(route.cacheKey(address).name).toBe(expected)
+      expect(Result.getOrThrow(route.cacheKeyResult(address)).name).toBe(expected)
+      expect((yield* route.cacheKeyEffect(address)).name).toBe(expected)
+      expect(yield* route.load({ ...address, signal })).toBe(term)
+    }
+  })))

@@ -9,7 +9,6 @@ import { Navigation, Store } from "../src/advanced"
 import { Dom, WebRouter } from "../src/web"
 import type { Renderer } from "../src/advanced"
 import { Window } from "happy-dom"
-import { unsafeCoerce } from "../src/core/coerce"
 import { routerOf } from "./support/router"
 
 const mount = (text: string, root: HTMLElement) => {
@@ -88,12 +87,16 @@ it("a router drawn in another window's document keeps what it holds in that wind
     }
     const home = Route.define({ id: "home", load: () => Route.query(Kept, {}) })
     const other = new Window({ url: "https://app.test/" })
-    const root = unsafeCoerce<HTMLElement>(other.document.createElement("main"))
+    // happy-dom declares its own Document interface. Check the document in its own realm.
+    const isOtherDocument = (value: unknown): value is Document => value instanceof other.HTMLDocument
+    const otherDocument: unknown = other.document
+    if (!isOtherDocument(otherDocument)) throw new Error("Expected the other window's document")
+    const root = otherDocument.createElement("main")
     sessionStorage.clear()
     yield* Layer.build(WebRouter.layer(WebRouter.define({ router: routerOf([{ path: "/", route: home }]), pages: { home: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), { root }).pipe(
       Layer.provide(Kept.layer),
       // The other window's document: its history and storage are the router's.
-      Layer.provide(WebRouter.platform({ document: unsafeCoerce<Document>(other.document), navigation: Navigation.layerMemory("https://app.test/"), storage: "session" })),
+      Layer.provide(WebRouter.platform({ document: otherDocument, navigation: Navigation.layerMemory("https://app.test/"), storage: "session" })),
     ))
     yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("guardado"))
     expect([other.sessionStorage.length > 0, sessionStorage.length]).toEqual([true, 0])

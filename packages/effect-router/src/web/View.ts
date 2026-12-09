@@ -1,24 +1,26 @@
-import { Array as Arr, Effect, Match, MutableRef, Option, Predicate, Schema } from "effect"
-import { unsafeCoerce } from "../core/coerce"
+import type { ServerViewField } from "../renderer/ViewRenderer"
+import type { Effect, Option } from "effect"
+import { Match, Predicate, Schema } from "effect"
+import type { Source } from "../core/Query"
 import type { CacheKey } from "../core/Store"
-import { ViewUnavailable } from "../core/errors"
-import type { InvalidRouteParams, InvalidSearch, LoadError } from "../core/errors"
+import type { InvalidRouteParams, InvalidSearch, LoadError, ViewUnavailable } from "../core/errors"
 import { RouteId } from "../core/Ids"
-import type { Target } from "../core/Renderer"
 import { ActionStatus } from "../core/Route"
 import type { Values } from "../core/Route"
 import type {
   AnyRoute,
   DataOf,
-  HrefArgs,
+  HrefBuilder,
   ErrorOf,
   LinkStatus,
   ParamsOf,
   ResourcesOf,
   SearchOf,
 } from "../core/Route"
-import { motionOf } from "./Motion"
 import type { Motion, MotionInput } from "./Motion"
+import { described, dom } from "./ViewFunctions"
+
+export { described, dom }
 
 /** How a view follows a link's state, besides its address. */
 export interface LinkStateOptions {
@@ -60,10 +62,12 @@ export interface ViewTools {
    * `{ search }`, typed by the route: `props.href(project, { id })`. The route may be
    * any feature's, imported without the app; one the app does not mount throws
    * `RouteNotMounted`, as an address a schema refuses throws its `HrefError`. */
-  readonly href: <R extends AnyRoute>(route: R, ...args: HrefArgs<R>) => string
+  readonly href: HrefBuilder<AnyRoute, string>
   /** Calls `listener` now and whenever another page is drawn under this view: how a
    * layout knows which of its children is on screen, to mark its tab, say. */
   readonly onPage: (listener: (page: PageInfo) => void) => void
+  /** Re-read a mounted resource without reloading its route or sibling resources. */
+  readonly retryResource: <Args>(query: Pick<Source<Args, unknown, unknown, never>, "keyOfEffect">, args: NoInfer<Args>) => void
   /** The store, for a change the app makes: every screen showing the key is
    * drawn with it, and Back finds it. */
   readonly store: {
@@ -112,7 +116,7 @@ export interface ViewProps<in out Params, in out Data, in out Res, in out Search
   readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly search: Search }) => void) => void
 }
 
-export interface ErrorViewProps<in out E> extends ViewTools {
+export interface ErrorViewProps<out E> extends ViewTools {
   /** `ViewUnavailable` only reaches the app's own `errorView`: a route's view that
    * could not be loaded is drawn by it. */
   readonly error: LoadError<E> | InvalidRouteParams | InvalidSearch | ViewUnavailable
@@ -143,20 +147,30 @@ export interface DescribedView<in Props, out Description = unknown> {
   readonly describe: (page: Props) => Description
 }
 
+/** The props available when describing a view on either platform. */
+export type ServerProps<Props> = { readonly [K in keyof Props as K extends ServerViewField ? K : never]: Props[K] }
+
 /**
  * A view of a route, told apart by its tag, never by what is attached to a function:
  * the renderer draws a `DomView` by calling it, and a `DescribedView` of its own family
  * from its description. What the app gives as a bare function is a `DomView`.
  */
-export type View<Props> = DomView<Props> | DescribedView<Props>
+export type View<Props> = DomView<Props> | DescribedView<ServerProps<Props>>
 
-/** A view drawn by its own DOM code. */
-export const dom = <Props>(draw: Draw<Props>): DomView<Props> => ({ _tag: "DomView", draw })
-
-/** A view described for a renderer's family. */
-export const described = <Props, Description>(
-  family: RendererFamily, describe: (page: Props) => Description,
-): DescribedView<Props, Description> => ({ _tag: "DescribedView", family, describe })
+/** The name describes a family in diagnostics. Membership proves the description's type. */
+export const viewFamily = <Description>(family: RendererFamily) => {
+  const members = new WeakSet<object>()
+  return {
+    view<Props>(draw: (input: Props) => Description): DescribedView<Props, Description> {
+      const view = Object.freeze(described(family, draw))
+      members.add(view)
+      return view
+    },
+    owns<Props>(view: DomView<never> | DescribedView<Props>): view is DescribedView<Props, Description> {
+      return view._tag === "DescribedView" && members.has(view)
+    },
+  }
+}
 
 /** A view as the app gives it: a bare function is its own DOM code. */
 export const viewOf = <Props>(given: View<Props> | Draw<Props>): View<Props> =>
@@ -164,10 +178,6 @@ export const viewOf = <Props>(given: View<Props> | Draw<Props>): View<Props> =>
     Match.when(Predicate.isFunction, (draw): View<Props> => dom(draw)),
     Match.orElse((view) => view),
   )
-
-/** Whether something is a view: a function, or a value with a view's tag. */
-const isViewLike = (value: unknown): value is View<never> | Draw<never> =>
-  Predicate.isFunction(value) || Predicate.isTagged(value, "DomView") || Predicate.isTagged(value, "DescribedView")
 
 // Views whose code loads when it is needed -------------------------------------
 
@@ -183,8 +193,6 @@ export type ViewInput<Props> = View<Props> | Draw<Props> | Lazy<View<Props> | Dr
 /** Marks a view to load when its route is about to be drawn, in a module of its own:
  * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`. */
 export const lazy = <V>(load: () => Promise<V>): Lazy<V> => ({ _tag: "LazyView", load })
-
-const isLazy = (input: unknown): input is Lazy<unknown> => Predicate.isTagged(input, "LazyView")
 
 /** One view of a route, as the outlet reads it: there now, or not yet. */
 export interface Slot<Props> {
@@ -213,85 +221,6 @@ export interface AnyRouteViews {
   readonly enter?: MotionInput | undefined
   readonly exit?: MotionInput | undefined
 }
-
-/** The views of a route, read as any route's: `WebRouter.define` and `make` typed each by its
- * route, and the outlet hands a route's view only that route's state. The one place
- * the views' types are erased. */
-export const erase = <R extends AnyRoute>(view: RouteView<R>): AnyRouteView => unsafeCoerce<AnyRouteView>(view)
-
-const reasonOf: (error: unknown) => string = Match.type<unknown>().pipe(
-  Match.when(Match.instanceOf(Error), (error) => error.message),
-  Match.orElse((error) => String(error)),
-)
-
-/** A view given at once: here now, and loaded already. */
-const eagerSlot = <Props>(view: View<Props>): Slot<Props> => {
-  const here = Option.some(view)
-  return { now: () => here, load: Effect.succeed(view) }
-}
-
-/** The slot of a view that was not given where one must be (a route with no `ready`,
- * which the types refuse): never here, and asked for, it says so. */
-const missingSlot = <Props>(routeId: RouteId, state: string): Slot<Props> => ({
-  now: () => Option.none(),
-  load: Effect.fail(new ViewUnavailable({ routeId, reason: `the route has no ${state} view` })),
-})
-
-/** A view whose module loads when a screen needs it: not here until it has. */
-const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props> | Draw<Props>>): Slot<Props> => {
-  /** The import's own failure, kept as its cause. */
-  const unavailable = (cause: unknown) => new ViewUnavailable({ routeId, reason: reasonOf(cause), cause })
-  const loaded = MutableRef.make(Option.none<View<Props>>())
-  /** The import under way, and how many wait for it: shared by whoever asks meanwhile. */
-  const pending = MutableRef.make(Option.none<{ readonly promise: Promise<View<Props> | Draw<Props>>; readonly readers: number }>())
-  const acquire = Effect.try({
-    try: () => {
-      const attempt = Option.getOrElse(MutableRef.get(pending), () => ({ promise: input.load(), readers: 0 }))
-      MutableRef.set(pending, Option.some({ ...attempt, readers: attempt.readers + 1 }))
-      return attempt
-    },
-    catch: unavailable,
-  })
-  const importing = Effect.acquireUseRelease(
-    acquire,
-    ({ promise }) =>
-      Effect.tryPromise({ try: () => promise, catch: unavailable }).pipe(
-        Effect.filterOrFail(isViewLike, (view) => new ViewUnavailable({ routeId, reason: `the module gave ${typeof view}, not a view` })),
-        Effect.map((given) => viewOf<Props>(given)),
-        Effect.tap((view) => Effect.sync(() => MutableRef.set(loaded, Option.some(view)))),
-      ),
-    () =>
-      Effect.sync(() => {
-        // An import itself cannot be aborted. Once nobody waits for it, no fiber
-        // holds the registry or installs a view there if the import later settles.
-        MutableRef.update(pending, Option.flatMap((attempt) =>
-          Option.liftPredicate({ ...attempt, readers: attempt.readers - 1 }, (left) => left.readers > 0)
-        ))
-      }),
-  )
-  return {
-    now: () => MutableRef.get(loaded),
-    load: Effect.suspend(() => Option.match(MutableRef.get(loaded), { onSome: (view) => Effect.succeed(view), onNone: () => importing })).pipe(Effect.withSpan("Views.load", { attributes: { routeId } })),
-  }
-}
-
-/** One view of a route as the outlet reads it: none for a state the route does not
- * draw (or for what is no view at all, which the types refuse). */
-const slotOf = <Props>(routeId: RouteId, input: ViewInput<Props> | undefined): Option.Option<Slot<Props>> =>
-  Option.fromNullishOr(input).pipe(
-    Option.flatMap((given): Option.Option<Slot<Props>> =>
-      Option.orElse(
-        Option.map(
-          Option.liftPredicate(given, (value): value is Lazy<View<Props> | Draw<Props>> => isLazy(value)),
-          (lazy) => lazySlot(routeId, lazy),
-        ),
-        () => Option.map(
-          Option.liftPredicate(given, (value): value is View<Props> | Draw<Props> => isViewLike(value)),
-          (view) => eagerSlot(viewOf(view)),
-        ),
-      )
-    ),
-  )
 
 // The views of each route -----------------------------------------------------
 
@@ -339,83 +268,16 @@ export interface RouteViews<R extends AnyRoute> {
 /** One entry per route of the tree, layouts included, by the route's id. */
 export type ViewsTable<Rt extends AnyRoute> = { readonly [R in Rt as R["id"]]: RouteViews<R> }
 
-/** The table as the outlet and the transitions read it, by route id. */
-export interface Views<Rt extends AnyRoute> {
-  readonly "~routes"?: Rt
-  /** How a route is drawn, if the table has it. */
-  readonly of: (routeId: RouteId) => Option.Option<DrawnRoute>
-  /** Loads the views a screen needs (`Renderer.prepare`). */
-  readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
-}
-
-/** How one route is drawn, as the outlet and the transitions read it. Every route
- * has a `ready` view; the rest it may not say, and then there is none: the app's own
- * view draws that state, no frame goes around the page, the screen does not move. */
-export interface DrawnRoute {
-  readonly ready: Slot<AnyReadyProps>
-  readonly loading: Option.Option<Slot<AnyFrameProps>>
-  readonly error: Option.Option<Slot<ErrorViewProps<unknown>>>
-  readonly frame: Option.Option<Slot<AnyFrameProps>>
+/** Loaded slots share the lifetime of one mounted table. */
+export interface DrawnSlots<Ready, Frame, Failure> {
+  readonly ready: Slot<Ready>
+  readonly loading: Option.Option<Slot<Frame>>
+  readonly error: Option.Option<Slot<Failure>>
+  readonly frame: Option.Option<Slot<Frame>>
   readonly enter: Option.Option<Motion>
   readonly exit: Option.Option<Motion>
 }
 
-/** What a slot loads, whatever its view draws. */
-const loadOf = <Props>(slot: Slot<Props>): Effect.Effect<unknown, ViewUnavailable> => slot.load
-
-/** What a route loads to draw its page in a state: its view of that state, if it has one. */
-const pageLoad: { readonly [S in Target["state"] | "ready"]: (drawn: DrawnRoute) => Option.Option<Effect.Effect<unknown, ViewUnavailable>> } = {
-  ready: (drawn) => Option.some(loadOf(drawn.ready)),
-  loading: (drawn) => Option.map(drawn.loading, loadOf),
-  error: (drawn) => Option.map(drawn.error, loadOf),
-}
-
-/** Builds the table from entries by route id: what `make` and the pages share. */
-export const fromEntries = <Rt extends AnyRoute>(entries: Iterable<readonly [RouteId, AnyRouteViews]>): Views<Rt> => {
-  const byId = new Map<RouteId, DrawnRoute>()
-  for (const [id, entry] of entries) {
-    byId.set(id, {
-      ready: Option.getOrElse(slotOf(id, entry.view.ready), () => missingSlot<AnyReadyProps>(id, "ready")),
-      loading: slotOf(id, entry.view.loading),
-      error: slotOf(id, entry.view.error),
-      frame: slotOf(id, entry.view.frame),
-      enter: motionOf(entry.enter),
-      exit: motionOf(entry.exit),
-    })
-  }
-  /** What a route needs loaded to be drawn in a state: its view of that state, and its frame. */
-  const of = (routeId: RouteId): Option.Option<DrawnRoute> => Option.fromNullishOr(byId.get(routeId))
-  const needed = (state: Target["state"] | "ready") => (id: RouteId) =>
-    Option.match(of(id), {
-      onNone: () => [],
-      onSome: (drawn) => Arr.getSomes([pageLoad[state](drawn), Option.map(drawn.frame, loadOf)]),
-    })
-  // The layouts around the page are drawn ready; the page, the last, in its state.
-  const prepare = ({ routeIds, state }: Target) =>
-    Effect.asVoid(Effect.all(
-      [
-        ...routeIds.slice(0, -1).flatMap(needed("ready")),
-        ...Option.toArray(Arr.last(routeIds)).flatMap(needed(state)),
-      ],
-      { concurrency: "unbounded" },
-    ))
-  return { of, prepare }
-}
-
-/**
- * How the routes are drawn on the web, a view for each by its id, typed by the
- * route: the table under `WebRouter.define`'s pages, for a renderer put together by hand.
- *
- * ```ts
- * const views = Views.make<AppRoute>({
- *   project: {
- *     view: { frame: projectFrame, loading: projectSkeleton, ready: projectPage, error: projectError },
- *     enter: Motion.slideIn({ from: "end" }),
- *   },
- *   ...
- * })
- * ```
- */
-export const make = <Rt extends AnyRoute>(table: ViewsTable<Rt>): Views<Rt> =>
-  // One entry per route id, each typed by its route: read as entries of any route.
-  fromEntries(Object.entries<RouteViews<Rt>>(table).map(([id, views]) => [id, { ...views, view: erase(views.view) }] as const))
+/** The internal renderer has established which descriptor supplied the screen. */
+export type DrawnRoute = DrawnSlots<AnyReadyProps, AnyFrameProps, ErrorViewProps<unknown>>
+export type { Views } from "./ViewRegistry"

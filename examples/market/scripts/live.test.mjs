@@ -13,7 +13,7 @@ inBrowsers((current) => {
     const { page, base } = current()
     const rest = []
     page.on("response", (r) => {
-      if (new URL(r.url()).origin === apiOrigin) rest.push([new URL(r.url()).pathname, r.status()])
+      if (r.url().startsWith(base + "/public-demo/_data/")) rest.push([new URL(r.url()).pathname, r.status()])
     })
     await page.goto(base + catalog)
     await page.getByTestId("catalog").waitFor()
@@ -31,7 +31,7 @@ inBrowsers((current) => {
     assert.ok(new Set(ids).size >= 2, "dos operaciones distintas visibles")
     await click(page.locator(`a[href="${detail}"]`).first())
     await ended
-    for (const path of ["/products", "/products/BTC-USD", "/products/BTC-USD/stats", "/products/BTC-USD/trades"]) {
+    for (const path of ["/public-demo/_data/list", "/public-demo/_data/detail", "/public-demo/_data/trades"]) {
       assert.ok(rest.some(([url, status]) => url === path && status === 200), path)
     }
     t.diagnostic(JSON.stringify({ rest, ids: ids.slice(0, 3) }))
@@ -51,4 +51,4 @@ inBrowsers((current) => {
     assert.deepEqual(asked, [])
     t.diagnostic(JSON.stringify({ first: payload.entries.map((e) => e.query), pending: payload.pending, late: await page.locator("[data-router-late]").count() }))
   })
-})
+}, { liveProvider: true })

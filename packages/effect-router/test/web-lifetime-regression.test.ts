@@ -72,7 +72,7 @@ it("abandons an unmounted lazy import and allows a live reader to install its ow
     const first = Promise.withResolvers<Page.View<typeof route>>()
     const second = Promise.withResolvers<Page.View<typeof route>>()
     const started = Promise.withResolvers<void>()
-    const table = Views.make<typeof route>({ page: { view: { ready: Page.lazy(() => {
+    const table = Views.make(Route.tree([{ path: "/", route: route }]), { page: { view: { ready: Page.lazy(() => {
       if (loads++ === 0) {
         started.resolve()
         return first.promise

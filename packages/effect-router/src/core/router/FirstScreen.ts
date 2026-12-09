@@ -19,7 +19,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   /** Numbered before the history was listened to: whatever came after it is newer. */
   readonly firstId: NavigationId
   readonly navigations: Pick<Navigations.Navigations<Services>, "decideAs" | "ownRequest">
-  readonly persistence: Persistence.Persistence<Services>
+  readonly persistence: Persistence.Persistence
   readonly shipped: Shipped.Shipped
   readonly availability: Availability.Availability
 }) {

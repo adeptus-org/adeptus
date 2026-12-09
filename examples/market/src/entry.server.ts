@@ -1,10 +1,37 @@
 import { Effect, Layer, Match, Option } from "effect"
 import { Session } from "effect-router"
-import { DocumentShell, ServerRouter } from "effect-router/server"
+import { DocumentShell, queryHandler, ServerRouter } from "effect-router/server"
 import { app } from "./app"
+import { MarketError, marketDetailEndpoint, marketListEndpoint, marketTradesEndpoint } from "./data"
+import { marketReads } from "./data.server"
+
+const status = (error: MarketError) => error.status ?? (error.kind === "timeout" ? 504 : 502)
+type ReadHandler = (request: Request) => Effect.Effect<Response, never, Layer.Success<typeof marketReads>>
+const endpoints = new Map<string, ReadHandler>([
+  [marketDetailEndpoint.path, queryHandler(marketDetailEndpoint, { status })],
+  [marketTradesEndpoint.path, queryHandler(marketTradesEndpoint, { status })],
+  [marketListEndpoint.path, queryHandler(marketListEndpoint, { status })],
+])
+
+const detailPath = /^\/public-demo\/item\/[^/]+\/?$/
+
+export function handleRequest(request: Request): Promise<Response> | undefined {
+  const url = new URL(request.url)
+  if (request.method === "POST" && detailPath.test(url.pathname)) {
+    // Market's document refresh only rereads the public quote.
+    return request.formData().then(fields => fields.get("intent") === "refresh"
+      ? Response.redirect(url, 303)
+      : new Response("Unknown action", { status: 400 }), () => new Response("Invalid form", { status: 400 }))
+  }
+  const handler = endpoints.get(url.pathname)
+  if (handler) return Effect.runPromise(handler(request).pipe(Effect.provide(marketReads)), { signal: request.signal })
+  return undefined
+}
 
 export function render(request: Request, template: string): Promise<Response> {
   const handle = ServerRouter.handler(app, {
+    scriptNonce: import.meta.env.PROD,
+    requestLayer: () => marketReads,
     // A market's own failure says its status: not found and too many requests as they
     // are, a timeout 504, anything else 502. Any other screen has the default.
     status: ({ screen }) =>

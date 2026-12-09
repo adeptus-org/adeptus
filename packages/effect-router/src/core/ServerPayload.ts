@@ -46,6 +46,12 @@ export const InitialDatum = Schema.Struct({
   key: Schema.String,
   query: Schema.String,
   value: Schema.Unknown,
+  /** One-screen invalidations. Exact keys already occur elsewhere in this document.
+   * For other inputs only the query definition name crosses the wire. */
+  observes: Schema.optionalKey(Schema.Struct({
+    keys: Schema.optionalKey(Schema.Array(Schema.String)),
+    queries: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
 })
 export type InitialDatum = typeof InitialDatum.Type
 

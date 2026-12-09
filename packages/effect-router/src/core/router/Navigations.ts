@@ -30,10 +30,8 @@ import type { Cause as ShowCause, Target } from "../Renderer"
 import { matchChain } from "../Route"
 import { address, dataKeyOf, pathOf } from "./Addresses"
 import { loadErrorOf, placementOf } from "./Failures"
-import { keepShown } from "./Background"
 import { owned } from "./Generations"
-import type { Started } from "./Resources"
-import { isScreen, loadedAgain, pageOf } from "./Parts"
+import { isScreen, loadedAgain, pageOf, sameLayouts } from "./Parts"
 import type {
   Committed,
   Found,
@@ -49,6 +47,7 @@ import type {
 } from "../Route"
 import type * as Branches from "./Branches"
 import type * as Following from "./Following"
+import * as BranchReads from "./BranchReads"
 import type * as Loads from "./Loads"
 import type { LevelRead } from "./Loads"
 import type * as Operations from "./Operations"
@@ -94,8 +93,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly operations: Operations.Operations
   readonly branches: Branches.Branches<Services>
   readonly loads: Loads.Loads<Services>
-  readonly resources: Resources.Resources<Services>
-  readonly persistence: Persistence.Persistence<Services>
+  readonly resources: Resources.Resources
+  readonly persistence: Persistence.Persistence
   readonly shipped: Shipped.Shipped
   readonly availability: Availability.Availability
   readonly runs: Runs.Runs
@@ -106,14 +105,16 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const scope = yield* Scope.Scope
   const renderer = yield* Renderer
   const { routes, claims, fork, firstRedirect, shown, screenFibers, generation } = deps
-  const { nextScreen, loading, notFound, invalid, failed, now, publishWith, publish } = deps.screens
+  const { nextScreen, loading, notFound, invalid, failed, now, publishWith, publish, publishFailure } = deps.screens
   const { redirect, settle, breakOperation, abortAttempt } = deps.operations
   const { guarded, branchesOf, guardBranch, mountBranches } = deps.branches
-  const { read } = deps.loads
-  const { startResources, bindResources, readyScreen, acceptRead, revalidate } = deps.resources
+  const { readyScreen, revalidate } = deps.resources
   const { seedFromEntry } = deps.persistence
-  const shippedFirst = deps.shipped.first
   const { forced, fromRender, keepsThroughReload } = deps.availability
+  const loadChain = BranchReads.make({
+    store, screenFibers, read: deps.loads.read, resources: deps.resources, shippedFirst: deps.shipped.first, fromRender,
+  })
+  type ChainLoaded = Effect.Success<ReturnType<typeof loadChain>>
   const { keepPendingRuns } = deps.runs
   const { catchUp } = deps.following
   // The newest navigation that has marked its pending and origin: which one may mark
@@ -151,31 +152,28 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const show = Effect.fn("Router.show")(function*(
     cause: ShowCause,
     makePatch: () => Partial<State>,
-    how: {
-      /** Whether this screen may still be published, asked as it is. */
-      readonly mine: Effect.Effect<boolean>
-    },
+    owns: (state: State) => boolean,
   ) {
     const to = makePatch().screen ?? now().screen
+    let published = false
     yield* renderer.show(
       { cause, from: now().screen, to },
-      Effect.asVoid(Effect.when(Effect.suspend(() => publish(makePatch())), how.mine)),
+      publishWith((state) => {
+        if (published || !owns(state)) return Option.none()
+        const patch = makePatch()
+        published = true
+        return Option.some(patch)
+      }),
     )
+    return published
   })
-  /** How data that arrives for the screen on display is shown: by nobody's press,
-   * and always its own to publish. */
-  const arrival = { mine: Effect.succeed(true) }
 
   /** Draws a navigation's screen. Its `publish` comes after awaits (the screen's
    * fibers interrupted, the renderer's transition), during which a newer
    * navigation may have taken the screen: then it publishes nothing, and says so. */
   const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<State>, request: NavigationRequest, id: NavigationId) {
     yield* FiberSet.clear(screenFibers)
-    const published = yield* Ref.make(false)
-    yield* show(Bool.match(request.initial === true, { onTrue: () => "first" as const, onFalse: () => "navigation" as const }), makePatch, {
-      mine: Effect.tap(Effect.map(Ref.get(shown), (last) => last === id), (mine) => Ref.set(published, mine)),
-    })
-    return yield* Ref.get(published)
+    return yield* show(request.initial === true ? "first" : "navigation", makePatch, () => Ref.getUnsafe(shown) === id)
   })
 
   // A navigation ----------------------------------------------------------
@@ -390,6 +388,11 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const route = found.route
     const branch = [...layouts, found]
     const pageKey = dataKeyOf(found, url)
+    // A sibling loader, a view or the browser's commit can outlive the cache's idle
+    // period. Keep claims until the screen that follows these keys is on display.
+    const keys = new Set(branch.filter((at) => !at.keyError).map((at) => dataKeyOf(at, url)))
+    const retainInputs = () => store.retainWhile((key) => keys.has(key))
+    yield* Scope.provide(attempt)(retainInputs())
     const first = request.initial === true
     const reloads = request.kind === "reload"
     const redirects = (request.info.redirects ?? 0) + 1
@@ -412,8 +415,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       return Bool.match(staysAtOrigin(at, error), {
         onTrue: () =>
           Effect.gen(function*() {
-            yield* publish({ linkFailure: { href, key: Option.getOrNull(request.key), error } })
-            yield* settle(request.info, Result.fail(error))
+            const publication = yield* publishFailure({ linkFailure: { href, key: Option.getOrNull(request.key), error } })
+            yield* settle(request.info, Result.fail(publication))
             return cancel
           }),
         onFalse: () =>
@@ -457,97 +460,6 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         return cancel
       })
 
-    // Data -------------------------------------------------------------------
-
-    /** One level's read, with its resources started as soon as its data is here.
-     * On the first screen, what a server's render shipped stands for it: its data as
-     * fresh, and its failure for every level that reads it (a layout and its page
-     * under one key), on that screen only: a retry or the next visit loads. */
-    const reading = (at: Found, formData: Option.Option<FormData>, force: boolean, early: Started) => {
-      const key = dataKeyOf(at, url)
-      // The server's own answer: what it drew this screen with, even on a reload of
-      // the document (a new document, a new render). A form posted is not it.
-      const shipped = Option.filter(shippedFirst.onceOf(key), () => first && Option.isNone(formData))
-      return Effect.result(
-        Option.match(Option.filter(shippedFirst.failureOf(key), () => first), {
-          onSome: (failure) => Effect.fail(failure),
-          onNone: () =>
-            Option.match(shipped, {
-              onSome: ({ value }) => Effect.succeed<CacheRead>({ data: value, source: "network", keep: false }),
-              onNone: () => read(at, url, formData, force),
-            }),
-        }),
-      ).pipe(
-        Effect.map(Result.map((answer): CacheRead =>
-          Bool.match(answer.source === "stale-cache" && fromRender(key, first), {
-            onTrue: () => ({ ...answer, source: "cache" as const }),
-            onFalse: () => answer,
-          })
-        )),
-        Effect.tap(Result.match({
-          onFailure: () => Effect.void,
-          onSuccess: (answer) => startResources(at, url, answer.data, early),
-        })),
-      )
-    }
-
-    /** A layout whose data is here: its part of the screen, and what starts once
-     * it is drawn (a no-store result has no cache notification to replay, so each
-     * resource starts only once its layout can receive the result). */
-    const layoutLevel = Effect.fnUntraced(function*(layout: Found, answer: CacheRead, early: Started) {
-      const key = dataKeyOf(layout, url)
-      const { resources, loads } = yield* bindResources(layout, url, answer.data, Option.none(), early)
-      const screen: LayoutScreen = { routeId: layout.route.id, key, params: layout.params, search: layout.search, data: answer.data, resources }
-      // Loaded again behind it when stale; the cache's change reaches the layout.
-      const again = Bool.match(loadedAgain[answer.source], {
-        onTrue: () => [keepShown(Effect.flatMap(read(layout, url, Option.none(), true),
-          (answer) => acceptRead(layout, url, Option.none(), answer)))],
-        onFalse: () => [],
-      })
-      return { screen, jobs: [...loads, ...again] }
-    })
-
-    // The page and its layouts load together, never one after another. Layouts
-    // that share the page's key share its one load, through the cache. A form posts
-    // to the page; its layouts only read, and hear the page's write. A failure is
-    // drawn at its own level: inside the layouts that loaded.
-    const loadChain = Effect.fn("Router.loadChain")(function*(pageForce: boolean, layoutForce: (layout: Found) => boolean) {
-      const early: Started = new Map()
-      const [layoutReads, pageRead] = yield* Effect.all([
-        Effect.forEach(
-          layouts,
-          // A layout under the page's own key reads it as the page does: from the store too.
-          (layout) =>
-            Effect.map(reading(layout, Option.none(), layoutForce(layout), early), Result.mapBoth({
-              onSuccess: (answer) => ({ layout, answer }),
-              onFailure: (error) => ({ at: layout, error }),
-            })),
-          { concurrency: "unbounded" },
-        ),
-        reading(found, request.formData, pageForce, early),
-      ], { concurrency: "unbounded" })
-      // The layouts that loaded, down to the first that did not.
-      const loaded = Arr.takeWhile(layoutReads, Result.isSuccess)
-      const levels = yield* Effect.forEach(loaded, ({ success }) => layoutLevel(success.layout, success.answer, early))
-      return {
-        /** The read each layout drawn was drawn with. */
-        reads: loaded.map(({ success: { layout, answer } }): LevelRead => ({
-          routeId: layout.route.id, key: dataKeyOf(layout, url), data: answer.data, keep: answer.keep,
-        })),
-        held: levels.map((level) => level.screen),
-        startLayouts: Effect.forEach(levels.flatMap((level) => level.jobs), (job) => FiberSet.run(screenFibers, job), { discard: true }),
-        early,
-        // A layout under the same key may have been the read that found it in the
-        // store; the page then says where its data came from, not that memory had it.
-        storedByLayout: Arr.getSuccesses(layoutReads).some(({ layout, answer }) => answer.source === "stored" && dataKeyOf(layout, url) === pageKey),
-        /** The page's data, or the first level that failed, outermost first. */
-        outcome: Option.match(Arr.findFirst(layoutReads, Result.isFailure), {
-          onSome: (broken) => Result.fail(broken.failure),
-          onNone: () => Result.mapError(pageRead, (error) => ({ at: found, error })),
-        }),
-      }
-    })
-    type ChainLoaded = Effect.Success<ReturnType<typeof loadChain>>
     /** What a navigation draws: the page's data with its views, or the level that
      * failed and why (its load, or views that could not be had). */
     type Drawable = Result.Result<CacheRead, { readonly at: Found; readonly error: OriginErrorData }>
@@ -589,7 +501,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     /** Tells whoever asked (a server) which read each level of a Ready screen is drawn with. */
     const tellReads = (screenId: ScreenId, chain: ChainLoaded, answer: CacheRead) =>
       Effect.sync(() =>
-        deps.onScreenReads?.(screenId, [...chain.reads, { routeId: route.id, key: pageKey, data: answer.data, keep: answer.keep }])
+        deps.onScreenReads?.(screenId, [...chain.reads, BranchReads.levelRead(route.id, pageKey, answer)])
       )
 
     // An immediate commit moves the URL now and loads in place. It loads what a
@@ -612,7 +524,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                   yield* prepareError(at, chain.held)
                   const screen = failed(url, at, error, chain.held)
                   yield* publishWith((state) => Option.map(Option.liftPredicate(state.screen, isScreen(shownNow.screenId)), () => ({ screen })))
-                  yield* chain.startLayouts
+                  if (now().screen.screenId === screen.screenId) yield* chain.startLayouts
                 }),
               onSuccess: (answer) =>
                 Effect.gen(function*() {
@@ -625,7 +537,9 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                   })
                   yield* tellReads(ready.screen.screenId, chain, answer)
                   // The loading view goes, and the focus it held with it: the renderer moves it to the page.
-                  yield* show("arrived", () => ({ screen: ready.screen, source: answer.source }), arrival)
+                  const published = yield* show("arrived", () => ({ screen: ready.screen, source: answer.source }),
+                    (state) => state.screen.screenId === shownNow.screenId)
+                  if (!published || now().screen.screenId !== ready.screen.screenId) return
                   yield* chain.startLayouts
                   yield* ready.start
                 }),
@@ -634,19 +548,21 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
             Effect.sync(() => now().screen.screenId === shownNow.screenId),
           )
         })
-        return commit({ screen: shownNow }, FiberSet.run(screenFibers, arrive), false)
+        // An immediate commit closes the attempt after drawing Loading. Its arrival
+        // owns the claims until Ready is published or another screen interrupts it.
+        return commit({ screen: shownNow }, FiberSet.run(screenFibers, Effect.scoped(Effect.andThen(retainInputs(), arrive))), false)
       })
 
     // Kept at the origin: the URL does not move, and the link says why.
     const failAtOrigin = Effect.fn("Router.failAtOrigin")(function*(error: OriginErrorData) {
       const state = now()
-      yield* publish({
+      const publication = yield* publishFailure({
         pending: others(state.pending, id),
         linkFailure: { href, key: Option.getOrNull(request.key), error },
         origin: Option.getOrNull(Option.map(Option.fromNullOr(state.origin), (origin) =>
           Bool.match(origin.id === id, { onTrue: () => ({ ...origin, phase: "failed" as const, error }), onFalse: () => origin }))),
       })
-      yield* settle(request.info, Result.fail(error))
+      yield* settle(request.info, Result.fail(publication))
       return cancel
     })
 
@@ -716,7 +632,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         )
         // A reload checks the browser's cached page behind the drawing. The first
         // document's own render already fetched its page for this reload.
-        const again = loadedAgain[source] || (reloads && source === "cache" && !fromRender(pageKey, first))
+        const again = loadedAgain[source] || (reloads && source === "cache" && !fromRender(found, url, first))
         // Only its query changed, on the same route, data and layouts: the screen on
         // display is updated in place, as a change to its data would be. It keeps its
         // id, so a renderer draws nothing anew, moves no focus and keeps the scroll.
@@ -724,7 +640,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           !reloads && shownNow.routeId === route.id &&
           shownNow.key === pageKey && pathOf(shownNow.href) !== pathOf(href) &&
           new URL(shownNow.href, url).pathname === url.pathname &&
-          shownNow.layouts.map((layout) => layout.key).join("\n") === chain.held.map((layout) => layout.key).join("\n"))
+          sameLayouts(shownNow.layouts, chain.held))
         const ready = yield* readyScreen(found, url, {
           data: answer.data,
           layouts: chain.held,
@@ -752,10 +668,12 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       const keeps = !request.deferred && (yield* keepsThroughReload(found, url))
       const activation = { reloads, keeps, first }
       const force = forced(found, url, activation) || Option.isSome(request.formData)
-      const load = (pageForce: boolean) => loadChain(pageForce, (layout) => forced(layout, url, activation))
+      const load = (pageForce: boolean) => loadChain({
+        layouts, found, url, first, formData: request.formData, keys, pageForce, layoutForce: (layout) => forced(layout, url, activation),
+      })
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.
-      return yield* Bool.match(route.commitWhen === "immediate" && request.deferred && !force && Option.isNone(store.peek(pageKey)), {
+      return yield* Bool.match(route.commitWhen === "immediate" && request.deferred && !force && (Boolean(found.keyError) || Option.isNone(store.peek(pageKey))), {
         onTrue: () => immediate(load),
         onFalse: () => waited(load, force, fromEntry),
       })

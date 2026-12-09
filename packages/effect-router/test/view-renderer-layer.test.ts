@@ -5,6 +5,7 @@ import { expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import { rendererViews, rootAttributes, ViewRenderer } from "../src/renderer"
+import type { ViewTools } from "../src/renderer"
 import { renderer as templateRenderer } from "../src/renderer/template"
 import { ServerRouter } from "../src/server"
 import { Page, start, WebRouter } from "../src/web"
@@ -145,3 +146,23 @@ it("ships late query data when the selected SSR renderer supplies HTML without s
     await reader.cancel()
   }
 })
+
+it("each renderer family recognizes only its own views, even when two renderers use the same name", () => {
+  const numeric = rendererViews<number>("chart")
+  const textual = rendererViews<string>("chart")
+  type Input = ViewTools & { readonly data: number }
+  const view = numeric.view<Input>(page => page.data + 1)
+  const props = { data: 41, url: new URL(url), href: () => "/" }
+  expect(numeric.get(view, props)).toEqual(Option.some(42))
+  expect(textual.get(view, props)).toEqual(Option.none())
+})
+
+export function rendererNeedsTheViewsOwnProps() {
+  const family = rendererViews<number>("chart")
+  type Input = ViewTools & { readonly data: number }
+  const view = family.view<Input>(page => page.data)
+  // @ts-expect-error This view requires numeric data, the URL, and the link builder.
+  family.get(view, {})
+  // @ts-expect-error Supplying fields of another route cannot manufacture the expected props.
+  family.get(view, { data: "other", url: new URL(url), href: () => "/" })
+}

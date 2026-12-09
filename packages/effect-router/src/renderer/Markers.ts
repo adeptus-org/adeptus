@@ -31,6 +31,18 @@ export type RegionId = typeof RegionId.Type
 export const RegionState = Schema.Literals(["Loading", "Ready", "Failed"])
 export type RegionState = typeof RegionState.Type
 
+/** The DOM outlet and the HTML writer look for the same attribute, in document order. */
+export const slotAttributes = { outlet: "data-router-outlet", frame: "data-router-slot" } as const
+export type Slots = { readonly [K in keyof typeof slotAttributes]: Option.Option<string> }
+export const noSlots: Slots = { outlet: Option.none(), frame: Option.none() }
+
+/** Internal mount context. Only the first marker requested by the enclosing
+ * layout or frame owns another mounted view. */
+export const childSlot = Symbol("effect-router/ChildSlot")
+export interface SlotOwner { readonly [childSlot]?: keyof Slots }
+export const withChildSlot = <P extends object>(tools: P, slot: keyof Slots): P & SlotOwner =>
+  ({ ...tools, [childSlot]: slot })
+
 /** Attributes on a server-rendered root that the browser's outlet can adopt. */
 export const rootAttributes = (target: { readonly render: RenderId; readonly scope: ViewScope }): Readonly<Record<string, string>> => ({
   "data-router-render": target.render,

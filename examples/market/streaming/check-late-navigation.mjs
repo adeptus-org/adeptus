@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { product, stats, trade } from "../test/support/coinbase.ts"
 
 const btc = "/public-demo/item/BTC-USD"
 const eth = "/public-demo/item/ETH-USD"
@@ -55,18 +54,13 @@ async function leavePendingMarket(browser, origin) {
   page.on("pageerror", error => errors.push(error.message))
   try {
     const response = await begin(page, origin)
-    await page.route("**/unexpected-market-fetch/products**", async route => {
-      const path = new URL(route.request().url()).pathname.replace("/unexpected-market-fetch", "")
-      reads.push(path)
-      const responses = {
-        "/products": [product("BTC-USD"), product("ETH-USD")],
-        "/products/ETH-USD": product("ETH-USD"),
-        "/products/ETH-USD/stats": stats,
-        "/products/ETH-USD/trades": [trade(202)],
-      }
-      if (path === "/products/ETH-USD/trades") await ethPending.promise
-      await route.fulfill({ status: path in responses ? 200 : 404, json: responses[path] ?? {},
-        headers: { "cache-control": "public, max-age=300" } })
+    await page.route("**/public-demo/_data/**", async route => {
+      const url = new URL(route.request().url())
+      const name = url.pathname.split("/").at(-1)
+      const { id } = JSON.parse(url.searchParams.get("args"))
+      reads.push([name, id ?? null])
+      if (name === "trades" && id === "ETH-USD") await ethPending.promise
+      await route.continue()
     })
     await start(page)
     const initialDocument = await page.evaluateHandle(() => document)
@@ -101,7 +95,7 @@ async function leavePendingMarket(browser, origin) {
       insertedIds,
       displayedIds: Array.from(element.querySelectorAll("tr[data-trade-id]"), row => row.dataset.tradeId),
     })), { stillMounted: true, insertedIds: ["202"], displayedIds: ["202"] })
-    assert.deepEqual(reads.sort(), ["/products", "/products/ETH-USD", "/products/ETH-USD/stats", "/products/ETH-USD/trades"])
+    assert.deepEqual(reads, [["list", null], ["detail", "ETH-USD"], ["trades", "ETH-USD"]])
     assert.deepEqual(errors, [])
   } finally {
     ethPending.resolve()

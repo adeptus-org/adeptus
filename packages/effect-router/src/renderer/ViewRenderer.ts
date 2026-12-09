@@ -1,9 +1,8 @@
 import { Context, Effect, Option, Predicate, Schema } from "effect"
 import type { Scope } from "effect"
-import { unsafeCoerce } from "../core/coerce"
 import type { ResourceState } from "../core/Route"
-import type { View, ViewTools } from "../web/View"
-import { described, RendererFamily } from "../web/View"
+import type { DomView, ServerProps, View, ViewTools } from "../web/View"
+import { RendererFamily, viewFamily } from "../web/View"
 import type { DescribedView } from "../web/View"
 import { RegionId, RenderId, ViewScope } from "./Markers"
 import { templateRenderer } from "./template/adapter"
@@ -74,14 +73,7 @@ export class ViewRenderFailed extends Schema.TaggedError<ViewRenderFailed>()("Vi
 /** What writing a view can fail with: a template that breaks a rule, or a renderer's own failure. */
 export type ViewRenderError = InvalidTemplate | ViewRenderFailed
 
-/** A view of a family no renderer of this app draws, asked to be mounted. */
-export class ViewNotRendered extends Schema.TaggedError<ViewNotRendered>()("ViewNotRendered", {
-  family: Schema.String,
-}) {
-  override get message() {
-    return `Mount views of ${this.family} with the ViewRenderer layer that draws them`
-  }
-}
+export { ViewNotRendered } from "./ViewNotRendered"
 
 /**
  * What draws route views on the web and writes them on a server.
@@ -91,10 +83,12 @@ export class ViewNotRendered extends Schema.TaggedError<ViewNotRendered>()("View
  * server's HTML for this view, if the document has it. `render` writes a view for a
  * server's render, in the request's scope: `None` declines it, and the client draws it.
  */
+export type ServerView<Input> = DomView<never> | DescribedView<Input>
+
 export interface ViewRendererShape {
   readonly mount: <P extends ViewTools>(view: View<P>, props: P, adopt: Option.Option<Element>) => Node
-  readonly render: (
-    view: View<never>, input: ServerViewInput, target: ServerViewTarget,
+  readonly render: <Input extends ServerViewInput>(
+    view: ServerView<NoInfer<Input>>, input: Input, target: ServerViewTarget,
   ) => Effect.Effect<Option.Option<RenderedView>, ViewRenderError, Scope.Scope>
 }
 
@@ -107,21 +101,18 @@ export const ViewRenderer = Context.Reference<ViewRendererShape>("effect-router/
 /**
  * Views of another library, described for its renderer: `view(describe)` makes a
  * route's view that only that family's renderer draws, and `get` gives the description
- * a view of this family has for an input. Told apart by the family's name.
+ * a view of this family has for an input. Each family recognizes the views it constructed.
  */
 export const rendererViews = <Description>(family: string) => {
   const name = RendererFamily.make(family)
+  const members = viewFamily<Description>(name)
   return {
     family: name,
-    view<P extends ViewTools>(describe: (page: Pick<P, Extract<keyof P, ServerViewField>>) => Description): DescribedView<P, Description> {
-      return described(name, describe)
+    view<P extends ViewTools>(describe: (page: ServerProps<P>) => Description): DescribedView<ServerProps<P>, Description> {
+      return members.view(describe)
     },
-    get(view: View<never>, input: object): Option.Option<Description> {
-      return Option.map(
-        Option.filter(Option.liftPredicate(view, (one): one is DescribedView<never> => one._tag === "DescribedView"), (one) => one.family === name),
-        // The router gives each view the input of its own route on both platforms.
-        (one) => unsafeCoerce<(input: object) => Description>(one.describe)(input),
-      )
+    get<P>(view: ServerView<P>, input: NoInfer<P>): Option.Option<Description> {
+      return members.owns(view) ? Option.some(view.describe(input)) : Option.none()
     },
   }
 }

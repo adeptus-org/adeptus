@@ -2,14 +2,15 @@
 import { Effect, Fiber, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
-import { MarketById, MarketDetail, MarketFeed, MarketList, MarketTrades, StatsByMarket } from "../src/data"
+import { MarketDetail, MarketFeed, MarketList, MarketTrades } from "../src/data"
+import { fetchList, marketReads, MarketById, StatsByMarket } from "../src/data.server"
 import { Store } from "effect-router/advanced"
 import { marketIds, product, stats, trade } from "./support/coinbase"
 
 afterEach(() => vi.unstubAllGlobals())
 const id = "BTC-USD"
-const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store>) =>
-  Effect.runPromise(program.pipe(Effect.provide(Store.layerMemory)))
+const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store | MarketDetail | MarketList | MarketTrades>) =>
+  Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(Store.layerMemory)))
 
 describe("REST público", () => {
   it("proyecta la lista sin inventar símbolos ausentes y respeta el orden de la selección", async () => {
@@ -52,7 +53,7 @@ describe("REST público", () => {
     vi.stubGlobal("fetch", fetch)
     const respond = vi.fn()
     const options = { signal: new AbortController().signal, cache: "no-cache" as const, respond }
-    const list = await Effect.runPromise(Effect.flatMap(MarketList.fetcher, (read) => read({}, options)))
+    const list = await Effect.runPromise(fetchList({}, options))
     expect(list.map((m) => m.id)).toEqual(marketIds)
     expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/products$/), expect.objectContaining({
       cache: "no-cache", credentials: "omit", signal: expect.any(AbortSignal),
@@ -73,7 +74,7 @@ describe("REST público", () => {
       yield* TestClock.adjust("12 seconds")
       expect(yield* Fiber.join(result)).toMatchObject({ kind: "timeout" })
       expect(signal.aborted).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))
+    }).pipe(Effect.scoped, Effect.provide(marketReads), Effect.provide(Store.layerMemory), Effect.provide(TestClock.layer())))
   })
 })
 

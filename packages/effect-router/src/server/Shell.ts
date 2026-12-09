@@ -14,6 +14,8 @@ import { LATE_QUEUE, PAYLOAD_ID, lateQueueScript, patchQueueScript } from "../we
 
 const VIEW = "<!--router-view-->"
 const TAIL = "<!--router-tail-->"
+// Use this marker in the trusted app template, including Vite's html.cspNonce.
+const NONCE = "__ROUTER_NONCE__"
 
 /** The document's HTML as a response sends it: up to the end of its body, and the rest. */
 export const DocumentParts = Schema.Struct({
@@ -65,6 +67,26 @@ export interface Parsed {
 }
 
 export type Shell = Marked | Parsed
+
+/** Fill only the app's template, before the renderer inserts route HTML or streamed data. */
+export const withNonce = (shell: Shell, nonce: string): Shell => Match.valueTags(shell, {
+  Marked: ({ before, between, last }) => ({
+    _tag: "Marked" as const,
+    before: before.replaceAll(NONCE, nonce),
+    between: between.replaceAll(NONCE, nonce),
+    last: last.replaceAll(NONCE, nonce),
+  }),
+  Parsed: (parsed) => ({
+    ...parsed,
+    parse: Effect.map(parsed.parse, (dom) => {
+      for (const element of dom.document.querySelectorAll(`[nonce="${NONCE}"]`)) element.setAttribute("nonce", nonce)
+      return dom
+    }),
+  }),
+})
+
+/** Nonces have already been validated as CSP base64 values at the request boundary. */
+export const nonceAttribute = (nonce: string | undefined) => nonce === undefined ? "" : ` nonce="${nonce}"`
 
 /** Where a server's render writes the documents it sends. */
 export class DocumentShell extends Context.Service<DocumentShell, Shell>()("effect-router/server/DocumentShell") {
@@ -122,16 +144,22 @@ export const marked = (template: string): Result.Result<Marked, InvalidShell> =>
 /** The scripts the page needs before its late entries. */
 const tailScripts: Record<Tail, string> = {
   None: "",
-  Queue: `<script>${lateQueueScript}</script>`,
-  QueueAndPatches: `<script>${lateQueueScript};${patchQueueScript}</script>`,
+  Queue: lateQueueScript,
+  QueueAndPatches: `${lateQueueScript};${patchQueueScript}`,
 }
 
 /** A marked shell with the view written in, and the payload and the queue at the end of its body. */
-export const write = (shell: Marked, body: { readonly html: string; readonly payload: string; readonly tail: Tail }): DocumentParts => ({
-  first: shell.before + body.html + shell.between + tailScripts[body.tail] +
-    `<script type="application/json" id="${PAYLOAD_ID}">${body.payload}</script>`,
-  last: shell.last,
-})
+export const write = (shell: Marked, body: { readonly html: string; readonly payload: string; readonly tail: Tail }, nonce?: string): DocumentParts => {
+  const attr = nonceAttribute(nonce)
+  const code = tailScripts[body.tail]
+  return {
+    // Install the queue before the parser exposes the payload to hydration. Its
+    // next element is this render's payload, even if the app renames the id.
+    first: shell.before + body.html + shell.between + (code && `<script${attr}>${code}</script>`) +
+      `<script type="application/json" id="${PAYLOAD_ID}"${attr}>${body.payload}</script>`,
+    last: shell.last,
+  }
+}
 
 /** The tail a first screen needs: the queue if anything follows it, and the patches if
  * a streamed region of it is drawn. */
@@ -144,16 +172,18 @@ export const tailOf = (pending: boolean, patches: boolean): Tail =>
 
 /** A parsed document, its view drawn in already: the payload and the queue added, and
  * cut at the end of its body. */
-export const writeParsed = (dom: ServerDom, payload: string, pending: boolean): DocumentParts => {
+export const writeParsed = (dom: ServerDom, payload: string, pending: boolean, nonce?: string): DocumentParts => {
   Bool.match(pending, {
     onTrue: () => {
       const queue = dom.document.createElement("script")
+      if (nonce !== undefined) queue.setAttribute("nonce", nonce)
       queue.textContent = lateQueueScript
       dom.document.body.prepend(queue)
     },
     onFalse: () => undefined,
   })
   const script = dom.document.createElement("script")
+  if (nonce !== undefined) script.setAttribute("nonce", nonce)
   script.type = "application/json"
   script.id = PAYLOAD_ID
   script.textContent = payload
@@ -164,4 +194,5 @@ export const writeParsed = (dom: ServerDom, payload: string, pending: boolean): 
 }
 
 /** The end of a streamed document: the queue told it is over. */
-export const endOfStream = (parts: DocumentParts): string => `<script>self.${LATE_QUEUE}.end()</script>${parts.last}`
+export const endOfStream = (parts: DocumentParts, nonce?: string): string =>
+  `<script${nonceAttribute(nonce)}>self.${LATE_QUEUE}.end()</script>${parts.last}`

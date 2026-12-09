@@ -35,7 +35,7 @@ it("una escritura de caché incompatible no debe romper una ruta persistida", as
         yield* router.store.set(typed, "incompatible")
       }
       // Past the types (a key made untyped on purpose): refused at run time.
-      const write = yield* Effect.exit(router.store.set(Store.key<unknown>(project), "incompatible"))
+      const write = yield* Effect.exit(router.store.set(Store.key(project, Schema.Unknown), "incompatible"))
       yield* Effect.yieldNow
       const screen = router.snapshot().screen
       if (screen._tag !== "Ready") return null

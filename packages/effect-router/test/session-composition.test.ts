@@ -102,13 +102,13 @@ describe("two routers over one store and one session", () => {
   it("a store moved to the identity it already has keeps what it holds", () =>
     run(Effect.gen(function*() {
       const store = yield* Store.Store
-      const inbox = Store.key<string>("inbox")
+      const inbox = Store.key("inbox", Schema.String)
       yield* store.rotate("alice")
       yield* store.set(inbox, "inbox of alice")
       yield* store.rotate("alice")
-      expect(Option.getOrNull(store.peek(inbox))?.data).toBe("inbox of alice")
+      expect(Option.getOrNull(store.peek(inbox.name))?.data).toBe("inbox of alice")
       yield* store.rotate("bob")
-      expect(Option.isNone(store.peek(inbox))).toBe(true)
+      expect(Option.isNone(store.peek(inbox.name))).toBe(true)
     }).pipe(Effect.provide(Store.layer))))
 })
 

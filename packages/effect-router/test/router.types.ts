@@ -119,7 +119,7 @@ const withExtras = Route.define({
 Route.define({ id: "extras-effect", params, load: () => Effect.succeed({ title: "t" }), resources: () => ({ count: Effect.succeed(1) }) })
 
 // The web views of a route are typed by it too, in the table that holds them.
-export const extrasViews = Views.make<typeof withExtras>({
+export const extrasViews = Views.make(Route.tree([{ path: "/:id", route: withExtras }]), {
   extras: {
     view: { ready: (props) => {
       const title: string = props.data.title

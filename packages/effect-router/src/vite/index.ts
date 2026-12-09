@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http"
-import type { AddressInfo } from "node:net"
 import { resolve } from "node:path"
+import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { createServer } from "vite"
 
@@ -16,7 +16,14 @@ export const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, u
   else outgoing.once("close", () => {
     if (!outgoing.writableFinished) controller.abort()
   })
-  return new Request(url, { method: incoming.method ?? "GET", headers, signal: controller.signal })
+  const method = incoming.method ?? "GET"
+  const body = method === "GET" || method === "HEAD" ? undefined : Readable.toWeb(incoming)
+  if (body && !(body instanceof ReadableStream)) throw new TypeError("Expected a Web request stream")
+  const init = {
+    method, headers, signal: controller.signal,
+    ...(body ? { body, duplex: "half" } : {}),
+  }
+  return new Request(url, init)
 }
 
 /** Send the renderer's response with backpressure and abort its stream on disconnect. */
@@ -41,26 +48,39 @@ export interface SsrOptions {
   readonly port: number
 }
 
+/** Server entry shared by local development and production Node hosts. */
+export interface ServerEntry {
+  readonly render: (request: Request, template: string) => Response | Promise<Response>
+  readonly handleRequest?: (request: Request, template: () => Promise<string>) =>
+    Response | undefined | Promise<Response | undefined>
+}
+
+/** Dispatch application endpoints first. Load the HTML shell only if the response needs it. */
+export async function dispatch(request: Request, entry: ServerEntry, template: () => Promise<string>): Promise<Response> {
+  const handled = await entry.handleRequest?.(request, template)
+  if (handled) return handled
+  if ((request.method !== "GET" && request.method !== "HEAD") ||
+    !/text\/html|\*\/\*/i.test(request.headers.get("accept") ?? "*/*")) {
+    return new Response(null, { status: 404 })
+  }
+  return entry.render(request, await template())
+}
+
 /** Serve Vite middleware and render document navigations using the project's server entry. */
 export async function startSsr({ root, port }: SsrOptions): Promise<{ port: number; close: () => Promise<void> }> {
   const server = createHttpServer((incoming, outgoing) => {
     vite.middlewares(incoming, outgoing, async () => {
-      if ((incoming.method !== "GET" && incoming.method !== "HEAD") ||
-        !(incoming.headers.accept ?? "*/*").match(/text\/html|\*\/\*/)) {
-        outgoing.writeHead(404).end()
-        return
-      }
       try {
         const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? `localhost:${port}`}`)
         const request = requestOf(incoming, outgoing, url)
-        const template = await vite.transformIndexHtml(url.pathname, await readFile(resolve(root, "index.html"), "utf8"))
-        const { render } = await vite.ssrLoadModule("/src/entry.server.ts")
+        const template = async () => vite.transformIndexHtml(url.pathname, await readFile(resolve(root, "index.html"), "utf8"))
+        const { render, handleRequest } = await vite.ssrLoadModule("/src/entry.server.ts")
         if (request.signal.aborted) return
-        const response: Response = await render(request, template)
+        const response = await dispatch(request, { render, handleRequest }, template)
         await send(response, outgoing, request.signal)
       } catch (error) {
         if (outgoing.destroyed) return
-        vite.ssrFixStacktrace(error as Error)
+        if (error instanceof Error) vite.ssrFixStacktrace(error)
         console.error(error)
         if (!outgoing.headersSent) outgoing.statusCode = 500
         outgoing.end(outgoing.headersSent ? undefined : String(error))
@@ -80,11 +100,14 @@ export async function startSsr({ root, port }: SsrOptions): Promise<{ port: numb
     await vite.close()
     throw error
   }
-  return {
-    port: (server.address() as AddressInfo).port,
-    close: () => Promise.all([
-      new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())),
-      vite.close(),
-    ]).then(() => undefined),
+  const close = () => Promise.all([
+    new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())),
+    vite.close(),
+  ]).then(() => undefined)
+  const address = server.address()
+  if (!address || typeof address === "string") {
+    await close()
+    throw new Error("Expected a listening TCP server")
   }
+  return { port: address.port, close }
 }

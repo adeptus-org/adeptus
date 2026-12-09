@@ -6,7 +6,6 @@ import { Navigation } from "../src/advanced"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter, start } from "../src/web"
 import type { ReadyProps } from "../src/web"
-import { unsafeCoerce } from "../src/core/coerce"
 import { RenderId, viewScope } from "../src/renderer"
 import { renderer as templateRenderer, renderTemplate } from "../src/renderer/template"
 import type { TemplateView } from "../src/renderer/template"
@@ -23,10 +22,14 @@ type Update = Parameters<Props["onUpdate"]>[0]
 const fixture = (resources: Props["resources"]) => {
   const controller = new AbortController()
   let update: Update
-  const props: Props = unsafeCoerce({
-    data: "title", resources, params: {}, search: {}, document, signal: controller.signal,
-    href: () => "/", onUpdate: (run: Update) => { update = run },
-  })
+  const url = new URL("https://fixture.test/")
+  const props: Props = {
+    data: "title", resources, params: {}, search: {}, document, url, signal: controller.signal,
+    dataKey: route.cacheKey({ params: {}, url }),
+    href: () => "/", onUpdate: (run) => { update = run },
+    linkState: () => {}, navigate: () => {}, actionState: () => {}, submitState: () => {}, onPage: () => {},
+    retryResource: () => undefined, store: { update: () => {}, invalidate: () => {} },
+  }
   return { props, update: (next: Props["resources"], data = props.data) => update({ ...props, data, resources: next }), close: () => controller.abort() }
 }
 const loading = { _tag: "Loading" } as const
@@ -43,6 +46,8 @@ it("infers streamable keys and branch values from the route's resource queries",
   const view = Page.template(route, (page, { el, stream }) => {
     expectTypeOf<keyof typeof page.resources>().toEqualTypeOf<"left" | "right">()
     expectTypeOf(page.data).not.toMatchTypeOf<typeof page.resources.left>()
+    expect(Reflect.set(page.resources, "left", page.resources.right)).toBe(false)
+    expect(Reflect.set(page, "resources", {})).toBe(false)
     return el("section", {}, stream(page.resources.left, {
       loading: () => "pending",
       ready(words) {
@@ -205,3 +210,76 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
     document.body.replaceChildren()
   }
 })
+
+it("rejects an incompatible late patch before running the route's branch", () => {
+  const renderedValues = vi.fn()
+  const view = Page.template(route, (page, ui) => ui.el("p", {}, ui.stream(page.resources.left, {
+    loading: () => "pending",
+    error: e => e.message,
+    ready: values => { renderedValues(values); return values.join(",") },
+  })))
+  const client = fixture({ left: loading, right: loading })
+  const writer = rendered(view, client.props, "foreign-value").regions[0]!
+  expect(Effect.runSync(Effect.flip(writer.html({ _tag: "Ready", value: 42 })))).toMatchObject({
+    _tag: "InvalidTemplate", reason: "InvalidResource",
+  })
+  expect(renderedValues).toHaveBeenCalledTimes(0)
+  expect(Effect.runSync(writer.html(ready(["correct"])))).toBe("correct")
+  expect(renderedValues).toHaveBeenCalledTimes(1)
+  client.close()
+})
+
+it("refuses a copied resource with another name before registering a stream region", () => {
+  const view = Page.template(route, (page, ui) => ui.el("p", {},
+    // @ts-expect-error A plain object cannot provide a reference issued for this resource.
+    ui.stream({ ...page.resources.left, name: "right" }, {
+      loading: () => "pending", error: () => "failed", ready: () => "ready",
+    })))
+  const client = fixture({ left: loading, right: loading })
+  expect(() => rendered(view, client.props, "foreign-name")).toThrow("UnknownResource")
+  client.close()
+})
+
+export function readyScreenOnlyReadsServerProps() {
+  return Page.screen<Props>((page, ui) => {
+    // @ts-expect-error Browser callbacks cannot run while writing this page on the server.
+    page.onUpdate(() => undefined)
+    return ui.el("h1", {}, page.data)
+  })
+}
+
+it("renders a ready Page.screen using its server props", async () => {
+  const query = Query.define("test/template/screen-data", { success: Schema.String, fetch: () => Effect.succeed("server title") })
+  const page = Route.define({ id: "title", load: () => Route.query(query, {}) })
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/", route: page }]),
+    pages: { title: { views: { ready: Page.screen<ReadyProps<typeof page>>((props, ui) => ui.el("h1", {}, props.data)) } } },
+  })
+  const shell = '<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>'
+  const response = await Effect.runPromise(
+    served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))(new Request("https://template.test/")).pipe(
+      Effect.provide(Session.anonymous),
+    ),
+  )
+  const doc = new DOMParser().parseFromString(await response.text(), "text/html")
+  expect(doc.querySelector("main h1")?.textContent).toBe("server title")
+  expect(JSON.parse(doc.querySelector("#router-state")!.textContent!).rendered).toBe(true)
+})
+
+it("rejects a region from a previous draw even when that page has a resource with the same name", () => {
+  const client = fixture({ left: loading, right: loading })
+  const original = Page.template(route, (page, ui) => ui.el("p", {}, ui.stream(page.resources.left, {
+    loading: () => "pending", error: e => e.message, ready: values => values.join(","),
+  }))).describe(client.props)
+  const reused = Page.template(route, () => original)
+  expect(() => rendered(reused, client.props, "old-region")).toThrow("UnknownResource")
+  client.close()
+})
+
+const otherWords = Route.define({ id: "other-words", load: () => Effect.succeed("other"), resources: () => ({ left: Route.query(words, {}) }) })
+export const sharedWordsView = <R extends typeof route | typeof otherWords>(member: R) =>
+  Page.template(member, (page, ui) => {
+    const current = ui.read(page.resources.left)
+    return ui.el("p", {}, current._tag === "Ready" ? current.value.join(",") : "pending",
+      ui.stream(page.resources.left, { loading: () => "", error: e => e.message, ready: values => values.join(",") }))
+  })

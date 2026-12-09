@@ -12,21 +12,21 @@ const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.K
 // specs/DataCache.cfg, ShownNotAhead: Read, Send, Apply, ServerRead, Land, then Answer.
 it("a load that lands while a patch is pending does not count the change twice", () => run(Effect.gen(function*() {
   const store = yield* Store.make
-  const fav = Store.key<number>("favorites")
-  yield* store.read(fav, { staleMillis: 60_000, force: false, load: Effect.succeed(0) })
+  const fav = Store.key("favorites", Schema.Number)
+  yield* store.read(fav.name, { schema: Schema.Number, staleMillis: 60_000, force: false, load: Effect.succeed(0) })
   const answer = yield* Deferred.make<number>()
-  const reader = yield* Effect.forkChild(store.read(fav, { staleMillis: 60_000, force: true, load: Deferred.await(answer) }))
+  const reader = yield* Effect.forkChild(store.read(fav.name, { schema: Schema.Number, staleMillis: 60_000, force: true, load: Deferred.await(answer) }))
   yield* Effect.yieldNow
-  const patch = Option.getOrThrow(yield* store.patch(fav, (n) => (n as number) + 1))
+  const patch = Option.getOrThrow(yield* store.patch(fav, (n) => n + 1))
   // The revalidation read the server after it applied the change: 1.
   yield* Deferred.succeed(answer, 1)
   expect((yield* Fiber.join(reader)).data).toBe(1)
-  expect(Option.getOrNull(store.peek(fav))?.data).toBe(1)
-  yield* store.keep(fav, patch)
-  expect(Option.getOrNull(store.peek(fav))?.data).toBe(1)
+  expect(Option.getOrNull(store.peek(fav.name))?.data).toBe(1)
+  yield* store.keep(fav.name, patch)
+  expect(Option.getOrNull(store.peek(fav.name))?.data).toBe(1)
   // Not written: what is shown is stale, and the action's refresh loads it.
-  expect(Option.getOrNull(store.peek(fav))?.stale).toBe(true)
-  expect((yield* store.read(fav, { staleMillis: 60_000, force: true, load: Effect.succeed(1) })).data).toBe(1)
+  expect(Option.getOrNull(store.peek(fav.name))?.stale).toBe(true)
+  expect((yield* store.read(fav.name, { schema: Schema.Number, staleMillis: 60_000, force: true, load: Effect.succeed(1) })).data).toBe(1)
 })))
 
 // specs/DataCache_expire.cfg, ExpiredIsLoadedAgain: Read, ServerRead, Apply, expire, Land.

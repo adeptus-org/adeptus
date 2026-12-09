@@ -1,15 +1,14 @@
 import assert from "node:assert/strict"
 import { it } from "node:test"
-import { apiOrigin, feed, trade } from "../test/support/coinbase.ts"
+import { feed, trade } from "../test/support/coinbase.ts"
 import { catalog, click, detail, inBrowsers, live } from "./browser.mjs"
-import { fixtures } from "./fixtures.mjs"
 
 inBrowsers((current) => {
   it("filtra el catálogo en memoria, conserva la URL de origen y entrega el recurso después del detalle", async () => {
-    const { page, base } = current()
+    const { page, base, fixtures } = current()
     const critical = Promise.withResolvers()
     const secondary = Promise.withResolvers()
-    const calls = await fixtures(page, async (url) => {
+    const calls = fixtures(async (url) => {
       if (url.pathname.endsWith("/stats")) await critical.promise
       if (url.pathname.endsWith("/trades")) await secondary.promise
     })
@@ -25,7 +24,7 @@ inBrowsers((current) => {
       await list.locator(`a[href="${detail}"]`).first().waitFor()
       assert.deepEqual(calls, ["/products"])
       const originUrl = page.url()
-      const request = page.waitForRequest(apiOrigin + "/products/BTC-USD/stats")
+      const request = page.waitForRequest(r => new URL(r.url()).pathname === "/public-demo/_data/detail")
       await click(list.locator(`a[href="${detail}"]`).first())
       await request
       assert.equal(page.url(), originUrl)
@@ -48,9 +47,9 @@ inBrowsers((current) => {
   })
 
   it("muestra un fallo HTTP en la primera pantalla y reintenta la lectura", async () => {
-    const { page, base } = current()
+    const { page, base, fixtures } = current()
     let offline = true
-    const calls = await fixtures(page, (url) => {
+    const calls = fixtures((url) => {
       if (offline && url.pathname === "/products") {
         return { status: 503, json: { message: "Service unavailable" } }
       }
@@ -65,11 +64,11 @@ inBrowsers((current) => {
   })
 
   it("aísla un recurso fallido de los datos críticos y permite refrescar la lectura", async () => {
-    const { page, base } = current()
+    const { page, base, fixtures } = current()
     let unavailable = true
     let failRefresh = false
     const release = Promise.withResolvers()
-    const calls = await fixtures(page, async (url) => {
+    const calls = fixtures(async (url) => {
       if (unavailable && url.pathname.endsWith("/trades")) return { status: 503 }
       if (failRefresh && url.pathname.endsWith("/stats")) {
         await release.promise
@@ -104,8 +103,8 @@ inBrowsers((current) => {
   })
 
   it("filtra el canal, actualiza el DOM, reconecta y cierra la suscripción al salir", { timeout: 25000 }, async () => {
-    const { page, base } = current()
-    await fixtures(page)
+    const { page, base, fixtures } = current()
+    fixtures()
     const subscriptions = []
     const closed = Promise.withResolvers()
     await page.routeWebSocket((url) => url.origin === feed, (ws) => {

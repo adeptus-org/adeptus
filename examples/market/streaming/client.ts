@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import { marketClient } from "../src/data"
 import { app } from "../src/app"
 import { detail } from "../src/routes"
 import { start } from "effect-router/web"
@@ -9,7 +10,7 @@ async function mountClient() {
   const served = root?.querySelector<HTMLElement>(":scope > [data-testid=detail]")
   if (!root || !served) throw new Error("Falta la ficha del servidor.")
 
-  const running = await start(app, { root, hydrate: true, storage: "memory" })
+  const running = await start(app, { root, hydrate: true, storage: "memory", provide: marketClient })
   await Effect.runPromise(running.router.firstScreen)
   if (root.firstElementChild !== served || root.dataset.route !== detail.id) {
     throw new Error("El Outlet no montó la ficha recibida del servidor.")

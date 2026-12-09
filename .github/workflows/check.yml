@@ -19,6 +19,7 @@ jobs:
       - run: npm run check
       - run: npm run qa:package
       - run: npm run qa:public
+      - run: npm run qa:adopcion
       - run: npm run qa:stream
       - run: npm run e2e
       - run: npm run qa:supply

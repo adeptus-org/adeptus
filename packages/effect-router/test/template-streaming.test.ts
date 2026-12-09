@@ -158,14 +158,85 @@ it("writes loading, invalid, not-found and typed error views with the status and
   }
 })
 
+it.each(["success", "failure"] as const)("uses the mounted resource's %s codec in a reused template", async (outcome) => {
+  const gate = Effect.runSync(Deferred.make<void>())
+  const title = Query.define("reused-template/title", { success: Schema.String, fetch: () => Effect.succeed("Title") })
+  const positive = Schema.Number.check(Schema.isGreaterThan(0))
+  const negative = Schema.Number.check(Schema.isLessThan(0))
+  const original = Query.define("reused-template/positive", {
+    success: positive, error: positive, fetch: () => Effect.succeed(4),
+  })
+  const mounted = Query.define("reused-template/negative", {
+    success: negative, error: negative,
+    fetch: () => Effect.andThen(Deferred.await(gate), outcome === "success" ? Effect.succeed(-4) : Effect.fail(-8)),
+  })
+  const first = Route.define({ id: "positive", load: () => Route.query(title, {}), resources: () => ({ score: Route.query(original, {}) }) })
+  const second = Route.define({ id: "negative", load: () => Route.query(title, {}), resources: () => ({ score: Route.query(mounted, {}) }) })
+  const ready = Page.template(first, (props, ui) => ui.el("main", {}, ui.stream(props.resources.score, {
+    loading: () => "pending", ready: (value) => ui.el("b", {}, value),
+    error: (error) => ui.el("i", {}, error._tag === "LoadFailed" ? error.error : error._tag),
+  })))
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/first", route: first }, { path: "/second", route: second }]),
+    pages: { positive: { views: { ready } }, negative: { views: { ready } } },
+  })
+  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))
+  try {
+    const response = await Effect.runPromise(handle(new Request("https://fixture.test/second")).pipe(Effect.provide(Session.anonymous)))
+    await Effect.runPromise(Deferred.succeed(gate, undefined))
+    const html = await response.text()
+    expect(response.status).toBe(200)
+    expect(html).toContain("pending")
+    expect(html).toContain(outcome === "success" ? "<b>-4</b>" : "<i>-8</i>")
+  } finally {
+    await Effect.runPromise(Deferred.succeed(gate, undefined))
+  }
+})
+
+it("checks a shared streamed failure against the error schema of each region", async () => {
+  const gate = Effect.runSync(Deferred.make<void>())
+  const title = Query.define("region-contracts/title", { success: Schema.String, fetch: () => Effect.succeed("Title") })
+  const source = Query.define("region-contracts/shared", {
+    success: Schema.String, error: Schema.String,
+    fetch: () => Effect.andThen(Deferred.await(gate), Effect.fail("offline")),
+  })
+  const other = Query.define("region-contracts/shared", {
+    success: Schema.String, error: Schema.Number, fetch: () => Effect.die("should share the original fetch"),
+  })
+  const route = Route.define({
+    id: "detail", load: () => Route.query(title, {}),
+    resources: () => ({ text: Route.query(source, {}), count: Route.query(other, {}) }),
+  })
+  const ready = Page.template(route, ({ resources }, ui) => ui.el("article", {},
+    ui.stream(resources.text, {
+      loading: () => "waiting", ready: (value) => value,
+      error: (error) => error._tag === "LoadFailed" ? error.error.toUpperCase() : error._tag,
+    }),
+    ui.stream(resources.count, {
+      loading: () => "waiting", ready: (value) => value,
+      error: (error) => error._tag === "LoadFailed" ? error.error.toFixed(2) : error._tag,
+    }),
+  ))
+  const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { detail: { views: { ready } } } })
+  const handle = served(ServerRouter.handler(app, {}), DocumentShell.layer(shell))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), Session.anonymous))
+  await Effect.runPromise(Deferred.succeed(gate, undefined))
+  const html = await response.text()
+  expect(html).toMatch(/data-router-patch="page:detail\/r0-text"[^>]*>OFFLINE</)
+  expect(html).toMatch(/data-router-patch="page:detail\/r0-count"[^>]*>LoadDefect</)
+})
+
 it("renders the same resource value it encoded if a concurrent write lands during serialization", async () => {
   const encoding = Effect.runSync(Deferred.make<void>())
   const resume = Effect.runSync(Deferred.make<void>())
   const schema = Schema.String.pipe(Schema.decodeTo(Schema.String, {
     decode: SchemaGetter.transform((s) => s),
     encode: SchemaGetter.transformEffect((s) => Effect.gen(function*() {
-      yield* Deferred.succeed(encoding, undefined)
-      yield* Deferred.await(resume)
+      // Pause the snapshot being serialized. The replacement may also be encoded for storage.
+      if (s === "original") {
+        yield* Deferred.succeed(encoding, undefined)
+        yield* Deferred.await(resume)
+      }
       return s
     })),
   }))
@@ -184,18 +255,19 @@ it("renders the same resource value it encoded if a concurrent write lands durin
   let store: Store.StoreShape
   const handle = served(ServerRouter.handler(app, { requestLayer: () => Layer.effectDiscard(Effect.gen(function*() {
       store = yield* Store.Store
-      yield* store.adopt(key, "original", options)
+      yield* store.adopt(key, "original", { ...options, builtFrom: ["snapshot/original-input"] })
     }))}), DocumentShell.layer(shell))
   const response = Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), Session.anonymous))
   try {
     await Effect.runPromise(Deferred.await(encoding))
-    await Effect.runPromise(store!.adopt(key, "replacement", options))
+    await Effect.runPromise(store!.adopt(key, "replacement", { ...options, builtFrom: ["snapshot/replacement-input"] }))
   } finally {
     await Effect.runPromise(Deferred.succeed(resume, undefined))
   }
   const html = await (await response).text()
   expect(html).toContain("<strong>original</strong>")
   expect(html).toContain('"value":"original"')
+  expect(html).toContain('"builtFrom":["snapshot/original-input"]')
   expect(html).not.toContain("replacement")
 })
 

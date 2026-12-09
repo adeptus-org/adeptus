@@ -1,5 +1,4 @@
 import { Array as Arr, Clock, Effect, Match as Matching, MutableRef, Option, Schema, Scope, Stream } from "effect"
-import { LoadDefect } from "../errors"
 import * as Query from "../Query"
 import { matchChain } from "../Route"
 import type { MountedRoute } from "../Route"
@@ -10,7 +9,7 @@ import { SessionIdentity } from "../Session"
 import { Store } from "../Store"
 import { detached } from "../services"
 import { dataKeyOf } from "./Addresses"
-import { decoded } from "./Entry"
+import { claimSnapshot, decoded } from "./Entry"
 import { branchOf, queryAt } from "./Loads"
 import type * as Shipped from "./Shipped"
 import type { Hydrate } from "./Shipped"
@@ -35,7 +34,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   /** A resource of a level whose data was shipped: adopted too, if it came fresh with it. */
   const adoptResource = Effect.fnUntraced(function*(entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, asked: AnyRouteQuery) {
     const key = yield* Effect.option(Query.entryKey(asked.source.definition, asked.args))
-    const shipped = Option.flatMap(key, (key) => Option.map(Arr.findFirst(entries, (entry) => entry.key === key), (entry) => ({ key, entry })))
+    const shipped = Option.flatMap(key, (key) => Option.map(Arr.findFirst(entries, (entry) => entry.key === key && entry.query === asked.source.definition.name), (entry) => ({ key, entry })))
     for (const { key, entry } of Option.toArray(shipped)) {
       yield* Matching.valueTags(entry.result, {
         Success: ({ value }) => accept(key, asked, { entry, receivedAt }, value),
@@ -64,16 +63,18 @@ export const make = Effect.fnUntraced(function*(deps: {
    */
   const onceValue = (shipped: Hydrate, key: string, asked: AnyRouteQuery, datum: InitialDatum) =>
     decide(
-      key,
+      key, asked, "once",
       Effect.gen(function*() {
         const version = yield* store.version(key)
         const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), datum.value)
         // The session now, as the app says it (the router may not have heard a change yet).
         const mine = Effect.map(session.current, (now) => now === shipped.identity && MutableRef.get(identity) === shipped.identity)
         for (const one of Option.toArray(value)) {
-          const revoked = (yield* mine) && (yield* store.revoke(key, version))
+          if (!(yield* mine) || (yield* store.version(key)) !== version) return Option.none()
+          const claimed = yield* claimSnapshot(store, key, asked.source.definition.success)
+          const revoked = claimed && (yield* mine) && (yield* store.revoke(key, version, datum.observes))
           if (revoked && (yield* mine)) {
-            first.once(key, one)
+            first.once(key, asked, one)
             return Option.some(one)
           }
         }
@@ -112,16 +113,16 @@ export const make = Effect.fnUntraced(function*(deps: {
         Matching.valueTags(entry.result, {
           Defect: () =>
             Effect.sync(() => {
-              first.failed(key, LoadDefect.fromServer(at.route.id))
+              first.defect(key, asked)
             }),
           // Decoded after a newer local value, it is not the screen's: that value is.
-          Failure: ({ error }) => Effect.asVoid(acceptFailure(key, asked, at.route.id, error)),
+          Failure: ({ error }) => Effect.asVoid(acceptFailure(key, asked, error)),
           // Only an answer put in the store is the first screen's, with the resources
           // shipped beside it: a write made while it was decoded is newer, and stays.
           Success: ({ value }) =>
             Effect.gen(function*() {
               for (const one of Option.toArray(yield* accept(key, asked, { entry, receivedAt }, value))) {
-                first.shipped(key, one)
+                first.shipped(key, asked, one)
                 yield* adoptResourcesOf(entries, receivedAt, at, one)
               }
             }),
@@ -140,8 +141,8 @@ export const make = Effect.fnUntraced(function*(deps: {
   /** What the server is still loading for the first screen: reserved, and each taken
    * as it arrives in the same response, from its render and its session only. */
   const reserveLate = Effect.fnUntraced(function*(shipped: Hydrate) {
-    for (const { key } of shipped.pending ?? []) {
-      yield* reserve(key)
+    for (const { key, query } of shipped.pending ?? []) {
+      yield* reserve(key, query)
     }
     const take = (late: ReceivedLate) =>
       Effect.when(

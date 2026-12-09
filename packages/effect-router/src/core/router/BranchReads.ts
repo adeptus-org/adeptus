@@ -1,0 +1,132 @@
+import { Array as Arr, Boolean as Bool, Effect, FiberSet, Option, Result } from "effect"
+import { bindCacheKey } from "../CacheKey"
+import { inputsOfRead } from "../store/Service"
+import type { CacheRead, StoreShape } from "../Store"
+import { dataKeyOf } from "./Addresses"
+import type { Availability } from "./Availability"
+import { keepShown } from "./Background"
+import { asLoadError } from "./Failures"
+import { queryAt } from "./Loads"
+import type { LevelRead, Loads } from "./Loads"
+import { loadedAgain } from "./Parts"
+import type { Resources, Started } from "./Resources"
+import type { Shipped } from "./Shipped"
+import type { Found, LayoutScreen } from "./State"
+
+/** Report the inputs that belong to the very answer used to draw this level. */
+export const levelRead = (routeId: LevelRead["routeId"], key: string, answer: CacheRead): LevelRead => ({
+  routeId, key, data: answer.data, keep: answer.keep, version: answer.version,
+  ...(answer.keep ? {} : { inputs: inputsOfRead(answer) }),
+})
+
+interface BranchRead {
+  readonly layouts: ReadonlyArray<Found>
+  readonly found: Found
+  readonly url: URL
+  readonly first: boolean
+  readonly formData: Option.Option<FormData>
+  readonly keys: Set<string>
+  readonly pageForce: boolean
+  readonly layoutForce: (layout: Found) => boolean
+}
+
+/** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
+export const make = (deps: {
+  readonly store: StoreShape
+  readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
+  readonly read: Loads<never>["read"]
+  readonly resources: Pick<Resources, "startResources" | "bindResources" | "acceptRead">
+  readonly shippedFirst: Shipped["first"]
+  readonly fromRender: Availability["fromRender"]
+}) => {
+  const { store, screenFibers, read, shippedFirst, fromRender } = deps
+  const { startResources, bindResources, acceptRead } = deps.resources
+  return Effect.fn("Router.loadChain")(function*(branch: BranchRead) {
+    const { layouts, found, url, first, keys, pageForce, layoutForce } = branch
+    const pageKey = dataKeyOf(found, url)
+    /** One level's read, with its resources started as soon as its data is here.
+     * On the first screen, what a server's render shipped stands for it: its data as
+     * fresh, and its failure for every level that reads it (a layout and its page
+     * under one key), on that screen only: a retry or the next visit loads. */
+    const reading = (at: Found, formData: Option.Option<FormData>, force: boolean, early: Started) => {
+      const key = dataKeyOf(at, url)
+      // The server's own answer: what it drew this screen with, even on a reload of
+      // the document (a new document, a new render). A form posted is not it.
+      const asked = first ? queryAt(at, url) : Option.none()
+      const shipped = Option.flatMap(asked, (query) => Option.map(shippedFirst.onceOf(key, query), ({ value }) => ({ value, schema: query.source.definition.success })))
+      return Effect.result(
+        Option.match(Option.flatMap(asked, (query) => shippedFirst.failureOf(key, query, at.route.id)), {
+          onSome: (failure) => Effect.fail(failure),
+          onNone: () =>
+            Option.match(Option.filter(shipped, () => Option.isNone(formData)), {
+              onSome: ({ value, schema }) => store[bindCacheKey](key, schema.ast, schema).pipe(
+                Effect.as<CacheRead>({ data: value, source: "network", keep: false }),
+                Effect.catchCause(asLoadError(at.route.id)),
+              ),
+              onNone: () => read(at, url, formData, force),
+            }),
+        }),
+      ).pipe(
+        Effect.map(Result.map((answer): CacheRead =>
+          Bool.match(answer.source === "stale-cache" && fromRender(at, url, first), {
+            onTrue: () => ({ ...answer, source: "cache" as const }),
+            onFalse: () => answer,
+          })
+        )),
+        Effect.tap(Result.match({
+          onFailure: () => Effect.void,
+          onSuccess: (answer) => startResources(at, url, answer.data, early),
+        })),
+      )
+    }
+
+    /** A layout whose data is here: its part of the screen, and what starts once
+     * it is drawn (a no-store result has no cache notification to replay, so each
+     * resource starts only once its layout can receive the result). */
+    const layoutLevel = Effect.fnUntraced(function*(layout: Found, answer: CacheRead, early: Started) {
+      const key = dataKeyOf(layout, url)
+      const { resources, loads } = yield* bindResources(layout, url, answer.data, Option.none(), early)
+      const screen: LayoutScreen = { routeId: layout.route.id, key, params: layout.params, search: layout.search, data: answer.data, resources }
+      // Loaded again behind it when stale; the cache's change reaches the layout.
+      const again = Bool.match(loadedAgain[answer.source], {
+        onTrue: () => [keepShown(Effect.flatMap(read(layout, url, Option.none(), true),
+          (answer) => acceptRead(layout, url, Option.none(), answer)))],
+        onFalse: () => [],
+      })
+      return { screen, jobs: [...loads, ...again] }
+    })
+
+    const early: Started = { loads: new Map(), keys }
+    const [layoutReads, pageRead] = yield* Effect.all([
+      Effect.forEach(
+        layouts,
+        // A layout under the page's own key reads it as the page does: from the store too.
+        (layout) =>
+          Effect.map(reading(layout, Option.none(), layoutForce(layout), early), Result.mapBoth({
+            onSuccess: (answer) => ({ layout, answer }),
+            onFailure: (error) => ({ at: layout, error }),
+          })),
+        { concurrency: "unbounded" },
+      ),
+      reading(found, branch.formData, pageForce, early),
+    ], { concurrency: "unbounded" })
+    // The layouts that loaded, down to the first that did not.
+    const loaded = Arr.takeWhile(layoutReads, Result.isSuccess)
+    const levels = yield* Effect.forEach(loaded, ({ success }) => layoutLevel(success.layout, success.answer, early))
+    return {
+      /** The read each layout drawn was drawn with. */
+      reads: loaded.map(({ success: { layout, answer } }) => levelRead(layout.route.id, dataKeyOf(layout, url), answer)),
+      held: levels.map((level) => level.screen),
+      startLayouts: Effect.forEach(levels.flatMap((level) => level.jobs), (job) => FiberSet.run(screenFibers, job), { discard: true }),
+      early,
+      // A layout under the same key may have been the read that found it in the
+      // store; the page then says where its data came from, not that memory had it.
+      storedByLayout: Arr.getSuccesses(layoutReads).some(({ layout, answer }) => answer.source === "stored" && dataKeyOf(layout, url) === pageKey),
+      /** The page's data, or the first level that failed, outermost first. */
+      outcome: Option.match(Arr.findFirst(layoutReads, Result.isFailure), {
+        onSome: (broken) => Result.fail(broken.failure),
+        onNone: () => Result.mapError(pageRead, (error) => ({ at: found, error })),
+      }),
+    }
+  })
+}

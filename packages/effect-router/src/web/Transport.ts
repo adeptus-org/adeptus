@@ -18,12 +18,17 @@ export const LATE_QUEUE = "__effectRouterLate"
  * lifetime counts from), and says when the response has ended (`end`, sent last, or
  * the document's own end if the response was cut). A classic script in line, so it
  * runs at once, before any module; the router's own module then takes what it holds
- * and listens for the rest.
+ * and listens for the rest. When the router claims a POST during parsing, the
+ * browser can stop consuming the document without dispatching DOMContentLoaded.
  */
-export const lateQueueScript = `(function(){var q=self.${LATE_QUEUE}={items:[],ended:false,listeners:[],` +
+export const lateQueueScript = `(function(){var nav=self.navigation,q=self.${LATE_QUEUE}={items:[],ended:false,listeners:[],` +
   `take:function(s){var t={text:s.previousElementSibling.textContent,at:performance.now()};q.items.push(t);q.listeners.forEach(function(l){l(t)})},` +
-  `end:function(){if(q.ended)return;q.ended=true;q.listeners.forEach(function(l){l(null)})}};` +
-  `document.addEventListener("DOMContentLoaded",function(){q.end()})})()`
+  `end:function(){if(q.ended)return;q.ended=true;if(nav)nav.removeEventListener("navigate",onNavigate);q.listeners.forEach(function(l){l(null)})}};` +
+  // The navigation listener for the router runs after the inline bootstrap.
+  `function onNavigate(e){if(e.formData&&e.canIntercept&&!e.destination.sameDocument&&e.downloadRequest==null)` +
+  `setTimeout(function(){if(e.defaultPrevented)q.end()},0)}if(nav)nav.addEventListener("navigate",onNavigate);` +
+  `document.addEventListener("DOMContentLoaded",q.end);` +
+  `document.addEventListener("readystatechange",function(){if(document.readyState==="complete")q.end()})})()`
 
 /**
  * The page's own part of streamed regions: puts a late `<template data-router-patch>`
@@ -31,8 +36,8 @@ export const lateQueueScript = `(function(){var q=self.${LATE_QUEUE}={items:[],e
  * It reads only marks left by this render: a region mounted since has no server
  * render id, even when the user visits the same address again in the same document.
  */
-export const patchQueueScript = `self.${LATE_QUEUE}.patch=function(t){
-  var payload=document.getElementById("${PAYLOAD_ID}");
+export const patchQueueScript = `(function(bootstrap){self.${LATE_QUEUE}.patch=function(t){
+  var payload=bootstrap.nextElementSibling;
   if(!payload)return;
   var page=JSON.parse(payload.textContent);
   if(page.render===t.dataset.routerRender && page.href.split("#")[0]===location.pathname+location.search){
@@ -46,4 +51,4 @@ export const patchQueueScript = `self.${LATE_QUEUE}.patch=function(t){
     }
   }
   t.remove();
-}`
+}})(document.currentScript)`
