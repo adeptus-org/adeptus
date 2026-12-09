@@ -7,7 +7,7 @@ import type { Screen } from "../core/router/screen/State"
 import { DrawingNavigation } from "../navigation/DrawingNavigation"
 import type { Drawing } from "../navigation/DrawingNavigation"
 import { Dom, isElement } from "../screen/Dom"
-import { install } from "../screen/page/Motion"
+import { install } from "./MotionSheet"
 import type { Motion } from "../screen/page/Motion"
 import type { Views } from "../screen/view/ViewRegistry"
 
