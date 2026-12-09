@@ -2,7 +2,7 @@ import { Option } from "effect"
 import type { RouteNotFound } from "../../core/errors"
 import { screen, type TemplateUI } from "../../renderer/template/Template"
 import type { AnyRoute, ErrorOf } from "../../core/route/Route"
-import type { Fallbacks } from "../outlet/OutletPlan"
+import type { Fallbacks } from "./Fallbacks"
 import { viewOf } from "../../renderer/view/View"
 import type { Draw, ErrorViewProps, View, ViewTools } from "../../renderer/view/View"
 

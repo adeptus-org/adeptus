@@ -3,10 +3,10 @@
  * that draws the screens, the transitions that are the core's Renderer, the views
  * table the two read, and the `Dom` both draw in.
  */
-export { Dom } from "../screen/Dom"
-export type { DomShape } from "../screen/Dom"
-export { Outlet } from "../screen/outlet/Outlet"
-export type { OutletOptions } from "../screen/outlet/Outlet"
+export { Dom } from "../dom/Dom"
+export type { DomShape } from "../dom/Dom"
+export { Outlet } from "../dom/outlet/Outlet"
+export type { OutletOptions } from "../dom/outlet/Outlet"
 export * as Transitions from "./Transitions"
 export * as Views from "../screen/view/Views"
 export type { DrawnRoute, Lazy, RouteView, RouteViews, Slot, ViewInput } from "../screen/view/View"
