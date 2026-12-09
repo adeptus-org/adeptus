@@ -4,7 +4,6 @@ import {
   Context,
   Deferred,
   Effect,
-  Exit,
   Fiber,
   FiberSet,
   Layer,
@@ -30,17 +29,14 @@ import {
   ActionError,
 } from "./errors"
 import { changesFragment, Navigation } from "../navigation/Navigation"
-import { CurrentTree, isDecoded, match, matchChain, rank, selectRoute, sharedIntents } from "./Route"
-import { Screen } from "./router/State"
-import { address, dataKeyOf } from "./router/Addresses"
-import { reportBackground, reportDrawFailure } from "./router/Background"
+import { CurrentTree, rank, selectRoute, sharedIntents } from "./Route"
+import { address } from "./router/Addresses"
 import * as Screens from "./router/Screens"
 import * as Generations from "./router/Generations"
 import * as Operations from "./router/Operations"
 import * as Owners from "./router/Owners"
 import * as Branches from "./router/Branches"
 import * as Loads from "./router/Loads"
-import { dataCodecOf, queryAt } from "./router/Loads"
 import * as Shipped from "./router/Shipped"
 import * as ResourceReads from "./router/ResourceReads"
 import * as Persistence from "./router/Persistence"
@@ -51,25 +47,23 @@ import * as Following from "./router/Following"
 import * as Actions from "./router/Actions"
 import * as Hydration from "./router/Hydration"
 import * as Navigations from "./router/Navigations"
-import { rendering } from "./router/Navigations"
+import * as FirstScreen from "./router/FirstScreen"
+import * as Sessions from "./router/Sessions"
 import type { LevelRead } from "./router/Loads"
 import type { Hydrate } from "./router/Shipped"
 import { intentOf } from "./router/Actions"
-import { branchOf } from "./router/Loads"
 import type {
   ActionErrorData,
   ActionRunData,
   ActionRunOf,
   Committed,
   DocumentLoad,
-  Found,
   LinkState,
   LoadErrorData,
   OriginError,
   OriginErrorData,
   Pending,
   RouterState,
-  ScreenData,
   State,
 } from "./router/State"
 
@@ -192,7 +186,8 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     /** Whether a screen's resources are delivered to it: not on a server's render. */
     const delivers = options.resources !== false
     const branchRegistry = yield* Branches.registry
-    const { generations, generation, newGeneration } = yield* Generations.make()
+    const lifetimes = yield* Generations.make()
+    const { generation } = lifetimes
     yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
     // The app's services: what every route of the tree needs but what their guards give.
     // Without this fiber's Scope and span: a load, a guard or an action runs with its own.
@@ -210,7 +205,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     const fork = yield* detached(FiberSet.makeRuntime<never>())
     const initialUrl = backend.currentUrl()
     const screens = yield* Screens.make(routes, initialUrl)
-    const { drawers, nextScreen, ref, now, modify, publishWith, publish } = screens
+    const { drawers, ref, now, modify, publishWith } = screens
 
     // Where a guard led the document's first screen instead, if one did.
     const firstRedirect = MutableRef.make(Option.none<string>())
@@ -239,7 +234,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     // Late entries: see Shipped.
     const shipped = yield* Shipped.make()
-    const { reserved, releaseReserved, failedForFirst, onceForFirst, awaitShipped } = shipped
+    const { reserved, awaitShipped } = shipped
 
     const resourceRead = yield* ResourceReads.make<Services>()
     const persistence = yield* Persistence.make({ identity, now, generation, resourceRead })
@@ -282,7 +277,6 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       refreshBehind,
     })
     const runs = Runs.make({ now, publishWith })
-    const { byIntent, bySource } = runs
 
     // Actions -----------------------------------------------------------------
 
@@ -291,7 +285,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     // Navigations -----------------------------------------------------------
 
-    const { nextNavigation, ownRequest, decide, decideAs, counted, navigateBackend, navigateFragment } = yield* Navigations.make({
+    const navigations = yield* Navigations.make({
       routes,
       claims,
       onScreenReads: options.onScreenReads,
@@ -314,7 +308,8 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     // The first screen of the document is numbered before anything can be heard: a
     // navigation the history hands over while the server's answers are still being
     // decoded (a click) is newer than it, and the first never takes the screen after it.
-    const firstId = nextNavigation()
+    const { decide, navigateBackend, navigateFragment } = navigations
+    const firstId = navigations.nextNavigation()
     yield* backend.listen({
       acts: (url, formData, _key, source) => {
         const claimed = Option.filter(intentOf(formData), (intent) => hasAction(url, intent))
@@ -333,111 +328,10 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     yield* Hydration.make({ routes, initialUrl, identity, shipped }, options.hydrate)
 
-    // The first screen of the document. With data its entry kept (a reload, a
-    // traversal into a fresh document) that is drawn at once and loaded again
-    // behind it, so the router waits for it here: nothing reaches the network.
-    // With nothing kept (an address typed or followed from elsewhere) the router
-    // starts on the Loading screen, which an outlet draws as the route's
-    // loadingView, and the data replaces it when it comes.
-    // Numbered before the history was listened to (`firstId`): whatever came after it is newer.
-    const firstDrawn = yield* Deferred.make<void>()
-    yield* Effect.addFinalizer(() => Effect.andThen(Effect.sync(() => onceForFirst.clear()), Deferred.interrupt(firstDrawn)))
 
-    const first = decideAs({ ...ownRequest(backend.activation()), url: initialUrl, initial: true }, firstId).pipe(
-      Effect.flatMap(rendering),
-      // The server's no-store answers were for this decision alone: they go however it ends.
-      Effect.onExit((exit) => Effect.andThen(Effect.sync(() => onceForFirst.clear()), Deferred.done(firstDrawn, exit))),
-    )
-    // Kept: in the entry, or in the store's storage (a reload over sessionStorage
-    // or localStorage). Either is drawn without the network, so it is waited for.
-    /** Whether every level of the first screen's branch can be drawn without the network. */
-    const branchAtHand = Effect.flatMap(matchChain(routes, initialUrl), (chain) =>
-      Effect.forEach(Option.getOrElse(Option.flatMap(chain, branchOf), (): ReadonlyArray<Found> => []), (at) => {
-        const key = dataKeyOf(at, initialUrl)
-        return Bool.match(onceForFirst.has(key) || failedForFirst.has(key), {
-          onTrue: () => Effect.succeed(true),
-          onFalse: () =>
-            Option.match(dataCodecOf(at, initialUrl), {
-              onNone: () => Effect.succeed(false),
-              onSome: (codec) => store.holds(key, codec),
-            }),
-        })
-      })).pipe(Effect.map(Arr.every((held) => held)))
-    const kept = yield* Option.match(Option.filter(yield* match(routes, initialUrl), isDecoded), {
-      onNone: () => Effect.succeed(false),
-      onSome: (found) =>
-        Effect.gen(function*() {
-          return Option.isSome(yield* persistence.keptData(found, initialUrl, backend.currentState())) ||
-            // Its failure, shipped by a server's render: drawn without the network too.
-            failedForFirst.has(dataKeyOf(found, initialUrl)) ||
-            // The server's no-store answer, with every level of the branch at hand: the
-            // first screen is decided from them, so the first drawing is that screen.
-            (onceForFirst.has(dataKeyOf(found, initialUrl)) && (yield* branchAtHand)) ||
-            // In the store already (hydrated from a server's render), or in its storage.
-            ((found.route.persists || Option.isSome(queryAt(found, initialUrl))) &&
-              (yield* store.holds(dataKeyOf(found, initialUrl), Option.getOrUndefined(dataCodecOf(found, initialUrl)))))
-        }),
-    })
-    yield* Bool.match(kept, {
-      onTrue: () => first,
-      // Not waited for: it outlives the span the router is made under.
-      onFalse: () => Effect.forkIn(detached(first), scope),
-    })
 
-    // Another session (Bob where Alice was, without a navigation): nothing of Alice's is
-    // shown a moment longer. The store moves to Bob's (her loads under way interrupted,
-    // so a late answer is never written), the screen of the address goes to its loading
-    // state at once, and is decided again for Bob, as a reload would.
-    /** A screen with nothing of the session before: one that had data waits for it again. */
-    const cleared = Screen.match({
-      Ready: (screen): ScreenData => ({ _tag: "Loading", screenId: nextScreen(), href: screen.href, routeId: screen.routeId, params: screen.params, search: screen.search }),
-      Failed: (screen): ScreenData => ({ _tag: "Loading", screenId: nextScreen(), href: screen.href, routeId: screen.routeId, params: screen.params, search: screen.search }),
-      Loading: (screen): ScreenData => screen,
-      Invalid: (screen): ScreenData => screen,
-      NotFound: (screen): ScreenData => screen,
-    })
-    const onIdentity = Effect.fn("Router.onIdentity")(function*(next: string) {
-      yield* Effect.when(
-        Effect.gen(function*() {
-          MutableRef.set(identity, next)
-          // What a server's render answered was for the session before.
-          onceForFirst.clear()
-          // What guards let open was for the session before: they run again. What a
-          // server's render was still sending was for it too: released, never adopted.
-          const previous = generation()
-          const nextGeneration = yield* newGeneration
-          MutableRef.set(generations, nextGeneration)
-          byIntent.clear()
-          bySource.clear()
-          yield* publish({ screen: cleared(now().screen), actions: {}, runs: [], pending: null, origin: null, linkFailure: null })
-            .pipe(Effect.catchCause(reportDrawFailure))
-          // The new session is ready only once its store is its own; what waits for it is
-          // told how that ended, a failure too. A cleanup of the session before that fails
-          // is logged: it does not keep the new one from starting.
-          yield* Effect.gen(function*() {
-            yield* Scope.close(previous.scope, Exit.interrupt())
-              .pipe(Effect.catchCause(reportBackground("The session before could not be cleaned up")))
-            yield* releaseReserved
-            yield* FiberSet.clear(screenFibers)
-            reserved.clear()
-            yield* store.rotate(next)
-          }).pipe(Effect.onExit((exit) => Deferred.done(nextGeneration.ready, exit)))
-          const request = ownRequest("reload")
-          const id = nextNavigation()
-          yield* Effect.forkIn(Effect.flatMap(counted(decideAs(request, id)), rendering), nextGeneration.scope)
-        }),
-        Effect.sync(() => next !== MutableRef.get(identity)),
-      )
-    })
-    // One change that fails is logged, and the next one is still followed. So is the
-    // end of the app's own stream, were it to break: nobody waits for this fiber.
-    yield* Effect.forkIn(
-      detached(Stream.runForEach(session.changes, (next) =>
-        onIdentity(next).pipe(Effect.catchCause(reportBackground("The router could not move to the session's new identity")))).pipe(
-          Effect.catchCause(reportBackground("The session's identity is no longer followed")),
-        )),
-      scope,
-    )
+    const firstDrawn = yield* FirstScreen.make({ routes, initialUrl, firstId, navigations, persistence, shipped })
+    yield* Sessions.make({ identity, generations: lifetimes, screenFibers, screens, shipped, runs, navigations })
 
     // Every route of the tree, the one the router's state and errors are typed by, its
     // layouts marked.

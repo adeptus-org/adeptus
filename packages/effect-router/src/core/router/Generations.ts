@@ -28,3 +28,5 @@ export const make = Effect.fnUntraced(function*() {
   yield* Deferred.succeed(generation().ready, undefined)
   return { generations, generation, newGeneration }
 })
+
+export type Generations = Effect.Success<ReturnType<typeof make>>
