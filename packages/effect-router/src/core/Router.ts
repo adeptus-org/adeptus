@@ -233,7 +233,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     // Late entries: see Shipped.
     const shipped = yield* Shipped.make()
-    const { reserved, awaitShipped } = shipped
+    const { isReserved, awaitShipped } = shipped
 
     const resourceRead = yield* ResourceReads.make<Services>()
     const persistence = yield* Persistence.make({ identity, now, generation, resourceRead })
@@ -250,7 +250,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       readKey,
       read,
       resourceRead,
-      reserved,
+      isReserved,
       awaitShipped,
       persistData: persistence.persistData,
       persistResource: persistence.persistResource,

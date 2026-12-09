@@ -30,7 +30,6 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { identity, screenFibers } = deps
   const { generations, generation, newGeneration } = deps.generations
   const { nextScreen, now, publish } = deps.screens
-  const { reserved, releaseReserved, onceForFirst } = deps.shipped
   const { nextNavigation, ownRequest, counted, decideAs } = deps.navigations
   // Another session (Bob where Alice was, without a navigation): nothing of Alice's is
   // shown a moment longer. The store moves to Bob's (her loads under way interrupted,
@@ -49,7 +48,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       Effect.gen(function*() {
         MutableRef.set(identity, next)
         // What a server's render answered was for the session before.
-        onceForFirst.clear()
+        deps.shipped.first.end()
         // What guards let open was for the session before: they run again. What a
         // server's render was still sending was for it too: released, never adopted.
         const previous = generation()
@@ -64,9 +63,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         yield* Effect.gen(function*() {
           yield* Scope.close(previous.scope, Exit.interrupt())
             .pipe(Effect.catchCause(reportBackground("The session before could not be cleaned up")))
-          yield* releaseReserved
+          yield* deps.shipped.endReservations
           yield* FiberSet.clear(screenFibers)
-          reserved.clear()
           yield* store.rotate(next)
         }).pipe(Effect.onExit((exit) => Deferred.done(nextGeneration.ready, exit)))
         const request = ownRequest("reload")

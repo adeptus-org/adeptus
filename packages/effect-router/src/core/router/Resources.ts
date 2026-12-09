@@ -58,7 +58,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly readKey: (found: Found, read: ResourceRead<Services>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
   readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
   readonly resourceRead: (owner: Found, url: URL, name: string, resource: Resource) => Effect.Effect<ResourceRead<Services>>
-  readonly reserved: ReadonlyMap<string, unknown>
+  /** Whether a server's render is still sending the key: whoever would load it waits instead. */
+  readonly isReserved: (key: string) => boolean
   readonly awaitShipped: (key: string, asked: ResourceRead<Services>["asked"], routeId: Found["route"]["id"]) => Effect.Effect<Arrival>
   readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, data: unknown, keep: boolean) => Effect.Effect<void>
   readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead<Services>, name: string, value: unknown, keep: boolean) => Effect.Effect<void>
@@ -66,7 +67,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const backend = yield* Navigation
   const store = yield* Store
   const scope = yield* Scope.Scope
-  const { delivers, screenFibers, now, modify, publishWith, generation, mounted, liveOwner, readKey, read, resourceRead, reserved, awaitShipped, persistData, persistResource } = deps
+  const { delivers, screenFibers, now, modify, publishWith, generation, mounted, liveOwner, readKey, read, resourceRead, isReserved, awaitShipped, persistData, persistResource } = deps
   // Resource bindings belong to the match that will be mounted. Preparing a
   // concurrent navigation must never change the bindings of the visible screen.
   const mountOwner = (found: Found): Owner => {
@@ -89,7 +90,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       ([name, resource]) =>
         Effect.gen(function*() {
           const read = yield* resourceRead(at, url, name, resource)
-          const held = reserved.has(read.key) || into.has(read.key) || Option.isSome(store.peek(read.key))
+          const held = isReserved(read.key) || into.has(read.key) || Option.isSome(store.peek(read.key))
           yield* Effect.when(
             Effect.gen(function*() {
               const fiber = yield* Effect.forkIn(readKey(at, read, false), scope)

@@ -63,10 +63,6 @@ export interface Hydrate {
 export const make = Effect.fnUntraced(function*() {
   const store = yield* Store
   const reserved = new Map<string, { readonly arrived: Deferred.Deferred<Option.Option<Received>>; readonly version: string }>()
-  /** Lets go of what never came: whoever waits for it loads it as any other. */
-  const releaseReserved = Effect.suspend(() =>
-    Effect.forEach(reserved.values(), (reservation) => Deferred.succeed(reservation.arrived, Option.none()), { discard: true })
-  )
   /** What a shipped entry was built from, told to this store at the versions it has
    * of them now: a later change to one of them here makes it old. */
   const builtFromShipped = (key: string, entry: ShippedEntry) =>
@@ -78,42 +74,98 @@ export const make = Effect.fnUntraced(function*() {
           (reads) => store.dependOn(key, new Map(reads)),
         ),
     })
-  /** Puts a query's entry a server shipped in the store, as the network's answer,
-   * with the timing the server's answer had (an HTTP max-age, say), not the query's
-   * default, counted from when the page received it. Only if the key is still at the
-   * version it had before the answer was decoded: a write made meanwhile is newer.
-   * True when it was put; only then is what it was built from told to the store. */
-  const adopt = (key: string, asked: AnyRouteQuery, { entry, receivedAt }: Received, value: unknown, ifVersion: string) =>
-    Effect.tap(
-      store.adopt(key, value, {
-        lifetime: entry.lifetime,
-        receivedAt: Option.getOrUndefined(receivedAt),
-        schema: asked.source.definition.success,
-        tags: queryTags(asked),
-        ifVersion,
-      }),
-      (put) => Effect.when(builtFromShipped(key, entry), Effect.succeed(put)),
-    )
-  // The first screen's data as a server's render shipped it: answered by the
-  // network for this very response, so that screen draws it as it is, without
-  // asking again (a `no-cache` entry is stale at once). The next visit asks.
+
+  // Accepted -----------------------------------------------------------------
+
+  /** A query's answer a server shipped, decoded with the query's schema and put in the
+   * store as the network's answer, with the timing the server's answer had (an HTTP
+   * max-age, say), counted from when the page received it. Only while the key is at
+   * the version it had before the answer was decoded (or reserved): a write made
+   * meanwhile is newer, and stays. The value when it was put; only then is what it
+   * was built from told to the store. The one rule for every shipped answer. */
+  const accept = (key: string, asked: AnyRouteQuery, received: Received, raw: unknown, reservedAt: Option.Option<string>) =>
+    Effect.gen(function*() {
+      const version = yield* Option.match(reservedAt, { onNone: () => store.version(key), onSome: Effect.succeed })
+      const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw)
+      for (const one of Option.toArray(value)) {
+        const put = yield* store.adopt(key, one, {
+          lifetime: received.entry.lifetime,
+          receivedAt: Option.getOrUndefined(received.receivedAt),
+          schema: asked.source.definition.success,
+          tags: queryTags(asked),
+          ifVersion: version,
+        })
+        if (put) {
+          yield* builtFromShipped(key, received.entry)
+          return Option.some(one)
+        }
+      }
+      return Option.none<unknown>()
+    })
+
+  // The first screen ---------------------------------------------------------
+
+  // Its data as a server's render shipped it: answered by the network for this very
+  // response, so that screen draws it as it is, without asking again (a `no-cache`
+  // entry is stale at once). The next visit asks.
   const shippedForFirst = new Set<string>()
-  // The first screen's failure as a server's render shipped it: that screen draws it
-  // (its error view, its retry) instead of loading again. A retry or the next visit loads.
+  // Its failure as a server's render shipped it: that screen draws it (its error view,
+  // its retry) instead of loading again. A retry or the next visit loads.
   const failedForFirst = new Map<string, LoadErrorData>()
-  // The `no-store` answers a server's render drew the first screen with: each answers
-  // its key for every level of the first decision that reads it, and goes when that
-  // decision ends (however it ends). Never in the store: the next visit asks.
+  // The `no-store` answers a server's render drew it with: each answers its key for
+  // every level of the first decision that reads it, and goes when that decision ends
+  // (however it ends). Never in the store: the next visit asks.
   const onceForFirst = new Map<string, { readonly value: unknown }>()
+  const first = {
+    shipped: (key: string) => {
+      shippedForFirst.add(key)
+    },
+    failed: (key: string, error: LoadErrorData) => {
+      failedForFirst.set(key, error)
+    },
+    once: (key: string, value: unknown) => {
+      onceForFirst.set(key, { value })
+    },
+    /** Whether the first screen's data under the key is the render's own answer. */
+    wasShipped: (key: string) => shippedForFirst.has(key),
+    failureOf: (key: string) => Option.fromUndefinedOr(failedForFirst.get(key)),
+    onceOf: (key: string) => Option.fromUndefinedOr(onceForFirst.get(key)),
+    /** The first decision ended, or its session did: the no-store answers go. */
+    end: () => {
+      onceForFirst.clear()
+    },
+  }
+
+  // Late entries -------------------------------------------------------------
+
+  /** Whoever would load the key waits for what the render is still sending instead. */
+  const reserve = (key: string) =>
+    Effect.gen(function*() {
+      reserved.set(key, { arrived: yield* Deferred.make<Option.Option<Received>>(), version: yield* store.version(key) })
+    })
+  const isReserved = (key: string) => reserved.has(key)
+  /** A late entry came for a reserved key: whoever waits for it takes it. */
+  const arrive = (key: string, received: Received) =>
+    Effect.suspend(() =>
+      Option.match(Option.fromUndefinedOr(reserved.get(key)), {
+        onNone: () => Effect.void,
+        onSome: (reservation) => Effect.asVoid(Deferred.succeed(reservation.arrived, Option.some(received))),
+      })
+    )
+  /** Lets go of what never came: whoever waits for it loads it as any other. */
+  const releaseReserved = Effect.suspend(() =>
+    Effect.forEach(reserved.values(), (reservation) => Deferred.succeed(reservation.arrived, Option.none()), { discard: true })
+  )
+  /** Another session: what the render was still sending was for the one before. */
+  const endReservations = Effect.andThen(releaseReserved, Effect.sync(() => reserved.clear()))
 
   /** A reserved entry that came, taken as its query reads it. */
   const taken = (key: string, asked: AnyRouteQuery, routeId: RouteId, received: Received, version: string): Effect.Effect<Arrival> =>
     Matching.valueTags(received.entry.result, {
       Success: ({ value }) =>
-        Effect.flatMap(decoded(Schema.toCodecJson(asked.source.definition.success), value), Option.match({
-          onNone: (): Effect.Effect<Arrival> => Effect.succeed(missing),
-          onSome: (value): Effect.Effect<Arrival> => Effect.as(adopt(key, asked, received, value, version), adopted),
-        })),
+        // Not put (it did not decode, or a write made since is newer): read as any other.
+        Effect.map(accept(key, asked, received, value, Option.some(version)), (put): Arrival =>
+          Option.match(put, { onSome: () => adopted, onNone: () => missing })),
       Failure: ({ error }) =>
         Effect.map(decoded(Schema.toCodecJson(asked.source.definition.error), error), Option.match({
           onNone: (): Arrival => missing,
@@ -139,7 +191,7 @@ export const make = Effect.fnUntraced(function*() {
     })
   })
 
-  return { reserved, releaseReserved, adopt, shippedForFirst, failedForFirst, onceForFirst, awaitShipped }
+  return { accept, first, reserve, isReserved, arrive, releaseReserved, endReservations, awaitShipped }
 })
 
 export type Shipped = Effect.Success<ReturnType<typeof make>>
