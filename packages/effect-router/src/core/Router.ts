@@ -14,7 +14,6 @@ import {
   MutableHashMap,
   MutableRef,
   Option,
-  Order,
   Predicate,
   PubSub,
   Record as Rec,
@@ -74,6 +73,8 @@ import * as ResourceReads from "./router/ResourceReads"
 import * as Persistence from "./router/Persistence"
 import * as Resources from "./router/Resources"
 import type { BindingUpdate, Started } from "./router/Resources"
+import * as Refresh from "./router/Refresh"
+import * as Runs from "./router/Runs"
 import type { Received } from "./router/Shipped"
 import { decoded } from "./router/Entry"
 import type { Changed } from "./router/Screens"
@@ -240,14 +241,6 @@ const branchOf = (chain: Chain): Option.Option<ReadonlyArray<Found>> =>
 /** What a decision the router made for itself goes on to: its drawing, if it commits. */
 const rendering = (decided: Decision): Effect.Effect<void> =>
   Matching.valueTags(decided, { Commit: (commit) => commit.render, Cancel: () => Effect.void })
-
-const isPending = (run: ActionRunData) => run.status === "pending"
-const newest = Order.mapInput(Order.Number, (run: ActionRunData) => run.id)
-/** The runs of one intent on a page, or of one source, that may still be told. */
-type Told = ReadonlyArray<ActionRunData>
-/** The latest of them: the one shown. */
-const latestOf = (told: Told): Option.Option<ActionRunData> =>
-  Option.map(Option.liftPredicate(told, Arr.isReadonlyArrayNonEmpty), Arr.max(newest))
 
 export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
   options: RouterOptions<Rt, Services, Reads, Layouts>,
@@ -977,6 +970,9 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       })
     })
 
+    const { refreshBehind } = yield* Refresh.make({ now, liveOwner, read, persistData, acceptRead, refreshResources })
+    const { byIntent, bySource, tellIn, untellIn, keepPendingRuns, showIntent, showSource } = Runs.make({ now, publishWith })
+
     // A key written anywhere (a load, a revalidation, a change the app made) reaches
     // the screen that shows it, in place.
 
@@ -1082,89 +1078,8 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
               branch: branch.slice(0, index + 1),
             })))))
 
-    const setRun = (id: string, run: ActionRunData) => publishWith(({ actions }) => Option.some({ actions: { ...actions, [id]: run } }))
 
-    /** Loads again what is on screen, behind what it shows: after a change, so the
-     * page and its layouts show what the server now has, even where nothing named it. */
-    const refreshScreen = Effect.fn("Router.refreshScreen")(function*() {
-      const screen = now().screen
-      const url = new URL(screen.href, backend.currentUrl())
-      const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
-      // Each key once, whichever of them read it.
-      const byKey = new Map(parts.flatMap((part) => Option.toArray(liveOwner(part)).map((owner) => [part.key, owner.found] as const)))
-      yield* Effect.forEach(
-        byKey.values(),
-        (at) =>
-          read(at, url, Option.none(), true).pipe(
-            // The entry's snapshot follows, so a reload draws what the server said.
-            Effect.tap(({ data, keep }) => persistData(at, url, screen.screenId, dataKeyOf(at, url), data, keep)),
-            Effect.tap((answer) => Effect.forEach(parts.filter((part) => part.key === dataKeyOf(at, url)), (part) =>
-              Effect.forEach(Option.toArray(liveOwner(part)), (owner) => acceptRead(owner.found, url,
-                "screenId" in part ? Option.some(part.screenId) : Option.none(), answer), { discard: true }), { discard: true })),
-            keepShown,
-          ),
-        { concurrency: "unbounded", discard: true },
-      )
-      yield* refreshResources()
-    })
-    /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
-    const refreshBehind = Effect.suspend(refreshScreen).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
 
-    // The runs that may still be told, of each intent on each page (by its actionKey)
-    // and of each source: the latest one not interrupted is the one shown. An older
-    // one settling never speaks for a newer one still running; a newer one
-    // interrupted gives the word back to the one before it. A run that settles lets
-    // go of those before it, which nothing can bring back any more.
-    const byIntent = new Map<string, Told>()
-    const bySource = new Map<unknown, Told>()
-    /** A group's runs after a change to them, and the latest of them: a group left
-     * with none is let go. */
-    const retell = <K>(groups: Map<K, Told>, group: K, change: (told: Told) => Told): Option.Option<ActionRunData> => {
-      const told = change(groups.get(group) ?? [])
-      groups.delete(group)
-      for (const some of Option.toArray(Option.liftPredicate(told, Arr.isReadonlyArrayNonEmpty))) groups.set(group, some)
-      return latestOf(told)
-    }
-    const tellIn = <K>(groups: Map<K, Told>, group: K, run: ActionRunData) =>
-      retell(groups, group, (told) => [...told.filter((other) => other.id !== run.id && (isPending(run) || other.id > run.id)), run])
-    const untellIn = <K>(groups: Map<K, Told>, group: K, id: RunId) =>
-      retell(groups, group, (told) => told.filter((run) => run.id !== id))
-
-    /** What the buttons of the screen left said goes with it; what still runs stays. */
-    const keepPendingRuns = () => {
-      for (const source of Array.from(bySource.keys())) retell(bySource, source, (told) => told.filter(isPending))
-      return now().runs.filter(isPending)
-    }
-
-    /** The summary of an intent on a page: its latest run that may be told, or none. */
-    const showIntent = (actionKey: string, run: Option.Option<ActionRunData>) =>
-      Option.match(run, {
-        onSome: (run) => setRun(actionKey, { ...run, source: null }),
-        onNone: () =>
-          publishWith(({ actions }) =>
-            Option.map(
-              Option.liftPredicate(actions, Rec.has(actionKey)),
-              ({ [actionKey]: _, ...rest }) => ({ actions: rest }),
-            )
-          ),
-      })
-    /** A source's run in `runs`: its latest that may be told, or none. */
-    // A run is stored as the schema has it; the state reads it typed by the routes.
-    const showSource = (source: unknown, run: Option.Option<ActionRunData>) =>
-      publishWith(({ runs }) => {
-        const shown = Arr.findFirst(runs, (other) => other.source === source)
-        return Option.match(run, {
-          onNone: () => Option.map(shown, () => ({ runs: runs.filter((other) => other.source !== source) })),
-          onSome: (run) =>
-            Option.match(shown, {
-              onNone: () => Option.some({ runs: [...runs, run] }),
-              onSome: (before) =>
-                Option.map(Option.liftPredicate(run, (run) => run !== before), (run) => ({
-                  runs: runs.map((other) => Bool.match(other === before, { onTrue: () => run, onFalse: () => other })),
-                })),
-            }),
-        })
-      }).pipe(Effect.withSpan("Router.showSource"))
 
     const performAction = Effect.fn("Router.performAction")(function*(
       actionScope: Scope.Scope,
