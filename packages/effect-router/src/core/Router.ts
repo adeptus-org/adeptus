@@ -32,7 +32,6 @@ import * as Query from "./Query"
 import { holdsRedacted } from "./redacted"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "./ServerPayload"
 import { SessionIdentity } from "./Session"
-import * as Freshness from "./Freshness"
 import { NavigationId, RouteId, RunId, ScreenId } from "./Ids"
 import { unsafeCoerce } from "./coerce"
 import { appServices, detached } from "./services"
@@ -58,8 +57,8 @@ import { changesFragment, Navigation } from "../navigation/Navigation"
 import type { Commit, Decision, NavigationRequest, RouterInfo } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
-import { CurrentTree, FormFields, isDecoded, match, matchChain, rank, runLoader, runnable, selectRoute, sharedIntents } from "./Route"
-import type { Chain, LoadContext, Resource } from "./Route"
+import { CurrentTree, FormFields, isDecoded, match, matchChain, rank, runnable, selectRoute, sharedIntents } from "./Route"
+import type { Chain, Resource } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 import type { AnyRouteQuery } from "./RouteQuery"
 import { layoutsOf, Screen } from "./router/State"
@@ -75,6 +74,9 @@ import * as Operations from "./router/Operations"
 import * as Owners from "./router/Owners"
 import type { Owner } from "./router/Owners"
 import * as Branches from "./router/Branches"
+import * as Loads from "./router/Loads"
+import { dataCodecOf, persistedCodecOf, queryAt, queryTags } from "./router/Loads"
+import type { KeyRead } from "./router/Loads"
 import { decoded, encoded } from "./router/Entry"
 import type { Changed } from "./router/Screens"
 import { hasLayouts, isFresh, isScreen, loadedAgain, pageOf, partAt, shownAs, withPart } from "./router/Parts"
@@ -243,9 +245,6 @@ const adopted: Arrival = { _tag: "Adopted" }
 
 const cancel: Decision = { _tag: "Cancel" }
 
-/** What a query's entry answers to besides its key: the query, and its own tags. */
-const queryTags = (asked: AnyRouteQuery): ReadonlyArray<string> =>
-  [Query.tagOf(asked.source.definition.name), ...asked.source.definition.tags(asked.args)]
 
 /** Whether a server may ship a resource: a query, and none whose schemas hold a secret. */
 const shippable = (resource: Resource) =>
@@ -361,102 +360,13 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
 
 
-    /** The query an address of a route reads, if the route reads one. */
-    const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
-    /** The schema a route's data is kept with: its query's, if it reads one. */
-    const dataCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
-      Option.map(queryAt(found, url), (asked) => asked.source.definition.success)
-    /** The same, for a route that keeps what it shows across reloads. */
-    const persistedCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
-      Option.filter(dataCodecOf(found, url), () => found.route.persists)
 
     // The cache -------------------------------------------------------------
 
-    const asLoadError = (routeId: RouteId) => (cause: Cause.Cause<unknown>) =>
-      Bool.match(Cause.hasInterruptsOnly(cause), {
-        onTrue: () => Effect.interrupt,
-        onFalse: () => Effect.fail(loadErrorOf(routeId, cause)),
-      })
+    const { readKey, read } = yield* Loads.make({ generation, servicesFor, branchesOf, borrow })
 
-    /** What a key is read with: its load, its timing, its schema and its tags. */
-    interface KeyRead {
-      readonly key: string
-      readonly staleMillis: number
-      readonly load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, Services>
-      /** Keeps the value in the store's storage too, encoded with it. */
-      readonly schema: Option.Option<Codec>
-      readonly freshness: () => Option.Option<Freshness.Freshness>
-      readonly tags: (data: unknown) => ReadonlyArray<string>
-    }
 
-    /** Reads a key through the store, with the loader's services and an abort
-     * signal for it, and its failures as the route's typed load errors. */
-    const readKey = (found: Found, read: KeyRead, force: boolean) => {
-      const owner = generation()
-      // In a scope of its own, closed when the load ends: what the loader acquires is
-      // released then, not when the router stops, and its signal is aborted with it.
-      const task = Effect.scoped(
-        Effect.flatMap(Effect.abortSignal, read.load).pipe(Effect.provide(servicesFor(found))),
-      )
-      return store.read(read.key, {
-        staleMillis: read.staleMillis,
-        force,
-        schema: Option.getOrUndefined(read.schema),
-        freshness: read.freshness,
-        tags: read.tags,
-        // A shared Store load may outlive its first reader. Hold the services
-        // in the loader fiber itself until its last use.
-        load: Arr.match(branchesOf(found), {
-          onEmpty: () => task,
-          onNonEmpty: (leases) => owned(owner.scope, Effect.scoped(Effect.andThen(borrow(leases), task))),
-        }),
-      }).pipe(Effect.catchCause(asLoadError(found.route.id)))
-    }
 
-    const read = (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean): Effect.Effect<CacheRead, LoadErrorData> => {
-      // A route that reads a query reads its entry as any data, with the query's timing,
-      // tags and schema: the store is the one cache.
-      const asked = queryAt(found, url)
-      const query = Option.map(asked, (asked) => asked.source.definition)
-      const key = dataKeyOf(found, url)
-      // Each load timed by itself: by what its response says (for a route that goes by
-      // HTTP) and by what the queries it read allow, if it read any. A query's entry
-      // is timed as its query reads it (`whenStale`).
-      const timed = Query.timedLoad(store, key, Option.match(query, {
-        onNone: (): Query.LoadTiming => ({ mode: found.route.freshness, ownMillis: found.route.staleMillis, query: Option.none() }),
-        onSome: Query.queryTiming,
-      }))
-      // A load of data memory has held is a revalidation.
-      const cache = Query.revalidating(force || store.knows(key))
-      return readKey(found, {
-        key,
-        staleMillis: Option.match(query, { onNone: () => found.route.staleMillis, onSome: (query) => query.staleMillis }),
-        // What it reads (a load of its own, or a query built from others): the store
-        // hears it, so a later change to one of them makes this old, and it is
-        // kept for no longer than they are (`no-store` in one: by nobody).
-        load: (signal) =>
-          timed.attempt((respond) =>
-            // The route's own services, erased by `AnyRoute`: the tree's, which the app provides.
-            unsafeCoerce<(context: LoadContext) => Effect.Effect<unknown, unknown, Services>>(found.route[runLoader])({
-              params: found.params,
-              search: found.search,
-              url,
-              signal,
-              formData: Option.getOrNull(formData),
-              cache,
-              respond,
-            })),
-        schema: Option.map(query, (query) => query.success),
-        freshness: timed.freshness,
-        // What the data answers to besides its key, for an action's `invalidates`. A
-        // query's entries answer to the query (`invalidate()`) and to its own tags.
-        tags: (data) =>
-          Option.match(asked, {
-            onNone: () => found.route.tagsOf(found.params, data, found.search),
-            onSome: queryTags,
-          }),
-      }, force).pipe(Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }))
-    }
 
     // Resources -------------------------------------------------------------
 
@@ -558,7 +468,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     }
 
     /** What a resource is read with: a key's read, of the query it is. */
-    interface ResourceRead extends KeyRead {
+    interface ResourceRead extends KeyRead<Services> {
       readonly asked: AnyRouteQuery
       readonly codec: Codec
     }
