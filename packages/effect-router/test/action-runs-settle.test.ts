@@ -19,6 +19,7 @@ const fixture = () => {
         },
         run: () => Effect.succeed(1),
       }),
+      save: action({ run: () => Effect.succeed("saved") }),
     }),
   })
   return { routes: Route.tree([{ path: "/", route: counter }]) }
@@ -37,6 +38,23 @@ const run = <A>(body: (router: RouterService<R>) => Effect.Effect<A, unknown>) =
   const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
 }
+
+describe("a run's two views, the page's and its button's", () => {
+  it("change in one publication: an observer never sees them disagree", () =>
+    run((router) =>
+      Effect.gen(function*() {
+        const button = {}
+        const seen: Array<string> = []
+        router.subscribe((state) => {
+          const pair = `${state.actions["/#save"]?.status ?? "-"}/${router.actionOf(state, button)?.status ?? "-"}`
+          if (seen.at(-1) !== pair) seen.push(pair)
+        })
+        const data = new FormData()
+        data.set("intent", "save")
+        yield* router.submit("/", data, button)
+        expect(seen).toEqual(["pending/pending", "done/done"])
+      })))
+})
 
 describe("an action whose optimistic change throws", () => {
   it("ends as an error, for the page and for the button that sent it", () =>
