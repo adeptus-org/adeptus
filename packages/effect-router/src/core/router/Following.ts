@@ -1,4 +1,4 @@
-import { Effect, FiberSet, Option, PubSub, Scope } from "effect"
+import { Effect, FiberSet, MutableRef, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
 import { Navigation } from "../../navigation/Navigation"
 import type { ScreenId } from "../Ids"
@@ -99,10 +99,12 @@ export const make = Effect.fnUntraced(function*(deps: {
     const keys = new Set(parts.flatMap((part) => [part.key, ...boundKeys(part)]))
     return Effect.forEach(keys, followChange, { discard: true })
   }
-  const shows = (part: { readonly params: object }, key: string) => {
+  /** What each part on screen shows now: its own key and those its resources are bound to. */
+  const shownNow = (): ReadonlyArray<Shown> => {
     const screen = now().screen
-    return [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)].some((shown) =>
-      shown.params === part.params && (shown.key === key || boundKeys(shown).includes(key)))
+    return [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)].map((part) => ({
+      params: part.params, keys: new Set([part.key, ...boundKeys(part)]),
+    }))
   }
   const visibleKeys = () => {
     const screen = now().screen
@@ -122,29 +124,52 @@ export const make = Effect.fnUntraced(function*(deps: {
   }
   yield* store.retainWhile(visibleKey)
   // A navigation may already have read its destination while a layout, import or
-  // browser commit is still pending. Remember expiries for those completed reads.
-  const waiting = new Set<(keys: ReadonlyArray<string>) => void>()
-  const listenBeforeCommit = (notify: (keys: ReadonlyArray<string>) => void) =>
-    Effect.acquireRelease(
-      Effect.sync(() => { waiting.add(notify) }),
-      () => Effect.sync(() => { waiting.delete(notify) }),
-    )
+  // browser commit is still pending. It hears the keys made old meanwhile, each batch
+  // at the turn it was heard: a read it received before that turn is older.
+  const turns = MutableRef.make(0)
+  /** The turn now: what a navigation stamps a read it received with. */
+  const turn = () => MutableRef.incrementAndGet(turns)
+  const madeOld = yield* PubSub.unbounded<ExpiredBefore>()
+  /** The keys made old from now on, for as long as the scope lasts. */
+  const listenBeforeCommit = PubSub.subscribe(madeOld)
   const next = PubSub.takeAll(yield* store.expirations)
   const released = Effect.flatMap(next, (batch) => Effect.forEach(batch, (event) =>
     Effect.map(deps.expired(event.keys), (pending) => ({ ...event, keys: [...event.keys, ...pending] }))))
+  const tellCommitting = (batch: ReadonlyArray<{ readonly keys: ReadonlyArray<string> }>) =>
+    Effect.suspend(() => {
+      // What the screen showed as the batch was heard, with it.
+      const shown = shownNow()
+      return PubSub.publishAll(madeOld, batch.map(({ keys }) => ({ keys, turn: turn(), shown })))
+    })
   const refreshBatch = Effect.flatMap(released, (batch) => {
-    for (const event of batch) for (const notify of waiting) notify(event.keys)
+    // What the screen shows of it is judged as the batch is heard, before anyone else runs.
     const visible = batch.filter((event) => event.keys.some(visibleKey))
-    if (!visible.length) return Effect.void
     // Only what was made old and is on screen loads again, each key once, whoever
     // made it old (an action's `invalidates`, a query's `invalidate`, a changed input):
     // what was made old on purpose, past what HTTP caches hold of it.
     const keys = new Set(visible.flatMap((event) => event.keys))
-    return Effect.forkIn(refreshBehind(keys, visible.some((event) => event.cause === "explicit")), generation().scope)
+    const refresh = Effect.when(
+      Effect.forkIn(refreshBehind(keys, visible.some((event) => event.cause === "explicit")), generation().scope),
+      Effect.succeed(visible.length > 0),
+    )
+    return Effect.andThen(tellCommitting(batch), refresh)
   }).pipe(Effect.catchCause(reportBackground("A key made old could not be loaded again")))
   yield* Effect.forkIn(detached(Effect.forever(refreshBatch)), scope)
 
-  return { catchUp, visibleKey, visibleKeys, listenBeforeCommit, refreshBehind, shows }
+  return { catchUp, visibleKey, visibleKeys, listenBeforeCommit, turn, refreshBehind }
 })
 
 export type Following = Effect.Success<ReturnType<typeof make>>
+
+/** What a part on screen shows: its own key and those its resources are bound to. */
+export interface Shown {
+  readonly params: object
+  readonly keys: ReadonlySet<string>
+}
+
+/** Keys made old, the turn they were heard at, and what the screen showed then. */
+export interface ExpiredBefore {
+  readonly keys: ReadonlyArray<string>
+  readonly turn: number
+  readonly shown: ReadonlyArray<Shown>
+}
