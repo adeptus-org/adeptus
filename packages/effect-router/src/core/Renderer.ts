@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import type { ViewUnavailable } from "./errors"
 import { RouteId } from "./Ids"
-import type { Screen } from "./Router"
+import type { Screen } from "./router/State"
 
 /**
  * What the router asks of whatever draws its screens: the one place where the core

@@ -2,8 +2,9 @@ import { Duration, Effect, FiberHandle, MutableRef, Option } from "effect"
 import type { Scope } from "effect"
 import type { NavigationId } from "../core/Ids"
 import type { AnyRoute } from "../core/Route"
-import type { ActionRun, ActionRunStatus, OriginPhase, Router, RouterState } from "../core/Router"
-import { RouterState as RouterStateSchema } from "../core/Router"
+import type { Router } from "../core/Router"
+import type { ActionRun, ActionRunStatus, OriginPhase, RouterState } from "../core/router/State"
+import { RouterState as RouterStateSchema } from "../core/router/State"
 import { isElement } from "./Dom"
 
 /**

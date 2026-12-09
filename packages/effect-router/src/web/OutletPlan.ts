@@ -4,7 +4,7 @@ import type { RouteNotFound } from "../core/errors"
 import type { RouteId } from "../core/Ids"
 import { ViewRenderer } from "../renderer/ViewRenderer"
 import type { ViewRendererShape } from "../renderer/ViewRenderer"
-import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../core/Router"
+import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../core/router/State"
 import { key as storeKey } from "../core/Store"
 import type { AnyFrameProps, AnyReadyProps, DrawnRoute, ErrorViewProps, Slot, View, ViewTools } from "./View"
 

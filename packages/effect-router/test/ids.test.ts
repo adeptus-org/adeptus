@@ -3,7 +3,7 @@
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { NavigationId, RouteId, RunId, ScreenId } from "../src"
-import { ActionRun, LayoutScreen, LoadingScreen, Origin, ReadyScreen } from "../src/core/Router"
+import { ActionRun, LayoutScreen, LoadingScreen, Origin, ReadyScreen } from "../src/core/router/State"
 import { ServerPayload } from "../src/core/ServerPayload"
 import { MountedLayout, MountedPage } from "../src/web/OutletPlan"
 
