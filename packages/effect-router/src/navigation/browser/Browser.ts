@@ -31,10 +31,17 @@ const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window
     // updateCurrentEntry throws a DataCloneError for a value it cannot keep: an Option.
     const writeState = Option.liftThrowable((state: unknown) => navigation.updateCurrentEntry({ state }))
 
+    // The entry the document is at, and its address. The Navigation API leaves them
+    // null only for a document that is not fully active (or on another origin's
+    // entry), where no router runs: reading one there is a defect, said by name.
+    const present = <A>(value: A | null | undefined, what: string): A =>
+      Option.getOrThrowWith(Option.fromNullishOr(value), () => new Error(`The document's current history entry has no ${what}`))
+    const current = () => present(navigation.currentEntry, "entry")
+
     const backend = Navigation.of({
-      currentUrl: () => new URL(navigation.currentEntry!.url!),
-      currentEntryId: () => EntryId.make(navigation.currentEntry!.id),
-      currentState: () => navigation.currentEntry!.getState(),
+      currentUrl: () => new URL(present(current().url, "URL")),
+      currentEntryId: () => EntryId.make(current().id),
+      currentState: () => current().getState(),
       activation: () => navigation.activation?.navigationType ?? "push",
       // A value that cannot be cloned, or over the browser's limit, is not written: the
       // entry keeps what it had, and the screen is built again from the URL next time.
@@ -54,7 +61,7 @@ const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window
         }
       },
       traverse: (delta) => {
-        const target = Arr.get(navigation.entries(), navigation.currentEntry!.index + delta)
+        const target = Arr.get(navigation.entries(), current().index + delta)
         for (const entry of Option.toArray(target)) quiet(navigation.traverseTo(entry.key))
       },
       reload: (info) => {

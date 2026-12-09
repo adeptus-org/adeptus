@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { RouteNotMounted } from "../../errors"
 import { dataKeyOfMatch } from "../../cache/CacheKey"
 import { flatten } from "../../route/Route"
@@ -10,7 +10,7 @@ import type { Found } from "../screen/State"
 export const address = (url: URL) => url.pathname + url.search + url.hash
 
 /** An address without its fragment, as screens are told apart. */
-export const pathOf = (href: string) => href.split("#")[0]!
+export const pathOf = (href: string) => Arr.headNonEmpty(Str.split(href, "#"))
 
 export const dataKeyOf = (found: Found, url: URL) => found.route.keyOf(found.params, url, found.search)
 
