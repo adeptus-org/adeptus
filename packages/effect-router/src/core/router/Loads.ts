@@ -4,7 +4,8 @@ import type * as Freshness from "../Freshness"
 import { Store } from "../Store"
 import type { CacheRead, Codec } from "../Store"
 import { runLoader } from "../Route"
-import type { GuardedRoute, LoadContext } from "../Route"
+import { isDecoded } from "../Route"
+import type { Chain, GuardedRoute, LoadContext } from "../Route"
 import type { AnyRouteQuery } from "../RouteQuery"
 import { unsafeCoerce } from "../coerce"
 import { dataKeyOf } from "./Addresses"
@@ -119,3 +120,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   }
   return { readKey, read }
 })
+
+/** The levels of a chain that load, outermost first: none if its page's address does not decode. */
+export const branchOf = (chain: Chain): Option.Option<ReadonlyArray<Found>> =>
+  Option.map(Option.liftPredicate(chain.page, isDecoded), (page) => [...chain.layouts, page])
