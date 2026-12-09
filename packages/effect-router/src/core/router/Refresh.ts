@@ -1,0 +1,49 @@
+import { Effect, Option } from "effect"
+import { Navigation } from "../../navigation/Navigation"
+import type { ScreenId } from "../Ids"
+import type { CacheRead } from "../Store"
+import { dataKeyOf } from "./Addresses"
+import { keepShown, reportBackground } from "./Background"
+import type { Owner } from "./Owners"
+import { pageOf } from "./Parts"
+import { layoutsOf } from "./State"
+import type { Found, LoadErrorData, Part, State } from "./State"
+
+/** What is on screen, loaded again behind what it shows. */
+export const make = Effect.fnUntraced(function*(deps: {
+  readonly now: () => State
+  readonly liveOwner: (part: { readonly params: object }) => Option.Option<Owner>
+  readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
+  readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, data: unknown, keep: boolean) => Effect.Effect<void>
+  readonly acceptRead: (found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) => Effect.Effect<void>
+  readonly refreshResources: () => Effect.Effect<void>
+}) {
+  const backend = yield* Navigation
+  const { now, liveOwner, read, persistData, acceptRead, refreshResources } = deps
+  /** Loads again what is on screen, behind what it shows: after a change, so the
+   * page and its layouts show what the server now has, even where nothing named it. */
+  const refreshScreen = Effect.fn("Router.refreshScreen")(function*() {
+    const screen = now().screen
+    const url = new URL(screen.href, backend.currentUrl())
+    const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
+    // Each key once, whichever of them read it.
+    const byKey = new Map(parts.flatMap((part) => Option.toArray(liveOwner(part)).map((owner) => [part.key, owner.found] as const)))
+    yield* Effect.forEach(
+      byKey.values(),
+      (at) =>
+        read(at, url, Option.none(), true).pipe(
+          // The entry's snapshot follows, so a reload draws what the server said.
+          Effect.tap(({ data, keep }) => persistData(at, url, screen.screenId, dataKeyOf(at, url), data, keep)),
+          Effect.tap((answer) => Effect.forEach(parts.filter((part) => part.key === dataKeyOf(at, url)), (part) =>
+            Effect.forEach(Option.toArray(liveOwner(part)), (owner) => acceptRead(owner.found, url,
+              "screenId" in part ? Option.some(part.screenId) : Option.none(), answer), { discard: true }), { discard: true })),
+          keepShown,
+        ),
+      { concurrency: "unbounded", discard: true },
+    )
+    yield* refreshResources()
+  })
+  /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
+  const refreshBehind = Effect.suspend(refreshScreen).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
+  return { refreshBehind }
+})
