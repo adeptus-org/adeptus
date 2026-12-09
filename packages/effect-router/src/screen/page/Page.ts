@@ -78,11 +78,11 @@ export class InvalidPages extends Schema.TaggedError<InvalidPages>()("InvalidPag
   override get message() {
     // Each thing that is wrong, said only if some route has it.
     const said = [
-      { what: "rutas con un id que otra ruta del árbol también tiene", ids: this.shared },
-      { what: "rutas sin página", ids: this.missing },
-      { what: "páginas de ids que no están en routes", ids: this.extra },
+      { what: "routes with an id another route of the tree also has", ids: this.shared },
+      { what: "routes with no page", ids: this.missing },
+      { what: "pages for ids that are not in routes", ids: this.extra },
     ].filter(({ ids }) => ids.length > 0).map(({ what, ids }) => `${what}: ${ids.join(", ")}`)
-    return `Las páginas no son una por ruta. ${said.join("; ")}.`
+    return `The pages are not one per route. ${said.join("; ")}.`
   }
 }
 
@@ -90,7 +90,7 @@ export class InvalidPages extends Schema.TaggedError<InvalidPages>()("InvalidPag
  * route by the table of the tree it is mounted in, never by one of another tree. */
 export class ForeignViews extends Schema.TaggedError<ForeignViews>()("ForeignViews", {}) {
   override get message() {
-    return "La tabla de vistas es de otro árbol de rutas que el del router."
+    return "The views table belongs to another route tree than the router's."
   }
 }
 

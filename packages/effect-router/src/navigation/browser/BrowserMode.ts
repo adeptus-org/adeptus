@@ -18,7 +18,7 @@ export type CommitMode = typeof CommitMode.Type
 /** The browser has no Navigation API. Every engine has shipped it (Safari in 26.2). */
 export class NavigationUnsupported extends Schema.TaggedError<NavigationUnsupported>()("NavigationUnsupported", {}) {
   override get message() {
-    return "Este navegador no tiene la Navigation API."
+    return "This browser has no Navigation API."
   }
 }
 
