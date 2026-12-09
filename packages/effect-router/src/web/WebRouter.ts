@@ -238,7 +238,8 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
         ...defaults.fallbacksOf(app.screens),
         onScreen: options.onScreen,
         pendingAfter: options.pendingAfter,
-      })
+        // The table was made above, of the app's tree: it cannot be of another.
+      }).pipe(Effect.orDie)
       return router
     }).pipe(Effect.withSpan("WebRouter.build")),
   )

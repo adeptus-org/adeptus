@@ -334,3 +334,39 @@ export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefe
 export const ActionError = Schema.Union([ActionFailed, InvalidActionInput, ActionDefect, ActionGuardFailed, ActionRedirected])
 /** Why an action failed, with its own error type: the schema's, typed by the action. */
 export type ActionError<E> = ActionFailed<E> | InvalidActionInput | ActionDefect | ActionGuardFailed | ActionRedirected
+
+/**
+ * A declaration the types allowed but the framework cannot take: said where the app
+ * declares it (`Route.tree`, `Query.endpoint`, `FormAction.define`,
+ * `ServerActions.handler`), which run once as a module loads and are synchronous, so
+ * it is thrown there, as a tagged value that can be matched, never as a bare `Error`.
+ */
+export class InvalidDeclaration extends Schema.TaggedError<InvalidDeclaration>()("InvalidDeclaration", {
+  /** What was declared: the API that refused it. */
+  api: Schema.Literals(["Route.tree", "Query.endpoint", "FormAction.define", "ServerActions.handler"]),
+  /** What is wrong with it. */
+  reason: Schema.Literals([
+    "not-a-route",
+    "not-a-tree",
+    "path-not-same-origin",
+    "redacted-schema",
+    "not-a-binding",
+    "contract-mismatch",
+    "duplicate-binding",
+  ]),
+  /** What it is about: a path, an intent, a route's id. */
+  subject: Schema.String,
+}) {
+  override get message() {
+    const said = {
+      "not-a-route": "no es el descriptor que devuelve Route.define",
+      "not-a-tree": "no es un árbol hecho con Route.tree",
+      "path-not-same-origin": "necesita una ruta absoluta del mismo origen",
+      "redacted-schema": "no puede enviar un Schema Redacted",
+      "not-a-binding": "no es un binding hecho con ServerActions.bind",
+      "contract-mismatch": "no coincide con el contrato que declara su ruta",
+      "duplicate-binding": "tiene más de un binding",
+    }[this.reason]
+    return `${this.api}: ${this.subject} ${said}.`
+  }
+}

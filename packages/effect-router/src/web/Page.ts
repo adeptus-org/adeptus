@@ -85,5 +85,13 @@ export class InvalidPages extends Schema.TaggedError<InvalidPages>()("InvalidPag
   }
 }
 
+/** A views table made for another route tree than the router's: the outlet draws a
+ * route by the table of the tree it is mounted in, never by one of another tree. */
+export class ForeignViews extends Schema.TaggedError<ForeignViews>()("ForeignViews", {}) {
+  override get message() {
+    return "La tabla de vistas es de otro árbol de rutas que el del router."
+  }
+}
+
 export { screen, template } from "../renderer/template/Template"
 export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, Attributes as TemplateAttributes } from "../renderer/template/Template"

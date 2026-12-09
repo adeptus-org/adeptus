@@ -1,4 +1,5 @@
 import { Option } from "effect"
+import { InvalidDeclaration } from "../errors"
 import type { AnyRoute, MountedRoute as MountedNode } from "../Route"
 
 export type MountRole = "Page" | "Layout"
@@ -12,7 +13,7 @@ export class RouteDescriptor {
   }
 
   static mountAt(route: RouteDescriptor, path: string, role: MountRole, children: ReadonlyArray<MountedNode>): MountedNode {
-    if (!(#mount in route)) throw new TypeError("Route.tree requires the descriptor returned by Route.define")
+    if (!(#mount in route)) throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-route", subject: String(Reflect.get(Object(route), "id")) })
     return Object.freeze(route.#mount(path, role, Object.freeze(children)))
   }
 }
@@ -59,7 +60,7 @@ export class MountedTree {
   }
 
   static rootsOf(this: void, tree: MountedTree): ReadonlyArray<MountedNode> {
-    if (!(#roots in tree)) throw new TypeError("Expected a tree returned by Route.tree")
+    if (!(#roots in tree)) throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-tree", subject: "el árbol" })
     return tree.#roots
   }
 

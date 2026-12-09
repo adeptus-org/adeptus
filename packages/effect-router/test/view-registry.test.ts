@@ -84,7 +84,7 @@ it("rejects a registry from another tree with the same route ids before drawing"
     const router = yield* Router.make({ routes: otherTree })
     yield* router.firstScreen
     yield* Outlet.mount(router, document.createElement("main"), views, defaults.fallbacksOf({}))
-  }).pipe(Effect.scoped, Effect.provide(env)))).rejects.toThrow(/different route tree/)
+  }).pipe(Effect.scoped, Effect.provide(env)))).rejects.toThrow(/otro árbol de rutas/)
 })
 
 export function conditionalDescriptor(numeric: boolean) {

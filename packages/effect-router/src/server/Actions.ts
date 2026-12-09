@@ -1,6 +1,6 @@
 import { Cause, Effect, Option, Predicate, Schema } from "effect"
 import type { Context, Scope } from "effect"
-import { validationIssues } from "../core/errors"
+import { InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType } from "../core/FormAction"
 import type { Definition } from "../core/FormAction"
 import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, runGuards } from "../core/Route"
@@ -126,12 +126,12 @@ function sameOrigin(request: Request) {
 export const handler = <Routes extends AnyRoute, Services, Reads, R>(tree: RouteTree<Routes, Services, Reads>, bindings: ReadonlyArray<Binding<R>>) => {
   const registered = new Map<AnyRoute, Map<string, Binding<R>>>()
   for (const binding of bindings) {
-    if (!Binding.isBinding(binding)) throw new Error("Expected a server action binding created by ServerActions.bind.")
+    if (!Binding.isBinding(binding)) throw new InvalidDeclaration({ api: "ServerActions.handler", reason: "not-a-binding", subject: String(Reflect.get(Object(binding), "intent")) })
     const mounted = nodeOf(tree, binding.route)
     if (!Option.isSome(mounted) || !binding.matches(mounted.value.actionsOf[binding.intent]?.[contractOf]))
-      throw new Error(`Server action "${binding.intent}" does not match its declared route contract.`)
+      throw new InvalidDeclaration({ api: "ServerActions.handler", reason: "contract-mismatch", subject: binding.intent })
     const actions = registered.get(binding.route) ?? new Map<string, Binding<R>>()
-    if (actions.has(binding.intent)) throw new Error(`Duplicate server binding for "${binding.intent}".`)
+    if (actions.has(binding.intent)) throw new InvalidDeclaration({ api: "ServerActions.handler", reason: "duplicate-binding", subject: binding.intent })
     actions.set(binding.intent, binding)
     registered.set(binding.route, actions)
   }

@@ -3,6 +3,7 @@ import type { Fiber } from "effect"
 import { cacheFailureOwner, cacheOwner } from "../CacheKey"
 import type { Freshness } from "../Freshness"
 import type { CacheShape } from "../Cache"
+import type { Loads } from "../Loads"
 
 /** A key's version: a count and a random part, one per write, so two tabs that read
  * the same count still write different versions. "" when none was written. */
@@ -128,6 +129,9 @@ export interface StoreOperations extends Omit<CacheShape, "current" | "rotate"> 
    * answer, however late, is never written), and its cache moves too (`Cache.rotate`).
    * To the session it already follows, it does nothing. */
   readonly rotate: (identity: string) => Effect.Effect<void>
+  /** The cache and the loads in flight it is made of (`Store.over`): what a program
+   * that reads through it provides beside it (`Store.provide`). */
+  readonly ports: { readonly cache: CacheShape; readonly loads: Loads["Service"] }
 }
 
 /**

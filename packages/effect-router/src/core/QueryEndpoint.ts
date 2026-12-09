@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import { InvalidDeclaration } from "./errors"
 import { holdsRedacted } from "./redacted"
 import type { Fetcher, Source } from "./Query"
 import { Lifetime } from "./Store"
@@ -22,10 +23,10 @@ export function endpoint<Args, A, E, Acquire, Run>(
   const { path, onTransportError } = options
   const url = new URL(path, "https://app.invalid")
   if (!path.startsWith("/") || url.origin !== "https://app.invalid" || url.pathname !== path) {
-    throw new TypeError("A query endpoint needs an absolute same-origin pathname")
+    throw new InvalidDeclaration({ api: "Query.endpoint", reason: "path-not-same-origin", subject: path })
   }
   if ([query.args, query.success, query.error].some(holdsRedacted)) {
-    throw new TypeError("A remote query cannot expose a Redacted schema")
+    throw new InvalidDeclaration({ api: "Query.endpoint", reason: "redacted-schema", subject: path })
   }
   const argsJson = Schema.fromJsonString(Schema.toCodecJson(query.args))
   const successJson = Schema.fromJsonString(Schema.toCodecJson(query.success))

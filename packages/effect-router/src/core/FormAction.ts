@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import { InvalidDeclaration } from "./errors"
 import { holdsRedacted } from "./redacted"
 import { contractOf } from "./Route"
 import type { ActionFields, FormContract } from "./Route"
@@ -31,7 +32,7 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
   options: { readonly input: I; readonly success: A; readonly error: E },
 ): Definition<I, A, E> => {
   const spec = Object.freeze({ input: options.input, success: options.success, error: options.error })
-  if (holdsRedacted(spec.success) || holdsRedacted(spec.error)) throw new Error("An action cannot send a Redacted success or error.")
+  if (holdsRedacted(spec.success) || holdsRedacted(spec.error)) throw new InvalidDeclaration({ api: "FormAction.define", reason: "redacted-schema", subject: "su success o su error" })
   const form: Definition<I, A, E> = {
     ...spec,
     [contractOf]: spec,

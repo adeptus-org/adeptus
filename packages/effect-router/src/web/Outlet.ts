@@ -6,6 +6,7 @@ import { rootsOf } from "../core/Route"
 import type { AnyRoute, AsLayout, ErrorOf } from "../core/Route"
 import type { Views } from "./View"
 import { lookupFor } from "./ViewRegistry"
+import type { ForeignViews } from "./Page"
 import { end, ended, mountWithListeners, pageInfo, toolsFor } from "./ViewListeners"
 import type { Listeners, ScreenShown } from "./ViewListeners"
 export { resubmit } from "./ViewListeners"
@@ -142,9 +143,9 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
   outlet: HTMLElement,
   views: Views<R>,
   options: OutletOptions<ErrorOf<NoInfer<R> | AsLayout<NoInfer<L>>>>,
-): Effect.fn.Return<void, never, Scope.Scope | Dom> {
+): Effect.fn.Return<void, ForeignViews, Scope.Scope | Dom> {
     type Rt = R | AsLayout<L>
-    const lookup = lookupFor(router.tree, views)
+    const lookup = yield* lookupFor(router.tree, views)
     const dom = yield* Dom
     const renderer = yield* ViewRenderer
     // What the app left unsaid, said once: nothing to do after a screen, 100 ms.

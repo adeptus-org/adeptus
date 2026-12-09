@@ -1,3 +1,5 @@
+import { Option } from "effect"
+import { RouteNotMounted } from "../errors"
 import { dataKeyOfMatch } from "../CacheKey"
 import { flatten } from "../Route"
 import type { MountedRoute, Values } from "../Route"
@@ -24,8 +26,9 @@ export const actionKeyOf = (url: URL, intent: string): string => `${url.pathname
 export const viewKeys = (mounted: ReadonlyArray<MountedRoute>) => {
   const routes = new Map(flatten(mounted).map((route) => [route.id, route]))
   return (part: { readonly routeId: string; readonly key: string; readonly params: Values; readonly search: Values }, url: URL) => {
-    const route = routes.get(part.routeId)
-    if (!route) throw new Error(`No mounted route for screen ${part.routeId}`)
+    // A screen's part is of a route of the tree its state was decided in: one that is
+    // not is a defect of the router, said as the route it names.
+    const route = Option.getOrThrowWith(Option.fromUndefinedOr(routes.get(part.routeId)), () => new RouteNotMounted({ routeId: part.routeId }))
     return route[dataKeyOfMatch](part.key, part.params, url, part.search)
   }
 }
