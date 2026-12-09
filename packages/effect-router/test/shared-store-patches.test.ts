@@ -59,3 +59,18 @@ describe("two routers sharing a store", () => {
       Effect.provide(Layer.mergeAll(Session.anonymous, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
     ) as Effect.Effect<void, unknown, never>))
 })
+
+describe("a change's id over a store that moved to another session", () => {
+  it("is never given again: one taken back by the old id leaves the new one shown", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const store = yield* Store.make
+      yield* store.adopt("total", 1, { lifetime: { freshFor: 60_000, usableFor: null } })
+      const before = Option.getOrThrow(yield* store.patch("total", (data) => Number(data) + 1))
+      yield* store.rotate("someone else")
+      yield* store.adopt("total", 10, { lifetime: { freshFor: 60_000, usableFor: null } })
+      const after = Option.getOrThrow(yield* store.patch("total", (data) => Number(data) + 100))
+      expect(after).not.toBe(before)
+      yield* store.unpatch("total", before)
+      expect(Option.getOrNull(store.peek("total"))?.data).toBe(110)
+    })).pipe(Effect.provide(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory))))))
+})
