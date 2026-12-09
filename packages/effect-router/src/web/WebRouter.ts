@@ -16,6 +16,7 @@ import type { AnyRoute } from "../core/route/Route"
 import { InvalidRoutes } from "../core/errors"
 import * as defaults from "../screen/view/defaults"
 import { Dom } from "../screen/Dom"
+import { pageDocument } from "./PageDocument"
 import { Outlet } from "../screen/outlet/Outlet"
 import type { OutletOptions } from "../screen/outlet/Outlet"
 import type { Views as ViewsTable } from "../screen/view/ViewRegistry"
@@ -151,7 +152,7 @@ const platformOver = <H, CE, CR>(
 
 /** The document the platform draws in: the one given, else the page's. */
 const documentOf = (options: Pick<PlatformOptions, "document">): Effect.Effect<Document, NoDocument> =>
-  Effect.fromOption(Option.orElse(Option.fromNullishOr(options.document), Dom.page), () => new NoDocument())
+  Effect.fromOption(Option.orElse(Option.fromNullishOr(options.document), pageDocument), () => new NoDocument())
 
 /**
  * The default platform of a router on the web: the browser's history (or the one
