@@ -1,5 +1,6 @@
-import { Option, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { SnapshotStamp, VersionToken } from "../Store"
+import type { Codec } from "../Store"
 
 // The router's own part of a history entry's state.
 
@@ -34,3 +35,8 @@ export const ownState = (entryState: unknown): OwnState =>
     onNone: () => ({}),
     onSome: (state) => state[STATE_KEY],
   })
+
+// The app's schemas (what a route persists) may be asynchronous: they
+// are run as Effects. One that fails is a value that is not there.
+export const decoded = (schema: Codec, raw: unknown) => Effect.option(Schema.decodeUnknownEffect(schema)(raw))
+export const encoded = (schema: Codec, value: unknown) => Effect.option(Schema.encodeUnknownEffect(schema)(value))

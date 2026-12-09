@@ -1,0 +1,30 @@
+import { Deferred, Effect, Fiber, MutableRef, Option, Scope } from "effect"
+
+/** The work done for one session: what a change of session ends at once. */
+export interface Generation {
+  readonly scope: Scope.Closeable
+  /** What holds the services of the branch on display, until another takes its place. */
+  readonly display: MutableRef.MutableRef<Option.Option<Scope.Closeable>>
+  readonly ready: Deferred.Deferred<void>
+}
+
+/** Either owner can stop the work: closing the generation, or interrupting its caller. */
+export const owned = <A, E>(owner: Scope.Scope, task: Effect.Effect<A, E>) =>
+  Effect.acquireUseRelease(Effect.forkIn(task, owner, { startImmediately: true }), Fiber.join, Fiber.interrupt)
+
+/** The router's generations, each a scope under the router's own: the current one
+ * ready at once, and a new one made for each change of session. */
+export const make = Effect.fnUntraced(function*() {
+  const scope = yield* Scope.Scope
+  const newGeneration: Effect.Effect<Generation> = Effect.gen(function*() {
+    return {
+      scope: yield* Scope.fork(scope, "parallel"),
+      display: MutableRef.make(Option.none<Scope.Closeable>()),
+      ready: yield* Deferred.make<void>(),
+    }
+  })
+  const generations = MutableRef.make(yield* newGeneration)
+  const generation = () => MutableRef.get(generations)
+  yield* Deferred.succeed(generation().ready, undefined)
+  return { generations, generation, newGeneration }
+})

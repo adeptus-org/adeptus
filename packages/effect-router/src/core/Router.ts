@@ -71,6 +71,11 @@ import type { OwnState, Snapshot } from "./router/Entry"
 import { loadErrorOf, placementOf } from "./router/Failures"
 import { keepShown, reportBackground, reportDrawFailure } from "./router/Background"
 import * as Screens from "./router/Screens"
+import * as Generations from "./router/Generations"
+import { owned } from "./router/Generations"
+import type { Generation } from "./router/Generations"
+import * as Operations from "./router/Operations"
+import { decoded, encoded } from "./router/Entry"
 import type { Changed } from "./router/Screens"
 import { hasLayouts, isFresh, isScreen, loadedAgain, pageOf, partAt, shownAs, withPart } from "./router/Parts"
 import type {
@@ -299,26 +304,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
         (scope, exit) => Scope.close(scope, exit),
       ),
     })
-    /** The work done for one session: what a change of session ends at once. */
-    interface Generation {
-      readonly scope: Scope.Closeable
-      /** What holds the services of the branch on display, until another takes its place. */
-      readonly display: MutableRef.MutableRef<Option.Option<Scope.Closeable>>
-      readonly ready: Deferred.Deferred<void>
-    }
-    const newGeneration: Effect.Effect<Generation> = Effect.gen(function*() {
-      return {
-        scope: yield* Scope.fork(scope, "parallel"),
-        display: MutableRef.make(Option.none<Scope.Closeable>()),
-        ready: yield* Deferred.make<void>(),
-      }
-    })
-    const generations = MutableRef.make(yield* newGeneration)
-    const generation = () => MutableRef.get(generations)
-    yield* Deferred.succeed(generation().ready, undefined)
-    // Either owner can stop the work: closing the generation, or interrupting its caller.
-    const owned = <A, E>(owner: Scope.Scope, task: Effect.Effect<A, E>) =>
-      Effect.acquireUseRelease(Effect.forkIn(task, owner, { startImmediately: true }), Fiber.join, Fiber.interrupt)
+    const { generations, generation, newGeneration } = yield* Generations.make()
     yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
     // The app's services: what every route of the tree needs but what their guards give.
     // Without this fiber's Scope and span: a load, a guard or an action runs with its own.
@@ -327,18 +313,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     const routes = rank(options.routes.mounted)
     /** Whether an address is the router's: of this origin, and of one of its routes. */
     const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
-    // What `router.navigate` waits for, by the token it sends with its navigation.
-    interface Operation {
-      readonly token: string
-      readonly deferred: Deferred.Deferred<Committed | DocumentLoad, NavigationAborted | OriginErrorData>
-      /** Where it leads now, and by how many redirects: a guard's redirect moves both. */
-      readonly href: string
-      readonly attempt: number
-    }
-    const tokens = MutableHashMap.empty<string, Operation>()
-    yield* Effect.addFinalizer(() => Effect.forEach(MutableHashMap.values(tokens), (operation) =>
-      Deferred.fail(operation.deferred, new NavigationAborted({ href: operation.href })), { discard: true }))
-    const tokenCount = MutableRef.make(0)
+    const { tokens, tokenCount, operationOf, settle, breakOperation, abortAttempt } = yield* Operations.make()
     const screenFibers = yield* FiberSet.make<unknown, unknown>()
     // Runs what the history or the renderer starts from their own callbacks (a dropped
     // request, a renderer's update) in this scope, and ends with it. Detached: each
@@ -360,34 +335,6 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     // Where a guard led the document's first screen instead, if one did.
     const firstRedirect = MutableRef.make(Option.none<string>())
-    /** The navigation `router.navigate` waits for, if this is still its attempt: one
-     * a redirect has since replaced speaks for it no more. */
-    const operationOf = (info: RouterInfo): Option.Option<Operation> =>
-      Option.filter(
-        Option.flatMap(Option.fromUndefinedOr(info.token), (token) => MutableHashMap.get(tokens, token)),
-        (operation) => operation.attempt === (info.redirects ?? 0),
-      )
-    const settle = Effect.fn("Router.settle")(function*(
-      info: RouterInfo,
-      outcome: Result.Result<Committed | DocumentLoad, NavigationAborted | OriginErrorData>,
-    ) {
-      yield* Option.match(operationOf(info), {
-        onNone: () => Effect.void,
-        onSome: (operation) =>
-          Result.match(outcome, {
-            onSuccess: (told) => Deferred.succeed(operation.deferred, told),
-            onFailure: (error) => Deferred.fail(operation.deferred, error),
-          }),
-      })
-    })
-    /** Tells whoever waits for a navigation that the router itself broke on it. */
-    const breakOperation = (info: RouterInfo, cause: Cause.Cause<never>) =>
-      Option.match(operationOf(info), {
-        onNone: () => Effect.void,
-        onSome: (operation) => Effect.asVoid(Deferred.failCause(operation.deferred, cause)),
-      })
-    const abortAttempt = (info: RouterInfo, href: string) =>
-      settle(info, Result.fail(new NavigationAborted({ href })))
     const navigateBackend = (url: URL, history: "push" | "replace", info: RouterInfo) =>
       backend.navigate(url.href, { history, info, onAbort: () => fork(abortAttempt(info, address(url))) })
 
@@ -401,10 +348,6 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
         )
       })
 
-    // The app's schemas (what a route persists) may be asynchronous: they
-    // are run as Effects. One that fails is a value that is not there.
-    const decoded = (schema: Codec, raw: unknown) => Effect.option(Schema.decodeUnknownEffect(schema)(raw))
-    const encoded = (schema: Codec, value: unknown) => Effect.option(Schema.encodeUnknownEffect(schema)(value))
 
     // Guards ------------------------------------------------------------------
 
