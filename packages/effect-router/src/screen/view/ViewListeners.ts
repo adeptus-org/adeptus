@@ -7,7 +7,7 @@ import { actionKeyOf } from "../../core/router/reads/Addresses"
 import { LinkState } from "../../core/router/screen/State"
 import type { ActionRun, ActionRunStatus, RouterState } from "../../core/router/screen/State"
 import { isForm, isSubmitter } from "../../renderer/Nodes"
-import type { DomShape } from "../Dom"
+import { Dom } from "../Dom"
 import type { Content } from "../outlet/OutletPlan"
 import { withLifetime } from "../../renderer/view/View"
 import type { PageInfo, SubmitStatus, ViewTools } from "../../renderer/view/View"
@@ -153,11 +153,12 @@ export type ScreenShown = typeof RouterState.Type["screen"]
 /** The page under the layouts, as a layout is told of it. */
 export const pageInfo = (screen: ScreenShown): PageInfo => ({ routeId: screen.routeId, href: screen.href })
 
-export function toolsFor<Rt extends AnyRoute>(
+/** What each view is handed: the router's tools, with the document of `Dom`. */
+export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
   router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "link" | "snapshot" | "store">,
-  dom: DomShape,
   run: (job: Effect.Effect<unknown, unknown>) => unknown,
 ) {
+  const dom = yield* Dom
   /** Runs what a view asks of the cache. Nobody waits for its fiber, so its failure
    * (a change that throws, say) is logged instead of lost. */
   const ask = (message: string, effect: Effect.Effect<unknown, unknown>) =>
@@ -227,4 +228,4 @@ export function toolsFor<Rt extends AnyRoute>(
     }
   }
   return tools
-}
+})
