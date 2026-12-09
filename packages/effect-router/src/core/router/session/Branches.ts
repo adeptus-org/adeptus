@@ -1,11 +1,14 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, MutableRef, Option, RcMap, Ref, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, MutableRef, Option, RcMap, Ref, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
 import { runGuards } from "../../route/Route"
 import type { GuardedRoute, MountedRoute } from "../../route/Route"
-import type { Generation } from "./Generations"
-import type { Owner } from "./Owners"
+import { Lifetimes } from "./Generations"
+import { Owners } from "./Owners"
+import { ScreenState } from "../screen/Screens"
+import { LastShown } from "../screen/Shown"
+import type { GuardOutcome } from "../../route/Guards"
 import { layoutsOf } from "../screen/State"
-import type { Found, State } from "../screen/State"
+import type { Found } from "../screen/State"
 
 /** The scopes of guarded levels, each held while anything uses it and closed with its
  * last user. Made before the router's generations, so it is closed after them. */
@@ -25,14 +28,13 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly services: Context.Context<Services>
   /** What a server's render already acquired for the first screen. */
   readonly initialGuards: ReadonlyMap<MountedRoute, Context.Context<never>> | undefined
-  readonly now: () => State
-  readonly generation: () => Generation
-  readonly liveOwner: (part: { readonly params: object }) => Option.Option<Owner>
-  /** The last navigation to take the screen. */
-  readonly shown: Ref.Ref<number>
   readonly branchRegistry: Registry
 }) {
-  const { services, now, generation, liveOwner, shown, branchRegistry } = deps
+  const { services, branchRegistry } = deps
+  const { now } = yield* ScreenState
+  const { generation } = yield* Lifetimes
+  const { liveOwner } = yield* Owners
+  const { shown } = yield* LastShown
   const guarded = new WeakMap<GuardedRoute, Context.Context<Services>>()
   const servicesFor = (at: Found) => guarded.get(at) ?? services
 
@@ -123,3 +125,22 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
 })
 
 export type Branches<Services> = Effect.Success<ReturnType<typeof make<Services>>>
+
+/** A branch's guards as the navigations see them, apart from the app's services: whether
+ * it opens, where it leads instead or why it is refused, and the levels it mounts. What
+ * the guards gave stays with the branch: only the actions run with it. */
+export class Guarding extends Context.Service<Guarding, {
+  readonly guardBranch: (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) => Effect.Effect<GuardOutcome>
+  readonly isGuarded: (at: GuardedRoute) => boolean
+  readonly branchesOf: (at: GuardedRoute) => ReadonlyArray<Scope.Closeable>
+  readonly mountBranches: (leases: ReadonlyArray<Scope.Closeable>, id: NavigationId) => Effect.Effect<void>
+}>()("effect-router/router/Guarding") {}
+
+/** This router's branches, as the navigations use them. */
+export const guarding = <Services>(branches: Branches<Services>) =>
+  Layer.succeed(Guarding, {
+    guardBranch: branches.guardBranch,
+    isGuarded: (at) => branches.guarded.has(at),
+    branchesOf: branches.branchesOf,
+    mountBranches: branches.mountBranches,
+  })

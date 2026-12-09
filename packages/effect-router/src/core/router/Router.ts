@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, FiberSet, Layer, Match as Matching, MutableRef, Option, Ref, Scope, Stream, SubscriptionRef } from "effect"
+import { Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Scope, Stream, SubscriptionRef } from "effect"
 import { fromPorts } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
 import type { Loads as InFlight } from "../loads/Loads"
@@ -6,7 +6,7 @@ import type { Renderer } from "../Renderer"
 import type { CacheRead } from "../store/Store"
 import { SessionIdentity } from "../Session"
 import type { AnyRouteQuery } from "../query/RouteQuery"
-import { appServices, detached } from "../effect/services"
+import { appServices } from "../effect/services"
 import { InvalidRoutes, NavigationAborted, RouteNotFound } from "../errors"
 import { changesFragment, Navigation } from "../../navigation/Navigation"
 import { CurrentTree, flatten, rootsOf, selectRoute, sharedIntents, sharedRouteIds } from "../route/Route"
@@ -34,6 +34,9 @@ import * as Navigations from "./navigation/Navigations"
 import * as FirstScreen from "./firstscreen/FirstScreen"
 import * as Sessions from "./session/Sessions"
 import * as ScreenWork from "./screen/ScreenWork"
+import * as Shown from "./screen/Shown"
+import * as HistoryWork from "./navigation/HistoryWork"
+import * as Redirects from "./navigation/Redirects"
 import * as Identity from "./session/Identity"
 import * as Config from "./Config"
 import type { LevelRead } from "./reads/Loads"
@@ -103,10 +106,10 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const scope = yield* Scope.Scope
     // Whose data the store holds: the app's session says, the router follows it.
     const session = yield* SessionIdentity
-    /** Whether a screen's resources are delivered to it: not on a server's render. */
-    const delivers = options.resources !== false
     const branchRegistry = yield* Branches.registry
     const initialUrl = backend.currentUrl()
+    /** Whether an address is the router's: of this origin, and of one of its routes. */
+    const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
     // The engine's own services, built once for this router and only here: every piece
     // reads the same state, and nothing outside the package can provide another.
     const engine = yield* Layer.build(Layer.mergeAll(Owners.layer, Availability.layer, EntryRetention.layer).pipe(
@@ -114,100 +117,58 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
         Screens.layer(routes, initialUrl),
         Generations.layer,
         ScreenWork.layer,
+        Shown.layer,
         Identity.layer(yield* session.current),
         Shipped.layer,
         ResourceReads.layer,
         PendingChanges.layer,
-        Config.layer({ delivers, onResourceStarted: options.onResourceStarted }),
+        Operations.layer,
+        HistoryWork.layer,
+        Redirects.firstLayer,
+        Config.layer({
+          routes,
+          initialUrl,
+          claims,
+          delivers: options.resources !== false,
+          onResourceStarted: options.onResourceStarted,
+          onScreenReads: options.onScreenReads,
+        }),
       )),
     ))
     const { identity } = Context.get(engine, Identity.SessionNow)
-    const lifetimes = Context.get(engine, Generations.Lifetimes)
-    const { generation } = lifetimes
     yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
     // The app's services: what every route of the tree needs but what their guards give.
     // Without this fiber's Scope and span: a load, a guard or an action runs with its own.
     // Its tree too: what a guard's redirect to a route finds its address in.
     const services = Context.add(appServices(yield* context), CurrentTree, Option.some<RouteTree>(options.routes))
-    /** Whether an address is the router's: of this origin, and of one of its routes. */
-    const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
-    const operations = yield* Operations.make()
-    const { abortAttempt } = operations
-    const { fibers: screenFibers } = Context.get(engine, ScreenWork.ScreenWork)
-    // Runs what the history or the renderer starts from their own callbacks (a dropped
-    // request, a renderer's update) in this scope, and ends with it. Detached: each
-    // starts its own trace.
-    const fork = yield* detached(FiberSet.makeRuntime<never>())
-    const screens = Context.get(engine, Screens.ScreenState)
-    const { drawers, ref, now } = screens
 
-    // Where a guard led the document's first screen instead, if one did.
-    const firstRedirect = MutableRef.make(Option.none<string>())
-
-    // Guards ------------------------------------------------------------------
-
-    const { liveOwner } = Context.get(engine, Owners.Owners)
-    /** The last navigation to take the screen. */
-    const shown = yield* Ref.make(0)
-    const branches = yield* Branches.make({
-      services,
-      initialGuards,
-      now,
-      generation,
-      liveOwner,
-      shown,
-      branchRegistry,
-    })
-
-    // Resources and actions ---------------------------------------------------
-
-    // Late entries: see Shipped.
-    const shipped = Context.get(engine, Shipped.ShippedAnswers)
-    const availability = Context.get(engine, Availability.LevelAvailability)
-    const entryRetention = Context.get(engine, EntryRetention.EntryHistory)
-    const { resourceRead } = Context.get(engine, ResourceReads.ResourceReading)
-    // The pieces over the cache, each from the engine's services and the reads that run
-    // the app's loaders: the one generic part, built here with this router's branches.
-    const pieces = yield* Layer.build(Layer.mergeAll(Following.layer, Optimism.layer, Runs.layer).pipe(
+    // The one generic part: guards run with the app's services, and loads with what
+    // they gave. Built here, with this router's branches; every other piece sees them
+    // through `Guarding` and `KeyReads`, apart from the app's services.
+    const branches = yield* Branches.make({ services, initialGuards, branchRegistry }).pipe(Effect.provide(engine))
+    const pieces = yield* Layer.build(Navigations.layer.pipe(
+      Layer.provideMerge(Layer.mergeAll(Following.layer, Optimism.layer, Runs.layer)),
       Layer.provideMerge(Refresh.layer),
       Layer.provideMerge(Resources.layer),
-      Layer.provideMerge(Loads.layer({ generation, servicesFor: branches.servicesFor, branchesOf: branches.branchesOf, borrow: branches.borrow })),
+      Layer.provideMerge(Loads.layer({ generation: Context.get(engine, Generations.Lifetimes).generation, servicesFor: branches.servicesFor, branchesOf: branches.branchesOf, borrow: branches.borrow })),
+      Layer.provideMerge(Branches.guarding(branches)),
       Layer.provideMerge(Layer.succeedContext(engine)),
     ))
+    const screens = Context.get(pieces, Screens.ScreenState)
+    const { drawers, ref, now } = screens
+    const operations = Context.get(pieces, Operations.NavigationOperations)
+    const { fork } = Context.get(pieces, HistoryWork.HistoryWork)
+    const { cell: firstRedirect } = Context.get(pieces, Redirects.FirstRedirect)
+    const { liveOwner } = Context.get(pieces, Owners.Owners)
+    const { resourceRead } = Context.get(pieces, ResourceReads.ResourceReading)
     const loads = Context.get(pieces, Loads.KeyReads)
     const resources = Context.get(pieces, Resources.ScreenResources)
-    const following = Context.get(pieces, Following.ScreenFollowing)
-    const runs = Context.get(pieces, Runs.ActionRuns)
-    const optimism = Context.get(pieces, Optimism.OptimisticChanges)
-    const pending = Context.get(pieces, PendingChanges.PendingChanges)
+    const navigations = Context.get(pieces, Navigations.RouterNavigations)
+
+    // Actions run with what their branch's guards gave: typed by the tree.
     const { hasAction, submit, act, runAction_ } = yield* Actions.make({
       tree: options.routes, guardBranch: branches.guardBranch,
     }).pipe(Effect.provide(pieces))
-
-    // Navigations -----------------------------------------------------------
-
-    const navigations = yield* Navigations.make({
-      routes,
-      claims,
-      onScreenReads: options.onScreenReads,
-      fork,
-      firstRedirect,
-      shown,
-      screenFibers,
-      generation,
-      screens,
-      operations,
-      branches,
-      loads,
-      resources,
-      entryRetention,
-      shipped,
-      availability,
-      runs,
-      // A screen drawn catches up with what its keys hold now, and with the changes
-      // still pending over them.
-      following: { ...following, catchUp: (screen) => Effect.andThen(following.catchUp(screen), optimism.catchUp) },
-    })
 
     // The first screen of the document is numbered before anything can be heard: a
     // navigation the history hands over while the server's answers are still being
@@ -226,17 +187,13 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       decide,
       // Whoever waits for it is told: one nobody waits for is told to nobody.
       dropped: (request) => {
-        fork(abortAttempt(request.info, address(request.url)))
+        fork(operations.abortAttempt(request.info, address(request.url)))
       },
     })
 
-
-    yield* Hydration.make({ routes, initialUrl, identity, shipped }, options.hydrate)
-
-
-
-    const firstDrawn = yield* FirstScreen.make({ routes, initialUrl, firstId, navigations, entryRetention, shipped, availability })
-    yield* Sessions.make({ identity, generations: lifetimes, screenFibers, screens, shipped, runs, navigations, resetOptimism: pending.reset })
+    yield* Hydration.make(options.hydrate).pipe(Effect.provide(pieces))
+    const firstDrawn = yield* FirstScreen.make(firstId).pipe(Effect.provide(pieces))
+    yield* Sessions.make().pipe(Effect.provide(pieces))
 
     // Every route of the tree, the one the router's state and errors are typed by, its
     // layouts marked.

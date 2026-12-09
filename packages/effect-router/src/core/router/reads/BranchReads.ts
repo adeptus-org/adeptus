@@ -1,15 +1,19 @@
-import { Array as Arr, Boolean as Bool, Effect, FiberSet, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, FiberSet, Layer, Option, Result } from "effect"
+import { fromPorts } from "../../store/Store"
+import { ScreenWork } from "../screen/ScreenWork"
+import { KeyReads } from "./Loads"
+import { ScreenResources } from "../resources/Resources"
+import { ShippedAnswers } from "../firstscreen/Shipped"
+import { LevelAvailability } from "./Availability"
 import { inputsOfRead } from "../../cache/CacheContract"
-import type { CacheRead, StoreShape } from "../../store/Store"
+import type { CacheRead } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
-import type { Availability } from "./Availability"
 import { keepShown } from "../Background"
 import { asLoadError } from "../screen/Failures"
 import { queryAt } from "./Loads"
-import type { LevelRead, Loads } from "./Loads"
+import type { LevelRead } from "./Loads"
 import { loadedAgain } from "../screen/Parts"
-import type { Resources, Started } from "../resources/Resources"
-import type { Shipped } from "../firstscreen/Shipped"
+import type { Started } from "../resources/Resources"
 import type { Restored } from "../history/EntryRetention"
 import type { Found, LayoutScreen } from "../screen/State"
 
@@ -34,17 +38,14 @@ export interface BranchRead {
 }
 
 /** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
-export const make = (deps: {
-  readonly store: StoreShape
-  readonly screenFibers: FiberSet.FiberSet<unknown, unknown>
-  readonly read: Loads<never>["read"]
-  readonly resources: Pick<Resources, "startResources" | "bindResources" | "acceptRead" | "shownOver">
-  readonly shippedFirst: Shipped["first"]
-  readonly fromRender: Availability["fromRender"]
-}) => {
-  const { store, screenFibers, read, shippedFirst, fromRender } = deps
-  const { startResources, bindResources, acceptRead } = deps.resources
-  return Effect.fn("Router.loadChain")(function*(branch: BranchRead) {
+export const make = Effect.fnUntraced(function*() {
+  const store = yield* fromPorts
+  const { fibers: screenFibers } = yield* ScreenWork
+  const { read } = yield* KeyReads
+  const { startResources, bindResources, acceptRead, shownOver } = yield* ScreenResources
+  const { first: shippedFirst } = yield* ShippedAnswers
+  const { fromRender } = yield* LevelAvailability
+  const loadChain = Effect.fn("Router.loadChain")(function*(branch: BranchRead) {
     const { layouts, found, url, first, keys, pageForce, layoutForce } = branch
     const pageKey = dataKeyOf(found, url)
     /** One level's read, with its resources started as soon as its data is here.
@@ -99,7 +100,7 @@ export const make = (deps: {
     const layoutLevel = Effect.fnUntraced(function*(layout: Found, answer: CacheRead, early: Started) {
       const key = dataKeyOf(layout, url)
       // Drawn with the changes still pending over it: never the base first.
-      const data = yield* deps.resources.shownOver(key, answer.data)
+      const data = yield* shownOver(key, answer.data)
       const { resources, loads } = yield* bindResources(layout, url, data, Option.none(), early)
       const screen: LayoutScreen = { routeId: layout.route.id, key, params: layout.params, search: layout.search, data, resources }
       // Loaded again behind it when stale; the cache's change reaches the layout.
@@ -148,7 +149,13 @@ export const make = (deps: {
       }),
     }
   })
-}
+  return { loadChain }
+})
+
+/** A destination's branch read: its page and layouts at once, each bound to its match. */
+export class ChainReads extends Context.Service<ChainReads, Effect.Success<ReturnType<typeof make>>>()("effect-router/router/ChainReads") {}
+
+export const layer = Layer.effect(ChainReads, make())
 
 /** What a branch's read comes to: its layouts held, its page's outcome, and what starts once it shows. */
-export type ChainLoaded = Effect.Success<ReturnType<ReturnType<typeof make>>>
+export type ChainLoaded = Effect.Success<ReturnType<ChainReads["Service"]["loadChain"]>>

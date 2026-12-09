@@ -1,7 +1,6 @@
 import { Array as Arr, Clock, Effect, Match as Matching, MutableRef, Option, Schema, Scope, Stream } from "effect"
 import * as Query from "../../query/Query"
 import { matchChain } from "../../route/Route"
-import type { MountedRoute } from "../../route/Route"
 import { isRouteQuery } from "../../query/RouteQuery"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../../ServerPayload"
@@ -11,25 +10,22 @@ import { detached } from "../../effect/services"
 import { dataKeyOf } from "../reads/Addresses"
 import { claimSnapshot, decoded } from "../history/Entry"
 import { branchOf, queryAt, queryTags } from "../reads/Loads"
-import type * as Shipped from "./Shipped"
 import type { Hydrate } from "./Shipped"
 import type { Found } from "../screen/State"
+import { EngineConfig } from "../Config"
+import { SessionNow } from "../session/Identity"
+import { ShippedAnswers } from "./Shipped"
 
 // What a server's render shipped for the first screen: each entry its layouts and
 // page read, decoded with its own query, goes in the store as the network's answer.
 // One of another key, query or shape is left out, and loaded as it would be.
-export const make = Effect.fnUntraced(function*(deps: {
-  readonly routes: ReadonlyArray<MountedRoute>
-  readonly initialUrl: URL
-  /** The session the store holds data of now. */
-  readonly identity: MutableRef.MutableRef<string>
-  readonly shipped: Effect.Success<ReturnType<typeof Shipped.make>>
-}, hydrate: Hydrate | undefined) {
+export const make = Effect.fnUntraced(function*(hydrate: Hydrate | undefined) {
   const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
-  const { routes, initialUrl, identity } = deps
-  const { accept, acceptFailure, decide, first, reserve, arrive, releaseReserved } = deps.shipped
+  const { routes, initialUrl } = yield* EngineConfig
+  const { identity } = yield* SessionNow
+  const { accept, acceptFailure, decide, first, reserve, arrive, releaseReserved } = yield* ShippedAnswers
 
   /** A resource of a level whose data was shipped: adopted too, if it came fresh with it. */
   const adoptResource = Effect.fnUntraced(function*(entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, asked: AnyRouteQuery) {

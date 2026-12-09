@@ -1,24 +1,25 @@
-import { Array as Arr, Boolean as Bool, Cause, Effect, Match as Matching, Option, Result, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Match as Matching, Option, Result, Scope } from "effect"
+import { fromPorts } from "../../store/Store"
+import { Lifetimes } from "../session/Generations"
+import { ScreenState } from "../screen/Screens"
+import { NavigationOperations } from "./Operations"
+import { Guarding } from "../session/Branches"
+import { EntryHistory } from "../history/EntryRetention"
+import { LevelAvailability } from "../reads/Availability"
+import { ScreenFollowing } from "../resources/Following"
+import { ScreenDrawing } from "../screen/Drawing"
+import { CommitSteps } from "./Commits"
+import { Redirecting } from "./Redirects"
+import { ScreenArrivals } from "./Arrivals"
+import { ChainReads } from "../reads/BranchReads"
 import type { NavigationId } from "../../Ids"
 import { RedirectLoop } from "../../errors"
 import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
-import type { StoreShape } from "../../store/Store"
 import { address, dataKeyOf } from "../reads/Addresses"
-import type { Arrivals, Destination } from "./Arrivals"
-import type { Availability } from "../reads/Availability"
-import type { BranchRead, ChainLoaded } from "../reads/BranchReads"
-import type { Branches } from "../session/Branches"
-import type { Commits } from "./Commits"
-import type { Drawing } from "../screen/Drawing"
-import type { EntryRetention } from "../history/EntryRetention"
+import type { Destination } from "./Arrivals"
 import * as Expiries from "./Expiries"
 import { loadErrorOf, placementOf } from "../screen/Failures"
-import type { Following } from "../resources/Following"
-import type { Generation } from "../session/Generations"
-import type { Operations } from "./Operations"
 import { MAX_REDIRECTS } from "./Redirects"
-import type { Redirects } from "./Redirects"
-import type { Screens } from "../screen/Screens"
 import type { Found } from "../screen/State"
 
 // Decides a navigation to a route whose address decoded: its guards, outermost to the
@@ -26,24 +27,20 @@ import type { Found } from "../screen/State"
 
 const cancel: Decision = { _tag: "Cancel" }
 
-export const make = <Services>(deps: {
-  readonly store: StoreShape
-  readonly generation: () => Generation
-  readonly screens: Pick<Screens, "publishFailure" | "failed">
-  readonly operations: Pick<Operations, "settle">
-  readonly branches: Pick<Branches<Services>, "guardBranch">
-  readonly entryRetention: Pick<EntryRetention, "fromEntry">
-  readonly availability: Pick<Availability, "forced" | "keepsThroughReload">
-  readonly following: Pick<Following, "listenBeforeCommit" | "refreshBehind" | "turn">
-  readonly drawing: Pick<Drawing, "prepare">
-  readonly commits: Commits
-  readonly redirects: Redirects
-  readonly arrivals: Arrivals
-  readonly loadChain: (branch: BranchRead) => Effect.Effect<ChainLoaded>
-}) => {
-  const { store, arrivals } = deps
-  const { publishFailure, failed } = deps.screens
-  const { prepare } = deps.drawing
+export const make = Effect.fnUntraced(function*() {
+  const store = yield* fromPorts
+  const { generation } = yield* Lifetimes
+  const { publishFailure, failed } = yield* ScreenState
+  const { settle } = yield* NavigationOperations
+  const { guardBranch } = yield* Guarding
+  const entryRetention = yield* EntryHistory
+  const availability = yield* LevelAvailability
+  const following = yield* ScreenFollowing
+  const { prepare } = yield* ScreenDrawing
+  const commits = yield* CommitSteps
+  const redirectTo = yield* Redirecting
+  const arrivals = yield* ScreenArrivals
+  const { loadChain } = yield* ChainReads
 
   /** Refused, or redirects that go round: the failure of the route whose guard
    * refused, at its origin or its destination as a load's would be. */
@@ -53,7 +50,7 @@ export const make = <Services>(deps: {
       onTrue: () =>
         Effect.gen(function*() {
           const publication = yield* publishFailure({ linkFailure: { href: to.href, key: Option.getOrNull(to.request.key), error } })
-          yield* deps.operations.settle(to.request.info, Result.fail(publication))
+          yield* settle(to.request.info, Result.fail(publication))
           return cancel
         }),
       onFalse: () =>
@@ -72,17 +69,17 @@ export const make = <Services>(deps: {
       // entry kept, and load it again behind it.
       const restored = yield* Bool.match(request.deferred, {
         onTrue: () => Effect.succeedNone,
-        onFalse: () => deps.entryRetention.fromEntry(found, url, request.entryState),
+        onFalse: () => entryRetention.fromEntry(found, url, request.entryState),
       })
       // A route that persists: a reload draws what is held (memory, store or entry)
       // and loads behind it, instead of waiting for the network. Which reads a reload
       // forces is judged as the wait for the first screen judges it (`Availability`).
-      const keeps = !request.deferred && (Option.isSome(restored) || (yield* deps.availability.keepsThroughReload(found, url)))
+      const keeps = !request.deferred && (Option.isSome(restored) || (yield* availability.keepsThroughReload(found, url)))
       const activation = { reloads, keeps, first }
-      const force = deps.availability.forced(found, url, activation) || Option.isSome(request.formData)
-      const load = (pageForce: boolean) => deps.loadChain({
+      const force = availability.forced(found, url, activation) || Option.isSome(request.formData)
+      const load = (pageForce: boolean) => loadChain({
         layouts, found, url, first, formData: request.formData, keys,
-        received: to.expiries.receive, pageForce, layoutForce: (layout) => deps.availability.forced(layout, url, activation), restored,
+        received: to.expiries.receive, pageForce, layoutForce: (layout) => availability.forced(layout, url, activation), restored,
       })
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.
@@ -107,7 +104,7 @@ export const make = <Services>(deps: {
     // A sibling loader, a view or the browser's commit can outlive the cache's idle
     // period. Keep claims until the screen that follows these keys is on display.
     const keys = new Set(branch.filter((at) => Option.isNone(at.keyError)).map((at) => dataKeyOf(at, url)))
-    const expiries = Expiries.make({ following: deps.following, generation: deps.generation, branch })
+    const expiries = Expiries.make({ following, generation, branch })
     const to: Destination = {
       request,
       id,
@@ -118,7 +115,7 @@ export const make = <Services>(deps: {
       pageKey: dataKeyOf(found, url),
       first: request.initial === true,
       reloads: request.kind === "reload",
-      commit: deps.commits(request, id, Option.some(found), branch),
+      commit: commits(request, id, Option.some(found), branch),
       expiries,
       retainInputs: () => store.retainWhile((key) => keys.has(key)),
       staysAtOrigin: (at, error) => request.deferred && placementOf(at, error) === "origin",
@@ -129,19 +126,24 @@ export const make = <Services>(deps: {
     // Guards first, outermost to the page: nothing of the branch is read before they
     // let it open. A redirect leads elsewhere; a refusal is a failure of the route
     // whose guard refused.
-    return yield* Matching.valueTags(yield* deps.branches.guardBranch(branch, url, attempt, to.first), {
+    return yield* Matching.valueTags(yield* guardBranch(branch, url, attempt, to.first), {
       Open: () => opened(to, keys),
       Refused: (refused) =>
         refusedAt(to, Option.getOrElse(Arr.findFirst(branch, (candidate) => candidate.route === refused.at), () => found), refused.cause),
       Redirect: (redirect) => {
         const target = new URL(redirect.href, url)
         return Bool.match(redirects <= MAX_REDIRECTS && address(target) !== href, {
-          onTrue: () => deps.redirects(request, id, redirects, target),
+          onTrue: () => redirectTo(request, id, redirects, target),
           onFalse: () => refusedAt(to, found, Cause.die(new RedirectLoop({ href, redirects }))),
         })
       },
     })
   })
-}
+})
 
-export type Destinations = ReturnType<typeof make>
+export type Destinations = Effect.Success<ReturnType<typeof make>>
+
+/** How a destination a route leads to is decided: guarded, read and drawn. */
+export class DestinationDecisions extends Context.Service<DestinationDecisions, Destinations>()("effect-router/router/DestinationDecisions") {}
+
+export const layer = Layer.effect(DestinationDecisions, make())

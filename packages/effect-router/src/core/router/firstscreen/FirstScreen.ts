@@ -2,34 +2,28 @@ import { Boolean as Bool, Deferred, Effect, Option, Scope } from "effect"
 import { Navigation } from "../../../navigation/Navigation"
 import type { NavigationId } from "../../Ids"
 import { isDecoded, matchChain } from "../../route/Route"
-import type { MountedRoute } from "../../route/Route"
 import { detached } from "../../effect/services"
-import type * as Availability from "../reads/Availability"
 import { dataKeyOf } from "../reads/Addresses"
 import { branchOf } from "../reads/Loads"
-import type * as Navigations from "../navigation/Navigations"
 import { rendering } from "../navigation/Navigations"
-import type * as EntryRetention from "../history/EntryRetention"
-import type * as Shipped from "./Shipped"
 import type { Found } from "../screen/State"
+import { EngineConfig } from "../Config"
+import { RouterNavigations } from "../navigation/Navigations"
+import { EntryHistory } from "../history/EntryRetention"
+import { ShippedAnswers } from "./Shipped"
+import { LevelAvailability } from "../reads/Availability"
 
 /** Decides the document's first screen, and says when it is drawn. */
-export const make = Effect.fnUntraced(function*<Services>(deps: {
-  readonly routes: ReadonlyArray<MountedRoute>
-  readonly initialUrl: URL
+export const make = Effect.fnUntraced(function*(
   /** Numbered before the history was listened to: whatever came after it is newer. */
-  readonly firstId: NavigationId
-  readonly navigations: Pick<Navigations.Navigations<Services>, "decideAs" | "ownRequest">
-  readonly entryRetention: EntryRetention.EntryRetention
-  readonly shipped: Shipped.Shipped
-  readonly availability: Availability.Availability
-}) {
+  firstId: NavigationId,
+) {
   const backend = yield* Navigation
   const scope = yield* Scope.Scope
-  const { routes, initialUrl, firstId } = deps
-  const { decideAs, ownRequest } = deps.navigations
-  const { fromEntry } = deps.entryRetention
-  const { first: shippedFirst } = deps.shipped
+  const { routes, initialUrl } = yield* EngineConfig
+  const { decideAs, ownRequest } = yield* RouterNavigations
+  const { fromEntry } = yield* EntryHistory
+  const { first: shippedFirst } = yield* ShippedAnswers
   // The first screen of the document. With data its entry kept (a reload, a
   // traversal into a fresh document) that is drawn at once and loaded again
   // behind it, so the router waits for it here: nothing reaches the network.
@@ -51,7 +45,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   // the decision itself judges it). A first screen whose every level is at hand is
   // drawn without the network, so it is waited for; one with any level still to load
   // is not, and the router is handed over at once.
-  const { atHand, held } = deps.availability
+  const { atHand, held } = yield* LevelAvailability
   const kept = yield* Effect.flatMap(matchChain(routes, initialUrl), (chain) =>
     Option.match(Option.filter(Option.map(chain, (chain) => chain.page), isDecoded), {
       onNone: () => Effect.succeed(false),

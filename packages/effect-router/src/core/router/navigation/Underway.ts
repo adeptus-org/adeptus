@@ -1,4 +1,4 @@
-import { Effect, Match as Matching, MutableRef } from "effect"
+import { Context, Effect, Layer, Match as Matching, MutableRef } from "effect"
 import { NavigationId } from "../../Ids"
 import type { Decision } from "../../../navigation/Navigation"
 
@@ -46,3 +46,8 @@ export const make = () => {
 }
 
 export type Underway = ReturnType<typeof make>
+
+/** The navigations under way: how they are numbered, and whether any is still deciding. */
+export class NavigationsUnderway extends Context.Service<NavigationsUnderway, Underway>()("effect-router/router/NavigationsUnderway") {}
+
+export const layer = Layer.sync(NavigationsUnderway, make)

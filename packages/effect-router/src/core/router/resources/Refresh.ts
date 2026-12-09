@@ -1,6 +1,5 @@
-import { Boolean as Bool, Context, Effect, Layer, Option } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
 import { Navigation } from "../../../navigation/Navigation"
-import type { CacheRead } from "../../store/Store"
 import { dataKeyOf } from "../reads/Addresses"
 import { keepShown, reportBackground } from "../Background"
 import * as RefreshReads from "./RefreshReads"
@@ -10,17 +9,9 @@ import type { Part } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
 import { Owners } from "../session/Owners"
 import { KeyReads } from "../reads/Loads"
-import { EntryHistory } from "../history/EntryRetention"
+import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { ScreenResources } from "./Resources"
 import { PendingChanges } from "../actions/PendingChanges"
-
-/** An answer drawn, and written to the history entry after it: but a copy nobody may
- * keep (`no-store`) is taken away from the entry before its answer is drawn. */
-export const drawnThenRetained = (answer: Pick<CacheRead, "storable">, draw: Effect.Effect<void>, retain: Effect.Effect<void>) =>
-  Bool.match(answer.storable, {
-    onTrue: () => Effect.andThen(draw, retain),
-    onFalse: () => Effect.andThen(retain, draw),
-  })
 
 /** What is on screen, loaded again behind what it shows. */
 export const make = Effect.fnUntraced(function*() {

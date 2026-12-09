@@ -1,36 +1,32 @@
-import { Array as Arr, Boolean as Bool, Cause, Effect, Option, Ref, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Option, Ref, Result } from "effect"
 import type { NavigationId } from "../../Ids"
 import { LoadDefect } from "../../errors"
 import type { Commit, NavigationRequest } from "../../../navigation/Navigation"
 import type { Match } from "../../route/Route"
 import { address } from "../reads/Addresses"
-import type { Branches } from "../session/Branches"
-import type { Drawing } from "../screen/Drawing"
-import type { Following } from "../resources/Following"
 import { others, release } from "./Holds"
-import type { Operations } from "./Operations"
-import type { Runs } from "../actions/Runs"
-import type { Screens } from "../screen/Screens"
 import type { Found, State } from "../screen/State"
+import { ScreenState } from "../screen/Screens"
+import { NavigationOperations } from "./Operations"
+import { Guarding } from "../session/Branches"
+import { ScreenFollowing } from "../resources/Following"
+import { OptimisticChanges } from "../actions/Optimism"
+import { ActionRuns } from "../actions/Runs"
+import { ScreenDrawing } from "../screen/Drawing"
+import { LastShown } from "../screen/Shown"
 
 // How a navigation's decision commits: what draws its screen, what settles once it is
 // drawn, and what it is told if another took the screen or the browser never committed it.
 
-export const make = <Services>(deps: {
-  readonly screens: Pick<Screens, "now" | "publish" | "publishWith" | "failed">
-  readonly operations: Pick<Operations, "settle" | "abortAttempt" | "breakOperation">
-  readonly branches: Pick<Branches<Services>, "guarded" | "branchesOf" | "mountBranches">
-  readonly following: Pick<Following, "catchUp">
-  readonly runs: Pick<Runs, "keepPendingRuns">
-  readonly draw: Drawing["draw"]
-  /** The last navigation to take the screen. */
-  readonly shown: Ref.Ref<number>
-  /** Draws the URL's screen once nothing is being decided, if it is not on display. */
-  readonly resyncLater: Effect.Effect<void>
-}) => {
-  const { now, publish, publishWith, failed } = deps.screens
-  const { settle, abortAttempt, breakOperation } = deps.operations
-  const { guarded, branchesOf, mountBranches } = deps.branches
+export const make = Effect.fnUntraced(function*() {
+  const { now, publish, publishWith, failed } = yield* ScreenState
+  const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
+  const { isGuarded, branchesOf, mountBranches } = yield* Guarding
+  const following = yield* ScreenFollowing
+  const optimism = yield* OptimisticChanges
+  const runs = yield* ActionRuns
+  const { draw } = yield* ScreenDrawing
+  const { shown } = yield* LastShown
   const releasing = release(publishWith)
 
   /** `page` is the route the address leads to, if it leads to one, and `branch` the
@@ -44,12 +40,14 @@ export const make = <Services>(deps: {
     const settled = (patch: Partial<State>, after: Effect.Effect<unknown>) =>
       Effect.gen(function*() {
         const depth = branch.findIndex((at) => at.route.id === patch.screen?.routeId)
-        const visible = Arr.findLast(branch.slice(0, depth + 1), (at) => guarded.has(at))
+        const visible = Arr.findLast(branch.slice(0, depth + 1), isGuarded)
         yield* mountBranches(Option.match(visible, { onNone: () => [], onSome: branchesOf }), id)
         // What was written to the screen's keys while the navigation waited for the
         // rest of it (a slower layout, its views) was told to no screen: it reaches
         // this one now, as any later change would.
-        yield* deps.following.catchUp(now().screen)
+        // The changes still pending over them too.
+        yield* following.catchUp(now().screen)
+        yield* optimism.catchUp
         yield* settle(request.info, Result.succeed({ _tag: "Committed", href }))
         yield* after
       })
@@ -61,10 +59,10 @@ export const make = <Services>(deps: {
             origin: { ...origin, phase: "committing" as const },
           }))
         )
-        const drawn = yield* deps.draw(() => ({
+        const drawn = yield* draw(() => ({
           linkFailure: null,
           source: "network",
-          runs: deps.runs.keepPendingRuns(),
+          runs: runs.keepPendingRuns(),
           ...patch,
           pending: others(now().pending, id),
           // Drawn: it settled. A newer one under way stays.
@@ -80,7 +78,7 @@ export const make = <Services>(deps: {
     const broken = (cause: Cause.Cause<never>) =>
       Effect.gen(function*() {
         yield* releasing(id).pipe(Effect.ignoreCause)
-        const mine = (yield* Ref.get(deps.shown)) === id
+        const mine = (yield* Ref.get(shown)) === id
         yield* Effect.forEach(Option.toArray(Option.filter(page, () => mine)), (at) =>
           Effect.andThen(
             publish({ screen: failed(request.url, at, new LoadDefect({ routeId: at.route.id, cause }), []) }).pipe(Effect.ignoreCause),
@@ -93,7 +91,7 @@ export const make = <Services>(deps: {
       _tag: "Commit",
       inPlace,
       render: Effect.gen(function*() {
-        const newer = yield* Ref.modify(deps.shown, (last) => [id < last, Math.max(last, id)] as const)
+        const newer = yield* Ref.modify(shown, (last) => [id < last, Math.max(last, id)] as const)
         yield* Bool.match(newer, { onTrue: () => superseded, onFalse: () => drawing(patch, after) })
       }).pipe(Effect.onError((cause) =>
         Bool.match(Cause.hasInterruptsOnly(cause), {
@@ -103,16 +101,18 @@ export const make = <Services>(deps: {
       )),
       // The browser never commits it (aborted once its precommit handler had
       // resolved): its render never runs, and it is told here instead.
-      abandon: releasing(id).pipe(
-        Effect.ensuring(abortAttempt(request.info, href)),
-        Effect.ensuring(deps.resyncLater),
-      ),
+      abandon: releasing(id).pipe(Effect.ensuring(abortAttempt(request.info, href))),
     })
   }
-}
+})
 
 /** How one navigation commits, given the patch it draws, what follows it, and whether in place. */
-export type Committing = ReturnType<ReturnType<typeof make>>
+export type Committing = ReturnType<Commits>
 
 /** How each navigation commits. */
-export type Commits = ReturnType<typeof make>
+export type Commits = Effect.Success<ReturnType<typeof make>>
+
+/** How each navigation commits, for the decisions that end in one. */
+export class CommitSteps extends Context.Service<CommitSteps, Commits>()("effect-router/router/CommitSteps") {}
+
+export const layer = Layer.effect(CommitSteps, make())

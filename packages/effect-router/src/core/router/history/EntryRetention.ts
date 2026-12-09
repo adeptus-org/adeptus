@@ -1,4 +1,4 @@
-import { Array as Arr, Clock, Context, Effect, Layer, MutableRef, Option, Predicate } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, MutableRef, Option, Predicate } from "effect"
 import { Navigation } from "../../../navigation/Navigation"
 import type { ScreenId } from "../../Ids"
 import type { MountedRoute } from "../../route/Route"
@@ -209,3 +209,11 @@ export type EntryRetention = Effect.Success<ReturnType<typeof make>>
 export class EntryHistory extends Context.Service<EntryHistory, EntryRetention>()("effect-router/router/EntryHistory") {}
 
 export const layer = Layer.effect(EntryHistory, make())
+
+/** An answer drawn, and written to the history entry after it: but a copy nobody may
+ * keep (`no-store`) is taken away from the entry before its answer is drawn. */
+export const drawnThenRetained = (answer: Pick<CacheRead, "storable">, draw: Effect.Effect<void>, retain: Effect.Effect<void>) =>
+  Bool.match(answer.storable, {
+    onTrue: () => Effect.andThen(draw, retain),
+    onFalse: () => Effect.andThen(retain, draw),
+  })

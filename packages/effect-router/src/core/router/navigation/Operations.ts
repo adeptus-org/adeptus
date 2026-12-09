@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, MutableHashMap, MutableRef, Option, Result } from "effect"
+import { Cause, Context, Deferred, Effect, Layer, MutableHashMap, MutableRef, Option, Result } from "effect"
 import { NavigationAborted } from "../../errors"
 import type { RouterInfo } from "../../../navigation/Navigation"
 import type { Committed, DocumentLoad, FailedNavigationState } from "../screen/State"
@@ -72,3 +72,8 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 export type Operations = Effect.Success<ReturnType<typeof make>>
+
+/** The operations that wait for a navigation's outcome: whoever asked is told how it ended. */
+export class NavigationOperations extends Context.Service<NavigationOperations, Operations>()("effect-router/router/NavigationOperations") {}
+
+export const layer = Layer.effect(NavigationOperations, make())
