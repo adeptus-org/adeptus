@@ -78,7 +78,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     const warn = (message: string) => void run(Effect.logWarning(message))
     const dataKey = viewKeys(rootsOf(router.tree))
     const reload = () => void run(router.reload)
-    const tools = toolsFor<Rt>(router, dom, run)
+    const tools = yield* toolsFor<Rt>(router, run)
 
     // What is on screen ----------------------------------------------------------
 
