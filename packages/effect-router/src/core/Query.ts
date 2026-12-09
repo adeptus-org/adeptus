@@ -19,7 +19,7 @@ export type { Endpoint } from "./QueryEndpoint"
  * `error` schemas, and a fetcher given with `toLayer`), and its data lives in the
  * router's `Store`: one cache, one freshness, one load shared by every reader, with
  * what the store does besides (HTTP freshness, storage across tabs, versions for the
- * history entry's snapshots, optimistic changes that never count twice).
+ * history entry's snapshots).
  *
  * ```ts
  * class ProjectById extends Query.Service<ProjectById>()("demo/ProjectById", {

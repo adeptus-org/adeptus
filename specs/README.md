@@ -16,6 +16,12 @@ before a fix, kept to see the check fail.
 | `ActionRuns` | the page's summary of an intent, and a button's state, tell the latest run not interrupted | passes | `ActionRuns_before.cfg` fails |
 | `Navigations` | at rest: no pending left, every `navigate` answered, the screen is the URL's (with Back, Stop, and both timing gaps) | passes | `Navigations_before*.cfg` fail, but `_before_pushes` |
 
+`DataCache` still models the optimistic patches the Store held (`patch`, `keep`,
+`unpatch`). They are gone: an action's optimistic change is shown over the screen's
+data, and the store never holds it, so its `ShownNotAhead` promise has nothing left to
+check in the code, and the test that replayed its counterexample was retired with them.
+Its expiry and late-answer promises still describe the Store.
+
 ```sh
 for m in DataCache ActionRuns Navigations; do
   for c in specs/$m*.cfg; do echo "$c"; everystate -config "$c" specs/$m.tla > /dev/null; echo "  exit $?"; done

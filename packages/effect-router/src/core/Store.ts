@@ -3,12 +3,11 @@ import { KeyValueStore, Persistence } from "effect/persistence"
 import { bindCacheKey } from "./CacheKey"
 import * as Generation from "./store/Generation"
 import { expiryBatches, Store } from "./store/Service"
-import type { ExpiryBatch, PatchRequest, StoreShape } from "./store/Service"
+import type { ExpiryBatch, StoreShape } from "./store/Service"
 
 export { InvalidCacheWrite, key } from "./CacheKey"
 export type { CacheKey } from "./CacheKey"
 export { VersionToken } from "./store/Persistence"
-export { PatchId } from "./store/State"
 export { CacheRead, CacheSource, IncompatibleLoadFailure, inspect, Lifetime, ReadTiming, SnapshotStamp, Store } from "./store/Service"
 export type { Codec, InspectedEntry, ReadOptions, StoreShape } from "./store/Service"
 
@@ -45,11 +44,7 @@ export const make: Effect.Effect<
   const changed = yield* PubSub.unbounded<string>()
   const expired = yield* PubSub.unbounded<string>()
   const batches = yield* PubSub.unbounded<ExpiryBatch>()
-  // The optimistic changes made over this store, numbered as they are made: for the
-  // life of the store its users hold, through every session it moves to, so an id
-  // told before a move never names a change made after it.
-  const patches = MutableRef.make(0)
-  const shared = { clock, kvs, persistence, random, consumers, changed, expired, batches, patches }
+  const shared = { clock, kvs, persistence, random, consumers, changed, expired, batches }
   const acquire = Effect.fnUntraced(function*(id: string) {
     const child = yield* Scope.fork(scope)
     const service = yield* Generation.open(id, shared).pipe(
@@ -81,9 +76,6 @@ export const make: Effect.Effect<
     update: (key, change) => Effect.suspend(() => service().update(key, change)),
     invalidate: (key) => Effect.suspend(() => service().invalidate(key)),
     version: (key) => Effect.suspend(() => service().version(key)),
-    patch: <A>(...request: PatchRequest<A>) => Effect.suspend(() => service().patch(...request)),
-    keep: (...args) => Effect.suspend(() => service().keep(...args)),
-    unpatch: (...args) => Effect.suspend(() => service().unpatch(...args)),
     expire: (keys) => Effect.suspend(() => service().expire(keys)),
     touch: (keys) => Effect.suspend(() => service().touch(keys)),
     dependOn: (key, reads) => Effect.suspend(() => service().dependOn(key, reads)),

@@ -291,7 +291,11 @@ export const make = Effect.fnUntraced(function*(deps: {
       Effect.forkIn(generation().scope),
     )
 
-  return { startResources, bindResources, readyScreen, planBindings, startJobs, retryResource, refreshResources, acceptRead, revalidate }
+  /** A part's data replaced in place, its resources bound again from it: if the part
+   * still shows what it showed when asked. */
+  const redraw = (part: Part, url: URL, page: Option.Option<ScreenId>, data: unknown) => reconcileResources(part, url, page, data, false)
+
+  return { startResources, bindResources, readyScreen, planBindings, startJobs, retryResource, refreshResources, acceptRead, revalidate, redraw }
 })
 
 export type Resources = Effect.Success<ReturnType<typeof make>>

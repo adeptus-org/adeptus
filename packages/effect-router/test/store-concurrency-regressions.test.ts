@@ -41,7 +41,7 @@ it("a set concurrent with a network commit wins after its version write", () => 
   expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(2)
 })))
 
-it.each(["set", "update", "keep", "expire"] as const)("%s settles memory, disk and watchers when interrupted during a version write", (operation) => run(Effect.gen(function*() {
+it.each(["set", "update", "expire"] as const)("%s settles memory, disk and watchers when interrupted during a version write", (operation) => run(Effect.gen(function*() {
   const backing = yield* KeyValueStore.KeyValueStore
   const wroteVersion = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
@@ -55,12 +55,11 @@ it.each(["set", "update", "keep", "expire"] as const)("%s settles memory, disk a
   })
   const store = yield* Store.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, kv))
   yield* store.read(shared.name, { ...timing, schema: Schema.Number, load: Effect.succeed(1) })
-  const patch = operation === "keep" ? yield* store.patch(shared, (n) => Number(n) + 1) : Option.none<Store.PatchId>()
   const changes = yield* (operation === "expire" ? store.expirations : store.changes)
   const before = yield* store.version(shared.name)
   const operations = {
     set: store.set(shared, 2), update: store.update(shared, (n) => n + 1),
-    keep: Option.match(patch, { onNone: () => Effect.void, onSome: (id) => store.keep(shared.name, id) }), expire: Effect.asVoid(store.expire([shared.name])),
+    expire: Effect.asVoid(store.expire([shared.name])),
   }
   armed = true
   const writer = yield* Effect.forkChild(operations[operation])
@@ -96,32 +95,6 @@ it("interrupting a codec or a waiter releases the key before any commit", () => 
   expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(1)
   yield* store.set(shared, 4)
   expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(4)
-})))
-
-it("two patch confirmations that overlap at persistence both count", () => run(Effect.gen(function*() {
-  const { store, inside, release, arm } = yield* gatedStore
-  yield* store.set(shared, 0)
-  const one = Option.getOrThrow(yield* store.patch(shared, (value) => Number(value) + 1))
-  const two = Option.getOrThrow(yield* store.patch(shared, (value) => Number(value) + 1))
-  arm()
-  const first = yield* Effect.forkChild(store.keep(shared.name, one))
-  yield* Deferred.await(inside)
-  const second = yield* Effect.forkChild(store.keep(shared.name, two), { startImmediately: true })
-  yield* Deferred.succeed(release, undefined)
-  yield* Fiber.join(first)
-  yield* Fiber.join(second)
-  expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(2)
-})))
-
-it("settles noncommuting patches in issue order even when the later one finishes first", () => run(Effect.gen(function*() {
-  const store = yield* Store.make
-  yield* store.set(shared, 1)
-  const plus = Option.getOrThrow(yield* store.patch(shared, (v) => Number(v) + 1))
-  const times = Option.getOrThrow(yield* store.patch(shared, (v) => Number(v) * 10))
-  yield* store.keep(shared.name, times)
-  expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(20)
-  yield* store.unpatch(shared.name, plus)
-  expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(10)
 })))
 
 it("concurrent readers with different schemas receive values of their own type", () => run(Effect.gen(function*() {
@@ -287,13 +260,11 @@ it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wa
   yield* Deferred.succeed(release, undefined)
 }).pipe(Effect.provide(TestClock.layer())), Session.anonymous)))
 
-it("collects idle entries and preserves visible and pending keys", () => run(Effect.gen(function*() {
+it("collects idle entries and preserves visible keys", () => run(Effect.gen(function*() {
   const store = yield* Store.make
   yield* store.retainWhile((key) => key === "visible")
-  for (const key of ["idle", "visible", "pending"]) yield* store.set(Store.key(key, Schema.Number), 1)
-  yield* store.patch(Store.key("pending", Schema.Number), (n) => Number(n) + 1)
+  for (const key of ["idle", "visible"]) yield* store.set(Store.key(key, Schema.Number), 1)
   yield* TestClock.adjust("10 minutes")
   expect(store.knows("idle")).toBe(false)
   expect(Option.getOrNull(store.peek("visible"))?.data).toBe(1)
-  expect(Option.getOrNull(store.peek("pending"))?.data).toBe(2)
 }).pipe(Effect.provide(TestClock.layer()))))
