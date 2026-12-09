@@ -92,3 +92,34 @@ describe("an action's invalidates, over a key on screen", () => {
         expect(shown(router)).toBe(1)
       })))
 })
+
+describe("one save that makes the layout's key and the page's old", () => {
+  it("loads each again once: one refresh for the whole batch", () =>
+    Effect.gen(function*() {
+      yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+      const loads: Array<string> = []
+      const shell = Route.define({ id: "shell", key: () => "shell", staleTime: "1 hour", load: () => Effect.sync(() => (loads.push("shell"), "shell")) })
+      const page = Route.define({
+        id: "page",
+        key: () => "page",
+        staleTime: "1 hour",
+        load: () => Effect.sync(() => (loads.push("page"), "page")),
+        actions: ({ action }) => ({ save: action({ run: () => Effect.succeed("saved"), invalidates: () => ["shell", "page"] }) }),
+      })
+      const memory = yield* Navigation.makeMemory("https://app.test/s/p")
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }]) }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      )
+      yield* Effect.sleep("20 millis")
+      loads.length = 0
+      const data = new FormData()
+      data.set("intent", "save")
+      yield* router.submit("/s/p", data)
+      yield* Effect.sleep("50 millis")
+      expect(loads.toSorted()).toEqual(["page", "shell"])
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+      Effect.runPromise,
+    ))
+})

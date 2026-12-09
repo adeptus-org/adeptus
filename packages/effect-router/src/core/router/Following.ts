@@ -91,7 +91,10 @@ export const make = Effect.fnUntraced(function*(deps: {
   const changes = yield* store.changes
   yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), followChange))), scope)
   // A key made old by anyone (a query's `invalidate`): what the screen shows of it
-  // loads again now, behind it, and its change reaches the screen in place.
+  // loads again now, behind it, and its change reaches the screen in place. The keys
+  // one expiry made old together (an action's layout and page, say) are one batch:
+  // the screen loads again once for all of them. A key made old after that refresh
+  // started is another batch, with its own refresh, so a later save is never lost.
   const visibleKey = (key: string) => {
     const screen = now().screen
     const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
@@ -100,12 +103,12 @@ export const make = Effect.fnUntraced(function*(deps: {
   yield* store.retainWhile(visibleKey)
   const expirations = yield* store.expirations
   yield* Effect.forkIn(
-    detached(Effect.forever(Effect.flatMap(PubSub.take(expirations), (key) =>
+    detached(Effect.forever(Effect.flatMap(PubSub.takeAll(expirations), (keys) =>
       Effect.when(
         Effect.suspend(() => Effect.forkIn(refreshBehind, generation().scope)),
-        Effect.sync(() => visibleKey(key)),
+        Effect.sync(() => keys.some(visibleKey)),
       ).pipe(
-        // The loop outlives one key's failure: the next key made old is still followed.
+        // The loop outlives one batch's failure: the next key made old is still followed.
         Effect.catchCause(reportBackground("A key made old could not be loaded again")),
       )))),
     scope,
