@@ -43,6 +43,17 @@ const target = (file: string, specifier: string) => {
   return path.endsWith(".ts") ? path : `${path}.ts`
 }
 
+/** The modules a module imports from inside the package, types included. */
+export const localImportsOf = (file: string): ReadonlyArray<string> =>
+  importsOf(file).filter(({ from }) => from.startsWith(".")).map(({ from }) => target(file, from))
+
+/** Every name a module's code says: its identifiers, not its comments or its strings. */
+export const namesIn = (file: string): ReadonlySet<string> => {
+  const names = new Set<string>()
+  new Visitor({ Identifier: (node) => { names.add(node.name) } }).visit(parseSync(file, readFileSync(file, "utf8")).program)
+  return names
+}
+
 /** Every import, outside the roots, of how a piece is built: its builders, or the
  * whole module by value. */
 export const breaches = (pieces: ReadonlySet<string>, roots: ReadonlySet<string>, builders: ReadonlySet<string>) =>
