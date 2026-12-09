@@ -4,8 +4,9 @@ import type { HrefBuilder } from "./Href"
 import type { AnyRoute, MountedRoute } from "./Shapes"
 import { RouteNotMounted } from "../errors"
 import { appServices } from "../services"
-import type { Values } from "./Address"
-import { linkIn, type RouteTree } from "./Tree"
+import type { Values } from "./Schemas"
+import { linkIn } from "./Links"
+import type { RouteTree } from "./TreeTypes"
 
 /** A guard's way out to another address: `Route.redirect("/login")`. Not an error of
  * the route's: the router follows it, never shows it. */

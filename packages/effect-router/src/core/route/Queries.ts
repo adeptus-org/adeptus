@@ -3,7 +3,7 @@ import type { InvalidQueryArgs } from "../errors"
 import * as Query from "../Query"
 import { isRouteQuery } from "../RouteQuery"
 import type { AnyRouteQuery } from "../RouteQuery"
-import type { Values } from "./Address"
+import type { Values } from "./Schemas"
 import type { ErasedSpec } from "./Spec"
 
 // Which query's entry an address of a route reads, for a route whose data is a query's:

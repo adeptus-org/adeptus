@@ -10,16 +10,17 @@ export { ActionFields, ActionStatus, FormFields, contractOf, formContractOf, for
 export type { ActionBuilder, ActionErrorOf, ActionFailureOf, ActionInput, ActionResultOf, ActionSpec, Actions, ActionsOf, BuiltAction, FormContract, IntentOf } from "./route/Actions"
 export { CurrentTree, Redirect, guard, runGuards } from "./route/Guards"
 export type { AnyGuard, Guard, GuardContext, GuardOutcome, GuardedRoute, Guards } from "./route/Guards"
-export { Values, addressChain, isDecoded, match, matchChain } from "./route/Address"
+export { addressChain, isDecoded, match, matchChain } from "./route/Address"
 export type { Chain, DecodedMatch, InvalidMatch, Match } from "./route/Address"
 export { rank, selectRoute } from "./route/Selection"
-export { flatten, hrefIn, linkIn, sharedIntents, sharedRouteIds } from "./route/Tree"
+export { hrefIn, linkIn } from "./route/Links"
+export { flatten, sharedIntents, sharedRouteIds } from "./route/Nodes"
 export { nodeOf, rootsOf } from "./route/Mount"
 export type {
   AsLayout, InvalidAddress, LayoutEntry, LayoutMatch, LayoutsIn, Matched, ReadServicesIn, ReadServicesOfTree,
   RouteEntry, RouteTree, RoutesOf, RoutesOfTree, ServicesIn, ServicesOfTree, TreeEntry, TreeMatch, UnknownAddress, ValidEntries,
-} from "./route/Tree"
-export { CommitWhen, ErrorPlacement, LinkStatus } from "./route/Schemas"
+} from "./route/TreeTypes"
+export { CommitWhen, ErrorPlacement, LinkStatus, Values } from "./route/Schemas"
 export type { ParamsSchema, SearchSchema } from "./route/Schemas"
 export type { LoadContext, Persist, Resource, ResourceStates, Resources } from "./route/Spec"
 export { routeResources, runLoader } from "./route/Shapes"
