@@ -61,6 +61,7 @@ export type {
   LayoutMatch,
   ValidEntries,
 } from "./core/Route"
+export { Router } from "./core/Router"
 export {
   ActionRun,
   ActionRunStatus,
@@ -78,12 +79,12 @@ export {
   OriginPhase,
   Pending,
   ReadyScreen,
-  Router,
   RouterState,
   Screen,
   Source,
-} from "./core/Router"
-export type { ActionRunOf, LayoutScreenOf, LayoutsOf, Router as RouterService, RouterOptions, ServiceClass as RouterClass } from "./core/Router"
+} from "./core/router/State"
+export type { Router as RouterService, RouterOptions, ServiceClass as RouterClass } from "./core/Router"
+export type { ActionRunOf, LayoutScreenOf, LayoutsOf } from "./core/router/State"
 export type { CacheKey } from "./core/Store"
 export type { RouteQuery } from "./core/RouteQuery"
 /** The router's own queries: data loaded by its arguments and shared, kept in its store. */
