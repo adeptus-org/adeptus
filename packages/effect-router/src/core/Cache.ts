@@ -4,12 +4,13 @@ import type { CacheKey } from "./CacheKey"
 import type { Freshness } from "./Freshness"
 import type { Lookup } from "./CacheLookup"
 import * as None from "./CacheNone"
-import type { Codec, ExpiryBatch, Lifetime, readInputs, ReadOptions, SnapshotStamp } from "./store/Service"
+import type { Codec, ExpiryBatch, Lifetime, ReadOptions, SnapshotStamp } from "./store/Service"
 
 /** What one load brought, as its cache took it: its answer, at the version it was
  * written at, with the time it has left and what it was built from. */
 export interface Landed {
-  readonly [readInputs]?: ReadonlyArray<string>
+  /** Observed inputs of this exact read, when known beyond its direct dependencies. */
+  readonly inputs?: ReadonlyArray<string>
   readonly data: unknown
   readonly keep: boolean
   readonly storable: boolean
@@ -34,6 +35,9 @@ export interface Landing {
   readonly from: number
   readonly retries: number
   readonly reads: ReadonlyMap<string, string>
+  /** Exact local provenance captured by a composed query, including indirect
+   * inputs. A one-shot adapter can return it as the landed answer's `inputs`. */
+  readonly inputs?: ReadonlyArray<string> | undefined
   readonly said: Option.Option<Freshness>
 }
 
@@ -43,8 +47,9 @@ export interface CacheSession {
   /** What the cache answers without loading, after claiming the reader's contract.
    * `loading`: whether a load of the key is in flight. */
   readonly lookup: (key: string, options: ReadOptions, loading: boolean) => Effect.Effect<Lookup, unknown>
-  /** Marks the load about to begin, and says where the cache's clock stood. */
-  readonly begin: (key: string) => Effect.Effect<number>
+  /** Marks the load about to begin. Its producer can still be running after its
+   * last reader leaves. The returned tick is carried through to commit. */
+  readonly begin: (key: string, producing?: () => boolean) => Effect.Effect<number>
   /** Whether the load in flight began after the key was last written: a forced read joins it. */
   readonly joinable: (key: string) => boolean
   /** Takes what a load brought, under the key's lock: the answer to give, or None to
@@ -87,7 +92,7 @@ export class Cache extends Context.Service<Cache, {
    * is kept, as a `no-store` read of this store would leave it. Only while the key is
    * still at `ifVersion` and this session's store is the one open: false otherwise,
    * and nothing changes (a write made since is newer). */
-  readonly revoke: (key: string, ifVersion: string, observed?: { readonly keys?: ReadonlyArray<string>; readonly queries?: ReadonlyArray<string> }) => Effect.Effect<boolean>
+  readonly revoke: (key: string, ifVersion: string, observed?: { readonly tags?: ReadonlyArray<string>; readonly keys?: ReadonlyArray<string>; readonly queries?: ReadonlyArray<string> }) => Effect.Effect<boolean>
   /** Writes a value, as a change made by the app would. A value that does not fit the
    * schema the key is read with dies with `InvalidCacheWrite`, and nothing is written.
    * A cache that keeps nothing (`none`) writes nothing either: what a screen shows

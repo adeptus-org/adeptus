@@ -10,7 +10,7 @@ import { fromPorts, spent } from "../Store"
 import { detached } from "../services"
 import { dataKeyOf } from "./Addresses"
 import { claimSnapshot, decoded } from "./Entry"
-import { branchOf, queryAt } from "./Loads"
+import { branchOf, queryAt, queryTags } from "./Loads"
 import type * as Shipped from "./Shipped"
 import type { Hydrate } from "./Shipped"
 import type { Found } from "./State"
@@ -66,16 +66,16 @@ export const make = Effect.fnUntraced(function*(deps: {
       key, asked, "once",
       Effect.gen(function*() {
         const version = yield* store.version(key)
+        const at = shipped.receivedAt ?? (yield* Clock.currentTimeMillis)
         const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), datum.value)
         // The session now, as the app says it (the router may not have heard a change yet).
         const mine = Effect.map(session.current, (now) => now === shipped.identity && MutableRef.get(identity) === shipped.identity)
         for (const one of Option.toArray(value)) {
           if (!(yield* mine) || (yield* store.version(key)) !== version) return Option.none()
           const claimed = yield* claimSnapshot(store, key, asked.source.definition.success)
-          const revoked = claimed && (yield* mine) && (yield* store.revoke(key, version, datum.observes))
+          const revoked = claimed && (yield* mine) && (yield* store.revoke(key, version, { ...datum.observes, tags: queryTags(asked) }))
           if (revoked && (yield* mine)) {
-            first.once(key, asked, one, datum.storable === true, datum.lifetime ?? spent,
-              shipped.receivedAt ?? (yield* Clock.currentTimeMillis))
+            first.once(key, asked, one, datum.storable === true, datum.lifetime ?? spent, at)
             return Option.some(one)
           }
         }

@@ -2,7 +2,8 @@ import { Effect, MutableRef, Option, Schema } from "effect"
 import { cacheFailureOwner, InvalidCacheWrite } from "../CacheKey"
 import { Lookup } from "../Cache"
 import type { CacheSession, Landed, VersionedRead } from "../Cache"
-import type { LoadSession } from "../Loads"
+import { BeforeRefresh, type LoadSession } from "../Loads"
+import { OnNoStore } from "../query/ReadPolicy"
 import { LoadAttempt } from "./LoadAttempt"
 import type { Report } from "./LoadAttempt"
 import type { ReadOptions } from "./Service"
@@ -40,10 +41,11 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
       // What the attempt's response said, or the read's own word when it says nothing.
       const freshness = Option.orElse(Option.flatMapNullishOr(heard, (report) => report.freshness), () => Option.fromNullishOr(options.freshness))
       const said = Option.flatMap(freshness, (freshness) => freshness())
-      const taken = yield* cache.commit(name, options, { data, from, retries, reads, said })
+      const inputs = Option.getOrUndefined(Option.flatMapNullishOr(heard, (report) => report.inputs))
+      const taken = yield* cache.commit(name, options, { data, from, retries, reads, inputs, said })
       return yield* Option.match(taken, {
         onSome: Effect.succeed,
-        onNone: () => Effect.flatMap(cache.begin(name), (from) => attempt(name, options, from, retries + 1)),
+        onNone: () => Effect.flatMap(cache.begin(name, () => loads.loading(name)), (from) => attempt(name, options, from, retries + 1)),
       })
     })
   const load = Effect.fn("Store.load")((name: string, options: ReadOptions, from: number) => attempt(name, options, from, 0))
@@ -54,10 +56,11 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
   const fromNetwork = (name: string, options: ReadOptions): Effect.Effect<VersionedRead, unknown> =>
     Effect.gen(function*() {
       const running = yield* loads.inFlight(name)
-      const joined = Option.filter(running, () => !options.force || cache.joinable(name))
+      const earlier = yield* BeforeRefresh
+      const joined = Option.filter(running, (fiber) => !earlier?.has(fiber) && (!options.force || cache.joinable(name)))
       const fiber = yield* Option.match(joined, {
         onSome: Effect.succeed,
-        onNone: () => loads.start(name, cache.begin(name), (from) => load(name, options, from), {
+        onNone: () => loads.start(name, cache.begin(name, () => loads.loading(name)), (from) => load(name, options, from), {
           failureOwner: options[cacheFailureOwner],
           onLoad: options.onLoad,
         }),
@@ -87,5 +90,10 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
   /** What is held, or loads it, once for all who ask at the same time: counted as a
    * reader of its key while it lasts. */
   return (name: string, options: ReadOptions): Effect.Effect<VersionedRead, unknown> =>
-    Effect.acquireUseRelease(cache.reading(name, 1), () => go(name, options), () => cache.reading(name, -1))
+    Effect.acquireUseRelease(cache.reading(name, 1), () => go(name, options), () => cache.reading(name, -1)).pipe(
+      Effect.tap((answer) => {
+        if (answer.storable) return Effect.void
+        return Effect.map(OnNoStore, (observe) => observe())
+      }),
+    )
 }

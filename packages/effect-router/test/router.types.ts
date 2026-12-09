@@ -542,3 +542,11 @@ const handled = ServerRouter.handler(app, { cache: Caches.storage(failingKv) })
 export const handlerNeeds: [Kv] extends [Effect.Services<ReturnType<typeof handled>>] ? true : false = true
 type SymbolKeys = Extract<keyof CacheShape, symbol>
 export const portIsPlain: [SymbolKeys] extends [never] ? true : false = true
+
+export function startWithCache(catalog: Layer.Layer<Catalog>, kv: Layer.Layer<Kv>) {
+  const cache = Caches.storage(failingKv)
+  void start(app, { root: "#app", cache, provide: Layer.merge(catalog, kv) })
+  // @ts-expect-error The cache requires Kv as well as the router's Catalog.
+  void start(app, { root: "#app", cache, provide: catalog })
+  void start(app, { root: "#app", cache: cache.pipe(Layer.provide(kv)), provide: catalog })
+}

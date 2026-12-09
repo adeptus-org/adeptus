@@ -15,10 +15,6 @@ export type VersionToken = typeof VersionToken.Type
 export const CacheSource = Schema.Literals(["network", "cache", "stale-cache", "stored"])
 export type CacheSource = typeof CacheSource.Type
 
-/** Local provenance of one exact, one-shot answer. Wire serializers select
- * which of these keys or query names they may disclose. */
-export const readInputs: unique symbol = Symbol("effect-router/Store/readInputs")
-
 /** How much longer a value is fresh, and may be drawn at all (`null`: as long as
  * nothing replaces it), in milliseconds from when it is told: relative, so two
  * machines' clocks never have to agree. */
@@ -59,11 +55,14 @@ export const CacheRead = Schema.Struct({
   at: Schema.Number,
   /** The keys this answer was built from, as its load said. */
   builtFrom: Schema.Array(Schema.String),
+  /** The exact inputs observed by a one-shot read, including any known indirect
+   * inputs. When omitted its direct dependencies are the observations. The SSR
+   * boundary chooses which keys may be disclosed and which travel as query names. */
+  inputs: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type CacheRead = typeof CacheRead.Type
-const isKeyList = Schema.is(Schema.Array(Schema.String))
 export const inputsOfRead = (answer: CacheRead): ReadonlyArray<string> =>
-  readInputs in answer && isKeyList(answer[readInputs]) ? answer[readInputs] : []
+  answer.inputs ?? answer.builtFrom
 
 export type Codec = Schema.Codec<unknown, unknown>
 
@@ -105,8 +104,8 @@ export interface ReadOptions extends ReadTiming {
   readonly tags?: ((data: unknown) => ReadonlyArray<string>) | undefined
 }
 
-/** The router refreshes the full screen for an explicit expiry, and only the
- * derived entries for a change to an input. Public key subscribers receive both. */
+/** The keys made old together. The router reloads the visible keys in either
+ * kind of batch. An explicit expiry also forces HTTP revalidation. */
 export interface ExpiryBatch {
   readonly cause: "explicit" | "dependency"
   readonly keys: ReadonlyArray<string>

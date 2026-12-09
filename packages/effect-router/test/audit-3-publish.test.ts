@@ -2,10 +2,10 @@
 // router's state was made and drawn in two steps. A fiber that yielded between them
 // (the runtime makes one yield every so many operations) could draw its state after a
 // newer one was drawn, and leave the screen behind the state.
-import { Effect, Fiber, Layer, References } from "effect"
+import { Effect, Fiber, Layer, Option, References } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import { Navigation, Store } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
 
 const app = Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))
@@ -38,7 +38,13 @@ const staleDraws = (budget: number) =>
     )
     yield* Effect.forEach(runs, Fiber.join, { discard: true })
     yield* Effect.repeat(Effect.yieldNow, { times: 50 })
-    return { stale, behind: last !== router.snapshot() }
+    const behind = last !== router.snapshot()
+    // A refresh may interrupt a producer as it acquires a commit permit. The next
+    // explicit expiry must still be able to take all permits and finish.
+    const store = yield* Store.Store
+    const expired = yield* store.expire(["page"]).pipe(Effect.timeoutOption("2 seconds"))
+    expect(Option.isSome(expired), `expiry stalled at scheduler budget ${budget}`).toBe(true)
+    return { stale, behind }
   }).pipe(Effect.scoped, Effect.provide(app), Effect.provideService(References.MaxOpsBeforeYield, budget))
 
 it("a state is drawn only while it is the router's, whenever a fiber yields", async () => {

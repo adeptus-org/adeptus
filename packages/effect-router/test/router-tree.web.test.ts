@@ -79,13 +79,20 @@ it("exposes the original tree through the router service and the running web app
   expect(fromService.tree).toBe(tree)
 
   const root = document.createElement("main")
-  const running = await start(app, { root, navigation: Navigation.layerMemory(url.href), cache: Caches.memory, provide: Layer.succeed(Label, "detail") })
+  const labels: string[] = []
+  const provider = Layer.fresh(Layer.effect(Label, Effect.sync(() => {
+    labels.push("provided")
+    return "detail"
+  })))
+  const cache = Caches.memory.pipe(Layer.tap(() => Effect.map(Label, (label) => { labels.push(label) })))
+  const running = await start(app, { root, navigation: Navigation.layerMemory(url.href), cache, provide: provider })
   try {
     expectTypeOf(running.router).toEqualTypeOf<WebRouter.Of<typeof app>>()
     expectTypeOf(running.router.tree).toEqualTypeOf<typeof tree>()
     expect(running.router.tree).toBe(tree)
     await Effect.runPromise(running.router.firstScreen)
     expect(root.textContent).toBe("detail")
+    expect(labels).toEqual(["provided", "detail"])
   } finally {
     await running.dispose()
   }

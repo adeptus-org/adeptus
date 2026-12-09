@@ -4,6 +4,7 @@ import type { Freshness } from "../Freshness"
 
 export interface Report {
   readonly reads: ReadonlyMap<string, string>
+  readonly inputs?: ReadonlyArray<string>
   readonly freshness?: () => Option.Option<Freshness>
 }
 

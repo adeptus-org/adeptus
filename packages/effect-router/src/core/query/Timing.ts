@@ -2,6 +2,7 @@ import { Array as Arr, Boolean as Bool, Clock, Context, Effect, MutableRef, Opti
 import * as Freshness from "../Freshness"
 import type { FreshnessMode } from "../Route"
 import type { Fetch, Metadata } from "../Query"
+import { OnNoStore } from "./ReadPolicy"
 import { LoadAttempt } from "../store/LoadAttempt"
 import { remainingAt } from "../Store"
 import type { Lifetime } from "../Store"
@@ -81,19 +82,27 @@ export const timedLoad = (key: string, timing: LoadTiming): TimedLoad => {
     attempt: (run) =>
       Effect.gen(function*() {
         const owner = yield* LoadAttempt
+        const onNoStore = yield* OnNoStore
         // Heard by itself: an attempt writes what it hears where only it does.
         const mine = hearing()
         MutableRef.set(latest, mine)
-        let remote: Option.Option<Freshness.Freshness> = Option.none()
+        const remote = MutableRef.make(Option.none<Freshness.Freshness>())
+        const restrict = (bound: Freshness.Freshness) => {
+          if (!bound.keep) onNoStore()
+          MutableRef.update(remote, (prior) => Freshness.combined(prior, Option.some(bound)))
+        }
         const respond: Fetch["respond"] = Object.assign((response: Response | Headers) => {
           // A query timed by its own `staleTime` takes nothing else of the response's
           // timing, but a `no-store` it always takes: what nobody may keep is never kept.
-          MutableRef.set(mine.said, Option.filter(Freshness.fromResponse(response), (said) => timing.mode === "http" || !said.keep))
-        }, { restrict: (bound: Freshness.Freshness) => { remote = Freshness.combined(remote, Option.some(bound)) } })
-        const { bound, data, revisions } = yield* capture(timing.ownMillis, run(respond))
-        MutableRef.set(mine.bound, Freshness.combined(bound, remote))
+          const said = Freshness.fromResponse(response)
+          if (Option.exists(said, (policy) => !policy.keep)) onNoStore()
+          MutableRef.update(mine.said, (prior) => Freshness.combined(prior,
+            Option.filter(said, (policy) => timing.mode === "http" || !policy.keep)))
+        }, { restrict })
+        const { bound, data, revisions, inputs } = yield* capture(timing.ownMillis, run(respond))
+        MutableRef.set(mine.bound, Freshness.combined(bound, MutableRef.get(remote)))
         // Told to the store's load of this key, which commits it with what it read.
-        if (owner?.key === key) owner.complete({ reads: revisions, freshness: () => freshness(mine) })
+        if (owner?.key === key) owner.complete({ reads: revisions, inputs, freshness: () => freshness(mine) })
         return data
       }),
     freshness: () => freshness(MutableRef.get(latest)),
@@ -109,6 +118,8 @@ export const Reads = Context.Reference<Option.Option<Ref.Ref<ReadonlyMap<string,
 /** What a load read of one entry: whether it may be kept, its version then, and the
  * time its answer had left when it was read. */
 export interface Read {
+  /** The inputs observed by this very response, possibly through other queries. */
+  readonly inputs?: ReadonlyArray<string>
   /** False for a Store adapter that cannot stamp the value it returned. */
   readonly stamped?: boolean
   readonly keep: boolean
@@ -165,7 +176,8 @@ const capture = <A, E, R>(ownMillis: number, run: Effect.Effect<A, E, R>) =>
     const data = yield* Effect.provideService(run, Reads, Option.some(reads))
     const read = yield* Ref.get(reads)
     const revisions = new Map([...read].map(([dep, { version }]) => [dep, version]))
-    return { data, bound: boundByReads(read, ownMillis, yield* Clock.currentTimeMillis), revisions }
+    const inputs = Arr.dedupe([...read].flatMap(([key, dep]) => [key, ...(dep.inputs ?? [])]))
+    return { data, bound: boundByReads(read, ownMillis, yield* Clock.currentTimeMillis), revisions, inputs }
   })
 
 /** How a fetch asks the browser's HTTP cache: to check with the server when the data

@@ -1,17 +1,16 @@
-import { Array as Arr, Boolean as Bool, Effect, HashMap, Match, Option, PubSub, Ref, Schema, Scope, TxReentrantLock } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, HashMap, Match, Option, PubSub, Ref, Schema, Scope, Semaphore } from "effect"
 import type { Clock, Random } from "effect"
 import type { KeyValueStore, Persistence } from "effect/persistence"
 import { cacheOwner, contractMismatch, decodeBase, InvalidCacheWrite } from "../core/CacheKey"
 import type { CacheKey } from "../core/CacheKey"
 import * as KeyedLock from "../core/KeyedLock"
 import { Lookup } from "../core/Cache"
-import type { CacheSession, CacheShape } from "../core/Cache"
+import type { CacheSession, CacheShape, Landed, Landing } from "../core/Cache"
 import type { LoadSession } from "../core/Loads"
-import type { Freshness } from "../core/Freshness"
 import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
 import * as Durable from "./Persistence"
 import { expiryNames } from "./Persistence"
-import { readInputs, spent } from "../core/store/Service"
+import { spent } from "../core/store/Service"
 import type { Codec, ExpiryBatch, Lifetime, ReadOptions } from "../core/store/Service"
 import { entryOf, expiredEntry, heldOf, holding, noReads, staled, touchedAt, touchedSince, touching, withEntry, withReads } from "./State"
 import type { Entry, Held, State } from "./State"
@@ -22,17 +21,6 @@ const MAX_RELOADS = 3
 /** A time that ends, or None for ever. */
 const ending = (n: number) => Option.liftPredicate(n, Number.isFinite)
 
-interface Loaded {
-  readonly [readInputs]?: ReadonlyArray<string>
-  readonly data: unknown
-  readonly keep: boolean
-  readonly storable: boolean
-  readonly version: string
-  readonly lifetime: Lifetime
-  readonly at: number
-  readonly builtFrom: ReadonlyArray<string>
-}
-
 const remaining = (held: Held, at: number): Lifetime => ({
   freshFor: Math.max(0, held.freshUntil - at),
   usableFor: Option.getOrNull(Option.map(ending(held.usableUntil), (until) => Math.max(0, until - at))),
@@ -40,7 +28,7 @@ const remaining = (held: Held, at: number): Lifetime => ({
 
 /** A held value as a read answers it: with the time it has left at `at`, and what it
  * was built from. */
-const readHeld = (held: Held, at: number, builtFrom: ReadonlyArray<string>): Loaded => ({
+const readHeld = (held: Held, at: number, builtFrom: ReadonlyArray<string>): Landed => ({
   data: held.data, version: held.version, keep: true, storable: true, lifetime: remaining(held, at), at, builtFrom,
 })
 
@@ -112,11 +100,15 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
   const locks = yield* KeyedLock.make
   // Different keys can commit together. Tag expiry takes exclusive access to the
   // commit phase so that even a new entry cannot slip into a batch midway.
-  const commits = yield* TxReentrantLock.make()
-  // A derived value validates several keys. No local write can slip between that
-  // check and publishing its data and dependency revisions.
-  const serially = (name: string, derived = false) => <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    locks.withLock(name)(derived ? TxReentrantLock.withWriteLock(commits, effect) : TxReentrantLock.withReadLock(commits, effect))
+  const allPermits = Number.MAX_SAFE_INTEGER
+  const commits = yield* Semaphore.make(allPermits)
+  const exclusively = commits.withPermits(allPermits)
+  // A simple commit borrows one permit. Checking dependencies or expiring takes
+  // all permits. Interruption returns them even when it races with acquisition.
+  const serially = (name: string, derived = false) => <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    if (derived) return locks.withLock(name)(exclusively(effect))
+    return locks.withLock(name)(commits.withPermit(effect))
+  }
   const collect = Effect.gen(function*() {
     const at = now()
     // Where the clock stood before the checks below. They yield, so a read, a load or
@@ -177,7 +169,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
 
   /** A `no-store` answer's mark on its key: neither held nor stored, at a new version,
    * so no snapshot or copy taken before it is current any more. */
-  const revoked = (name: string, reads = noReads, queries: ReadonlyArray<string> = []) => Effect.gen(function*() {
+  const revoked = (name: string, reads = noReads, queries: ReadonlyArray<string> = [], tags: ReadonlyArray<string> = []) => Effect.gen(function*() {
     const token = yield* nextVersion(name)
     yield* Effect.uninterruptible(Effect.gen(function*() {
       yield* setVersion(name, token)
@@ -186,7 +178,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
         // A navigation/visible screen owns these edges until it leaves. Neither
         // the response value nor its dependency graph is written to disk.
         const next = withReads(s, name, reads, queries)
-        return touching(withEntry(next, name, (entry) => ({ ...entry, once: true, held: Option.none() })), [name])
+        return touching(withEntry(next, name, (entry) => ({ ...entry, once: true, tags: new Set(tags), held: Option.none() })), [name])
       })
       yield* tell(name)
     }))
@@ -241,8 +233,8 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
    * 4. Otherwise it is written, with the times its response allowed.
    */
   const commitLoad = Effect.fnUntraced(function*(
-    name: string, options: ReadOptions, data: unknown, from: number, retries: number, reads: ReadonlyMap<string, string>, said: Option.Option<Freshness>,
-  ): Effect.fn.Return<Option.Option<Loaded>> {
+    name: string, options: ReadOptions, { data, from, retries, reads, said, inputs: observed }: Landing,
+  ): Effect.fn.Return<Option.Option<Landed>> {
     const at = now()
     const contract = peekEntry(name)
     if (contract.owner !== undefined) {
@@ -257,7 +249,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       tags: new Set(tags),
       schema: Option.orElse(Option.fromNullishOr(options.schema), () => entry.schema),
     })
-    const kept = (held: Held): Option.Option<Loaded> => Option.some(answering(name, held))
+    const kept = (held: Held): Option.Option<Landed> => Option.some(answering(name, held))
     const writtenSince = touchedSince(current, [name], from)
     const latest = Option.filter(entry.held, (held) => writtenSince && held.usableUntil > at)
 
@@ -265,9 +257,9 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     // A value written since is the app's, and stays (the first case).
     const forThisReadOnly = () =>
       Effect.uninterruptible(Effect.gen(function*() {
-        const inputs = yield* inputsOf(reads)
-        const version = yield* revoked(name, reads)
-        return Option.some<Loaded>({ data, keep: false, storable: false, version, lifetime: spent, at: now(), builtFrom: [...reads.keys()], [readInputs]: inputs })
+        const inputs = Arr.dedupe([...(observed ?? []), ...(yield* inputsOf(reads))])
+        const version = yield* revoked(name, reads, [], tags)
+        return Option.some<Landed>({ data, keep: false, storable: false, version, lifetime: spent, at: now(), builtFrom: [...reads.keys()], inputs })
       }))
     // Made old while in flight: the server changed after this load asked, so its
     // answer may not have the change. Whoever waits gets a load that starts now;
@@ -442,7 +434,8 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
 
   // Explicit expiry also restarts a load in flight. A dependent's obsolete
   // value expires, but its current load validates its own dependency revisions.
-  const expire = (names: ReadonlyArray<string>, cause: ExpiryBatch["cause"]) => TxReentrantLock.withWriteLock(commits, Effect.gen(function*() {
+  // Callers hold all commit permits across the entire invalidation batch.
+  const expireLocked = (names: ReadonlyArray<string>, cause: ExpiryBatch["cause"]) => Effect.gen(function*() {
     const wanted = new Set(names)
     const matching = (s: State) => [...s.entries]
       .filter(([key, entry]) => [...expiryNames(key, entry.tags)].some((dep) => wanted.has(dep)))
@@ -474,21 +467,21 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       yield* whileOpen(PubSub.publish(batches, { keys: affectedKeys, cause }))
       return hit
     }))
-  }).pipe(Effect.withSpan("Store.expire")))
+  }).pipe(Effect.withSpan("Store.expire"))
 
   // Complete invalidation before a writer acknowledges its change. Subscribers
   // can redraw asynchronously, while a following get/peek already sees it.
   const reconcile = (names: ReadonlyArray<string>) => Effect.suspend(() => {
     const before = Ref.getUnsafe(state)
     if (!HashMap.size(before.queryFamilies) && ![...before.builtFrom].some(([, reads]) => names.some((name) => reads.has(name)))) return Effect.void
-    return TxReentrantLock.withWriteLock(commits, Effect.gen(function*() {
+    return exclusively(Effect.gen(function*() {
       const current = yield* Ref.get(state)
       const versions = new Map(yield* Effect.forEach(names, (name) => Effect.map(version(name), (v) => [name, v] as const)))
       const active = retainedInputs(current, retained)
       const obsolete = [...current.builtFrom].filter(([key]) => [...visibleReads(current, key, active)].some(([dep, v]) =>
         versions.has(dep) && versions.get(dep) !== v)).map(([key]) => key)
       const affected = [...obsolete, ...familyDependents(current, names, active, false)]
-      if (affected.length) yield* expire(affected, "dependency")
+      if (affected.length) yield* expireLocked(affected, "dependency")
     }))
   })
   // Run after releasing the key's lock, including when a writer is interrupted
@@ -519,7 +512,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     commit: (name, options, landing) =>
       Effect.andThen(
         fitting(name, Option.fromNullishOr(options.schema), landing.data),
-        mutating(name, landing.reads.size > 0)(commitLoad(name, options, landing.data, landing.from, landing.retries, landing.reads, landing.said)),
+        mutating(name, landing.reads.size > 0)(commitLoad(name, options, landing)),
       ),
     reading,
     peek: (name) => {
@@ -579,7 +572,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       mutating(name, !!observed.keys?.length || !!observed.queries?.length)(Effect.gen(function*() {
         const open = generationScope.state._tag !== "Closed"
         const wanted = open && (yield* versionIs(name, Option.some(ifVersion)))
-        if (wanted) yield* revoked(name, yield* shippedReads(observed.keys ?? []), observed.queries)
+        if (wanted) yield* revoked(name, yield* shippedReads(observed.keys ?? []), observed.queries, observed.tags)
         return wanted
       }).pipe(Effect.withSpan("Store.revoke", { attributes: { key: name } }))),
     set: (key, data) => mutating(key.name)(setValue(key, data)),
@@ -598,12 +591,12 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       })).pipe(Effect.withSpan("Store.update", { attributes: { key: key.name } })),
     invalidate: (name) => serially(name)(Ref.update(state, (s) => touching(withEntry(s, name, staled), [name]))),
     version,
-    expire: (names) => expire(names, "explicit"),
+    expire: (names) => exclusively(expireLocked(names, "explicit")),
     dependencies: (name) => Effect.map(Ref.get(state), (s) =>
       [...readsOf(s, name).keys()]),
-    dependOn: (name, reads) => TxReentrantLock.withWriteLock(commits, Effect.gen(function*() {
+    dependOn: (name, reads) => exclusively(Effect.gen(function*() {
       yield* Ref.update(state, (s) => withReads(s, name, reads))
-      if (!(yield* readsCurrent(reads))) yield* expire([name], "dependency")
+      if (!(yield* readsCurrent(reads))) yield* expireLocked([name], "dependency")
     })),
   } satisfies Generation
 

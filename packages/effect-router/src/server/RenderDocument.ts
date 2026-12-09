@@ -33,6 +33,8 @@ import { complete, DEFAULT_STREAM_TIMEOUT, done, streaming } from "./DocumentRes
 import type { Pending, Reply } from "./DocumentResponse"
 import { branchEntry, entryOf, failureOf, onceAnswers, RenderIds, secret, serializePayload, shipped, SPENT, tellRedacted } from "./RenderPayload"
 import type { Queried } from "./RenderPayload"
+import { datumAt, entryAt } from "./PayloadTiming"
+import type { PreparedEntry } from "./PayloadTiming"
 import { loadingResources, writeScreen } from "./RenderScreen"
 import type { DocumentScreen, Drawn, ResourceStates, RouteRegion } from "./RenderScreen"
 import { unlessInterrupted } from "./Request"
@@ -61,7 +63,7 @@ type Beyond = Data.TaggedEnum<{
   Failed: { readonly entry: Option.Option<ShippedEntry> }
   Resources: {
     readonly states: ReadonlyMap<RouteId, ResourceStates>
-    readonly entries: ReadonlyArray<ShippedEntry>
+    readonly entries: ReadonlyArray<PreparedEntry>
     readonly pending: ReadonlyArray<Pending>
   }
 }>
@@ -295,7 +297,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Resources: ({ pending }) => pending,
       })
 
-      const payload: ServerPayload = {
+      const payload = {
         render,
         identity,
         href: screen.href,
@@ -310,16 +312,16 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         })],
         pending: late.map(({ key, query }) => ({ key, query: query.source.definition.name })),
       }
-      // The no-store answers the Ready screen was decided with, each under its query's key,
-      // encoded with its `success` codec: shipped once, for that screen, if it is drawn.
-      // A key two levels read with different answers is left out (neither is the one):
-      // the client loads it. One the store holds (cacheable) goes as an entry instead.
-      const initialData = screenReads
-        ? yield* onceAnswers(screenReads, branch, payload)
-        : []
-      /** What goes with a payload whose screen is drawn: the no-store answers it was drawn with. */
-      const drawnWith = (drawn: boolean) =>
-        Bool.match(drawn && initialData.length > 0, { onTrue: () => ({ initialData }), onFalse: () => ({}) })
+      // Each unretained value goes with the first screen that drew it. Keep its
+      // measurement time until the view and all asynchronous encoders have finished.
+      const initialData = yield* onceAnswers(screenReads, branch, payload)
+      const payloadFor = (rendered: boolean) => Effect.map(Clock.currentTimeMillis, (now) => {
+        const entries = payload.entries.map((entry) => entryAt(entry, now))
+        if (rendered && initialData.length > 0) {
+          return serializePayload({ ...payload, entries, rendered, initialData: initialData.map((datum) => datumAt(datum, now)) })
+        }
+        return serializePayload({ ...payload, entries, rendered })
+      })
 
       // Whether the screen can be drawn here, and with which states of its resources.
       const drawable = Beyond.$match(beyond, {
@@ -328,20 +330,18 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Resources: ({ states }) => Option.some(states),
       })
       const written = yield* Match.valueTags(shell, {
-        Marked: (marked) => Effect.map(
-          Option.match(drawable, { onNone: () => Effect.succeedNone, onSome: (states) => drawViews(screen, states) }),
-          (drawn) => {
-            const regions = Option.match(drawn, { onNone: () => [], onSome: (one) => one.regions })
-            return {
-              regions,
-              parts: Shell.write(marked, {
-                html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
-                payload: serializePayload({ ...payload, rendered: Option.isSome(drawn), ...drawnWith(Option.isSome(drawn)) }),
-                tail: Shell.tailOf(late.length > 0, regions.length > 0),
-              }, nonce),
-            }
-          },
-        ),
+        Marked: (marked) => Effect.gen(function*() {
+          const drawn = yield* Option.match(drawable, { onNone: () => Effect.succeedNone, onSome: (states) => drawViews(screen, states) })
+          const regions = Option.match(drawn, { onNone: () => [], onSome: (one) => one.regions })
+          return {
+            regions,
+            parts: Shell.write(marked, {
+              html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
+              payload: yield* payloadFor(Option.isSome(drawn)),
+              tail: Shell.tailOf(late.length > 0, regions.length > 0),
+            }, nonce),
+          }
+        }),
         Parsed: (parsed) => Effect.gen(function*() {
           const dom = yield* parsed.parse
           const root = Option.fromNullishOr(dom.document.querySelector<HTMLElement>(parsed.root))
@@ -368,7 +368,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           for (const into of Option.toArray(root)) into.innerHTML = Option.getOrElse(html, () => "")
           return {
             regions: Arr.empty<RouteRegion>(),
-            parts: Shell.writeParsed(dom, serializePayload({ ...payload, rendered: Option.isSome(html), ...drawnWith(Option.isSome(html)) }), late.length > 0, nonce),
+            parts: Shell.writeParsed(dom, yield* payloadFor(Option.isSome(html)), late.length > 0, nonce),
           }
         }),
       })

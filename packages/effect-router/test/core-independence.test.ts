@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { parseSync } from "vite-plus"
+import { parseSync, Visitor } from "vite-plus"
 import { expect, it } from "vitest"
 
 const src = resolve(dirname(fileURLToPath(import.meta.url)), "../src")
@@ -18,26 +18,36 @@ const filesIn = (dir: string): ReadonlyArray<string> =>
 /** Every module a source names, as the parser reads them. A dynamic import of an
  * expression names no module: only a string one is kept, its quotes taken off. */
 const importsIn = (fileName: string, code: string): ReadonlyArray<string> => {
-  const { module } = parseSync(fileName, code)
-  return [
-    ...module.staticImports.map(({ moduleRequest }) => moduleRequest.value),
-    ...module.staticExports.flatMap(({ entries }) => entries.flatMap(({ moduleRequest }) => moduleRequest ? [moduleRequest.value] : [])),
-    ...module.dynamicImports.map(({ moduleRequest }) => code.slice(moduleRequest.start, moduleRequest.end))
-      .flatMap((text) => /^(["'`])([^"'`]*)\1$/.exec(text)?.slice(2, 3) ?? [text]),
-  ]
+  const imports: Array<string> = []
+  new Visitor({
+    ImportDeclaration: ({ source }) => { imports.push(source.value) },
+    ExportAllDeclaration: ({ source }) => { imports.push(source.value) },
+    ExportNamedDeclaration: ({ source }) => { if (source) imports.push(source.value) },
+    TSImportType: ({ source }) => { imports.push(source.value) },
+    TSExternalModuleReference: ({ expression }) => { imports.push(expression.value) },
+    ImportExpression: ({ source }) => {
+      if (source.type === "Literal" && typeof source.value === "string") imports.push(source.value)
+      if (source.type === "TemplateLiteral" && source.expressions.length === 0) {
+        const value = source.quasis[0]?.value.cooked
+        if (value != null) imports.push(value)
+      }
+    },
+  }).visit(parseSync(fileName, code).program)
+  return imports
 }
 const importsOf = (file: string) => importsIn(file, readFileSync(file, "utf8"))
 
 /** Whether a module named from `file` is the retaining cache. */
-const isCache = (file: string, specifier: string) =>
-  specifier.startsWith(".")
-    ? [resolve(dirname(file), specifier)].some((target) => target === cache || target.startsWith(cache + "/"))
-    : specifier === "effect-router/cache" || specifier.startsWith("effect-router/cache/")
+const isCache = (file: string, specifier: string) => {
+  if (!specifier.startsWith(".")) return specifier === "effect-router/cache" || specifier.startsWith("effect-router/cache/")
+  const target = resolve(dirname(file), specifier)
+  return target === cache || target.startsWith(cache + "/")
+}
 
 it("reads imports however they are written", () => {
   const sample = join(src, "sample.ts")
-  const written = `import './cache/Memory'\nexport * from "./cache"\nconst lazy = () => import('effect-router/cache')\n`
-  expect(importsIn(sample, written).map((specifier) => isCache(sample, specifier))).toEqual([true, true, true])
+  const written = `import './cache/Memory'\nexport * from "./cache"\nconst lazy = () => import('effect-router/cache')\ntype Adapter = import('effect-router/cache').Adapter\n`
+  expect(importsIn(sample, written).map((specifier) => isCache(sample, specifier))).toEqual([true, true, true, true])
 })
 
 it("no module outside effect-router/cache imports it", () => {

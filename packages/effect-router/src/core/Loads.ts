@@ -14,6 +14,11 @@ export interface Starting {
   readonly onLoad?: ((fiber: Fiber.Fiber<unknown, unknown>) => void) | undefined
 }
 
+/** A refresh can only share work that began after the change it is refreshing. */
+export const BeforeRefresh = Context.Reference<WeakSet<Fiber.Fiber<unknown, unknown>> | undefined>(
+  "effect-router/BeforeRefresh", { defaultValue: () => undefined },
+)
+
 /** The loads of one session. */
 export interface LoadSession {
   /** The load of the key in flight, if one is. */
@@ -22,6 +27,8 @@ export interface LoadSession {
   readonly loading: (key: string) => boolean
   /** How many loads run now, those replaced still ending included. */
   readonly size: () => number
+  /** Producers already running when a refresh begins, even if another reader joins later. */
+  readonly pending: () => WeakSet<Fiber.Fiber<unknown, unknown>>
   /** Starts the load of a key, in place of one in flight: `begin` runs first, in the
    * same step that makes the load the key's, and its result is the load's input. */
   readonly start: <A>(key: string, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) => Effect.Effect<Fiber.Fiber<Landed, unknown>>
@@ -87,6 +94,7 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
     inFlight: (key) => FiberMap.get(loads, key),
     loading: (key) => FiberMap.hasUnsafe(loads, key),
     size: () => running.size,
+    pending: () => new WeakSet(running),
     start,
     await: awaitLoad,
     interruptAll: Effect.acquireUseRelease(

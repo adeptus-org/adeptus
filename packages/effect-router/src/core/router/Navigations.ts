@@ -392,7 +392,20 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     // period. Keep claims until the screen that follows these keys is on display.
     const keys = new Set(branch.filter((at) => !at.keyError).map((at) => dataKeyOf(at, url)))
     const retainInputs = () => store.retainWhile((key) => keys.has(key))
-    yield* Scope.provide(attempt)(retainInputs())
+    const received = new Set<string>()
+    const expired = new Set<string>()
+    const listen = () => deps.following.listenBeforeCommit((names) => {
+      for (const key of names) {
+        if (received.has(key) && !branch.some((at) => deps.following.shows(at, key))) expired.add(key)
+      }
+    })
+    const catchExpired = Effect.suspend(() => {
+      if (!expired.size) return Effect.void
+      const stale = new Set(expired)
+      expired.clear()
+      return Effect.asVoid(Effect.forkIn(deps.following.refreshBehind(stale, true), generation().scope))
+    })
+    yield* Scope.provide(attempt)(Effect.andThen(retainInputs(), listen()))
     const first = request.initial === true
     const reloads = request.kind === "reload"
     const redirects = (request.info.redirects ?? 0) + 1
@@ -546,6 +559,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                   if (!published || now().screen.screenId !== ready.screen.screenId) return
                   yield* chain.startLayouts
                   yield* ready.start
+                  yield* catchExpired
                 }),
             }),
             // Only into the Loading screen it was started for.
@@ -554,7 +568,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         })
         // An immediate commit closes the attempt after drawing Loading. Its arrival
         // owns the claims until Ready is published or another screen interrupts it.
-        return commit({ screen: shownNow }, FiberSet.run(screenFibers, Effect.scoped(Effect.andThen(retainInputs(), arrive))), false)
+        return commit({ screen: shownNow }, FiberSet.run(screenFibers, Effect.scoped(Effect.andThen(listen(), Effect.andThen(retainInputs(), arrive)))), false)
       })
 
     // Kept at the origin: the URL does not move, and the link says why.
@@ -663,7 +677,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
         const behind = Bool.match(again, { onTrue: () => revalidate(found, url, ready.screen.screenId), onFalse: () => Effect.void })
         return commit(
           { screen: ready.screen, source },
-          Effect.andThen(chain.startLayouts, Effect.andThen(ready.start, behind)),
+          Effect.andThen(chain.startLayouts, Effect.andThen(ready.start, Effect.andThen(behind, catchExpired))),
           Option.isSome(inPlace),
         )
       })
@@ -683,7 +697,8 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       const activation = { reloads, keeps, first }
       const force = forced(found, url, activation) || Option.isSome(request.formData)
       const load = (pageForce: boolean) => loadChain({
-        layouts, found, url, first, formData: request.formData, keys, pageForce, layoutForce: (layout) => forced(layout, url, activation), restored,
+        layouts, found, url, first, formData: request.formData, keys,
+        received: (key) => { received.add(key) }, pageForce, layoutForce: (layout) => forced(layout, url, activation), restored,
       })
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.

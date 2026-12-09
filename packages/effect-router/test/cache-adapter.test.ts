@@ -4,8 +4,13 @@
 // nothing for everything else.
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Query, Route, Router, Session } from "../src"
 import { Cache, Navigation, Store } from "../src/advanced"
+import { ServerPayload, ServerRouter } from "../src/server"
+import { Page, WebRouter } from "../src/web"
+import { DocumentShell, served } from "./support/served"
+import { payloadText } from "./support/html"
+import { routerOf } from "./support/router"
 
 /** The adapter: what keys were set to, by name, as the types their keys promise. */
 const keeping = (kept: Map<string, unknown>): Layer.Layer<Cache.Cache, never, never> =>
@@ -53,3 +58,40 @@ it("sets and updates by key, typed by it", () =>
     expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain("InvalidCacheWrite")
     expect(kept.get(key.name)).toBe(6)
   }).pipe(Effect.scoped, Effect.provide(Session.anonymous))))
+
+const publicResult = ({ data, keep, storable, lifetime, version, at, builtFrom }: Cache.Landed): Cache.Landed =>
+  ({ data, keep, storable, lifetime, version, at, builtFrom })
+
+const adapter = (resultOf: (answer: Cache.Landed, landing: Cache.Landing) => Cache.Landed) => Layer.effect(Cache.Cache, Effect.map(Cache.Cache, base => ({
+  ...base,
+  current: () => {
+    const current = base.current()
+    return {
+      ...current,
+      commit: (...args: Parameters<Cache.CacheSession["commit"]>) =>
+        Effect.map(current.commit(...args), Option.map((answer) => resultOf(answer, args[2]))),
+    }
+  },
+}))).pipe(Layer.provide(Cache.none))
+
+it.each([
+  { name: "direct dependencies from the adapter", cache: adapter(publicResult), queries: ["source"] },
+  { name: "transitive observations from a public adapter",
+    cache: adapter((answer, landing) => ({ ...publicResult(answer), inputs: landing.inputs ?? [...landing.reads.keys()] })),
+    queries: ["source", "origin"] },
+  { name: "transitive observations of the exact read", cache: Cache.none, queries: ["source", "origin"] },
+])("ships $name", async ({ cache, queries }) => {
+  const origin = Query.define("origin", { success: Schema.Number, fetch: () => Effect.succeed(1) })
+  const child = Query.define("source", { success: Schema.Number, fetch: () => Effect.orDie(origin.get({})) })
+  const parent = Query.define("total", { success: Schema.Number, fetch: () => Effect.orDie(child.get({})) })
+  const page = Route.define({ id: "page", load: () => Route.query(parent, {}) })
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/", route: page }]),
+    pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } } },
+  })
+  const shell = DocumentShell.layer('<html><body><main><!--router-view--></main><!--router-tail--></body></html>')
+  const handle = served(ServerRouter.handler(app, { cache }), shell)
+  const response = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(Session.anonymous)))
+  const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(await response.text()))
+  expect(payload.initialData?.[0]?.observes).toEqual({ queries })
+})

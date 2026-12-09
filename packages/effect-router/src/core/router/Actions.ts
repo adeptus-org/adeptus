@@ -37,7 +37,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   readonly tree: RouteTree<Rt, unknown, unknown, Layouts>
   readonly generation: () => Generation
   readonly guardBranch: Effect.Success<ReturnType<typeof Branches.make<Services>>>["guardBranch"]
-  readonly refreshBehind: Effect.Effect<void>
+  readonly refreshBehind: (expired: ReadonlySet<string>) => Effect.Effect<void>
   readonly runs: ReturnType<typeof Runs.make>
   readonly optimism: Optimism
 }): Effect.fn.Return<ActionRuntime<Rt | AsLayout<Layouts>>, never, Navigation | Cache | Loads | Scope.Scope> {
@@ -192,14 +192,16 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
               // optimistically names its own key too: the store never held it, and what
               // it held from before this save is old now.
               const own = Option.toArray(Option.as(optimistic, key))
-              yield* store.expire([...own, ...names])
+              const targets = [...own, ...names]
+              const expired = yield* Arr.match(targets, {
+                onEmpty: () => Effect.succeed<ReadonlyArray<string>>([]),
+                onNonEmpty: (names) => store.expire(names),
+              })
               yield* done
-              // Following loads again what of it is on screen (the keys matched by tags,
-              // and the names themselves, a visible no-store key included). An action
-              // that named nothing loads the whole screen again; a load of its own key
-              // that Following starts meanwhile is the same load (it began after the expiry).
+              // Following already refreshes the expired keys. A save with no list
+              // also refreshes the rest of this router's screen.
               yield* Effect.when(
-                Effect.forkIn(refreshBehind, owner.scope),
+                Effect.forkIn(refreshBehind(new Set([...own, ...expired])), owner.scope),
                 Effect.sync(() => isCurrent() && Option.isNone(named)),
               )
               return result

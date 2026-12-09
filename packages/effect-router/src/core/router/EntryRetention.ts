@@ -59,7 +59,7 @@ export const make = Effect.fnUntraced(function*(deps: {
         // One the entry cannot keep (its limit, a value it cannot clone) takes the
         // router's part away instead: an older copy is never drawn in its place.
         const kept = backend.setState({ ...base, [STATE_KEY]: { ...written, identity: MutableRef.get(identity) } })
-        if (!kept) backend.setState(Object.fromEntries(Object.entries(base).filter(([name]) => name !== STATE_KEY)))
+        if (kept === false) backend.setState(Object.fromEntries(Object.entries(base).filter(([name]) => name !== STATE_KEY)))
       }
     })
 
@@ -70,8 +70,7 @@ export const make = Effect.fnUntraced(function*(deps: {
 
   // The latest answer asked to be written to each place of an entry (its data, or a
   // resource of it): one whose encoder ends after a later one was asked writes nothing.
-  const latest = new Map<string, number>()
-  const asks = MutableRef.make(0)
+  const latest = new Map<string, object>()
 
   /** Writes an answer to the entry, encoded with its schema, while the screen, the
    * entry and the session it was shown in are still there once its encoder ends, and
@@ -82,20 +81,26 @@ export const make = Effect.fnUntraced(function*(deps: {
     merge: (own: OwnState, snapshot: Option.Option<Snapshot>) => Option.Option<OwnState>,
   ) {
     const place = `${href}\u0000${slot}`
-    const ask = MutableRef.incrementAndGet(asks)
-    latest.set(place, ask)
+    const ask = {}
     const here = () => now().screen.screenId === screenId && address(backend.currentUrl()) === href
     const session = MutableRef.get(identity)
     const entryId = backend.currentEntryId?.()
     const unmoved = () =>
       here() && MutableRef.get(identity) === session && backend.currentEntryId?.() === entryId && latest.get(place) === ask
-    const snapshot = yield* Option.match(Option.liftPredicate(answer, (answer) => answer.storable), {
-      onNone: () => Effect.succeed(Option.none<Snapshot>()),
-      onSome: (kept) => Effect.map(encoded(schema, kept.data), Option.map((value): Snapshot => ({ value, usableUntil: usableUntil(kept) }))),
-    })
-    // A value its encoder refuses is not written; one nobody may keep is taken away.
-    const written = Option.isSome(snapshot) || !answer.storable
-    yield* Effect.when(writeOwn(href, (own) => merge(own, snapshot)), Effect.sync(() => written && unmoved()))
+    yield* Effect.acquireUseRelease(
+      Effect.sync(() => latest.set(place, ask)),
+      () => Effect.gen(function*() {
+        const snapshot = yield* Option.match(Option.liftPredicate(answer, (answer) => answer.storable), {
+          onNone: () => Effect.succeed(Option.none<Snapshot>()),
+          onSome: (kept) => Effect.map(encoded(schema, kept.data), Option.map((value): Snapshot => ({ value, usableUntil: usableUntil(kept) }))),
+        })
+        const written = Option.isSome(snapshot) || !answer.storable
+        yield* Effect.when(writeOwn(href, (own) => merge(own, snapshot)), Effect.sync(() => written && unmoved()))
+      }),
+      () => Effect.sync(() => {
+        if (latest.get(place) === ask) latest.delete(place)
+      }),
+    )
   })
 
   /** The page's data, kept if its route persists and the screen still shows it. */
