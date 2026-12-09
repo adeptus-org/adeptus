@@ -40,7 +40,9 @@ export interface KeyRead {
   readonly key: string
   readonly keyError?: LoadDefect | undefined
   readonly staleMillis: number
-  readonly load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>
+  /** The load, with an abort signal for it, and whether the read forces it past what
+   * any cache holds (an HTTP cache too: `cache: "no-cache"`). */
+  readonly load: (signal: AbortSignal, force: boolean) => Effect.Effect<unknown, unknown, unknown>
   /** Keeps the value in the store's storage too, encoded with it. */
   readonly schema: Option.Option<Codec>
   readonly failure?: Query.Metadata
@@ -86,7 +88,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     // released then, not when the router stops, and its signal is aborted with it.
     // The loader or bound resource was selected from this match. The tree requires the
     // application's services and the guard pass adds the remaining ones for this branch.
-    const load = (signal: AbortSignal) => read.load(signal) as Effect.Effect<unknown, unknown, Services | Scope.Scope>
+    const load = (signal: AbortSignal) => read.load(signal, force) as Effect.Effect<unknown, unknown, Services | Scope.Scope>
     const task = Effect.scoped(Effect.flatMap(Effect.abortSignal, load).pipe(Effect.provide(servicesFor(found))))
     const codec = Option.getOrUndefined(read.schema)
     const contract = codec?.ast ?? found.route.descriptor
