@@ -1,10 +1,10 @@
 // What an action names in `invalidates` is made old when the action is saved, on
 // screen or not: a later visit never takes an answer from before the change as fresh.
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import type { RouterService, RoutesOfTree } from "../src"
 
@@ -93,24 +93,43 @@ describe("an action's invalidates, over a key on screen", () => {
       })))
 })
 
-describe("one save that makes the layout's key and the page's old", () => {
-  it("loads each again once: one refresh for the whole batch", () =>
+describe("the screen refresh after a save", () => {
+  it.each([
+    { reason: "the page and layout keys", names: ["shell", "page"] },
+    { reason: "a shared tag", names: ["collection"] },
+    { reason: "a visible resource's tag", names: ["details"] },
+    { reason: "a visible no-store key", names: ["page"], noStore: true },
+    { reason: "a tag with no visible entry", names: ["elsewhere"] },
+  ])("loads the page and layout once when the action invalidates $reason", ({ names, noStore }) =>
     Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const loads: Array<string> = []
-      const shell = Route.define({ id: "shell", key: () => "shell", staleTime: "1 hour", load: () => Effect.sync(() => (loads.push("shell"), "shell")) })
+      const detail = Query.define("test/action-invalidation/detail", {
+        success: Schema.String, tags: () => ["details"], staleTime: "1 hour", fetch: () => Effect.succeed("detail"),
+      })
+      const shell = Route.define({
+        id: "shell", key: () => "shell", tags: () => ["collection"], staleTime: "1 hour",
+        load: () => Effect.sync(() => (loads.push("shell"), "shell")),
+      })
       const page = Route.define({
         id: "page",
         key: () => "page",
-        staleTime: "1 hour",
-        load: () => Effect.sync(() => (loads.push("page"), "page")),
-        actions: ({ action }) => ({ save: action({ run: () => Effect.succeed("saved"), invalidates: () => ["shell", "page"] }) }),
+        tags: () => ["collection"],
+        freshness: "http",
+        load: ({ respond }) => Effect.sync(() => {
+          respond?.(new Headers({ "cache-control": noStore ? "no-store" : "max-age=3600" }))
+          loads.push("page")
+          return "page"
+        }),
+        resources: () => ({ detail: Route.query(detail, {}) }),
+        actions: ({ action }) => ({ save: action({ run: () => Effect.succeed("saved"), invalidates: () => names }) }),
       })
       const memory = yield* Navigation.makeMemory("https://app.test/s/p")
       const router = yield* Router.make({ routes: Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }]) }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* Effect.sleep("20 millis")
+      if (noStore) expect(Option.isNone(router.store.peek("page"))).toBe(true)
       loads.length = 0
       const data = new FormData()
       data.set("intent", "save")
