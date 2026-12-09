@@ -158,7 +158,8 @@ export interface Router<Rt extends AnyRoute> {
   /** Where a guard led the document's first screen instead (`Route.redirect`), if one
    * did: what a server answers with a 302. */
   readonly redirected: () => string | null
-  /** Runs an effect for the screen on display: it is interrupted when another takes its place. */
+  /** Runs an effect for the screen on display: it is interrupted when another screen
+   * (another `screenId`) takes its place, and lives on through updates in place. */
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
 }
 
@@ -449,7 +450,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       store,
       firstScreen: Deferred.await(firstDrawn),
       redirected: () => Option.getOrNull(MutableRef.get(firstRedirect)),
-      forScreen: (effect) => FiberSet.run(screenFibers, effect),
+      forScreen: (effect) => FiberSet.run(screens.forScreen, effect),
     }
     return router
   }).pipe(Effect.withSpan("Router.make"))
