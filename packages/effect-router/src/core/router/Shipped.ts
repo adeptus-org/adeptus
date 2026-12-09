@@ -80,18 +80,19 @@ export const make = Effect.fnUntraced(function*() {
     })
   /** Puts a query's entry a server shipped in the store, as the network's answer,
    * with the timing the server's answer had (an HTTP max-age, say), not the query's
-   * default, counted from when the page received it. With a version: only if the key
-   * is still at it. */
-  const adopt = (key: string, asked: AnyRouteQuery, { entry, receivedAt }: Received, value: unknown, ifVersion: Option.Option<string>) =>
-    Effect.andThen(
+   * default, counted from when the page received it. Only if the key is still at the
+   * version it had before the answer was decoded: a write made meanwhile is newer.
+   * True when it was put; only then is what it was built from told to the store. */
+  const adopt = (key: string, asked: AnyRouteQuery, { entry, receivedAt }: Received, value: unknown, ifVersion: string) =>
+    Effect.tap(
       store.adopt(key, value, {
         lifetime: entry.lifetime,
         receivedAt: Option.getOrUndefined(receivedAt),
         schema: asked.source.definition.success,
         tags: queryTags(asked),
-        ifVersion: Option.getOrUndefined(ifVersion),
+        ifVersion,
       }),
-      builtFromShipped(key, entry),
+      (put) => Effect.when(builtFromShipped(key, entry), Effect.succeed(put)),
     )
   // The first screen's data as a server's render shipped it: answered by the
   // network for this very response, so that screen draws it as it is, without
@@ -111,7 +112,7 @@ export const make = Effect.fnUntraced(function*() {
       Success: ({ value }) =>
         Effect.flatMap(decoded(Schema.toCodecJson(asked.source.definition.success), value), Option.match({
           onNone: (): Effect.Effect<Arrival> => Effect.succeed(missing),
-          onSome: (value): Effect.Effect<Arrival> => Effect.as(adopt(key, asked, received, value, Option.some(version)), adopted),
+          onSome: (value): Effect.Effect<Arrival> => Effect.as(adopt(key, asked, received, value, version), adopted),
         })),
       Failure: ({ error }) =>
         Effect.map(decoded(Schema.toCodecJson(asked.source.definition.error), error), Option.match({

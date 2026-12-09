@@ -416,6 +416,28 @@ describe("an older copy the browser held never wins over the server's answer", (
     })))
 })
 
+describe("a cacheable entry the server shipped", () => {
+  it("a write made while it was being decoded is newer: it stays, and is drawn", () =>
+    run(Effect.gen(function*() {
+      cacheControl = "private, max-age=60"
+      const { payload } = yield* render("/p/a")
+      expect(payload.entries.map((entry) => entry.key)).toContain(keyOf("a"))
+      const store = yield* Store.make
+      const entered = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      holdDecode = Option.some({ entered, release })
+      const making = yield* Effect.forkChild(client("/p/a", hydrateOf(payload), { store }))
+      yield* Deferred.await(entered)
+      holdDecode = Option.none()
+      yield* store.set(Store.key<typeof Product.Type>(keyOf("a")), { slug: "a", name: "Written meanwhile", n: 9 })
+      yield* Deferred.succeed(release, undefined)
+      const { router } = yield* Fiber.join(making)
+      yield* router.firstScreen
+      expect(Option.getOrNull(store.peek(keyOf("a")))?.data).toMatchObject({ name: "Written meanwhile" })
+      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: { name: "Written meanwhile" } })
+    })))
+})
+
 describe("a navigation heard while the first screen is still being had", () => {
   it("B, clicked while A's answer was decoded, is the screen: A never takes it after", () =>
     run(Effect.gen(function*() {
