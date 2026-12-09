@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Clock, Context, Data, Effect, Exit, Fiber, Match, MutableHashSet, Option, Scope } from "effect"
+import { Array as Arr, Clock, Context, Effect, Exit, Fiber, Match, MutableHashSet, Option, Scope } from "effect"
 import type { RouteId, ScreenId } from "../core/Ids"
 import * as Query from "../core/Query"
 import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../core/Route"
@@ -34,44 +34,13 @@ import type { Pending, Reply } from "./DocumentResponse"
 import { branchEntry, entryOf, failureOf, onceAnswers, RenderIds, secret, serializePayload, shipped, SPENT, tellRedacted } from "./RenderPayload"
 import type { Queried } from "./RenderPayload"
 import { datumAt, entryAt } from "./PayloadTiming"
-import type { PreparedEntry } from "./PayloadTiming"
 import { loadingResources, writeScreen } from "./RenderScreen"
 import type { DocumentScreen, Drawn, ResourceStates, RouteRegion } from "./RenderScreen"
 import { unlessInterrupted } from "./Request"
 import type { HandlerOptions } from "./HandlerOptions"
 import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
-
-/** A screen's status when the app says none. */
-const statusOf: { readonly [Kind in ServerPayload["screen"]]: number } = {
-  NotFound: 404,
-  Invalid: 400,
-  Failed: 500,
-  Loading: 200,
-  Ready: 200,
-}
-
-/** A guard's refusal: an error of its own is 403, a defect 500. */
-const refusalStatus = (cause: Cause.Cause<unknown>) =>
-  Bool.match(Cause.hasFails(cause), { onTrue: () => 403, onFalse: () => 500 })
-
-/** What a first screen has besides its data: nothing the server draws (it is loading,
- * or its address is none of a route's), the failure of its load, or the states of its
- * resources, with the entries shipped now and those that follow. */
-type Beyond = Data.TaggedEnum<{
-  Nothing: {}
-  Failed: { readonly entry: Option.Option<ShippedEntry> }
-  Resources: {
-    readonly states: ReadonlyMap<RouteId, ResourceStates>
-    readonly entries: ReadonlyArray<PreparedEntry>
-    readonly pending: ReadonlyArray<Pending>
-  }
-}>
-const Beyond = Data.taggedEnum<Beyond>()
-
-const nothingMore: Effect.Effect<Beyond> = Effect.succeed(Beyond.Nothing())
-
-const sameKey = (a: { readonly key: string }, b: { readonly key: string }) => a.key === b.key
+import { Beyond, nothingMore, refusalStatus, sameKey, statusOf } from "./ScreenOutcome"
 
 /**
  * The page for a request, run in the request's scope, with its history and its store.

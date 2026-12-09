@@ -14,14 +14,17 @@ import { viewKeys } from "../core/router/Addresses"
 import type { Router } from "../core/Router"
 import type { LayoutScreen, RouterState } from "../core/router/State"
 import { detached } from "../core/services"
-import { voidTags } from "../renderer/Html"
-import { slotAttributes, viewScope, withChildSlot } from "../renderer/Markers"
+import { viewScope, withChildSlot } from "../renderer/Markers"
 import type { ViewKind } from "../renderer/Markers"
 import { ViewRenderer } from "../renderer/ViewRenderer"
-import { Dom, isElement, isFocusable, isParent } from "./Dom"
+import { Dom, isFocusable } from "./Dom"
 import * as Marks from "./Marks"
+import { findMark, outletMark, slotMark } from "./OutletMarks"
+import type { Mark } from "./OutletMarks"
+import { nothing, viewsOn } from "./OutletScreen"
+import type { Applied, Frame, LayoutDrawn, Level, OnScreen, Stopped } from "./OutletScreen"
 import { contentOf, FramePlan, plan, Plan, told } from "./OutletPlan"
-import type { Content, Fallbacks, MountedFrame, MountedLayout, MountedPage } from "./OutletPlan"
+import type { Content, Fallbacks } from "./OutletPlan"
 
 /** How the outlet draws: the app's own views for what a route does not draw itself
  * (`Fallbacks`), and what it does around a screen. */
@@ -35,90 +38,6 @@ export interface OutletOptions<E = unknown> extends Fallbacks<E> {
    * milliseconds. Defaults to 100 ms. */
   readonly pendingAfter?: Duration.Input | undefined
 }
-
-/** A layout in the document: where its page goes, and what it listens to. */
-interface Level<Rt extends AnyRoute> extends MountedLayout {
-  readonly own: Listeners<Rt>
-  readonly outlet: HTMLElement
-  /** What its view shows of its route: told when it is another. */
-  readonly content: Content
-}
-
-/** A layout as it was drawn: by its view, or as nothing around its pages. */
-interface LayoutDrawn {
-  readonly standIn: boolean
-  readonly node: Node
-}
-
-/** The route's own frame around the page's state, kept while the state changes. */
-interface Frame<Rt extends AnyRoute> extends MountedFrame {
-  readonly own: Listeners<Rt>
-  readonly slot: HTMLElement
-}
-
-/** The page in the document. */
-interface Page<Rt extends AnyRoute> extends MountedPage {
-  readonly own: Listeners<Rt>
-}
-
-/**
- * What the outlet has on screen, as one value: each state of the router makes the
- * next one from it (`apply`), and nothing of it is changed in place. It is what the
- * decision reads too (`OutletPlan.Mounted`), each view with what it listens to.
- */
-interface OnScreen<Rt extends AnyRoute> {
-  readonly levels: ReadonlyArray<Level<Rt>>
-  readonly frame: Option.Option<Frame<Rt>>
-  readonly page: Option.Option<Page<Rt>>
-}
-
-const nothing = <Rt extends AnyRoute>(): OnScreen<Rt> => ({ levels: [], frame: Option.none(), page: Option.none() })
-
-/** Every view on screen, with what it listens to. */
-const viewsOn = <Rt extends AnyRoute>(on: OnScreen<Rt>) => [...on.levels, ...Option.toArray(on.frame), ...Option.toArray(on.page)]
-
-/** Where the outlet stopped when a view threw: what is on screen by then, and what was thrown. */
-interface Stopped<Rt extends AnyRoute> {
-  readonly shown: OnScreen<Rt>
-  readonly error: unknown
-}
-
-/** What doing a plan comes to: what is on screen after it, or where it stopped. */
-type Applied<Rt extends AnyRoute> = Result.Result<OnScreen<Rt>, Stopped<Rt>>
-
-// Where a view's children go -----------------------------------------------------
-
-/** An element a view marks for what the outlet puts inside it. */
-interface Mark {
-  readonly attribute: string
-  readonly missing: (routeId: RouteId) => string
-}
-
-/** Where a route's frame puts its state. */
-const slotMark: Mark = {
-  attribute: slotAttributes.frame,
-  missing: (routeId) => `The layout of ${routeId} has no element marked data-router-slot; its state goes at its end.`,
-}
-
-/** Where a layout puts its pages. */
-const outletMark: Mark = {
-  attribute: slotAttributes.outlet,
-  missing: (routeId) => `Layout ${routeId} has no element marked data-router-outlet; its pages go at its end.`,
-}
-
-const canHoldView = (element: Element): boolean => !voidTags.has(element.localName)
-
-/** The first marked container, including the root. A void element cannot hold the child view. */
-const findMark = (node: Option.Option<Node>, mark: Mark): Option.Option<HTMLElement> =>
-  Option.flatMap(node, (at) =>
-    Option.orElse(
-      Option.filter(Option.liftPredicate(at, isHtmlElement), (element) => element.hasAttribute(mark.attribute) && canHoldView(element)),
-      () => Option.flatMap(Option.liftPredicate(at, isParent), (parent) =>
-        Arr.findFirst(Array.from(parent.querySelectorAll<HTMLElement>(`[${mark.attribute}]`)), canHoldView)),
-    ))
-
-/** An element of the page's markup, as the outlet places its pages in. */
-const isHtmlElement = (node: Node): node is HTMLElement => isElement(node)
 
 /**
  * Draws each route's `view`, `errorView` or `loadingView` into `outlet`, inside

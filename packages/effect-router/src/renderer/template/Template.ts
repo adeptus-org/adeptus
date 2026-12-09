@@ -1,18 +1,25 @@
-import { Array as Arr, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Record, Result, Schema } from "effect"
+import { Effect, Match, MutableRef, Option, Record, Result, Schema } from "effect"
 import type { AnyRoute, Resources, ResourceState } from "../../core/Route"
 import { routeResources } from "../../core/Route"
 import { isRouteQuery, queryOfResource } from "../../core/RouteQuery"
 import { LoadFailed } from "../../core/errors"
 import type { DescribedView, ReadyProps, ServerProps, ViewTools } from "../View"
 import { RendererFamily, viewFamily } from "../View"
-import { voidTags } from "../Html"
-import { htmlOf, writeView } from "./TemplateHtml"
-import { RegionId, regionAttributes, RenderId } from "../Markers"
+import { writeView } from "./TemplateHtml"
+import { RenderId } from "../Markers"
 import type { ViewScope } from "../Markers"
-import type { RegionWriter, RenderedView, ServerViewTarget } from "../ViewRenderer"
+import type { RenderedView, ServerViewTarget } from "../ViewRenderer"
 import { InvalidTemplate } from "./errors"
-import { AttributeName, Description, TagName } from "./Description"
-import type { Described, ElementDescription, Events, Ref, TextDescription } from "./Description"
+import { nodeOf, pageResources, Region } from "./Nodes"
+import type { Attributes, Child, Fragment, TemplateElement, TemplateNode, Text } from "./Nodes"
+export { nodeOf, Region } from "./Nodes"
+export type { Attr, Attributes, Child, Fragment, TemplateElement, TemplateNode, Text } from "./Nodes"
+import { describe, invalid } from "./Describe"
+export { describe } from "./Describe"
+export type { BranchCache, Writing } from "./Describe"
+export { AttributeName, Description, TagName } from "./Description"
+export type { Described, ElementDescription, Events, Ref, TextDescription } from "./Description"
+
 
 /**
  * Templates: a view written as a tree of plain values (`ui.el`, `ui.stream`), which
@@ -27,19 +34,6 @@ import type { Described, ElementDescription, Events, Ref, TextDescription } from
 
 /** The family of the router's templates. */
 export const TemplateFamily = RendererFamily.make("effect-router/template")
-
-// What a template is written with -------------------------------------------------
-
-/** An attribute's value: `true` writes it empty, `false` leaves it out. */
-export type Attr = string | number | boolean
-
-/** `key`, `ref` and `on` belong to the browser renderer. All other entries are HTML attributes. */
-export interface Attributes {
-  readonly [name: string]: Attr | Ref | Events | undefined
-  readonly key?: string | number
-  readonly ref?: Ref
-  readonly on?: Events
-}
 
 type State = ResourceState<unknown, unknown>
 
@@ -74,54 +68,6 @@ class ResourceRef<A, E> {
     }
   }
 }
-
-export interface TemplateElement {
-  readonly _tag: "Element"
-  readonly tag: string
-  readonly attrs: Attributes
-  readonly children: ReadonlyArray<TemplateNode>
-}
-
-/** A resource's place: its state drawn now, and drawn again as it arrives. */
-export class Region {
-  readonly _tag = "Region"
-
-  constructor(
-    readonly attrs: Attributes,
-    private readonly source: { readonly name: string; readonly state: State },
-    readonly current: () => TemplateNode,
-    readonly patch: (state: State) => Effect.Effect<TemplateNode, InvalidTemplate>,
-  ) {
-    Object.freeze(this)
-  }
-
-  belongsTo(resources: ReadonlySet<object> | undefined): boolean { return resources?.has(this.source) === true }
-  get name() { return this.source.name }
-  get state() { return this.source.state }
-}
-
-export interface Text {
-  readonly _tag: "Text"
-  readonly text: string
-}
-
-/** Children with no element of their own: none at all, to draw nothing. */
-export interface Fragment {
-  readonly _tag: "Fragment"
-  readonly children: ReadonlyArray<TemplateNode>
-}
-
-export type TemplateNode = TemplateElement | Region | Text | Fragment
-
-/** What a template takes as a child: a node, or text (a number is its text). */
-export type Child = TemplateNode | string | number
-
-const nodeOf = (child: Child): TemplateNode =>
-  Match.value(child).pipe(
-    Match.when(Predicate.isString, (text): TemplateNode => ({ _tag: "Text", text })),
-    Match.when(Predicate.isNumber, (value): TemplateNode => ({ _tag: "Text", text: String(value) })),
-    Match.orElse((node) => node),
-  )
 
 type Branches<A, E> = {
   readonly loading: () => Child
@@ -183,162 +129,9 @@ export type TemplateUI = typeof ui
 
 export type TemplateScreen<P extends ViewTools> = ServerProps<P>
 
-// From a template to its description ------------------------------------------------
-
-/** A region's last drawn branch: kept while its state is the same, so a sibling's
- * change does not draw it again. */
-interface CachedBranch {
-  readonly state: State
-  readonly children: ReadonlyArray<Description>
-}
-export type BranchCache = MutableHashMap.MutableHashMap<RegionId, CachedBranch>
-
-/** What a state shows: compared by identity, as the router keeps it. */
-const shownOf: (state: State) => unknown = Match.valueTags({
-  Loading: () => undefined,
-  Ready: (ready) => ready.value,
-  Failed: (failed) => failed.error,
-})
-const sameState = (a: State, b: State): boolean => a === b || (a._tag === b._tag && shownOf(a) === shownOf(b))
-
-/** Where a description is written for: the render that adopts it, its scope within
- * that render (what its regions' ids begin with), and the branches it may keep. */
-export interface Writing {
-  readonly render: Option.Option<RenderId>
-  readonly prefix: string
-  readonly cache: Option.Option<BranchCache>
-}
-
-
-export { AttributeName, Description, TagName } from "./Description"
-export type { Described, ElementDescription, Events, Ref, TextDescription } from "./Description"
-
-const invalid = (reason: InvalidTemplate["reason"], detail: string) => new InvalidTemplate({ reason, detail })
-
-const decodeTag = (tag: string): Result.Result<TagName, InvalidTemplate> =>
-  Result.mapError(Schema.decodeUnknownResult(TagName)(tag), (issue) => invalid("UnsupportedTag", `${tag}: ${issue.message}`))
-const decodeAttribute = (name: string): Result.Result<AttributeName, InvalidTemplate> =>
-  Result.mapError(Schema.decodeUnknownResult(AttributeName)(name), (issue) => invalid("InvalidAttribute", `${name}: ${issue.message}`))
-
-/** What the browser renderer reads itself, never written as an attribute. */
-const ownedByRenderer: ReadonlySet<string> = new Set(["on", "ref", "key"])
-
-/** An attribute's value as HTML writes it: none for `false` and for what is not one. */
-const written = (value: Attributes[string]): Option.Option<string> =>
-  Match.value(value).pipe(
-    Match.when(true, () => Option.some("")),
-    Match.when(Predicate.isString, (text) => Option.some(text)),
-    Match.when(Predicate.isNumber, (number) => Option.some(String(number))),
-    Match.orElse(() => Option.none()),
-  )
-
-const attributesOf = (attrs: Attributes): Result.Result<Readonly<Record<string, string>>, InvalidTemplate> =>
-  Result.map(
-    Result.all(
-      Object.entries(attrs)
-        .filter(([name]) => !ownedByRenderer.has(name))
-        .flatMap(([name, value]) => Option.toArray(Option.map(written(value), (text) => [name, text] as const)))
-        .map(([name, text]) => Result.map(decodeAttribute(name), (checked) => [checked, text] as const)),
-    ),
-    (entries) => ({
-      ...Object.fromEntries(entries),
-      ...Option.match(Option.fromNullishOr(attrs.key), {
-        onNone: () => Record.empty<string, string>(),
-        onSome: (key) => ({ "data-router-key": String(key) }),
-      }),
-    }),
-  )
-
-/** Children as the wire has them: nothing for an empty text, fragments opened, and
- * adjacent texts joined, as the HTML parser joins them. */
-const isText = (node: Description): node is TextDescription => node._tag === "Text"
-const joined = (children: ReadonlyArray<Description>): ReadonlyArray<Description> =>
-  Arr.reduce(children.filter((child) => !isText(child) || child.text !== ""), Arr.empty<Description>(), (done, child) =>
-    Option.match(
-      Option.all({ previous: Option.flatMap(Arr.last(done), (last) => Option.liftPredicate(last, isText)), next: Option.liftPredicate(child, isText) }),
-      {
-        onNone: () => [...done, child],
-        onSome: ({ previous, next }) => [...done.slice(0, -1), { _tag: "Text" as const, text: previous.text + next.text }],
-      },
-    ))
-
-/**
- * Describes a template for a writing: each element's name and attributes checked,
- * each region given its id, its state drawn (or its branch kept, if the cache holds it
- * for the same state), and its writer for the HTML sent later. A region inside another
- * is refused: the late patch of the outer one would drop the inner one.
- */
-export const describe = (root: TemplateElement, writing: Writing): Result.Result<Described, InvalidTemplate> => {
-  const occurrences = MutableHashMap.empty<string, number>()
-  const regions: Array<RegionWriter> = []
-  const used = new Set<RegionId>()
-
-  const visitAll = (nodes: ReadonlyArray<TemplateNode>, inRegion: boolean): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
-    Result.map(Result.all(nodes.map((node) => visit(node, inRegion))), (each) => joined(each.flat()))
-
-  const element = (node: TemplateElement, inRegion: boolean): Result.Result<ElementDescription, InvalidTemplate> =>
-    Result.flatMap(
-      Result.all({ tag: decodeTag(node.tag), attributes: attributesOf(node.attrs), children: visitAll(node.children, inRegion) }),
-      ({ tag, attributes, children }) =>
-        Result.liftPredicate(
-          { _tag: "Element" as const, tag, attributes, children, ref: Option.fromNullishOr(node.attrs.ref), on: node.attrs.on ?? {} },
-          (described) => !voidTags.has(described.tag) || described.children.length === 0,
-          () => invalid("VoidChildren", tag),
-        ),
-    )
-
-  const region = (node: Region): Result.Result<ElementDescription, InvalidTemplate> => {
-    const name = node.name
-    if (!node.belongsTo(pageResources.get(root))) return Result.fail(invalid("UnknownResource", name))
-    const state = node.state
-    const occurrence = Option.getOrElse(MutableHashMap.get(occurrences, name), () => 0)
-    MutableHashMap.set(occurrences, name, occurrence + 1)
-    const id = RegionId.make([...Option.toArray(Option.liftPredicate(writing.prefix, (prefix) => prefix !== "")), `r${occurrence}-${encodeURIComponent(name)}`].join("/"))
-    used.add(id)
-    const branch = (child: TemplateNode) => visitAll([child], true)
-    regions.push({ name, id, html: (next) => Effect.flatMap(node.patch(next), (child) =>
-      Effect.fromResult(Result.map(branch(child), (children) => children.map((desc) => htmlOf(desc)).join("")))) })
-    const kept = Option.filter(
-      Option.flatMap(writing.cache, (cache) => MutableHashMap.get(cache, id)),
-      (cached) => sameState(cached.state, state),
-    )
-    const children = Option.match(kept, {
-      onSome: (cached) => Result.succeed(cached.children),
-      onNone: () => Result.tap(branch(node.current()), (drawn) => {
-        for (const cache of Option.toArray(writing.cache)) MutableHashMap.set(cache, id, { state, children: drawn })
-      }),
-    })
-    return Result.flatMap(
-      element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, ...regionAttributes(writing.render, id, state._tag) }, children: [] }, true),
-      (wrapper) => Result.map(children, (drawn) => ({ ...wrapper, children: drawn })),
-    )
-  }
-
-  const visit = (node: TemplateNode, inRegion: boolean): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
-    Match.valueTags(node, {
-      Text: (text) => Result.succeed([{ _tag: "Text" as const, text: text.text }]),
-      Fragment: (fragment) => visitAll(fragment.children, inRegion),
-      Element: (el) => Result.map(element(el, inRegion), (described) => [described]),
-      Region: (inner) =>
-        Result.map(
-          Result.flatMap(Result.liftPredicate(inner, () => !inRegion, () => invalid("NestedRegion", inner.name)), region),
-          (described) => [described],
-        ),
-    })
-
-  return Result.map(element(root, false), (node) => {
-    // A region no longer drawn takes its kept branch with it.
-    for (const cache of Option.toArray(writing.cache)) {
-      for (const id of Array.from(MutableHashMap.keys(cache)).filter((one) => !used.has(one))) MutableHashMap.remove(cache, id)
-    }
-    return { node, regions }
-  })
-}
-
 // Templates ------------------------------------------------------------------------
 
 /** What a template is given: its route's input with each resource named for `ui.stream`. */
-const pageResources = new WeakMap<TemplateElement, ReadonlySet<object>>()
 
 const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>) => {
   // Standalone renderer calls supply their own props and use the declared route.
