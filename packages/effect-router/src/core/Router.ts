@@ -26,8 +26,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import { Store } from "./Store"
-import { SnapshotStamp } from "./Store"
-import type { CacheRead, Codec, StoreShape } from "./Store"
+import type { CacheRead, StoreShape } from "./Store"
 import * as Query from "./Query"
 import { holdsRedacted } from "./redacted"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "./ServerPayload"
@@ -47,7 +46,6 @@ import {
   InvalidRoutes,
   NavigationAborted,
   RedirectLoop,
-  ResourceNotAQuery,
   RouteNotFound,
   ViewUnavailable,
   ActionError,
@@ -61,9 +59,7 @@ import type { Chain, Resource } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 import type { AnyRouteQuery } from "./RouteQuery"
 import { layoutsOf, Screen } from "./router/State"
-import { actionKeyOf, address, dataKeyOf, pathOf, resourceKeyOf } from "./router/Addresses"
-import { ownState, STATE_KEY } from "./router/Entry"
-import type { OwnState, Snapshot } from "./router/Entry"
+import { actionKeyOf, address, dataKeyOf, pathOf } from "./router/Addresses"
 import { loadErrorOf, placementOf } from "./router/Failures"
 import { keepShown, reportBackground, reportDrawFailure } from "./router/Background"
 import * as Screens from "./router/Screens"
@@ -74,12 +70,14 @@ import * as Owners from "./router/Owners"
 import type { Owner } from "./router/Owners"
 import * as Branches from "./router/Branches"
 import * as Loads from "./router/Loads"
-import { dataCodecOf, persistedCodecOf, queryAt, queryTags } from "./router/Loads"
-import type { KeyRead } from "./router/Loads"
+import { dataCodecOf, queryAt } from "./router/Loads"
 import * as Shipped from "./router/Shipped"
 import { Arrival } from "./router/Shipped"
+import * as ResourceReads from "./router/ResourceReads"
+import type { ResourceRead } from "./router/ResourceReads"
+import * as Persistence from "./router/Persistence"
 import type { Received } from "./router/Shipped"
-import { decoded, encoded } from "./router/Entry"
+import { decoded } from "./router/Entry"
 import type { Changed } from "./router/Screens"
 import { hasLayouts, isFresh, isScreen, loadedAgain, pageOf, partAt, shownAs, withPart } from "./router/Parts"
 import type {
@@ -279,9 +277,6 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     })
     const backend = yield* Navigation
     const store = yield* Store
-    // The clock of the app, taken once as the store takes its own: a snapshot's time is
-    // read against the clock that stamped it, whatever fiber asks.
-    const clock = yield* Clock.Clock
     const scope = yield* Scope.Scope
     // Whose data the store holds: the app's session says, the router follows it.
     const session = yield* SessionIdentity
@@ -373,42 +368,10 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       return owner
     }
 
-    /** What a resource is read with: a key's read, of the query it is. */
-    interface ResourceRead extends KeyRead<Services> {
-      readonly asked: AnyRouteQuery
-      readonly codec: Codec
-    }
 
-    const resourceRead = Effect.fnUntraced(function*(owner: Found, url: URL, name: string, resource: Resource) {
-      // Only queries: what the types say (`Route.query`), and the app's bug otherwise.
-      const asked = yield* Option.match(Option.liftPredicate(resource, isRouteQuery), {
-        onNone: () => Effect.die(new ResourceNotAQuery({ routeId: owner.route.id, resource: name })),
-        onSome: (asked) => Effect.succeed(asked),
-      })
-      const query = asked.source.definition
-      const encodedKey = yield* Effect.result(Query.entryKey(query, asked.args))
-      const key = Result.getOrElse(encodedKey, () => resourceKeyOf(dataKeyOf(owner, url), name))
-      const timed = Query.timedLoad(store, key, Query.queryTiming(query))
-      const read: ResourceRead = {
-        key,
-        staleMillis: query.staleMillis,
-        schema: Option.some(query.success),
-        codec: query.success,
-        asked,
-        tags: () => queryTags(asked),
-        freshness: timed.freshness,
-        load: (signal) =>
-          Effect.gen(function*() {
-            // Arguments that do not encode name no entry: nothing is loaded for them.
-            yield* Effect.orDie(Effect.fromResult(encodedKey))
-            const fetcher = yield* unsafeCoerce<Effect.Effect<Query.Fetcher<unknown, unknown, unknown>, never, Services>>(asked.source.fetcher)
-            // A query built from others: told when they change, as any read of it is.
-            return yield* timed.attempt((respond) =>
-              fetcher(asked.args, { signal, cache: Query.revalidating(store.knows(key)), respond }))
-          }),
-      }
-      return read
-    })
+
+    const resourceRead = yield* ResourceReads.make<Services>()
+    const { persistData, persistResource, keptData, seedFromEntry } = yield* Persistence.make({ identity, now, generation, resourceRead })
 
     /** A route's resources, started as soon as its data is here: beside whatever
      * else the commit waits for (a slow layout), not after it. Only into the store:
@@ -444,7 +407,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       /** The screen of the page it belongs to, or none for a layout's. */
       readonly page: Option.Option<ScreenId>
       readonly name: string
-      readonly read: ResourceRead
+      readonly read: ResourceRead<Services>
     }
 
     /** A level's resources, bound to the match that will be mounted: what each shows
@@ -646,153 +609,6 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     // Persist ---------------------------------------------------------------
 
-    /** Whether an entry's part of the router's was written for the session there is now. */
-    const mine = (own: OwnState) => (own.identity ?? "") === MutableRef.get(identity)
-
-    /** Merges into the router's part of the current entry's state, if that entry
-     * is still the one at `href`. */
-    const writeOwn = (href: string, patch: (own: OwnState) => Option.Option<OwnState>) =>
-      Effect.sync(() => {
-        const entry = backend.currentState()
-        const own = ownState(entry)
-        const next = Option.flatMap(
-          Option.liftPredicate(href, (href) => address(backend.currentUrl()) === href),
-          // Another session's part of the entry is not this one's to build on.
-          () => patch(Option.getOrElse(Option.liftPredicate(own, mine), (): OwnState => ({}))),
-        )
-        const base = Option.getOrElse(Option.liftPredicate(entry, Predicate.isObjectOrArray), () => ({}))
-        for (const written of Option.toArray(next)) {
-          backend.setState({ ...base, [STATE_KEY]: { ...written, identity: MutableRef.get(identity) } })
-        }
-      })
-
-    const persistSnapshot = Effect.fnUntraced(function*(
-      href: string, screenId: ScreenId, key: string, schema: Codec, data: unknown,
-      keep: boolean, merge: (own: OwnState, snapshot: Option.Option<Snapshot>) => Option.Option<OwnState>,
-    ) {
-      const here = () => now().screen.screenId === screenId && address(backend.currentUrl()) === href
-      /** The value as it is held now, encoded, goes to the entry: if nothing moved
-       * while its encoder ran (the session, the screen, the entry, the value itself). */
-      const stamped = (stamp: SnapshotStamp) =>
-        Effect.gen(function*() {
-          const owner = generation()
-          const entryId = backend.currentEntryId?.()
-          for (const value of Option.toArray(yield* encoded(schema, data))) {
-            const current = yield* store.isCurrent(key, stamp.version)
-            const unmoved = () =>
-              current && generation() === owner && now().screen.screenId === screenId && backend.currentEntryId?.() === entryId &&
-              Option.exists(store.snapshot(key, data), (again) => again.version === stamp.version)
-            yield* Effect.when(writeOwn(href, (own) => merge(own, Option.some({ ...stamp, value }))), Effect.sync(unmoved))
-          }
-        })
-      yield* Effect.when(
-        Effect.suspend(() =>
-          Option.match(Option.flatMap(Option.liftPredicate(key, () => keep), (key) => store.snapshot(key, data)), {
-            // A validation may revoke a previously cacheable response. A fresh document
-            // with memory-only versions must not restore its old copy from this entry.
-            onNone: () => Effect.when(writeOwn(href, (own) => merge(own, Option.none())), Effect.sync(() => Option.isNone(store.peek(key)))),
-            onSome: stamped,
-          })
-        ),
-        Effect.sync(here),
-      )
-    })
-
-    const persistData = Effect.fn("Router.persistData")(function*(found: Found, url: URL, screenId: ScreenId, key: string, data: unknown, keep: boolean) {
-      const href = address(url)
-      const shows = Option.exists(pageOf(now().screen), (page) => page.key === key)
-      for (const schema of Option.toArray(Option.filter(persistedCodecOf(found, url), () => shows))) {
-        yield* persistSnapshot(href, screenId, key, schema, data, keep, (own, snapshot) =>
-          Option.match(snapshot, {
-            onSome: (snapshot) => Option.some({ ...own, data: { href, key, ...snapshot } }),
-            onNone: () => Option.map(Option.liftPredicate(own, (own) => own.data !== undefined), ({ data: _, ...rest }) => rest),
-          }))
-      }
-    })
-
-    /** Kept with its query's own schema, if the route keeps what it shows. */
-    const persistResource = Effect.fn("Router.persistResource")(function*(route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, value: unknown) {
-      const key = read.key
-      for (const schema of Option.toArray(Option.liftPredicate(read.codec, () => route.persists))) {
-        yield* persistSnapshot(href, screenId, key, schema, value, true, (own, snapshot) =>
-          Option.match(snapshot, {
-            onSome: (snapshot) => Option.some({ ...own, resources: { ...own.resources, [name]: { ...snapshot, key } } }),
-            onNone: () =>
-              Option.map(
-                Option.filter(Option.fromUndefinedOr(own.resources), (resources) => Object.hasOwn(resources, name)),
-                ({ [name]: _, ...resources }) => ({ ...own, resources }),
-              ),
-          }))
-      }
-    })
-
-    /** The data an entry kept for this address, if it decodes and nothing has been
-     * written to its key since the snapshot was taken. */
-    const keptData = Effect.fn("Router.keptData")(function*(found: Found, url: URL, entryState: unknown) {
-      const own = ownState(entryState)
-      const key = dataKeyOf(found, url)
-      const asked = queryAt(found, url)
-      const byHttp = Option.match(asked, { onNone: () => found.route.freshness, onSome: (asked) => asked.source.definition.freshness }) === "http"
-      const kept = Option.all({ schema: persistedCodecOf(found, url), kept: Option.fromUndefinedOr(own.data) }).pipe(
-        // Taken for another session: never drawn for this one.
-        Option.filter(() => mine(own)),
-        Option.filter(({ kept }) => kept.href === address(url) && kept.key === key),
-        // What goes by HTTP is kept for as long as its response said: with nothing said, not at all.
-        Option.filter(({ kept }) => !(kept.usableUntil === undefined && byHttp)),
-        Option.filter(({ kept }) => !Option.exists(Option.fromNullishOr(kept.usableUntil), (until) => clock.currentTimeMillisUnsafe() >= until)),
-      )
-      return yield* Option.match(kept, {
-        onNone: () => Effect.succeedNone,
-        onSome: ({ schema, kept }) =>
-          Effect.gen(function*() {
-            const current = yield* store.isCurrent(key, kept.version)
-            const data = Option.flatten(yield* Effect.when(decoded(schema, kept.value), Effect.succeed(current)))
-            return Option.map(data, (data) => ({
-              key,
-              stamp: kept,
-              tags: Option.match(asked, { onNone: () => found.route.tagsOf(found.params, data, found.search), onSome: queryTags }),
-              data,
-            }))
-          }),
-      })
-    })
-
-    /** Puts what the entry holds into the cache as already stale, so it is drawn at
-     * once and loaded again behind it. Only where memory has nothing, and only what
-     * is not older than what has been written since. */
-    const seedFromEntry = Effect.fn("Router.seedFromEntry")(function*(found: Found, url: URL, entryState: unknown) {
-      return yield* Option.match(yield* keptData(found, url, entryState), {
-        onNone: () => Effect.succeed(false),
-        onSome: (kept) =>
-          Effect.gen(function*() {
-            const seeded = yield* store.seed(kept.key, kept.data, kept.stamp.version, kept.stamp, kept.tags)
-            yield* Effect.when(seedResources(found, url, kept.data, ownState(entryState)), Effect.succeed(seeded))
-            return seeded
-          }),
-      })
-    })
-    /** The same for the resources the entry kept of that data: each under the key
-     * its query has now, if the entry kept it under that one. */
-    const seedResources = (found: Found, url: URL, data: unknown, own: OwnState) => {
-      const kept = Object.entries(found.route.resourcesOf({ data, params: found.params, search: found.search }))
-        .filter(() => found.route.persists)
-        .flatMap(([name, resource]) =>
-          Option.toArray(Option.all({
-            raw: Option.fromUndefinedOr(own.resources?.[name]),
-            asked: Option.liftPredicate(resource, isRouteQuery),
-          })).map(({ raw, asked }) => ({ name, raw, asked })))
-        .filter(({ raw, asked }) => !(raw.usableUntil === undefined && asked.source.definition.freshness === "http"))
-      return Effect.forEach(kept, ({ name, raw, asked }) =>
-        Effect.gen(function*() {
-          for (const value of Option.toArray(yield* decoded(asked.source.definition.success, raw.value))) {
-            const read = yield* resourceRead(found, url, name, asked)
-            yield* Effect.when(
-              store.seed(read.key, value, raw.version, raw, queryTags(asked)),
-              Effect.succeed(raw.key === undefined || raw.key === read.key),
-            )
-          }
-        }), { discard: true })
-    }
 
     // Drawing ---------------------------------------------------------------
 
