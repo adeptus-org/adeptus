@@ -1,73 +1,18 @@
 import { Array as Arr, Context, Effect, Layer, Option } from "effect"
 import * as Query from "../../query/Query"
-import type * as Freshness from "../../cache/Freshness"
 import { fromPorts } from "../../store/Store"
 import { cacheFailureOwner, cacheOwner } from "../../cache/CacheKey"
-import type { CacheRead, Codec, Lifetime } from "../../store/Store"
+import type { CacheRead } from "../../store/Store"
 import { runLoader } from "../../route/Route"
-import { isDecoded } from "../../route/Route"
-import type { Chain } from "../../route/Route"
-import type { AnyRouteQuery } from "../../query/RouteQuery"
 import { dataKeyOf } from "./Addresses"
 import { asLoadError } from "../screen/Failures"
+import type { KeyRead } from "./Shapes"
+import { dataCodecOf, queryAt, queryTags } from "./Queries"
 import { Lifetimes, owned } from "../session/Generations"
 import { BranchServices } from "../session/Branches"
-import type { RouteId } from "../../Ids"
-import type { LoadDefect } from "../../errors"
 import type { Found, LoadErrorData } from "../screen/State"
 
-// What a route's address reads, and how it is read through the store: the one cache.
-
-/** What a query's entry answers to besides its key: the query, and its own tags. */
-export const queryTags = (asked: AnyRouteQuery): ReadonlyArray<string> =>
-  [Query.tagOf(asked.source.definition.name), ...asked.tags()]
-
-/** The query an address of a route reads, if the route reads one. */
-export const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
-/** The contract for the value, including ordinary routes that opt into sharing a memory key. */
-export const dataCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
-  Option.orElse(Option.map(queryAt(found, url), (asked) => asked.source.definition.success), () => Option.fromUndefinedOr(found.route.dataSchema))
-/** Query values may also be kept in the Store backing this router. */
-export const storageCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
-  Option.map(queryAt(found, url), (asked) => asked.source.definition.success)
-/** A history entry can restore the value only where the route opted into snapshots. */
-export const persistedCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
-  Option.filter(storageCodecOf(found, url), () => found.route.persists)
-
-/** What a key is read with: its load, its timing, its schema and its tags. */
-export interface KeyRead {
-  readonly owner: Found
-  readonly key: string
-  readonly keyError: Option.Option<LoadDefect>
-  readonly staleMillis: number
-  /** The load, with an abort signal for it, and whether the read forces it past what
-   * any cache holds (an HTTP cache too: `cache: "no-cache"`). */
-  readonly load: (signal: AbortSignal, force: boolean) => Effect.Effect<unknown, unknown, unknown>
-  /** Keeps the value in the store's storage too, encoded with it. */
-  readonly schema: Option.Option<Codec>
-  readonly failure?: Query.Metadata
-  readonly freshness: () => Option.Option<Freshness.Freshness>
-  readonly tags: (data: unknown) => ReadonlyArray<string>
-}
-
-/** The read a level of a Ready screen was drawn with: its key, its value, and whether
- * anybody may keep it (false for a `no-store` answer). */
-export interface LevelRead {
-  readonly routeId: RouteId
-  readonly key: string
-  readonly data: unknown
-  readonly keep: boolean
-  /** Whether its response lets anybody keep it. */
-  readonly storable: boolean
-  readonly version?: string | undefined
-  /** The time its answer had left as it was read, at `at`. */
-  readonly lifetime: Lifetime
-  readonly at: number
-  /** The keys its answer was built from. */
-  readonly builtFrom: ReadonlyArray<string>
-  /** Query keys observed by this revision of a one-shot read. */
-  readonly inputs?: ReadonlyArray<string>
-}
+// How a route's address and a resource's key are read through the store: the one cache.
 
 /** Reads a route's data and its resources' keys through the store, each load with its
  * level's services and the guarded scopes it borrows held until it ends. */
@@ -159,10 +104,6 @@ export const make = Effect.gen(function*() {
   }
   return { readKey, read }
 })
-
-/** The levels of a chain that load, outermost first: none if its page's address does not decode. */
-export const branchOf = (chain: Chain): Option.Option<ReadonlyArray<Found>> =>
-  Option.map(Option.liftPredicate(chain.page, isDecoded), (page) => [...chain.layouts, page])
 
 export type Loads = Effect.Success<typeof make>
 

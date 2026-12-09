@@ -7,8 +7,8 @@ import type { AnyRouteQuery } from "../../query/RouteQuery"
 import { fromPorts } from "../../store/Store"
 import type { Codec } from "../../store/Store"
 import { dataKeyOf, resourceKeyOf } from "../reads/Addresses"
-import { queryTags } from "../reads/Loads"
-import type { KeyRead } from "../reads/Loads"
+import { queryTags } from "../reads/Queries"
+import type { KeyRead } from "../reads/Shapes"
 import type { Found } from "../screen/State"
 
 /** What a resource is read with: a key's read, of the query it is. */

@@ -1,7 +1,7 @@
 import { Boolean as Bool, Context, Effect, Layer, Option } from "effect"
 import { fromPorts } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
-import { storageCodecOf, queryAt } from "./Loads"
+import { storageCodecOf, queryAt } from "./Queries"
 import type * as Shipped from "../firstscreen/Shipped"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import type { Found } from "../screen/State"

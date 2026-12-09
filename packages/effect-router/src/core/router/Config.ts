@@ -3,7 +3,7 @@ import type { Fiber, Option } from "effect"
 import type { ScreenId } from "../Ids"
 import type { MountedRoute } from "../route/Route"
 import type { CacheRead } from "../store/Store"
-import type { LevelRead } from "./reads/Loads"
+import type { LevelRead } from "./reads/Shapes"
 import type { LoadErrorData } from "./screen/State"
 
 // What the app chose for this router that the engine's pieces read: its routes, which

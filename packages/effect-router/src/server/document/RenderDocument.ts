@@ -5,7 +5,7 @@ import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../../core/
 import type { AnyRoute, AsLayout, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
 import { boundResource, queryOfResource } from "../../core/query/RouteQuery"
 import { makeInitial } from "../../core/router/Router"
-import type { LevelRead } from "../../core/router/reads/Loads"
+import type { LevelRead } from "../../core/router/reads/Shapes"
 import * as Renderer from "../../core/Renderer"
 import type { ServerPayload, ShippedEntry } from "../../core/ServerPayload"
 import { SessionIdentity } from "../../core/Session"
