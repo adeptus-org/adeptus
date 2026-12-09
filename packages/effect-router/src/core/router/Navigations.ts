@@ -10,6 +10,7 @@ import {
   Match as Matching,
   MutableRef,
   Option,
+  PubSub,
   Ref,
   Result,
   Scope,
@@ -392,19 +393,37 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     // period. Keep claims until the screen that follows these keys is on display.
     const keys = new Set(branch.filter((at) => !at.keyError).map((at) => dataKeyOf(at, url)))
     const retainInputs = () => store.retainWhile((key) => keys.has(key))
-    const received = new Set<string>()
+    // Each read of the destination received, at the turn it was received, and those made
+    // old after that and not yet shown: loaded again, past HTTP caches, once it shows them.
+    const received = new Map<string, number>()
     const expired = new Set<string>()
-    const listen = () => deps.following.listenBeforeCommit((names) => {
-      for (const key of names) {
-        if (received.has(key) && !branch.some((at) => deps.following.shows(at, key))) expired.add(key)
+    const heard = (events: ReadonlyArray<Following.ExpiredBefore>) => Effect.sync(() => {
+      for (const { keys, turn, shown } of events) {
+        for (const key of keys) {
+          const showing = branch.some((at) => shown.some((part) => part.params === at.params && part.keys.has(key)))
+          if ((received.get(key) ?? turn) < turn && !showing) expired.add(key)
+        }
       }
     })
-    const catchExpired = Effect.suspend(() => {
-      if (!expired.size) return Effect.void
-      const stale = new Set(expired)
-      expired.clear()
-      return Effect.asVoid(Effect.forkIn(deps.following.refreshBehind(stale, true), generation().scope))
-    })
+    const drain = (expiries: PubSub.Subscription<Following.ExpiredBefore>) => Effect.flatMap(PubSub.takeUpTo(expiries, Number.MAX_SAFE_INTEGER), heard)
+    // The keys made old while some scope of this navigation listens; what one heard is
+    // taken in before it stops listening.
+    const listening = MutableRef.make(Option.none<PubSub.Subscription<Following.ExpiredBefore>>())
+    // Each is judged against the screen as it was when the batch was heard.
+    const listen = () => Effect.flatMap(deps.following.listenBeforeCommit, (expiries) =>
+      Effect.acquireRelease(
+        Effect.sync(() => MutableRef.set(listening, Option.some(expiries))),
+        () => Effect.andThen(drain(expiries), Effect.sync(() => MutableRef.set(listening, Option.none()))),
+      ))
+    const catchExpired = Effect.andThen(
+      Effect.suspend(() => Option.match(MutableRef.get(listening), { onNone: () => Effect.void, onSome: drain })),
+      Effect.suspend(() => {
+        if (!expired.size) return Effect.void
+        const stale = new Set(expired)
+        expired.clear()
+        return Effect.asVoid(Effect.forkIn(deps.following.refreshBehind(stale, true), generation().scope))
+      }),
+    )
     yield* Scope.provide(attempt)(Effect.andThen(retainInputs(), listen()))
     const first = request.initial === true
     const reloads = request.kind === "reload"
@@ -698,7 +717,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       const force = forced(found, url, activation) || Option.isSome(request.formData)
       const load = (pageForce: boolean) => loadChain({
         layouts, found, url, first, formData: request.formData, keys,
-        received: (key) => { received.add(key) }, pageForce, layoutForce: (layout) => forced(layout, url, activation), restored,
+        received: (key) => { received.set(key, deps.following.turn()) }, pageForce, layoutForce: (layout) => forced(layout, url, activation), restored,
       })
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.
