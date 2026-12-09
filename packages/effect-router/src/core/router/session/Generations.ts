@@ -1,4 +1,4 @@
-import { Deferred, Effect, Fiber, MutableRef, Option, Scope } from "effect"
+import { Context, Deferred, Effect, Fiber, Layer, MutableRef, Option, Scope } from "effect"
 
 /** The work done for one session: what a change of session ends at once. */
 export interface Generation {
@@ -30,3 +30,8 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 export type Generations = Effect.Success<ReturnType<typeof make>>
+
+/** The router's generations: the work of the session on display, and a new one for the next. */
+export class Lifetimes extends Context.Service<Lifetimes, Generations>()("effect-router/router/Lifetimes") {}
+
+export const layer = Layer.effect(Lifetimes, make())

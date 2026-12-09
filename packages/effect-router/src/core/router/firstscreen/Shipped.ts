@@ -1,4 +1,4 @@
-import { Boolean as Bool, Clock, Deferred, Effect, Match as Matching, Option, Schema } from "effect"
+import { Boolean as Bool, Clock, Context, Deferred, Effect, Layer, Match as Matching, Option, Schema } from "effect"
 import type { Stream } from "effect"
 import { orSettle, settled, settleWhen } from "../../effect/Settled"
 import { LoadDefect, LoadFailed } from "../../errors"
@@ -218,3 +218,8 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 export type Shipped = Effect.Success<ReturnType<typeof make>>
+
+/** What a server's render shipped, as the engine asks it. */
+export class ShippedAnswers extends Context.Service<ShippedAnswers, Shipped>()("effect-router/router/ShippedAnswers") {}
+
+export const layer = Layer.effect(ShippedAnswers, make())

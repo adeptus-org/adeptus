@@ -1,4 +1,5 @@
-import { Option } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
+import { Lifetimes } from "./Generations"
 import type { Generation } from "./Generations"
 import type { ResourceRead } from "../resources/ResourceReads"
 import type { Found } from "../screen/State"
@@ -23,3 +24,8 @@ export const make = (generation: () => Generation) => {
     Array.from(mounted.get(part.params)?.resources.values() ?? []).flatMap((read) => Option.match(read.keyError, { onNone: () => [read.key], onSome: () => [] }))
   return { mounted, liveOwner, boundKeys }
 }
+
+/** The owners of the parts of the screen. */
+export class Owners extends Context.Service<Owners, ReturnType<typeof make>>()("effect-router/router/Owners") {}
+
+export const layer = Layer.effect(Owners, Effect.map(Lifetimes, ({ generation }) => make(generation)))
