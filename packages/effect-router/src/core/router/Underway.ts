@@ -1,0 +1,48 @@
+import { Effect, Match as Matching, MutableRef } from "effect"
+import { NavigationId } from "../Ids"
+import type { Decision } from "../../navigation/Navigation"
+
+// Navigations in the order they started, and those still under way: from their
+// decision until they are drawn, abandoned or given up. The router's own count; the
+// first screen does not.
+
+export const make = () => {
+  // One that started earlier than the last to take the screen never takes it after:
+  // a slow first load among them.
+  const started = MutableRef.make(0)
+  /** Numbers a navigation as it starts: the later the greater. */
+  const nextNavigation = (): NavigationId => NavigationId.make(MutableRef.incrementAndGet(started))
+  /** Whether no navigation started after this one. */
+  const isNewest = (id: NavigationId): boolean => id === MutableRef.get(started)
+
+  const undrawn = new Set<object>()
+  /** Whether nothing is being decided or drawn. */
+  const idle = (): boolean => undrawn.size === 0
+  /** Counts a navigation under way until `done` is run: once, however often it is. */
+  const underWay = (): Effect.Effect<void> => {
+    const one = {}
+    undrawn.add(one)
+    return Effect.sync(() => {
+      undrawn.delete(one)
+    })
+  }
+  /** A decision, counted as under way until what it decided is drawn or abandoned. */
+  const counted = (decision: Effect.Effect<Decision>): Effect.Effect<Decision> =>
+    Effect.suspend(() => {
+      const done = underWay()
+      return decision.pipe(
+        Effect.flatMap((decided) =>
+          Matching.valueTags(decided, {
+            Commit: (commit): Effect.Effect<Decision> =>
+              Effect.succeed({ ...commit, render: Effect.ensuring(commit.render, done), abandon: Effect.andThen(done, commit.abandon) }),
+            Cancel: (cancelled): Effect.Effect<Decision> => Effect.as(done, cancelled),
+          })
+        ),
+        Effect.onError(() => done),
+      )
+    })
+
+  return { nextNavigation, isNewest, idle, counted }
+}
+
+export type Underway = ReturnType<typeof make>
