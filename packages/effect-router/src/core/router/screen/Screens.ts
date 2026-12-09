@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Effect, Exit, Iterable, Match as Matching, MutableRef, Option, Result, Scope, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, Iterable, Layer, Match as Matching, MutableRef, Option, Result, Scope, SubscriptionRef } from "effect"
 import { RouteNotFound } from "../../errors"
 import { ScreenId } from "../../Ids"
 import { match } from "../../route/Route"
@@ -196,3 +196,9 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
 })
 
 export type Screens = Effect.Success<ReturnType<typeof make>>
+
+/** The router's state, as the pieces of its engine read and change it. One per router:
+ * `Router.make` builds it, nothing outside the package provides it. */
+export class ScreenState extends Context.Service<ScreenState, Screens>()("effect-router/router/ScreenState") {}
+
+export const layer = (routes: ReadonlyArray<MountedRoute>, initialUrl: URL) => Layer.effect(ScreenState, make(routes, initialUrl))

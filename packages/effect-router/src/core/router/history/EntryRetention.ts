@@ -1,7 +1,7 @@
-import { Array as Arr, Clock, Effect, MutableRef, Option, Predicate } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, MutableRef, Option, Predicate } from "effect"
 import { Navigation } from "../../../navigation/Navigation"
 import type { ScreenId } from "../../Ids"
-import type { MountedRoute, Resource } from "../../route/Route"
+import type { MountedRoute } from "../../route/Route"
 import { isRouteQuery } from "../../query/RouteQuery"
 import type { CacheRead, Codec, Lifetime } from "../../store/Store"
 import { address, dataKeyOf } from "../reads/Addresses"
@@ -9,8 +9,11 @@ import { decoded, encoded, ownState, STATE_KEY } from "./Entry"
 import type { OwnState, Snapshot } from "./Entry"
 import { persistedCodecOf, queryAt } from "../reads/Loads"
 import { pageOf } from "../screen/Parts"
+import { ResourceReading } from "../resources/ResourceReads"
 import type { ResourceRead } from "../resources/ResourceReads"
-import type { Found, State } from "../screen/State"
+import { ScreenState } from "../screen/Screens"
+import { SessionNow } from "../session/Identity"
+import type { Found } from "../screen/State"
 
 // What a route that persists (`persist: true`) keeps of its screen in its history
 // entry, for the session that wrote it, and what a return to that entry draws from
@@ -29,17 +32,15 @@ export interface Restored {
   readonly resources: ReadonlyMap<string, unknown>
 }
 
-export const make = Effect.fnUntraced(function*(deps: {
-  /** The session the router draws data of now. */
-  readonly identity: MutableRef.MutableRef<string>
-  readonly now: () => State
-  readonly resourceRead: (owner: Found, url: URL, name: string, resource: Resource) => Effect.Effect<ResourceRead>
-}) {
+export const make = Effect.fnUntraced(function*() {
   const backend = yield* Navigation
+  // The session the router draws data of now, the state, and how a resource is read.
+  const { identity } = yield* SessionNow
+  const { now } = yield* ScreenState
+  const { resourceRead } = yield* ResourceReading
   // The clock of the app, taken once: a snapshot's time is read against the clock
   // that wrote it, whatever fiber asks.
   const clock = yield* Clock.Clock
-  const { identity, now, resourceRead } = deps
   /** Whether an entry's part of the router's was written for the session there is now. */
   const mine = (own: OwnState) => (own.identity ?? "") === MutableRef.get(identity)
 
@@ -203,3 +204,8 @@ export const make = Effect.fnUntraced(function*(deps: {
 })
 
 export type EntryRetention = Effect.Success<ReturnType<typeof make>>
+
+/** What a route that persists keeps of its screen in its history entry. */
+export class EntryHistory extends Context.Service<EntryHistory, EntryRetention>()("effect-router/router/EntryHistory") {}
+
+export const layer = Layer.effect(EntryHistory, make())

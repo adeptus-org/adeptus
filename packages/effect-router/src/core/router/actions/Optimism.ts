@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Effect, HashMap, Match, Option, Ref, Semaphore } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, Match, Option, Ref, Semaphore } from "effect"
 import { Navigation } from "../../../navigation/Navigation"
 import type { RunId, ScreenId } from "../../Ids"
 import { pageOf } from "../screen/Parts"
@@ -196,3 +196,15 @@ export const make = Effect.fnUntraced(function*(deps: {
 })
 
 export type Optimism = Effect.Success<ReturnType<typeof make>>
+
+/** The optimistic changes shown over the screen's data, as the screen's reads consult them. */
+export class PendingChanges extends Context.Service<PendingChanges, {
+  readonly state: Overlays
+  readonly shownOver: (key: string, data: unknown) => Effect.Effect<unknown>
+  readonly arrived: (key: string) => Effect.Effect<void>
+  readonly reset: Effect.Effect<void>
+}>()("effect-router/router/PendingChanges") {}
+
+export const pendingLayer = Layer.effect(PendingChanges, Effect.map(overlays, (state) => ({
+  state, shownOver: shownOver(state), arrived: arrived(state), reset: reset(state),
+})))

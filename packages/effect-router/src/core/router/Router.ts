@@ -32,6 +32,9 @@ import * as Hydration from "./firstscreen/Hydration"
 import * as Navigations from "./navigation/Navigations"
 import * as FirstScreen from "./firstscreen/FirstScreen"
 import * as Sessions from "./session/Sessions"
+import * as ScreenWork from "./screen/ScreenWork"
+import * as Identity from "./session/Identity"
+import * as Config from "./Config"
 import type { LevelRead } from "./reads/Loads"
 import { formOf, intentOf } from "./actions/Actions"
 import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, State } from "./screen/State"
@@ -99,11 +102,26 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const scope = yield* Scope.Scope
     // Whose data the store holds: the app's session says, the router follows it.
     const session = yield* SessionIdentity
-    const identity = MutableRef.make(yield* session.current)
     /** Whether a screen's resources are delivered to it: not on a server's render. */
     const delivers = options.resources !== false
     const branchRegistry = yield* Branches.registry
-    const lifetimes = yield* Generations.make()
+    const initialUrl = backend.currentUrl()
+    // The engine's own services, built once for this router and only here: every piece
+    // reads the same state, and nothing outside the package can provide another.
+    const engine = yield* Layer.build(Layer.mergeAll(Owners.layer, Availability.layer, EntryRetention.layer).pipe(
+      Layer.provideMerge(Layer.mergeAll(
+        Screens.layer(routes, initialUrl),
+        Generations.layer,
+        ScreenWork.layer,
+        Identity.layer(yield* session.current),
+        Shipped.layer,
+        ResourceReads.layer,
+        Optimism.pendingLayer,
+        Config.layer({ delivers, onResourceStarted: options.onResourceStarted }),
+      )),
+    ))
+    const { identity } = Context.get(engine, Identity.SessionNow)
+    const lifetimes = Context.get(engine, Generations.Lifetimes)
     const { generation } = lifetimes
     yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
     // The app's services: what every route of the tree needs but what their guards give.
@@ -114,13 +132,12 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
     const operations = yield* Operations.make()
     const { abortAttempt } = operations
-    const screenFibers = yield* FiberSet.make<unknown, unknown>()
+    const { fibers: screenFibers } = Context.get(engine, ScreenWork.ScreenWork)
     // Runs what the history or the renderer starts from their own callbacks (a dropped
     // request, a renderer's update) in this scope, and ends with it. Detached: each
     // starts its own trace.
     const fork = yield* detached(FiberSet.makeRuntime<never>())
-    const initialUrl = backend.currentUrl()
-    const screens = yield* Screens.make(routes, initialUrl)
+    const screens = Context.get(engine, Screens.ScreenState)
     const { drawers, ref, now, modify, publishWith } = screens
 
     // Where a guard led the document's first screen instead, if one did.
@@ -128,7 +145,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
 
     // Guards ------------------------------------------------------------------
 
-    const { mounted, liveOwner, boundKeys } = Owners.make(generation)
+    const { mounted, liveOwner, boundKeys } = Context.get(engine, Owners.Owners)
     /** The last navigation to take the screen. */
     const shown = yield* Ref.make(0)
     const branches = yield* Branches.make({
@@ -149,14 +166,14 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     // Resources -------------------------------------------------------------
 
     // Late entries: see Shipped.
-    const shipped = yield* Shipped.make()
-    const availability = yield* Availability.make(shipped.first)
+    const shipped = Context.get(engine, Shipped.ShippedAnswers)
+    const availability = Context.get(engine, Availability.LevelAvailability)
     const { isReserved, awaitShipped } = shipped
 
-    const resourceRead = yield* ResourceReads.make()
+    const { resourceRead } = Context.get(engine, ResourceReads.ResourceReading)
     // The optimistic changes shown over the screen's data, which its reads consult.
-    const overlays = yield* Optimism.overlays
-    const entryRetention = yield* EntryRetention.make({ identity, now, resourceRead })
+    const { state: overlays } = Context.get(engine, Optimism.PendingChanges)
+    const entryRetention = Context.get(engine, EntryRetention.EntryHistory)
     const resources = yield* Resources.make({
       delivers,
       onResourceStarted: options.onResourceStarted,

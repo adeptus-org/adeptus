@@ -1,4 +1,4 @@
-import { Cause, Effect, Option, Result } from "effect"
+import { Cause, Context, Effect, Layer, Option, Result } from "effect"
 import * as Query from "../../query/Query"
 import { LoadDefect, ResourceNotAQuery } from "../../errors"
 import type { Resource } from "../../route/Route"
@@ -56,3 +56,10 @@ export const make = Effect.fnUntraced(function*() {
   })
   return resourceRead
 })
+
+export type ResourceReads = Effect.Success<ReturnType<typeof make>>
+
+/** How a resource of a mounted match is read. */
+export class ResourceReading extends Context.Service<ResourceReading, { readonly resourceRead: ResourceReads }>()("effect-router/router/ResourceReading") {}
+
+export const layer = Layer.effect(ResourceReading, Effect.map(make(), (resourceRead) => ({ resourceRead })))

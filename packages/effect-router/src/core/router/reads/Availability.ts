@@ -1,8 +1,9 @@
-import { Boolean as Bool, Effect, Option } from "effect"
+import { Boolean as Bool, Context, Effect, Layer, Option } from "effect"
 import { fromPorts } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
 import { storageCodecOf, queryAt } from "./Loads"
 import type * as Shipped from "../firstscreen/Shipped"
+import { ShippedAnswers } from "../firstscreen/Shipped"
 import type { Found } from "../screen/State"
 
 // What a level of a screen has at hand without the network, and which reads an
@@ -58,3 +59,8 @@ export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"
 })
 
 export type Availability = Effect.Success<ReturnType<typeof make>>
+
+/** What a level has at hand without the network. */
+export class LevelAvailability extends Context.Service<LevelAvailability, Availability>()("effect-router/router/Availability") {}
+
+export const layer = Layer.effect(LevelAvailability, Effect.flatMap(ShippedAnswers, (shipped) => make(shipped.first)))
