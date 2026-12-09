@@ -114,6 +114,9 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const shippedFirst = deps.shipped.first
   const { keepPendingRuns } = deps.runs
   const { catchUp } = deps.following
+  // The newest navigation that has marked its pending and origin: which one may mark
+  // them, apart from which one drew the screen (`shown`).
+  const marked = yield* Ref.make(0)
   /** What the renderer needs to draw a screen, got ready before it is committed. No
    * route (a page with no layouts), nothing to ask. */
   const prepare = (target: Target): Effect.Effect<void, ViewUnavailable> =>
@@ -649,8 +652,9 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
      * commit), or that already moved it and waits to draw (Back, a reload). */
     const waited = (load: (pageForce: boolean) => Effect.Effect<ChainLoaded>, force: boolean, fromEntry: boolean): Effect.Effect<Decision> =>
       Effect.gen(function*() {
-        // Only while no newer navigation has taken the screen: one held meanwhile (by a
-        // guard, say) that goes on after another page was drawn marks nothing on it.
+        // Only while no newer navigation has taken the screen, nor marked its own: one held
+        // meanwhile (by a guard, say) that goes on after another page was drawn, or while
+        // a newer one is still pending, marks nothing over it.
         yield* Effect.when(
           publish({
             pending: { href, key: Option.getOrNull(request.key), id },
@@ -658,7 +662,11 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
             // A newer navigation supersedes the one under way, and whatever failed before.
             origin: { id, phase: "pending", href, key: Option.getOrNull(request.key), source: request.source ?? null, error: null },
           }),
-          Effect.map(Ref.get(shown), (last) => last <= id),
+          Effect.flatMap(Ref.get(shown), (last) =>
+            Ref.modify(marked, (newest) => Bool.match(Math.max(last, newest) <= id, {
+              onTrue: () => [true, id] as const,
+              onFalse: () => [false, newest] as const,
+            }))),
         )
         // Start the data read before an immediately rejected import can cancel its waiter.
         const loadingData = yield* Effect.forkChild(load(force), { startImmediately: true })
