@@ -441,7 +441,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
       store,
       firstScreen: Deferred.await(firstDrawn),
       redirected: () => Option.getOrNull(MutableRef.get(firstRedirect)),
-      forScreen: (effect) => FiberSet.run(screens.forScreen, effect),
+      forScreen: screens.forScreen,
     }
     return router
   }).pipe(Effect.withSpan("Router.make"))

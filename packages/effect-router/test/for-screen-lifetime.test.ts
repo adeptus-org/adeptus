@@ -1,6 +1,6 @@
 // `router.forScreen` runs for as long as its screen: a change that keeps the screen
 // (a query changed in place) leaves it running; another screen ends it.
-import { Effect, Fiber, Layer, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
@@ -36,4 +36,34 @@ describe("work run for a screen", () => {
     })).pipe(
       Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
     ) as Effect.Effect<void, unknown, never>))
+
+  it("started for the new screen as soon as it is heard: the old screen's end leaves it running", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+      const one = Route.define({ id: "one", load: () => Effect.succeed("one") })
+      const two = Route.define({ id: "two", load: () => Effect.succeed("two") })
+      const memory = yield* Navigation.makeMemory("https://app.test/one")
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/one", route: one }, { path: "/two", route: two }]) }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      )
+      yield* Effect.sleep("10 millis")
+      // The old screen's work takes its time to end: its finalizer is still pending.
+      const ending = yield* Deferred.make<void>()
+      yield* router.forScreen(Effect.onInterrupt(Effect.never, () => Deferred.await(ending)))
+      const started = yield* Deferred.make<Fiber.Fiber<never>>()
+      const first = router.snapshot().screen.screenId
+      yield* Effect.forkScoped(Stream.runForEach(router.changes, (state) =>
+        Effect.when(
+          Effect.flatMap(router.forScreen(Effect.never), (work) => Deferred.succeed(started, work)),
+          Effect.succeed(state.screen._tag === "Ready" && state.screen.screenId !== first),
+        )))
+      yield* router.navigate("/two")
+      const work = yield* Deferred.await(started)
+      yield* Effect.sleep("10 millis")
+      yield* Deferred.succeed(ending, undefined)
+      yield* Effect.sleep("10 millis")
+      expect(work.pollUnsafe()).toBeUndefined()
+    })).pipe(
+      Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
+    )))
 })
