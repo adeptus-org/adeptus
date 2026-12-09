@@ -1,8 +1,9 @@
 import { Array as Arr, Deferred, Effect, Match as Matching, Option, Schema } from "effect"
+import type { Stream } from "effect"
 import { LoadError, LoadFailed } from "../errors"
 import type { RouteId } from "../Ids"
 import type { AnyRouteQuery } from "../RouteQuery"
-import type { ShippedEntry } from "../ServerPayload"
+import type { InitialDatum, ReceivedLate, ShippedEntry } from "../ServerPayload"
 import { Store } from "../Store"
 import { decoded } from "./Entry"
 import { queryTags } from "./Loads"
@@ -35,6 +36,27 @@ export interface Received {
   readonly receivedAt: Option.Option<number>
 }
 
+
+/** What a server's render shipped for the page (`ServerPayload`), as the router is given it. */
+export interface Hydrate {
+  readonly identity: string
+  readonly entries: ReadonlyArray<ShippedEntry>
+  /** When the page received them, by the clock the router runs on: their lifetimes
+   * count from then, not from when the router starts. From the start without it. */
+  readonly receivedAt?: number
+  /** The render they came from: a late entry of another is never adopted. */
+  readonly render?: string
+  /** Entries the server is still loading, sent later in `late`: the screen waits for
+   * them instead of asking for them, until `late` ends. */
+  readonly pending?: ReadonlyArray<{ readonly key: string; readonly query: string }>
+  /** Each with when it arrived, if the page said: from when the router took it otherwise. */
+  readonly late?: Stream.Stream<ReceivedLate>
+  /** The `no-store` answers the server drew the first screen with
+   * (`ServerPayload.initialData`): each answers its key for the first decision only,
+   * for every level that reads it, and is never kept (not in the store, its storage
+   * or the history entry). One that does not decode is loaded as any other. */
+  readonly initialData?: ReadonlyArray<InitialDatum>
+}
 
 /** What a server's render shipped, as this router takes it: the entries reserved until
  * they come, and the first screen's answers, failures and `no-store` values. */
