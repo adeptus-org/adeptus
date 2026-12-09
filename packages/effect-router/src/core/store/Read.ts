@@ -1,5 +1,5 @@
 import { Effect, MutableRef, Option, Schema } from "effect"
-import { cacheFailureOwner } from "../CacheKey"
+import { cacheFailureOwner, InvalidCacheWrite } from "../CacheKey"
 import { Lookup } from "../Cache"
 import type { CacheSession, Landed, VersionedRead } from "../Cache"
 import type { LoadSession } from "../Loads"
@@ -10,6 +10,17 @@ import type { ReadOptions } from "./Service"
 // A read, as the store makes it: what the cache answers, or the load of its key,
 // joined or started, whose answer the cache takes. One session's cache and loads,
 // pinned as the read starts.
+
+/** A load's answer that does not fit the schema it was read with dies with
+ * `InvalidCacheWrite`: it is never kept, nor loaded again in the hope of another. */
+const fitting = (name: string, options: ReadOptions, data: unknown): Effect.Effect<void> =>
+  Option.match(Option.fromNullishOr(options.schema), {
+    onNone: () => Effect.void,
+    onSome: (schema) => Schema.decodeUnknownEffect(Schema.toType(schema))(data).pipe(
+      Effect.catch((error) => Effect.die(new InvalidCacheWrite({ key: name, issue: error.message }))),
+      Effect.asVoid,
+    ),
+  })
 
 /** Reads through one session's cache and loads. */
 export const reader = (cache: CacheSession, loads: LoadSession) => {
@@ -22,6 +33,8 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
         key: name,
         complete: (completed) => MutableRef.set(report, Option.some(completed)),
       })
+      // What its own load brought must be of its own type, whatever the cache does with it.
+      yield* fitting(name, options, data)
       const heard = MutableRef.get(report)
       const reads = Option.getOrElse(Option.map(heard, (report) => report.reads), (): ReadonlyMap<string, string> => new Map())
       // What the attempt's response said, or the read's own word when it says nothing.

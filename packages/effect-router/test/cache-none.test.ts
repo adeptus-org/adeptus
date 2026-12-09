@@ -1,7 +1,6 @@
 // The cache that keeps nothing, a router's default: every read loads, one load per
 // key is still shared, and an expiry still reaches what a screen shows.
-import { Deferred, Effect, Fiber, Layer, MutableRef, Option, PubSub, Schema } from "effect"
-import type { Scope } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, MutableRef, Option, PubSub, Schema, Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
@@ -62,21 +61,34 @@ describe("Cache.none", () => {
       expect((yield* Fiber.join(reading)).data).toBe(2)
     })))
 
-  it("tells of an expiry the names asked for, and the keys a screen retains under a tag, while it retains them", () =>
+  it("tells of an expiry the names asked for and the keys known under them, and forgets them once nobody retains them", () =>
     run(Effect.gen(function*() {
       const store = yield* Store.Store
-      const visible = MutableRef.make(true)
-      yield* store.retainWhile((key) => MutableRef.get(visible) && key === "shown")
+      const watching = yield* Scope.make()
+      yield* store.retainWhile((key) => key === "shown").pipe(Scope.provide(watching))
       yield* store.read("shown", { ...options, load: Effect.succeed(1), tags: () => ["family"] })
       yield* store.read("hidden", { ...options, load: Effect.succeed(1), tags: () => ["family"] })
       const events = yield* store.expirations
-      expect(yield* store.expire(["family"])).toEqual(["shown"])
-      expect((yield* PubSub.take(events)).keys).toEqual(["family", "shown"])
-      MutableRef.set(visible, false)
+      expect([...yield* store.expire(["family"])].sort()).toEqual(["hidden", "shown"])
+      expect((yield* PubSub.take(events)).keys).toEqual(["family", "shown", "hidden"])
+      // Its last consumer gone: what nobody retains is forgotten.
+      yield* Scope.close(watching, Exit.void)
       expect(yield* store.expire(["family"])).toEqual([])
       // Nothing is held: what it would write is not written.
       yield* store.set(Store.key("shown", Schema.Number), 3)
       expect(Option.isNone(store.peek("shown"))).toBe(true)
+    })))
+
+  it("refuses two readers of one key with different schemas, as a cache that keeps would", () =>
+    run(Effect.gen(function*() {
+      const store = yield* Store.Store
+      const gate = yield* Deferred.make<void>()
+      const first = yield* Effect.forkChild(store.read("shared", { ...options, schema: Schema.Number, load: Effect.as(Deferred.await(gate), 1) }))
+      yield* Effect.yieldNow
+      const second = yield* Effect.exit(store.read("shared", { ...options, schema: Schema.String, load: Effect.succeed("one") }))
+      expect(Exit.isFailure(second) && Exit.hasDies(second)).toBe(true)
+      yield* Deferred.succeed(gate, undefined)
+      expect((yield* Fiber.join(first)).data).toBe(1)
     })))
 
   it("under a router, an action that names a tag reloads what the screen shows under it", () =>

@@ -48,8 +48,10 @@ export const make = Effect.fnUntraced(function*() {
       asked,
       tags: () => queryTags(asked),
       freshness: timed.freshness,
-      load: (signal) => timed.attempt((respond) =>
-        asked.fetch({ signal, cache: Query.revalidating(store.knows(key)), respond })),
+      // A forced read (a refresh after an action) asks the HTTP cache to check with the
+      // server, as one of a key a cache remembers does.
+      load: (signal, force) => timed.attempt((respond) =>
+        asked.fetch({ signal, cache: Query.revalidating(force || store.knows(key)), respond })),
     }
     return read
   })
