@@ -284,18 +284,20 @@ describe("Router over the memory backend", () => {
         expect(parent._tag === "Ready" && parent.data).toBe("item 30 (renamed)")
       })))
 
-  it("a snapshot older than what was written to its key since is dropped", () =>
+  it("a snapshot is drawn stale whatever was written to its key since, and loaded again behind it", () =>
     withRouter("/items/31", (router) =>
       Effect.gen(function*() {
-        yield* settle(router)
+        const kept = router.snapshot()
+        expect(kept.source).toBe("persisted")
+        expect(kept.screen._tag === "Ready" && kept.screen.data).toBe("kept 31")
+        yield* Effect.sleep("80 millis")
         const screen = router.snapshot().screen
-        expect(screen._tag === "Ready" && screen.data).not.toBe("kept 31")
+        expect(screen._tag === "Ready" && screen.data).toBe("item 31")
       }), {
-      wait: false,
       activation: "reload",
-      // Version 1 of the key was written after the entry kept version 0.
+      // Version 1 of the key was written after the entry kept its copy: no version is asked.
       before: Effect.flatMap(KeyValueStore.KeyValueStore, (store) => Effect.orDie(store.set(`effect-router:version:${itemKey(31)}`, "1.abc"))),
-      state: { "effect-router": { data: { href: "/items/31", key: itemKey(31), version: "", value: "kept 31" } } },
+      state: { "effect-router": { data: { href: "/items/31", key: itemKey(31), value: "kept 31" } } },
     }))
 
   it("what the cache's store kept is drawn at once and loaded again behind it", () =>

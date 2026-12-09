@@ -51,7 +51,7 @@ import * as BranchReads from "./BranchReads"
 import type * as Loads from "./Loads"
 import type { LevelRead } from "./Loads"
 import type * as Operations from "./Operations"
-import type * as Persistence from "./Persistence"
+import type * as EntryRetention from "./EntryRetention"
 import type * as Resources from "./Resources"
 import type * as Runs from "./Runs"
 import type * as Screens from "./Screens"
@@ -94,7 +94,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   readonly branches: Branches.Branches<Services>
   readonly loads: Loads.Loads<Services>
   readonly resources: Resources.Resources
-  readonly persistence: Persistence.Persistence
+  readonly entryRetention: EntryRetention.EntryRetention
   readonly shipped: Shipped.Shipped
   readonly availability: Availability.Availability
   readonly runs: Runs.Runs
@@ -109,7 +109,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
   const { redirect, settle, breakOperation, abortAttempt } = deps.operations
   const { guarded, branchesOf, guardBranch, mountBranches } = deps.branches
   const { readyScreen, revalidate } = deps.resources
-  const { seedFromEntry } = deps.persistence
+  const { fromEntry } = deps.entryRetention
   const { forced, fromRender, keepsThroughReload } = deps.availability
   const loadChain = BranchReads.make({
     store, screenFibers, read: deps.loads.read, resources: deps.resources, shippedFirst: deps.shipped.first, fromRender,
@@ -534,6 +534,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
                     data: answer.data,
                     layouts: chain.held,
                     keep: answer.keep,
+                    lifetime: answer.lifetime,
                     screenId: nextScreen(),
                     early: chain.early,
                   })
@@ -570,7 +571,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
 
     /** A navigation that waits for its data before it moves the URL (a deferred
      * commit), or that already moved it and waits to draw (Back, a reload). */
-    const waited = (load: (pageForce: boolean) => Effect.Effect<ChainLoaded>, force: boolean, fromEntry: boolean): Effect.Effect<Decision> =>
+    const waited = (load: (pageForce: boolean) => Effect.Effect<ChainLoaded>, force: boolean, restored: Option.Option<EntryRetention.Restored>): Effect.Effect<Decision> =>
       Effect.gen(function*() {
         // Only while no newer navigation has taken the screen, nor marked its own: one held
         // meanwhile (by a guard, say) that goes on after another page was drawn, or while
@@ -622,7 +623,9 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
               // after views that could not be had finds it while it is fresh. Those keep a
               // navigation that can still be held at its origin; one that cannot (Back, a
               // reload) draws them as its failure.
-              onSuccess: (answer): Effect.Effect<Decision> => arrived(chain, answer, fromEntry),
+              // Drawn from what the entry kept, when that is what the page read.
+              onSuccess: (answer): Effect.Effect<Decision> =>
+                arrived(chain, answer, Option.exists(restored, (restored) => Object.is(restored.answer, answer))),
             })),
         })
       })
@@ -650,6 +653,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
           data: answer.data,
           layouts: chain.held,
           keep: answer.keep,
+          lifetime: answer.lifetime,
           screenId: Option.match(inPlace, { onNone: nextScreen, onSome: (shownNow) => shownNow.screenId }),
           early: chain.early,
         })
@@ -666,21 +670,24 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const opened: Effect.Effect<Decision> = Effect.gen(function*() {
       // Back, Forward, a reload and the first screen of a document can draw what the
       // entry kept, and load it again behind it.
-      const fromEntry = !request.deferred && (yield* seedFromEntry(found, url, request.entryState))
+      const restored = yield* Bool.match(request.deferred, {
+        onTrue: () => Effect.succeedNone,
+        onFalse: () => fromEntry(found, url, request.entryState),
+      })
       // A route that persists: a reload draws what is held (memory, store or entry)
       // and loads behind it, instead of waiting for the network. Which reads a reload
       // forces is judged as the wait for the first screen judges it (`Availability`).
-      const keeps = !request.deferred && (yield* keepsThroughReload(found, url))
+      const keeps = !request.deferred && (Option.isSome(restored) || (yield* keepsThroughReload(found, url)))
       const activation = { reloads, keeps, first }
       const force = forced(found, url, activation) || Option.isSome(request.formData)
       const load = (pageForce: boolean) => loadChain({
-        layouts, found, url, first, formData: request.formData, keys, pageForce, layoutForce: (layout) => forced(layout, url, activation),
+        layouts, found, url, first, formData: request.formData, keys, pageForce, layoutForce: (layout) => forced(layout, url, activation), restored,
       })
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.
       return yield* Bool.match(route.commitWhen === "immediate" && request.deferred && !force && (Boolean(found.keyError) || Option.isNone(store.peek(pageKey))), {
         onTrue: () => immediate(load),
-        onFalse: () => waited(load, force, fromEntry),
+        onFalse: () => waited(load, force, restored),
       })
     })
 

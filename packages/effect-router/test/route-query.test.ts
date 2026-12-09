@@ -257,6 +257,8 @@ describe("Route.query", () => {
       yield* ProjectById.invalidate({ id: "1" }).pipe(Effect.provide(cache))
       yield* router.back
       yield* settle(router)
+      // What the entry kept is drawn at once, and the server's word replaces it.
+      yield* Effect.sleep("40 millis")
       expect(screenOf(router)).toMatchObject({ routeId: "detail", data: { title: "Three" }, layout: { title: "Three" } })
     }), Session.anonymous)))
 
@@ -277,7 +279,7 @@ describe("Route.query", () => {
       expect(router.snapshot().screen.screenId).not.toBe(before.screenId)
     }), Session.anonymous)))
 
-  it("F5 draws the entry's snapshot at once and fetches behind it; one taken before a change is dropped", () =>
+  it("F5 draws the entry's snapshot at once and fetches behind it, also one taken before a change", () =>
     run(Effect.provide(Effect.gen(function*() {
       const server = yield* Server
       const first = yield* open("/projects/1")
@@ -291,12 +293,11 @@ describe("Route.query", () => {
       yield* Effect.sleep("40 millis")
       expect(reloaded.router.snapshot().source).toBe("network")
       expect(screenOf(reloaded.router)).toMatchObject({ data: { title: "Uno" }, layout: { title: "Uno" } })
-      // A change made after the snapshot: the snapshot is no longer current. What the
-      // tab's storage holds (written by the change) is drawn instead, never the snapshot.
+      // A change made after the snapshot: no version is asked. The snapshot is drawn,
+      // stale, and the server's word replaces it.
       yield* first.router.act(detail, "favorite", "/projects/1")
       const after = yield* open("/projects/1", kept)
-      expect(after.first.source).not.toBe("persisted")
-      expect(screenOf(after.router).data).toMatchObject({ favorite: true })
+      expect(after.first.source).toBe("persisted")
       yield* Effect.sleep("40 millis")
       expect(after.router.snapshot().source).toBe("network")
       expect(screenOf(after.router).data).toMatchObject({ favorite: true })

@@ -4,6 +4,7 @@ import type { ScreenId } from "../Ids"
 import type { CacheRead } from "../Store"
 import { dataKeyOf } from "./Addresses"
 import { keepShown, reportBackground } from "./Background"
+import type { Retained } from "./EntryRetention"
 import type { Owner } from "./Owners"
 import { pageOf } from "./Parts"
 import { layoutsOf } from "./State"
@@ -14,7 +15,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   readonly now: () => State
   readonly liveOwner: (part: { readonly params: object }) => Option.Option<Owner>
   readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
-  readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, data: unknown, keep: boolean) => Effect.Effect<void>
+  readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) => Effect.Effect<void>
   readonly acceptRead: (found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) => Effect.Effect<void>
   readonly refreshResources: (keys?: ReadonlySet<string>) => Effect.Effect<void>
 }) {
@@ -34,7 +35,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       (at) =>
         read(at, url, Option.none(), keys === undefined).pipe(
           // The entry's snapshot follows, so a reload draws what the server said.
-          Effect.tap(({ data, keep }) => persistData(at, url, screen.screenId, dataKeyOf(at, url), data, keep)),
+          Effect.tap((answer) => persistData(at, url, screen.screenId, dataKeyOf(at, url), answer)),
           Effect.tap((answer) => Effect.forEach(parts.filter((part) => part.key === dataKeyOf(at, url)), (part) =>
             Effect.forEach(Option.toArray(liveOwner(part)), (owner) => acceptRead(owner.found, url,
               "screenId" in part ? Option.some(part.screenId) : Option.none(), answer), { discard: true }), { discard: true })),

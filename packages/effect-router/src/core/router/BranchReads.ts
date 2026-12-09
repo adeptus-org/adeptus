@@ -11,6 +11,7 @@ import type { LevelRead, Loads } from "./Loads"
 import { loadedAgain } from "./Parts"
 import type { Resources, Started } from "./Resources"
 import type { Shipped } from "./Shipped"
+import type { Restored } from "./EntryRetention"
 import type { Found, LayoutScreen } from "./State"
 
 /** Report the inputs that belong to the very answer used to draw this level. */
@@ -28,6 +29,8 @@ interface BranchRead {
   readonly keys: Set<string>
   readonly pageForce: boolean
   readonly layoutForce: (layout: Found) => boolean
+  /** What the history entry kept of this screen, drawn stale instead of read. */
+  readonly restored: Option.Option<Restored>
 }
 
 /** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
@@ -63,7 +66,14 @@ export const make = (deps: {
                 Effect.as<CacheRead>({ data: value, source: "network", keep: false, lifetime: spent, builtFrom: [] }),
                 Effect.catchCause(asLoadError(at.route.id)),
               ),
-              onNone: () => read(at, url, formData, force),
+              onNone: () =>
+                // What memory holds of the key is as new as the entry's, or newer: the
+                // entry is drawn only where there is nothing else to draw.
+                Option.match(Option.filter(branch.restored, (restored) =>
+                  restored.key === key && !force && Option.isNone(formData) && Option.isNone(store.peek(key))), {
+                  onSome: (restored) => Effect.succeed(restored.answer),
+                  onNone: () => read(at, url, formData, force),
+                }),
             }),
         }),
       ).pipe(
@@ -96,7 +106,11 @@ export const make = (deps: {
       return { screen, jobs: [...loads, ...again] }
     })
 
-    const early: Started = { loads: new Map(), keys }
+    const early: Started = {
+      loads: new Map(),
+      keys,
+      kept: Option.match(branch.restored, { onNone: () => new Map(), onSome: (restored) => restored.resources }),
+    }
     const [layoutReads, pageRead] = yield* Effect.all([
       Effect.forEach(
         layouts,
