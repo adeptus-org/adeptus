@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // One-shot hydration: a no-store first screen the server drew is adopted as it is,
 // its data read once from the payload, and the next visit asks the network again.
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Option, Schema } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 import { Query, Route, Session } from "../src"
 import { Navigation } from "../src/advanced"
@@ -66,7 +66,7 @@ const serve = async (href: string) => {
 }
 
 const mount = (href: string, session?: Layer.Layer<Session.SessionIdentity>) =>
-  start(app, { root: "#host", hydrate: true, cache: Caches.memory, navigation: Navigation.layerMemory(href), ...(session ? { session } : {}) })
+  start(app, { root: "#host", hydrate: true, cache: Caches.memory, navigation: Navigation.layerMemory(href), ...Option.match(Option.fromUndefinedOr(session), { onNone: () => ({}), onSome: (session) => ({ session }) }) })
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
 
