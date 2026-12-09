@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import { Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect"
 import { Router, Session } from "effect-router"
-import { Navigation, Store } from "effect-router/advanced"
+import { Navigation, Renderer, Store } from "effect-router/advanced"
 import { browserReads, profile, profileRead, tree } from "./account.ts"
 import { accountServer, type Account } from "./account.server.ts"
 import * as Cache from "effect-router/cache"
@@ -52,7 +52,7 @@ test("a packaged consumer can read, rename and switch accounts", { timeout: 10_0
     return response
   })
   const identity = Effect.runSync(SubscriptionRef.make(alice.id))
-  const services = Layer.mergeAll(Session.fromRef(identity), browserReads, Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))), Navigation.layerMemory(url.href))
+  const services = Layer.mergeAll(Session.fromRef(identity), browserReads, Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))), Navigation.layerMemory(url.href), Renderer.headless)
   try {
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const client = yield* Router.make({ routes: tree })
