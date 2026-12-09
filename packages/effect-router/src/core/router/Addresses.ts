@@ -1,0 +1,17 @@
+import type { Found } from "./State"
+
+// How the router names what it keeps: an address, its data's key, a resource's key, an intent's runs.
+
+export const address = (url: URL) => url.pathname + url.search + url.hash
+
+/** An address without its fragment, as screens are told apart. */
+export const pathOf = (href: string) => href.split("#")[0]!
+
+export const dataKeyOf = (found: Found, url: URL) => found.route.keyOf(found.params, url, found.search)
+
+export const resourceKeyOf = (dataKey: string, name: string) => `${dataKey}#${name}`
+
+/** What names an intent's runs in the state's `actions`: the page's path and the
+ * intent. By path, so whatever query the page was opened with: a form posts to its
+ * page's path. Said here once, for the router that writes it and whoever reads it. */
+export const actionKeyOf = (url: URL, intent: string): string => `${url.pathname}#${intent}`
