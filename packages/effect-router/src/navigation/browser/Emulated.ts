@@ -1,12 +1,13 @@
-import { Effect, Fiber, Match, MutableRef, Option } from "effect"
+import { Context, Effect, Fiber, Layer, Match, MutableRef, Option } from "effect"
 import type { Held } from "./Attempts"
 import { drawingOf } from "../DrawingNavigation"
 import type { Drawing } from "../DrawingNavigation"
 import { quiet, wrapInfo } from "./Envelope"
-import type { Claims, InfoEnvelope } from "./Envelope"
+import type { InfoEnvelope } from "./Envelope"
 import { abandoned } from "../Navigation"
 import type { Commit } from "../Navigation"
-import type { Runner } from "../Runner"
+import { HistoryRunner, ListenerInputs } from "./Inputs"
+import { ScrollPositions } from "./Scroll"
 
 // The emulated deferred commit (and a form posted to its own page, in both modes): the
 // URL stays where it is while the data loads, then the navigation is made again, as
@@ -19,13 +20,10 @@ export interface Waiting {
   readonly drawing: Drawing
 }
 
-export const make = (deps: {
-  readonly runner: Pick<Runner, "start" | "fork">
-  readonly navigation: typeof globalThis.navigation
-  readonly claims: Pick<Claims, "claim">
-  readonly keepPosition: () => void
-}) => {
-  const { runner, navigation } = deps
+export const make = Effect.fnUntraced(function*() {
+  const { navigation, claims } = yield* ListenerInputs
+  const { runner } = yield* HistoryRunner
+  const { keepPosition } = yield* ScrollPositions
   // A marker that names none of the decisions waiting (used already, or copied by
   // other code) is no commit, and the navigation is taken as any other.
   const commitCount = MutableRef.make(0)
@@ -40,13 +38,13 @@ export const make = (deps: {
     })
 
   const replayed = ({ event, url, request, kind, info }: Held): void => {
-    deps.claims.claim(event)
+    claims.claim(event)
     event.preventDefault()
     const fiber = runner.start(request)
     const again = (decided: Commit) => {
       const commit = `${url.href}#${MutableRef.incrementAndGet(commitCount)}`
       commits.set(commit, { decided, href: url.href, drawing: drawingOf(event) })
-      deps.keepPosition()
+      keepPosition()
       const result = navigation.navigate(url.href, {
         history: kind,
         state: event.destination.getState(),
@@ -70,4 +68,9 @@ export const make = (deps: {
   const clear = () => commits.clear()
 
   return { replayed, takeCommit, clear }
-}
+})
+
+/** The emulated deferred commit: decided first, then committed by a second navigation. */
+export class EmulatedCommits extends Context.Service<EmulatedCommits, Effect.Success<ReturnType<typeof make>>>()("effect-router/navigation/browser/EmulatedCommits") {}
+
+export const layer = Layer.effect(EmulatedCommits, make())

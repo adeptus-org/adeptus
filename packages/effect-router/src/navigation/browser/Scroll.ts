@@ -1,4 +1,5 @@
-import { Effect, Option, Schema } from "effect"
+import { Context, Effect, Layer, Option, Schema } from "effect"
+import { ListenerInputs } from "./Inputs"
 
 /** The scroll position of an entry. */
 const Position = Schema.Struct({ left: Schema.Number, top: Schema.Number })
@@ -56,3 +57,8 @@ export const positionsFor = Effect.fnUntraced(function*(navigation: typeof globa
   )
   return { keepPosition, scrolled }
 })
+
+/** Where each entry was left, and what puts it back once its screen is drawn. */
+export class ScrollPositions extends Context.Service<ScrollPositions, Effect.Success<ReturnType<typeof positionsFor>>>()("effect-router/navigation/browser/ScrollPositions") {}
+
+export const layer = Layer.effect(ScrollPositions, Effect.flatMap(ListenerInputs, ({ navigation, window }) => positionsFor(navigation, window)))

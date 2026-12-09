@@ -1,36 +1,34 @@
-import { Effect, Exit, Fiber, Match, MutableRef, Option } from "effect"
-import type { Attempt, Attempts, Held, Waiting } from "./Attempts"
+import { Context, Effect, Exit, Fiber, Layer, Match, MutableRef, Option } from "effect"
+import type { Attempt, Held, Waiting } from "./Attempts"
 import { drawingOf } from "../DrawingNavigation"
-import type { Drawing } from "../DrawingNavigation"
-import type { Claims } from "./Envelope"
 import { NavigationCancelled } from "../Navigation"
-import type { Commit, Decision } from "../Navigation"
-import type { Runner } from "../Runner"
+import type { Commit } from "../Navigation"
+import { HistoryRunner, ListenerInputs } from "./Inputs"
+import { HeldAttempts } from "./Attempts"
+import { ScrollPositions } from "./Scroll"
+import { CommitDrawing } from "./CommitDrawing"
 
 // The native deferred commit: the browser holds the URL while the precommit handler
 // decides, and its handler draws what was decided.
 
-export const make = (deps: {
-  readonly runner: Pick<Runner, "start">
-  readonly handle: (effect: Effect.Effect<void, NavigationCancelled>, signal?: AbortSignal) => () => Promise<void>
-  readonly claims: Pick<Claims, "claim">
-  readonly attempts: Pick<Attempts, "owning">
-  readonly keepPosition: () => void
-  /** The handler that draws what was decided, with the event's drawing. */
-  readonly commitHandler: (decided: Option.Option<Decision>, event: NavigateEvent, drawing: Drawing) => () => Promise<void>
-}) =>
-({ event, request, kind, resumed }: Held): void => {
+export const make = Effect.fnUntraced(function*() {
+  const { claims } = yield* ListenerInputs
+  const { runner, handle } = yield* HistoryRunner
+  const attempts = yield* HeldAttempts
+  const { keepPosition } = yield* ScrollPositions
+  const { commitHandler } = yield* CommitDrawing
+  return ({ event, request, kind, resumed }: Held): void => {
   const decided = MutableRef.make(Option.none<Commit>())
   const owner = MutableRef.make(Option.none<Waiting>())
   const drawing = MutableRef.make(drawingOf(event))
   event.intercept({
     focusReset: "manual",
     scroll: "manual",
-    precommitHandler: deps.handle(Effect.gen(function*() {
-      deps.claims.claim(event)
-      const attempt = Option.getOrElse(resumed, (): Attempt => ({ request, kind, fiber: deps.runner.start(request), drawing: drawingOf(event) }))
+    precommitHandler: handle(Effect.gen(function*() {
+      claims.claim(event)
+      const attempt = Option.getOrElse(resumed, (): Attempt => ({ request, kind, fiber: runner.start(request), drawing: drawingOf(event) }))
       MutableRef.set(drawing, attempt.drawing)
-      const own = deps.attempts.owning(attempt, event.signal)
+      const own = attempts.owning(attempt, event.signal)
       MutableRef.set(owner, Option.some(own))
       // The attempt's own end stops the waiting. This handler's interruption does
       // not: that is the abort above, which leaves a turn for the next event.
@@ -45,11 +43,17 @@ export const make = (deps: {
         ),
       })
       MutableRef.set(decided, Option.some(commit))
-      deps.keepPosition()
+      keepPosition()
     }), event.signal),
     handler: () => {
       for (const own of Option.toArray(MutableRef.get(owner))) own.detach()
-      return deps.commitHandler(MutableRef.get(decided), event, MutableRef.get(drawing))()
+      return commitHandler(MutableRef.get(decided), event, MutableRef.get(drawing))()
     },
   })
 }
+})
+
+/** The native deferred commit: the browser holds the URL while the router decides. */
+export class NativeCommits extends Context.Service<NativeCommits, { readonly hold: Effect.Success<ReturnType<typeof make>> }>()("effect-router/navigation/browser/NativeCommits") {}
+
+export const layer = Layer.effect(NativeCommits, Effect.map(make(), (hold) => ({ hold })))
