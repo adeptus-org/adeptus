@@ -57,7 +57,7 @@ describe("two routers sharing a store", () => {
       yield* Fiber.join(ten)
     })).pipe(
       Effect.provide(Layer.mergeAll(Session.anonymous, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
-    ) as Effect.Effect<void, unknown, never>))
+    )))
 })
 
 describe("a change's id over a store that moved to another session", () => {

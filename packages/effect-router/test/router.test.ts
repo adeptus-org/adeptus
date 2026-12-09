@@ -95,7 +95,7 @@ async function withRouter<A>(
   }).pipe(Effect.provide(f.queries))
   // The cache over a store the test can see: KeyValueStore in memory, on the test's clock.
   const services = Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)) as Effect.Effect<A, unknown, never>)
+  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 
 /** Waits until no navigation is loading. */

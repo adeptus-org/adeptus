@@ -1,6 +1,7 @@
 // A query built from others (its fetcher gets them), and a load that reads queries:
 // the store knows what each was built from, so a change to a part reaches them.
 import { Effect, Layer, Schema } from "effect"
+import type { Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
@@ -43,11 +44,14 @@ function api() {
   return { counts, owners, OwnerOf, ProjectById, ProjectWithOwner, layer }
 }
 
-const run = <A, R>(a: ReturnType<typeof api>, body: Effect.Effect<A, unknown, R>) =>
+/** What a test's body may ask for: the router's services and the api's queries. */
+type Provided = Scope.Scope | Store.Store | Session.SessionIdentity | Layer.Success<ReturnType<typeof api>["layer"]>
+
+const run = <A>(a: ReturnType<typeof api>, body: Effect.Effect<A, unknown, Provided>) =>
   Effect.runPromise(Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     return yield* body
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, a.layer)), Effect.provide(TestClock.layer())) as Effect.Effect<A, unknown, never>)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, a.layer)), Effect.provide(TestClock.layer())))
 
 describe("what an entry was built from", () => {
   it("a part made old makes the query built from it old: the next read builds it again, and asks only for what changed", async () => {

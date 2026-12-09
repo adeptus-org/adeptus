@@ -20,7 +20,7 @@ const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyV
     Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       return yield* body
-    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory), Effect.provide(TestClock.layer())) as Effect.Effect<A, unknown, never>,
+    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory), Effect.provide(TestClock.layer())),
   )
 
 describe("a session that changes as the router starts", () => {

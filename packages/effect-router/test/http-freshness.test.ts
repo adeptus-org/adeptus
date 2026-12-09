@@ -31,7 +31,7 @@ function api(cacheControl: string | null) {
 }
 
 const withClock = <A, R>(body: Effect.Effect<A, unknown, R>, layer: Layer.Layer<any>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, layer)), Effect.provide(TestClock.layer())) as Effect.Effect<A, unknown, never>)
+  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.layerMemory, Session.anonymous, layer)), Effect.provide(TestClock.layer())))
 
 describe("a query without a staleTime", () => {
   it("is fresh for what its response's max-age says", async () => {

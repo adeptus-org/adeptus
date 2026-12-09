@@ -93,7 +93,7 @@ const withMissingView = <A>(missing: string, start: string, body: (router: Route
   }).pipe(
     Effect.scoped,
     Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
-    (program) => Effect.runPromise(program as Effect.Effect<A, unknown, never>),
+    (program) => Effect.runPromise(program),
   )
 
 describe("a Ready screen has its views", () => {

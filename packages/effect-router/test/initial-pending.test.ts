@@ -31,7 +31,7 @@ describe("a first navigation a guard holds", () => {
       yield* Deferred.succeed(slow, undefined)
     })).pipe(
       Effect.provide(Store.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(Session.anonymous), Layer.provideMerge(TestClock.layer()))),
-    ) as Effect.Effect<void, unknown, never>))
+    )))
 
   it("going on while a newer one is still pending, never takes its pending or origin", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
