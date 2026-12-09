@@ -1,13 +1,14 @@
 import { Array as Arr, Boolean as Bool, Match, Option, Predicate, Schema } from "effect"
 import { ViewUnavailable } from "../../core/errors"
-import type { LoadError, RouteNotFound } from "../../core/errors"
+import type { LoadError } from "../../core/errors"
 import type { RouteId } from "../../core/Ids"
 import type { ViewRendererShape } from "../../renderer/view/ViewRenderer"
 import { sameLayout } from "../../core/router/screen/Parts"
 import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../../core/router/screen/State"
 import type { CacheKey } from "../../core/store/Store"
-import type { AnyFrameProps, AnyReadyProps, ErrorViewProps, View, ViewTools } from "../../renderer/view/View"
-import type { DrawnRoute, Slot } from "../view/View"
+import type { AnyFrameProps, AnyReadyProps, View, ViewTools } from "../../renderer/view/View"
+import type { DrawnRoute, Slot } from "../../screen/view/View"
+import type { Fallbacks } from "../../screen/view/Fallbacks"
 
 /**
  * What the outlet decides before it touches the document, as functions of values: what
@@ -130,18 +131,6 @@ const PageDraw = Schema.declare((value): value is PageDraw => Predicate.isFuncti
 /** A route's frame ready to be drawn, with the params and query of its screen. */
 export type FrameDraw = (tools: ViewTools, adopt: Option.Option<Element>) => Node
 const FrameDraw = Schema.declare((value): value is FrameDraw => Predicate.isFunction(value))
-
-/** The app's own views, for what a route does not draw itself. */
-export interface Fallbacks<E = unknown> {
-  /** For an address no route matches (only seen on a first load). */
-  readonly notFound: View<ViewTools & { readonly error: RouteNotFound }>
-  /** For a route with no `error` view of its own, and for a view whose module did
-   * not load (`ViewUnavailable`). */
-  readonly errorView: View<ErrorViewProps<E>>
-  /** The first screen while its data loads, and an `immediate` commit for a route
-   * with no `loading` view of its own (or one whose module has not loaded yet). */
-  readonly loadingView: View<ViewTools>
-}
 
 const drawReady = <E>(screen: ReadyData, views: Lookup, fallbacks: Fallbacks<E>, renderer: ViewRendererShape): PageDraw =>
   Option.match(views(screen.routeId), {

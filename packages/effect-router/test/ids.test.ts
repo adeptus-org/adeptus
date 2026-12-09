@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { NavigationId, RouteId, RunId, ScreenId } from "../src"
 import { ActionRun, LayoutScreen, LoadingScreen, Origin, ReadyScreen } from "../src/core/router/screen/State"
 import { ServerPayload } from "../src/core/ServerPayload"
-import { MountedLayout, MountedPage } from "../src/screen/outlet/OutletPlan"
+import { MountedLayout, MountedPage } from "../src/dom/outlet/OutletPlan"
 
 describe("the router's ids", () => {
   it("are the same schema wherever one is held", () => {

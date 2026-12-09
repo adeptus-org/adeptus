@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import type { AnyRoute, ErrorOf } from "../../core/route/Route"
 import { MotionInput } from "./Motion"
 import { lazy as lazyView } from "../view/View"
-import type { ErrorViewProps, FrameProps, ReadyProps } from "../../renderer/view/View"
+import type { Draw, ErrorViewProps, FrameProps, ReadyProps } from "../../renderer/view/View"
 import type { Lazy as LazyOf, RouteView, ViewInput } from "../view/View"
 
 /**
@@ -58,7 +58,7 @@ export type Props<R extends AnyRoute, S extends State> = S extends "ready" ? Rea
   : FrameProps<R>
 
 /** A page's view of that state, written apart: `const projectView: Page.View<typeof project, "ready"> = (props) => …`. */
-export type View<R extends AnyRoute, S extends State = "ready"> = (props: Props<R, S>) => Node
+export type View<R extends AnyRoute, S extends State = "ready"> = Draw<Props<R, S>>
 
 /** A page's view of that state, given at once or lazily. */
 export type Input<R extends AnyRoute, S extends State = "ready"> = ViewInput<Props<R, S>>
