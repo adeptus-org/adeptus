@@ -71,3 +71,20 @@ describe("an action whose optimistic change throws", () => {
         expect(screen._tag === "Ready" ? screen.data : screen._tag).toBe(0)
       })))
 })
+
+describe("an action saved, whose drawing of done fails", () => {
+  it("stays done: the drawing's failure is the renderer's, not a failure to save", () =>
+    run((router) =>
+      Effect.gen(function*() {
+        const button = {}
+        router.subscribe((state) => {
+          if (state.actions["/#save"]?.status === "done") throw new Error("the renderer broke drawing done")
+        }, { render: true })
+        const data = new FormData()
+        data.set("intent", "save")
+        const exit = yield* Effect.exit(router.submit("/", data, button))
+        expect(exit._tag).toBe("Failure")
+        expect(router.snapshot().actions["/#save"]).toMatchObject({ status: "done", error: null })
+        expect(router.actionOf(router.snapshot(), button)).toMatchObject({ status: "done" })
+      })))
+})
