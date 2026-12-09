@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Effect, HashMap, Match, Option, PubSub, Ref, Schema, Scope, TxReentrantLock } from "effect"
 import type { Clock, Random } from "effect"
 import type { KeyValueStore, Persistence } from "effect/persistence"
-import { bindCacheKey, cacheOwner, contractMismatch, decodeBase, InvalidCacheWrite } from "../core/CacheKey"
+import { cacheOwner, contractMismatch, decodeBase, InvalidCacheWrite } from "../core/CacheKey"
 import type { CacheKey } from "../core/CacheKey"
 import * as KeyedLock from "../core/KeyedLock"
 import { Lookup } from "../core/Cache"
@@ -509,7 +509,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     Effect.map(Effect.forEach(keys, (dep) => Effect.map(version(dep), (revision) => [dep, revision] as const)), (reads) => new Map(reads))
 
   const shape = {
-    [bindCacheKey]: bind,
+    claim: bind,
     lookup,
     begin: markLoad,
     joinable: (name) => {

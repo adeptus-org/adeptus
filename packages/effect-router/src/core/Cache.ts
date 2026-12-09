@@ -1,6 +1,5 @@
 import { Context, Layer } from "effect"
 import type { Effect, Option, PubSub, Scope } from "effect"
-import type { bindCacheKey } from "./CacheKey"
 import type { CacheKey } from "./CacheKey"
 import type { Freshness } from "./Freshness"
 import type { Lookup } from "./CacheLookup"
@@ -62,7 +61,7 @@ export class Cache extends Context.Service<Cache, {
   /** The session it holds data of now: what a read pins as it starts. */
   readonly current: () => CacheSession
   /** Claims the value contract before a router uses a snapshot or resource. */
-  readonly [bindCacheKey]: (name: string, owner: object, schema?: Codec) => Effect.Effect<void>
+  readonly claim: (name: string, owner: object, schema?: Codec) => Effect.Effect<void>
   /** What it holds and may be drawn, without loading or asking its storage, whether
    * it is past its time, and the time it has left. None for a key it does not hold, or
    * holds too old to draw. */

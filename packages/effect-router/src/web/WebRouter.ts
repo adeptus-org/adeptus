@@ -63,7 +63,7 @@ export interface Options<Routes extends AnyRoute>
 }
 
 /** `WebRouter.platform`'s options: the defaults of a router on the web, each replaceable. */
-export interface PlatformOptions {
+export interface PlatformOptions<CacheError = never, CacheNeeds = never> {
   /** The document it draws in, handed to every view (`ViewTools.document`), and the
    * one a selector for `root` and the server's payload are looked up in: the page's
    * by default. Its window is the one whose history is used. */
@@ -73,8 +73,9 @@ export interface PlatformOptions {
   readonly base?: URL
   /** The router's cache, and the loads it is read through: one that keeps nothing
    * (`Store.none`) by default. Built anew for each platform. To keep what is read,
-   * one of `effect-router/cache` (`Cache.memory`, `Cache.sessionStorage`, ...). */
-  readonly cache?: Layer.Layer<Cache | Loads>
+   * one of `effect-router/cache` (`Cache.memory`, `Cache.sessionStorage`, ...). What it
+   * fails with and what it needs are the platform's. */
+  readonly cache?: Layer.Layer<Cache | Loads, CacheError, CacheNeeds>
   /** How the browser's history commits: `auto` by default. */
   readonly navigationMode?: NavigationMode
   /** The history itself, in place of the browser's: `Navigation.layerMemory(url)` for
@@ -135,11 +136,11 @@ const preferred: { readonly [M in NavigationMode]: Browser.CommitMode | undefine
 
 /** The platform over a history: the document, a store of its own, and the history,
  * with whatever else the history's Layer says (how the browser's commits). */
-const platformOver = <H>(
+const platformOver = <H, CE, CR>(
   document: Document,
-  options: PlatformOptions,
+  options: PlatformOptions<CE, CR>,
   history: Layer.Layer<Navigation.Navigation | H, NavigationUnsupported>,
-): Layer.Layer<Platform | H, NavigationUnsupported> => {
+): Layer.Layer<Platform | H, NavigationUnsupported | CE, CR> => {
   // A cache of this platform's own: the defaults are constants, and a graph that
   // builds two platforms (one MemoMap) would otherwise hand both the first's.
   const store = Layer.fresh(options.cache ?? Store.none)
@@ -147,7 +148,7 @@ const platformOver = <H>(
 }
 
 /** The document the platform draws in: the one given, else the page's. */
-const documentOf = (options: PlatformOptions): Effect.Effect<Document, NoDocument> =>
+const documentOf = (options: Pick<PlatformOptions, "document">): Effect.Effect<Document, NoDocument> =>
   Effect.fromOption(Option.orElse(Option.fromNullishOr(options.document), Dom.page), () => new NoDocument())
 
 /**
@@ -159,9 +160,13 @@ const documentOf = (options: PlatformOptions): Effect.Effect<Document, NoDocumen
  * browser's history it also says how that history commits (`BrowserNavigation`);
  * over a history of the app's own (`navigation`), it cannot.
  */
-function platform(options?: PlatformOptions & { readonly navigation?: undefined }): Layer.Layer<Platform | BrowserNavigation, PlatformError>
-function platform(options: PlatformOptions): Layer.Layer<Platform, PlatformError>
-function platform(options: PlatformOptions = {}): Layer.Layer<Platform | BrowserNavigation, PlatformError> | Layer.Layer<Platform, PlatformError> {
+function platform<CE = never, CR = never>(
+  options?: PlatformOptions<CE, CR> & { readonly navigation?: undefined },
+): Layer.Layer<Platform | BrowserNavigation, PlatformError | CE, CR>
+function platform<CE = never, CR = never>(options: PlatformOptions<CE, CR>): Layer.Layer<Platform, PlatformError | CE, CR>
+function platform<CE, CR>(
+  options: PlatformOptions<CE, CR> = {},
+): Layer.Layer<Platform | BrowserNavigation, PlatformError | CE, CR> | Layer.Layer<Platform, PlatformError | CE, CR> {
   return Option.match(Option.fromNullishOr(options.navigation), {
     onNone: () =>
       Layer.unwrap(Effect.map(documentOf(options), (document) =>

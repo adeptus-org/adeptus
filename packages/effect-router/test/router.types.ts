@@ -176,7 +176,7 @@ Route.define({
 // The app: one page per route of the tree, by its id, typed by it -------------
 import { Layer } from "effect"
 import { BrowserNavigation, InvalidPages, NavigationUnsupported, NoDocument, Page, RootNotFound, start, WebRouter } from "../src/web"
-import type { Platform, PlatformError } from "../src/web"
+import type { Platform, PlatformError, PlatformOptions } from "../src/web"
 import type { InvalidRoutes } from "../src"
 import { Session, Router } from "../src"
 import type { TreeEntry, ValidEntries } from "../src"
@@ -325,7 +325,7 @@ export function readInner(router: WebRouter.Of<typeof app>) {
 type MountErrors = InvalidPages | InvalidRoutes | RootNotFound
 
 // The platform says how the browser's history commits only when it is the browser's.
-export function platforms(options: Parameters<typeof WebRouter.platform>[0] & {}) {
+export function platforms(options: PlatformOptions) {
   const browser: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform({ cache: Caches.memory, navigationMode: "native" })
   const byDefault: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform()
   const memory: Layer.Layer<Platform, PlatformError> = WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/") })
@@ -526,3 +526,19 @@ const unguarded = Route.define({ id: "alone", load: () => Effect.gen(function*()
 const guardedTree = Route.tree([{ path: "/guarded", layout: guardedLayout, children: [{ path: "child", route: readsViewer }] }])
 export const branchGiven: [Viewer] extends [ServicesOfTree<typeof guardedTree>] ? false : true = true
 export const siblingAsks: [Viewer] extends [ServicesOf<typeof unguarded>] ? true : false = true
+
+// A cache of the app's own: what building it fails with and needs are the platform's
+// and the handler's, and its port is one an adapter outside the package implements.
+import { KeyValueStore } from "effect/persistence"
+import type { CacheShape } from "../src/core/Cache"
+import { ServerRouter } from "../src/server"
+class KvDown extends Data.TaggedError("KvDown") {}
+class Kv extends Context.Service<Kv, { readonly url: string }>()("types/Kv") {}
+const failingKv: Layer.Layer<KeyValueStore.KeyValueStore, KvDown, Kv> = Layer.effect(KeyValueStore.KeyValueStore,
+  Effect.flatMap(Kv, () => Effect.fail(new KvDown())))
+export const ownCache: Layer.Layer<Platform | BrowserNavigation, PlatformError | KvDown, Kv> =
+  WebRouter.platform({ cache: Caches.storage(failingKv) })
+const handled = ServerRouter.handler(app, { cache: Caches.storage(failingKv) })
+export const handlerNeeds: [Kv] extends [Effect.Services<ReturnType<typeof handled>>] ? true : false = true
+type SymbolKeys = Extract<keyof CacheShape, symbol>
+export const portIsPlain: [SymbolKeys] extends [never] ? true : false = true

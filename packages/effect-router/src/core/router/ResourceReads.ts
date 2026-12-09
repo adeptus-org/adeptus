@@ -5,7 +5,6 @@ import type { Resource } from "../Route"
 import { isRouteQuery } from "../RouteQuery"
 import type { AnyRouteQuery } from "../RouteQuery"
 import { fromPorts } from "../Store"
-import { bindCacheKey } from "../CacheKey"
 import type { Codec } from "../Store"
 import { dataKeyOf, resourceKeyOf } from "./Addresses"
 import { queryTags } from "./Loads"
@@ -34,7 +33,7 @@ export const make = Effect.fnUntraced(function*() {
     const key = Result.getOrElse(encodedKey, () => resourceKeyOf(dataKeyOf(owner, url), name))
     if (Result.isSuccess(encodedKey)) {
       retained?.add(key)
-      yield* store[bindCacheKey](key, query.success.ast, query.success)
+      yield* store.claim(key, query.success.ast, query.success)
     }
     const timed = Query.timedLoad(key, Query.queryTiming(query))
     const read: ResourceRead = {
