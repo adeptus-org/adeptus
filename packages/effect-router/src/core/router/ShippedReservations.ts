@@ -1,4 +1,4 @@
-import { Array as Arr, Deferred, Effect, MutableRef, Option, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Deferred, Effect, Match, MutableRef, Option, Schema } from "effect"
 import { LoadError, LoadFailed } from "../errors"
 import type { RouteId } from "../Ids"
 import { tagOf, type Metadata } from "../Query"
@@ -6,6 +6,7 @@ import { sameQueryContract, sameQueryData, type AnyRouteQuery } from "../RouteQu
 import type { ShippedEntry } from "../ServerPayload"
 import { Lifetime, type StoreShape } from "../Store"
 import { queryTags } from "./Loads"
+import { orSettle, settled, settleWhen } from "../Settled"
 
 /** What the server's pending resource supplied to its mounted binding. */
 export const Arrival = Schema.Union([
@@ -46,30 +47,31 @@ export const make = (
     const arrived = yield* Deferred.make<Option.Option<Received>>()
     const canceled = yield* Deferred.make<LateDecision>()
     const requested = yield* Deferred.make<Effect.Effect<LateDecision>>()
-    const contract = MutableRef.make<Metadata | undefined>(undefined)
-    const active = MutableRef.make<object | undefined>(undefined)
+    const contract = MutableRef.make(Option.none<Metadata>())
+    const active = MutableRef.make(Option.none<object>())
     const names = new Set([key, tagOf(query)])
     // The binding supplies its tags, and the network supplies its dependencies.
     // An expiry that arrived before either still applies to this reservation.
     const expired = new Set<string>()
     const current = () => reserved.get(key) === reservation
+    /** Takes the reservation off the table, while it is still the one there. */
+    const release = () => Bool.match(current(), { onTrue: () => reserved.delete(key), onFalse: () => false })
     const cancel = (result: LateDecision) => Effect.suspend(() => {
-      if (current()) reserved.delete(key)
+      release()
       return Effect.asVoid(Effect.andThen(Deferred.succeed(canceled, result), Deferred.succeed(arrived, Option.none())))
     })
     // A tag or dependency first identified after its expiry was absent from the
     // original batch. Reissue the expiry once, now under the binding's own key.
-    const expireBinding = Effect.suspend(() => {
-      if (!current()) return Effect.succeed(expiredRead)
-      return Effect.as(Effect.andThen(cancel(expiredRead), store.expire([key])), expiredRead)
-    })
+    const expireBinding = Effect.suspend(() => Bool.match(current(), {
+      onTrue: () => Effect.as(Effect.andThen(cancel(expiredRead), store.expire([key])), expiredRead),
+      onFalse: () => Effect.succeed(expiredRead),
+    }))
     const decision = yield* Effect.cached(Effect.suspend(() => {
       const run = {}
-      MutableRef.set(active, run)
+      MutableRef.set(active, Option.some(run))
       return Effect.raceFirst(Effect.flatten(Deferred.await(requested)), Deferred.await(canceled))
-        .pipe(Effect.ensuring(Effect.sync(() => {
-          if (MutableRef.get(active) === run && current()) reserved.delete(key)
-        })))
+        .pipe(Effect.ensuring(Effect.sync(() =>
+          Option.exists(MutableRef.get(active), (latest) => latest === run) && release())))
     }))
     const observe = (more: ReadonlyArray<string>) => {
       for (const name of more) names.add(name)
@@ -79,53 +81,63 @@ export const make = (
       query, arrived, cancel: cancel(missing),
       expire: (keys) => Effect.suspend(() => {
         for (const name of keys) expired.add(name)
-        if (keys.some((name) => names.has(name))) return Effect.as(cancel(expiredRead), true)
-        return Effect.succeed(false)
+        return Bool.match(keys.some((name) => names.has(name)), {
+          onTrue: () => Effect.as(cancel(expiredRead), true),
+          onFalse: () => Effect.succeed(false),
+        })
       }),
-      read: Effect.fnUntraced(function*(asked) {
-        if (observe(queryTags(asked))) return yield* expireBinding
-        const received = yield* Deferred.await(arrived)
-        if (yield* Deferred.isDone(canceled)) return yield* Deferred.await(canceled)
-        if (Option.isNone(received) || !current()) return missing
-        if (observe(received.value.entry.builtFrom ?? [])) return yield* expireBinding
+      read: (asked) => settled(Effect.gen(function*() {
+        const ifCanceled = Effect.flatMap(Deferred.isDone(canceled), (done) => settleWhen(done, () => Deferred.await(canceled)))
+        yield* settleWhen(observe(queryTags(asked)), () => expireBinding)
+        const arrival = yield* Deferred.await(arrived)
+        yield* ifCanceled
+        const received = yield* orSettle(Option.filter(arrival, current), () => Effect.succeed<LateDecision>(missing))
+        yield* settleWhen(observe(received.entry.builtFrom ?? []), () => expireBinding)
         const reader = asked.source.definition
-        const prior = MutableRef.get(contract)
-        if (prior && !sameQueryData(reader, prior)) return missing
-        if (prior && received.value.entry.result._tag === "Failure" && !sameQueryContract(reader, prior)) return missing
-        MutableRef.set(contract, reader)
-        yield* Deferred.succeed(requested, Effect.flatMap(store.version(key), (now) => {
-          if (now === version && current()) return take(key, asked, received.value, version, current)
-          return Effect.succeed(missing)
-        }))
+        // A reader of other data, or (for a failure) of another error contract, than
+        // the first one this entry was handed to is not handed it.
+        const foreign = Option.exists(MutableRef.get(contract), (prior) =>
+          !sameQueryData(reader, prior) || (received.entry.result._tag === "Failure" && !sameQueryContract(reader, prior)))
+        yield* settleWhen(foreign, () => Effect.succeed<LateDecision>(missing))
+        MutableRef.set(contract, Option.some(reader))
+        yield* Deferred.succeed(requested, Effect.flatMap(store.version(key), (now) =>
+          Bool.match(now === version && current(), {
+            onTrue: () => take(key, asked, received, version, current),
+            onFalse: () => Effect.succeed<LateDecision>(missing),
+          })))
         const result = yield* decision
-        if (yield* Deferred.isDone(canceled)) return yield* Deferred.await(canceled)
+        yield* ifCanceled
         return result
-      }),
+      })),
     }
     reserved.set(key, reservation)
   })
-  const arrive = (key: string, received: Received) => Effect.suspend(() => {
-    const reservation = reserved.get(key)
-    if (reservation?.query !== received.entry.query) return Effect.void
-    return Effect.asVoid(Deferred.succeed(reservation.arrived, Option.some(received)))
-  })
+  /** The reservation of `key`, while it is for `query`. */
+  const reservationOf = (key: string, query: string) =>
+    Option.filter(Option.fromUndefinedOr(reserved.get(key)), (reservation) => reservation.query === query)
+  const arrive = (key: string, received: Received) => Effect.suspend(() =>
+    Option.match(reservationOf(key, received.entry.query), {
+      onNone: () => Effect.void,
+      onSome: (reservation) => Effect.asVoid(Deferred.succeed(reservation.arrived, Option.some(received))),
+    }))
   // End-of-stream releases only entries that never arrived. Received entries
   // may still have a live decoder or a reader about to mount.
   const releaseReserved = Effect.suspend(() =>
-    Effect.forEach(reserved, ([key, reservation]) => Effect.map(Deferred.succeed(reservation.arrived, Option.none()), (released) => {
-      if (released && reserved.get(key) === reservation) reserved.delete(key)
-    }), { discard: true }))
+    Effect.forEach(reserved, ([key, reservation]) => Effect.map(Deferred.succeed(reservation.arrived, Option.none()), (released) =>
+      released && reserved.get(key) === reservation && reserved.delete(key)), { discard: true }))
   const releaseExpired = (keys: ReadonlyArray<string>) =>
     Effect.map(Effect.forEach(reserved, ([key, reservation]) =>
       Effect.map(reservation.expire(keys), (hit) => Option.liftPredicate(key, () => hit))), Arr.getSomes)
   const endReservations = Effect.suspend(() => Effect.forEach(reserved.values(), (reservation) => reservation.cancel, { discard: true }))
   const awaitShipped = Effect.fn("Router.awaitShipped")(function*(key: string, asked: AnyRouteQuery, routeId: RouteId): Effect.fn.Return<Arrival> {
-    const reservation = reserved.get(key)
-    if (reservation?.query !== asked.source.definition.name) return missing
-    const result = yield* reservation.read(asked)
-    if (result._tag === "Failed") return { _tag: "Failed", error: new LoadFailed({ routeId, error: result.error }) }
-    return result
+    const reservation = reservationOf(key, asked.source.definition.name)
+    const result = yield* Option.match(reservation, { onNone: () => Effect.succeed<LateDecision>(missing), onSome: (found) => found.read(asked) })
+    // The query's decoded error becomes the reading route's own.
+    return Match.value(result).pipe(
+      Match.tag("Failed", ({ error }): Arrival => ({ _tag: "Failed", error: new LoadFailed({ routeId, error }) })),
+      Match.orElse((arrival): Arrival => arrival),
+    )
   })
-  return { reserve, arrive, isReserved: (key: string, query: string) => reserved.get(key)?.query === query,
+  return { reserve, arrive, isReserved: (key: string, query: string) => Option.isSome(reservationOf(key, query)),
     releaseReserved, releaseExpired, endReservations, awaitShipped }
 }
