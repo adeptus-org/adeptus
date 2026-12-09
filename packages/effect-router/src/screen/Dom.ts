@@ -1,9 +1,8 @@
-import { Context, Layer, Option, Predicate } from "effect"
-
-const isDocument = (value: unknown): value is Document => Predicate.hasProperty(value, "nodeType") && value.nodeType === 9
+import { Context, Layer } from "effect"
 
 /**
- * The document the web draws in, and what its addresses are resolved against: the one
+ * The document a screen is drawn in (a browser's page, a server request's parsed one,
+ * a test's), and what its addresses are resolved against: the one
  * thing of the outlet and the transitions that differs between a browser, a server's
  * request and a test. They ask for it as a service, so none of them reads the global
  * scope, and which document it is gets decided once, where the app is put together.
@@ -19,15 +18,9 @@ export class Dom extends Context.Service<Dom, {
   /** What a view's addresses are resolved against, read each time it is used: a
    * browser's changes as it navigates. */
   readonly base: () => URL
-}>()("effect-router/web/Dom") {
+}>()("effect-router/dom/Dom") {
   /** A document given: a server's own for a request, a test's. */
   static readonly layer = (dom: Dom["Service"]): Layer.Layer<Dom> => Layer.succeed(Dom, dom)
-
-  /** The page's own document, where there is one: none on a server. */
-  static readonly page = (): Option.Option<Document> => {
-    const found: unknown = Reflect.get(globalThis, "document")
-    return Option.liftPredicate(found, isDocument)
-  }
 }
 
 /** What the service holds: its own shape, derived from its tag. */
