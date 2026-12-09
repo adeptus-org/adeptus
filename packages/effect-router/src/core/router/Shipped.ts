@@ -140,3 +140,5 @@ export const make = Effect.fnUntraced(function*() {
 
   return { reserved, releaseReserved, adopt, shippedForFirst, failedForFirst, onceForFirst, awaitShipped }
 })
+
+export type Shipped = Effect.Success<ReturnType<typeof make>>

@@ -179,3 +179,5 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
 
   return { persistData, persistResource, keptData, seedFromEntry }
 })
+
+export type Persistence<Services> = Effect.Success<ReturnType<typeof make<Services>>>

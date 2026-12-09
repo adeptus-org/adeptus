@@ -298,3 +298,5 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
 
   return { startResources, bindResources, readyScreen, planBindings, startJobs, refreshResources, acceptRead, revalidate }
 })
+
+export type Resources<Services> = Effect.Success<ReturnType<typeof make<Services>>>

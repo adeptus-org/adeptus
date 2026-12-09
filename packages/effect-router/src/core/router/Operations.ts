@@ -49,3 +49,5 @@ export const make = Effect.fnUntraced(function*() {
     settle(info, Result.fail(new NavigationAborted({ href })))
   return { tokens, tokenCount, operationOf, settle, breakOperation, abortAttempt }
 })
+
+export type Operations = Effect.Success<ReturnType<typeof make>>

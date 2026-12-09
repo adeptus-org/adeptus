@@ -12,6 +12,7 @@ import { dataKeyOf } from "./Addresses"
 import { asLoadError } from "./Failures"
 import { owned } from "./Generations"
 import type { Generation } from "./Generations"
+import type { RouteId } from "../Ids"
 import type { Found, LoadErrorData } from "./State"
 
 // What a route's address reads, and how it is read through the store: the one cache.
@@ -38,6 +39,15 @@ export interface KeyRead<Services> {
   readonly schema: Option.Option<Codec>
   readonly freshness: () => Option.Option<Freshness.Freshness>
   readonly tags: (data: unknown) => ReadonlyArray<string>
+}
+
+/** The read a level of a Ready screen was drawn with: its key, its value, and whether
+ * anybody may keep it (false for a `no-store` answer). */
+export interface LevelRead {
+  readonly routeId: RouteId
+  readonly key: string
+  readonly data: unknown
+  readonly keep: boolean
 }
 
 /** Reads a route's data and its resources' keys through the store, each load with its
@@ -124,3 +134,5 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
 /** The levels of a chain that load, outermost first: none if its page's address does not decode. */
 export const branchOf = (chain: Chain): Option.Option<ReadonlyArray<Found>> =>
   Option.map(Option.liftPredicate(chain.page, isDecoded), (page) => [...chain.layouts, page])
+
+export type Loads<Services> = Effect.Success<ReturnType<typeof make<Services>>>
