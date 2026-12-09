@@ -189,8 +189,8 @@ export class Store extends Context.Service<Store, {
   readonly version: (key: string) => Effect.Effect<string>
   /** A change an action has made but the server has not answered yet, shown over the
    * key's value until it is kept or taken back, by the id this store gives it: its
-   * own among every change made over this store, whoever made it. Others made
-   * meanwhile stay. Only over a value memory holds: a relative change over nothing
+   * own among every change made over this store, whoever made it and in whatever
+   * session. Others made meanwhile stay. Only over a value memory holds: a relative change over nothing
    * could count twice; None then. */
   readonly patch: (key: string, change: (data: unknown) => unknown) => Effect.Effect<Option.Option<PatchId>>
   readonly unpatch: (key: string, id: PatchId) => Effect.Effect<void>
@@ -417,6 +417,10 @@ export const make: Effect.Effect<
   const consumers = new Set<(key: string) => boolean>()
   const changed = yield* PubSub.unbounded<string>()
   const expired = yield* PubSub.unbounded<string>()
+  // The optimistic changes made over this store, numbered as they are made: for the
+  // life of the store its users hold, through every session it moves to, so an id
+  // told before a move never names a change made after it.
+  const patches = MutableRef.make(0)
   const open = Effect.fnUntraced(function*(identity: string) {
     const generationScope = yield* Scope.Scope
     const prefix = Bool.match(identity === "", { onTrue: () => "effect-router", onFalse: () => `effect-router.${identity}` })
@@ -431,8 +435,6 @@ export const make: Effect.Effect<
     // finalizer reading another key, say, is ended too, at once: else the finalizer
     // that waits for it would wait for ever, and the load ending with it.
     const endingLoads = MutableRef.make(0)
-    // The optimistic changes made over this store, numbered as they are made.
-    const patches = MutableRef.make(0)
     /** Starts the load of a key, telling the read that started it and keeping it
      * among those running, all at once: nothing can come between. */
     const started = (name: string, options: ReadOptions) =>
