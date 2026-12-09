@@ -3,7 +3,7 @@ import type { AnyRoute, AsLayout } from "../core/Route"
 import type { SessionIdentity } from "../core/Session"
 import { none as CacheNone } from "../core/Cache"
 import type { Cache } from "../core/Cache"
-import { OnNoStore } from "../core/query/ReadPolicy"
+import { NoStoreSeen } from "../core/query/ReadPolicy"
 import { Loads } from "../core/Loads"
 import * as Store from "../core/Store"
 import type { RouterState } from "../core/router/State"
@@ -193,7 +193,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         ),
       })
     }).pipe(
-      Effect.provideService(OnNoStore, () => { MutableRef.set(privateRead, true) }),
+      Effect.provideService(NoStoreSeen, Option.some(privateRead)),
       Effect.provideService(Scope.Scope, scope),
       Effect.provideService(CurrentRequest, Option.some(request)),
     )

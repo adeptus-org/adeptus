@@ -2,7 +2,7 @@ import { Array as Arr, Boolean as Bool, Clock, Context, Effect, MutableRef, Opti
 import * as Freshness from "../Freshness"
 import type { FreshnessMode } from "../Route"
 import type { Fetch, Metadata } from "../Query"
-import { OnNoStore } from "./ReadPolicy"
+import { markNoStore, NoStoreSeen } from "./ReadPolicy"
 import { LoadAttempt } from "../store/LoadAttempt"
 import { remainingAt } from "../Store"
 import type { Lifetime } from "../Store"
@@ -82,20 +82,20 @@ export const timedLoad = (key: string, timing: LoadTiming): TimedLoad => {
     attempt: (run) =>
       Effect.gen(function*() {
         const owner = yield* LoadAttempt
-        const onNoStore = yield* OnNoStore
+        const seen = yield* NoStoreSeen
         // Heard by itself: an attempt writes what it hears where only it does.
         const mine = hearing()
         MutableRef.set(latest, mine)
         const remote = MutableRef.make(Option.none<Freshness.Freshness>())
         const restrict = (bound: Freshness.Freshness) => {
-          if (!bound.keep) onNoStore()
+          if (!bound.keep) markNoStore(seen)
           MutableRef.update(remote, (prior) => Freshness.combined(prior, Option.some(bound)))
         }
         const respond: Fetch["respond"] = Object.assign((response: Response | Headers) => {
           // A query timed by its own `staleTime` takes nothing else of the response's
           // timing, but a `no-store` it always takes: what nobody may keep is never kept.
           const said = Freshness.fromResponse(response)
-          if (Option.exists(said, (policy) => !policy.keep)) onNoStore()
+          if (Option.exists(said, (policy) => !policy.keep)) markNoStore(seen)
           MutableRef.update(mine.said, (prior) => Freshness.combined(prior,
             Option.filter(said, (policy) => timing.mode === "http" || !policy.keep)))
         }, { restrict })
