@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Effect, MutableRef, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Option, Order, Record as Rec } from "effect"
 import type { RunId } from "../Ids"
 import type { ActionRunData, State } from "./State"
 
@@ -71,15 +71,15 @@ export const make = (deps: {
     [...others.filter((other) => other.id !== run.id && (isPending(run) || other.id > run.id)), run]
   const untold = (id: RunId) => (others: Told): Told => others.filter((run) => run.id !== id)
 
-  /** Shows what a change to a run's groups leaves: the intent's summary, and the
-   * source's run if it has one, in one publication. The intent's runs are kept
-   * without their source from the start: what sent them (an element, say) is held
-   * by the source's run alone, which goes with its screen. */
-  const show = (actionKey: string, source: Option.Option<unknown>, change: (run: (run: ActionRunData) => ActionRunData) => (others: Told) => Told) =>
-    Effect.suspend(() => {
-      const ofIntent = retell(byIntent, actionKey, change(withoutSource))
-      const ofSource = Option.map(source, (source) => ({ source, run: retell(bySource, source, change((run) => run)) }))
-      return publishWith(({ actions, runs }) => {
+  /** Publishes a run's intent and source together while its generation is current. */
+  const ofSession = (isCurrent: () => boolean) => {
+    const show = (actionKey: string, source: Option.Option<unknown>, changeIntent: (others: Told) => Told, changeSource = changeIntent) =>
+      publishWith(({ actions, runs }) => {
+        // The generation, both indexes, and the state are checked and changed in
+        // the same synchronous step, even when this publication had to wait.
+        if (!isCurrent()) return Option.none()
+        const ofIntent = retell(byIntent, actionKey, changeIntent)
+        const ofSource = Option.map(source, (source) => ({ source, run: retell(bySource, source, changeSource) }))
         const nextActions = intentPatch(actions, actionKey, ofIntent)
         const nextRuns = Option.flatMap(ofSource, ({ source, run }) => sourcePatch(runs, source, run))
         return Bool.match(Option.isNone(nextActions) && Option.isNone(nextRuns), {
@@ -87,27 +87,15 @@ export const make = (deps: {
           onFalse: () =>
             Option.some({ actions: Option.getOrElse(nextActions, () => actions), runs: Option.getOrElse(nextRuns, () => runs) }),
         })
-      })
-    }).pipe(Effect.withSpan("Router.showRun"))
+      }).pipe(Effect.withSpan("Router.showRun"))
 
-  // The session the runs told now belong to: each change of session makes another.
-  const sessions = MutableRef.make(0)
-  /** Told only while the session it was asked in lasts: checked in the step that tells
-   * it, so a run of the session before never speaks in the next one. */
-  const inSession = (session: number, change: Effect.Effect<void>) =>
-    Effect.suspend(() => Bool.match(MutableRef.get(sessions) === session, { onTrue: () => change, onFalse: () => Effect.void }))
-
-  /** How the runs sent now are told, for as long as the session they were sent in lasts:
-   * a run that settles after another session started is told to nobody. */
-  const ofSession = () => {
-    const session = MutableRef.get(sessions)
     return {
       /** A run as it is now: told for its intent and, if it has one, its source. */
       tell: (actionKey: string, source: Option.Option<unknown>, run: ActionRunData) =>
-        inSession(session, show(actionKey, source, (as) => told(as(run)))),
+        show(actionKey, source, told(withoutSource(run)), told(run)),
       /** A run let go of (interrupted): the run before it, if any, speaks again. */
       untell: (actionKey: string, source: Option.Option<unknown>, id: RunId) =>
-        inSession(session, show(actionKey, source, () => untold(id))),
+        show(actionKey, source, untold(id)),
     }
   }
 
@@ -119,7 +107,6 @@ export const make = (deps: {
 
   /** Another session: no run of the one before is told again. */
   const clear = () => {
-    MutableRef.incrementAndGet(sessions)
     byIntent.clear()
     bySource.clear()
   }
