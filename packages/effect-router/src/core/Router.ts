@@ -6,7 +6,6 @@ import {
   Context,
   Deferred,
   Effect,
-  Equal,
   Exit,
   Fiber,
   FiberSet,
@@ -19,7 +18,6 @@ import {
   Predicate,
   PubSub,
   Record as Rec,
-  RcMap,
   Ref,
   Result,
   Schema,
@@ -60,8 +58,8 @@ import { changesFragment, Navigation } from "../navigation/Navigation"
 import type { Commit, Decision, NavigationRequest, RouterInfo } from "../navigation/Navigation"
 import { Renderer } from "./Renderer"
 import type { Cause as ShowCause, Target } from "./Renderer"
-import { CurrentTree, FormFields, isDecoded, match, matchChain, rank, runGuards, runLoader, runnable, selectRoute, sharedIntents } from "./Route"
-import type { Chain, GuardedRoute, LoadContext, Resource } from "./Route"
+import { CurrentTree, FormFields, isDecoded, match, matchChain, rank, runLoader, runnable, selectRoute, sharedIntents } from "./Route"
+import type { Chain, LoadContext, Resource } from "./Route"
 import { isRouteQuery } from "./RouteQuery"
 import type { AnyRouteQuery } from "./RouteQuery"
 import { layoutsOf, Screen } from "./router/State"
@@ -73,8 +71,10 @@ import { keepShown, reportBackground, reportDrawFailure } from "./router/Backgro
 import * as Screens from "./router/Screens"
 import * as Generations from "./router/Generations"
 import { owned } from "./router/Generations"
-import type { Generation } from "./router/Generations"
 import * as Operations from "./router/Operations"
+import * as Owners from "./router/Owners"
+import type { Owner } from "./router/Owners"
+import * as Branches from "./router/Branches"
 import { decoded, encoded } from "./router/Entry"
 import type { Changed } from "./router/Screens"
 import { hasLayouts, isFresh, isScreen, loadedAgain, pageOf, partAt, shownAs, withPart } from "./router/Parts"
@@ -298,12 +298,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     const identity = MutableRef.make(yield* session.current)
     /** Whether a screen's resources are delivered to it: not on a server's render. */
     const delivers = options.resources !== false
-    const branchRegistry = yield* RcMap.make({
-      lookup: (branch: Scope.Closeable) => Effect.acquireRelease(
-        Effect.suspend(() => Bool.match(branch.state._tag === "Closed", { onTrue: () => Effect.interrupt, onFalse: () => Effect.succeed(branch) })),
-        (scope, exit) => Scope.close(scope, exit),
-      ),
-    })
+    const branchRegistry = yield* Branches.registry
     const { generations, generation, newGeneration } = yield* Generations.make()
     yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
     // The app's services: what every route of the tree needs but what their guards give.
@@ -351,104 +346,20 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
 
     // Guards ------------------------------------------------------------------
 
-    /** A match on display (or about to be): what its resources are bound to, by name. */
-    interface Owner {
-      readonly found: Found
-      readonly generation: Generation
-      readonly resources: Map<string, string>
-    }
-    const guarded = new WeakMap<GuardedRoute, Context.Context<Services>>()
-    const mounted = new WeakMap<object, Owner>()
-    const servicesFor = (at: Found) => guarded.get(at) ?? services
-    /** The match a part of the screen was mounted for, if this session mounted it. */
-    const liveOwner = (part: { readonly params: object }): Option.Option<Owner> =>
-      Option.filter(Option.fromUndefinedOr(mounted.get(part.params)), (owner) => owner.generation === generation())
-    /** The keys a part of the screen reads besides its own: its resources'. */
-    const boundKeys = (part: { readonly params: object }): ReadonlyArray<string> =>
-      Array.from(mounted.get(part.params)?.resources.values() ?? [])
-
-    const branches = new WeakMap<GuardedRoute, ReadonlyArray<Scope.Closeable>>()
-    const branchesOf = (at: GuardedRoute) => branches.get(at) ?? []
-    const borrow = (leases: ReadonlyArray<Scope.Closeable>) =>
-      Effect.forEach(leases, (scope) => RcMap.get(branchRegistry, scope), { discard: true })
-
-    /** A guarded level the screen already shows under the same parents: its scope
-     * and what its guards gave are used again, the guards not run. */
-    const shownGuard = (at: Found, parents: ReadonlyArray<Scope.Closeable>) =>
-      Arr.findFirst(layoutsOf(now().screen), (layout) =>
-        liveOwner(layout).pipe(
-          Option.filter((owner) =>
-            owner.found.route === at.route && Equal.equals(layout.params, at.params) && Equal.equals(layout.search, at.search)
-          ),
-          Option.filter((owner) => {
-            const prior = branchesOf(owner.found)
-            return prior.length === parents.length + 1 && parents.every((parent, i) => parent === prior[i])
-          }),
-          Option.flatMap((owner) =>
-            Option.map(Arr.last(branchesOf(owner.found)), (scope) => ({ scope, context: servicesFor(owner.found) }))
-          ),
-        ))
-
-    const guardBranch = Effect.fnUntraced(function*(branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) {
-      const reused = new Map<GuardedRoute, Context.Context<never>>()
-      const reuse = <A>(at: Found, context: Context.Context<never>, then: A) => {
-        reused.set(at, context)
-        return then
-      }
-      /** A guarded level's own scope, held by this attempt, under its parents'. Reused
-       * only under the same parent services: two concurrent attempts for a fresh match
-       * get independent scopes. */
-      const guardedUnder = (at: Found, parents: ReadonlyArray<Scope.Closeable>): Effect.Effect<ReadonlyArray<Scope.Closeable>> =>
-        Effect.gen(function*() {
-          const own = yield* Option.match(shownGuard(at, parents), {
-            onNone: () => Scope.make(),
-            onSome: (shown) => Effect.sync(() => reuse(at, shown.context, shown.scope)),
-          })
-          yield* RcMap.get(branchRegistry, own).pipe(Scope.provide(attempt))
-          return [...parents, own]
-        })
-      /** The scopes a level's guards run under, its own last: its parents', and one
-       * of its own if it has guards. */
-      const scopesOf = (at: Found, parents: ReadonlyArray<Scope.Closeable>): Effect.Effect<ReadonlyArray<Scope.Closeable>> =>
-        // What a server's render already acquired for the first screen is used as it is.
-        Option.match(Option.filter(Option.fromNullishOr(options.initialGuards?.get(at.route)), () => initial), {
-          onSome: (context) => Effect.sync(() => reuse(at, context, parents)),
-          onNone: () =>
-            Bool.match(at.route.guards.length > 0, {
-              onTrue: () => guardedUnder(at, parents),
-              onFalse: () => Effect.succeed(parents),
-            }),
-        })
-      yield* Effect.reduce(branch, (): ReadonlyArray<Scope.Closeable> => [], (parents, at) =>
-        Effect.tap(scopesOf(at, parents), (parents) => Effect.sync(() => branches.set(at, parents))))
-      return yield* runGuards(branch, url, services, (at) => reused.get(at),
-        (at, context) => guarded.set(at, unsafeCoerce<Context.Context<Services>>(context)),
-        (at) => branchesOf(at).at(-1),
-      ).pipe(Scope.provide(attempt))
+    const { mounted, liveOwner, boundKeys } = Owners.make(generation)
+    /** The last navigation to take the screen. */
+    const shown = yield* Ref.make(0)
+    const { guarded, servicesFor, branchesOf, borrow, guardBranch, mountBranches } = yield* Branches.make({
+      services,
+      initialGuards: options.initialGuards,
+      now,
+      generation,
+      liveOwner,
+      shown,
+      branchRegistry,
     })
 
-    const closing = (scope: Option.Option<Scope.Closeable>, exit: Exit.Exit<unknown, unknown>) =>
-      Option.match(scope, { onNone: () => Effect.void, onSome: (scope) => Scope.close(scope, exit) })
 
-    // Acquire the next display's services before releasing the previous display.
-    // RcMap removes each resource when its last attempt, display, action or load ends.
-    const mountBranches = (leases: ReadonlyArray<Scope.Closeable>, id: NavigationId) => Effect.uninterruptible(Effect.gen(function*() {
-      const owner = generation()
-      const next = yield* Arr.match(leases, {
-        onEmpty: () => Effect.succeedNone,
-        onNonEmpty: (leases) =>
-          Effect.gen(function*() {
-            const next = yield* Scope.fork(owner.scope, "sequential")
-            yield* borrow(leases).pipe(Scope.provide(next), Effect.onError((cause) => Scope.close(next, Exit.failCause(cause))))
-            return Option.some(next)
-          }),
-      })
-      const mine = generation() === owner && id === (yield* Ref.get(shown))
-      yield* Bool.match(mine, {
-        onFalse: () => closing(next, Exit.interrupt()),
-        onTrue: () => closing(MutableRef.getAndSet(owner.display, next), Exit.void),
-      })
-    }))
 
     /** The query an address of a route reads, if the route reads one. */
     const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
@@ -1110,7 +1021,6 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     const started = MutableRef.make(0)
     /** Numbers a navigation as it starts: the later the greater. */
     const nextNavigation = (): NavigationId => NavigationId.make(MutableRef.incrementAndGet(started))
-    const shown = yield* Ref.make(0)
 
     /** A navigation that will never be drawn lets go of its pending and its origin. */
     const release = (id: NavigationId) =>
