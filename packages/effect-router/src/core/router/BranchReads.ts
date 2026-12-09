@@ -1,5 +1,4 @@
 import { Array as Arr, Boolean as Bool, Effect, FiberSet, Option, Result } from "effect"
-import { bindCacheKey } from "../CacheKey"
 import { inputsOfRead } from "../store/Service"
 import type { CacheRead, StoreShape } from "../Store"
 import { dataKeyOf } from "./Addresses"
@@ -62,7 +61,7 @@ export const make = (deps: {
           onSome: (failure) => Effect.fail(failure),
           onNone: () =>
             Option.match(Option.filter(shipped, () => Option.isNone(formData)), {
-              onSome: ({ value, storable, lifetime, told, schema }) => store[bindCacheKey](key, schema.ast, schema).pipe(
+              onSome: ({ value, storable, lifetime, told, schema }) => store.claim(key, schema.ast, schema).pipe(
                 Effect.as<CacheRead>({ data: value, source: "network", keep: false, storable, lifetime, at: told, builtFrom: [] }),
                 Effect.catchCause(asLoadError(at.route.id)),
               ),

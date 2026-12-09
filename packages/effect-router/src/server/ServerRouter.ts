@@ -21,7 +21,7 @@ export { CurrentRequest, aborted } from "./Request"
 
 /** The HTTP response settings of a handler. The document it writes in is the
  * `DocumentShell` the server provides. */
-export interface HandlerOptions<Routes extends AnyRoute> {
+export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, CacheNeeds = never> {
   /** Response headers. Personalized documents are private and uncached by default.
    * A custom Content-Security-Policy can use the same nonce as the document. */
   readonly headers?: (request: Request, nonce?: string) => HeadersInit
@@ -41,8 +41,9 @@ export interface HandlerOptions<Routes extends AnyRoute> {
   readonly streamTimeout?: Duration.Input
   /** The cache each request reads through, and its loads: built anew for every
    * request. One that keeps nothing (`Store.none`) by default; `Store.memory` over a
-   * `KeyValueStore` keeps what one request reads for the rest of it. */
-  readonly cache?: Layer.Layer<Cache | Loads>
+   * `KeyValueStore` keeps what one request reads for the rest of it. One that fails
+   * to be built answers the request with a 500; what it needs, the handler needs. */
+  readonly cache?: Layer.Layer<Cache | Loads, CacheError, CacheNeeds>
 }
 
 // CSP accepts standard and URL-safe base64. Validate middleware input before putting
@@ -103,20 +104,20 @@ const headed = (response: Response, headers: Headers) => {
 type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope
 
 
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In>(
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE = never, CR = never>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>> & {
+  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR> & {
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | SessionIdentity, Out | Built> | Exclude<In, Built> | DocumentShell>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | SessionIdentity, Out | Built> | Exclude<In, Built> | CR | DocumentShell>
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, CE = never, CR = never>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>>,
-): (request: Request) => Effect.Effect<Response, never, Reads | SessionIdentity | Exclude<PR, Built> | DocumentShell>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In>(
+  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR>,
+): (request: Request) => Effect.Effect<Response, never, Reads | SessionIdentity | Exclude<PR, Built> | CR | DocumentShell>
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
+  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
   // What this handler has said once of the queries that hold a `Schema.Redacted`.
   const told = MutableHashSet.empty<string>()

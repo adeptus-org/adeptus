@@ -2,7 +2,7 @@ import { Array as Arr, Context, Effect, Option, Scope } from "effect"
 import * as Query from "../Query"
 import type * as Freshness from "../Freshness"
 import { fromPorts } from "../Store"
-import { bindCacheKey, cacheFailureOwner, cacheOwner } from "../CacheKey"
+import { cacheFailureOwner, cacheOwner } from "../CacheKey"
 import type { CacheRead, Codec, Lifetime } from "../Store"
 import { runLoader } from "../Route"
 import { isDecoded } from "../Route"
@@ -94,7 +94,7 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     const codec = Option.getOrUndefined(read.schema)
     const contract = codec?.ast ?? found.route.descriptor
     // A plain loader's dataSchema validates its shared memory key. Only a query opts its value into storage.
-    const claim = !read.failure && codec ? store[bindCacheKey](read.key, contract, codec) : Effect.void
+    const claim = !read.failure && codec ? store.claim(read.key, contract, codec) : Effect.void
     return Effect.andThen(claim, store.read(read.key, {
       staleMillis: read.staleMillis,
       force,

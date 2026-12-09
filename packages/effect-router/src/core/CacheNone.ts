@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Clock, Effect, MutableRef, Option, PubSub } from "effect"
 import type { Scope } from "effect"
-import { bindCacheKey, cacheOwner, contractMismatch } from "./CacheKey"
+import { cacheOwner, contractMismatch } from "./CacheKey"
 import type { CacheSession, CacheShape, Landed } from "./Cache"
 import type { Freshness } from "./Freshness"
 import { readInputs } from "./store/Service"
@@ -171,7 +171,7 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = Effect.gen(fu
 
   return {
     current: () => session,
-    [bindCacheKey]: (name: string, owner: object, _schema?: Codec) => claim(name, owner),
+    claim: (name: string, owner: object, _schema?: Codec) => claim(name, owner),
     peek: () => Option.none(),
     knows: () => false,
     holds: () => Effect.succeed(false),

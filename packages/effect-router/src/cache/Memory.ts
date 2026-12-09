@@ -1,6 +1,5 @@
 import { Clock, Effect, Exit, MutableRef, Option, PubSub, Random, Scope, Semaphore } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { bindCacheKey } from "../core/CacheKey"
 import type { CacheShape } from "../core/Cache"
 import type { LoadSession } from "../core/Loads"
 import * as Generation from "./Generation"
@@ -63,7 +62,7 @@ export const make = (loads: () => Pick<LoadSession, "loading" | "size">): Effect
     // current session. An operation already in progress retains its original one.
     const cache: CacheShape = {
       current: service,
-      [bindCacheKey]: (...args) => Effect.suspend(() => service()[bindCacheKey](...args)),
+      claim: (...args) => Effect.suspend(() => service().claim(...args)),
       peek: (name) => service().peek(name),
       knows: (key) => service().knows(key),
       holds: (...args) => Effect.suspend(() => service().holds(...args)),

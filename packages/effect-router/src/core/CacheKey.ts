@@ -4,7 +4,6 @@ import { Effect, Schema } from "effect"
 export const cacheOwner: unique symbol = Symbol("effect-router/cache/owner")
 export const cacheFailureOwner: unique symbol = Symbol("effect-router/cache/failureOwner")
 export const decodeBase: unique symbol = Symbol("effect-router/cache/decode")
-export const bindCacheKey: unique symbol = Symbol("effect-router/cache/bind")
 export const dataKeyOfMatch: unique symbol = Symbol("effect-router/route/dataKey")
 
 export class InvalidCacheWrite extends Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {

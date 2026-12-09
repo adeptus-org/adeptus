@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from "effect"
 import type { Codec, StoreShape } from "../Store"
-import { bindCacheKey, InvalidCacheWrite } from "../CacheKey"
+import { InvalidCacheWrite } from "../CacheKey"
 
 // The router's own part of a history entry's state.
 
@@ -44,7 +44,7 @@ export const encoded = (schema: Codec, value: unknown) => Effect.option(Schema.e
 /** A snapshot may only supply the reader whose data contract owns its key. A collision
  * leaves the snapshot unused so the normal route read can report its own load defect. */
 export const claimSnapshot = (store: StoreShape, key: string, schema: Codec) =>
-  store[bindCacheKey](key, schema.ast, schema).pipe(
+  store.claim(key, schema.ast, schema).pipe(
     Effect.as(true),
     Effect.catchDefect((defect) => defect instanceof InvalidCacheWrite ? Effect.succeed(false) : Effect.die(defect)),
   )

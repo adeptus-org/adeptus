@@ -80,7 +80,7 @@ const sameKey = (a: { readonly key: string }, b: { readonly key: string }) => a.
  */
 export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>>,
+  options: Omit<HandlerOptions<Routes | AsLayout<Layouts>>, "cache">,
   request: Request,
   routerScope: Scope.Scope,
   told: MutableHashSet.MutableHashSet<string>,
