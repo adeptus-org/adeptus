@@ -149,7 +149,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
      * gave over the app's services. */
     const run = (context: Context.Context<Services>) =>
       Effect.gen(function*() {
-        if (at.keyError) return yield* fail(new ActionDefect({ intent, cause: at.keyError.cause }))
+        yield* Option.match(at.keyError, { onNone: () => Effect.void, onSome: ({ cause }) => fail(new ActionDefect({ intent, cause })) })
         // The action's schema may be asynchronous, and needs no services.
         const prepared = yield* prepareFormAction(action, { url, intent, fields, params: at.params, search: at.search, formData }).pipe(
           Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message, issues: validationIssues(error.issue) }))),

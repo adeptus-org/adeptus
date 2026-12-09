@@ -191,7 +191,7 @@ export const make = Effect.fnUntraced(function*(deps: {
           const value = yield* decoded(asked.source.definition.success, raw.value)
           const read = yield* resourceRead(found, url, name, asked)
           return Option.map(
-            Option.filter(value, () => !read.keyError && (raw.key === undefined || raw.key === read.key)),
+            Option.filter(value, () => Option.isNone(read.keyError) && (raw.key === undefined || raw.key === read.key)),
             (value) => [read.key, value] as const,
           )
         })),

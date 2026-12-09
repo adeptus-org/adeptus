@@ -48,7 +48,7 @@ export const make = Effect.fnUntraced(function*(deps: {
     const owner = mounted.get(part.params)
     const arrived = Array.from(owner?.resources ?? [])
       .filter(([name, entry]) =>
-        !entry.keyError && entry.key === key && !Option.exists(Option.fromUndefinedOr(part.resources[name]), (shown) => shown._tag === "Ready" && shown.value === raw))
+        Option.isNone(entry.keyError) && entry.key === key && !Option.exists(Option.fromUndefinedOr(part.resources[name]), (shown) => shown._tag === "Ready" && shown.value === raw))
       .map(([name, read]) => [name, boundResource(read.asked, { _tag: "Ready", value: raw })] as const)
     const resources = arrived.length ? { ...part.resources, ...Object.fromEntries(arrived) } : part.resources
     const plan = plans.get(part.params)

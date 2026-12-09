@@ -24,7 +24,7 @@ export interface BindingUpdate {
 }
 
 export const sameRead = (current: ResourceRead | undefined, next: ResourceRead) =>
-  current?.key === next.key && Boolean(current.keyError) === Boolean(next.keyError) &&
+  current?.key === next.key && Option.isSome(current.keyError) === Option.isSome(next.keyError) &&
     sameQueryContract(current.asked.source.definition, next.asked.source.definition)
 
 export const bindingPlan = ({ store, resourceRead, load }: {
@@ -47,7 +47,7 @@ export const bindingPlan = ({ store, resourceRead, load }: {
       apply(part: Part) {
         const rows = plan.map(({ name, read }) => {
           const same = sameRead(owner.resources.get(name), read)
-          const held = read.keyError ? Option.none() : store.peek(read.key)
+          const held = Option.match(read.keyError, { onNone: () => store.peek(read.key), onSome: () => Option.none() })
           const shown = Option.filter(Option.fromUndefinedOr(part.resources[name]), () => same)
           return { name, read, same, held, shown: Option.getOrElse(shown, () => boundResource(read.asked, shownAs(held))) }
         })

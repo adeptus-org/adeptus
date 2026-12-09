@@ -39,7 +39,7 @@ export const make = Effect.fnUntraced(function*() {
     const read: ResourceRead = {
       owner,
       key,
-      keyError: Result.isFailure(encodedKey) ? new LoadDefect({ routeId: owner.route.id, cause: Cause.die(encodedKey.failure) }) : undefined,
+      keyError: Option.map(Result.getFailure(encodedKey), (failure) => new LoadDefect({ routeId: owner.route.id, cause: Cause.die(failure) })),
       staleMillis: query.staleMillis,
       schema: Option.some(query.success),
       codec: query.success,
