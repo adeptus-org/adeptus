@@ -4,10 +4,8 @@ import type { AnyRoute, ErrorOf } from "../../core/route/Route"
 import type { AnyFrameProps, AnyReadyProps, Draw, ErrorViewProps, FrameProps, ReadyProps, View } from "../../renderer/view/View"
 import type { Motion, MotionInput } from "../page/Motion"
 
-/** What a view is belongs to the renderer (`renderer/View`); the web adds how a route's
- * views are given (a table, lazy modules) and how they come in and go out. */
-export * from "../../renderer/view/View"
-export { described, dom } from "../../renderer/view/ViewFunctions"
+/** What a view is belongs to the renderer (`renderer/view/View`); the screen adds how a
+ * route's views are given (a table, lazy modules) and how they come in and go out. */
 
 // Views whose code loads when it is needed -------------------------------------
 

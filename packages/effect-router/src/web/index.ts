@@ -16,5 +16,6 @@ export type { Definition, Options, PagesOf, Platform, PlatformOptions, RoutesOfA
 export type { App, NavigateError, StartOptions } from "./Start"
 export { Dom } from "../screen/Dom"
 export { described, dom } from "../renderer/view/ViewFunctions"
-export { PageInfo, SubmitStatus } from "../screen/view/View"
-export type { DescribedView, DomView, Draw, ErrorViewProps, FrameProps, LinkStateOptions, ReadyProps, View, ViewInput, ViewProps, ViewTools } from "../screen/view/View"
+export { PageInfo, SubmitStatus } from "../renderer/view/View"
+export type { DescribedView, DomView, Draw, ErrorViewProps, FrameProps, LinkStateOptions, ReadyProps, View, ViewProps, ViewTools } from "../renderer/view/View"
+export type { ViewInput } from "../screen/view/View"
