@@ -75,6 +75,26 @@ export const make = Effect.fnUntraced(function*() {
         ),
     })
 
+  // Decided ------------------------------------------------------------------
+
+  // What was decided of each key a render shipped: the first to ask decides (put it,
+  // record its failure, take its `no-store` value, or refuse it), and every other
+  // level or resource that reads the key takes that decision. Asked again, a refused
+  // entry would be judged against a version that already has the write it lost to.
+  const decisions = new Map<string, Deferred.Deferred<Option.Option<unknown>>>()
+  /** The key's decision for the render: taken by `decide` the first time, then kept. */
+  const decide = (key: string, decision: Effect.Effect<Option.Option<unknown>>) =>
+    Effect.suspend(() =>
+      Option.match(Option.fromUndefinedOr(decisions.get(key)), {
+        onSome: Deferred.await,
+        onNone: () => {
+          const decided = Deferred.makeUnsafe<Option.Option<unknown>>()
+          decisions.set(key, decided)
+          return Effect.onExit(decision, (exit) => Deferred.done(decided, exit))
+        },
+      })
+    )
+
   // Accepted -----------------------------------------------------------------
 
   /** A query's answer a server shipped, decoded with the query's schema and put in the
@@ -82,26 +102,30 @@ export const make = Effect.fnUntraced(function*() {
    * max-age, say), counted from when the page received it. Only while the key is at
    * the version it had before the answer was decoded (or reserved): a write made
    * meanwhile is newer, and stays. The value when it was put; only then is what it
-   * was built from told to the store. The one rule for every shipped answer. */
+   * was built from told to the store. The one rule for every shipped answer, decided
+   * once for the key. */
   const accept = (key: string, asked: AnyRouteQuery, received: Received, raw: unknown, reservedAt: Option.Option<string>) =>
-    Effect.gen(function*() {
-      const version = yield* Option.match(reservedAt, { onNone: () => store.version(key), onSome: Effect.succeed })
-      const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw)
-      for (const one of Option.toArray(value)) {
-        const put = yield* store.adopt(key, one, {
-          lifetime: received.entry.lifetime,
-          receivedAt: Option.getOrUndefined(received.receivedAt),
-          schema: asked.source.definition.success,
-          tags: queryTags(asked),
-          ifVersion: version,
-        })
-        if (put) {
-          yield* builtFromShipped(key, received.entry)
-          return Option.some(one)
+    decide(
+      key,
+      Effect.gen(function*() {
+        const version = yield* Option.match(reservedAt, { onNone: () => store.version(key), onSome: Effect.succeed })
+        const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw)
+        for (const one of Option.toArray(value)) {
+          const put = yield* store.adopt(key, one, {
+            lifetime: received.entry.lifetime,
+            receivedAt: Option.getOrUndefined(received.receivedAt),
+            schema: asked.source.definition.success,
+            tags: queryTags(asked),
+            ifVersion: version,
+          })
+          if (put) {
+            yield* builtFromShipped(key, received.entry)
+            return Option.some(one)
+          }
         }
-      }
-      return Option.none<unknown>()
-    })
+        return Option.none<unknown>()
+      }),
+    )
 
   // The first screen ---------------------------------------------------------
 
@@ -116,6 +140,22 @@ export const make = Effect.fnUntraced(function*() {
   // every level of the first decision that reads it, and goes when that decision ends
   // (however it ends). Never in the store: the next visit asks.
   const onceForFirst = new Map<string, { readonly value: unknown }>()
+  /** A failure a server's render shipped for the first screen, decoded with the query's
+   * `error` schema: that screen's failure only while the key is at the version it had
+   * before it was decoded. A value written meanwhile is newer, and is drawn instead. */
+  const acceptFailure = (key: string, asked: AnyRouteQuery, routeId: RouteId, raw: unknown) =>
+    decide(
+      key,
+      Effect.gen(function*() {
+        const version = yield* store.version(key)
+        const error = yield* decoded(Schema.toCodecJson(asked.source.definition.error), raw)
+        const current = (yield* store.version(key)) === version
+        for (const failure of Option.toArray(Option.filter(error, () => current))) {
+          failedForFirst.set(key, new LoadFailed({ routeId, error: failure }))
+        }
+        return Option.filter(error, () => current)
+      }),
+    )
   const first = {
     shipped: (key: string) => {
       shippedForFirst.add(key)
@@ -191,7 +231,7 @@ export const make = Effect.fnUntraced(function*() {
     })
   })
 
-  return { accept, first, reserve, isReserved, arrive, releaseReserved, endReservations, awaitShipped }
+  return { accept, acceptFailure, decide, first, reserve, isReserved, arrive, releaseReserved, endReservations, awaitShipped }
 })
 
 export type Shipped = Effect.Success<ReturnType<typeof make>>

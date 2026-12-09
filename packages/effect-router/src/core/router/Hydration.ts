@@ -1,5 +1,5 @@
 import { Array as Arr, Clock, Effect, Match as Matching, MutableRef, Option, Schema, Scope, Stream } from "effect"
-import { LoadDefect, LoadFailed } from "../errors"
+import { LoadDefect } from "../errors"
 import * as Query from "../Query"
 import { matchChain } from "../Route"
 import type { MountedRoute } from "../Route"
@@ -30,7 +30,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
   const { routes, initialUrl, identity } = deps
-  const { accept, first, reserve, arrive, releaseReserved } = deps.shipped
+  const { accept, acceptFailure, decide, first, reserve, arrive, releaseReserved } = deps.shipped
 
   /** A resource of a level whose data was shipped: adopted too, if it came fresh with it. */
   const adoptResource = Effect.fnUntraced(function*(entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, asked: AnyRouteQuery) {
@@ -63,24 +63,24 @@ export const make = Effect.fnUntraced(function*(deps: {
    * store) is newer, and the level reads that instead.
    */
   const onceLevel = (shipped: Hydrate, at: Found, key: string, asked: AnyRouteQuery, datum: InitialDatum) =>
-    Effect.gen(function*() {
-      const version = yield* store.version(key)
-      const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), datum.value)
-      // The session now, as the app says it (the router may not have heard a change yet).
-      const mine = Effect.map(session.current, (now) => now === shipped.identity && MutableRef.get(identity) === shipped.identity)
-      for (const one of Option.toArray(value)) {
-        const revoked = (yield* mine) && (yield* store.revoke(key, version))
-        yield* Effect.when(
-          Effect.andThen(
-            Effect.sync(() => {
-              first.once(key, one)
-            }),
-            adoptResourcesOf(shipped.entries, Option.fromUndefinedOr(shipped.receivedAt), at, one),
-          ),
-          Effect.map(mine, (still) => revoked && still),
-        )
-      }
-    })
+    decide(
+      key,
+      Effect.gen(function*() {
+        const version = yield* store.version(key)
+        const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), datum.value)
+        // The session now, as the app says it (the router may not have heard a change yet).
+        const mine = Effect.map(session.current, (now) => now === shipped.identity && MutableRef.get(identity) === shipped.identity)
+        for (const one of Option.toArray(value)) {
+          const revoked = (yield* mine) && (yield* store.revoke(key, version))
+          if (revoked && (yield* mine)) {
+            first.once(key, one)
+            yield* adoptResourcesOf(shipped.entries, Option.fromUndefinedOr(shipped.receivedAt), at, one)
+            return Option.some(one)
+          }
+        }
+        return Option.none<unknown>()
+      }),
+    )
 
   /** One level of the first screen: what the server shipped for the query it reads. */
   const adoptLevel = (shipped: Hydrate, at: Found) => {
@@ -92,8 +92,8 @@ export const make = Effect.fnUntraced(function*(deps: {
         Arr.findFirst(entries, (entry) => entry.key === key && entry.query === asked.source.definition.name),
         (entry) => ({ asked, entry }),
       ))
-    // Read by a layout and its page alike: taken once.
-    const once = Option.flatMap(Option.filter(queryAt(at, initialUrl), () => Option.isNone(first.onceOf(key))), (asked) =>
+    // Read by a layout and its page alike: decided once.
+    const once = Option.flatMap(queryAt(at, initialUrl), (asked) =>
       Option.map(
         Arr.findFirst(shipped.initialData ?? [], (datum) => datum.key === key && datum.query === asked.source.definition.name),
         (datum) => ({ asked, datum }),
@@ -102,7 +102,7 @@ export const make = Effect.fnUntraced(function*(deps: {
       onNone: () =>
         Option.match(once, {
           onNone: () => Effect.void,
-          onSome: ({ asked, datum }) => onceLevel(shipped, at, key, asked, datum),
+          onSome: ({ asked, datum }) => Effect.asVoid(onceLevel(shipped, at, key, asked, datum)),
         }),
       onSome: ({ asked, entry }) =>
         Matching.valueTags(entry.result, {
@@ -110,10 +110,8 @@ export const make = Effect.fnUntraced(function*(deps: {
             Effect.sync(() => {
               first.failed(key, LoadDefect.fromServer(at.route.id))
             }),
-          Failure: ({ error }) =>
-            Effect.map(decoded(Schema.toCodecJson(asked.source.definition.error), error), (error) => {
-              for (const failure of Option.toArray(error)) first.failed(key, new LoadFailed({ routeId: at.route.id, error: failure }))
-            }),
+          // Decoded after a newer local value, it is not the screen's: that value is.
+          Failure: ({ error }) => Effect.asVoid(acceptFailure(key, asked, at.route.id, error)),
           // Only an answer put in the store is the first screen's, with the resources
           // shipped beside it: a write made while it was decoded is newer, and stays.
           Success: ({ value }) =>
