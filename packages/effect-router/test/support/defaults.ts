@@ -12,17 +12,17 @@ export const testCacheMode = process.env["EFFECT_ROUTER_TEST_CACHE"] === "memory
 
 /** The cache of a server's request or a web platform, in a test that does not choose one. */
 export const testCache: Layer.Layer<Cache | Loads> = Bool.match(testCacheMode, {
-  onTrue: () => Caches.memory,
+  onTrue: () => Store.ports(Caches.memory),
   onFalse: () => Store.none,
 })
 
 
 /** The memory cache, for a test that checks what a cache keeps. */
-export const memoryCache: Layer.Layer<Cache | Loads> = Caches.memory
+export const memoryCache: Layer.Layer<Cache | Loads> = Store.ports(Caches.memory)
 
 /** The store over a memory cache, its cache and its loads: what a test of the router's
  * reads through a cache that keeps them provides. */
-export const layerMemory: Layer.Layer<Store.Store | Cache | Loads> = Store.layer.pipe(Layer.provideMerge(Caches.memory))
+export const layerMemory: Layer.Layer<Store.Store | Cache | Loads> = Store.layer.pipe(Layer.provideMerge(Store.ports(Caches.memory)))
 
 /** The same over the `KeyValueStore` provided. */
-export const storeLayer: Layer.Layer<Store.Store | Cache | Loads, never, KeyValueStore.KeyValueStore> = Store.layer.pipe(Layer.provideMerge(Caches.layer))
+export const storeLayer: Layer.Layer<Store.Store | Cache | Loads, never, KeyValueStore.KeyValueStore> = Store.layer.pipe(Layer.provideMerge(Store.ports(Caches.layer)))

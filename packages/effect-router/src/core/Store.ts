@@ -58,5 +58,11 @@ export const provide = (store: StoreShape) =>
 /** The store over the cache and the loads provided, as a Layer. */
 export const layer: Layer.Layer<Store, never, Ports> = Layer.effect(Store, fromPorts)
 
+/** The ports a router reads through: the cache given, and the loads in flight the
+ * framework adds under it (a cache that coordinates with them, `effect-router/cache`'s,
+ * needs them). What the cache fails with is theirs; what else it needs, theirs too. */
+export const ports = <E, R>(cache: Layer.Layer<Cache, E, R>): Layer.Layer<Ports, E, Exclude<R, Loads.Loads>> =>
+  cache.pipe(Layer.provideMerge(Loads.layer))
+
 /** The cache that keeps nothing, and its loads: a router's default. */
-export const none: Layer.Layer<Cache | Loads.Loads> = Layer.merge(CacheNone, Loads.layer)
+export const none: Layer.Layer<Ports> = ports(CacheNone)

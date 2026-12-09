@@ -11,7 +11,7 @@ import * as Cache from "effect-router/cache"
 afterEach(() => vi.unstubAllGlobals())
 const id = "BTC-USD"
 const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store | Store.Ports | MarketDetail | MarketList | MarketTrades>) =>
-  Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(Store.layer.pipe(Layer.provideMerge(Cache.memory)))))
+  Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))))))
 
 describe("REST público", () => {
   it("proyecta la lista sin inventar símbolos ausentes y respeta el orden de la selección", async () => {
@@ -76,7 +76,7 @@ describe("REST público", () => {
       yield* TestClock.adjust("12 seconds")
       expect(yield* Fiber.join(result)).toMatchObject({ kind: "timeout" })
       expect(signal.aborted).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(marketReads), Effect.provide(Store.layer.pipe(Layer.provideMerge(Cache.memory))), Effect.provide(TestClock.layer())))
+    }).pipe(Effect.scoped, Effect.provide(marketReads), Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory)))), Effect.provide(TestClock.layer())))
   })
 })
 

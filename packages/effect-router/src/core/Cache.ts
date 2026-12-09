@@ -23,6 +23,8 @@ export interface Landed {
 export type { VersionedRead } from "./CacheLookup"
 
 export { Lookup } from "./CacheLookup"
+export { contractOf, decodeWith, InvalidCacheWrite, ownerOfRead } from "./CacheKey"
+export type { CacheKey } from "./CacheKey"
 
 /** What a load brought back to its cache: the answer, when its load began (the clock
  * `begin` gave), how many times it began again, what it read and what its response

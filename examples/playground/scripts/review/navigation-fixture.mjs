@@ -34,4 +34,4 @@ Effect.runFork(Effect.gen(function*() {
   })
   window.postProbe = Object.assign(probe, { release: () => Effect.runPromise(Deferred.succeed(release, undefined)) })
   return yield* Effect.never
-}).pipe(Effect.scoped, Effect.provide(Session.anonymous), Effect.provide(Store.layer.pipe(Layer.provideMerge(Cache.memory))), Effect.provide(Navigation.layerBrowser(mode))))
+}).pipe(Effect.scoped, Effect.provide(Session.anonymous), Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory)))), Effect.provide(Navigation.layerBrowser(mode))))

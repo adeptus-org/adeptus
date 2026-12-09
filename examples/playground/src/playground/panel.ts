@@ -1,5 +1,5 @@
 import { Effect, FiberSet, Layer, Match, Option, Ref, Schema, SubscriptionRef } from "effect"
-import { Navigation, Store } from "effect-router/advanced"
+import { Cache as CachePort, Loads, Navigation, Store } from "effect-router/advanced"
 import * as Cache from "effect-router/cache"
 import { BrowserNavigation, NavigationMode } from "effect-router/web"
 import { atlasId, ProjectId } from "../app/projects/domain"
@@ -30,8 +30,8 @@ type Storage = typeof Storage.Type
 /** The cache the panel chose. */
 export const storage: Storage = kept(STORAGE_KEY, Storage, "session")
 /** That cache, as the Layer the platform is composed with. */
-export const cache: Layer.Layer<Store.Ports> = Match.value(storage).pipe(
-  Match.when("none", () => Store.none),
+export const cache: Layer.Layer<CachePort.Cache, never, Loads.Loads> = Match.value(storage).pipe(
+  Match.when("none", () => CachePort.none),
   Match.when("memory", () => Cache.memory),
   Match.when("session", () => Cache.sessionStorage),
   Match.when("local", () => Cache.localStorage),

@@ -29,7 +29,7 @@ export const write = async (value) => {
       const cache = yield* Store.Store;
       yield* cache.read("shared", { staleMillis: 60_000, force: true, load: Effect.succeed(value), schema: Schema.String });
       return yield* cache.version("shared");
-    }).pipe(Effect.provide(Store.layer.pipe(Layer.provideMerge(Cache.localStorage)))));
+    }).pipe(Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.localStorage))))));
   } finally { Storage.prototype.getItem = original; }
 };
 export const current = (seen) => Effect.runPromise(Effect.gen(function* () {
@@ -37,7 +37,7 @@ export const current = (seen) => Effect.runPromise(Effect.gen(function* () {
   const current = [];
   for (const token of seen) current.push(yield* cache.isCurrent("shared", token));
   return { version: yield* cache.version("shared"), current };
-}).pipe(Effect.provide(Store.layer.pipe(Layer.provideMerge(Cache.localStorage)))));
+}).pipe(Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.localStorage))))));
 `
 const waiters = []
 const server = await createServer({cacheDir: "node_modules/.vite-review-tabs", logLevel: "error", server: { host: "127.0.0.1", port: 0 }, plugins: [{
