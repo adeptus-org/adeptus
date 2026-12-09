@@ -1,5 +1,4 @@
 import {
-  Array as Arr,
   Boolean as Bool,
   Context,
   Deferred,
@@ -57,7 +56,6 @@ import type { LevelRead } from "./router/Loads"
 import type { Hydrate } from "./router/Shipped"
 import { intentOf } from "./router/Actions"
 import type {
-  ActionRunOf,
   Committed,
   DocumentLoad,
   LinkFailure,
@@ -102,21 +100,14 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
 }
 
 
-export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
+/** What app code does with a router: read its state, move it, run its actions, and
+ * reach the store it reads through. What a `Router.Service` gives whoever asks for it. */
+export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
   /** The tree it was made from: what matches and links its addresses. */
   readonly tree: Tree
   /** Reads the current state. All writes are owned by the router. */
   readonly state: Effect.Effect<RouterState<Rt>>
   readonly changes: Stream.Stream<RouterState<Rt>>
-  /** The state now, for a renderer that has to draw inside the commit. */
-  readonly snapshot: () => RouterState<Rt>
-  /** Called synchronously on every change: a renderer that draws inside the commit
-   * (its history may need the screen drawn before the commit ends) cannot wait for
-   * a fiber. */
-  readonly subscribe: (listener: (state: RouterState<Rt>) => void, options?: {
-    /** A renderer's synchronous drawing is part of a successful commit. */
-    readonly render?: boolean
-  }) => () => void
   readonly navigate: (
     href: string,
     options?: { readonly key?: string; readonly history?: "push" | "replace" },
@@ -125,47 +116,45 @@ export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteT
   readonly forward: Effect.Effect<void>
   /** Loads the screen again from the network. */
   readonly reload: Effect.Effect<void>
-  /** Re-read only the mounted resources bound to this query key. */
-  readonly retryResource: (key: string) => Effect.Effect<void>
-  readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
-  /** Runs the action a form would: what a posted `<form>` does, for code and tests.
-   * Fails with the action's typed error; the URL and the history stay as they are. */
   readonly submit: (
     href: string,
     formData: FormData,
     /** What sent it, for its state among `runs`: a button, say. */
     source?: unknown,
   ) => Effect.Effect<unknown, ActionError<ActionErrorOf<Rt>> | RouteNotFound>
-  /** The latest run sent from a source, in a state: what that button shows. */
-  readonly actionOf: <Run extends { readonly source: unknown }>(state: { readonly runs: ReadonlyArray<Run> }, source: unknown) => Run | null
-  /** The same, now. */
-  readonly actionState: (source: unknown) => Effect.Effect<ActionRunOf<Rt> | null>
-  /** Calls `listener` now and whenever the latest run of a source changes. */
-  readonly onAction: (source: unknown, listener: (run: ActionRunOf<Rt> | null) => void) => () => void
-  /** Runs one action of a route, by its name, at an address of that route: typed by
-   * the action, what it gives and what it fails with. `fields` are the form's,
-   * which its `input` schema decodes. Fails with `RouteNotFound` when the address is
-   * not the route's. */
   readonly act: <R extends Rt, K extends IntentOf<R>>(
     route: R,
     intent: K,
     href: string,
     fields?: Readonly<Record<string, string>>,
   ) => Effect.Effect<ActionResultOf<R, K>, ActionError<ActionFailureOf<R, K>> | RouteNotFound>
-  /** The store the router reads through: the current value of each thing,
-   * shared by every route. A value written here reaches every screen showing it. */
   readonly store: StoreShape
-  /** Done once the document's first screen is drawn (Ready, Failed, NotFound or
-   * Invalid; a Loading one of an `immediate` commit counts too): what a server waits
-   * for before it renders. */
-  readonly firstScreen: Effect.Effect<void>
-  /** Where a guard led the document's first screen instead (`Route.redirect`), if one
-   * did: what a server answers with a 302. */
-  readonly redirected: () => string | null
-  /** Runs an effect for the screen on display: it is interrupted when another screen
-   * (another `screenId`) takes its place, and lives on through updates in place. */
+}
+
+/** What a renderer asks of a router besides: the state inside a commit, what a link
+ * and a resource show, and fibers that live as long as the screen. */
+export interface Drawing<Rt extends AnyRoute> {
+  /** The state now, for a renderer that has to draw inside the commit. */
+  readonly snapshot: () => RouterState<Rt>
+  readonly subscribe: (listener: (state: RouterState<Rt>) => void, options?: {
+    /** A renderer's synchronous drawing is part of a successful commit. */
+    readonly render?: boolean
+  }) => () => void
+  readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
+  /** Re-read only the mounted resources bound to this query key. */
+  readonly retryResource: (key: string) => Effect.Effect<void>
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
 }
+
+/** What a host that renders the document's first screen (a server) waits for. */
+export interface FirstScreenHost {
+  readonly firstScreen: Effect.Effect<void>
+  readonly redirected: () => string | null
+}
+
+/** A router: its three faces. Code that needs one face asks for that face alone. */
+export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>>
+  extends Navigator<Rt, Tree>, Drawing<Rt>, FirstScreenHost {}
 
 
 export type { LevelRead }
@@ -183,7 +172,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
   Effect.map(makeEngine(options, Effect.context<Services>()), ({ router }) => router)
 
 type InitialRouter<R extends Router<AnyRoute>> =
-  & Pick<R, "firstScreen" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "actionOf" | "link">
+  & Pick<R, "firstScreen" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "link">
   & Pick<Engine<R>, "readResource">
 
 /** Internal SSR entry point. The request owns the prepared guards and their scope. */
@@ -200,7 +189,6 @@ export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extend
   retryResource: router.retryResource,
   navigate: router.navigate,
   subscribe: router.subscribe,
-  actionOf: router.actionOf,
   link: router.link,
 }))
 
@@ -403,9 +391,6 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
     // Every route of the tree, the one the router's state and errors are typed by, its
     // layouts marked.
     type Tree = Rt | AsLayout<Layouts>
-    /** The latest run a source sent, if it sent one. */
-    const sourceRun = <Run extends { readonly source: unknown }>(state: { readonly runs: ReadonlyArray<Run> }, source: unknown) =>
-      Option.flatMap(Option.fromNullishOr(source), (source) => Arr.findFirst(state.runs, (run) => run.source === source))
     // Only this engine publishes the state. Its routeId selects the same descriptor
     // whose loader, guard or action supplied the erased fields.
     const typed = <S extends State>(state: S) => state as RouterState<Tree> & Pick<S, "linkFailure">
@@ -479,19 +464,6 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
             onSome: (intent) => submit(url, intent, formData, source),
           })
         }),
-      actionOf: (state, source) => Option.getOrNull(sourceRun(state, source)),
-      actionState: (source) => Effect.sync(() => Option.getOrNull(sourceRun(typed(now()), source))),
-      onAction: (source, listener) => {
-        const last = MutableRef.make(sourceRun(typed(now()), source))
-        listener(Option.getOrNull(MutableRef.get(last)))
-        const drawer = (state: State) => {
-          const run = sourceRun(typed(state), source)
-          // Told once: a state that leaves the run as it was says nothing.
-          if (Option.getOrNull(run) !== Option.getOrNull(MutableRef.getAndSet(last, run))) listener(Option.getOrNull(run))
-        }
-        drawers.set(drawer, false)
-        return () => drawers.delete(drawer)
-      },
       act: (route, intent, raw, fields = {}) =>
         Effect.suspend(() => {
           const formData = new FormData()

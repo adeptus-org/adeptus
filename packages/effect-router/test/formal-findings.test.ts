@@ -1,3 +1,4 @@
+import * as ActionState from "../src/core/ActionState"
 // What the models in specs/ found, each replayed on the code as the order of
 // events its counterexample gives: they pass now that each is fixed.
 import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
@@ -57,11 +58,11 @@ it("an interrupted second run gives the word back to the first, which still runs
     const firstRun = router.snapshot().actions["/p#save"]
     expect(firstRun?.status).toBe("pending")
     expect(firstRun?.id).toBeLessThan(secondId!)
-    expect(router.actionOf(router.snapshot(), button)?.status).toBe("pending")
+    expect(ActionState.of(router.snapshot(), button)?.status).toBe("pending")
     yield* Deferred.fail(first, "refused")
     expect(Exit.isFailure(yield* Fiber.join(one))).toBe(true)
     expect(router.snapshot().actions["/p#save"]?.status).toBe("error")
-    expect(router.actionOf(router.snapshot(), button)?.status).toBe("error")
+    expect(ActionState.of(router.snapshot(), button)?.status).toBe("error")
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
 
 // specs/Navigations.cfg, RestScreenIsUrl: Back, then a link that fails at its origin.

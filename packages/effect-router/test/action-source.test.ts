@@ -1,3 +1,4 @@
+import * as ActionState from "../src/core/ActionState"
 import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router } from "../src"
@@ -50,24 +51,24 @@ it("keeps a state for each source of one intent, and the latest run of one sourc
     const heart = { name: "heart" }
     const toggle = { name: "toggle" }
     const seen: Array<string> = []
-    const stop = router.onAction(heart, (run) => seen.push(run?.status ?? "none"))
+    const stop = ActionState.listen(router, heart, (run) => seen.push(run?.status ?? "none"))
 
     // Two buttons of one intent: two runs, each with its own state.
     const a = yield* send(0, true, heart)
     const b = yield* send(1, false, toggle)
-    expect(router.actionOf(router.snapshot(), heart)?.status).toBe("pending")
-    expect(router.actionOf(router.snapshot(), toggle)?.status).toBe("pending")
+    expect(ActionState.of(router.snapshot(), heart)?.status).toBe("pending")
+    expect(ActionState.of(router.snapshot(), toggle)?.status).toBe("pending")
     yield* Deferred.succeed(gates[0]!.gate, undefined)
     expect(Exit.isFailure(yield* Fiber.join(a))).toBe(true)
-    const failed = router.actionOf(router.snapshot(), heart)
+    const failed = ActionState.of(router.snapshot(), heart)
     expect(failed?.status).toBe("error")
     expect(failed?.intent === "favorite" && failed.error?._tag).toBe("ActionFailed")
     // The other button still runs: one's failure is not the other's.
-    expect((yield* router.actionState(toggle))?.status).toBe("pending")
+    expect((yield* ActionState.now(router, toggle))?.status).toBe("pending")
     yield* Deferred.succeed(gates[1]!.gate, undefined)
     yield* Fiber.join(b)
-    expect(router.actionOf(router.snapshot(), toggle)?.status).toBe("done")
-    expect(router.actionOf(router.snapshot(), heart)?.status).toBe("error")
+    expect(ActionState.of(router.snapshot(), toggle)?.status).toBe("done")
+    expect(ActionState.of(router.snapshot(), heart)?.status).toBe("error")
     // The optimistic change of the one that failed is taken back; the other's stays.
     const screen = router.snapshot().screen
     expect(screen._tag === "Ready" && screen.data).toEqual({ favorite: true })
@@ -78,10 +79,10 @@ it("keeps a state for each source of one intent, and the latest run of one sourc
     const second = yield* send(3, false, heart)
     yield* Deferred.succeed(gates[2]!.gate, undefined)
     yield* Fiber.join(first)
-    expect(router.actionOf(router.snapshot(), heart)).toMatchObject({ status: "pending", id: expect.any(Number) })
+    expect(ActionState.of(router.snapshot(), heart)).toMatchObject({ status: "pending", id: expect.any(Number) })
     yield* Deferred.succeed(gates[3]!.gate, undefined)
     yield* Fiber.join(second)
-    expect(router.actionOf(router.snapshot(), heart)?.status).toBe("done")
+    expect(ActionState.of(router.snapshot(), heart)?.status).toBe("done")
     // Told of each run: the second's pending replaced the first's, and the first's end never came.
     expect(seen).toEqual(["none", "pending", "error", "pending", "pending", "done"])
     stop()

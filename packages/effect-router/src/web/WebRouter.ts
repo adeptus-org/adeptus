@@ -1,3 +1,4 @@
+import * as ActionState from "../core/ActionState"
 import type { ViewRenderer } from "../renderer/ViewRenderer"
 import * as TemplateRenderer from "../renderer/template"
 import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, Match, MutableRef, Option, Schema } from "effect"
@@ -399,8 +400,8 @@ export async function start<Routes extends AnyRoute, Services, Reads, PR = never
     forward: () => command(router.forward),
     reload: () => command(router.reload),
     subscribe: router.subscribe,
-    actionState: (source) => router.actionOf(router.snapshot(), source),
-    onAction: router.onAction,
+    actionState: (source) => ActionState.of(router.snapshot(), source),
+    onAction: (source, listener) => ActionState.listen(router, source, listener),
     snapshot: router.snapshot,
     dispose: () => {
       MutableRef.set(disposed, true)

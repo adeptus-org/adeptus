@@ -1,3 +1,4 @@
+import * as ActionState from "../src/core/ActionState"
 // Every run an action publishes as pending ends: a defect before its effect runs too.
 import { Effect, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
@@ -48,7 +49,7 @@ describe("a run's two views, the page's and its button's", () => {
         const button = {}
         const seen: Array<string> = []
         router.subscribe((state) => {
-          const pair = `${state.actions["/#save"]?.status ?? "-"}/${router.actionOf(state, button)?.status ?? "-"}`
+          const pair = `${state.actions["/#save"]?.status ?? "-"}/${ActionState.of(state, button)?.status ?? "-"}`
           if (seen.at(-1) !== pair) seen.push(pair)
         })
         const data = new FormData()
@@ -68,7 +69,7 @@ describe("an action whose optimistic change throws", () => {
         const exit = yield* Effect.exit(router.submit("/", data, button))
         expect(exit._tag).toBe("Failure")
         expect(router.snapshot().actions["/#bump"]).toMatchObject({ status: "error", error: { _tag: "ActionDefect" } })
-        expect(router.actionOf(router.snapshot(), button)).toMatchObject({ status: "error" })
+        expect(ActionState.of(router.snapshot(), button)).toMatchObject({ status: "error" })
         const screen = router.snapshot().screen
         expect(screen._tag === "Ready" ? screen.data : screen._tag).toBe(0)
       })))
@@ -87,6 +88,6 @@ describe("an action saved, whose drawing of done fails", () => {
         const exit = yield* Effect.exit(router.submit("/", data, button))
         expect(exit._tag).toBe("Failure")
         expect(router.snapshot().actions["/#save"]).toMatchObject({ status: "done", error: null })
-        expect(router.actionOf(router.snapshot(), button)).toMatchObject({ status: "done" })
+        expect(ActionState.of(router.snapshot(), button)).toMatchObject({ status: "done" })
       })))
 })

@@ -1,3 +1,4 @@
+import * as ActionState from "../core/ActionState"
 import { Cause, Effect, Equal, MutableRef, Option, Result } from "effect"
 import { ActionStatus, hrefIn } from "../core/Route"
 import type { AnyRoute, LinkStatus } from "../core/Route"
@@ -153,7 +154,7 @@ export type ScreenShown = typeof RouterState.Type["screen"]
 export const pageInfo = (screen: ScreenShown): PageInfo => ({ routeId: screen.routeId, href: screen.href })
 
 export function toolsFor<Rt extends AnyRoute>(
-  router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "actionOf" | "link" | "snapshot" | "store">,
+  router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "link" | "snapshot" | "store">,
   dom: DomShape,
   run: (job: Effect.Effect<unknown, unknown>) => unknown,
 ) {
@@ -184,7 +185,7 @@ export function toolsFor<Rt extends AnyRoute>(
       signal,
       submitState: (element, listener: (state: SubmitStatus) => void) => {
         follow(watching((state) => {
-          const sent = Option.fromNullishOr(router.actionOf(state, element))
+          const sent = Option.fromNullishOr(ActionState.of(state, element))
           const shown = actionStatus(sent)
           return {
             // The run it is about, by its id: a second one that goes the same way is said again.
