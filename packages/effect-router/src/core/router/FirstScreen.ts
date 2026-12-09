@@ -1,7 +1,7 @@
-import { Array as Arr, Boolean as Bool, Deferred, Effect, Option, Scope } from "effect"
+import { Boolean as Bool, Deferred, Effect, Option, Scope } from "effect"
 import { Navigation } from "../../navigation/Navigation"
 import type { NavigationId } from "../Ids"
-import { isDecoded, match, matchChain } from "../Route"
+import { isDecoded, matchChain } from "../Route"
 import type { MountedRoute } from "../Route"
 import { Store } from "../Store"
 import { detached } from "../services"
@@ -45,36 +45,34 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     // The server's no-store answers were for this decision alone: they go however it ends.
     Effect.onExit((exit) => Effect.andThen(Effect.sync(() => onceForFirst.clear()), Deferred.done(firstDrawn, exit))),
   )
-  // Kept: in the entry, or in the store's storage (a reload over sessionStorage
-  // or localStorage). Either is drawn without the network, so it is waited for.
-  /** Whether every level of the first screen's branch can be drawn without the network. */
-  const branchAtHand = Effect.flatMap(matchChain(routes, initialUrl), (chain) =>
-    Effect.forEach(Option.getOrElse(Option.flatMap(chain, branchOf), (): ReadonlyArray<Found> => []), (at) => {
-      const key = dataKeyOf(at, initialUrl)
-      return Bool.match(onceForFirst.has(key) || failedForFirst.has(key), {
-        onTrue: () => Effect.succeed(true),
-        onFalse: () =>
-          Option.match(dataCodecOf(at, initialUrl), {
-            onNone: () => Effect.succeed(false),
-            onSome: (codec) => store.holds(key, codec),
-          }),
-      })
-    })).pipe(Effect.map(Arr.every((held) => held)))
-  const kept = yield* Option.match(Option.filter(yield* match(routes, initialUrl), isDecoded), {
-    onNone: () => Effect.succeed(false),
-    onSome: (found) =>
-      Effect.gen(function*() {
-        return Option.isSome(yield* keptData(found, initialUrl, backend.currentState())) ||
-          // Its failure, shipped by a server's render: drawn without the network too.
-          failedForFirst.has(dataKeyOf(found, initialUrl)) ||
-          // The server's no-store answer, with every level of the branch at hand: the
-          // first screen is decided from them, so the first drawing is that screen.
-          (onceForFirst.has(dataKeyOf(found, initialUrl)) && (yield* branchAtHand)) ||
-          // In the store already (hydrated from a server's render), or in its storage.
-          ((found.route.persists || Option.isSome(queryAt(found, initialUrl))) &&
-            (yield* store.holds(dataKeyOf(found, initialUrl), Option.getOrUndefined(dataCodecOf(found, initialUrl)))))
-      }),
-  })
+  // At hand: in the entry, in the store's storage (a reload over sessionStorage or
+  // localStorage), or shipped by a server's render. A first screen whose every level is
+  // at hand is drawn without the network, so it is waited for; one with any level
+  // still to load is not, and the router is handed over at once.
+  /** Whether a level's data is in the store, or in its storage, for a level that keeps it there. */
+  const stored = (at: Found) =>
+    Bool.match(at.route.persists || Option.isSome(queryAt(at, initialUrl)), {
+      onTrue: () => store.holds(dataKeyOf(at, initialUrl), Option.getOrUndefined(dataCodecOf(at, initialUrl))),
+      onFalse: () => Effect.succeed(false),
+    })
+  /** Whether a server's render answered the level for this first screen: its no-store
+   * answer, or its failure, ready to draw. */
+  const shippedNow = (at: Found) => onceForFirst.has(dataKeyOf(at, initialUrl)) || failedForFirst.has(dataKeyOf(at, initialUrl))
+  /** The page: also what its history entry kept of it. */
+  const pageAtHand = (page: Found) =>
+    Effect.gen(function*() {
+      return shippedNow(page) || Option.isSome(yield* keptData(page, initialUrl, backend.currentState())) || (yield* stored(page))
+    })
+  const layoutAtHand = (at: Found) => Bool.match(shippedNow(at), { onTrue: () => Effect.succeed(true), onFalse: () => stored(at) })
+  const kept = yield* Effect.flatMap(matchChain(routes, initialUrl), (chain) =>
+    Option.match(Option.filter(Option.map(chain, (chain) => chain.page), isDecoded), {
+      onNone: () => Effect.succeed(false),
+      onSome: (page) =>
+        Effect.gen(function*() {
+          const layouts = Option.getOrElse(Option.map(Option.flatMap(chain, branchOf), (branch) => branch.slice(0, -1)), (): ReadonlyArray<Found> => [])
+          return (yield* pageAtHand(page)) && (yield* Effect.forEach(layouts, layoutAtHand)).every((held) => held)
+        }),
+    }))
   yield* Bool.match(kept, {
     onTrue: () => first,
     // Not waited for: it outlives the span the router is made under.
