@@ -1,4 +1,4 @@
-import { Effect, Option, PubSub, Ref } from "effect"
+import { Context, Effect, Layer, Option, PubSub, Ref } from "effect"
 import type { Scope } from "effect"
 import type { Clock, Random } from "effect"
 import type { KeyValueStore, Persistence } from "effect/persistence"
@@ -16,10 +16,13 @@ import * as Mutations from "./Mutations"
 import * as Durable from "../Persistence"
 import { entryOf, touchedAt, withReads } from "./State"
 import * as Writes from "./Writes"
+import { SessionInputs } from "./Inputs"
 
 // One session's cache, put together: its entries in memory (`Entries`) and what forgets
 // them (`Collection`), their contracts (`Contracts`), reads (`Lookups`), load answers
-// (`Landings`), writes (`Writes`, `Mutations`) and expiries (`Expiry`).
+// (`Landings`), writes (`Writes`, `Mutations`) and expiries (`Expiry`). Each is a
+// service of the session, read from its requirements and built by its layer here and
+// only here: one can be taken out or replaced without touching the ones that use it.
 
 interface Services {
   readonly clock: Clock.Clock
@@ -45,16 +48,22 @@ export type Generation =
 
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
 export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, batches, loads }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
-  const durable = yield* Durable.open(identity, kvs, persistence, random)
-  const entries = yield* Entries.make({ clock, versions: durable, consumers, changed })
-  yield* Collection.start(entries, loads)
+  const session = yield* Layer.build(Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer).pipe(
+    Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer)),
+    Layer.provideMerge(Entries.layer),
+    Layer.provideMerge(Layer.mergeAll(
+      Layer.succeed(SessionInputs, { clock, consumers, changed, batches, loads }),
+      Durable.layer(identity, kvs, persistence, random),
+    )),
+  ))
+  const durable = Context.get(session, Durable.SessionStorage)
+  const entries = Context.get(session, Entries.SessionEntries)
   const { state, now, used, peekEntry, entryNow, readsOf, readsCurrent, reading, exclusively } = entries
-  const writes = Writes.make(entries, durable)
-  const contracts = Contracts.make(entries)
-  const expiry = Expiry.make(entries, durable, batches)
-  const commitLoad = Landings.make(entries, writes)
-  const { lookup } = Lookups.make(entries, durable, contracts.checkReader)
-  const mutations = Mutations.make(entries, durable, writes, expiry)
+  const contracts = Context.get(session, Contracts.SessionContracts)
+  const expiry = Context.get(session, Expiry.SessionExpiry)
+  const { commit: commitLoad } = Context.get(session, Landings.SessionLandings)
+  const { lookup } = Context.get(session, Lookups.SessionLookups)
+  const mutations = Context.get(session, Mutations.SessionMutations)
 
   return {
     claim: contracts.bind,

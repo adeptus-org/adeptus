@@ -1,21 +1,27 @@
-import { Effect, Option, Ref } from "effect"
+import { Context, Effect, Layer, Option, Ref } from "effect"
 import { cacheOwner, contractMismatch, decodeBase } from "../../core/cache/CacheKey"
 import type { CacheKey } from "../../core/cache/CacheKey"
 import type { CacheShape } from "../../core/cache/CachePort"
 import { checkContract, claiming } from "./Contracts"
-import type { Entries } from "./Entries"
+import { SessionEntries } from "./Entries"
+import { SessionExpiry } from "./Expiry"
 import type { Expiry } from "./Expiry"
 import { fitting } from "./Held"
+import { SessionStorage } from "../Persistence"
 import type * as Durable from "../Persistence"
 import { staled, touching, withEntry } from "./State"
-import type { Writes } from "./Writes"
+import { SessionWrites } from "./Writes"
 
 // What the app, and what a server shipped, write to a key: one write at a time per
 // key, each under the contract the key is held with.
 
-type Storage = Pick<Effect.Success<ReturnType<typeof Durable.open>>, "version" | "versionIs">
+type Storage = Pick<Durable.Storage, "version" | "versionIs">
 
-export const make = (entries: Entries, durable: Storage, writes: Writes, expiry: Pick<Expiry, "mutating">) => {
+export const make = Effect.gen(function*() {
+  const entries = yield* SessionEntries
+  const durable: Storage = yield* SessionStorage
+  const writes = yield* SessionWrites
+  const expiry: Pick<Expiry, "mutating"> = yield* SessionExpiry
   const { state, now, entryNow, readsOf, serially, isOpen } = entries
   const { write, revoked } = writes
   const { mutating } = expiry
@@ -97,4 +103,10 @@ export const make = (entries: Entries, durable: Storage, writes: Writes, expiry:
   const invalidate = (name: string) => serially(name)(Ref.update(state, (s) => touching(withEntry(s, name, staled), [name])))
 
   return { set, update, adopt, revoke, invalidate }
-}
+})
+
+export type Mutations = Effect.Success<typeof make>
+
+export class SessionMutations extends Context.Service<SessionMutations, Mutations>()("effect-router/cache/SessionMutations") {}
+
+export const layer = Layer.effect(SessionMutations, make)

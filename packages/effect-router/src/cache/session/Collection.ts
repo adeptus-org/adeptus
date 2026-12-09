@@ -1,7 +1,7 @@
-import { Boolean as Bool, Effect, HashMap, Ref, Scope } from "effect"
-import type { LoadSession } from "../../core/loads/Loads"
+import { Boolean as Bool, Effect, HashMap, Layer, Ref, Scope } from "effect"
 import { retainedInputs, visibleReads } from "./Dependencies"
-import type { Entries } from "./Entries"
+import { SessionEntries } from "./Entries"
+import { SessionInputs } from "./Inputs"
 import { entryOf } from "./State"
 
 // What one session forgets: every idle period, the entries nothing reads, loads, uses,
@@ -10,8 +10,9 @@ import { entryOf } from "./State"
 /** How long an entry nothing uses stays. */
 export const IDLE_MILLIS = 5 * 60 * 1_000
 
-export const start = Effect.fnUntraced(function*(entries: Entries, loads: () => Pick<LoadSession, "loading" | "size">) {
-  const { state, now, access, readers, retained, locks } = entries
+const start = Effect.gen(function*() {
+  const { state, now, access, readers, retained, locks } = yield* SessionEntries
+  const { loads } = yield* SessionInputs
   const collect = Effect.gen(function*() {
     const at = now()
     // Where the clock stood before the checks below. They yield, so a read, a load or
@@ -46,3 +47,6 @@ export const start = Effect.fnUntraced(function*(entries: Entries, loads: () => 
   })
   yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(IDLE_MILLIS), collect)), yield* Scope.Scope)
 })
+
+/** The collector of one session, running until its Scope closes. */
+export const layer = Layer.effectDiscard(start)

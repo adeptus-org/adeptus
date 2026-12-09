@@ -1,8 +1,9 @@
-import { Array as Arr, Boolean as Bool, Effect, HashMap, MutableRef, PubSub, Ref } from "effect"
-import type { ExpiryBatch } from "../../core/cache/CacheContract"
+import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, MutableRef, PubSub, Ref } from "effect"
 import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
-import type { Entries } from "./Entries"
-import { expiryNames } from "../Persistence"
+import type { ExpiryBatch } from "../../core/cache/CacheContract"
+import { SessionEntries } from "./Entries"
+import { SessionInputs } from "./Inputs"
+import { expiryNames, SessionStorage } from "../Persistence"
 import type * as Durable from "../Persistence"
 import { expiredEntry, touchedAt, touching, withEntry } from "./State"
 import type { State } from "./State"
@@ -10,9 +11,12 @@ import type { State } from "./State"
 // What makes a key old: an expiry the app asks for, and what follows from a write,
 // whatever was built from what changed.
 
-type Storage = Pick<Effect.Success<ReturnType<typeof Durable.open>>, "version" | "nextVersion" | "setVersion" | "unstore" | "nextEpoch" | "setEpoch">
+type Storage = Pick<Durable.Storage, "version" | "nextVersion" | "setVersion" | "unstore" | "nextEpoch" | "setEpoch">
 
-export const make = (entries: Entries, durable: Storage, batches: PubSub.PubSub<ExpiryBatch>) => {
+export const make = Effect.gen(function*() {
+  const entries = yield* SessionEntries
+  const durable: Storage = yield* SessionStorage
+  const { batches } = yield* SessionInputs
   const { state, retained, exclusively, serially, whileOpen } = entries
   const { version, nextVersion, setVersion, unstore } = durable
 
@@ -89,6 +93,10 @@ export const make = (entries: Entries, durable: Storage, batches: PubSub.PubSub<
   const expire = (names: ReadonlyArray<string>) => exclusively(expireLocked(names, "explicit"))
 
   return { expireLocked, expire, mutating }
-}
+})
 
-export type Expiry = ReturnType<typeof make>
+export type Expiry = Effect.Success<typeof make>
+
+export class SessionExpiry extends Context.Service<SessionExpiry, Expiry>()("effect-router/cache/SessionExpiry") {}
+
+export const layer = Layer.effect(SessionExpiry, make)

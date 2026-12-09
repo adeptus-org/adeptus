@@ -1,26 +1,20 @@
-import { Boolean as Bool, Effect, HashMap, Option, PubSub, Ref, Scope } from "effect"
-import type { Clock } from "effect"
+import { Boolean as Bool, Context, Effect, HashMap, Layer, Option, PubSub, Ref, Scope } from "effect"
 import * as KeyedLock from "../../core/loads/KeyedLock"
 import * as CommitLock from "./CommitLock"
 import { retainedInputs, visibleReads } from "./Dependencies"
 import { readHeld } from "./Held"
-import type * as Durable from "../Persistence"
+import { SessionStorage } from "../Persistence"
+import { SessionInputs } from "./Inputs"
 import { entryOf, noReads, withEntry } from "./State"
 import type { Entry, Held, State } from "./State"
 
 // One session's entries in memory: the state they are kept in, the clock they are
 // timed by, who reads or uses each, the locks a write takes, and who is told of a change.
 
-/** What the storage says of a key's version. */
-type Versions = Pick<Effect.Success<ReturnType<typeof Durable.open>>, "version">
-
-export const make = Effect.fnUntraced(function*(deps: {
-  readonly clock: Clock.Clock
-  readonly versions: Versions
-  /** What the consumers of the cache still show: what keeps an entry. */
-  readonly consumers: ReadonlySet<(key: string) => boolean>
-  readonly changed: PubSub.PubSub<string>
-}) {
+export const make = Effect.gen(function*() {
+  const deps = yield* SessionInputs
+  // What the storage says of a key's version: all these entries ask of it.
+  const { version } = yield* SessionStorage
   const scope = yield* Scope.Scope
   const state = yield* Ref.make<State>({ clock: 0, entries: HashMap.empty(), touched: HashMap.empty(), builtFrom: HashMap.empty(), queryFamilies: HashMap.empty() })
 
@@ -69,7 +63,7 @@ export const make = Effect.fnUntraced(function*(deps: {
   const entryNow = (name: string): Effect.Effect<Entry> => Effect.map(Ref.get(state), (s) => entryOf(s, name))
   /** Whether each read is still at the version it saw. */
   const readsCurrent = (reads: Iterable<readonly [string, string]>) =>
-    Effect.map(Effect.findFirst(reads, ([name, expected]) => Effect.map(deps.versions.version(name), (current) => current !== expected)), Option.isNone)
+    Effect.map(Effect.findFirst(reads, ([name, expected]) => Effect.map(version(name), (current) => current !== expected)), Option.isNone)
   /** Marks the load about to start for a key, and says where the clock stood: one step. */
   const markLoad = (name: string) =>
     Ref.modify(state, (s) => [s.clock, withEntry(s, name, (entry) => ({ ...entry, loadedFrom: s.clock }))] as const)
@@ -85,4 +79,9 @@ export const make = Effect.fnUntraced(function*(deps: {
   }
 })
 
-export type Entries = Effect.Success<ReturnType<typeof make>>
+export type Entries = Effect.Success<typeof make>
+
+/** One session's entries in memory, as every other piece of it reads them. */
+export class SessionEntries extends Context.Service<SessionEntries, Entries>()("effect-router/cache/SessionEntries") {}
+
+export const layer = Layer.effect(SessionEntries, make)

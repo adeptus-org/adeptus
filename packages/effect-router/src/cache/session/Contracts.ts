@@ -1,7 +1,7 @@
-import { Boolean as Bool, Effect, Option, Ref } from "effect"
+import { Boolean as Bool, Context, Effect, Layer, Option, Ref } from "effect"
 import { cacheOwner, contractMismatch } from "../../core/cache/CacheKey"
 import type { Codec, ReadOptions } from "../../core/cache/CacheContract"
-import type { Entries } from "./Entries"
+import { SessionEntries } from "./Entries"
 import { fitting } from "./Held"
 import { withEntry } from "./State"
 import type { Entry } from "./State"
@@ -29,7 +29,8 @@ export const checkContract = Effect.fnUntraced(function*(name: string, entry: En
   }
 })
 
-export const make = (entries: Entries) => {
+export const make = Effect.gen(function*() {
+  const entries = yield* SessionEntries
   const { state, used, peekEntry, entryNow, serially } = entries
 
   // A reader claims its contract before starting its load. A typed mutation checks
@@ -62,4 +63,10 @@ export const make = (entries: Entries) => {
   )
 
   return { bind, checkReader }
-}
+})
+
+export type Contracts = Effect.Success<typeof make>
+
+export class SessionContracts extends Context.Service<SessionContracts, Contracts>()("effect-router/cache/SessionContracts") {}
+
+export const layer = Layer.effect(SessionContracts, make)
