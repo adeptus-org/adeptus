@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, FiberSet, MutableRef, Scope, Stream } from "effect"
+import { Deferred, Effect, Exit, FiberSet, MutableRef, Queue, Scope, Stream } from "effect"
 import { SessionIdentity } from "../Session"
 import { Store } from "../Store"
 import { detached } from "../services"
@@ -71,20 +71,33 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
       Effect.sync(() => next !== MutableRef.get(identity)),
     )
   })
-  // Listened to first, then the identity read again: a change made between the router's
-  // first read and this point, told to nobody, is still followed. The subscription is
-  // taken here, in the router's scope, before the read: none can fall between them.
-  const heard = yield* Stream.toPull(session.changes)
-  // One change that fails is logged, and the next one is still followed. So is the
-  // end of the app's own stream, were it to break: nobody waits for this fiber.
+  // One consumer reconciles the router with the session, one change at a time: the
+  // identity read again as it starts listening, then every change heard after it, in
+  // that order. Two transitions never run at once, and a read that ends late is never
+  // followed by a change it is older than. Listened to first, then read: a change made
+  // between the router's first read and this point, told to nobody, is still followed.
+  // The app's stream is listened to here, at once, in the router's scope, before the
+  // read; what it tells waits in order for the consumer.
+  const heard = yield* Queue.unbounded<string>()
   yield* Effect.forkIn(
-    detached(Stream.runForEach(Stream.fromPull(Effect.succeed(heard)), (next) =>
-      onIdentity(next).pipe(Effect.catchCause(reportBackground("The router could not move to the session's new identity")))).pipe(
-        Effect.catchCause(reportBackground("The session's identity is no longer followed")),
-      )),
+    detached(Stream.runForEach(session.changes, (next) => Queue.offer(heard, next)).pipe(
+      // The end of the app's own stream, were it to break: logged, as nobody waits for it.
+      Effect.catchCause(reportBackground("The session's identity is no longer followed")),
+    )),
+    scope,
+    { startImmediately: true },
+  )
+  // One change that fails is logged, and the next one is still followed.
+  const reconcile = (next: string) =>
+    onIdentity(next).pipe(Effect.catchCause(reportBackground("The router could not move to the session's new identity")))
+  // The router is handed over once the identity read as it starts is followed.
+  const caughtUp = yield* Deferred.make<void>()
+  yield* Effect.forkIn(
+    detached(Effect.andThen(
+      Effect.flatMap(session.current, reconcile).pipe(Effect.ensuring(Deferred.succeed(caughtUp, undefined))),
+      Effect.forever(Effect.flatMap(Queue.take(heard), reconcile)),
+    ).pipe(Effect.catchCause(reportBackground("The session's identity is no longer followed")))),
     scope,
   )
-  yield* onIdentity(yield* session.current).pipe(
-    Effect.catchCause(reportBackground("The router could not move to the session's new identity")),
-  )
+  yield* Deferred.await(caughtUp)
 })
