@@ -93,11 +93,14 @@ export const make = Effect.fnUntraced(function*<Services>(deps: {
     }
   })
 
-  /** Kept with its query's own schema, if the route keeps what it shows. */
-  const persistResource = Effect.fn("Router.persistResource")(function*(route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead<Services>, name: string, value: unknown) {
+  /** Kept with its query's own schema, if the route keeps what it shows; a `no-store`
+   * answer (`keep` false) takes the copy the entry kept of it away instead. */
+  const persistResource = Effect.fn("Router.persistResource")(function*(
+    route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead<Services>, name: string, value: unknown, keep: boolean,
+  ) {
     const key = read.key
     for (const schema of Option.toArray(Option.liftPredicate(read.codec, () => route.persists))) {
-      yield* persistSnapshot(href, screenId, key, schema, value, true, (own, snapshot) =>
+      yield* persistSnapshot(href, screenId, key, schema, value, keep, (own, snapshot) =>
         Option.match(snapshot, {
           onSome: (snapshot) => Option.some({ ...own, resources: { ...own.resources, [name]: { ...snapshot, key } } }),
           onNone: () =>
