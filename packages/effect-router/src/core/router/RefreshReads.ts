@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { BeforeRefresh, Loads } from "../Loads"
 import type { CacheRead } from "../Store"
 import type { LoadErrorData } from "./State"
@@ -14,7 +14,7 @@ export const make = Effect.map(Loads, (loads) => () => {
   const read = Effect.fnUntraced(function*(key: string, load: Read) {
     const prior = answers.get(key)
     if (prior) return yield* prior
-    const answer = yield* Effect.cached(Effect.provideService(load, BeforeRefresh, before))
+    const answer = yield* Effect.cached(Effect.provideService(load, BeforeRefresh, Option.some(before)))
     // Creating the memoized read may yield. Install just one winner before either
     // reader starts its producer.
     const winner = answers.get(key) ?? answer
