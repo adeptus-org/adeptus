@@ -51,9 +51,22 @@ export interface Listeners<Rt extends AnyRoute> {
   /** Told just before another page is drawn. */
   readonly leaves: Set<PageListener>
   readonly watches: Set<Watch<Rt>>
+  /** What waits for the view to be in the document: its element refs, which measure
+   * and focus what is there. None once it is. */
+  readonly placing: MutableRef.MutableRef<Option.Option<Array<() => void>>>
 }
 
-const listeners = <Rt extends AnyRoute>(): Listeners<Rt> => ({ lifetime: new AbortController(), updates: [], pages: new Set(), leaves: new Set(), watches: new Set() })
+const listeners = <Rt extends AnyRoute>(): Listeners<Rt> => ({ lifetime: new AbortController(), updates: [], pages: new Set(), leaves: new Set(), watches: new Set(), placing: MutableRef.make(Option.some<Array<() => void>>([])) })
+
+/** The view is in the document: what waited for it runs, and nothing waits again. */
+export const placed = <Rt extends AnyRoute>(own: Listeners<Rt>): void => {
+  const waiting = Option.getOrElse(MutableRef.getAndSet(own.placing, Option.none()), (): Array<() => void> => [])
+  for (const run of waiting) run()
+}
+
+/** Runs once the view is in the document: now, when it is. */
+export const oncePlaced = <Rt extends AnyRoute>(own: Listeners<Rt>, run: () => void): void =>
+  Option.match(MutableRef.get(own.placing), { onNone: run, onSome: (waiting) => void waiting.push(run) })
 
 /** The listeners of a view that is not on screen: nothing reaches them. */
 export const ended = <Rt extends AnyRoute>(): Listeners<Rt> => {

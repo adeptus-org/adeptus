@@ -6,13 +6,13 @@ import type { AnyRoute } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
 import { actionKeyOf } from "../../core/router/reads/Addresses"
 import type { RouterState } from "../../core/router/screen/State"
-import { pageInfoOf, withLifetime } from "../../renderer/view/View"
+import { pageInfoOf, whenPlaced, withLifetime } from "../../renderer/view/View"
 import type { SubmitStatus } from "../../renderer/view/View"
 import { Dom } from "../Dom"
 import type { ViewTools } from "../DomView"
 import { lifetime } from "./Lifetime"
 import type { Lifetime } from "./Lifetime"
-import { watching } from "./ViewListeners"
+import { oncePlaced, watching } from "./ViewListeners"
 import type { Listeners, Watch } from "./ViewListeners"
 import { actionStatus, linkStatus, submitStatus } from "./ViewStatus"
 
@@ -57,6 +57,7 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
     }
     return {
       [withLifetime]: (until) => tools(href, own, until),
+      [whenPlaced]: (run) => oncePlaced(own, run),
       get url() {
         return here()
       },

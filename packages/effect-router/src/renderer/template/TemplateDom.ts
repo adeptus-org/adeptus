@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, MutableRef, Option, Predicate, Result } from "effect"
 import { constVoid } from "effect/Function"
 import type { ViewTools } from "../../dom/DomView"
-import { withLifetime } from "../view/View"
+import { whenPlaced, withLifetime } from "../view/View"
 import { voidTags } from "../Html"
 import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
 import { isElement } from "../Nodes"
@@ -273,7 +273,8 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     retire(MutableRef.get(root))
   }
   signal.addEventListener("abort", dispose, { once: true })
-  flush()
+  // Its refs run once it is in the document: what they measure and focus is there.
+  Option.match(Option.fromNullishOr(props[whenPlaced]), { onNone: flush, onSome: (later) => later(flush) })
   return {
     root: MutableRef.get(root),
     update(next, changedInputs) {

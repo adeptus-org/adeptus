@@ -377,8 +377,8 @@ function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: Abort
     const art = artworkAt(root).get(slug)
     if (art) MutableRef.set(memory.closing, Option.some({ slug, zoom: camera.zoom, art }))
   })
-  // A template ref can run before the layout is attached to the document.
-  // The first measurement also covers adoption of server-rendered product pages.
+  // Measured again whenever the floor or its sheet changes size. The first measurement
+  // also covers adoption of server-rendered product pages.
   const observer = new ResizeObserver(() => {
     const next = [floor.clientWidth, floor.clientHeight, sheet.offsetWidth, sheet.offsetHeight].join(",")
     if (next !== dimensions) focus(!positioned)

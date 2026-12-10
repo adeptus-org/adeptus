@@ -34,6 +34,10 @@ export interface FollowOptions {
 /** Internal to the web renderer. An element ref can disappear while its page stays mounted. */
 export const withLifetime = Symbol("ViewTools.withLifetime")
 
+/** Internal to the web renderer. Runs what a renderer holds back until its view is put
+ * where it is shown: at once, when it already is. */
+export const whenPlaced = Symbol("ViewTools.whenPlaced")
+
 /**
  * What a host draws with, as types only: the node a view of its own code returns, and
  * the element an element ref is. The browser's is `dom/`'s `DomHost`; a test's, or a
@@ -51,6 +55,7 @@ export interface ViewTools<out H extends Host = Host> {
   /** The host the view is drawn for: a type, never a value. */
   readonly "~host"?: H
   readonly [withLifetime]?: (signal: AbortSignal) => ViewTools<H>
+  readonly [whenPlaced]?: (run: () => void) => void
   /** The address of the screen on display, read as it is asked: it follows the screen
    * when only its query changes in place, and when another page is drawn under a
    * layout that stays. In a view's props it is the address it was drawn with, as its
