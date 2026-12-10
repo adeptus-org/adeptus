@@ -2,7 +2,7 @@ import { Context, Effect, Schema } from "effect"
 import { FormAction, Query, Route, Router } from "effect-router"
 import { Cart, Catalog, Product, type Profile } from "./data"
 import { FilterError, filterCatalog } from "./filter"
-import { BagDrawer, CatalogLayout, Theme } from "./services"
+import { BagDrawer, CatalogLayout, GalleryArtwork, Theme } from "./services"
 import { FloorMemory } from "./floor-memory"
 
 /** Public inventory reads can go straight to the API. The browser uses its own origin for the bag. */
@@ -105,7 +105,7 @@ export const category = Route.define({ id: "category", params: slug, search: fil
   load: () => catalogAt(),
   resources: ({ params }) => ({ confirmed: Route.query(facetConfirmation, facetArgs("category", params.slug)) }) })
 export const stickers = Route.define({ id: "stickers", load: () => catalogAt() })
-export const productScene = Route.define({ id: "product-scene", load: () => catalogAt() })
+export const productScene = Route.define({ id: "product-scene", load: () => catalogAt(), provides: [GalleryArtwork.layer] })
 export const product = Route.define({ id: "product", params: slug,
   guards: [Route.guard(({ url }) => {
     if (url.pathname !== "/products/digital-gift-card" || url.searchParams.has("Value") || url.searchParams.has("variant")) return Effect.succeed(Context.empty())

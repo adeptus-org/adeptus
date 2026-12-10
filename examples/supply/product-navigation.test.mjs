@@ -481,3 +481,23 @@ test("the product sheet keeps its reading position through a variant, starts ove
   await productData(page, "mile-marker-tee", "Mile Marker Tee")
   await page.waitForFunction(() => Math.round(document.querySelector(".sy-product-outlet").scrollTop) === 120)
 })
+
+test("the gallery's image is the one the floor behind the sheet shows, said through the scene", async t => {
+  const page = await shopper(t, { reducedMotion: "reduce" })
+  await visit(page, "/products/relay-radio")
+  await productData(page, "relay-radio", "Relay Radio")
+  await page.locator(`${scene}[data-camera-product="relay-radio"]`).waitFor({ state: "attached" })
+  const tile = page.locator(`${scene} [data-product="relay-radio"] .sy-photo img`).first()
+  const overview = await tile.getAttribute("src")
+  assert.equal(await tile.getAttribute("data-detail"), null)
+  // The sheet (a page) picks its close view: the floor (its layout) shows it too.
+  await panel(page, "relay-radio").locator('[data-view="detail"]').click()
+  await page.locator(`${scene} [data-product="relay-radio"] .sy-photo img[data-detail]`).first().waitFor({ state: "attached" })
+  const shown = await panel(page, "relay-radio").locator(".sy-plate img").getAttribute("src")
+  assert.equal(new URL(await tile.getAttribute("src"), page.url()).href, new URL(shown, page.url()).href)
+  // And back to the first view.
+  await panel(page, "relay-radio").locator("[data-view]").first().click()
+  await page.waitForFunction(selector => !document.querySelector(selector)?.hasAttribute("data-detail"),
+    `${scene} [data-product="relay-radio"] .sy-photo img`)
+  assert.notEqual(overview, null)
+})

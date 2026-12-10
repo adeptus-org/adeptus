@@ -10,7 +10,7 @@ import { searchView } from "./search"
 import { filterCatalog } from "./filter"
 import type { Catalog, Product } from "./data"
 import { nothing, when } from "./optional"
-import { BagDrawer, CatalogLayout, Panels, Theme } from "./services"
+import { BagDrawer, CatalogLayout, GalleryArtwork, Panels, Theme } from "./services"
 import type { Panel } from "./services"
 import { FloorMemory } from "./floor-memory"
 import type { Cart } from "./data"
@@ -90,11 +90,12 @@ const CatalogFloor = Page.component({ uses: { layout: CatalogLayout, memory: Flo
 const StickerFloor = Page.component({ uses: { layout: CatalogLayout, memory: FloorMemory } },
   (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, ui) => stickerView(props.data, props.url, ui, layout, memory))
 /** The floor behind a product: it starts from where the catalog left the object picked. */
-const ProductBackdrop = Page.component({ uses: { memory: FloorMemory } },
-  (props: { readonly data: Catalog; readonly slug: string | undefined }, { memory }, { el }) => productBackdrop(props.data, el, memory, props.slug))
-/** A product's sheet: the form that adds it to the bag opens the bag once it has. */
-const ProductSheet = Page.component({ uses: { bag: BagDrawer } },
-  (props: { readonly product: Product; readonly url: URL }, { bag }, { el }) => productView(props.product, props.url, el, bag.show))
+const ProductBackdrop = Page.component({ uses: { memory: FloorMemory, gallery: GalleryArtwork } },
+  (props: { readonly data: Catalog; readonly slug: string | undefined }, { memory, gallery }, { el }) => productBackdrop(props.data, el, memory, gallery, props.slug))
+/** A product's sheet: the form that adds it to the bag opens the bag once it has, and
+ * its gallery says which image the floor behind it shows. */
+const ProductSheet = Page.component({ uses: { bag: BagDrawer, gallery: GalleryArtwork } },
+  (props: { readonly product: Product; readonly url: URL }, { bag, gallery }, { el }) => productView(props.product, props.url, el, bag.show, gallery.show))
 
 /** Reflect decoded search state even on an in-place update of the existing page. */
 function currentUrl(url: URL, search: Readonly<Record<string, string | undefined>>) {
