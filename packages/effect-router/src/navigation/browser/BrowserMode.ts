@@ -22,6 +22,17 @@ export class NavigationUnsupported extends Schema.TaggedError<NavigationUnsuppor
   }
 }
 
+/** The document has no current history entry, or the entry no URL: the Navigation
+ * API leaves them null only for a document that is not fully active, where no router
+ * runs. Reading one there is a defect. */
+export class NoCurrentEntry extends Schema.TaggedError<NoCurrentEntry>()("NoCurrentEntry", {
+  missing: Schema.Literals(["entry", "URL"]),
+}) {
+  override get message() {
+    return `The document's current history entry has no ${this.missing}`
+  }
+}
+
 /** How the browser's history commits its navigations, as `layerBrowser` chose. */
 export class BrowserNavigation extends Context.Service<BrowserNavigation, {
   readonly mode: CommitMode

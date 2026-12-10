@@ -33,7 +33,7 @@ const GREATEST_DELTA = 2147483648
 
 /** `delta-seconds`: one or more decimal digits, and nothing else (no sign, no point,
  * no exponent: `1e3` is not a number of seconds). */
-const Seconds = Schema.String.check(Schema.isPattern(/^[0-9]+$/)).pipe(
+export const Seconds = Schema.String.check(Schema.isPattern(/^[0-9]+$/)).pipe(
   Schema.decodeTo(Schema.Number, {
     decode: SchemaGetter.transform((digits) => Math.min(Number(digits), GREATEST_DELTA)),
     encode: SchemaGetter.transform((seconds) => String(seconds)),

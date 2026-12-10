@@ -31,7 +31,7 @@ export const make = Effect.gen(function*() {
 
   /** A `no-store` answer's mark on its key: neither held nor stored, at a new version,
    * so no snapshot or copy taken before it is current any more. */
-  const revoked = (name: string, reads = noReads, queries: ReadonlyArray<string> = [], tags: ReadonlyArray<string> = []) => Effect.gen(function*() {
+  const revoked = Effect.fnUntraced(function*(name: string, reads = noReads, queries: ReadonlyArray<string> = [], tags: ReadonlyArray<string> = []) {
     const token = yield* nextVersion(name)
     yield* Effect.uninterruptible(Effect.gen(function*() {
       yield* setVersion(name, token)

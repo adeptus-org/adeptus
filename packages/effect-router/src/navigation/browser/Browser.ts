@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option } from "effect"
-import { BrowserNavigation, hasNativePrecommit, historyOf, NavigationUnsupported, windowHere } from "./BrowserMode"
+import { BrowserNavigation, hasNativePrecommit, historyOf, NavigationUnsupported, NoCurrentEntry, windowHere } from "./BrowserMode"
 import type { CommitMode } from "./BrowserMode"
 import { makeClaims, quiet, wrapInfo } from "./Envelope"
 import { listen } from "./Listener"
@@ -34,8 +34,8 @@ const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window
     // The entry the document is at, and its address. The Navigation API leaves them
     // null only for a document that is not fully active (or on another origin's
     // entry), where no router runs: reading one there is a defect, said by name.
-    const present = <A>(value: A | null | undefined, what: string): A =>
-      Option.getOrThrowWith(Option.fromNullishOr(value), () => new Error(`The document's current history entry has no ${what}`))
+    const present = <A>(value: A | null | undefined, missing: NoCurrentEntry["missing"]): A =>
+      Option.getOrThrowWith(Option.fromNullishOr(value), () => new NoCurrentEntry({ missing }))
     const current = () => present(navigation.currentEntry, "entry")
 
     const backend = Navigation.of({

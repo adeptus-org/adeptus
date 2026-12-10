@@ -23,7 +23,7 @@ export const make = Effect.gen(function*() {
   /** Explicit expiry also restarts a load in flight. A dependent's obsolete value
    * expires, but its current load validates its own dependency revisions. Callers
    * hold all commit permits across the entire invalidation batch. */
-  const expireLocked = (names: ReadonlyArray<string>, cause: ExpiryBatch["cause"]) => Effect.gen(function*() {
+  const expireLocked = Effect.fn("Store.expire")(function*(names: ReadonlyArray<string>, cause: ExpiryBatch["cause"]) {
     const wanted = new Set(names)
     const matching = (s: State) => [...s.entries]
       .filter(([key, entry]) => [...expiryNames(key, entry.tags)].some((dep) => wanted.has(dep)))
@@ -55,7 +55,7 @@ export const make = Effect.gen(function*() {
       yield* whileOpen(PubSub.publish(batches, { keys: affectedKeys, cause }))
       return hit
     }))
-  }).pipe(Effect.withSpan("Store.expire"))
+  })
 
   /** Complete invalidation before a writer acknowledges its change. Subscribers can
    * redraw asynchronously, while a following get/peek already sees it. */

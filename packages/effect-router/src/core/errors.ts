@@ -52,6 +52,17 @@ export class QueryLayerClosed extends Schema.TaggedError<QueryLayerClosed>()("Qu
   }
 }
 
+/** A route's resource was read when no part of the screen showing that route owns
+ * it any more: a defect of the router, never of the app. */
+export class ResourceWithoutOwner extends Schema.TaggedError<ResourceWithoutOwner>()("ResourceWithoutOwner", {
+  routeId: Schema.String,
+  name: Schema.String,
+}) {
+  override get message() {
+    return `No active owner for resource ${this.routeId}.${this.name}`
+  }
+}
+
 /** A query was asked with arguments its `args` schema does not encode (a check
  * its type cannot say, as a number out of range): they name no entry, so nothing
  * of the store is read, written or made old. */

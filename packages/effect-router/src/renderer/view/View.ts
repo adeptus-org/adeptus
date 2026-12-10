@@ -86,7 +86,7 @@ export const PageInfo = Schema.Struct({
 export type PageInfo = typeof PageInfo.Type
 
 /** Sends a form again as it was sent. A function, which a schema can only tell is one. */
-const Retry = Schema.declare((value): value is () => void => typeof value === "function")
+const Retry = Schema.declare((value): value is () => void => Predicate.isFunction(value))
 
 /**
  * How the action sent by one element goes: what `ActionStatus` says, and, when it
