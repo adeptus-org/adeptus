@@ -15,7 +15,7 @@ const LateQueue = Schema.Struct({
   items: Schema.mutable(Schema.Array(Arrived)),
   ended: Schema.Boolean,
   listeners: Schema.mutable(Schema.Array(
-    Schema.declare((u): u is (arrived: Arrived | null) => void => typeof u === "function"),
+    Schema.declare((u): u is (arrived: Arrived | null) => void => Predicate.isFunction(u)),
   )),
 })
 const isLateQueue = Schema.is(LateQueue)

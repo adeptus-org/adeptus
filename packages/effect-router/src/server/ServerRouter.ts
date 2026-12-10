@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, MutableHashSet, MutableRef, Option, Schema, Scope, Stream } from "effect"
+import { Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, MutableHashSet, MutableRef, Option, Predicate, Schema, Scope, Stream } from "effect"
 import type { AnyRoute, AsLayout } from "../core/route/Route"
 import type { SessionIdentity } from "../core/Session"
 import { none as CacheNone } from "../core/cache/Cache"
@@ -29,7 +29,7 @@ export type { HandlerOptions } from "./HandlerOptions"
 const decodeNonce = Schema.decodeUnknownSync(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/_-]+={0,2}$/u)))
 
 function nonceFor(option: boolean | ((request: Request) => string) | undefined, request: Request) {
-  if (typeof option === "function") return decodeNonce(option(request))
+  if (Predicate.isFunction(option)) return decodeNonce(option(request))
   if (option) return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))))
 }
 
@@ -106,7 +106,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
 ) {
   // What this handler has said once of the queries that hold a `Schema.Redacted`.
   const told = MutableHashSet.empty<string>()
-  return (request: Request) => Effect.gen(function*() {
+  return Effect.fnUntraced(function*(request: Request) {
     const nonce = nonceFor(options.scriptNonce, request)
     const scope = yield* Scope.make()
     // The router of the render, in a scope of its own: closing the request stops it,
@@ -239,13 +239,11 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Match.exhaustive,
       )
     })).pipe(Effect.onError((cause) => close(Exit.failCause(cause))))
-  }).pipe(
-    Effect.catchCause(unlessInterrupted((cause) =>
-      Effect.as(
-        Effect.logError("The server could not render the page.", cause),
-        new Response("Internal Server Error", { status: 500, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" } }),
-      ))),
-  )
+  }, Effect.catchCause(unlessInterrupted((cause) =>
+    Effect.as(
+      Effect.logError("The server could not render the page.", cause),
+      new Response("Internal Server Error", { status: 500, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" } }),
+    ))))
 }
 
 export const ServerRouter = { handler, CurrentRequest, DocumentShell, RenderIds }

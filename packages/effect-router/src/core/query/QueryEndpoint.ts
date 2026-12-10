@@ -1,8 +1,9 @@
-import { Effect, Schema } from "effect"
+import { Clock, Effect, Option, Schema } from "effect"
 import { InvalidDeclaration } from "../errors"
 import { holdsRedacted } from "../redacted"
 import type { Fetcher, Source } from "./Types"
 import { Lifetime } from "../cache/CacheContract"
+import { Seconds } from "../cache/Freshness"
 
 export const lifetimeHeader = "x-router-lifetime"
 export const lifetimeJson = Schema.fromJsonString(Schema.toCodecJson(Schema.NullOr(Lifetime)))
@@ -36,7 +37,7 @@ export function endpoint<Args, A, E, Acquire, Run>(
     fetch: Effect.fnUntraced(function*(args, ctx) {
       const encoded = yield* Schema.encodeEffect(argsJson)(args).pipe(Effect.mapError(onTransportError))
       const url = path + "?" + new URLSearchParams({ args: encoded })
-      const start = performance.now()
+      const started = yield* Clock.currentTimeNanos
       const { response, body } = yield* Effect.tryPromise({
         try: async (signal) => {
           const response = await fetch(url, {
@@ -55,8 +56,9 @@ export function endpoint<Args, A, E, Acquire, Run>(
       const lifetime = yield* Schema.decodeUnknownEffect(lifetimeJson)(response.headers.get(lifetimeHeader)).pipe(Effect.mapError(onTransportError))
       // Subtract the elapsed request time conservatively; clocks on the two hosts
       // need not agree. HTTP intermediaries may already have held this response.
-      const age = Math.max(0, Number(response.headers.get("age")) || 0) * 1000
-      const elapsed = performance.now() - start + age
+      // `Age` is delta-seconds (RFC 9111 §5.1): anything else is read as no age.
+      const age = Option.getOrElse(Schema.decodeUnknownOption(Seconds)(response.headers.get("age")), () => 0) * 1000
+      const elapsed = Number((yield* Clock.currentTimeNanos) - started) / 1_000_000 + age
       const fresh = Math.max(0, (lifetime?.freshFor ?? 0) - elapsed)
       ctx.respond.restrict?.(lifetime === null
         ? { freshFor: 0, staleFor: 0, keep: false }
