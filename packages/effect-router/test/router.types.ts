@@ -615,3 +615,12 @@ export function startWithCache(catalog: Layer.Layer<Catalog>, kv: Layer.Layer<Kv
   void start(app, { root: "#app", cache, provide: catalog })
   void start(app, { root: "#app", cache: cache.pipe(Layer.provide(kv)), provide: catalog })
 }
+
+// A guard that reads a query to decide (`Query.get`) asks the app for nothing: the cache
+// and the loads it reads through are the router's own, as they are for a load.
+const movedItem = Route.define({
+  id: "moved-item",
+  guards: [Route.guard(Effect.as(Effect.orDie(NamedItem.get({ id: 1 })), Context.empty()))],
+  load: () => Route.query(NamedItem, { id: 1 }),
+})
+export const guardReadsAsksNothing: [ServicesOf<typeof movedItem>] extends [never] ? true : false = true
