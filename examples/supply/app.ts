@@ -18,9 +18,12 @@ const brand = (el: Page.TemplateUI["el"]) => el("a", { class: "sy-brand", href: 
   el("span", { class: "sy-mark", "aria-hidden": "true" }, "S"), el("span", {}, "Switchyard", el("b", {}, "Supply")))
 
 /** The header's theme button. The theme is the level's; the document's own attribute follows it. */
-const ThemeButton = Page.component({ uses: { theme: Theme } }, (_props: {}, { theme }, { el }) =>
-  el("button", { type: "button", class: "theme-button", "aria-label": "Toggle dark theme", on: { click: () => theme.toggle },
-    ref: (button, tools) => tools.follow(theme.mode, mode => { button.ownerDocument.documentElement.dataset.theme = mode }) }, "◐"))
+// It follows the theme too: the button says whether the dark theme is on.
+const ThemeButton = Page.component({ uses: { theme: Theme }, follows: ({ theme }) => ({ mode: theme.mode }) },
+  (_props: {}, { theme }, { el }, { mode }) =>
+    el("button", { type: "button", class: "theme-button", "aria-label": "Toggle dark theme", "aria-pressed": String(mode === "dark"),
+      on: { click: () => theme.toggle },
+      ref: (button, tools) => tools.follow(theme.mode, now => { button.ownerDocument.documentElement.dataset.theme = now }) }, "◐"))
 
 /** A button that opens one of the document's panels: in the menu, and on the error screen. */
 const PanelButton = Page.component({ uses: { panels: Panels } }, (props: { readonly panel: Panel; readonly label: string }, { panels }, { el }) =>
@@ -82,9 +85,9 @@ const shellView = Page.template(shell, (page, ui) => {
 
 /** A catalog, laid out as the level says: every catalog on screen follows the same choice. */
 const CatalogFloor = Page.component({ uses: { layout: CatalogLayout, memory: FloorMemory } },
-  (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, { el }) => catalogView(props.data, props.url, el, layout, memory))
+  (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, ui) => catalogView(props.data, props.url, ui, layout, memory))
 const StickerFloor = Page.component({ uses: { layout: CatalogLayout, memory: FloorMemory } },
-  (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, { el }) => stickerView(props.data, props.url, el, layout, memory))
+  (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, ui) => stickerView(props.data, props.url, ui, layout, memory))
 /** The floor behind a product: it starts from where the catalog left the object picked. */
 const ProductBackdrop = Page.component({ uses: { memory: FloorMemory } },
   (props: { readonly data: Catalog; readonly slug: string | undefined }, { memory }, { el }) => productBackdrop(props.data, el, memory, props.slug))
