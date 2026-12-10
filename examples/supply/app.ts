@@ -1,4 +1,5 @@
 import { Option } from "effect"
+import { closesProduct } from "./product-return"
 import { Motion, Page, WebRouter } from "effect-router/web"
 import type { ErrorViewProps, ViewTools } from "effect-router/web"
 import { catalogView, productBackdrop, stickerView } from "./catalog-view"
@@ -139,32 +140,13 @@ const surfaceMotion = { enter: Motion.fadeIn({ duration: 300 }), exit: Motion.fa
 const sheetMotion = { enter: Motion.slideIn({ from: "bottom", distance: "18px", duration: 300 }), exit: Motion.fadeOut({ duration: 180 }) }
 
 const loading = Page.screen<ViewTools>((_, { el }) => el("div", { class: "route-notice", role: "status" }, "Loading…"))
-/** The catalog the reader came from, when the entry before this one is one: closing
- * the product goes back to it, with its camera and its scroll, and not to the home. */
-const catalogPath = /^\/(?:$|(?:collections|categories)\/|(?:stickers|search)$)/
-function mountProductScene(scene: HTMLElement, tools: ViewTools, signal: AbortSignal) {
-  const dismiss = scene.querySelector<HTMLAnchorElement>(".sy-product-dismiss")!
-  const catalogEntry = () => Option.filter(tools.urlAt(-1), url => catalogPath.test(url.pathname))
-  // Told now and with each product drawn under the scene: the entry before it may be another.
-  tools.onPage(() => {
-    dismiss.href = Option.match(catalogEntry(), { onNone: () => "/", onSome: url => url.href })
-    const close = scene.querySelector<HTMLAnchorElement>("[data-close-product]")
-    if (close) close.href = dismiss.href
-  })
-  scene.addEventListener("click", event => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-    if (!(event.target as Element).closest(".sy-product-dismiss, [data-close-product]")) return
-    event.preventDefault()
-    Option.match(catalogEntry(), { onSome: () => tools.back(), onNone: () => tools.navigate("/", { history: "replace" }) })
-  }, { signal })
-}
 const productSceneView = Page.template(productScene, (page, ui) => {
   const { el } = ui
   // The product drawn under the scene, by its own route's params.
   const slug = Option.getOrUndefined(Option.map(Page.paramsOf(page.under, product), params => params.slug))
-  return el("section", { class: "sy-product-scene", ref: mountProductScene },
+  return el("section", { class: "sy-product-scene" },
     ProductBackdrop(ui, { data: page.data, slug }),
-    el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true" }),
+    el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true", ref: closesProduct }),
     // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
     el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
     productCarousel(page.data, slug, el))

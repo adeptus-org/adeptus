@@ -3,6 +3,7 @@ import type { Page, ViewTools } from "effect-router/web"
 import { selectCatalogArtwork } from "./catalog-view"
 import type { Cart, Catalog, Product } from "./data"
 import { nothing, when } from "./optional"
+import { closesProduct } from "./product-return"
 
 type El = Page.TemplateUI["el"]
 
@@ -29,13 +30,6 @@ function mountProduct(node: HTMLElement, tools: ViewTools, signal: AbortSignal) 
       current.searchParams.set("Size", node.dataset.defaultSize)
       tools.navigate(current.href, { history: "replace" })
     }
-  })
-}
-
-function useSceneDismissHref(node: HTMLElement, _tools: ViewTools, signal: AbortSignal) {
-  queueMicrotask(() => {
-    const href = node.closest(".sy-product-scene")?.querySelector(".sy-product-dismiss")?.getAttribute("href")
-    if (!signal.aborted && href) node.setAttribute("href", href)
   })
 }
 
@@ -269,7 +263,7 @@ export function productView(product: Product, url: URL, el: El, added: Effect.Ef
   return el("article", { key: product.slug, class: "sy-product", "data-product": product.slug,
     "data-default-size": option === "Size" && variants.length > 1 ? selected?.label : undefined, ref: mountProduct },
     el("nav", { class: "sy-crumb", "aria-label": "Product navigation" },
-      el("a", { href: "/", "data-close-product": "", "aria-label": `Close ${product.name}`, ref: useSceneDismissHref }, "← Back to catalog"),
+      el("a", { href: "/", "data-close-product": "", "aria-label": `Close ${product.name}`, ref: closesProduct }, "← Back to catalog"),
       el("a", { href: collectionHref }, title(product.collection))),
     el("div", { class: "sy-product-grid" },
       el("section", { class: "sy-spec" },
