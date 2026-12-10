@@ -17,7 +17,7 @@ export { hrefIn, linkIn } from "./Links"
 export { flatten, sharedIntents, sharedRouteIds } from "./Nodes"
 export { nodeOf, rootsOf } from "./Mount"
 export type {
-  AsLayout, InvalidAddress, LayoutEntry, LayoutMatch, LayoutsIn, Matched, ReadServicesIn, ReadServicesOfTree,
+  AsLayout, Given, GivenAt, InvalidAddress, LayoutEntry, LayoutMatch, LayoutsIn, Matched, ReadServicesIn, ReadServicesOfTree,
   RouteEntry, RouteTree, RoutesOf, RoutesOfTree, ServicesIn, ServicesOfTree, TreeEntry, TreeMatch, UnknownAddress, ValidEntries,
 } from "./TreeTypes"
 export { CommitWhen, ErrorPlacement, LinkStatus, Values } from "./Schemas"

@@ -64,7 +64,7 @@ export function checkPageLinks() {
 
 // Errors and services are typed from the loader to the screen.
 import { Context, Data } from "effect"
-import type { DataOf, ErrorOf, Screen, ServicesOf, ServicesOfTree } from "../src"
+import type { DataOf, ErrorOf, Given, GivenAt, RouteTree, RoutesOfTree, Screen, ServicesOf, ServicesOfTree } from "../src"
 
 class NotThere extends Data.TaggedError("NotThere")<{ readonly where: "origin" | "destination" }> {}
 class Catalog extends Context.Service<Catalog, { readonly find: (id: ProjectId) => Effect.Effect<string, NotThere> }>()("Catalog") {}
@@ -551,6 +551,24 @@ const giveStore = Route.guard(Effect.succeed(Context.make(TrayStore, "kept")))
 const guardedTrayLayout = Route.define({ id: "guarded-tray", load: () => Effect.void, guards: [giveStore], provides: [trayFromStore] })
 const guardedTrayTree = Route.tree([{ path: "/tray", layout: guardedTrayLayout, children: [{ path: "child", route: readsTray }] }])
 export const guardFeedsLayer: [TrayStore] extends [ServicesOfTree<typeof guardedTrayTree>] ? false : true = true
+// The tree marks each route with what its place gives it: the layouts above it, and
+// its own guards. A layout sees its own; a page outside it, nothing; a route of no
+// tree, or of a tree typed wide, nothing either.
+type TrayRoutes = RoutesOfTree<typeof guardedTrayTree>
+export const childGiven: [GivenAt<TrayRoutes, "reads-tray">] extends [Tray | TrayStore] ? ([Tray | TrayStore] extends [GivenAt<TrayRoutes, "reads-tray">] ? true : false) : false = true
+export const layoutGivenItsOwn: [Tray | TrayStore] extends [GivenAt<TrayRoutes, "guarded-tray">] ? true : false = true
+const outsideTree = Route.tree([{ path: "/tray", layout: trayLayout, children: [{ path: "child", route: readsTray }] }, { path: "/alone", route: unguarded }])
+export const outsideGivenNothing: [GivenAt<RoutesOfTree<typeof outsideTree>, "alone">] extends [never] ? true : false = true
+export const insideGiven: [Tray] extends [GivenAt<RoutesOfTree<typeof outsideTree>, "reads-tray">] ? true : false = true
+export const unmarkedGivenNothing: [GivenAt<typeof readsTray, "reads-tray">] extends [never] ? true : false = true
+export const unknownIdGivenNothing: [GivenAt<TrayRoutes, "no-such-route">] extends [never] ? true : false = true
+export const wideTreeGivenNothing: [GivenAt<RoutesOfTree<RouteTree>, string>] extends [never] ? true : false = true
+// One id in two places: given only what both places give.
+export const everyPlace: [GivenAt<Given<typeof readsTray, Tray> | Given<typeof readsTray, Tray | TrayStore>, "reads-tray">] extends [Tray] ? true : false = true
+// A route given more goes where one given less is expected, never the other way.
+export const moreForLess: Given<typeof readsTray, Tray> = null as unknown as Given<typeof readsTray, Tray | TrayStore>
+// @ts-expect-error A route given only Tray is not one given Tray and TrayStore.
+export const lessForMore: Given<typeof readsTray, Tray | TrayStore> = null as unknown as Given<typeof readsTray, Tray>
 const trayPage = Route.define({ id: "tray-page", load: () => Effect.void, provides: [trayLayer] })
 // @ts-expect-error Only a layout provides services: a page is built again on each visit and each action.
 Route.tree([{ path: "/tray", route: trayPage }])
