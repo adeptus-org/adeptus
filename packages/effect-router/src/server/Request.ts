@@ -1,17 +1,12 @@
 import { Boolean as Bool, Cause, Context, Effect, Fiber, Option } from "effect"
+import { aborted } from "../core/effect/signals"
 import { Loads } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 
 /** The current HTTP request, available to guards and loaders during a server operation. */
 export const CurrentRequest = Context.Reference<Option.Option<Request>>("effect-router/ServerRequest", { defaultValue: () => Option.none() })
 
-/** Once the request is aborted: at once if it already was. */
-export const aborted = (signal: AbortSignal) => Effect.callback<void>((resume) => {
-  const abort = () => resume(Effect.void)
-  if (signal.aborted) return abort()
-  signal.addEventListener("abort", abort, { once: true })
-  return Effect.sync(() => signal.removeEventListener("abort", abort))
-})
+export { aborted }
 
 /** Runs a complete data or action response with a private cache that keeps nothing,
  * and loads of its own. A reader can lend its services to a load's fiber. Interrupt

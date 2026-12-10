@@ -9,7 +9,7 @@ export { Motion, MotionInput, MotionSchema, Side, Timing } from "../screen/page/
 export * as Page from "../dom/Page"
 export { ForeignViews, InvalidPages } from "../screen/page/Page"
 export { BrowserNavigation, CommitMode, NavigationUnsupported } from "../navigation/browser/BrowserMode"
-export { resubmit } from "../dom/outlet/Outlet"
+export { resubmit } from "../dom/view/ViewStatus"
 export { MountError, NavigationMode, NoDocument, PlatformError, RootNotFound, StartError, WebRouter } from "./WebRouter"
 export { AppDisposed, start } from "./Start"
 export type { Definition, Options, PagesOf, Platform, PlatformOptions, RoutesOfApp, Screens } from "./WebRouter"
