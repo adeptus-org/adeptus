@@ -109,21 +109,22 @@ export interface DefinedRoute<
     /** The load's errors and its guards'. */
     readonly error: E | GuardError<G[number]>
     /** What the route needs from the app, but what its guards give it and the router's
-     * own store (a load's `Query.get` reads it), and what the guards themselves need.
+     * own store (a load's `Query.get` reads it, and a guard's: one that needs a datum to
+     * decide reads it there), and what the guards themselves need.
      * Never a `Scope`: the router runs each load, resource, action and guard in one of
      * its own, closed when it ends. Mounted as a layout, what its guards give reaches
      * the routes under it too (`ServicesIn`). */
     readonly services:
       | Exclude<R | ResourceServices<Res> | ActionServices<Acts>, GuardsGive<G> | Cache | Loads | Scope.Scope>
-      | Exclude<GuardsNeed<G>, Scope.Scope>
+      | Exclude<GuardsNeed<G>, Cache | Loads | Scope.Scope>
     /** What reading it needs, its guards, loads and resources, without what only its
      * actions use: what a server that draws it, and runs no action, asks for. */
     readonly reads:
       | Exclude<R | ResourceServices<Res>, GuardsGive<G> | Cache | Loads | Scope.Scope>
-      | Exclude<GuardsNeed<G>, Scope.Scope>
+      | Exclude<GuardsNeed<G>, Cache | Loads | Scope.Scope>
     /** What its guards give the routes under it. */
     readonly gives: GuardsGive<G>
-    readonly guardNeeds: Exclude<GuardsNeed<G>, Scope.Scope>
+    readonly guardNeeds: Exclude<GuardsNeed<G>, Cache | Loads | Scope.Scope>
     /** The Layers its level holds (`provides`): already counted in `G`, its branch's
      * steps; kept apart so a tree can refuse them on a page. */
     readonly provides: P
