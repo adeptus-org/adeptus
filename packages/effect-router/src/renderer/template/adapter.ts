@@ -38,7 +38,7 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown>, prop
   const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)
   for (const ready of Option.toArray(Option.liftPredicate(props, follows))) {
     /** What the template was last described with, of what changes while it is mounted. */
-    const shown = MutableRef.make({ data: ready.data, resources: ready.resources, search: ready.search, under: ready.under })
+    const shown = MutableRef.make({ data: ready.data, resources: ready.resources, search: ready.search, under: ready.under, url: ready.url })
     /** Describes it again with what changed, while it is on screen. */
     const again = (next: Partial<typeof shown.current>, changedInputs: boolean) =>
       Bool.match(props.signal.aborted, {
@@ -55,7 +55,11 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown>, prop
       again(next, changed)
     })
     // Told now too, with the page it was just described with: only another is drawn.
-    ready.onPage((under) => Bool.match(Equal.equals(MutableRef.get(shown).under, under), { onTrue: constVoid, onFalse: () => again({ under }, false) }))
+    ready.onPage((under) => Bool.match(Equal.equals(MutableRef.get(shown).under, under), {
+      onTrue: constVoid,
+      // The address of the screen is its page's.
+      onFalse: () => again({ under, url: new URL(under.href, ready.url) }, false),
+    }))
   }
   return mounted.root
 }

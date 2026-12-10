@@ -51,6 +51,10 @@ export interface ViewTools<out H extends Host = Host> {
   /** The host the view is drawn for: a type, never a value. */
   readonly "~host"?: H
   readonly [withLifetime]?: (signal: AbortSignal) => ViewTools<H>
+  /** The address of the screen on display, read as it is asked: it follows the screen
+   * when only its query changes in place, and when another page is drawn under a
+   * layout that stays. In a view's props it is the address it was drawn with, as its
+   * `data` is; `onUpdate` and `onPage` bring what changes. */
   readonly url: URL
   /** Aborted when this view, or the element ref receiving these tools, is unmounted. */
   readonly signal: AbortSignal
@@ -190,8 +194,8 @@ export interface ViewData<in out Params, in out Data, in out Res, in out Search 
   readonly under: PageInfo
   /** Called when the same screen changes in place: a resource arrived, the data was
    * loaded again or changed, or only its query changed (`?open=notes`), which keeps
-   * the screen, its focus and its scroll. */
-  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly search: Search }) => void) => void
+   * the screen, its focus and its scroll. `url` is the screen's address by then. */
+  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly search: Search; readonly url: URL }) => void) => void
 }
 
 /** What a `ready` view is given: a host's tools, with its route's input. */

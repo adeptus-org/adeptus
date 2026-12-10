@@ -1,5 +1,5 @@
 import * as ActionState from "../../core/router/actions/ActionState"
-import { Cause, Effect, Option, Stream, SubscriptionRef } from "effect"
+import { Boolean as Bool, Cause, Effect, MutableRef, Option, Stream, SubscriptionRef } from "effect"
 import { heldAfter } from "../../core/effect/refs"
 import { hrefIn } from "../../core/route/Route"
 import type { AnyRoute } from "../../core/route/Route"
@@ -45,10 +45,21 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
     /** An Effect of the view's, interrupted when what it is for ends. */
     const whileLasts = (life: Lifetime, message: string, effect: Effect.Effect<unknown, unknown>) =>
       life.while(() => { ask(message, Effect.raceFirst(effect, life.ended)) })
-    const url = new URL(href, dom.base())
+    // The address of the screen on display, as it is asked for: the same URL while the
+    // screen stays at it. A view drawn before its screen is published reads its own.
+    const at = MutableRef.make(new URL(href, dom.base()))
+    const here = (): URL => {
+      const shown = new URL(router.snapshot().screen.href, dom.base())
+      return Bool.match(shown.href === MutableRef.get(at).href, {
+        onTrue: () => MutableRef.get(at),
+        onFalse: () => MutableRef.setAndGet(at, shown),
+      })
+    }
     return {
       [withLifetime]: (until) => tools(href, own, until),
-      url,
+      get url() {
+        return here()
+      },
       document: dom.document,
       signal,
       services: router.services,
@@ -65,7 +76,8 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
       },
       actionState: (intent, listener) => {
         follow(watching((state) => {
-          const shown = actionStatus(Option.fromNullishOr(erased(state).actions[actionKeyOf(url, intent)]))
+          // The page on display now: a layout that stays hears what its children send.
+          const shown = actionStatus(Option.fromNullishOr(erased(state).actions[actionKeyOf(new URL(state.screen.href, dom.base()), intent)]))
           return { key: shown, said: shown }
         }, listener))
       },

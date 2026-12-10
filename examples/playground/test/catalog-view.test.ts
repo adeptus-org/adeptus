@@ -18,6 +18,7 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   const signals = new Map<string, AbortSignal>()
   let update!: Parameters<Page.Props<typeof catalog, "ready">["onUpdate"]>[0]
   const noop = () => {}
+  const at = new URL("https://app.test")
   const host = document.createElement("main")
   host.append(templateRenderer.mount(catalogView, {
     url: new URL("https://app.test"), signal: lifetime.signal, document, data: [atlas, orbita],
@@ -31,15 +32,15 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   }, Option.none()))
   const row = host.querySelector('[data-project="atlas"]')!
   const titles = () => Array.from(host.querySelectorAll(".project-title"), (n) => n.textContent)
-  update({ data: [prisma, { ...atlas, title: "Atlas II" }], resources: {}, search: {} })
+  update({ data: [prisma, { ...atlas, title: "Atlas II" }], resources: {}, search: {}, url: at })
   expect(titles()).toEqual(["Prisma", "Atlas II"])
   expect(host.querySelector('[data-project="atlas"]')).toBe(row)
   expect(signals.get(app.href(project, { id: orbita.id }))?.aborted).toBe(true)
   expect(signals.get(app.href(project, { id: prisma.id }))?.aborted).toBe(false)
-  update({ data: [], resources: {}, search: {} })
+  update({ data: [], resources: {}, search: {}, url: at })
   expect(host.querySelector(".project-list")!.textContent).toBe("Ningún proyecto coincide.")
   expect(signals.get(app.href(project, { id: prisma.id }))?.aborted).toBe(true)
-  update({ data: [atlas], resources: {}, search: {} })
+  update({ data: [atlas], resources: {}, search: {}, url: at })
   expect(titles()).toEqual(["Atlas"])
   lifetime.abort()
   expect(signals.get(app.href(project, { id: atlas.id }))?.aborted).toBe(true)

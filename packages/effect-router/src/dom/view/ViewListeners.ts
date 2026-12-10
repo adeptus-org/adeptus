@@ -7,7 +7,8 @@ import type { Content } from "../outlet/OutletPlan"
 
 // What a drawn view listens to, and for how long.
 
-type Update = (next: Content) => void
+/** A view's content as it changes in place, with the screen's address by then. */
+type Update = (next: Content & { readonly url: URL }) => void
 type PageListener = (page: PageInfo) => void
 
 /** Something of the router's state a view follows (a link, an action, what an element
