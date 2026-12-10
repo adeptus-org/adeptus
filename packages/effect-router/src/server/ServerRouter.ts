@@ -1,4 +1,4 @@
-import { Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, MutableHashSet, MutableRef, Option, Schema, Scope, Stream } from "effect"
+import { Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, MutableHashSet, MutableRef, Option, Schema, Scope, Stream } from "effect"
 import type { AnyRoute, AsLayout } from "../core/route/Route"
 import type { SessionIdentity } from "../core/Session"
 import { none as CacheNone } from "../core/cache/Cache"
@@ -130,14 +130,17 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       Effect.exit(Scope.close(routerScope, Exit.void)),
       Effect.exit(endLoads),
     ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll), Effect.ensuring(endLoads))
-    const closing = MutableRef.make(Option.none<Deferred.Deferred<void>>())
+    // The first signal claims the close (a Deferred is completed once); every other
+    // waits for how that close ended.
+    const claimed = yield* Deferred.make<void>()
+    const closed = yield* Deferred.make<void>()
     const close = (exit: Exit.Exit<unknown, unknown>) =>
-      Effect.uninterruptible(Effect.flatMap(Deferred.make<void>(), (mine) =>
-        Option.match(MutableRef.getAndSet(closing, Option.some(Option.getOrElse(MutableRef.get(closing), () => mine))), {
-          onSome: (first) => Deferred.await(first),
-          onNone: () => Effect.onExit(
+      Effect.uninterruptible(Effect.flatMap(Deferred.succeed(claimed, undefined), (first) =>
+        Bool.match(first, {
+          onFalse: () => Deferred.await(closed),
+          onTrue: () => Effect.onExit(
             Effect.ensuring(drain, Scope.close(scope, exit)),
-            (result) => Effect.asVoid(Deferred.done(mine, result)),
+            (result) => Effect.asVoid(Deferred.done(closed, result)),
           ),
         })))
     const privateRead = MutableRef.make(false)

@@ -1,4 +1,4 @@
-import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Fiber, FiberMap, Layer, MutableRef, Option, Scope } from "effect"
+import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Fiber, FiberMap, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
 import type { Landed } from "../cache/CachePort"
 import { IncompatibleLoadFailure } from "../cache/CacheContract"
 
@@ -45,8 +45,9 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
   const loads = yield* FiberMap.make<string, Landed, unknown>()
   const failureOwners = new WeakMap<Fiber.Fiber<Landed, unknown>, object>()
   // Every load still running, also one another load of its key replaced, which the
-  // map no longer names but may still be running its finalizers.
-  const running = new Set<Fiber.Fiber<Landed, unknown>>()
+  // map no longer names but may still be running its finalizers. The set lets go of
+  // each as it ends.
+  const running = yield* FiberSet.make<Landed, unknown>()
   // While loads are being ended (`interruptAll`), one that starts then, a load's
   // finalizer reading another key, say, is ended too, at once: else the finalizer
   // that waits for it would wait for ever, and the load ending with it.
@@ -60,8 +61,7 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
       // ownership before running user code, so that fiber can already interrupt it.
       const fiber = yield* FiberMap.run(loads, key, Effect.andThen(Deferred.await(registered), run(begun)))
       for (const owner of Option.toArray(Option.fromNullishOr(starting.failureOwner))) failureOwners.set(fiber, owner)
-      running.add(fiber)
-      fiber.addObserver(() => running.delete(fiber))
+      FiberSet.addUnsafe(running, fiber)
       starting.onLoad?.(fiber)
       yield* Effect.when(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.sync(() => MutableRef.get(endingLoads) > 0))
       yield* Deferred.succeed(registered, undefined)
@@ -85,15 +85,15 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
       }))
 
   const endAll: Effect.Effect<void> = Effect.suspend(() =>
-    Bool.match(running.size === 0, {
+    Bool.match(Iterable.isEmpty(running), {
       onTrue: () => Effect.void,
-      onFalse: () => Effect.andThen(Fiber.interruptAll([...running]), endAll),
+      onFalse: () => Effect.andThen(FiberSet.clear(running), endAll),
     }))
 
   return {
     inFlight: (key) => FiberMap.get(loads, key),
     loading: (key) => FiberMap.hasUnsafe(loads, key),
-    size: () => running.size,
+    size: () => Iterable.size(running),
     pending: () => new WeakSet(running),
     start,
     await: awaitLoad,

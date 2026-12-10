@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, HashMap, Layer, Ref, Scope } from "effect"
+import { Boolean as Bool, Effect, HashMap, Layer, Ref, Schedule, Scope } from "effect"
 import { retainedInputs, visibleReads } from "./Dependencies"
 import { SessionEntries } from "./Entries"
 import { SessionInputs } from "./Inputs"
@@ -45,7 +45,7 @@ const start = Effect.gen(function*() {
     })
     for (const key of [...access.keys()].filter((key) => !HashMap.has(kept.entries, key) && !busy.has(key))) access.delete(key)
   })
-  yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(IDLE_MILLIS), collect)), yield* Scope.Scope)
+  yield* Effect.forkIn(Effect.schedule(collect, Schedule.spaced(IDLE_MILLIS)), yield* Scope.Scope)
 })
 
 /** The collector of one session, running until its Scope closes. */

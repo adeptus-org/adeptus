@@ -1,4 +1,4 @@
-import { Clock, Effect, MutableRef, Option, PubSub } from "effect"
+import { Clock, Effect, MutableRef, Option, PubSub, Schedule } from "effect"
 import type { Scope } from "effect"
 import type { CacheShape } from "./CachePort"
 import { generation, IDLE_MILLIS } from "./CacheNoneSession"
@@ -38,7 +38,7 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = Effect.gen(fu
     return Effect.as(PubSub.publish(batches, { keys, cause: "explicit" }), hits)
   })
 
-  yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(IDLE_MILLIS), Effect.sync(() => current().forget(true)))))
+  yield* Effect.forkScoped(Effect.schedule(Effect.sync(() => current().forget(true)), Schedule.spaced(IDLE_MILLIS)))
 
   return {
     current: () => current().session,
