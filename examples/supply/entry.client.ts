@@ -3,6 +3,7 @@ import { Session } from "effect-router"
 import { start } from "effect-router/web"
 import { app } from "./app"
 import { Transport } from "./routes"
+import { Preferences } from "./services"
 import type { Profile } from "./data"
 
 const events = new AbortController()
@@ -59,8 +60,12 @@ signupForm.addEventListener("submit", async event => {
 
 const mounted = start(app, {
   root: "#view", hydrate: true,
-  provide: Layer.succeed(Transport, { origin: apiOrigin, bagOrigin: location.origin,
-    publicProfile: apiOrigin !== location.origin ? () => profile : undefined }),
+  provide: Layer.merge(
+    Layer.succeed(Transport, { origin: apiOrigin, bagOrigin: location.origin,
+      publicProfile: apiOrigin !== location.origin ? () => profile : undefined }),
+    // The theme and the catalog's layout, as this browser kept them.
+    Preferences.browser(() => localStorage),
+  ),
   session: Session.fixed(document.querySelector<HTMLMetaElement>('meta[name="supply-session"]')!.content),
   onScreen(view) {
     const heading = [...view.querySelectorAll("h1")].find(node => !node.closest("[inert], [aria-hidden=true]"))?.textContent?.trim()
@@ -68,15 +73,9 @@ const mounted = start(app, {
   },
 })
 mounted.then(running => {
-  let openedFor = -1
   running.subscribe(state => {
     feedback.hidden = !state.linkFailure
     if (state.linkFailure) feedback.textContent = "Couldn’t load that page. Check Network lab and try the link again."
-    const added = state.runs.find(run => run.intent === "add" && run.status === "done" && run.id > openedFor)
-    if (added) {
-      openedFor = added.id
-      document.querySelector<HTMLDialogElement>("#bag-drawer")?.showModal()
-    }
   })
   document.documentElement.dataset.appReady = ""
 }, error => {

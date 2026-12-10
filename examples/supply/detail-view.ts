@@ -1,3 +1,4 @@
+import type { Effect } from "effect"
 import type { Page, ViewTools } from "effect-router/web"
 import { selectCatalogArtwork } from "./catalog-view"
 import type { Cart, Catalog, Product } from "./data"
@@ -222,6 +223,27 @@ function mountMutation(form: HTMLElement, tools: ViewTools) {
   }
 }
 
+// The form that adds to the bag says so once its write is done: whoever shows the bag
+// decides what that means. Kept by the Effect it runs, which is its level's: the same
+// ref for every drawing, so a drawing again does not bind it again.
+const buying = new WeakMap<Effect.Effect<void>, NonNullable<Page.TemplateAttributes["ref"]>>()
+function mountBuying(added: Effect.Effect<void>): NonNullable<Page.TemplateAttributes["ref"]> {
+  const kept = buying.get(added)
+  if (kept) return kept
+  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (form, tools) => {
+    mountMutation(form, tools)
+    let sending = false
+    for (const button of form.querySelectorAll<HTMLButtonElement>("button[type=submit]")) {
+      tools.submitState(button, state => {
+        if (sending && state._tag === "Idle") tools.run(added)
+        sending = state._tag === "Pending"
+      })
+    }
+  }
+  buying.set(added, ref)
+  return ref
+}
+
 function mutationFields(el: El, product: Product, variantId: string, intent: "add" | "update") {
   return [
     el("input", { type: "hidden", name: "intent", value: intent }),
@@ -256,7 +278,7 @@ function giftFields(el: El) {
     el("small", { id: "gift-delivery" }, "Choose a day in the next 90 days. Gift delivery is simulated."))
 }
 
-export function productView(product: Product, url: URL, el: El) {
+export function productView(product: Product, url: URL, el: El, added: Effect.Effect<void>) {
   const option = product.optionName
   const variants = product.variants
   const choice = url.searchParams.get(option) ?? url.searchParams.get("variant")
@@ -285,7 +307,7 @@ export function productView(product: Product, url: URL, el: El) {
             "aria-current": v.id === selected.id ? "true" : undefined, "data-stock": v.stock > 0 ? "available" : "sold-out",
             "aria-label": v.stock > 0 ? v.label : `${v.label} — Sold out`, ref: replaceVariant,
           }, v.label)))),
-        el("form", { method: "post", class: "sy-buy", ref: mountMutation },
+        el("form", { method: "post", class: "sy-buy", ref: mountBuying(added) },
           ...mutationFields(el, product, selected?.id ?? "", "add"),
           when(gift, () => giftFields(el)),
           el("input", { type: "hidden", name: "quantity", value: 1 }),

@@ -4,6 +4,7 @@ import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server
 import { app } from "./app"
 import { cartForm, request as inventory, shell as shop, Transport } from "./routes"
 import { networkSettings, sessionCookie, supplyCookies } from "./network"
+import { Preferences } from "./services"
 import * as Templates from "effect-router/renderer/template"
 
 export async function render(request: Request, template: string, session: string, apiOrigin?: string) {
@@ -21,6 +22,8 @@ export async function render(request: Request, template: string, session: string
       Templates.layer,
       Layer.succeed(Transport, { origin, cookie, documentRequest: true,
         publicProfile: remote ? () => profile : undefined }),
+      // A server knows no shopper's theme or layout: every first screen is drawn the same.
+      Preferences.none,
     ),
     status: ({ screen }) => {
       if (screen._tag === "Failed" && screen.error._tag === "LoadFailed") return Option.some(screen.error.error.status)
@@ -46,7 +49,7 @@ export async function submit(request: Request, apiOrigin: string) {
   let cookie = supplyCookies(request.headers.get("cookie") ?? "")
   const fresh = sessionCookie(cookie)
   if (fresh) cookie = [fresh.split(";")[0], ...cookie.split("; ").filter(part => part && !part.startsWith("sy_bag="))].join("; ")
-  const response = await Effect.runPromise(actions(request).pipe(Effect.provideService(Transport, { origin: apiOrigin, cookie })), { signal: request.signal })
+  const response = await Effect.runPromise(actions(request).pipe(Effect.provideService(Transport, { origin: apiOrigin, cookie }), Effect.provide(Preferences.none)), { signal: request.signal })
   if (fresh && response.status < 400) response.headers.append("set-cookie", fresh + (new URL(request.url).protocol === "https:" ? "; Secure" : ""))
   return response
 }

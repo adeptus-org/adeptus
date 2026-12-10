@@ -7,49 +7,82 @@ import { about, bag, category, checkout, collection, faq, home, product, product
 import type { SupplyError } from "./routes"
 import { searchView } from "./search"
 import { filterCatalog } from "./filter"
-import type { Catalog } from "./data"
+import type { Catalog, Product } from "./data"
 import { nothing, when } from "./optional"
+import { BagDrawer, CatalogLayout, Theme } from "./services"
+import type { Cart } from "./data"
 
 const openNetwork = () => document.querySelector<HTMLDialogElement>("#network-panel")?.showModal()
 const brand = (el: Page.TemplateUI["el"]) => el("a", { class: "sy-brand", href: "/", "aria-label": "Switchyard Supply home" },
   el("span", { class: "sy-mark", "aria-hidden": "true" }, "S"), el("span", {}, "Switchyard", el("b", {}, "Supply")))
 
-const shellView = Page.template(shell, (page, { el }) => el("div", { class: "shop-shell" },
-  el("header", { class: "sy-header" }, brand(el),
-    el("nav", { class: "sy-nav", "aria-label": "Store" },
-      el("a", { href: "/search" }, "Search"),
-      el("button", { type: "button", class: "theme-button", "aria-label": "Toggle dark theme", on: { click: () => {
-        const root = document.documentElement
-        root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"
-        localStorage.setItem("supply-theme", root.dataset.theme)
-      } } }, "◐"),
-      el("details", { class: "shop-menu", ref(node, tools, signal) {
-        const menu = node as HTMLDetailsElement
-        tools.onPage(() => { menu.open = false })
-        node.ownerDocument.addEventListener("pointerdown", e => { if (!node.contains(e.target as Node)) menu.open = false }, { signal })
-        node.addEventListener("keydown", e => { if (e.key === "Escape") { menu.open = false; menu.querySelector("summary")?.focus() } }, { signal })
-      } }, el("summary", {}, "Menu"), el("div", { class: "shop-menu-list" },
-        el("a", { href: "/products/digital-gift-card" }, "Gift cards"),
-        el("a", { href: "/about" }, "About"), el("a", { href: "/faq" }, "FAQs"),
-        el("a", { href: "/terms-of-service" }, "Terms of service"),
-        el("button", { type: "button", on: { click: () => document.querySelector<HTMLDialogElement>("#signup-panel")?.showModal() } }, "Mailing list"),
-        el("button", { type: "button", on: { click: openNetwork } }, "Network lab"))),
-      el("a", { class: "bag-toggle", href: "/cart", "aria-haspopup": "dialog", on: { click: event => {
-        const click = event as MouseEvent
-        if (click.metaKey || click.ctrlKey || click.shiftKey || click.altKey || click.button) return
-        event.preventDefault()
-        document.querySelector<HTMLDialogElement>("#bag-drawer")?.showModal()
-      } } }, "Bag ", el("b", { "data-bag-count": "" }, page.data.quantity)))),
+/** The header's theme button. The theme is the level's; the document's own attribute follows it. */
+const ThemeButton = Page.component({ uses: { theme: Theme } }, (_props: {}, { theme }, { el }) =>
+  el("button", { type: "button", class: "theme-button", "aria-label": "Toggle dark theme", ref(button, tools, signal) {
+    tools.follow(theme.mode, mode => { button.ownerDocument.documentElement.dataset.theme = mode })
+    button.addEventListener("click", () => tools.run(theme.toggle), { signal })
+  } }, "◐"))
+
+/** The header's link to the bag: a plain click opens it over the page instead. */
+const BagToggle = Page.component({ uses: { bag: BagDrawer } }, (props: { readonly quantity: number }, { bag }, { el }) =>
+  el("a", { class: "bag-toggle", href: "/cart", "aria-haspopup": "dialog", ref(link, tools, signal) {
+    link.addEventListener("click", event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return
+      event.preventDefault()
+      tools.run(bag.show)
+    }, { signal })
+  } }, "Bag ", el("b", { "data-bag-count": "" }, props.quantity)))
+
+/** The bag over the page: open while the level says so, whoever said it. */
+const BagDialog = Page.component({ uses: { bag: BagDrawer } }, (props: { readonly cart: Cart }, { bag }, { el }) =>
   el("dialog", { id: "bag-drawer", "aria-label": "Shopping bag", ref(node, tools, signal) {
     const dialog = node as HTMLDialogElement
+    tools.follow(bag.open, open => {
+      if (open === dialog.open) return
+      if (open) dialog.showModal()
+      else dialog.close()
+    })
+    // However it closes (Escape, its own button), the level is told.
+    dialog.addEventListener("close", () => tools.run(bag.hide), { signal })
     let href = ""
-    tools.onPage(page => { if (href && page.href !== href && dialog.open) dialog.close(); href = page.href })
+    tools.onPage(page => { if (href && page.href !== href) tools.run(bag.hide); href = page.href })
     dialog.addEventListener("click", event => {
       const target = event.target as Element
-      if (target === dialog || target.closest("[data-close-bag], a[href]")) dialog.close()
+      if (target === dialog || target.closest("[data-close-bag], a[href]")) tools.run(bag.hide)
     }, { signal })
-  } }, el("div", { class: "bag-panel" }, cartView(page.data, el, { overlay: true }))),
-  el("main", { id: "store-page", "data-router-outlet": "" })))
+  } }, el("div", { class: "bag-panel" }, cartView(props.cart, el, { overlay: true }))))
+
+const shellView = Page.template(shell, (page, ui) => {
+  const { el } = ui
+  return el("div", { class: "shop-shell" },
+    el("header", { class: "sy-header" }, brand(el),
+      el("nav", { class: "sy-nav", "aria-label": "Store" },
+        el("a", { href: "/search" }, "Search"),
+        ThemeButton(ui, {}),
+        el("details", { class: "shop-menu", ref(node, tools, signal) {
+          const menu = node as HTMLDetailsElement
+          tools.onPage(() => { menu.open = false })
+          node.ownerDocument.addEventListener("pointerdown", e => { if (!node.contains(e.target as Node)) menu.open = false }, { signal })
+          node.addEventListener("keydown", e => { if (e.key === "Escape") { menu.open = false; menu.querySelector("summary")?.focus() } }, { signal })
+        } }, el("summary", {}, "Menu"), el("div", { class: "shop-menu-list" },
+          el("a", { href: "/products/digital-gift-card" }, "Gift cards"),
+          el("a", { href: "/about" }, "About"), el("a", { href: "/faq" }, "FAQs"),
+          el("a", { href: "/terms-of-service" }, "Terms of service"),
+          el("button", { type: "button", on: { click: () => document.querySelector<HTMLDialogElement>("#signup-panel")?.showModal() } }, "Mailing list"),
+          el("button", { type: "button", on: { click: openNetwork } }, "Network lab"))),
+        BagToggle(ui, { quantity: page.data.quantity }))),
+    BagDialog(ui, { cart: page.data }),
+    el("main", { id: "store-page", "data-router-outlet": "" }))
+})
+
+/** A catalog, laid out as the level says: every catalog on screen follows the same choice. */
+const CatalogFloor = Page.component({ uses: { layout: CatalogLayout } },
+  (props: { readonly data: Catalog; readonly url: URL }, { layout }, { el }) => catalogView(props.data, props.url, el, layout))
+const StickerFloor = Page.component({ uses: { layout: CatalogLayout } },
+  (props: { readonly data: Catalog; readonly url: URL }, { layout }, { el }) => stickerView(props.data, props.url, el, layout))
+/** A product's sheet: the form that adds it to the bag opens the bag once it has. */
+const ProductSheet = Page.component({ uses: { bag: BagDrawer } },
+  (props: { readonly product: Product; readonly url: URL }, { bag }, { el }) => productView(props.product, props.url, el, bag.show))
 
 /** Reflect decoded search state even on an in-place update of the existing page. */
 function currentUrl(url: URL, search: Readonly<Record<string, string | undefined>>) {
@@ -59,7 +92,8 @@ function currentUrl(url: URL, search: Readonly<Record<string, string | undefined
   return current
 }
 // Price is URL state over the inventory already on screen; changing it needs no network read.
-function priced(data: Catalog, url: URL, el: Page.TemplateUI["el"]) {
+function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
+  const { el } = ui
   const price = new URLSearchParams()
   const [section, encoded] = url.pathname.split("/").slice(1)
   if (section === "collections" || section === "categories") {
@@ -74,21 +108,22 @@ function priced(data: Catalog, url: URL, el: Page.TemplateUI["el"]) {
     const value = url.searchParams.get("filter.v.price." + bound)
     if (value) price.set(name, value)
   }
-  return catalogView(price.size ? filterCatalog(data, price) : data, url, el)
+  return CatalogFloor(ui, { data: price.size ? filterCatalog(data, price) : data, url })
 }
 const catalogs = <R extends typeof collection | typeof category>(route: R) =>
-  Page.template(route, (page, { el, read }) => {
+  Page.template(route, (page, ui) => {
+    const { el, read } = ui
     const url = currentUrl(page.url, page.search)
     const inventory = read(page.resources.confirmed)
     return el("div", { class: "catalog-route", "data-inventory": inventory._tag },
-      priced(inventory._tag === "Ready" ? inventory.value : page.data, url, el),
+      priced(inventory._tag === "Ready" ? inventory.value : page.data, url, ui),
       when(inventory._tag === "Failed", () => el("p", { class: "catalog-stale", role: "status" },
         "Showing saved catalog data. Inventory could not be refreshed.")))
   })
 const info = <R extends typeof about | typeof faq | typeof terms>(route: R) =>
-  Page.template(route, (page, { el }) => el("div", { class: "sheet-scene" },
-    el("div", { inert: true, "aria-hidden": "true", class: "sheet-backdrop" }, catalogView(page.data, new URL("/", page.url), el)),
-    infoView(route.id, el)))
+  Page.template(route, (page, ui) => ui.el("div", { class: "sheet-scene" },
+    ui.el("div", { inert: true, "aria-hidden": "true", class: "sheet-backdrop" }, CatalogFloor(ui, { data: page.data, url: new URL("/", page.url) })),
+    infoView(route.id, ui.el)))
 const surfaceMotion = { enter: Motion.fadeIn({ duration: 300 }), exit: Motion.fadeOut({ duration: 260 }) }
 const sheetMotion = { enter: Motion.slideIn({ from: "bottom", distance: "18px", duration: 300 }), exit: Motion.fadeOut({ duration: 180 }) }
 
@@ -128,8 +163,8 @@ const productSceneView = Page.template(productScene, (page, { el }) => {
     productCarousel(page.data, slug, el))
 })
 
-const productDetail = Page.template(product, (page, { el }) =>
-  productView(page.data, currentUrl(page.url, page.search), el))
+const productDetail = Page.template(product, (page, ui) =>
+  ProductSheet(ui, { product: page.data, url: currentUrl(page.url, page.search) }))
 
 const error = Page.screen<ErrorViewProps<SupplyError>>((page, { el }) =>
   el("section", { class: "route-notice", role: "alert" },
@@ -144,10 +179,10 @@ export const app = WebRouter.define({
   router: SupplyRouter,
   pages: {
     shop: { views: { ready: shellView } },
-    home: { views: { ready: Page.template(home, (page, { el }) => priced(page.data, currentUrl(page.url, page.search), el)) }, transitions: surfaceMotion },
+    home: { views: { ready: Page.template(home, (page, ui) => priced(page.data, currentUrl(page.url, page.search), ui)) }, transitions: surfaceMotion },
     collection: { views: { ready: catalogs(collection) }, transitions: surfaceMotion },
     category: { views: { ready: catalogs(category) }, transitions: surfaceMotion },
-    stickers: { views: { ready: Page.template(stickers, (page, { el }) => stickerView(page.data, page.url, el)) }, transitions: surfaceMotion },
+    stickers: { views: { ready: Page.template(stickers, (page, ui) => StickerFloor(ui, { data: page.data, url: page.url })) }, transitions: surfaceMotion },
     "product-scene": { views: { ready: productSceneView } },
     product: { views: { ready: productDetail } },
     search: { views: { ready: searchView }, transitions: sheetMotion },
