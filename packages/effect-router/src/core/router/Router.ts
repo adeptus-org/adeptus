@@ -275,6 +275,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     forward: Effect.sync(() => backend.traverse(1)),
     reload: Effect.sync(() => backend.reload({})),
     retryResource: resources.retryResource,
+    servicesOf: (part) => Option.map(liveOwner(part), (owner): Context.Context<never> => branches.servicesFor(owner.found)),
     link: linkState(backend.currentUrl),
     submit: (raw, formData, source = null) =>
       Effect.suspend(() => {

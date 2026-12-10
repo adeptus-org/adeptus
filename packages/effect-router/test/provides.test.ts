@@ -2,7 +2,7 @@
 // while the layout stays on screen, seen by its children's loads and actions, released
 // when the layout goes, refused as the route's error when it cannot be built, and on a
 // server held by the request.
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
@@ -145,3 +145,28 @@ it("on a server, is built for the request, read by the page, and released when t
   expect(built.length).toBe(1)
   expect(released).toEqual([1])
 })
+
+it("each part on screen is drawn with its level's services: the layout's own, and its page's", () =>
+  Effect.runPromise(Effect.provide(Effect.gen(function*() {
+    const signIn = Route.guard(Effect.succeed(Context.make(Viewer, "ada")))
+    const child = Route.define({ id: "child", load: () => Effect.succeed("child") })
+    const shop = Route.define({ id: "shop", load: () => Effect.void, guards: [signIn], provides: [Layer.succeed(Drawer, { id: 7, open: false })] })
+    const router = yield* Router.make({
+      routes: Route.tree([{ path: "/", route: home }, { path: "/shop", layout: shop, children: [{ path: "child", route: child }] }]),
+    })
+    yield* router.firstScreen
+    // The home page sits under no layout: it is drawn with the app's services alone.
+    const homeScreen = router.snapshot().screen
+    const homeServices = homeScreen._tag === "Ready" ? router.servicesOf(homeScreen) : Option.none()
+    expect(Option.map(homeServices, (services) => Option.isSome(Context.getOption(services, Drawer)))).toEqual(Option.some(false))
+    yield* router.navigate("/shop/child")
+    const screen = router.snapshot().screen
+    if (screen._tag !== "Ready") throw new Error("expected a ready screen")
+    const read = (part: { readonly params: object }) => Option.map(router.servicesOf(part), (services) => ({
+      drawer: Option.map(Context.getOption(services, Drawer), (drawer) => drawer.id),
+      viewer: Context.getOption(services, Viewer),
+    }))
+    const expected = Option.some({ drawer: Option.some(7), viewer: Option.some("ada") })
+    expect(read(screen.layouts[0]!)).toEqual(expected)
+    expect(read(screen)).toEqual(expected)
+  }).pipe(Effect.scoped, Effect.provide(app)), headless)))
