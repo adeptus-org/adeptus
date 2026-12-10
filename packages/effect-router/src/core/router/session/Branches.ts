@@ -134,7 +134,7 @@ export const make = Effect.fnUntraced(function*<Services>(
     })
   }))
 
-  return { guarded, runLoad, branchesOf, borrow, guardBranch, mountBranches }
+  return { guarded, servicesFor, runLoad, branchesOf, borrow, guardBranch, mountBranches }
 })
 
 export type Branches<Services> = Effect.Success<ReturnType<typeof make<Services>>>

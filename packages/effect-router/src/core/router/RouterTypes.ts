@@ -3,7 +3,7 @@
  * `Drawing` for a renderer, `FirstScreenHost` for a server), and `RouterOf`, the face
  * a `Router.Service` gives. `Router.make` builds one.
  */
-import type { Effect, Fiber, Option, Stream } from "effect"
+import type { Context, Effect, Fiber, Option, Stream } from "effect"
 import type { CacheRead, StoreShape } from "../store/Store"
 import type { ScreenId } from "../Ids"
 import type { ActionError, NavigationAborted, RouteNotFound } from "../errors"
@@ -76,6 +76,11 @@ export interface Drawing<Rt extends AnyRoute> {
   readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
   /** Re-read only the mounted resources bound to this query key. */
   readonly retryResource: (key: string) => Effect.Effect<void>
+  /** The services a part of the screen on display (a layout or its page) is drawn
+   * with: the app's, what the guards of its branch gave, and what its layouts and
+   * itself provide. None for a part this session did not mount. They last as long
+   * as the part stays on screen. */
+  readonly servicesOf: (part: { readonly params: object }) => Option.Option<Context.Context<never>>
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
   /** The state as it was once the journal's event `seq` was written: kept only while an
    * inspector (devtools) is attached, the last 500 of them. */
