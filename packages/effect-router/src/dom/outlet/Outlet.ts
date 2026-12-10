@@ -60,7 +60,7 @@ export interface OutletOptions<E = unknown> extends Fallbacks<E> {
  * server's own, one per request, or the page's. Nothing of it reads the global scope.
  */
 export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L extends AnyRoute = never>(
-  router: Pick<Router<NoInfer<R> | AsLayout<L>>, "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "link" | "snapshot" | "store" | "servicesOf">,
+  router: Pick<Router<NoInfer<R> | AsLayout<L>>, "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "link" | "snapshot" | "store" | "servicesOf" | "services">,
   outlet: HTMLElement,
   views: Views<R>,
   options: OutletOptions<ErrorOf<NoInfer<R> | AsLayout<NoInfer<L>>>>,

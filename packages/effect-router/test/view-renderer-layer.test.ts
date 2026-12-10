@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Deferred, Effect, Layer, Option, Schema } from "effect"
+import { Context, Deferred, Effect, Layer, Option, Schema } from "effect"
 import { BrowserHost, Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route } from "../src"
@@ -155,7 +155,7 @@ it("each renderer family recognizes only its own views, even when two renderers 
   const textual = rendererViews<string>("chart")
   type Input = ViewTools & { readonly data: number }
   const view = numeric.view<Input>(page => page.data + 1)
-  const props = { data: 41, url: new URL(url), href: () => "/" }
+  const props = { data: 41, url: new URL(url), href: () => "/", services: Context.empty() }
   expect(numeric.get(view, props)).toEqual(Option.some(42))
   expect(textual.get(view, props)).toEqual(Option.none())
 })

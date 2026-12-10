@@ -7,6 +7,7 @@ import { Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
+import type { ErrorViewProps } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
 import { testCache } from "./support/defaults"
@@ -92,4 +93,48 @@ it("drawn apart from any page, a component takes the services of the ui it is gi
   expect(tray.attrs["hidden"]).toBe(false)
   // In a level without its service it says which one is missing.
   expect(() => CompareTray(Page.ui(Context.empty()), {})).toThrow("test/component/Compare")
+})
+
+/** What the whole app is asked for, not a layout: there before any route loads, and after one fails. */
+class Help extends Context.Service<Help, {
+  readonly asked: SubscriptionRef.SubscriptionRef<number>
+  readonly ask: Effect.Effect<void>
+}>()("test/component/Help") {}
+
+const HelpButton = Page.component({ uses: { help: Help } }, (_props: {}, { help }, ui) =>
+  // The handler returns the Effect: the renderer runs it.
+  ui.el("button", { "data-help": "", on: { click: () => help.ask } }, "Help"))
+
+class Down extends Schema.TaggedError<Down>()("Down", {}) {}
+const broken = Query.define("test/component/broken", { success: Schema.String, error: Down, fetch: () => Effect.fail(new Down()) })
+const failing = Route.define({ id: "failing", load: () => Route.query(broken, {}) })
+const helped = WebRouter.define({
+  router: routerOf([{ path: "/failing", route: failing }]),
+  pages: { failing: { views: { ready: Page.template(failing, (page, ui) => ui.el("p", {}, page.data)) } } },
+  // The app's error screen: drawn in no level, with the app's own services.
+  screens: { error: Page.screen<ErrorViewProps<Down>>()((_page, ui) => ui.el("section", { role: "alert" }, "Could not open this page. ", HelpButton(ui, {}))) },
+})
+
+it("an error screen's component is handed the app's services, and its event runs an Effect", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const asked = yield* SubscriptionRef.make(0)
+    const help = Layer.succeed(Help, { asked, ask: SubscriptionRef.update(asked, (count) => count + 1) })
+    const root = document.createElement("main")
+    // The app is asked for Help: without it, this Layer is left asking and does not run.
+    const mounted = yield* built(Layer.provide(WebRouter.layer(helped, { root })
+      .pipe(Layer.provide(help), Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/failing") }))), headless))
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("[data-help]")?.textContent).toBe("Help"))
+    root.querySelector<HTMLButtonElement>("[data-help]")!.click()
+    root.querySelector<HTMLButtonElement>("[data-help]")!.click()
+    yield* Effect.promise(() => expect.poll(() => SubscriptionRef.getUnsafe(asked)).toBe(2))
+    yield* mounted.close
+  })))
+
+it("a server writes an error screen's component with the services of its request", async () => {
+  const asked = Effect.runSync(SubscriptionRef.make(0))
+  const handle = served(ServerRouter.handler(helped, { cache: testCache, requestLayer: () => Layer.succeed(Help, { asked, ask: Effect.void }) }),
+    DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>"))
+  const html = await Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request("https://app.test/failing")), (response) =>
+    Effect.promise(() => response.text())), headless))
+  expect(html).toContain("data-help")
 })

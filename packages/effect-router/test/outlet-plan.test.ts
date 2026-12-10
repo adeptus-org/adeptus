@@ -35,6 +35,7 @@ const tools: ViewTools = {
   url: new URL("https://app.test/"),
   signal: new AbortController().signal,
   document,
+  services: Context.empty(),
   linkState: () => undefined,
   navigate: () => undefined,
   href: () => "/",

@@ -237,12 +237,24 @@ export const template = <R extends AnyRoute, N = never>(
   })
 
 /** A loading, error, frame or not-found view. Browser-only work belongs in events or
- * refs. It is drawn in no level (its route has not loaded, or failed): a component
- * that uses a service is not drawn in one, and does not compile there. */
-export const screen = <P extends ViewTools = ViewTools>(
+ * refs. It is drawn in no level (its route has not loaded, or failed): its components
+ * are handed the app's own services, and what they use is asked of the app, whatever
+ * the layouts above its route provide.
+ *
+ * Given its draw at once, it uses no service. One whose components do is made in two
+ * steps, its props said first and what it uses read off its draw:
+ * `Page.screen<ErrorViewProps<E>>()((page, ui) => …)`. */
+export function screen<P extends ViewTools = ViewTools>(): <N = never>(
+  draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<N>,
+) => TemplateView<P, N>
+export function screen<P extends ViewTools = ViewTools>(
   draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement,
-): TemplateView<P> =>
-  templates.view((props: TemplateScreen<P>) => ({ ...draw(props, uiIn(Context.empty())) }))
+): TemplateView<P>
+export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<unknown>) {
+  const made = <N>(draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<N>): TemplateView<P, N> =>
+    templates.view((props: TemplateScreen<P>) => ({ ...draw(props, uiIn(props.services)) }))
+  return given === undefined ? made : made(given)
+}
 
 /** Whether a view is one of the router's templates. */
 export const isTemplate = <Props>(view: DescribedView<Props>): view is DescribedView<Props, TemplateElement<unknown>> => templates.owns(view)

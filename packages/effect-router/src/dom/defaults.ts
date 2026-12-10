@@ -5,20 +5,27 @@ import type { AnyRoute, ErrorOf } from "../core/route/Route"
 import { viewOf } from "../renderer/view/View"
 import type { Draw, View } from "../renderer/view/View"
 import type { ErrorViewProps, Fallbacks, ViewTools } from "./DomView"
+import type { Given } from "../screen/view/View"
 
 /** What the not-found view is given. */
 export type NotFoundProps = ViewTools & { readonly error: RouteNotFound }
 
-/** The app's own screens, for what no route draws. Each left out is the router's. */
-export interface Screens<Routes extends AnyRoute> {
+/** The app's own screens, for what no route draws. Each left out is the router's.
+ * `Needs` is what their components may use, which the app provides: any, for what the
+ * app is handed (`WebRouter.define` reads what each says). */
+export interface ScreensOf<Routes extends AnyRoute, Needs = unknown> {
   /** An address no route has. */
-  readonly notFound?: View<NotFoundProps> | Draw<NotFoundProps>
+  readonly notFound?: Given<NotFoundProps, Needs> | Draw<NotFoundProps>
   /** For a route with no `error` view of its own, and for a view whose module did
    * not load: typed by the errors of every route of the tree. */
-  readonly error?: View<ErrorViewProps<ErrorOf<Routes>>> | Draw<ErrorViewProps<ErrorOf<Routes>>>
+  readonly error?: Given<ErrorViewProps<ErrorOf<Routes>>, Needs> | Draw<ErrorViewProps<ErrorOf<Routes>>>
   /** For a route with no `loading` view of its own. */
-  readonly loading?: View<ViewTools> | Draw<ViewTools>
+  readonly loading?: Given<ViewTools, Needs> | Draw<ViewTools>
 }
+
+/** The app's own screens, as an app types them by hand: their components use no
+ * service. Screens whose components do are typed by what `Page.screen` returns. */
+export type Screens<Routes extends AnyRoute> = ScreensOf<Routes, never>
 
 /**
  * The screens an app gets unless it gives its own: an address no route matches, a
@@ -54,7 +61,7 @@ export const loadingViewOf = (given: View<ViewTools> | Draw<ViewTools> | undefin
   Option.match(Option.fromUndefinedOr(given), { onNone: () => loadingView, onSome: viewOf })
 
 /** The app's own screens, each its own or the router's: what the outlet falls back on. */
-export const fallbacksOf = <Routes extends AnyRoute>(screens: Screens<Routes>): Fallbacks<ErrorOf<Routes>> => ({
+export const fallbacksOf = <Routes extends AnyRoute>(screens: ScreensOf<Routes>): Fallbacks<ErrorOf<Routes>> => ({
   notFound: notFoundOf(screens.notFound),
   errorView: screens.error === undefined ? errorView : viewOf(screens.error),
   loadingView: loadingViewOf(screens.loading),

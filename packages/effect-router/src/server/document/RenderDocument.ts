@@ -72,7 +72,10 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const shell = nonce === undefined ? template : Shell.withNonce(template, nonce)
     const fallbacks = defaults.fallbacksOf(app.screens)
     const renderer = yield* ViewRenderer
-    const tools: Pick<ViewTools, "url" | "href"> = { url, href: hrefIn.bind(undefined, app.tree) }
+    // The app's services, as the router keeps them: what a view of no level is drawn with.
+    const tools: Pick<ViewTools, "url" | "href" | "services"> = {
+      url, href: hrefIn.bind(undefined, app.tree), services: appServices(yield* Effect.context<Reads>()),
+    }
     const dataKey = viewKeys(rootsOf(app.tree))
     type AppScreen = DocumentScreen<ErrorOf<Routes | AsLayout<Layouts>>>
     /** A screen no router of this request built (only its Loading view is drawn) has no

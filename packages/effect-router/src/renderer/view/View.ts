@@ -75,6 +75,11 @@ export interface ViewTools<out H extends Host = Host> {
   readonly onPage: (listener: (page: PageInfo) => void) => void
   /** Re-read a mounted resource without reloading its route or sibling resources. */
   readonly retryResource: <Args>(query: Pick<Source<Args, unknown, unknown, never>, "keyOfEffect">, args: NoInfer<Args>) => void
+  /** The services this view is drawn with: the app's, for a view of a state that has no
+   * level (a route still loading, one that failed, an address no route has); its
+   * level's, for a ready view (`ViewData.services`). For a renderer, which hands a
+   * component what it declared it uses: nothing can be read off it by its type. */
+  readonly services: Context.Context<never>
   /** Calls `listener` now, with what a service's ref holds, and again with each new
    * value, for as long as the view, or the element ref receiving these tools, is on
    * screen: what a view does by hand when another part of the screen changes a
@@ -243,6 +248,8 @@ const Fn = <F>() => Schema.declare((value): value is F => Predicate.isFunction(v
 const common = {
   url: Schema.URL,
   href: Fn<ViewTools["href"]>(),
+  /** The app's services; a ready view's are its level's. */
+  services: Schema.declare((value): value is Context.Context<never> => Context.isContext(value)),
 }
 
 /**
@@ -258,7 +265,6 @@ export const ServerViewInput = Schema.Union([
     data: Schema.Unknown,
     dataKey: Schema.Unknown,
     resources: Schema.Unknown,
-    services: Schema.declare((value): value is Context.Context<never> => Context.isContext(value)),
   }),
   Schema.TaggedStruct("Frame", { ...common, params: Schema.Unknown, search: Schema.Unknown }),
   Schema.TaggedStruct("Failed", { ...common, error: Schema.Unknown, retry: Schema.Option(Fn<() => void>()) }),

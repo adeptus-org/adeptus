@@ -1,11 +1,11 @@
-import { Array as Arr, Boolean as Bool, Match, MutableRef, Option, Predicate } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Match, MutableRef, Option, Predicate } from "effect"
 import { constVoid } from "effect/Function"
 import type { ViewTools } from "../../dom/DomView"
 import { withLifetime } from "../view/View"
 import { voidTags } from "../Html"
 import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
 import { isElement } from "../Nodes"
-import type { Description, ElementDescription, Ref, TextDescription } from "./Description"
+import type { Description, ElementDescription, Handler, Ref, TextDescription } from "./Description"
 
 /**
  * Mounts a template's description over the DOM: the server's HTML for it, adopted as
@@ -72,6 +72,21 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   const pending = new Set<Element>()
   const knownChildren = new WeakMap<Element, ReadonlyArray<Node>>()
 
+  /** A handler as the DOM hears it: what it returns, if an Effect, is run for as long
+   * as the view is on screen. The same listener for the same handler, so a handler
+   * kept across a drawing is neither removed nor added. */
+  const heard = new WeakMap<Handler, (event: Event) => void>()
+  const listenerOf = (handler: Handler): (event: Event) => void => {
+    const kept = heard.get(handler)
+    if (kept) return kept
+    const listener = (event: Event) => {
+      const said = handler(event)
+      if (Effect.isEffect(said)) props.run(said)
+    }
+    heard.set(handler, listener)
+    return listener
+  }
+
   const previousElement = (element: Node): Option.Option<ElementDescription> =>
     Option.filter(Option.fromNullishOr(previous.get(element)), (old): old is ElementDescription => old._tag === "Element")
 
@@ -79,7 +94,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     for (const element of Option.toArray(elementOf(Option.some(node)))) {
       for (const child of knownChildren.get(element) ?? []) retire(child)
       for (const old of Option.toArray(previousElement(element))) {
-        for (const [event, handler] of Object.entries(old.on)) element.removeEventListener(event, handler)
+        for (const [event, handler] of Object.entries(old.on)) element.removeEventListener(event, listenerOf(handler))
       }
       bindings.get(element)?.abort()
       bindings.delete(element)
@@ -155,8 +170,8 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     onlyIf(!Option.exists(MutableRef.get(owner), (marked) => marked === element) && !sameChildren, () => placeChildren(element, next.children))
     bindRef(element, Option.flatMap(old, (was) => was.ref), next.ref)
     const oldOn = Option.match(old, { onNone: () => ({}), onSome: (was) => was.on })
-    for (const [name, handler] of Object.entries(oldOn).filter(([event, was]) => was !== next.on[event])) element.removeEventListener(name, handler)
-    for (const [name, handler] of Object.entries(next.on).filter(([event, now]) => now !== Reflect.get(oldOn, event))) element.addEventListener(name, handler)
+    for (const [name, handler] of Object.entries(oldOn).filter(([event, was]) => was !== next.on[event])) element.removeEventListener(name, listenerOf(handler))
+    for (const [name, handler] of Object.entries(next.on).filter(([event, now]) => now !== Reflect.get(oldOn, event))) element.addEventListener(name, listenerOf(handler))
     return element
   }
 
