@@ -104,6 +104,7 @@ export const make = Effect.fnUntraced(function*() {
     // period. Keep claims until the screen that follows these keys is on display.
     const keys = new Set(branch.filter((at) => Option.isNone(at.keyError)).map((at) => dataKeyOf(at, url)))
     const expiries = forBranch(branch)
+    const redirects = (request.info.redirects ?? 0) + 1
     const to: Destination = {
       request,
       id,
@@ -118,9 +119,17 @@ export const make = Effect.fnUntraced(function*() {
       expiries,
       retainInputs: () => store.retainWhile((key) => keys.has(key)),
       staysAtOrigin: (at, error) => request.deferred && placementOf(at, error) === "origin",
+      leadsTo: (redirect) => {
+        const target = new URL(redirect.href, url)
+        return Bool.match(redirects <= MAX_REDIRECTS && address(target) !== href, {
+          onTrue: () => Result.succeed(target),
+          onFalse: () => Result.fail(new RedirectLoop({ href, redirects })),
+        })
+      },
+      // A URL that has moved cannot be held: what follows takes its entry.
+      follow: (target, moved) => redirectTo({ ...request, deferred: request.deferred && !moved }, id, redirects, target),
     }
     yield* Scope.provide(attempt)(Effect.andThen(to.retainInputs(), expiries.listen()))
-    const redirects = (request.info.redirects ?? 0) + 1
 
     // Guards first, outermost to the page: nothing of the branch is read before they
     // let it open. A redirect leads elsewhere; a refusal is a failure of the route
@@ -129,13 +138,11 @@ export const make = Effect.fnUntraced(function*() {
       Open: () => opened(to, keys),
       Refused: (refused) =>
         refusedAt(to, Option.getOrElse(Arr.findFirst(branch, (candidate) => candidate.route === refused.at), () => found), refused.cause),
-      Redirect: (redirect) => {
-        const target = new URL(redirect.href, url)
-        return Bool.match(redirects <= MAX_REDIRECTS && address(target) !== href, {
-          onTrue: () => redirectTo(request, id, redirects, target),
-          onFalse: () => refusedAt(to, found, Cause.die(new RedirectLoop({ href, redirects }))),
-        })
-      },
+      Redirect: (redirect) =>
+        Result.match(to.leadsTo(redirect), {
+          onSuccess: (target) => to.follow(target, false),
+          onFailure: (loop) => refusedAt(to, found, Cause.die(loop)),
+        }),
     })
   })
 })

@@ -8,8 +8,9 @@ import type { Values } from "./Schemas"
 import { linkIn } from "./Links"
 import type { RouteTree } from "./TreeTypes"
 
-/** A guard's way out to another address: `Route.redirect("/login")`. Not an error of
- * the route's: the router follows it, never shows it. */
+/** A guard's way out to another address: `Route.redirect("/login")`. A load of its own
+ * may take it too, once it has read what decides it. Not an error of the route's: the
+ * router follows it, never shows it. */
 export class Redirect extends Schema.TaggedError<Redirect>()("Redirect", { href: Schema.String }) {}
 
 /** The tree the router runs with, as its guards see it: what a redirect to a route
@@ -21,7 +22,9 @@ export const CurrentTree = Context.Reference<Option.Option<RouteTree>>("effect-r
 /**
  * Leads elsewhere instead of opening the route: a click ends at the address with no
  * entry of the guarded address in the history; Back or a reload replace it; a
- * server answers 302. The address is a string, or a route of the app with its params
+ * server answers 302. A load that is an Effect of its own leads elsewhere the same way,
+ * by failing with it once it has read the datum that says so; a server runs no such
+ * load, so that one is followed in the browser. The address is a string, or a route of the app with its params
  * and `{ search }`, typed by it: `Route.redirect(login, { search: { next } })`, its
  * address where the router's tree mounts it. A route the tree does not mount, or
  * params its schema will not encode, are a bug of the app's: a defect.

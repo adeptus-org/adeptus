@@ -1,6 +1,9 @@
-import { Boolean as Bool, Context, Effect, Fiber, FiberSet, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
+import { Boolean as Bool, Cause, Context, Effect, Fiber, FiberSet, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
 import type { NavigationId, ScreenId } from "../../Ids"
-import type { ViewUnavailable } from "../../errors"
+import { LoadDefect } from "../../errors"
+import type { RedirectLoop, ViewUnavailable } from "../../errors"
+import type { Redirect } from "../../route/Guards"
+import { redirectIn } from "../screen/Failures"
 import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
 import type { CacheRead } from "../../store/Store"
 import { pathOf } from "../reads/Addresses"
@@ -49,6 +52,11 @@ export interface Destination {
   /** Whether a failure stays where the navigation started: the URL has not moved yet,
    * and its route draws that error at its origin. */
   readonly staysAtOrigin: (at: Found, error: OriginErrorData) => boolean
+  /** Where a redirect leads from here: an address, or that its redirects go round. */
+  readonly leadsTo: (redirect: Pick<Redirect, "href">) => Result.Result<URL, RedirectLoop>
+  /** The navigation on to where a redirect leads, in place of this one. `moved`: the
+   * URL is at this address already (an immediate commit), so that one takes its entry. */
+  readonly follow: (target: URL, moved: boolean) => Effect.Effect<Decision>
 }
 
 /** Reads the destination's branch: its page forced or not. */
@@ -73,6 +81,15 @@ export const make = Effect.fnUntraced(function*() {
   // for both. A failure drawn at the destination needs the error's view.
   const prepareError = (at: Found, held: ReadonlyArray<LayoutScreen>) =>
     Effect.ignore(prepare({ routeIds: [...held.map((layout) => layout.routeId), at.route.id], state: "error" }))
+
+  /** What a level's failure is to the navigation: where its load led (`Route.redirect`
+   * in a load of its own), or the failure to draw: its own, or that its redirects go round. */
+  const ledBy = (to: Destination, at: Found, error: OriginErrorData): Result.Result<URL, OriginErrorData> =>
+    Option.match(redirectIn(error), {
+      onNone: () => Result.fail(error),
+      onSome: (redirect) =>
+        Result.mapError(to.leadsTo(redirect), (loop): OriginErrorData => new LoadDefect({ routeId: at.route.id, cause: Cause.die(loop) })),
+    })
 
   /** Tells whoever asked (a server) which read each level of a screen is drawn with:
    * its layouts that loaded, and its page if it did. */
@@ -103,13 +120,18 @@ export const make = Effect.fnUntraced(function*() {
         const outcome = yield* ScreenViews.drawable(found, chain, ScreenViews.waitFor(views, false))
         yield* Effect.when(
           Result.match(outcome, {
-            onFailure: ({ at, error }) =>
-              Effect.gen(function*() {
-                yield* prepareError(at, chain.held)
-                const screen = failed(url, at, error, chain.held)
-                yield* tellReads(to, screen.screenId, chain, Option.none())
-                yield* publishWith((state) => Option.map(Option.liftPredicate(state.screen, isScreen(shownNow.screenId)), () => ({ screen })))
-                yield* Effect.when(chain.startLayouts, Effect.sync(() => now().screen.screenId === screen.screenId))
+            onFailure: ({ at, error: met }) =>
+              Result.match(ledBy(to, at, met), {
+                // Its load led elsewhere: that address takes this one's entry.
+                onSuccess: (target) => Effect.asVoid(to.follow(target, true)),
+                onFailure: (error) =>
+                  Effect.gen(function*() {
+                    yield* prepareError(at, chain.held)
+                    const screen = failed(url, at, error, chain.held)
+                    yield* tellReads(to, screen.screenId, chain, Option.none())
+                    yield* publishWith((state) => Option.map(Option.liftPredicate(state.screen, isScreen(shownNow.screenId)), () => ({ screen })))
+                    yield* Effect.when(chain.startLayouts, Effect.sync(() => now().screen.screenId === screen.screenId))
+                  }),
               }),
             onSuccess: (answer) =>
               Effect.gen(function*() {
@@ -202,17 +224,22 @@ export const make = Effect.fnUntraced(function*() {
         onFailure: (error): Effect.Effect<Decision> => failAtOrigin(to, error),
         onSuccess: (chain) =>
           Effect.flatMap(ScreenViews.drawable(to.found, chain, ScreenViews.waitFor(views, request.deferred)), Result.match({
-            onFailure: ({ at, error }): Effect.Effect<Decision> =>
-              Bool.match(to.staysAtOrigin(at, error), {
-                onTrue: () => failAtOrigin(to, error),
-                onFalse: () =>
-                  Effect.andThen(
-                    prepareError(at, chain.held),
-                    Effect.suspend(() => {
-                      const screen = failed(url, at, error, chain.held)
-                      return Effect.as(tellReads(to, screen.screenId, chain, Option.none()), to.commit({ screen }, chain.startLayouts, false))
-                    }),
-                  ),
+            onFailure: ({ at, error: met }): Effect.Effect<Decision> =>
+              Result.match(ledBy(to, at, met), {
+                // Its load led elsewhere: the navigation goes on there, as from a guard.
+                onSuccess: (target) => to.follow(target, false),
+                onFailure: (error) =>
+                  Bool.match(to.staysAtOrigin(at, error), {
+                    onTrue: () => failAtOrigin(to, error),
+                    onFalse: () =>
+                      Effect.andThen(
+                        prepareError(at, chain.held),
+                        Effect.suspend(() => {
+                          const screen = failed(url, at, error, chain.held)
+                          return Effect.as(tellReads(to, screen.screenId, chain, Option.none()), to.commit({ screen }, chain.startLayouts, false))
+                        }),
+                      ),
+                  }),
               }),
             // The data and its views are here; the data is in the store too, so a retry
             // after views that could not be had finds it while it is fresh. Those keep a
