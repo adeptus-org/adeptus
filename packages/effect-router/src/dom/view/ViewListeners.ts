@@ -164,7 +164,7 @@ const gone = (signal: AbortSignal): Effect.Effect<void> =>
   })
 
 export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
-  router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "link" | "snapshot" | "store">,
+  router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "link" | "snapshot" | "store" | "services">,
   run: (job: Effect.Effect<unknown, unknown>) => unknown,
 ) {
   const dom = yield* Dom
@@ -193,6 +193,7 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
       url,
       document: dom.document,
       signal,
+      services: router.services,
       submitState: (element, listener: (state: SubmitStatus) => void) => {
         follow(watching((state) => {
           const sent = Option.fromNullishOr(ActionState.of(state, element))

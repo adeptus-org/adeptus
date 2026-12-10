@@ -4,6 +4,7 @@
  * (`TemplateHtml`, `TemplateDom`) and the template (`Template`) all read it.
  */
 import { Option, Predicate, Schema } from "effect"
+import type { Effect } from "effect"
 import type { ViewTools } from "../../dom/DomView"
 import type { RegionWriter } from "../view/ViewRenderer"
 
@@ -32,12 +33,16 @@ export type AttributeName = typeof AttributeName.Type
  * ends with the element (or with the view). Browser-only work belongs here. */
 export type Ref = (element: HTMLElement, tools: ViewTools, signal: AbortSignal) => void
 /** Event listeners by event name. */
-export type Events = Readonly<Record<string, (event: Event) => void>>
+/** What an element does on an event, by the event's name. A handler that returns an
+ * Effect has it run by the renderer for as long as its view is on screen (a click that
+ * changes a service of its level): one with an error left does not compile. */
+export type Handler = (event: Event) => void | Effect.Effect<unknown>
+export type Events = Readonly<Record<string, Handler>>
 
 // What goes on the wire -------------------------------------------------------------
 
 /** A function, which a schema can only say is one. */
-const Handler = Schema.declare((value): value is (event: Event) => void => Predicate.isFunction(value))
+const Handler = Schema.declare((value): value is Handler => Predicate.isFunction(value))
 const RefSchema = Schema.declare((value): value is Ref => Predicate.isFunction(value))
 
 /** An element as the writer and the DOM agree on it: its name and attributes checked,

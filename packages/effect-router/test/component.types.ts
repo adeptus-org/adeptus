@@ -117,10 +117,32 @@ export const byHand: PagesOf<RoutesOfTree<(typeof alone)["tree"]>> = {
   about: { views: { ready: aboutWithButton } },
 }
 export const byHandPlain: PagesOf<RoutesOfTree<(typeof alone)["tree"]>> = { about: { views: { ready: aboutView } } }
-// A loading, error or frame view is drawn in no level: no component that uses a service.
+// A loading, error or frame view, and the app's own screens, are drawn in no level: what
+// their components use is asked of the app, whatever the layouts above provide.
+const needyScreen = Page.screen()((_page, ui) => ui.el("p", {}, CompareButton(ui, { label: "Compare" })))
+// Given its draw at once, a screen says it uses nothing: a component that does is refused.
 Page.screen((_page, ui) =>
-  // @ts-expect-error A screen's element needs nothing.
+  // @ts-expect-error Made in two steps, `Page.screen()(draw)`, it says what it uses.
   ui.el("p", {}, CompareButton(ui, { label: "Compare" })))
+const withScreens = WebRouter.define({
+  router: App,
+  pages: { root: { views: { ready: rootView } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView } }, about: { views: { ready: aboutView } } },
+  screens: { error: needyScreen },
+})
+export const screenAsked: Is<NeedsOf<typeof withScreens>, CompareOpen> = true
+// Under the layout that provides it too: the product's own loading view is drawn before its level is there.
+const withLoading = WebRouter.define({
+  router: App,
+  pages: { root: { views: { ready: rootView } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView, loading: needyScreen } }, about: { views: { ready: aboutView } } },
+})
+export const loadingAsked: Is<NeedsOf<typeof withLoading>, CompareOpen> = true
+// A screen written in place is still typed by its state, and one that uses nothing asks nothing.
+const plainScreens = WebRouter.define({
+  router: App,
+  pages: { root: { views: { ready: rootView } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView } }, about: { views: { ready: aboutView } } },
+  screens: { error: (props) => props.document.createTextNode(props.error.message), loading: Page.screen((_page, ui) => ui.el("p", {}, "Loading")) },
+})
+export const plainScreensAskNothing: Is<NeedsOf<typeof plainScreens>, never> = true
 // A view whose type no longer says what it needs may need anything: the app is asked
 // for what nothing can give.
 const erased: import("../src/web").DescribedView<Parameters<(typeof aboutWithButton)["describe"]>[0]> = aboutWithButton
@@ -135,3 +157,11 @@ const lazyLeak = WebRouter.define({
   pages: { root: { views: { ready: rootView } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView } }, about: { views: { ready: Page.lazy(() => Promise.resolve(aboutWithButton)) } } },
 })
 export const lazyAsked: Is<NeedsOf<typeof lazyLeak>, CompareOpen> = true
+
+// 7. An event's handler may return an Effect, with no error left --------------------
+
+Page.component({ uses: { compare: CompareOpen } }, (_props: {}, { compare }, ui) =>
+  ui.el("button", { on: { click: () => compare.toggle } }, "Compare"))
+Page.component({ uses: {} }, (_props: {}, _services, ui) =>
+  // @ts-expect-error An Effect that may fail is handled before the renderer is handed it.
+  ui.el("button", { on: { click: () => Effect.fail("unhandled") } }, "Fails"))

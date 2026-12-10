@@ -61,7 +61,7 @@ const layoutsAround = (screen: DocumentScreen): ReadonlyArray<LayoutScreen> =>
 export const writeScreen = Effect.fnUntraced(function*<E>(
   renderer: ViewRendererShape,
   screen: DocumentScreen<E>, lookup: Lookup, fallbacks: Fallbacks<E>,
-  tools: { readonly href: ViewTools["href"]; readonly url: URL }, render: RenderId,
+  tools: Pick<ViewTools, "href" | "url" | "services">, render: RenderId,
   resources: ReadonlyMap<RouteId, ResourceStates>, dataKey: ReturnType<typeof viewKeys>,
   /** The services of the level a part of the screen is drawn in. */
   servicesOf: (part: { readonly params: object }) => Context.Context<never>,

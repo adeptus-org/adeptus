@@ -266,6 +266,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
               // A past screen is drawn with the services of its levels while the router
               // still holds them: one whose level has gone is drawn with none.
               servicesOf: router.servicesOf,
+              services: router.services,
               navigate: (href) => Effect.fail(new NavigationAborted({ href })),
             }, copy, views, defaults.fallbacksOf(app.screens)).pipe(Effect.orDie, Effect.provideContext(drawingContext))
           }),

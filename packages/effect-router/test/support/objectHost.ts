@@ -50,6 +50,7 @@ export const objectOutlet = <R extends AnyRoute>(
   const tools = (href: string, child: ObjectNode): ObjectTools => ({
     url: new URL(href, "https://host.test/"),
     signal: new AbortController().signal,
+    services: Context.empty(),
     child,
     href: hrefIn.bind(undefined, router.tree),
     linkState: () => undefined,

@@ -81,6 +81,9 @@ export interface Drawing<Rt extends AnyRoute> {
    * itself provide. None for a part this session did not mount. They last as long
    * as the part stays on screen. */
   readonly servicesOf: (part: { readonly params: object }) => Option.Option<Context.Context<never>>
+  /** The app's own services: what a view of a state with no level is drawn with (a
+   * route still loading, one that failed, an address no route has). */
+  readonly services: Context.Context<never>
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
   /** The state as it was once the journal's event `seq` was written: kept only while an
    * inspector (devtools) is attached, the last 500 of them. */
