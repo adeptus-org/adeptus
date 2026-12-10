@@ -263,6 +263,10 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
               subscribe: () => () => undefined,
               reload: Effect.void,
               retryResource: () => Effect.void,
+              // A past screen moves nowhere.
+              back: Effect.void,
+              forward: Effect.void,
+              urlAt: () => Option.none(),
               // A past screen is drawn with the services of its levels while the router
               // still holds them: one whose level has gone is drawn with none.
               servicesOf: router.servicesOf,

@@ -22,7 +22,7 @@ const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState
 
 /** What each view is handed: the router's tools, with the document of `Dom`. */
 export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
-  router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "link" | "snapshot" | "store" | "services">,
+  router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot" | "store" | "services">,
   run: (job: Effect.Effect<unknown, unknown>) => unknown,
 ) {
   const dom = yield* Dom
@@ -76,6 +76,9 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
         }, listener), during(options?.until))
       },
       navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
+      back: () => run(router.back),
+      forward: () => run(router.forward),
+      urlAt: router.urlAt,
       // The tree's own, for any route: one it does not mount is said when it runs.
       href: hrefIn.bind(undefined, router.tree),
       onPage: (listener) =>

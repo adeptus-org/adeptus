@@ -139,30 +139,23 @@ const surfaceMotion = { enter: Motion.fadeIn({ duration: 300 }), exit: Motion.fa
 const sheetMotion = { enter: Motion.slideIn({ from: "bottom", distance: "18px", duration: 300 }), exit: Motion.fadeOut({ duration: 180 }) }
 
 const loading = Page.screen<ViewTools>((_, { el }) => el("div", { class: "route-notice", role: "status" }, "Loading…"))
+/** The catalog the reader came from, when the entry before this one is one: closing
+ * the product goes back to it, with its camera and its scroll, and not to the home. */
+const catalogPath = /^\/(?:$|(?:collections|categories)\/|(?:stickers|search)$)/
 function mountProductScene(scene: HTMLElement, tools: ViewTools, signal: AbortSignal) {
-  const window = tools.document.defaultView!
-  const history = window.navigation
   const dismiss = scene.querySelector<HTMLAnchorElement>(".sy-product-dismiss")!
-  function catalogEntry() {
-    const current = history?.currentEntry
-    const prior = current && history.entries().find(entry => entry.index === current.index - 1)
-    if (!prior?.url) return
-    const url = new URL(prior.url)
-    if (url.origin === window.location.origin && /^\/(?:$|(?:collections|categories)\/|(?:stickers|search)$)/.test(url.pathname)) return url
-  }
-  function updateReturnLink() {
-    dismiss.href = catalogEntry()?.href ?? "/"
+  const catalogEntry = () => Option.filter(tools.urlAt(-1), url => catalogPath.test(url.pathname))
+  // Told now and with each product drawn under the scene: the entry before it may be another.
+  tools.onPage(() => {
+    dismiss.href = Option.match(catalogEntry(), { onNone: () => "/", onSome: url => url.href })
     const close = scene.querySelector<HTMLAnchorElement>("[data-close-product]")
     if (close) close.href = dismiss.href
-  }
-  updateReturnLink()
-  history?.addEventListener("currententrychange", updateReturnLink, { signal })
+  })
   scene.addEventListener("click", event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
     if (!(event.target as Element).closest(".sy-product-dismiss, [data-close-product]")) return
     event.preventDefault()
-    if (catalogEntry()) window.history.back()
-    else tools.navigate("/", { history: "replace" })
+    Option.match(catalogEntry(), { onSome: () => tools.back(), onNone: () => tools.navigate("/", { history: "replace" }) })
   }, { signal })
 }
 const productSceneView = Page.template(productScene, (page, ui) => {

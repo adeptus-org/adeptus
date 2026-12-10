@@ -54,7 +54,7 @@ export const objectOutlet = <R extends AnyRoute>(
     child,
     href: hrefIn.bind(undefined, router.tree),
     linkState: () => undefined,
-    navigate: () => undefined,
+    navigate: () => undefined, back: () => undefined, forward: () => undefined, urlAt: () => Option.none(),
     actionState: () => undefined,
     onPage: () => undefined,
     retryResource: () => undefined,

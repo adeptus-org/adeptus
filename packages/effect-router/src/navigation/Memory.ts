@@ -101,6 +101,10 @@ export const makeMemory = (
       currentUrl: () => at().url,
       currentEntryId: () => at().id,
       currentState: () => at().state,
+      urlAt: (delta) => {
+        const now = MutableRef.get(history)
+        return Option.map(Arr.get(entriesOf(now), now.back.length + delta), (entry) => entry.url)
+      },
       activation: () => options.activation ?? "push",
       // As the browser's: a value that cannot be cloned is not written, and the entry
       // keeps what it had.

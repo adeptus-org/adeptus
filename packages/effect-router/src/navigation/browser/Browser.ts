@@ -42,6 +42,11 @@ const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window
       currentUrl: () => new URL(present(current().url, "URL")),
       currentEntryId: () => EntryId.make(current().id),
       currentState: () => current().getState(),
+      urlAt: (delta) =>
+        Arr.get(navigation.entries(), current().index + delta).pipe(
+          Option.flatMapNullishOr((entry) => entry.url),
+          Option.map((url) => new URL(url)),
+        ),
       activation: () => navigation.activation?.navigationType ?? "push",
       // A value that cannot be cloned, or over the browser's limit, is not written: the
       // entry keeps what it had, and the screen is built again from the URL next time.
