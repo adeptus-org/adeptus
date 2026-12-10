@@ -127,6 +127,8 @@ export interface PageKit {
   /** Loads the page again. */
   readonly reload: () => void
   readonly onUpdate: AnyReadyProps["onUpdate"]
+  /** The services of the level a part of the screen is drawn in. */
+  readonly services: (part: { readonly params: object }) => AnyReadyProps["services"]
 }
 
 /** A page ready to be drawn: its view chosen, and the props its state gives it. */
@@ -151,7 +153,7 @@ const drawReady = <E>(screen: ReadyData, views: Lookup, fallbacks: Fallbacks<E>,
             error: new ViewUnavailable({ routeId: screen.routeId, reason: "its view is not loaded" }),
             retry: Option.some(reload),
           }, adopt),
-        onSome: (view) => ({ tools, onUpdate, adopt, dataKey }) => {
+        onSome: (view) => ({ tools, onUpdate, adopt, dataKey, services }) => {
           const props = {
             ...tools,
             dataKey: dataKey(screen, tools.url),
@@ -159,6 +161,7 @@ const drawReady = <E>(screen: ReadyData, views: Lookup, fallbacks: Fallbacks<E>,
             search: screen.search,
             data: screen.data,
             resources: screen.resources,
+            services: services(screen),
             onUpdate,
           }
           return renderer.mount(view, props, adopt)

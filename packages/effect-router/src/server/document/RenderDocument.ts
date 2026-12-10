@@ -75,8 +75,14 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const tools: Pick<ViewTools, "url" | "href"> = { url, href: hrefIn.bind(undefined, app.tree) }
     const dataKey = viewKeys(rootsOf(app.tree))
     type AppScreen = DocumentScreen<ErrorOf<Routes | AsLayout<Layouts>>>
-    const drawViews = (screen: AppScreen, resources: ReadonlyMap<RouteId, ResourceStates> = new Map()) =>
-      writeScreen(renderer, screen, lookup, fallbacks, tools, render, resources, dataKey).pipe(
+    /** A screen no router of this request built (only its Loading view is drawn) has no
+     * level to draw a ready view in. */
+    const noServices = (): Context.Context<never> => Context.empty()
+    const drawViews = (
+      screen: AppScreen, resources: ReadonlyMap<RouteId, ResourceStates> = new Map(),
+      servicesOf: (part: { readonly params: object }) => Context.Context<never> = noServices,
+    ) =>
+      writeScreen(renderer, screen, lookup, fallbacks, tools, render, resources, dataKey, servicesOf).pipe(
         Effect.catchCause(unlessInterrupted((cause) =>
           Effect.as(Effect.logWarning("The view could not be drawn on the server.", cause), Option.none<Drawn>()))),
       )
@@ -301,7 +307,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       })
       const written = yield* Match.valueTags(shell, {
         Marked: (marked) => Effect.gen(function*() {
-          const drawn = yield* Option.match(drawable, { onNone: () => Effect.succeedNone, onSome: (states) => drawViews(screen, states) })
+          const drawn = yield* Option.match(drawable, { onNone: () => Effect.succeedNone, onSome: (states) =>
+            drawViews(screen, states, (part) => Option.getOrElse(router.servicesOf(part), noServices)) })
           const regions = Option.match(drawn, { onNone: () => [], onSome: (one) => one.regions })
           return {
             regions,

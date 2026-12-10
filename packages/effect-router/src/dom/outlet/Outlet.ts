@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Duration, Effect, FiberSet, MutableRef, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Duration, Effect, FiberSet, MutableRef, Option, Result } from "effect"
 import type { Scope } from "effect"
 import type { ServerPayload } from "../../core/ServerPayload"
 import type { RouteId } from "../../core/Ids"
@@ -60,7 +60,7 @@ export interface OutletOptions<E = unknown> extends Fallbacks<E> {
  * server's own, one per request, or the page's. Nothing of it reads the global scope.
  */
 export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L extends AnyRoute = never>(
-  router: Pick<Router<NoInfer<R> | AsLayout<L>>, "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "link" | "snapshot" | "store">,
+  router: Pick<Router<NoInfer<R> | AsLayout<L>>, "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "link" | "snapshot" | "store" | "servicesOf">,
   outlet: HTMLElement,
   views: Views<R>,
   options: OutletOptions<ErrorOf<NoInfer<R> | AsLayout<NoInfer<L>>>>,
@@ -80,6 +80,9 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     const dataKey = viewKeys(rootsOf(router.tree))
     const reload = () => void run(router.reload)
     const tools = yield* toolsFor<Rt>(router, run)
+    /** The services of the level a part on screen is drawn in: the router's own for
+     * it. A part it did not mount (none it publishes) is drawn with none. */
+    const servicesOf = (part: { readonly params: object }) => Option.getOrElse(router.servicesOf(part), () => Context.empty())
 
     // What is on screen ----------------------------------------------------------
 
@@ -179,6 +182,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
                 search: layout.search,
                 data: layout.data,
                 resources: layout.resources,
+                services: servicesOf(layout),
                 onUpdate: (listener) => own.updates.push(listener),
               }, adoptFrom(Option.some(into), "layout", layout.routeId)),
             }),
@@ -263,7 +267,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       const mounted = mountWithListeners<Rt, OnScreen<Rt>>((own) =>
         Result.gen(function*() {
           const node = yield* Result.try(() =>
-            planned.draw({ dataKey, tools: tools(screen.href, own), adopt, reload, onUpdate: (listener) => own.updates.push(listener) })
+            planned.draw({ dataKey, tools: tools(screen.href, own), adopt, reload, services: servicesOf, onUpdate: (listener) => own.updates.push(listener) })
           )
           const frame = yield* FramePlan.match(planned.frame, {
             None: () => Result.succeed(on.frame),

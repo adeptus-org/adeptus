@@ -2,7 +2,7 @@
 // that draws the router's screen as a tree of them. What a native host would be, as
 // small as a test needs: it reads the router and the views table the same way the
 // DOM's outlet does (the screen's state, `lookupFor`, each route's slots).
-import { Effect, Option } from "effect"
+import { Context, Effect, Option } from "effect"
 import { hrefIn, rootsOf } from "../../src/core/route/Route"
 import type { AnyRoute, RouteTree } from "../../src/core/route/Route"
 import { viewKeys } from "../../src/core/router/reads/Addresses"
@@ -57,6 +57,7 @@ export const objectOutlet = <R extends AnyRoute>(
     actionState: () => undefined,
     onPage: () => undefined,
     retryResource: () => undefined,
+    run: () => undefined,
     store: { update: () => undefined, invalidate: () => undefined },
   })
   const ready = (routeId: string): Option.Option<DrawnRoute<ObjectTools>["ready"]> => Option.map(lookup(routeId), (route) => route.ready)
@@ -69,7 +70,7 @@ export const objectOutlet = <R extends AnyRoute>(
       onSome: (view) => drawn(view, {
         ...tools(screen.href, nothing),
         dataKey: dataKey(screen, url), params: screen.params, search: screen.search,
-        data: screen.data, resources: screen.resources, onUpdate: () => undefined,
+        data: screen.data, resources: screen.resources, services: Context.empty(), onUpdate: () => undefined,
       }),
     })
     // Inside out: the innermost layout holds the page, each holds the one under it.
@@ -79,7 +80,7 @@ export const objectOutlet = <R extends AnyRoute>(
         onSome: (view) => drawn(view, {
           ...tools(screen.href, inside),
           dataKey: dataKey(layout, url), params: layout.params, search: layout.search,
-          data: layout.data, resources: layout.resources, onUpdate: () => undefined,
+          data: layout.data, resources: layout.resources, services: Context.empty(), onUpdate: () => undefined,
         }),
       }), page)
   }

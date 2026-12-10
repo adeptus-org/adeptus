@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Effect, Option, Result, Schema } from "effect"
+import { Context, Effect, Option, Result, Schema } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
@@ -31,7 +31,7 @@ const fixture = (resources: Props["resources"]) => {
     dataKey: route.cacheKey({ params: {}, url }),
     href: () => "/", onUpdate: (run) => { update = run },
     linkState: () => {}, navigate: () => {}, actionState: () => {}, submitState: () => {}, onPage: () => {},
-    retryResource: () => undefined, store: { update: () => {}, invalidate: () => {} },
+    retryResource: () => undefined, run: () => undefined, services: Context.empty(), store: { update: () => {}, invalidate: () => {} },
   }
   return { props, update: (next: Props["resources"], data = props.data) => update({ ...props, data, resources: next }), close: () => controller.abort() }
 }
