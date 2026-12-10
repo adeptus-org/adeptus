@@ -62,7 +62,7 @@ const shown = (router: RouterService<R>) => {
 describe("a recorded session, played again", () => {
   it("does the same, answered as it was", async () => {
     // The session as the reader lived it.
-    const journal = Journal.makeMemory()
+    const journal = Effect.runSync(Journal.make())
     const lived = await session({ count: 1 }, Layer.succeed(Journal.RouterJournal, journal), (router) =>
       Effect.gen(function*() {
         yield* Effect.sleep("50 millis")
@@ -76,12 +76,12 @@ describe("a recorded session, played again", () => {
 
     // Saved as JSON, as the devtools export it, and read back.
     const codec = Schema.toCodecJson(Replay.Recording)
-    const saved = JSON.stringify(Schema.encodeSync(codec)({ start: "/", events: journal.events() }))
+    const saved = JSON.stringify(Schema.encodeSync(codec)({ start: "/", events: Effect.runSync(journal.events) }))
     const recording = Schema.decodeUnknownSync(codec)(JSON.parse(saved))
     expect(Replay.inputsOf(recording).map((input) => input._tag)).toEqual(["Navigate", "Submit"])
 
     // Played again against a server that says something else today.
-    const replayed = Journal.makeMemory()
+    const replayed = Effect.runSync(Journal.make())
     const server = { count: 100 }
     const again = await session(server, Layer.mergeAll(Layer.succeed(Journal.RouterJournal, replayed), Replay.answers(recording)), (router) =>
       Effect.gen(function*() {
@@ -94,7 +94,7 @@ describe("a recorded session, played again", () => {
       }))
     // The screen shows what the loaders answered then, the date decoded by its schema.
     expect(again).toEqual(lived)
-    expect(Replay.outline(replayed.events())).toEqual(Replay.outline(journal.events()))
+    expect(Replay.outline(Effect.runSync(replayed.events))).toEqual(Replay.outline(Effect.runSync(journal.events)))
     // The action ran again (its effect is the app's: it is not recorded), with its fields.
     expect(server.count).toBe(105)
   })

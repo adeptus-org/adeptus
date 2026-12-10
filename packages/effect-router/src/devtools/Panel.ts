@@ -30,8 +30,8 @@ export interface Controls {
   /** Shows the screen as it was at an event, until `resume`. */
   readonly travel: (seq: number) => void
   readonly resume: () => void
-  /** The session so far, as a recording's JSON: what a test plays again. */
-  readonly recording: () => string
+  /** The session so far, as a recording's JSON (what a test plays again), handed to `use`. */
+  readonly recording: (use: (json: string) => void) => void
 }
 
 interface Entry {
@@ -114,7 +114,7 @@ export const mount = (document: Document, controls: Controls, options: PanelOpti
           chip(label, () => shown.has(kind), () => shown.has(kind) ? shown.delete(kind) : shown.add(kind))),
         status,
         chip("reload", () => false, () => controls.reload()),
-        chip("export", () => false, () => download(controls.recording())),
+        chip("export", () => false, () => controls.recording(download)),
         chip("flash", () => flash, () => {
           flash = !flash
         }),
