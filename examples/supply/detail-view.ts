@@ -45,14 +45,6 @@ function useSceneDismissHref(node: HTMLElement, _tools: ViewTools, signal: Abort
   })
 }
 
-function replaceVariant(node: HTMLElement, tools: ViewTools, signal: AbortSignal) {
-  node.addEventListener("click", event => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-    event.preventDefault()
-    tools.navigate((node as HTMLAnchorElement).href, { history: "replace" })
-  }, { signal })
-}
-
 function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal) {
   closeOnEscape(node, tools, signal)
   const track = node.querySelector<HTMLElement>(".sy-carousel-track")!
@@ -305,7 +297,7 @@ export function productView(product: Product, url: URL, el: El, added: Effect.Ef
           ...variants.map(v => el("a", {
             key: v.id, class: "sy-option", href: `${url.pathname}?${new URLSearchParams({ [option]: v.label })}`,
             "aria-current": v.id === selected.id ? "true" : undefined, "data-stock": v.stock > 0 ? "available" : "sold-out",
-            "aria-label": v.stock > 0 ? v.label : `${v.label} — Sold out`, ref: replaceVariant,
+            "aria-label": v.stock > 0 ? v.label : `${v.label} — Sold out`, "data-router-history": "replace",
           }, v.label)))),
         el("form", { method: "post", class: "sy-buy", ref: mountBuying(added) },
           ...mutationFields(el, product, selected?.id ?? "", "add"),

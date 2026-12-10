@@ -27,6 +27,12 @@ export const wrapInfo = (info: RouterInfo, commit?: string): InfoEnvelope =>
 export const sourceKey = (event: NavigateEvent): Option.Option<string> =>
   Option.fromNullishOr(event.sourceElement?.getAttribute("data-router-link"))
 
+/** Whether the element that started a navigation asks to take its entry's place: a
+ * link marked `data-router-history="replace"`, for a page's own state in its query (a
+ * tab, a size), so Back does not walk through every change. */
+export const sourceReplaces = (event: NavigateEvent): boolean =>
+  event.sourceElement?.getAttribute("data-router-history") === "replace"
+
 /** The router tells how a navigation went by its own means; the browser's promises
  * reject whenever one is cancelled or replaced, which is expected here. */
 export const quiet = (result: NavigationResult) => {

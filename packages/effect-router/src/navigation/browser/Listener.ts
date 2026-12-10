@@ -6,7 +6,7 @@ import type { CommitMode } from "./BrowserMode"
 import * as CommitDrawing from "./CommitDrawing"
 import { drawingOf } from "../DrawingNavigation"
 import * as Emulated from "./Emulated"
-import { envelopeOf, sourceKey } from "./Envelope"
+import { envelopeOf, sourceKey, sourceReplaces } from "./Envelope"
 import type { Claims } from "./Envelope"
 import { listening } from "./Handlers"
 import * as Inputs from "./Inputs"
@@ -66,12 +66,13 @@ export const listen = (deps: {
 
     /** A navigation that is the router's to decide. */
     const taken = (event: NavigateEvent, url: URL, info: RouterInfo, resumed: Option.Option<Attempt>) => {
+      const pushes = event.navigationType === "push" && event.cancelable
       // A form posted to the page it is on would push a second entry of the same
       // address, which the browser does for a POST: Back would then stay on the
-      // page. It replaces its entry instead.
-      const resubmits = event.formData !== null && event.navigationType === "push" &&
-        event.cancelable && url.href === navigation.currentEntry?.url
-      const kind = Bool.match(resubmits, { onTrue: (): NavigationKind => "replace", onFalse: () => event.navigationType })
+      // page. It replaces its entry instead, as a link that asks to does.
+      const resubmits = event.formData !== null && url.href === navigation.currentEntry?.url
+      const replaces = pushes && (resubmits || sourceReplaces(event))
+      const kind = Bool.match(replaces, { onTrue: (): NavigationKind => "replace", onFalse: () => event.navigationType })
       const holdable = Option.filter(Option.liftPredicate(kind, isHoldable), () => event.cancelable)
       const request: NavigationRequest = {
         url,
@@ -90,7 +91,8 @@ export const listen = (deps: {
       Option.match(holdable, {
         onNone: () => moved(event, request),
         onSome: (kind) => {
-          const held = Bool.match(resubmits, { onTrue: () => emulated.replayed, onFalse: () => hold[deps.mode] })
+          // The browser's own navigation cannot change its kind: it is made again as a replace.
+          const held = Bool.match(replaces, { onTrue: () => emulated.replayed, onFalse: () => hold[deps.mode] })
           held({ event, url, request, kind, info, resumed })
         },
       })
