@@ -61,8 +61,8 @@ it("a loader's span hangs from its load's span, never from the span the router w
     const names = seen[0]!
     expect(names[0]).toBe("user.load")
     expect(names.slice(1, 4)).toEqual(["Store.load", "Store.read", "Router.load"])
-    // The navigation is the root of its own trace.
-    expect(names.at(-1)).toBe("Router.decideAttempt")
+    // The navigation is the root of its own trace: its decision, then what it decides.
+    expect(names.slice(-2)).toEqual(["Router.decideAttempt", "Router.decide"])
   }).pipe(Effect.scoped, Effect.provide(app)), headless)))
 
 it("a guard's span hangs from the navigation that runs it", () =>

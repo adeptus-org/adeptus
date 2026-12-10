@@ -10,7 +10,13 @@ import { NavigationKind } from "../../navigation/Navigation"
  * the time of its `Clock` in milliseconds: a test clock gives a journal that reads the
  * same on every run.
  */
-const told = { seq: Schema.Int, at: Schema.Number }
+const told = {
+  seq: Schema.Int,
+  at: Schema.Number,
+  /** The span it happened in, if any: where a trace shows it. */
+  traceId: Schema.optionalKey(Schema.String),
+  spanId: Schema.optionalKey(Schema.String),
+}
 
 /** Who asked for a navigation: the reader or the app (`user`: a link, Back,
  * `router.navigate`), a guard's redirect, the router itself (the URL's screen drawn

@@ -122,7 +122,14 @@ export const make = Effect.fnUntraced(function*() {
   const askedBy = (request: NavigationRequest): NavigationBy =>
     request.initial === true ? "initial" : request.info.redirects !== undefined ? "redirect" : "user"
 
-  const decideAs = (request: NavigationRequest, id: NavigationId, by: NavigationBy = askedBy(request)): Effect.Effect<Decision> =>
+  const decideAs = (request: NavigationRequest, id: NavigationId, by: NavigationBy = askedBy(request)): Effect.Effect<Decision> => {
+    // Each navigation is a span, deciding and then drawing: what a trace shows of it,
+    // with what the router tells of it as its events.
+    const attributes = { "router.navigation": id, "router.href": address(request.url), "router.kind": request.kind, "router.by": by }
+    return decideIn(request, id, by, attributes).pipe(Effect.withSpan("Router.decide", { attributes }))
+  }
+
+  const decideIn = (request: NavigationRequest, id: NavigationId, by: NavigationBy, attributes: Record<string, unknown>): Effect.Effect<Decision> =>
     Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
       yield* journal.write({ _tag: "NavigationStarted", navigation: id, href: address(request.url), kind: request.kind, by })
       const owner = generation()
@@ -136,12 +143,16 @@ export const make = Effect.fnUntraced(function*() {
         Commit: (commit): Effect.Effect<Decision> =>
           Effect.succeed({
             ...commit,
-            render: owned(owner.scope, commit.render).pipe(Effect.onExit((exit) => Effect.andThen(stopped(id)(exit), Scope.close(attempt, exit)))),
+            render: owned(owner.scope, commit.render).pipe(
+              Effect.onExit((exit) => Effect.andThen(stopped(id)(exit), Scope.close(attempt, exit))),
+              Effect.withSpan("Router.render", { attributes }),
+            ),
             // The browser never committed it: the URL may be left without its screen.
             abandon: commit.abandon.pipe(
               Effect.ensuring(ended(id, "abandoned")),
               Effect.ensuring(resyncLater),
               Effect.ensuring(Scope.close(attempt, Exit.interrupt())),
+              Effect.withSpan("Router.abandon", { attributes }),
             ),
           }),
       })
