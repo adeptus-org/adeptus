@@ -7,6 +7,7 @@ import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf,
 import { intentOf } from "../core/router/actions/Actions"
 import type { ActionFields, AnyRoute, DecodedMatch, FormContract, GivesOf, GuardServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
 import { runRequest } from "./Request"
+import { Accept, listed } from "./HeaderLists"
 import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
 
@@ -177,7 +178,7 @@ export const handler = <Routes extends AnyRoute, Services, Reads, R>(tree: Route
     const context = yield* Effect.context<GuardServicesOf<Routes> | R | Scope.Scope | Ports>()
     // A layout action inherits the same guards and services as its enhanced submission.
     const guarded = yield* runGuards(branch.slice(0, branch.indexOf(at) + 1), url, context)
-    const enhanced = request.headers.get("accept")?.split(",").some(type => type.split(";")[0].trim() === actionMediaType) ?? false
+    const enhanced = listed(Accept, request.headers.get("accept")).includes(actionMediaType)
     return yield* Match.valueTags(guarded, {
       Redirect: ({ href }) => Effect.succeed(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(href, request) })),
       Refused: ({ cause }) => Effect.succeed(Option.match(Cause.findErrorOption(cause), {
