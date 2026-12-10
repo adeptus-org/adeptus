@@ -49,7 +49,8 @@ export const NavigationRequest = Schema.Struct({
 export type NavigationRequest = typeof NavigationRequest.Type
 
 /** What the router decided. `Cancel` is data; `Commit` carries the Effect that draws
- * the screen, which no schema describes, so the union stays a type. */
+ * the screen, and `Redirect` the one that navigates anew, which no schema describes, so
+ * the union stays a type. */
 export const Cancel = Schema.TaggedStruct("Cancel", {})
 export interface Commit {
   readonly _tag: "Commit"
@@ -61,15 +62,38 @@ export interface Commit {
    * leaves the reader where they were. */
   readonly inPlace: boolean
 }
-export type Decision = Commit | typeof Cancel.Type
+/**
+ * The navigation leads to another address: a guard's redirect, or a load's. The router
+ * says where; how it gets there is the history's, which knows what it holds. `again`
+ * is the way every history has: the navigation to `to` made anew, in place of this one,
+ * which is then as good as cancelled. A history that can carry the redirect out inside
+ * the navigation it holds does that instead.
+ */
+export interface Redirect {
+  readonly _tag: "Redirect"
+  readonly to: URL
+  /** What the navigation there carries: who waits for it, the link that started it,
+   * and how many redirects led to it. */
+  readonly info: RouterInfo
+  /** The navigation to `to`, made anew: told to whoever waits if a newer one took its
+   * place meanwhile. Run apart from the decision that gave it, which it would stop. */
+  readonly again: Effect.Effect<void>
+}
+export type Decision = Commit | typeof Cancel.Type | Redirect
 
 export const isCommit = (decision: Decision): decision is Commit => decision._tag === "Commit"
+
+/** What a decision that no navigation of the history holds goes on to, when it
+ * redirects: the navigation to where it leads, made anew. */
+export const redirectedAnew = (decision: Decision): Effect.Effect<void> =>
+  Match.value(decision).pipe(Match.tag("Redirect", (redirect) => redirect.again), Match.orElse(() => Effect.void))
 
 /** What a decision the history will never commit is told: a Commit's `abandon`. */
 export const abandoned = (decision: Decision): Effect.Effect<void> =>
   Match.value(decision).pipe(
     Match.tag("Commit", (commit) => commit.abandon),
     Match.tag("Cancel", () => Effect.void),
+    Match.tag("Redirect", () => Effect.void),
     Match.exhaustive,
   )
 

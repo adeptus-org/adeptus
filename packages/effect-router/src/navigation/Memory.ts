@@ -75,6 +75,8 @@ export const makeMemory = (
         Match.value(decided).pipe(
           Match.tag("Commit", ({ render }) => Effect.andThen(Effect.andThen(Effect.sync(commit), Deferred.succeed(committed, undefined)), render)),
           Match.tag("Cancel", () => Effect.void),
+          // This history holds nothing to carry it out in: the navigation there, anew.
+          Match.tag("Redirect", ({ again }) => Effect.sync(() => void runner.fork(again))),
           Match.exhaustive,
         )).pipe(
           // Already committed, the failure is no news: a Deferred is done once.
