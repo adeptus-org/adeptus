@@ -2,14 +2,14 @@
 // A layout whose level holds services is drawn again when that level's scope is
 // renewed (its query changed), so no view on screen holds services already released.
 // One that holds none stays, as before.
-import { Context, Effect, Exit, Layer, Schema, Scope } from "effect"
+import { Context, Effect, Exit, Layer, Schema, Scope, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
-import { Route } from "../src"
+import { Route, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
-import { headless } from "./support/headless"
+import { drawsNothing, headless } from "./support/headless"
 
 class Drawer extends Context.Service<Drawer, { readonly id: number }>()("test/provides-identity/Drawer") {}
 
@@ -68,5 +68,22 @@ it.each([
     expect(drawn.filter((signal) => !signal.aborted).length).toBe(live)
     expect(made).toEqual(builds)
     expect(released).toEqual(releases)
+    yield* mounted.close
+  })))
+
+it("another session: the level is built again, and the layout is drawn again with it", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const signedIn = yield* SubscriptionRef.make("alice")
+    const { site, built: made, released, drawn } = app(true)
+    const root = document.createElement("main")
+    const mounted = yield* built(Layer.provide(WebRouter.layer(site, { root })
+      .pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/shop/item") }))),
+      Layer.merge(Session.fromRef(signedIn), drawsNothing)))
+    yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(1))
+    yield* SubscriptionRef.set(signedIn, "bob")
+    yield* Effect.promise(() => expect.poll(() => made).toEqual([1, 2]))
+    yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(2))
+    expect(drawn.filter((signal) => !signal.aborted).length).toBe(1)
+    expect(released).toEqual([1])
     yield* mounted.close
   })))
