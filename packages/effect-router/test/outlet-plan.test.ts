@@ -3,7 +3,7 @@ import { key as cacheKey } from "../src/core/store/Store"
 // @vitest-environment happy-dom
 // What the outlet decides, tested with values alone: no outlet is mounted here, and
 // the document only makes the nodes the views answer with.
-import { Option, Schema } from "effect"
+import { Context, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { ScreenId } from "../src/core/Ids"
 import { InvalidRouteParams, LoadFailedSchema, RouteNotFound } from "../src/core/errors"
@@ -41,9 +41,9 @@ const tools: ViewTools = {
   actionState: () => undefined,
   submitState: () => undefined,
   onPage: () => undefined,
-  retryResource: () => undefined, store: { update: () => undefined, invalidate: () => undefined },
+  retryResource: () => undefined, run: () => undefined, store: { update: () => undefined, invalidate: () => undefined },
 }
-const kit: PageKit = { dataKey: (part) => cacheKey(part.key, Schema.Unknown), tools, reload: () => undefined, onUpdate: () => undefined, adopt: Option.none() }
+const kit: PageKit = { dataKey: (part) => cacheKey(part.key, Schema.Unknown), tools, reload: () => undefined, onUpdate: () => undefined, adopt: Option.none(), services: () => Context.empty() }
 const drawn = (node: Node) => node.textContent
 
 const table = (entries: Readonly<Record<string, AnyRouteView>>): Lookup => {

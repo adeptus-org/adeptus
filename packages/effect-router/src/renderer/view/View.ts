@@ -1,5 +1,5 @@
-import type { Option } from "effect"
-import { Match, Predicate, Schema } from "effect"
+import type { Effect, Option } from "effect"
+import { Context, Match, Predicate, Schema } from "effect"
 import type { Source } from "../../core/query/Query"
 import type { CacheKey } from "../../core/store/Store"
 import type { InvalidRouteParams, InvalidSearch, LoadError, ViewUnavailable } from "../../core/errors"
@@ -69,6 +69,11 @@ export interface ViewTools<out H extends Host = Host> {
   readonly onPage: (listener: (page: PageInfo) => void) => void
   /** Re-read a mounted resource without reloading its route or sibling resources. */
   readonly retryResource: <Args>(query: Pick<Source<Args, unknown, unknown, never>, "keyOfEffect">, args: NoInfer<Args>) => void
+  /** Runs an Effect a view starts (a click that changes a service of its level), for
+   * as long as the view, or the element ref receiving these tools, is on screen: it is
+   * interrupted when that goes. Its failures are handled before it is handed over:
+   * one with an error left does not compile. A defect is logged. */
+  readonly run: (effect: Effect.Effect<unknown>) => void
   /** The store, for a change the app makes: every screen showing the key is
    * drawn with it, and Back finds it. */
   readonly store: {
@@ -118,6 +123,12 @@ export interface ViewData<in out Params, in out Data, in out Res, in out Search 
   readonly search: Search
   readonly data: Data
   readonly resources: Res
+  /** The services of the level this view is drawn in: the app's, what the guards of
+   * its branch gave, and what its layouts and its own route provide. For a renderer,
+   * which hands a component what it declared it uses (`View.component`): their types
+   * are the component's to say, so nothing can be read off this one by its type. They
+   * last as long as the view is on screen. */
+  readonly services: Context.Context<never>
   /** Called when the same screen changes in place: a resource arrived, the data was
    * loaded again or changed, or only its query changed (`?open=notes`), which keeps
    * the screen, its focus and its scroll. */
@@ -228,6 +239,7 @@ export const ServerViewInput = Schema.Union([
     data: Schema.Unknown,
     dataKey: Schema.Unknown,
     resources: Schema.Unknown,
+    services: Schema.declare((value): value is Context.Context<never> => Context.isContext(value)),
   }),
   Schema.TaggedStruct("Frame", { ...common, params: Schema.Unknown, search: Schema.Unknown }),
   Schema.TaggedStruct("Failed", { ...common, error: Schema.Unknown, retry: Schema.Option(Fn<() => void>()) }),

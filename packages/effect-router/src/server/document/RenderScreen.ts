@@ -1,4 +1,5 @@
 import { Effect, Match, Option } from "effect"
+import type { Context } from "effect"
 import type { RouteId } from "../../core/Ids"
 import type { ResourceState } from "../../core/route/Route"
 import { boundResource, queryOfResource } from "../../core/query/RouteQuery"
@@ -62,6 +63,8 @@ export const writeScreen = Effect.fnUntraced(function*<E>(
   screen: DocumentScreen<E>, lookup: Lookup, fallbacks: Fallbacks<E>,
   tools: { readonly href: ViewTools["href"]; readonly url: URL }, render: RenderId,
   resources: ReadonlyMap<RouteId, ResourceStates>, dataKey: ReturnType<typeof viewKeys>,
+  /** The services of the level a part of the screen is drawn in. */
+  servicesOf: (part: { readonly params: object }) => Context.Context<never>,
 ) {
   const draw = <Input extends ServerViewInput>(
     view: Option.Option<ServerView<NoInfer<Input>>>, kind: ViewKind, routeId: Option.Option<RouteId>,
@@ -86,6 +89,7 @@ export const writeScreen = Effect.fnUntraced(function*<E>(
     draw(Option.flatMap(lookup(part.routeId), (route) => route.ready.now()), kind, Option.some(part.routeId), {
       _tag: "Ready", ...tools, params: part.params, search: part.search, data: part.data, dataKey: dataKey(part, tools.url),
       resources: Option.getOrElse(Option.fromNullishOr(resources.get(part.routeId)), () => loadingResources(part)),
+      services: servicesOf(part),
     }, slots)
   const failed = (routeId: RouteId, error: ErrorViewProps<E>["error"], retry: Option.Option<() => void>, view: Option.Option<View<ErrorViewProps<unknown>>>) =>
     draw(Option.orElse(view, () => Option.some(fallbacks.errorView)), "page", Option.some(routeId), { _tag: "Failed", ...tools, error, retry })

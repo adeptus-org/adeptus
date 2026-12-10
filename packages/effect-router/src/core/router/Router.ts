@@ -67,7 +67,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
   Effect.map(makeEngine(options, Effect.context<Services>()), ({ router }) => router)
 
 type InitialRouter<R extends Router<AnyRoute>> =
-  & Pick<R, "firstScreen" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "link">
+  & Pick<R, "firstScreen" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "link" | "servicesOf">
   & Pick<Engine<R>, "readResource">
 
 /** Internal SSR entry point. The request owns the prepared guards and their scope. */
@@ -85,6 +85,7 @@ export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extend
   navigate: router.navigate,
   subscribe: router.subscribe,
   link: router.link,
+  servicesOf: router.servicesOf,
 }))
 
 interface Engine<R> {

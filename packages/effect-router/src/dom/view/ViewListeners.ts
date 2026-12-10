@@ -155,6 +155,14 @@ export type ScreenShown = typeof RouterState.Type["screen"]
 export const pageInfo = (screen: ScreenShown): PageInfo => ({ routeId: screen.routeId, href: screen.href })
 
 /** What each view is handed: the router's tools, with the document of `Dom`. */
+/** Ends when the signal aborts: what a view's Effect is raced against. */
+const gone = (signal: AbortSignal): Effect.Effect<void> =>
+  Effect.callback<void>((resume) => {
+    const end = () => resume(Effect.void)
+    signal.addEventListener("abort", end, { once: true })
+    return Effect.sync(() => signal.removeEventListener("abort", end))
+  })
+
 export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
   router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "link" | "snapshot" | "store">,
   run: (job: Effect.Effect<unknown, unknown>) => unknown,
@@ -221,6 +229,10 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
       retryResource: (query, args) => {
         if (!signal.aborted) ask("A view could not retry its resource", Effect.flatMap(query.keyOfEffect(args), (key) =>
           signal.aborted ? Effect.void : router.retryResource(key)))
+      },
+      run: (effect) => {
+        // Ends with the view, or the element these tools were handed to: whichever goes first.
+        if (!signal.aborted) ask("An Effect a view ran died", Effect.raceFirst(effect, gone(signal)))
       },
       store: {
         update: (key, change) => ask("A view's change to the cache failed", router.store.update(key, change)),
