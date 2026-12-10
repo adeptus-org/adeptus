@@ -2,6 +2,7 @@ import { Context, Effect, Schema } from "effect"
 import { FormAction, Query, Route, Router } from "effect-router"
 import { Cart, Catalog, Product, type Profile } from "./data"
 import { FilterError, filterCatalog } from "./filter"
+import { BagDrawer, CatalogLayout, Theme } from "./services"
 
 /** Public inventory reads can go straight to the API. The browser uses its own origin for the bag. */
 export class Transport extends Context.Service<Transport, {
@@ -81,6 +82,8 @@ const line = Schema.Struct({ slug: Schema.String, variantId: Schema.String, quan
 export const cartForm = FormAction.define({ input: line, success: Cart, error: SupplyError })
 export const shell = Route.define({
   id: "shop", load: () => Route.query(bagQuery, {}),
+  // What the shop's screens share besides its data: held by its level, for every page under it.
+  provides: [BagDrawer.layer, Theme.layer, CatalogLayout.layer],
   actions: ({ action }) => ({
     add: action({ ...cartForm, invalidates: () => ["bag"] }),
     update: action({ ...cartForm, invalidates: () => ["bag"] }),
