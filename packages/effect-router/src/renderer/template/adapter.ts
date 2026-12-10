@@ -1,12 +1,22 @@
-import { Boolean as Bool, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Result } from "effect"
+import { Boolean as Bool, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Result, Schema } from "effect"
 import type { View } from "../view/View"
 import type { AnyReadyProps, ViewTools } from "../../dom/DomView"
 import type { ServerView, ServerViewInput, ServerViewTarget } from "../view/ViewRenderer"
 import type { ViewRendererShape } from "../../dom/DomView"
 import { ViewNotRendered } from "../view/ViewNotRendered"
-import { describe, isTemplate, renderOf, renderTemplate, scopeOf } from "./Template"
+import { describe, isTemplate, renderTemplate } from "./Template"
+import { RenderId } from "../Markers"
 import type { BranchCache, TemplateView, Writing } from "./Template"
 import { mountDescription } from "./TemplateDom"
+
+/** The scope a server's render marked an adopted root with. */
+export const scopeOf = (root: Option.Option<Element>): string =>
+  Option.getOrElse(Option.flatMap(root, (element) => Option.fromNullishOr(element.getAttribute("data-router-scope"))), () => "")
+
+/** The render that wrote an adopted root, if one did. */
+export const renderOf = (root: Option.Option<Element>): Option.Option<RenderId> =>
+  Option.flatMap(root, (element) =>
+    Option.flatMap(Option.fromNullishOr(element.getAttribute("data-router-render")), (text) => Schema.decodeUnknownOption(RenderId)(text)))
 
 /** Whether a view's props follow its route's changes in place: a ready view's do. */
 const follows = <P extends ViewTools>(props: P): props is P & AnyReadyProps =>
