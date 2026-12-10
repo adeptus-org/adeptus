@@ -22,7 +22,7 @@ export type RouteRegion = RegionWriter & { readonly routeId: RouteId }
 type ScreenFields<S> = S extends unknown ? Omit<S, "screenId" | "href"> : never
 export type DocumentScreen<E = unknown> = ScreenFields<ScreenData<E>>
 
-export const loadingResources = (part: LayoutScreen): ResourceStates =>
+export const loadingResources = (part: Pick<LayoutScreen, "resources">): ResourceStates =>
   Object.fromEntries(Object.entries(part.resources).map(([name, state]) => {
     const query = queryOfResource(state)
     const loading = { _tag: "Loading" } as const
@@ -82,7 +82,7 @@ export const writeScreen = Effect.fnUntraced(function*<E>(
   /** The route's own view of a state it may not draw, if its code is here. */
   const own = <P>(slot: (route: DrawnRoute) => Option.Option<Slot<P>>): Option.Option<View<P>> =>
     Option.flatMap(drawn, (route) => Option.flatMap(slot(route), (said) => said.now()))
-  const ready = (part: LayoutScreen, kind: "page" | "layout", slots: ServerViewTarget["slots"] = noSlots) =>
+  const ready = (part: Omit<LayoutScreen, "scoped">, kind: "page" | "layout", slots: ServerViewTarget["slots"] = noSlots) =>
     draw(Option.flatMap(lookup(part.routeId), (route) => route.ready.now()), kind, Option.some(part.routeId), {
       _tag: "Ready", ...tools, params: part.params, search: part.search, data: part.data, dataKey: dataKey(part, tools.url),
       resources: Option.getOrElse(Option.fromNullishOr(resources.get(part.routeId)), () => loadingResources(part)),
