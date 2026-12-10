@@ -527,6 +527,36 @@ const guardedTree = Route.tree([{ path: "/guarded", layout: guardedLayout, child
 export const branchGiven: [Viewer] extends [ServicesOfTree<typeof guardedTree>] ? false : true = true
 export const siblingAsks: [Viewer] extends [ServicesOf<typeof unguarded>] ? true : false = true
 
+// What a layout provides reaches the routes under it as a guard's gift does, built after
+// its guards: what its Layer needs is asked of the app, unless a guard before gave it;
+// what it fails with is the layout's error; and only a layout may provide.
+class Tray extends Context.Service<Tray, { readonly open: boolean }>()("types/Tray") {}
+class TrayStore extends Context.Service<TrayStore, string>()("types/TrayStore") {}
+class TrayDown extends Data.TaggedError("TrayDown") {}
+const trayLayer = Layer.succeed(Tray, { open: false })
+const trayFromStore: Layer.Layer<Tray, TrayDown, TrayStore> = Layer.effect(Tray, Effect.as(TrayStore, { open: false }))
+const readsTray = Route.define({ id: "reads-tray", load: () => Effect.map(Tray, (tray) => tray.open) })
+const trayLayout = Route.define({ id: "tray-layout", load: () => Effect.void, provides: [trayLayer] })
+// A Layer written in place infers as well as a named one, and a route with none asks for nothing.
+const inlineTray = Route.define({ id: "inline-tray", load: () => Effect.void, provides: [Layer.succeed(Tray, { open: false })] })
+export const inlineGives: [Tray] extends [typeof inlineTray["~types"]["gives"]] ? true : false = true
+export const noneAsked: [unknown] extends [ServicesOf<typeof readsViewer>] ? false : true = true
+const trayTree = Route.tree([{ path: "/tray", layout: trayLayout, children: [{ path: "child", route: readsTray }] }])
+export const providedToChildren: [Tray] extends [ServicesOfTree<typeof trayTree>] ? false : true = true
+const storedTrayLayout = Route.define({ id: "stored-tray", load: () => Effect.void, provides: [trayFromStore] })
+const storedTrayTree = Route.tree([{ path: "/tray", layout: storedTrayLayout, children: [{ path: "child", route: readsTray }] }])
+export const layerNeedsAsked: [TrayStore] extends [ServicesOfTree<typeof storedTrayTree>] ? true : false = true
+export const layerErrorIsLayouts: [TrayDown] extends [ErrorOf<typeof storedTrayLayout>] ? true : false = true
+const giveStore = Route.guard(Effect.succeed(Context.make(TrayStore, "kept")))
+const guardedTrayLayout = Route.define({ id: "guarded-tray", load: () => Effect.void, guards: [giveStore], provides: [trayFromStore] })
+const guardedTrayTree = Route.tree([{ path: "/tray", layout: guardedTrayLayout, children: [{ path: "child", route: readsTray }] }])
+export const guardFeedsLayer: [TrayStore] extends [ServicesOfTree<typeof guardedTrayTree>] ? false : true = true
+const trayPage = Route.define({ id: "tray-page", load: () => Effect.void, provides: [trayLayer] })
+// @ts-expect-error Only a layout provides services: a page is built again on each visit and each action.
+Route.tree([{ path: "/tray", route: trayPage }])
+// @ts-expect-error Not as a layout's index either.
+Route.tree([{ path: "/tray", layout: trayLayout, index: trayPage }])
+
 // A cache of the app's own: what building it fails with and needs are the platform's
 // and the handler's, and its port is one an adapter outside the package implements.
 import { KeyValueStore } from "effect/persistence"

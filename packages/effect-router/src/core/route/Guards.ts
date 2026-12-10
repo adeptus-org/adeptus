@@ -1,4 +1,4 @@
-import { Boolean as Bool, Cause, Context, Effect, Match as Matching, Option, Schema, Scope } from "effect"
+import { Boolean as Bool, Cause, Context, Effect, Layer, Match as Matching, Option, Schema, Scope } from "effect"
 import type { Tracer } from "effect"
 import type { HrefBuilder } from "./Href"
 import type { AnyRoute, MountedRoute } from "./Shapes"
@@ -74,6 +74,19 @@ export const guard = <Out, E, In>(
   _tag: "Guard",
   run: Matching.value(run).pipe(Matching.when(Effect.isEffect, (effect) => () => effect), Matching.orElse((made) => made)),
 })
+
+/** A Layer a route provides, as the step of its branch that builds it: in the scope of
+ * its level, after the route's guards (it may use what they gave), kept while the
+ * level stays on screen and released with it. Not a guard of the app's: the router's
+ * own reading of `provides`, which shares the guards' lifetime and nothing else. */
+export type Provision<L extends Layer.Any> = Guard<Layer.Success<L>, Layer.Error<L>, Layer.Services<L> | Scope.Scope>
+
+/** Each Layer of a route's `provides`, in its order, as the step that builds it. */
+export type Provisions<P extends ReadonlyArray<Layer.Any>> = { readonly [K in keyof P]: Provision<P[K]> }
+
+/** Builds a provided Layer in the scope the router hands its branch's steps: the level's. */
+export const provision = <ROut, E, RIn>(layer: Layer.Layer<ROut, E, RIn>): Guard<ROut, E, RIn | Scope.Scope> =>
+  guard(Layer.build(layer))
 
 /** How a branch's guards went: open, with the services they gave; led elsewhere; or
  * refused, at the route whose guard refused, with its error (a defect is `Cause`). A
