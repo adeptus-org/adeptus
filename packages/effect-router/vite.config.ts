@@ -15,6 +15,7 @@ export default defineConfig({
       renderer: "src/renderer/index.ts",
       template: "src/renderer/template/index.ts",
       vite: "src/vite/index.ts",
+      devtools: "src/devtools/index.ts",
     },
     deps: { neverBundle: true },
     dts: true,
