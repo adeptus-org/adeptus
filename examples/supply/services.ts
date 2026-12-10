@@ -40,6 +40,25 @@ export class BagDrawer extends Context.Service<BagDrawer, {
   })))
 }
 
+/** Which image of a product its gallery shows. */
+export interface GalleryImage {
+  readonly slug: string
+  readonly image: string
+  /** A close view, which the floor behind the sheet frames closer too. */
+  readonly detail: boolean
+}
+
+/** The image the product's gallery shows, which the floor behind its sheet shows too:
+ * the scene's level's, so the sheet (a page) says it and the floor (its layout) follows. */
+export class GalleryArtwork extends Context.Service<GalleryArtwork, {
+  readonly shown: SubscriptionRef.SubscriptionRef<Option.Option<GalleryImage>>
+  readonly show: (artwork: GalleryImage) => Effect.Effect<void>
+}>()("supply/GalleryArtwork") {
+  static readonly layer = Layer.effect(GalleryArtwork, Effect.map(SubscriptionRef.make(Option.none<GalleryImage>()), (shown) => ({
+    shown, show: (artwork) => SubscriptionRef.set(shown, Option.some(artwork)),
+  })))
+}
+
 export type ThemeMode = "light" | "dark"
 const themeOf = (kept: Option.Option<string>): ThemeMode => Option.exists(kept, (mode) => mode === "dark") ? "dark" : "light"
 

@@ -1,7 +1,7 @@
 import type { Effect } from "effect"
 import type { Page, ViewTools } from "effect-router/web"
-import { selectCatalogArtwork } from "./catalog-view"
 import type { Cart, Catalog, Product } from "./data"
+import type { GalleryArtwork } from "./services"
 import { nothing, when } from "./optional"
 import { closesProduct } from "./product-return"
 
@@ -120,7 +120,19 @@ export function productCarousel(catalog: Catalog, slug: string | undefined, el: 
     el("a", { class: "sy-carousel-step", href: route(next), "data-router-history": "replace", "data-next-product-link": "", "aria-label": "Next product: " + next.name }, "→"))
 }
 
-function mountGallery(node: HTMLElement, _tools: ViewTools, signal: AbortSignal) {
+/** The gallery's ref closes over how it says which image it shows: one for each scene,
+ * the same for every drawing of it. */
+type Show = GalleryArtwork["Service"]["show"]
+const galleries = new WeakMap<Show, NonNullable<Page.TemplateAttributes["ref"]>>()
+function galleryRef(show: Show) {
+  const kept = galleries.get(show)
+  if (kept) return kept
+  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (node, tools, signal) => mountGallery(node, tools, signal, show)
+  galleries.set(show, ref)
+  return ref
+}
+
+function mountGallery(node: HTMLElement, tools: ViewTools, signal: AbortSignal, show: Show) {
   const plate = node.querySelector<HTMLButtonElement>("[data-plate]")!
   const dialog = node.querySelector<HTMLDialogElement>("dialog")!
   const status = node.querySelector<HTMLElement>("[data-gallery-status]")!
@@ -135,7 +147,8 @@ function mountGallery(node: HTMLElement, _tools: ViewTools, signal: AbortSignal)
       image.alt = view.getAttribute("aria-label")!
     }
     for (const [i, button] of views.entries()) button.setAttribute("aria-pressed", String(i === active))
-    selectCatalogArtwork(node, node.dataset.galleryProduct!, view.dataset.image!, view.dataset.view === "detail")
+    // The floor behind the sheet follows: it is the scene's to say, not this view's to reach.
+    tools.run(show({ slug: node.dataset.galleryProduct!, image: view.dataset.image!, detail: view.dataset.view === "detail" }))
     status.textContent = `${active + 1} / ${views.length}`
   }
   for (const [i, button] of views.entries()) button.addEventListener("click", () => select(i), { signal })
@@ -162,10 +175,10 @@ function mountGallery(node: HTMLElement, _tools: ViewTools, signal: AbortSignal)
   signal.addEventListener("abort", () => { if (dialog.open) dialog.close() }, { once: true })
 }
 
-function gallery(el: El, product: Product) {
+function gallery(el: El, product: Product, show: Show) {
   const views = product.images.map((image, index) => ({ image, label: index === 0 ? "Overview" : `Angle ${index + 1}`, framing: "overview" }))
   views.push({ image: product.image, label: "Detail", framing: "detail" })
-  return el("section", { class: "sy-gallery", "aria-label": `${product.name} images`, "data-gallery-product": product.slug, "data-framing": "overview", ref: mountGallery },
+  return el("section", { class: "sy-gallery", "aria-label": `${product.name} images`, "data-gallery-product": product.slug, "data-framing": "overview", ref: galleryRef(show) },
     el("div", { class: "sy-gallery-stage" },
       el("button", { type: "button", class: "sy-plate", "data-plate": "", "aria-label": `Enlarge ${product.name} image` },
         el("img", { src: product.image, alt: product.name, fetchpriority: "high", draggable: "false" })),
@@ -251,7 +264,7 @@ function giftFields(el: El) {
     el("small", { id: "gift-delivery" }, "Choose a day in the next 90 days. Gift delivery is simulated."))
 }
 
-export function productView(product: Product, url: URL, el: El, added: Effect.Effect<void>) {
+export function productView(product: Product, url: URL, el: El, added: Effect.Effect<void>, show: Show) {
   const option = product.optionName
   const variants = product.variants
   const choice = url.searchParams.get(option) ?? url.searchParams.get("variant")
@@ -271,7 +284,7 @@ export function productView(product: Product, url: URL, el: El, added: Effect.Ef
           el("p", { class: "sy-category" }, title(product.category)),
           el("h1", { tabindex: -1, "data-router-focus": "" }, product.name),
           el("p", { class: "sy-price" }, amount)),
-        gallery(el, product),
+        gallery(el, product, show),
         el("p", { class: "sy-description" }, product.description),
         when(selected, () => el("fieldset", { class: "sy-variants" },
           el("legend", {}, option, el("span", {}, selected.label)),

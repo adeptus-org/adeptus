@@ -4,12 +4,13 @@ import type { ViewTools } from "effect-router/web"
 import type { Catalog, Facet, ProductSummary } from "./data"
 import { when } from "./optional"
 import { CatalogLayout } from "./services"
-import type { CatalogMode as Mode } from "./services"
+import type { CatalogMode as Mode, GalleryArtwork, GalleryImage } from "./services"
 import type { ArtPosition, Camera, FloorMemory } from "./floor-memory"
 
 type El = Page.TemplateUI["el"]
 type Layout = CatalogLayout["Service"]
 type Memory = FloorMemory["Service"]
+type Gallery = GalleryArtwork["Service"]
 
 const lower = "filter.v.price.gte"
 const upper = "filter.v.price.lte"
@@ -241,29 +242,29 @@ function floorPainter(floor: HTMLElement, world: HTMLElement, sheet: HTMLElement
   }
 }
 
-// The backdrop's ref closes over its level's memory: one for each level, the same for
-// every drawing of it.
-const backdropRefs = new WeakMap<Memory, NonNullable<Page.TemplateAttributes["ref"]>>()
-function backdropRef(memory: Memory) {
-  const kept = backdropRefs.get(memory)
+// The backdrop's ref closes over its scene's gallery and the shop's memory: one for each
+// scene, the same for every drawing of it.
+const backdropRefs = new WeakMap<Gallery, NonNullable<Page.TemplateAttributes["ref"]>>()
+function backdropRef(memory: Memory, gallery: Gallery) {
+  const kept = backdropRefs.get(gallery)
   if (kept) return kept
-  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (node, tools, signal) => mountProductBackdrop(node, tools, signal, memory)
-  backdropRefs.set(memory, ref)
+  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (node, tools, signal) => mountProductBackdrop(node, tools, signal, memory, gallery)
+  backdropRefs.set(gallery, ref)
   return ref
 }
 
-export function productBackdrop(data: Catalog, el: El, memory: Memory, initialSlug?: string): Page.TemplateElement {
+export function productBackdrop(data: Catalog, el: El, memory: Memory, gallery: Gallery, initialSlug?: string): Page.TemplateElement {
   const initial = data.products.find(item => item.slug === initialSlug)
   const total = data.products.length + (data.products.length === 1 ? " object" : " objects")
-  return el("div", { class: "sy-catalog sy-product-backdrop", inert: true, "aria-hidden": "true", ref: backdropRef(memory) },
+  return el("div", { class: "sy-catalog sy-product-backdrop", inert: true, "aria-hidden": "true", ref: backdropRef(memory, gallery) },
     el("div", { class: "sy-floor" }, floorWorld(el, data, "Supply floor", total, undefined, true),
       el("span", { class: "sy-camera-focus" },
         when(initial, () => el("img", { class: "sy-first-art", src: initial!.image, alt: "", fetchpriority: "high" })))))
 }
 
-export function selectCatalogArtwork(source: HTMLElement, slug: string, image: string, detail: boolean) {
-  const backdrop = source.ownerDocument.querySelector<HTMLElement>(".sy-product-backdrop")
-  if (backdrop?.dataset.cameraProduct !== slug) return
+/** Shows on the floor the image the gallery of the product it is centered on shows. */
+function showArtwork(backdrop: HTMLElement, { slug, image, detail }: GalleryImage) {
+  if (backdrop.dataset.cameraProduct !== slug) return
   for (const tile of backdrop.querySelectorAll<HTMLElement>("[data-product]")) {
     if (tile.dataset.product !== slug) continue
     const img = tile.querySelector<HTMLImageElement>(".sy-photo img")!
@@ -273,7 +274,10 @@ export function selectCatalogArtwork(source: HTMLElement, slug: string, image: s
   }
 }
 
-function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: AbortSignal, memory: Memory) {
+function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: AbortSignal, memory: Memory, gallery: Gallery) {
+  // What the sheet's gallery shows, the floor behind it shows: said through the scene's
+  // level, not looked up in the document.
+  tools.follow(gallery.shown, Option.match({ onNone: () => undefined, onSome: artwork => showArtwork(root, artwork) }))
   const win = tools.document.defaultView!
   const floor = root.querySelector<HTMLElement>(".sy-floor")!
   const anchor = floor.querySelector<HTMLElement>(".sy-camera-focus")!
