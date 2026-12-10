@@ -25,7 +25,8 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
     // The demo app's own links: the view draws them where it mounts its routes.
     href: app.href as ViewTools["href"],
     linkState: (href, _notify, options) => signals.set(href, options!.until!),
-    actionState: noop, submitState: noop, onPage: noop, retryResource: noop, run: noop, follow: noop, services: Context.empty(), store: { update: noop, invalidate: noop },
+    actionState: noop, submitState: noop, onPage: noop, beforePage: noop, back: noop, forward: noop, urlAt: () => Option.none(),
+    under: { routeId: catalog.id, href: "/", params: {} }, retryResource: noop, run: noop, follow: noop, services: Context.empty(), store: { update: noop, invalidate: noop },
     onUpdate: (notify) => { update = notify },
   }, Option.none()))
   const row = host.querySelector('[data-project="atlas"]')!

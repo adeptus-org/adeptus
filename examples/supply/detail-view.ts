@@ -91,13 +91,6 @@ function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal)
       }
     })
   }
-  node.addEventListener("click", event => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-    const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]")
-    if (!link) return
-    event.preventDefault()
-    tools.navigate(link.href, { history: "replace" })
-  }, { signal })
   track.addEventListener("keydown", event => {
     const index = links.indexOf(event.target as HTMLAnchorElement)
     if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
@@ -125,12 +118,12 @@ export function productCarousel(catalog: Catalog, slug: string | undefined, el: 
   const previous = products[(index + products.length - 1) % products.length]!
   const next = products[(index + 1) % products.length]!
   return el("nav", { class: "sy-product-carousel", "data-product-carousel": "", "aria-label": "All products", ref: mountCarousel },
-    el("a", { class: "sy-carousel-step", href: route(previous), "data-previous-product-link": "", "aria-label": "Previous product: " + previous.name }, "←"),
+    el("a", { class: "sy-carousel-step", href: route(previous), "data-router-history": "replace", "data-previous-product-link": "", "aria-label": "Previous product: " + previous.name }, "←"),
     el("ul", { class: "sy-carousel-track" }, ...products.map(product => el("li", { key: product.slug },
-      el("a", { href: route(product), "data-carousel-product": product.slug, "aria-current": product.slug === slug ? "page" : undefined,
+      el("a", { href: route(product), "data-router-history": "replace", "data-carousel-product": product.slug, "aria-current": product.slug === slug ? "page" : undefined,
         title: product.name, "aria-label": product.name },
         el("img", { src: product.image, alt: "", draggable: false, decoding: "async", loading: "lazy", width: 60, height: 50 }))))),
-    el("a", { class: "sy-carousel-step", href: route(next), "data-next-product-link": "", "aria-label": "Next product: " + next.name }, "→"))
+    el("a", { class: "sy-carousel-step", href: route(next), "data-router-history": "replace", "data-next-product-link": "", "aria-label": "Next product: " + next.name }, "→"))
 }
 
 function mountGallery(node: HTMLElement, _tools: ViewTools, signal: AbortSignal) {
