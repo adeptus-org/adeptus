@@ -1,5 +1,6 @@
 import * as ActionState from "../../core/router/actions/ActionState"
 import { Cause, Effect, Option, Stream, SubscriptionRef } from "effect"
+import { heldAfter } from "../../core/effect/refs"
 import { hrefIn } from "../../core/route/Route"
 import type { AnyRoute } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
@@ -18,11 +19,6 @@ import { actionStatus, linkStatus, pageInfo, submitStatus } from "./ViewStatus"
 /** A view can observe any route. Read the state as the router's schema has it,
  * which is the value the router keeps, before the routes type it. */
 const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState.Type => state
-
-/** Each value a ref comes to hold after `now`, which its listener has been told: the
- * ref's own stream starts with what it holds, and that one is not told twice. */
-const heldAfter = <A>(ref: SubscriptionRef.SubscriptionRef<A>, now: A): Stream.Stream<A> =>
-  SubscriptionRef.changes(ref).pipe(Stream.prepend([now]), Stream.changes, Stream.drop(1))
 
 /** What each view is handed: the router's tools, with the document of `Dom`. */
 export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(

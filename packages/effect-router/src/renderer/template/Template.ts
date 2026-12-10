@@ -1,4 +1,6 @@
-import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema, SubscriptionRef } from "effect"
+import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema, Stream, SubscriptionRef } from "effect"
+import { heldAfter } from "../../core/effect/refs"
+import { aborted } from "../../core/effect/signals"
 import type { AnyRoute, Resources, ResourceState } from "../../core/route/Route"
 import { routeResources } from "../../core/route/Route"
 import { isRouteQuery, queryOfResource } from "../../core/query/RouteQuery"
@@ -183,15 +185,10 @@ const heldNow = <F extends Follows<F>>(refs: F): Now<F> => {
   return now as Now<F>
 }
 
-/** A ref as an element follows it: told each value after the one it holds now. */
-const following = <A>(ref: SubscriptionRef.SubscriptionRef<A>): Following => (tools, changed, until) => {
-  // `follow` tells what the ref holds now first: the element was just drawn with it.
-  let told = false
-  tools.follow(ref, () => {
-    if (told) changed()
-    told = true
-  }, { until })
-}
+/** A ref as an element follows it: told of each value after the one it was drawn
+ * with, until the element is a component's no longer. */
+const following = <A>(ref: SubscriptionRef.SubscriptionRef<A>, drawn: A): Following => (tools, changed, until) =>
+  tools.run(Effect.raceFirst(Stream.runForEach(heldAfter(ref, drawn), () => Effect.sync(changed)), aborted(until)))
 
 /**
  * A component: a part of a template that declares the services it uses, by name, and
@@ -252,13 +249,13 @@ export function component<U extends Uses, F extends Follows<F>, P, N>(
       // Nothing followed: a function of its props and services, drawn with its page.
       onNone: () => draw(props, services, ui, emptyNow<F>()),
       onSome: (refs) => {
-        const follows = Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)
-          .map((name) => following<HeldBy<F[typeof name]>>(refs[name]))
+        const names = Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)
         // Its root, drawn with what its refs hold now: each drawing says the same of
         // itself, so the element it becomes is drawn again whenever one of them changes.
         const rooted = (): TemplateElement<N> => {
-          const root = { ...draw(props, services, ui, heldNow(refs)) }
-          liveNodes.set(root, { follows, again: rooted })
+          const now = heldNow(refs)
+          const root = { ...draw(props, services, ui, now) }
+          liveNodes.set(root, { follows: names.map((name) => following<HeldBy<F[typeof name]>>(refs[name], now[name])), again: rooted })
           return root
         }
         return rooted()
