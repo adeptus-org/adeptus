@@ -165,7 +165,8 @@ const productSceneView = Page.template(productScene, (page, ui) => {
   return el("section", { class: "sy-product-scene", ref: mountProductScene },
     ProductBackdrop(ui, { data: page.data, slug }),
     el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true" }),
-    el("div", { class: "sy-product-outlet", "data-router-outlet": "" }),
+    // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
+    el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
     productCarousel(page.data, slug, el))
 })
 

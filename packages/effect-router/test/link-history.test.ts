@@ -50,7 +50,7 @@ const browser = () => {
     },
   }
   globals.HTMLElement = class {}
-  globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined }
+  globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] } }
   /** A link of the page is pressed. */
   const press = (href: string, attributes: Record<string, string>) =>
     dispatch(href, { sourceElement: { getAttribute: (name: string) => attributes[name] ?? null } })
