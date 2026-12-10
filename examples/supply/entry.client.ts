@@ -1,9 +1,9 @@
-import { Layer } from "effect"
+import { Effect, Layer } from "effect"
 import { Session } from "effect-router"
 import { start } from "effect-router/web"
 import { app } from "./app"
 import { Transport } from "./routes"
-import { Preferences } from "./services"
+import { Panels, Preferences } from "./services"
 import type { Profile } from "./data"
 
 const events = new AbortController()
@@ -60,11 +60,13 @@ signupForm.addEventListener("submit", async event => {
 
 const mounted = start(app, {
   root: "#view", hydrate: true,
-  provide: Layer.merge(
+  provide: Layer.mergeAll(
     Layer.succeed(Transport, { origin: apiOrigin, bagOrigin: location.origin,
       publicProfile: apiOrigin !== location.origin ? () => profile : undefined }),
     // The theme and the catalog's layout, as this browser kept them.
     Preferences.browser(() => localStorage),
+    // The panels are this document's own, outside the shop's screens: opened here.
+    Layer.succeed(Panels, { open: (panel) => Effect.sync(() => (panel === "network" ? dialog : signup).showModal()) }),
   ),
   session: Session.fixed(document.querySelector<HTMLMetaElement>('meta[name="supply-session"]')!.content),
   onScreen(view) {

@@ -9,48 +9,52 @@ import { searchView } from "./search"
 import { filterCatalog } from "./filter"
 import type { Catalog, Product } from "./data"
 import { nothing, when } from "./optional"
-import { BagDrawer, CatalogLayout, Theme } from "./services"
+import { BagDrawer, CatalogLayout, Panels, Theme } from "./services"
+import type { Panel } from "./services"
 import type { Cart } from "./data"
 
-const openNetwork = () => document.querySelector<HTMLDialogElement>("#network-panel")?.showModal()
 const brand = (el: Page.TemplateUI["el"]) => el("a", { class: "sy-brand", href: "/", "aria-label": "Switchyard Supply home" },
   el("span", { class: "sy-mark", "aria-hidden": "true" }, "S"), el("span", {}, "Switchyard", el("b", {}, "Supply")))
 
 /** The header's theme button. The theme is the level's; the document's own attribute follows it. */
 const ThemeButton = Page.component({ uses: { theme: Theme } }, (_props: {}, { theme }, { el }) =>
-  el("button", { type: "button", class: "theme-button", "aria-label": "Toggle dark theme", ref(button, tools, signal) {
-    tools.follow(theme.mode, mode => { button.ownerDocument.documentElement.dataset.theme = mode })
-    button.addEventListener("click", () => tools.run(theme.toggle), { signal })
-  } }, "◐"))
+  el("button", { type: "button", class: "theme-button", "aria-label": "Toggle dark theme", on: { click: () => theme.toggle },
+    ref: (button, tools) => tools.follow(theme.mode, mode => { button.ownerDocument.documentElement.dataset.theme = mode }) }, "◐"))
+
+/** A button that opens one of the document's panels: in the menu, and on the error screen. */
+const PanelButton = Page.component({ uses: { panels: Panels } }, (props: { readonly panel: Panel; readonly label: string }, { panels }, { el }) =>
+  el("button", { type: "button", on: { click: () => panels.open(props.panel) } }, props.label))
 
 /** The header's link to the bag: a plain click opens it over the page instead. */
 const BagToggle = Page.component({ uses: { bag: BagDrawer } }, (props: { readonly quantity: number }, { bag }, { el }) =>
-  el("a", { class: "bag-toggle", href: "/cart", "aria-haspopup": "dialog", ref(link, tools, signal) {
-    link.addEventListener("click", event => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return
-      event.preventDefault()
-      tools.run(bag.show)
-    }, { signal })
-  } }, "Bag ", el("b", { "data-bag-count": "" }, props.quantity)))
+  el("a", { class: "bag-toggle", href: "/cart", "aria-haspopup": "dialog", on: { click: event => {
+    const click = event as MouseEvent
+    if (click.metaKey || click.ctrlKey || click.shiftKey || click.altKey || click.button) return
+    event.preventDefault()
+    return bag.show
+  } } }, "Bag ", el("b", { "data-bag-count": "" }, props.quantity)))
 
 /** The bag over the page: open while the level says so, whoever said it. */
 const BagDialog = Page.component({ uses: { bag: BagDrawer } }, (props: { readonly cart: Cart }, { bag }, { el }) =>
-  el("dialog", { id: "bag-drawer", "aria-label": "Shopping bag", ref(node, tools, signal) {
-    const dialog = node as HTMLDialogElement
-    tools.follow(bag.open, open => {
-      if (open === dialog.open) return
-      if (open) dialog.showModal()
-      else dialog.close()
-    })
-    // However it closes (Escape, its own button), the level is told.
-    dialog.addEventListener("close", () => tools.run(bag.hide), { signal })
-    let href = ""
-    tools.onPage(page => { if (href && page.href !== href) tools.run(bag.hide); href = page.href })
-    dialog.addEventListener("click", event => {
-      const target = event.target as Element
-      if (target === dialog || target.closest("[data-close-bag], a[href]")) tools.run(bag.hide)
-    }, { signal })
-  } }, el("div", { class: "bag-panel" }, cartView(props.cart, el, { overlay: true }))))
+  el("dialog", { id: "bag-drawer", "aria-label": "Shopping bag",
+    on: {
+      // However it closes (Escape, its own button), the level is told.
+      close: () => bag.hide,
+      click: event => {
+        const target = event.target as Element
+        if (target === event.currentTarget || target.closest("[data-close-bag], a[href]")) return bag.hide
+      },
+    },
+    ref(node, tools) {
+      const dialog = node as HTMLDialogElement
+      tools.follow(bag.open, open => {
+        if (open === dialog.open) return
+        if (open) dialog.showModal()
+        else dialog.close()
+      })
+      let href = ""
+      tools.onPage(page => { if (href && page.href !== href) tools.run(bag.hide); href = page.href })
+    } }, el("div", { class: "bag-panel" }, cartView(props.cart, el, { overlay: true }))))
 
 const shellView = Page.template(shell, (page, ui) => {
   const { el } = ui
@@ -68,8 +72,8 @@ const shellView = Page.template(shell, (page, ui) => {
           el("a", { href: "/products/digital-gift-card" }, "Gift cards"),
           el("a", { href: "/about" }, "About"), el("a", { href: "/faq" }, "FAQs"),
           el("a", { href: "/terms-of-service" }, "Terms of service"),
-          el("button", { type: "button", on: { click: () => document.querySelector<HTMLDialogElement>("#signup-panel")?.showModal() } }, "Mailing list"),
-          el("button", { type: "button", on: { click: openNetwork } }, "Network lab"))),
+          PanelButton(ui, { panel: "signup", label: "Mailing list" }),
+          PanelButton(ui, { panel: "network", label: "Network lab" }))),
         BagToggle(ui, { quantity: page.data.quantity }))),
     BagDialog(ui, { cart: page.data }),
     el("main", { id: "store-page", "data-router-outlet": "" }))
@@ -166,12 +170,15 @@ const productSceneView = Page.template(productScene, (page, { el }) => {
 const productDetail = Page.template(product, (page, ui) =>
   ProductSheet(ui, { product: page.data, url: currentUrl(page.url, page.search) }))
 
-const error = Page.screen<ErrorViewProps<SupplyError>>((page, { el }) =>
-  el("section", { class: "route-notice", role: "alert" },
+// Drawn when a route failed, in no level: its button is handed the app's own Panels.
+const error = Page.screen<ErrorViewProps<SupplyError>>()((page, ui) => {
+  const { el } = ui
+  return el("section", { class: "route-notice", role: "alert" },
     el("h1", { tabindex: -1, "data-router-focus": "" }, "Couldn’t open this page"),
     el("p", {}, page.error._tag === "LoadFailed" ? page.error.error.message : page.error.message),
     Option.match(page.retry, { onNone: () => nothing, onSome: (retry) => el("button", { type: "button", on: { click: retry } }, "Try again") }),
-    el("button", { type: "button", on: { click: openNetwork } }, "Network lab"), el("a", { href: "/" }, "Back to the store")))
+    PanelButton(ui, { panel: "network", label: "Network lab" }), el("a", { href: "/" }, "Back to the store"))
+})
 const notFound = Page.screen<ViewTools>((_, { el }) => el("section", { class: "route-notice" },
   el("h1", { tabindex: -1, "data-router-focus": "" }, "Page not found"), el("a", { href: "/" }, "Back to the store")))
 

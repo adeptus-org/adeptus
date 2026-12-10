@@ -4,7 +4,7 @@ import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server
 import { app } from "./app"
 import { cartForm, request as inventory, shell as shop, Transport } from "./routes"
 import { networkSettings, sessionCookie, supplyCookies } from "./network"
-import { Preferences } from "./services"
+import { Panels, Preferences } from "./services"
 import * as Templates from "effect-router/renderer/template"
 
 export async function render(request: Request, template: string, session: string, apiOrigin?: string) {
@@ -24,6 +24,7 @@ export async function render(request: Request, template: string, session: string
         publicProfile: remote ? () => profile : undefined }),
       // A server knows no shopper's theme or layout: every first screen is drawn the same.
       Preferences.none,
+      Panels.none,
     ),
     status: ({ screen }) => {
       if (screen._tag === "Failed" && screen.error._tag === "LoadFailed") return Option.some(screen.error.error.status)
