@@ -43,6 +43,10 @@
       "types": "./dist/template.d.ts",
       "import": "./dist/template.js"
     },
+    "./devtools": {
+      "types": "./dist/devtools.d.ts",
+      "import": "./dist/devtools.js"
+    },
     "./vite": {
       "types": "./dist/vite.d.ts",
       "import": "./dist/vite.js"

@@ -1,5 +1,6 @@
 import { Effect, Fiber, Layer } from "effect"
 import { WebRouter } from "effect-router/web"
+import { Devtools } from "effect-router/devtools"
 import { app } from "./app/app"
 import { ClientServices } from "./app/services"
 import { SignedIn, userFromCookie } from "./app/session"
@@ -26,6 +27,8 @@ const AppLive = WebRouter.layer(app, {
     if (title) document.title = `${title.textContent} · Effect Router`
   },
 }).pipe(
+  // In development, the router's devtools: what it does, and what each change redraws.
+  Layer.provide(import.meta.env.DEV ? Devtools.layer({ root: "#view" }) : Layer.empty),
   Layer.provide(ClientServices),
   Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer)),
   // The cache is a Layer of `effect-router/cache`, chosen in the panel; without one
