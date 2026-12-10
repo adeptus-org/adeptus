@@ -58,6 +58,7 @@ export const objectOutlet = <R extends AnyRoute>(
     onPage: () => undefined,
     retryResource: () => undefined,
     run: () => undefined,
+    follow: () => undefined,
     store: { update: () => undefined, invalidate: () => undefined },
   })
   const ready = (routeId: string): Option.Option<DrawnRoute<ObjectTools>["ready"]> => Option.map(lookup(routeId), (route) => route.ready)
