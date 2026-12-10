@@ -7,6 +7,7 @@ import { Lifetimes } from "../session/Generations"
 import { Refreshing } from "./Refresh"
 import { KeysShown } from "./KeysShown"
 import type { Shown } from "./KeysShown"
+import { JournalWriter } from "../../journal/Writer"
 
 // The keys made old: what the screen shows of them loads again behind it, and every
 // navigation still being decided hears them, each batch at its turn.
@@ -22,6 +23,7 @@ export const make = Effect.fnUntraced(function*() {
   const { visibleKey, shownNow } = yield* KeysShown
   const { refreshBehind } = yield* Refreshing
   const { releaseExpired: expired } = yield* ShippedAnswers
+  const journal = yield* JournalWriter
   const { generation } = yield* Lifetimes
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
@@ -41,7 +43,9 @@ export const make = Effect.fnUntraced(function*() {
   const listenBeforeCommit = PubSub.subscribe(madeOld)
   const next = PubSub.takeAll(yield* store.expirations)
   const released = Effect.flatMap(next, (batch) => Effect.forEach(batch, (event) =>
-    Effect.map(expired(event.keys), (pending) => ({ ...event, keys: [...event.keys, ...pending] }))))
+    Effect.map(expired(event.keys), (pending) => ({ ...event, keys: [...event.keys, ...pending] })).pipe(
+      Effect.tap(({ cause, keys }) => journal.write({ _tag: "KeysExpired", cause, keys })),
+    )))
   const tellCommitting = (batch: ReadonlyArray<{ readonly keys: ReadonlyArray<string> }>) =>
     Effect.suspend(() => {
       // What the screen showed as the batch was heard, with it.

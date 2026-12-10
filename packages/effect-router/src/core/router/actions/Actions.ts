@@ -15,6 +15,7 @@ import { branchOf } from "../reads/Queries"
 import type { Settle } from "./Optimism"
 import { OptimisticChanges } from "./Optimism"
 import { ActionRuns } from "./Runs"
+import { JournalWriter } from "../../journal/Writer"
 import { Lifetimes } from "../session/Generations"
 import { Refreshing } from "../resources/Refresh"
 import { KeysShown } from "../resources/KeysShown"
@@ -53,7 +54,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
 }): Effect.fn.Return<
   ActionRuntime<Rt | AsLayout<Layouts>>,
   never,
-  Navigation | Cache | Loads | Scope.Scope | Lifetimes | ActionRuns | OptimisticChanges | Refreshing | KeysShown | ShippedAnswers
+  Navigation | Cache | Loads | Scope.Scope | Lifetimes | ActionRuns | OptimisticChanges | Refreshing | KeysShown | ShippedAnswers | JournalWriter
 > {
   type Tree = Rt | AsLayout<Layouts>
   const backend = yield* Navigation
@@ -62,6 +63,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   const { generation } = yield* Lifetimes
   const runs = yield* ActionRuns
   const optimism = yield* OptimisticChanges
+  const journal = yield* JournalWriter
   const refreshing = yield* Refreshing
   const { visibleKeys } = yield* KeysShown
   const shipped = yield* ShippedAnswers
@@ -127,7 +129,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
       const run: ActionRunData = { id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, status, input: fields, error: Option.getOrNull(error) }
       // The page's summary of the intent holds no element: only `runs` does, and lets it
       // go with its screen. Both change in one publication.
-      return tell(actionKey, source, run)
+      return Effect.andThen(journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status }), tell(actionKey, source, run))
     }
     const fail = (error: ActionError<E>) => Effect.andThen(say("error", Option.some(error)), Effect.fail(error))
     const key = dataKeyOf(at, url)
@@ -155,7 +157,10 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         onTrue: () => done,
         onFalse: () =>
           Effect.when(
-            Effect.andThen(settleChange("takeBack"), untell(actionKey, source, id)),
+            Effect.andThen(
+              Effect.andThen(settleChange("takeBack"), journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status: "forgotten" })),
+              untell(actionKey, source, id),
+            ),
             Effect.sync(isCurrent),
           ),
       })

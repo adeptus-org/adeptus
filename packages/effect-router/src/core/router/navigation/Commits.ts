@@ -15,6 +15,7 @@ import { ActionRuns } from "../actions/Runs"
 import { ScreenDrawing } from "../screen/Drawing"
 import { LastShown } from "../screen/Shown"
 import { ScreenNames } from "../screen/ScreenNames"
+import { JournalWriter } from "../../journal/Writer"
 
 // How a navigation's decision commits: what draws its screen, what settles once it is
 // drawn, and what it is told if another took the screen or the browser never committed it.
@@ -28,6 +29,7 @@ export const make = Effect.fnUntraced(function*() {
   const optimism = yield* PendingCatchUp
   const runs = yield* ActionRuns
   const { draw } = yield* ScreenDrawing
+  const journal = yield* JournalWriter
   const { shown } = yield* LastShown
   const releasing = release(publishWith)
 
@@ -36,7 +38,10 @@ export const make = Effect.fnUntraced(function*() {
   return (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>) => {
     const href = address(request.url)
     /** Another navigation has the screen: this one lets go, and says it was stopped. */
-    const superseded = Effect.andThen(releasing(id), abortAttempt(request.info, href))
+    const superseded = Effect.andThen(
+      Effect.andThen(journal.write({ _tag: "NavigationEnded", navigation: id, outcome: "superseded" }), releasing(id)),
+      abortAttempt(request.info, href),
+    )
 
     /** Drawn: the guarded levels it shows are mounted, and whoever asked is told. */
     const settled = (patch: Partial<State>, after: Effect.Effect<unknown>) =>
@@ -50,6 +55,7 @@ export const make = Effect.fnUntraced(function*() {
         // The changes still pending over them too.
         yield* following.catchUp(now().screen)
         yield* optimism.catchUp
+        yield* journal.write({ _tag: "NavigationEnded", navigation: id, outcome: "committed", screen: now().screen._tag })
         yield* settle(request.info, Result.succeed({ _tag: "Committed", href }))
         yield* after
       })

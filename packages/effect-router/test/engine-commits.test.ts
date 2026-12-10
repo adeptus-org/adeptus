@@ -26,6 +26,7 @@ import * as Shown from "../src/core/router/screen/Shown"
 import { LastShown } from "../src/core/router/screen/Shown"
 import { Guarding } from "../src/core/router/session/Branches"
 import { drawsNothing } from "./support/headless"
+import * as JournalWriter from "../src/core/journal/Writer"
 
 const url = new URL("https://app.test/missing")
 
@@ -44,6 +45,7 @@ const standIns = (log: Queue.Queue<string>) => {
       catchUp: (screen) => say(`keys of ${screen.href}`),
     }),
     Layer.succeed(PendingCatchUp, { catchUp: say("pending changes") }),
+    JournalWriter.layer,
     Layer.effect(NavigationOperations, Effect.map(Operations.make(), (real) => ({
       ...real,
       settle: (info: Parameters<typeof real.settle>[0], outcome: Parameters<typeof real.settle>[1]) =>

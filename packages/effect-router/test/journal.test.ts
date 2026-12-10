@@ -1,0 +1,108 @@
+// A router writes what it does to its journal: its navigations, its loaders' calls, its
+// actions' runs and the keys made old, numbered and timed by its clock.
+import { Effect, Fiber, Layer, Schema, Stream } from "effect"
+import { KeyValueStore } from "effect/persistence"
+import { TestClock } from "effect/testing"
+import { describe, expect, it } from "vitest"
+import { Journal, Route, Router } from "../src"
+import { Navigation } from "../src/advanced"
+import type { RouterService, RoutesOfTree } from "../src"
+import { storeLayer } from "./support/defaults"
+import { headless } from "./support/headless"
+
+function fixture() {
+  const server = { count: 0 }
+  const counter = Route.define({
+    id: "counter",
+    key: () => "counter",
+    staleTime: "1 hour",
+    load: () => Effect.suspend(() => Effect.as(Effect.sleep("20 millis"), server.count)),
+    actions: ({ action }) => ({
+      bump: action({ run: () => Effect.sync(() => ++server.count), invalidates: () => ["counter"] }),
+    }),
+  })
+  const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+  return Route.tree([{ path: "/counter", route: counter }, { path: "/", route: home }])
+}
+type R = RoutesOfTree<ReturnType<typeof fixture>>
+
+const run = <A>(journal: Journal.RouterJournal, body: (router: RouterService<R>) => Effect.Effect<A, unknown>) => {
+  const program = Effect.gen(function*() {
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    const memory = yield* Navigation.makeMemory("https://app.test/")
+    const router = yield* Router.make({ routes: fixture() }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    yield* Effect.sleep("50 millis")
+    return yield* body(router)
+  })
+  const services = storeLayer.pipe(
+    Layer.provideMerge(KeyValueStore.layerMemory),
+    Layer.merge(headless),
+    Layer.provideMerge(TestClock.layer()),
+    Layer.merge(Layer.succeed(Journal.RouterJournal, journal)),
+  )
+  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
+}
+
+const bump = () => {
+  const data = new FormData()
+  data.set("intent", "bump")
+  return data
+}
+
+describe("the router's journal", () => {
+  it("tells a navigation, its loader and an action's run, in order", async () => {
+    const journal = Journal.makeMemory()
+    await run(journal, (router) =>
+      Effect.gen(function*() {
+        yield* router.navigate("/counter")
+        yield* router.submit("/counter", bump())
+        yield* Effect.sleep("100 millis")
+      }))
+    const events = journal.events()
+    // Numbered from 1, with no gap, and timed by the test clock.
+    expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index + 1))
+    const seen = events.map((event) => event._tag === "NavigationStarted" || event._tag === "NavigationEnded"
+      ? `${event._tag}:${event.navigation}`
+      : event._tag)
+    expect(seen).toContain("LoaderStarted")
+    const navigation = events.find((event) => event._tag === "NavigationStarted" && event.href === "/counter")
+    expect(navigation).toMatchObject({ kind: "push" })
+    const ended = events.find((event) => event._tag === "NavigationEnded" && navigation?._tag === "NavigationStarted" && event.navigation === navigation.navigation)
+    expect(ended).toMatchObject({ outcome: "committed", screen: "Ready" })
+    const loads = events.filter((event) => event._tag === "LoaderEnded" && event.route === "counter")
+    expect(loads[0]).toMatchObject({ outcome: "success", millis: 20 })
+    expect(events.filter((event) => event._tag === "ActionRun").map((event) => event._tag === "ActionRun" && event.status))
+      .toEqual(["pending", "done"])
+    expect(events.find((event) => event._tag === "KeysExpired")).toMatchObject({ cause: "explicit", keys: expect.arrayContaining(["counter"]) })
+    // After the run, the screen's loader is called again for what it made old.
+    expect(loads.length).toBe(2)
+  })
+
+  it("every event encodes to JSON and decodes back", async () => {
+    const journal = Journal.makeMemory()
+    await run(journal, (router) => router.navigate("/counter"))
+    const codec = Schema.toCodecJson(Journal.RouterEvent)
+    for (const event of journal.events()) {
+      const encoded = JSON.parse(JSON.stringify(Schema.encodeSync(codec)(event)))
+      expect(Schema.decodeUnknownSync(codec)(encoded)).toEqual(event)
+    }
+  })
+
+  it("a ring buffer keeps the last events, and a fanout writes to each journal", async () => {
+    const small = Journal.makeMemory({ size: 2 })
+    const all = Journal.makeMemory()
+    await run(Journal.fanout(small, all, Journal.noop), (router) => router.navigate("/counter"))
+    expect(small.events().map((event) => event.seq)).toEqual(all.events().slice(-2).map((event) => event.seq))
+  })
+
+  it("a streaming journal is heard as a stream", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const streaming = yield* Journal.makeStreaming
+      const heard = yield* Effect.forkScoped(Stream.runCollect(Stream.take(streaming.events, 2)))
+      yield* Effect.yieldNow
+      streaming.record({ _tag: "KeysExpired", seq: 1, at: 0, cause: "explicit", keys: ["a"] })
+      streaming.record({ _tag: "KeysExpired", seq: 2, at: 0, cause: "dependency", keys: ["b"] })
+      const events = yield* Fiber.join(heard)
+      expect(Array.from(events).map((event) => event.seq)).toEqual([1, 2])
+    }))))
+})

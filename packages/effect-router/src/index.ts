@@ -98,3 +98,5 @@ export * as Query from "./core/query/Query"
 export * as Session from "./core/Session"
 
 export { FormAction, FormRequestError } from "./core/route/FormAction"
+/** What a router did, as events a journal hears: for devtools and tests. */
+export * as Journal from "./core/journal/index"
