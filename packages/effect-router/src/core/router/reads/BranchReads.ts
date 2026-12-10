@@ -102,7 +102,10 @@ export const make = Effect.fnUntraced(function*() {
       // Drawn with the changes still pending over it: never the base first.
       const data = yield* shownOver(key, answer.data)
       const { resources, loads } = yield* bindResources(layout, url, data, Option.none(), early)
-      const screen: LayoutScreen = { routeId: layout.route.id, key, params: layout.params, search: layout.search, data, resources }
+      const screen: LayoutScreen = {
+        routeId: layout.route.id, key, params: layout.params, search: layout.search, data, resources,
+        scoped: layout.route.guards.length > 0,
+      }
       // Loaded again behind it when stale; the cache's change reaches the layout.
       const again = Bool.match(loadedAgain[answer.source], {
         onTrue: () => [keepShown(Effect.flatMap(read(layout, url, Option.none(), true),

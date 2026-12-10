@@ -58,6 +58,10 @@ export const told = (shown: Content, next: Content): Option.Option<Content> =>
 export const MountedLayout = Schema.Struct({
   routeId: LayoutScreen.fields.routeId,
   key: LayoutScreen.fields.key,
+  /** What it was drawn for, when its level holds services: see `sameLayout`. */
+  scoped: LayoutScreen.fields.scoped,
+  params: LayoutScreen.fields.params,
+  search: LayoutScreen.fields.search,
   /** Drawn without its view, whose module was not there: to be replaced once it is. */
   standIn: Schema.Boolean,
 })

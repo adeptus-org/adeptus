@@ -54,8 +54,8 @@ const never = Views.lazy<never>(() => new Promise<never>(() => undefined))
 
 // Screens ----------------------------------------------------------------------
 
-const layout = (routeId: string, key = routeId, data: unknown = routeId): LayoutScreen =>
-  ({ routeId, key, params: {}, search: {}, data, resources: {} })
+const layout = (routeId: string, key = routeId, data: unknown = routeId, scoped = false, search: Record<string, unknown> = {}): LayoutScreen =>
+  ({ routeId, key, params: {}, search, data, resources: {}, scoped })
 const search = {}
 const resources = {}
 const ready = (screenId: number, routeId: string, layouts: ReadonlyArray<LayoutScreen> = [], data: unknown = "data"): ScreenData =>
@@ -69,7 +69,8 @@ const invalid: ScreenData = {
 }
 
 const nothing: Mounted = { levels: [], page: Option.none(), frame: Option.none() }
-const level = (routeId: string, standIn = false) => ({ routeId, key: routeId, standIn })
+const level = (routeId: string, standIn = false, scoped = false, search: Record<string, unknown> = {}) =>
+  ({ routeId, key: routeId, standIn, scoped, params: {}, search })
 const content = (screen: ScreenData) =>
   screen._tag === "Ready" ? Option.some({ data: screen.data, resources: screen.resources, search: screen.search }) : Option.none()
 const showing = (screen: ScreenData, levels: Mounted["levels"] = []): Mounted =>
@@ -84,6 +85,14 @@ describe("which layouts stay", () => {
     expect(keptLayouts([level("app"), level("team")], [layout("app")], views)).toBe(1)
     expect(keptLayouts([level("app")], [layout("app", "another key")], views)).toBe(0)
     expect(keptLayouts([], [layout("app")], views)).toBe(0)
+  })
+
+  it("keeps a layout whose level holds services only for the same params and query", () => {
+    // Its level's scope is kept for them: a new query is a new scope, so a new view.
+    expect(keptLayouts([level("app", false, true, { tab: "a" })], [layout("app", "app", "app", true, { tab: "a" })], views)).toBe(1)
+    expect(keptLayouts([level("app", false, true, { tab: "a" })], [layout("app", "app", "app", true, { tab: "b" })], views)).toBe(0)
+    // One that holds none stays while its key does, whatever its query.
+    expect(keptLayouts([level("app", false, false, { tab: "a" })], [layout("app", "app", "app", false, { tab: "b" })], views)).toBe(1)
   })
 
   it("keeps a stand-in only while its view is still not there", () => {

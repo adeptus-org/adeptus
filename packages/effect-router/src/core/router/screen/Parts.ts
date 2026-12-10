@@ -1,13 +1,18 @@
-import { Array as Arr, Boolean as Bool, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Equal, Option } from "effect"
 import type { ScreenId } from "../../Ids"
 import { layoutsOf, Screen } from "./State"
 import type { Found, LayoutScreen, Part, ReadyData, ResourceShown, ScreenData, Source } from "./State"
 
 // The parts of a screen that hold data of their own (its page, its layouts), found and changed.
 
-/** A layout stays mounted while its route and data key stay at the same depth. */
-type LayoutIdentity = Pick<LayoutScreen, "routeId" | "key">
-export const sameLayout = (a: LayoutIdentity, b: LayoutIdentity) => a.routeId === b.routeId && a.key === b.key
+/** A layout stays mounted while its route and data key stay at the same depth. One
+ * whose level holds services stays only for the same params and query too: the
+ * router keeps that level's scope for them (`Branches`), so a view kept past a new
+ * scope would hold services already released. */
+type LayoutIdentity = Pick<LayoutScreen, "routeId" | "key" | "scoped" | "params" | "search">
+export const sameLayout = (a: LayoutIdentity, b: LayoutIdentity) =>
+  a.routeId === b.routeId && a.key === b.key && a.scoped === b.scoped &&
+  (!a.scoped || (Equal.equals(a.params, b.params) && Equal.equals(a.search, b.search)))
 export const sameLayouts = Arr.makeEquivalence(sameLayout)
 
 /** The page of a screen that has its data. */

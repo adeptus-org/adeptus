@@ -185,7 +185,10 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
           })
           const inner = markedIn(drawn.node, outletMark, layout.routeId)
           place(into, drawn.node)
-          return { own, routeId: layout.routeId, key: layout.key, standIn: drawn.standIn, outlet: inner, content: contentOf(layout) }
+          return {
+            own, routeId: layout.routeId, key: layout.key, scoped: layout.scoped, params: layout.params, search: layout.search,
+            standIn: drawn.standIn, outlet: inner, content: contentOf(layout),
+          }
         })
       )
 
