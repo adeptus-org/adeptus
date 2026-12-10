@@ -84,7 +84,7 @@ type TemplateResources<R extends AnyRoute> = R extends AnyRoute
   ? { readonly [K in keyof ReadyProps<R>["resources"]]: RefOf<ReadyProps<R>["resources"][K]> }
   : never
 
-export type TemplatePage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "dataKey" | "params" | "search" | "url" | "href"> & {
+export type TemplatePage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "dataKey" | "params" | "search" | "url" | "href" | "under"> & {
   readonly resources: TemplateResources<R>
 }
 

@@ -1,11 +1,11 @@
-import type { Effect, Option, SubscriptionRef } from "effect"
-import { Context, Match, Predicate, Schema } from "effect"
+import type { Effect, SubscriptionRef } from "effect"
+import { Context, Match, Option, Predicate, Schema } from "effect"
 import type { Source } from "../../core/query/Query"
 import type { CacheKey } from "../../core/store/Store"
 import type { InvalidRouteParams, InvalidSearch, LoadError, ViewUnavailable } from "../../core/errors"
 import { RouteId } from "../../core/Ids"
 import { ActionStatus } from "../../core/route/Route"
-import type { Values } from "../../core/route/Route"
+import { Values } from "../../core/route/Schemas"
 import type { AnyRoute, DataOf, HrefBuilder, LinkStatus, ParamsOf, ResourcesOf, SearchOf } from "../../core/route/Route"
 import { RenderId, ViewScope } from "../Markers"
 
@@ -113,8 +113,31 @@ export interface ViewTools<out H extends Host = Host> {
 export const PageInfo = Schema.Struct({
   routeId: Schema.NullOr(RouteId),
   href: Schema.String,
+  /** Its params, decoded with its route's schema: none, for an address no route has
+   * or one whose params do not decode. */
+  params: Values,
 })
 export type PageInfo = typeof PageInfo.Type
+
+/** The page a screen shows, as the views around it are told of it. */
+export const pageInfoOf = (screen: { readonly routeId: RouteId | null; readonly href: string; readonly params?: Values }): PageInfo =>
+  ({ routeId: screen.routeId, href: screen.href, params: screen.params ?? {} })
+
+/**
+ * The params of the page under a layout, when it is `route`'s, typed by it:
+ *
+ * ```ts
+ * Page.template(scene, (page, ui) =>
+ *   Option.match(Page.paramsOf(page.under, product), {
+ *     onNone: () => ui.el("div", {}),
+ *     onSome: ({ slug }) => Backdrop(ui, { slug }),
+ *   }))
+ * ```
+ *
+ * None when another route's page is under it.
+ */
+export const paramsOf = <P extends Schema.Top>(under: PageInfo, route: { readonly id: string; readonly params: P }): Option.Option<P["Type"]> =>
+  Option.filter(Option.liftPredicate(under.params, Schema.is(route.params)), () => under.routeId === route.id)
 
 /** Sends a form again as it was sent. A function, which a schema can only tell is one. */
 const Retry = Schema.declare((value): value is () => void => Predicate.isFunction(value))
@@ -155,6 +178,11 @@ export interface ViewData<in out Params, in out Data, in out Res, in out Search 
    * are the component's to say, so nothing can be read off this one by its type. They
    * last as long as the view is on screen. */
   readonly services: Context.Context<never>
+  /** The page on screen under this view: a layout's child, a page's own self. What a
+   * layout draws of its child (which tab is on, whose backdrop) is read here, and a
+   * template is described again when another page is drawn under it. A view of its own
+   * code is given the one it was mounted with, and each one after through `onPage`. */
+  readonly under: PageInfo
   /** Called when the same screen changes in place: a resource arrived, the data was
    * loaded again or changed, or only its query changed (`?open=notes`), which keeps
    * the screen, its focus and its scroll. */
@@ -273,6 +301,7 @@ export const ServerViewInput = Schema.Union([
     data: Schema.Unknown,
     dataKey: Schema.Unknown,
     resources: Schema.Unknown,
+    under: PageInfo,
   }),
   Schema.TaggedStruct("Frame", { ...common, params: Schema.Unknown, search: Schema.Unknown }),
   Schema.TaggedStruct("Failed", { ...common, error: Schema.Unknown, retry: Schema.Option(Fn<() => void>()) }),

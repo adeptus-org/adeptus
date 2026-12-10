@@ -6,6 +6,7 @@ import type { ViewRendererShape } from "../DomView"
 import { sameLayout } from "../../core/router/screen/Parts"
 import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../../core/router/screen/State"
 import type { CacheKey } from "../../core/store/Store"
+import { pageInfoOf } from "../../renderer/view/View"
 import type { View } from "../../renderer/view/View"
 import type { AnyFrameProps, AnyReadyProps, ViewTools } from "../DomView"
 import type { Slot } from "../../screen/view/View"
@@ -162,6 +163,7 @@ const drawReady = <E>(screen: ReadyData, views: Lookup, fallbacks: Fallbacks<E>,
             data: screen.data,
             resources: screen.resources,
             services: services(screen),
+            under: pageInfoOf(screen),
             onUpdate,
           }
           return renderer.mount(view, props, adopt)

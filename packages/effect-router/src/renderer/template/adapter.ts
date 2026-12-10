@@ -1,4 +1,5 @@
-import { Boolean as Bool, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Result, Schema } from "effect"
+import { Boolean as Bool, Effect, Equal, Match, MutableHashMap, MutableRef, Option, Predicate, Result, Schema } from "effect"
+import { constVoid } from "effect/Function"
 import type { View } from "../view/View"
 import type { AnyReadyProps, ViewTools } from "../../dom/DomView"
 import type { ServerView, ServerViewInput, ServerViewTarget } from "../view/ViewRenderer"
@@ -27,23 +28,34 @@ const atEdge = <A, E>(result: Result.Result<A, E>): A => Result.getOrThrow(resul
 
 /**
  * Mounts a template over the server's HTML for it, if the document has it, or anew;
- * a ready view's is described again each time its route changes in place. Its kept
- * branches belong to its data and query: another of either draws every region again.
+ * a ready view's is described again each time its route changes in place, and each
+ * time another page is drawn under it. Its kept branches belong to its data and query:
+ * another of either draws every region again.
  */
 const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown>, props: P, adopt: Option.Option<Element>): Node => {
   const cache: BranchCache = MutableHashMap.empty()
   const writing: Writing = { render: renderOf(adopt), prefix: scopeOf(adopt), cache: Option.some(cache) }
   const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)
   for (const ready of Option.toArray(Option.liftPredicate(props, follows))) {
-    const last = MutableRef.make({ data: ready.data, search: ready.search })
+    /** What the template was last described with, of what changes while it is mounted. */
+    const shown = MutableRef.make({ data: ready.data, resources: ready.resources, search: ready.search, under: ready.under })
+    /** Describes it again with what changed, while it is on screen. */
+    const again = (next: Partial<typeof shown.current>, changedInputs: boolean) =>
+      Bool.match(props.signal.aborted, {
+        onTrue: constVoid,
+        onFalse: () => {
+          MutableRef.set(shown, { ...MutableRef.get(shown), ...next })
+          mounted.update(atEdge(describe(view.describe({ ...props, ...MutableRef.get(shown) }), writing)).node, changedInputs)
+        },
+      })
     ready.onUpdate((next) => {
-      if (props.signal.aborted) return
-      const was = MutableRef.get(last)
+      const was = MutableRef.get(shown)
       const changed = was.data !== next.data || was.search !== next.search
-      Bool.match(changed, { onTrue: () => MutableHashMap.clear(cache), onFalse: () => undefined })
-      MutableRef.set(last, { data: next.data, search: next.search })
-      mounted.update(atEdge(describe(view.describe({ ...props, ...next }), writing)).node, changed)
+      Bool.match(changed, { onTrue: () => MutableHashMap.clear(cache), onFalse: constVoid })
+      again(next, changed)
     })
+    // Told now too, with the page it was just described with: only another is drawn.
+    ready.onPage((under) => Bool.match(Equal.equals(MutableRef.get(shown).under, under), { onTrue: constVoid, onFalse: () => again({ under }, false) }))
   }
   return mounted.root
 }

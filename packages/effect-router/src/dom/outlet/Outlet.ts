@@ -9,7 +9,8 @@ import { lookupFor } from "../../screen/view/ViewRegistry"
 import type { ForeignViews } from "../../screen/page/Page"
 import { end, ended, mountWithListeners } from "../view/ViewListeners"
 import type { Listeners } from "../view/ViewListeners"
-import { pageInfo } from "../view/ViewStatus"
+import { pageInfoOf } from "../../renderer/view/View"
+import type { PageInfo } from "../../renderer/view/View"
 import type { ScreenShown } from "../view/ViewStatus"
 import { toolsFor } from "../view/ViewTools"
 import { viewKeys } from "../../core/router/reads/Addresses"
@@ -165,7 +166,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       })
     }
 
-    const mountLayout = (layout: LayoutScreen, href: string, into: HTMLElement): Result.Result<Level<Rt>, unknown> =>
+    const mountLayout = (layout: LayoutScreen, under: PageInfo, into: HTMLElement): Result.Result<Level<Rt>, unknown> =>
       mountWithListeners((own) =>
         Result.try(() => {
           // A layout whose module is not here is drawn as nothing around its pages: a
@@ -178,13 +179,14 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
             onSome: (view): LayoutDrawn => ({
               standIn: false,
               node: renderer.mount(view, {
-                ...withChildSlot(tools(href, own), "outlet"),
-                dataKey: dataKey(layout, new URL(href, dom.base())),
+                ...withChildSlot(tools(under.href, own), "outlet"),
+                dataKey: dataKey(layout, new URL(under.href, dom.base())),
                 params: layout.params,
                 search: layout.search,
                 data: layout.data,
                 resources: layout.resources,
                 services: servicesOf(layout),
+                under,
                 onUpdate: (listener) => own.updates.push(listener),
               }, adoptFrom(Option.some(into), "layout", layout.routeId)),
             }),
@@ -200,11 +202,11 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
 
     /** Mounts the layouts the screen has besides those on screen, each inside the one
      * before it. Stops at the first whose view throws, with those mounted by then. */
-    const mountLevels = (on: OnScreen<Rt>, layouts: ReadonlyArray<LayoutScreen>, href: string): Applied<Rt> => {
+    const mountLevels = (on: OnScreen<Rt>, layouts: ReadonlyArray<LayoutScreen>, under: PageInfo): Applied<Rt> => {
       const start: Applied<Rt> = Result.succeed(on)
       return Arr.reduce(layouts, start, (applied, layout) =>
         Result.flatMap(applied, (so) =>
-          Result.mapBoth(mountLayout(layout, href, targetOf(so.levels)), {
+          Result.mapBoth(mountLayout(layout, under, targetOf(so.levels)), {
             onSuccess: (level): OnScreen<Rt> => ({ ...so, levels: [...so.levels, level] }),
             onFailure: (error): Stopped<Rt> => ({ shown: so, error }),
           })
@@ -292,7 +294,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
         Result.try(() => {
           outlet.dataset.route = screen.routeId ?? "none"
           for (const level of next.levels) {
-            for (const listener of level.own.pages) listener(pageInfo(screen))
+            for (const listener of level.own.pages) listener(pageInfoOf(screen))
           }
           onScreen(outlet)
         }),
@@ -323,7 +325,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
             frame: FramePlan.match(mounting.frame, { Keep: () => on.frame, None: () => Option.none(), Mount: () => Option.none() }),
             page: Option.some({ screenId: screen.screenId, own: ended(), content: Option.none() }),
           }
-          return mountLevels(left, mounting.layouts.slice(mounting.kept), screen.href).pipe(
+          return mountLevels(left, mounting.layouts.slice(mounting.kept), pageInfoOf(screen)).pipe(
             Result.tap((leveled) => nameMoving(leveled.levels)),
             Result.flatMap((leveled) => mountPage(leveled, screen, mounting)),
             Result.flatMap((next) => announce(next, screen)),

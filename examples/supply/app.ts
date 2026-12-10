@@ -160,7 +160,8 @@ function mountProductScene(scene: HTMLElement, tools: ViewTools, signal: AbortSi
 }
 const productSceneView = Page.template(productScene, (page, ui) => {
   const { el } = ui
-  const slug = page.url.pathname.split("/")[2]
+  // The product drawn under the scene, by its own route's params.
+  const slug = Option.getOrUndefined(Option.map(Page.paramsOf(page.under, product), params => params.slug))
   return el("section", { class: "sy-product-scene", ref: mountProductScene },
     ProductBackdrop(ui, { data: page.data, slug }),
     el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true" }),

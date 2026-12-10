@@ -256,6 +256,7 @@ it("a component that follows refs draws no resource's region: said as an invalid
   const root = view.describe({
     url, href: () => "/regions", services, params: {}, search: {}, data: "data",
     dataKey: route.cacheKey({ params: {}, url }), resources: { words: { _tag: "Loading" } },
+    under: { routeId: route.id, href: "/regions", params: {} },
   })
   const described = describeTemplate(root, { render: Option.none(), prefix: "", cache: Option.none() })
   expect(Result.isFailure(described) && described.failure.reason).toBe("RegionInComponent")
