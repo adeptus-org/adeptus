@@ -363,14 +363,14 @@ function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: Abort
     root.dataset.cameraProduct = tile.dataset.product!
     focus(true)
   })
-  tools.document.addEventListener("click", event => {
-    const target = (event.target as Element).closest<HTMLAnchorElement>("a[href]")
-    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
-      target?.pathname !== "/" || !selected) return
+  // The product closes onto the home: where its object is now is where it flies back from,
+  // whatever closed it (its link, Back, Escape).
+  tools.beforePage(next => {
+    if (next.routeId !== "home" || !selected) return
     const slug = selected.dataset.product!
     const art = artworkAt(root).get(slug)
     if (art) MutableRef.set(memory.closing, Option.some({ slug, zoom: camera.zoom, art }))
-  }, { capture: true, signal })
+  })
   // A template ref can run before the layout is attached to the document.
   // The first measurement also covers adoption of server-rendered product pages.
   const observer = new ResizeObserver(() => {

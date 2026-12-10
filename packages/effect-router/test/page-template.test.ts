@@ -30,7 +30,7 @@ const fixture = (resources: Props["resources"]) => {
     data: "title", resources, params: {}, search: {}, document, url, signal: controller.signal,
     dataKey: route.cacheKey({ params: {}, url }), under: { routeId: route.id, href: "/", params: {} },
     href: () => "/", onUpdate: (run) => { update = run },
-    linkState: () => {}, navigate: () => {}, back: () => {}, forward: () => {}, urlAt: () => Option.none(), actionState: () => {}, submitState: () => {}, onPage: () => {},
+    linkState: () => {}, navigate: () => {}, back: () => {}, forward: () => {}, urlAt: () => Option.none(), actionState: () => {}, submitState: () => {}, onPage: () => {}, beforePage: () => undefined,
     retryResource: () => undefined, run: () => undefined, follow: () => undefined, services: Context.empty(), store: { update: () => {}, invalidate: () => {} },
   }
   return { props, update: (next: Props["resources"], data = props.data) => update({ ...props, data, resources: next }), close: () => controller.abort() }

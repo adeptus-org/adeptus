@@ -81,6 +81,11 @@ export interface ViewTools<out H extends Host = Host> {
   /** Calls `listener` now and whenever another page is drawn under this view: how a
    * layout knows which of its children is on screen, to mark its tab, say. */
   readonly onPage: (listener: (page: PageInfo) => void) => void
+  /** Calls `listener` just before another page is drawn while this view is on screen,
+   * with the page that comes: the document is still as the reader left it. What a view
+   * does to remember what the next screen goes on from (where things are, what has the
+   * focus), whatever started the navigation: a link, Back, the app. Not called now. */
+  readonly beforePage: (listener: (next: PageInfo) => void) => void
   /** Re-read a mounted resource without reloading its route or sibling resources. */
   readonly retryResource: <Args>(query: Pick<Source<Args, unknown, unknown, never>, "keyOfEffect">, args: NoInfer<Args>) => void
   /** The services this view is drawn with: the app's, for a view of a state that has no

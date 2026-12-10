@@ -47,10 +47,12 @@ export interface Listeners<Rt extends AnyRoute> {
   readonly lifetime: AbortController
   readonly updates: Array<Update>
   readonly pages: Set<PageListener>
+  /** Told just before another page is drawn. */
+  readonly leaves: Set<PageListener>
   readonly watches: Set<Watch<Rt>>
 }
 
-const listeners = <Rt extends AnyRoute>(): Listeners<Rt> => ({ lifetime: new AbortController(), updates: [], pages: new Set(), watches: new Set() })
+const listeners = <Rt extends AnyRoute>(): Listeners<Rt> => ({ lifetime: new AbortController(), updates: [], pages: new Set(), leaves: new Set(), watches: new Set() })
 
 /** The listeners of a view that is not on screen: nothing reaches them. */
 export const ended = <Rt extends AnyRoute>(): Listeners<Rt> => {
