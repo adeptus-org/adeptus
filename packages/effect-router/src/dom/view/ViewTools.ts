@@ -88,6 +88,12 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
           whole.onEnd(() => { own.pages.delete(tell) })
           listener(pageInfoOf(router.snapshot().screen))
         }),
+      beforePage: (listener) =>
+        whole.while(() => {
+          const tell = (page: Parameters<typeof listener>[0]) => listener(page)
+          own.leaves.add(tell)
+          whole.onEnd(() => { own.leaves.delete(tell) })
+        }),
       retryResource: (query, args) =>
         whole.while(() => {
           // Its key may take a while to say: asked again by then, the view may be gone.

@@ -57,7 +57,7 @@ export const objectOutlet = <R extends AnyRoute>(
     linkState: () => undefined,
     navigate: () => undefined, back: () => undefined, forward: () => undefined, urlAt: () => Option.none(),
     actionState: () => undefined,
-    onPage: () => undefined,
+    onPage: () => undefined, beforePage: () => undefined,
     retryResource: () => undefined,
     run: () => undefined,
     follow: () => undefined,

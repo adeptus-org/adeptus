@@ -301,6 +301,14 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
         { onSuccess: () => next, onFailure: (error): Stopped<Rt> => ({ shown: next, error }) },
       )
 
+    /** Says another page is about to be drawn, to every view on screen: `beforePage`. */
+    const foretell = (on: OnScreen<Rt>, screen: ScreenShown): Result.Result<void, unknown> =>
+      Result.try(() => {
+        for (const { own } of viewsOn(on)) {
+          for (const listener of own.leaves) listener(pageInfoOf(screen))
+        }
+      })
+
     /** Does what was decided: what is on screen, and the plan, to what is on screen next. */
     const apply = (on: OnScreen<Rt>, screen: ScreenShown, planned: Plan): Applied<Rt> =>
       Plan.match(planned, {
@@ -318,6 +326,8 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
             None: () => on.frame,
             Mount: () => on.frame,
           })
+          // Told while the document is still as the reader left it: what goes, and what stays.
+          const foretold = foretell(on, screen)
           end([...on.levels.slice(mounting.kept), ...Option.toArray(on.page), ...Option.toArray(leaving)])
           // What is on screen if nothing more gets drawn: the page of this screen, ended.
           const left: OnScreen<Rt> = {
@@ -325,7 +335,8 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
             frame: FramePlan.match(mounting.frame, { Keep: () => on.frame, None: () => Option.none(), Mount: () => Option.none() }),
             page: Option.some({ screenId: screen.screenId, own: ended(), content: Option.none() }),
           }
-          return mountLevels(left, mounting.layouts.slice(mounting.kept), pageInfoOf(screen)).pipe(
+          return Result.mapError(foretold, (error): Stopped<Rt> => ({ shown: left, error })).pipe(
+            Result.flatMap(() => mountLevels(left, mounting.layouts.slice(mounting.kept), pageInfoOf(screen))),
             Result.tap((leveled) => nameMoving(leveled.levels)),
             Result.flatMap((leveled) => mountPage(leveled, screen, mounting)),
             Result.flatMap((next) => announce(next, screen)),

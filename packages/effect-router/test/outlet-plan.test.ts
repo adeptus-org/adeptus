@@ -41,7 +41,7 @@ const tools: ViewTools = {
   href: () => "/",
   actionState: () => undefined,
   submitState: () => undefined,
-  onPage: () => undefined,
+  onPage: () => undefined, beforePage: () => undefined,
   retryResource: () => undefined, run: () => undefined, follow: () => undefined, store: { update: () => undefined, invalidate: () => undefined },
 }
 const kit: PageKit = { dataKey: (part) => cacheKey(part.key, Schema.Unknown), tools, reload: () => undefined, onUpdate: () => undefined, adopt: Option.none(), services: () => Context.empty() }
