@@ -105,6 +105,9 @@ export class Navigation extends Context.Service<Navigation, {
   /** Identity of the current entry, including replacement at the same address. */
   readonly currentEntryId: () => EntryId
   readonly currentState: () => unknown
+  /** The address of the entry `delta` steps from the current one (`-1`: where Back
+   * goes), when the history has one there that is this document's. */
+  readonly urlAt: (delta: number) => Option.Option<URL>
   /** How the document itself was reached: a reload, a traversal, a push. */
   readonly activation: () => NavigationKind
   /** Writes the current entry's state. False when the entry could not keep it (a value

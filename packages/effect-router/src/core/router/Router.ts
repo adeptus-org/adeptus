@@ -67,7 +67,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
   Effect.map(makeEngine(options, Effect.context<Services>()), ({ router }) => router)
 
 type InitialRouter<R extends Router<AnyRoute>> =
-  & Pick<R, "firstScreen" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "subscribe" | "link" | "servicesOf" | "services">
+  & Pick<R, "firstScreen" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "subscribe" | "link" | "servicesOf" | "services">
   & Pick<Engine<R>, "readResource">
 
 /** Internal SSR entry point. The request owns the prepared guards and their scope. */
@@ -83,6 +83,9 @@ export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extend
   reload: router.reload,
   retryResource: router.retryResource,
   navigate: router.navigate,
+  back: router.back,
+  forward: router.forward,
+  urlAt: router.urlAt,
   subscribe: router.subscribe,
   link: router.link,
   servicesOf: router.servicesOf,
@@ -275,6 +278,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     }),
     back: Effect.sync(() => backend.traverse(-1)),
     forward: Effect.sync(() => backend.traverse(1)),
+    urlAt: backend.urlAt,
     reload: Effect.sync(() => backend.reload({})),
     retryResource: resources.retryResource,
     servicesOf: (part) => Option.map(liveOwner(part), (owner): Context.Context<never> => branches.servicesFor(owner.found)),

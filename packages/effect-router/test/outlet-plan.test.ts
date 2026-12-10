@@ -37,7 +37,7 @@ const tools: ViewTools = {
   document,
   services: Context.empty(),
   linkState: () => undefined,
-  navigate: () => undefined,
+  navigate: () => undefined, back: () => undefined, forward: () => undefined, urlAt: () => Option.none(),
   href: () => "/",
   actionState: () => undefined,
   submitState: () => undefined,

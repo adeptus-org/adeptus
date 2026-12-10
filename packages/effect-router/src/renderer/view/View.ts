@@ -60,6 +60,14 @@ export interface ViewTools<out H extends Host = Host> {
   /** `history: "replace"` takes the current entry's place: what a page's own state in
    * its query (`?open=notes`) wants, so Back does not walk through every change. */
   readonly navigate: (href: string, options?: { readonly key?: string; readonly history?: "push" | "replace" }) => void
+  /** Back and Forward, as the reader's own. */
+  readonly back: () => void
+  readonly forward: () => void
+  /** The address of the history's entry `delta` steps from this one (`-1`: where Back
+   * goes), when it has one there that is this document's. What a link that closes a
+   * page reads, to go back to where the reader came from when that is one of its own:
+   * `Option.match(tools.urlAt(-1), { onSome: tools.back, onNone: () => tools.navigate("/") })`. */
+  readonly urlAt: (delta: number) => Option.Option<URL>
   /** Calls `listener` now and whenever the latest run of an intent on this page
    * changes, whatever sent it: pending while it runs (with what was sent), its error
    * if it failed. For what one button shows, `submitState`: with two buttons of one
