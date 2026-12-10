@@ -25,6 +25,8 @@ const adapters = new Map([
   ["renderer/template/Description.ts", "template element refs"],
   ["renderer/template/adapter.ts", "template renderer for the DOM host"],
   ["renderer/template/index.ts", "template renderer's Layer for the DOM host"],
+  // The template family's views are typed for the DOM host, the one its renderer draws in.
+  ["renderer/template/Template.ts", "template views typed for the DOM host"],
   // The renderer's entry point: its web names are the DOM host's.
   ["renderer/index.ts", "entry point"],
 ].map(([file, why]) => [join(src, file), why]))

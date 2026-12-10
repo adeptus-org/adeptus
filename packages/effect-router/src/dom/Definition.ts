@@ -5,9 +5,11 @@ import { flatten, rootsOf, sharedRouteIds } from "../core/route/Route"
 import type { RouterOf, ServiceClass } from "../core/router/Router"
 import { InvalidPages } from "../screen/page/Page"
 import { pagesRegistry } from "../screen/view/ViewRegistry"
-import type { PagesOf, Screens, Views, ViewTools } from "./DomView"
+import type { PagesOf, Views, ViewTools } from "./DomView"
+import type { Screens } from "./defaults"
 
-export type { PagesOf, Screens } from "./DomView"
+export type { PagesOf } from "./DomView"
+export type { Screens } from "./defaults"
 
 
 /** Unknown when the pages are under the tree's ids alone; otherwise an object naming

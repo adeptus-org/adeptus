@@ -7,7 +7,6 @@ import type * as Rendering from "../renderer/view/ViewRenderer"
 import type * as Screen from "../screen/view/View"
 import type * as Registry from "../screen/view/ViewRegistry"
 import type * as Fallback from "../screen/view/Fallbacks"
-import type * as Defaults from "../screen/view/defaults"
 import type * as Pages from "../screen/page/Page"
 
 /**
@@ -61,7 +60,5 @@ export type RouteViews<R extends AnyRoute> = Screen.RouteViews<R, ViewTools>
 export type ViewsTable<Rt extends AnyRoute> = Screen.ViewsTable<Rt, ViewTools>
 export type Views<R extends AnyRoute> = Registry.Views<R, ViewTools>
 export type Fallbacks<E = unknown> = Fallback.Fallbacks<E, ViewTools>
-export type Screens<Routes extends AnyRoute> = Defaults.Screens<Routes, ViewTools>
-export type NotFoundProps = Defaults.NotFoundProps<ViewTools>
 export type Spec<R extends AnyRoute> = Pages.Spec<R, ViewTools>
 export type PagesOf<Routes extends AnyRoute> = Pages.PagesOf<Routes, ViewTools>
