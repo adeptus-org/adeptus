@@ -4,8 +4,10 @@ import type { ViewTools } from "./DomView"
 
 /** A page drawn in a document: `screen/page/Page`'s, its views typed by the DOM host.
  * What the web exports as `Page`. */
-export { ForeignViews, InvalidPages, lazy, screen, State, template, Transitions } from "../screen/page/Page"
-export type { Lazy, TemplateAttributes, TemplateElement, TemplateNode, TemplatePage, TemplateScreen, TemplateUI } from "../screen/page/Page"
+export { ForeignViews, InvalidPages, lazy, State, Transitions } from "../screen/page/Page"
+export type { Lazy } from "../screen/page/Page"
+export { screen, template } from "../renderer/template/Template"
+export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, Attributes as TemplateAttributes } from "../renderer/template/Template"
 
 export type Spec<R extends AnyRoute> = Base.Spec<R, ViewTools>
 export type Props<R extends AnyRoute, S extends Base.State> = Base.Props<R, S, ViewTools>
