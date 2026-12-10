@@ -10,7 +10,8 @@ import { isForm, isSubmitter } from "../../renderer/Nodes"
 import { Dom } from "../Dom"
 import type { Content } from "../outlet/OutletPlan"
 import { withLifetime } from "../../renderer/view/View"
-import type { PageInfo, SubmitStatus, ViewTools } from "../../renderer/view/View"
+import type { PageInfo, SubmitStatus } from "../../renderer/view/View"
+import type { ViewTools } from "../DomView"
 
 /** A view can observe any route. Read the state as the router's schema has it,
  * which is the value the router keeps, before the routes type it. */

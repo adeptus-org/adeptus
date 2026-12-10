@@ -28,14 +28,26 @@ export interface LinkStateOptions {
 /** Internal to the web renderer. An element ref can disappear while its page stays mounted. */
 export const withLifetime = Symbol("ViewTools.withLifetime")
 
-/** What every view is given besides its own data. */
-export interface ViewTools {
-  readonly [withLifetime]?: (signal: AbortSignal) => ViewTools
+/**
+ * What a host draws with, as types only: the node a view of its own code returns, and
+ * the element an element ref is. The browser's is `dom/`'s `DomHost`; a test's, or a
+ * native one, is another. Nothing here names one: what a view is does not depend on
+ * where it is drawn.
+ */
+export interface Host {
+  readonly node: unknown
+  readonly element: unknown
+}
+
+/** What every view is given besides its own data, whatever host draws it. A host adds
+ * its own tools to these (the browser's `DomViewTools`: its document, a button's state). */
+export interface ViewTools<out H extends Host = Host> {
+  /** The host the view is drawn for: a type, never a value. */
+  readonly "~host"?: H
+  readonly [withLifetime]?: (signal: AbortSignal) => ViewTools<H>
   readonly url: URL
   /** Aborted when this view, or the element ref receiving these tools, is unmounted. */
   readonly signal: AbortSignal
-  /** The browser document used for imperative views and element refs. */
-  readonly document: Document
   /** Calls `listener` now and whenever the state of a link changes, for as long
    * as the view is on screen. */
   readonly linkState: (href: string, listener: (state: LinkStatus) => void, options?: LinkStateOptions) => void
@@ -47,11 +59,6 @@ export interface ViewTools {
    * if it failed. For what one button shows, `submitState`: with two buttons of one
    * intent, this speaks for both. */
   readonly actionState: (intent: string, listener: (state: ActionStatus) => void) => void
-  /** Calls `listener` now and whenever the action sent by this element (a button,
-   * or a form submitted with no button) changes: `Pending`, or `Failed` with what to
-   * tell and `retry`, which sends the form again with the same button. The element says
-   * so by itself too, in `aria-busy` and `data-router-action`. */
-  readonly submitState: (element: Element, listener: (state: SubmitStatus) => void) => void
   /** A route's address in the app this view is mounted in, from its params and
    * `{ search }`, typed by the route: `props.href(project, { id })`. The route may be
    * any feature's, imported without the app; one the app does not mount throws
@@ -93,10 +100,17 @@ export const SubmitStatus = Schema.Union([
 ]).pipe(Schema.toTaggedUnion("_tag"))
 export type SubmitStatus = typeof SubmitStatus.Type
 
-/** Invariant in each of its types: only invariance keeps a view from asking for
- * more than its route gives it, whether it is written in the table or passed by
- * name. */
-export interface ViewProps<in out Params, in out Data, in out Res, in out Search = {}> extends ViewTools {
+/** The host a view's props are for, and so the node it returns: none said, nothing known. */
+type HostOf<P> = NonNullable<(P & ViewTools)["~host"]>
+/** The node a view of its own code returns, by the host its props are for. */
+export type NodeOf<P> = HostOf<P>["node"]
+/** The element an element ref is, by the host its props are for. */
+export type ElementOf<P> = HostOf<P>["element"]
+
+/** A route's own input to its `ready` view. Invariant in each of its types: only
+ * invariance keeps a view from asking for more than its route gives it, whether it is
+ * written in the table or passed by name. */
+export interface ViewData<in out Params, in out Data, in out Res, in out Search = {}> {
   /** The store key for `data` (the route's `key`), typed by it. */
   readonly dataKey: CacheKey<Data>
   readonly params: Params
@@ -110,7 +124,11 @@ export interface ViewProps<in out Params, in out Data, in out Res, in out Search
   readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly search: Search }) => void) => void
 }
 
-export interface ErrorViewProps<out E> extends ViewTools {
+/** What a `ready` view is given: a host's tools, with its route's input. */
+export type ViewProps<Params, Data, Res, Search = {}, T extends ViewTools = ViewTools> = T & ViewData<Params, Data, Res, Search>
+
+/** Why a route failed, as its `error` view is told. */
+export interface ErrorData<out E> {
   /** `ViewUnavailable` only reaches the app's own `errorView`: a route's view that
    * could not be loaded is drawn by it. */
   readonly error: LoadError<E> | InvalidRouteParams | InvalidSearch | ViewUnavailable
@@ -118,10 +136,14 @@ export interface ErrorViewProps<out E> extends ViewTools {
   readonly retry: Option.Option<() => void>
 }
 
+/** What an `error` view is given: a host's tools, with why its route failed. */
+export type ErrorViewProps<E, T extends ViewTools = ViewTools> = T & ErrorData<E>
+
 // What a view is ----------------------------------------------------------------
 
-/** A function that draws a view's DOM by itself: what an app writes for an imperative view. */
-export type Draw<Props> = (props: Props) => Node
+/** A function that draws a view by itself, returning its host's node: what an app
+ * writes for an imperative view. */
+export type Draw<Props> = (props: Props) => NodeOf<Props>
 
 /** Which renderer describes a view: the family's own name (`effect-router/template`). */
 export const RendererFamily = Schema.NonEmptyString.pipe(Schema.brand("RendererFamily"))
@@ -174,15 +196,15 @@ export const viewOf = <Props>(given: View<Props> | Draw<Props>): View<Props> =>
   )
 
 /** What a route's `ready` view is given. */
-export type ReadyProps<R extends AnyRoute> = ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, SearchOf<R>>
+export type ReadyProps<R extends AnyRoute, T extends ViewTools = ViewTools> = ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, SearchOf<R>, T>
 /** What its `loading` and `frame` views are given: its params and query, before any data. */
-export type FrameProps<R extends AnyRoute> = ViewTools & { readonly params: ParamsOf<R>; readonly search: SearchOf<R> }
+export type FrameProps<R extends AnyRoute, T extends ViewTools = ViewTools> = T & { readonly params: ParamsOf<R>; readonly search: SearchOf<R> }
 
 /** What any route's `ready` view is given, as the outlet hands it: the router's state
  * holds every route's data and resources as `unknown`, its params and query as `Values`. */
-export type AnyReadyProps = ViewProps<Values, unknown, unknown, Values>
+export type AnyReadyProps<T extends ViewTools = ViewTools> = ViewProps<Values, unknown, unknown, Values, T>
 /** What any route's `loading` and `frame` views are given. */
-export type AnyFrameProps = ViewTools & { readonly params: Values; readonly search: Values }
+export type AnyFrameProps<T extends ViewTools = ViewTools> = T & { readonly params: Values; readonly search: Values }
 
 /** A function, which a schema can only say is one: its type says the rest. */
 const Fn = <F>() => Schema.declare((value): value is F => Predicate.isFunction(value))

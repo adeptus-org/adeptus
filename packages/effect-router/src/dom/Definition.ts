@@ -1,16 +1,13 @@
 import { Array as Arr, Boolean as Bool, Effect } from "effect"
 import type { Context } from "effect"
-import type { AnyRoute, AsLayout, RouteTree } from "../../core/route/Route"
-import { flatten, rootsOf, sharedRouteIds } from "../../core/route/Route"
-import type { RouterOf, ServiceClass } from "../../core/router/Router"
-import { InvalidPages } from "./Page"
-import type { PagesOf } from "./Page"
-import { pagesRegistry } from "../view/ViewRegistry"
-import type { Views } from "../view/ViewRegistry"
-import type { Screens } from "../view/defaults"
+import type { AnyRoute, AsLayout, RouteTree } from "../core/route/Route"
+import { flatten, rootsOf, sharedRouteIds } from "../core/route/Route"
+import type { RouterOf, ServiceClass } from "../core/router/Router"
+import { InvalidPages } from "../screen/page/Page"
+import { pagesRegistry } from "../screen/view/ViewRegistry"
+import type { PagesOf, Screens, Views, ViewTools } from "./DomView"
 
-export type { PagesOf } from "./Page"
-export type { Screens } from "../view/defaults"
+export type { PagesOf, Screens } from "./DomView"
 
 
 /** Unknown when the pages are under the tree's ids alone; otherwise an object naming
@@ -138,6 +135,6 @@ export const tableOf = <Routes extends AnyRoute>(
     }
     return Bool.match(Object.values(found).every((wrong) => wrong.length === 0), {
       onFalse: () => Effect.fail(new InvalidPages(found)),
-      onTrue: () => Effect.succeed(pagesRegistry(tree, pages)),
+      onTrue: () => Effect.succeed(pagesRegistry<Routes, ViewTools>(tree, pages)),
     })
   })

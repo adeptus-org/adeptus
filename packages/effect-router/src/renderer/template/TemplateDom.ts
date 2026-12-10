@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Match, MutableRef, Option, Predicate } from "effect"
 import { constVoid } from "effect/Function"
-import type { ViewTools } from "../view/View"
+import type { ViewTools } from "../../dom/DomView"
 import { withLifetime } from "../view/View"
 import { voidTags } from "../Html"
 import { childSlot, slotAttributes, type SlotOwner } from "../Markers"

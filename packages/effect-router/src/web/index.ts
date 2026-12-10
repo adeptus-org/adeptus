@@ -6,7 +6,7 @@
  * Its data are schemas first, each exported with the type derived from it.
  */
 export { Motion, MotionInput, MotionSchema, Side, Timing } from "../screen/page/Motion"
-export * as Page from "../screen/page/Page"
+export * as Page from "../dom/Page"
 export { ForeignViews, InvalidPages } from "../screen/page/Page"
 export { BrowserNavigation, CommitMode, NavigationUnsupported } from "../navigation/browser/BrowserMode"
 export { resubmit } from "../dom/outlet/Outlet"
@@ -17,5 +17,6 @@ export type { App, NavigateError, StartOptions } from "./Start"
 export { Dom } from "../dom/Dom"
 export { described, dom } from "../renderer/view/ViewFunctions"
 export { PageInfo, SubmitStatus } from "../renderer/view/View"
-export type { DescribedView, DomView, Draw, ErrorViewProps, FrameProps, LinkStateOptions, ReadyProps, View, ViewProps, ViewTools } from "../renderer/view/View"
+export type { DescribedView, DomView, Draw, LinkStateOptions, View } from "../renderer/view/View"
+export type { ErrorViewProps, FrameProps, ReadyProps, ViewProps, ViewTools } from "../dom/DomView"
 export type { ViewInput } from "../screen/view/View"

@@ -1,6 +1,8 @@
 import { Boolean as Bool, Effect, Match, MutableHashMap, MutableRef, Option, Predicate, Result } from "effect"
-import type { AnyReadyProps, View, ViewTools } from "../view/View"
-import type { ServerView, ServerViewInput, ServerViewTarget, ViewRendererShape } from "../view/ViewRenderer"
+import type { View } from "../view/View"
+import type { AnyReadyProps, ViewTools } from "../../dom/DomView"
+import type { ServerView, ServerViewInput, ServerViewTarget } from "../view/ViewRenderer"
+import type { ViewRendererShape } from "../../dom/DomView"
 import { ViewNotRendered } from "../view/ViewNotRendered"
 import { describe, isTemplate, renderOf, renderTemplate, scopeOf } from "./Template"
 import type { BranchCache, TemplateView, Writing } from "./Template"
@@ -41,7 +43,7 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P>, props: P, ado
 export const templateRenderer: ViewRendererShape = {
   mount: <P extends ViewTools>(view: View<P>, props: P, adopt: Option.Option<Element>): Node =>
     Match.valueTags(view, {
-      DomView: (own) => own.draw(props),
+      DomView: (own): Node => own.draw(props),
       DescribedView: (other) =>
         Option.match(Option.liftPredicate(other, isTemplate), {
           onSome: (template) => mountTemplate(template, props, adopt),

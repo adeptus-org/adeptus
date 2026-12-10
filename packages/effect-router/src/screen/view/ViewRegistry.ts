@@ -9,27 +9,35 @@ import { motionOf } from "../page/Motion"
 import type { MotionInput } from "../page/Motion"
 import { ForeignViews } from "../page/Page"
 import { missingSlot, slotOf } from "./ViewSlots"
-import type { ErrorViewProps, FrameProps, ReadyProps } from "../../renderer/view/View"
+import type { ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "../../renderer/view/View"
 import type { DrawnRoute, DrawnSlots, ViewInput, ViewsTable } from "./View"
 
-type DrawnAt<R, K> = R extends AnyRoute ? [R["id"] & K] extends [never] ? never
-  : DrawnSlots<ReadyProps<R>, FrameProps<R>, ErrorViewProps<ErrorOf<R>>> : never
+const drawnLookup = Symbol("Views.lookup")
+/** A route's drawn slots by its id, for any route: what the renderer reads. */
+type Lookup<T extends ViewTools> = (id: RouteId) => Option.Option<DrawnRoute<T>>
+
+type DrawnAt<R, K, T extends ViewTools> = R extends AnyRoute ? [R["id"] & K] extends [never] ? never
+  : DrawnSlots<ReadyProps<R, T>, FrameProps<R, T>, ErrorViewProps<ErrorOf<R>, T>> : never
 
 /** A literal id selects the slots of its route. A union of ids yields a union of slots. */
-export interface Views<in out R extends AnyRoute> {
-  readonly of: <K extends R["id"]>(id: K) => Option.Option<DrawnAt<R, K>>
+export interface Views<in out R extends AnyRoute, T extends ViewTools = ViewTools> {
+  readonly of: <K extends R["id"]>(id: K) => Option.Option<DrawnAt<R, K, T>>
   readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
+  /** Every route's drawn slots, erased: the renderer's, through `lookupFor` only. */
+  readonly [drawnLookup]: Lookup<T>
 }
 
-type Lookup = (id: RouteId) => Option.Option<DrawnRoute>
-const registries = new WeakMap<object, { readonly mounted: ReadonlyArray<MountedRoute>; readonly lookup: Lookup }>()
+/** The tree each table was made for, by the table. */
+const registries = new WeakMap<object, ReadonlyArray<MountedRoute>>()
 
 /** Called only at mount. The table and the router must share their mounted descriptors:
  * a table of another tree fails with `ForeignViews`. */
-export const lookupFor = (tree: Parameters<typeof rootsOf>[0], views: object): Effect.Effect<Lookup, ForeignViews> =>
-  Option.match(Option.filter(Option.fromUndefinedOr(registries.get(views)), (registry) => registry.mounted === rootsOf(tree)), {
+export const lookupFor = <T extends ViewTools>(
+  tree: Parameters<typeof rootsOf>[0], views: Pick<Views<AnyRoute, T>, typeof drawnLookup>,
+): Effect.Effect<Lookup<T>, ForeignViews> =>
+  Option.match(Option.filter(Option.fromUndefinedOr(registries.get(views)), (mounted) => mounted === rootsOf(tree)), {
     onNone: () => Effect.fail(new ForeignViews()),
-    onSome: (registry) => Effect.succeed(registry.lookup),
+    onSome: () => Effect.succeed(views[drawnLookup]),
   })
 
 interface Slots<Ready, Frame, Failure> {
@@ -52,9 +60,9 @@ export const drawnSlots = <Ready, Frame, Failure>(
 })
 
 type Stored = DrawnSlots<never, never, never>
-const registry = <R extends AnyRoute>(
+const registry = <R extends AnyRoute, T extends ViewTools>(
   tree: RouteTree<R, unknown, unknown>, entries: ReadonlyMap<RouteId, Stored>,
-): Views<R> => {
+): Views<R, T> => {
   const mounted = rootsOf(tree)
   // One entry per id: a tree whose routes share an id is refused where the router is
   // made (`InvalidRoutes`) and where its pages are (`InvalidPages`).
@@ -64,7 +72,7 @@ const registry = <R extends AnyRoute>(
   // and can only be obtained with the same mounted tree.
   const lookup = <K extends RouteId>(id: K) => Option.map(
     Option.fromNullishOr(mountedSlots.get(id)),
-    slots => slots as DrawnAt<R, K> & DrawnRoute,
+    slots => slots as DrawnAt<R, K, T> & DrawnRoute<T>,
   )
   const needed = (state: Target["state"] | "ready") => (id: RouteId) => {
     const drawn = mountedSlots.get(id)
@@ -76,21 +84,21 @@ const registry = <R extends AnyRoute>(
     ...routeIds.slice(0, -1).flatMap(needed("ready")),
     ...Option.toArray(Arr.last(routeIds)).flatMap(needed(state)),
   ], { concurrency: "unbounded" }))
-  const views: Views<R> = { of: lookup, prepare }
-  registries.set(views, { mounted, lookup })
+  const views: Views<R, T> = { of: lookup, prepare, [drawnLookup]: lookup }
+  registries.set(views, mounted)
   return views
 }
 
 /** Builds a table for one tree. Each id receives the props of its mounted route. */
-export const make = <R extends AnyRoute>(tree: RouteTree<R, unknown, unknown>, table: NoInfer<ViewsTable<R>>): Views<R> => {
+export const make = <R extends AnyRoute, T extends ViewTools = ViewTools>(tree: RouteTree<R, unknown, unknown>, table: NoInfer<ViewsTable<R, T>>): Views<R, T> => {
   type Entry = Transitions & { readonly view: Slots<never, never, never> }
   const entries = new Map(Object.entries<Entry>(table).map(([id, entry]) => [id, drawnSlots(id, entry.view, entry)]))
-  return registry(tree, entries)
+  return registry<R, T>(tree, entries)
 }
 
 /** The named pages were checked for completeness, extra keys and duplicate routes by tableOf. */
-export const pagesRegistry = <R extends AnyRoute>(tree: RouteTree<R, unknown, unknown>, table: NoInfer<PagesOf<R>>): Views<R> => {
+export const pagesRegistry = <R extends AnyRoute, T extends ViewTools = ViewTools>(tree: RouteTree<R, unknown, unknown>, table: NoInfer<PagesOf<R, T>>): Views<R, T> => {
   type Page = { readonly views: Slots<never, never, never>; readonly transitions?: Transitions }
   const entries = new Map(Object.entries<Page>(table).map(([id, page]) => [id, drawnSlots(id, page.views, page.transitions)]))
-  return registry(tree, entries)
+  return registry<R, T>(tree, entries)
 }

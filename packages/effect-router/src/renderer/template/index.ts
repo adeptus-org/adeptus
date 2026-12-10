@@ -1,5 +1,5 @@
 import { Layer } from "effect"
-import { ViewRenderer } from "../view/ViewRenderer"
+import { ViewRenderer } from "../../dom/DomView"
 import { templateRenderer } from "./adapter"
 
 /** The router's templates as the app's renderer: what `WebRouter.platform` gives when the app
