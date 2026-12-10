@@ -3,7 +3,7 @@
  * `Drawing` for a renderer, `FirstScreenHost` for a server), and `RouterOf`, the face
  * a `Router.Service` gives. `Router.make` builds one.
  */
-import type { Effect, Fiber, Stream } from "effect"
+import type { Effect, Fiber, Option, Stream } from "effect"
 import type { CacheRead, StoreShape } from "../store/Store"
 import type { ScreenId } from "../Ids"
 import type { ActionError, NavigationAborted, RouteNotFound } from "../errors"
@@ -77,6 +77,9 @@ export interface Drawing<Rt extends AnyRoute> {
   /** Re-read only the mounted resources bound to this query key. */
   readonly retryResource: (key: string) => Effect.Effect<void>
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
+  /** The state as it was once the journal's event `seq` was written: kept only while an
+   * inspector (devtools) is attached, the last 500 of them. */
+  readonly stateAt: (seq: number) => Option.Option<RouterState<Rt>>
 }
 
 /** What a host that renders the document's first screen (a server) waits for. */

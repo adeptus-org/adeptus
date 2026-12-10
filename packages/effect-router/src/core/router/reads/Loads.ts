@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Effect, Layer, Option } from "effect"
+import { Array as Arr, Context, Effect, Layer, Match as Matching, Option } from "effect"
 import * as Query from "../../query/Query"
 import { fromPorts } from "../../store/Store"
 import { cacheFailureOwner, cacheOwner } from "../../cache/CacheKey"
@@ -11,6 +11,8 @@ import { dataCodecOf, queryAt, queryTags } from "./Queries"
 import { Lifetimes, owned } from "../session/Generations"
 import { BranchServices } from "../session/Branches"
 import { JournalWriter } from "../../journal/Writer"
+import * as Json from "../../journal/Json"
+import { RecordedAnswers } from "../../replay/Answers"
 import type { Found, LoadErrorData } from "../screen/State"
 
 // How a route's address and a resource's key are read through the store: the one cache.
@@ -22,6 +24,7 @@ export const make = Effect.gen(function*() {
   const { generation } = yield* Lifetimes
   const { runLoad, branchesOf, borrow } = yield* BranchServices
   const journal = yield* JournalWriter
+  const answers = yield* RecordedAnswers
   /** Reads a key through the store, with the loader's services and an abort
    * signal for it, and its failures as the route's typed load errors. */
   const readKey = (read: KeyRead, force: boolean): ReturnType<typeof readMade> => Option.match(read.keyError, {
@@ -73,6 +76,38 @@ export const make = Effect.gen(function*() {
     }))
     // A load of data memory has held is a revalidation.
     const cache = Query.revalidating(force || store.knows(key))
+    const codec = dataCodecOf(found, url)
+    /** What a replay recorded for this key, as its loader answered it then: in as long. */
+    const recorded = (signal: AbortSignal) =>
+      Option.match(answers.next(key), {
+        onNone: () => call(signal),
+        onSome: (answer) =>
+          Effect.andThen(
+            Effect.sleep(answer.millis),
+            Matching.value(answer).pipe(
+              // Stopped then: stopped now by whatever stops it again (a newer navigation).
+              Matching.when({ outcome: "interrupted" }, () => Effect.never),
+              Matching.when({ outcome: "failure" }, (failed) => Effect.fail(failed.error)),
+              Matching.orElse((answered) =>
+                Option.match(Option.fromUndefinedOr(answered.data), {
+                  onSome: (data) => Json.decode(codec, data),
+                  // Not recorded as JSON: the loader answers it again.
+                  onNone: () => call(signal),
+                })),
+            ),
+          ),
+      })
+    const call = (signal: AbortSignal) =>
+      timed.attempt((respond) =>
+        found.route[runLoader]({
+          params: found.params,
+          search: found.search,
+          url,
+          signal,
+          formData: Option.getOrNull(formData),
+          cache,
+          respond,
+        }))
     return readKey({
       owner: found,
       key,
@@ -81,18 +116,8 @@ export const make = Effect.gen(function*() {
       // What it reads (a load of its own, or a query built from others): the store
       // hears it, so a later change to one of them makes this old, and it is
       // kept for no longer than they are (`no-store` in one: by nobody).
-      load: (signal) =>
-        journal.loader(found.route.id, key)(timed.attempt((respond) =>
-          found.route[runLoader]({
-            params: found.params,
-            search: found.search,
-            url,
-            signal,
-            formData: Option.getOrNull(formData),
-            cache,
-            respond,
-          }))),
-      schema: dataCodecOf(found, url),
+      load: (signal) => journal.loader(found.route.id, key, codec)(recorded(signal)),
+      schema: codec,
       failure: Option.getOrUndefined(query),
       freshness: timed.freshness,
       // What the data answers to besides its key, for an action's `invalidates`. A

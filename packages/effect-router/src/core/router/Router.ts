@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Scope, Stream, SubscriptionRef } from "effect"
+import { Array as Arr, Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Scope, Stream, SubscriptionRef } from "effect"
 import { fromPorts } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
 import type { Loads as InFlight } from "../loads/Loads"
@@ -223,6 +223,21 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
           : typed(failure).linkFailure.error),
       )
 
+    // The states an inspector may ask for again, each with the last event written before
+    // it: kept only while one is attached.
+    const inspector = yield* RouterInspector
+    const writer = Context.get(pieces, JournalWriter.JournalWriter)
+    const frames: Array<{ readonly seq: number; readonly state: State }> = []
+    const keepFrame = (state: State) => {
+      frames.push({ seq: writer.last(), state })
+      if (frames.length > 500) frames.splice(0, frames.length - 500)
+    }
+    if (inspector.enabled) {
+      keepFrame(now())
+      drawers.set(keepFrame, false)
+    }
+    const stateAt = (seq: number) => Option.map(Arr.findLast(frames, (frame) => frame.seq <= seq), (frame) => typed(frame.state))
+
     const router: RouterOf<Rt, Services, Reads, Layouts> = {
       tree: options.routes,
       // The state, read typed by the routes (see `typed`).
@@ -277,9 +292,9 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       firstScreen: Deferred.await(firstDrawn),
       redirected: () => Option.getOrNull(MutableRef.get(firstRedirect)),
       forScreen: screens.forScreen,
+      stateAt,
     }
     // A tool that inspects the router (devtools) gets its handle while it lasts.
-    const inspector = yield* RouterInspector
     yield* Effect.when(
       inspector.attach({
         invalidate: (keys) => Effect.asVoid(store.ports.cache.expire(keys)),
