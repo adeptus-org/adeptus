@@ -6,7 +6,6 @@ import { LoadFailed } from "../../core/errors"
 import type { DescribedView, ReadyProps, ServerProps, ViewTools } from "../view/View"
 import { RendererFamily, viewFamily } from "../view/View"
 import { writeView } from "./TemplateHtml"
-import { RenderId } from "../Markers"
 import type { ViewScope } from "../Markers"
 import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import { InvalidTemplate } from "./errors"
@@ -175,15 +174,6 @@ export const screen = <P extends ViewTools = ViewTools>(
 
 /** Whether a view is one of the router's templates. */
 export const isTemplate = <Props>(view: DescribedView<Props>): view is DescribedView<Props, TemplateElement> => templates.owns(view)
-
-/** The scope a server's render marked an adopted root with. */
-export const scopeOf = (root: Option.Option<Element>): string =>
-  Option.getOrElse(Option.flatMap(root, (element) => Option.fromNullishOr(element.getAttribute("data-router-scope"))), () => "")
-
-/** The render that wrote an adopted root, if one did. */
-export const renderOf = (root: Option.Option<Element>): Option.Option<RenderId> =>
-  Option.flatMap(root, (element) =>
-    Option.flatMap(Option.fromNullishOr(element.getAttribute("data-router-render")), (text) => Schema.decodeUnknownOption(RenderId)(text)))
 
 /** Writes a template for a server's render. */
 export const renderTemplate = <Props>(view: DescribedView<Props, TemplateElement>, input: NoInfer<Props>, target: ServerViewTarget): Result.Result<RenderedView, InvalidTemplate> =>

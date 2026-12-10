@@ -47,11 +47,23 @@ const target = (file: string, specifier: string) => {
 export const localImportsOf = (file: string): ReadonlyArray<string> =>
   importsOf(file).filter(({ from }) => from.startsWith(".")).map(({ from }) => target(file, from))
 
-/** Every name a module's code says: its identifiers, not its comments or its strings. */
+/** Every name a module's code says: its identifiers, not its comments or its strings,
+ * nor the keys of what it reads or writes (`{ document: true }`, `window.localStorage`). */
 export const namesIn = (file: string): ReadonlySet<string> => {
-  const names = new Set<string>()
-  new Visitor({ Identifier: (node) => { names.add(node.name) } }).visit(parseSync(file, readFileSync(file, "utf8")).program)
-  return names
+  const said: Array<{ readonly name: string; readonly start: number }> = []
+  const keys = new Set<number>()
+  const key = (node: { readonly type: string; readonly start: number }, computed: boolean) => {
+    if (!computed && node.type === "Identifier") keys.add(node.start)
+  }
+  new Visitor({
+    Identifier: (node) => { said.push({ name: node.name, start: node.start }) },
+    Property: (node) => key(node.key, node.computed),
+    MemberExpression: (node) => key(node.property, node.computed),
+    TSPropertySignature: (node) => key(node.key, node.computed),
+    PropertyDefinition: (node) => key(node.key, node.computed),
+    MethodDefinition: (node) => key(node.key, node.computed),
+  }).visit(parseSync(file, readFileSync(file, "utf8")).program)
+  return new Set(said.filter(({ start }) => !keys.has(start)).map(({ name }) => name))
 }
 
 /** Every import, outside the roots, of how a piece is built: its builders, or the
