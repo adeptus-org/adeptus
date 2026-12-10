@@ -68,3 +68,19 @@ export const query = <Args, A, E, Acquire, Run>(
 
 export const isRouteQuery = (value: unknown): value is AnyRouteQuery =>
   Predicate.hasProperty(value, BoundQuery) && value[BoundQuery] === true
+
+/**
+ * What an action says it made old (`invalidates`): a query, which is every entry of
+ * it; a query with its arguments (`Route.query(ProjectById, { id })`), which is that
+ * entry; or, by name, a tag a route or a query gives its data, or a key. The first
+ * two are the query itself: one that does not exist, or arguments that are not its
+ * own, do not compile.
+ */
+export type Invalidated = string | AnyRouteQuery | { readonly definition: Query.Metadata; readonly invalidate: (args?: never) => unknown }
+
+/** The key or the tag an action named: what the store is told is old. */
+export const invalidatedName = (named: Invalidated): Effect.Effect<string, InvalidQueryArgs> => {
+  if (Predicate.isString(named)) return Effect.succeed(named)
+  if (isRouteQuery(named)) return Query.entryKey(named.source.definition, named.args)
+  return Effect.succeed(Query.tagOf(named.definition.name))
+}
