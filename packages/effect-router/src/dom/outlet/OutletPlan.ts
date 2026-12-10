@@ -47,7 +47,16 @@ export const contentOf = (from: Content): Content => ({ data: from.data, resourc
  * The one rule for a page and for a layout. A change of something else in the router's
  * state (a link that loads, an action that runs) is none of a view's content. */
 export const changed = (shown: Content, next: Content): boolean =>
-  shown.data !== next.data || shown.resources !== next.resources || shown.search !== next.search
+  shown.data !== next.data || !sameEntries(shown.resources, next.resources) || !sameEntries(shown.search, next.search)
+
+/** Whether two records hold the same values under the same names. Each read of a level
+ * makes its query and its resources' record anew: a layout that stays over another
+ * page reads what it had, and is told nothing. */
+const sameEntries = (one: unknown, other: unknown): boolean =>
+  one === other || (Predicate.isObject(one) && Predicate.isObject(other) && sameValues(Object.entries(one), other))
+
+const sameValues = (entries: ReadonlyArray<readonly [string, unknown]>, other: object): boolean =>
+  entries.length === Object.keys(other).length && entries.every(([name, value]) => Object.hasOwn(other, name) && Reflect.get(other, name) === value)
 
 /** What a view showing `shown` is told when its route now has `next`: nothing, unless it changed. */
 export const told = (shown: Content, next: Content): Option.Option<Content> =>
