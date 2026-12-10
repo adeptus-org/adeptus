@@ -41,7 +41,7 @@ const tools: ViewTools = {
   actionState: () => undefined,
   submitState: () => undefined,
   onPage: () => undefined,
-  retryResource: () => undefined, run: () => undefined, store: { update: () => undefined, invalidate: () => undefined },
+  retryResource: () => undefined, run: () => undefined, follow: () => undefined, store: { update: () => undefined, invalidate: () => undefined },
 }
 const kit: PageKit = { dataKey: (part) => cacheKey(part.key, Schema.Unknown), tools, reload: () => undefined, onUpdate: () => undefined, adopt: Option.none(), services: () => Context.empty() }
 const drawn = (node: Node) => node.textContent

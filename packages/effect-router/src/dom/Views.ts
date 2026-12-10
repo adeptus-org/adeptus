@@ -7,7 +7,7 @@ import type { Views, ViewsTable, ViewTools } from "./DomView"
 export { described, dom } from "../renderer/view/ViewFunctions"
 export { PageInfo, RendererFamily, SubmitStatus, viewFamily, viewOf, withLifetime } from "../renderer/view/View"
 export { lazy } from "../screen/view/View"
-export type { DescribedView, DomView, Draw, LinkStateOptions, ServerProps, View } from "../renderer/view/View"
+export type { DescribedView, DomView, Draw, FollowOptions, LinkStateOptions, ServerProps, View } from "../renderer/view/View"
 export type { Lazy, Slot, ViewInput } from "../screen/view/View"
 export type {
   AnyFrameProps, AnyReadyProps, AnyRouteView, AnyRouteViews, DrawnRoute, ErrorViewProps, FrameProps, ReadyProps,

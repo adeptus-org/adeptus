@@ -1,4 +1,4 @@
-import type { Effect, Option } from "effect"
+import type { Effect, Option, SubscriptionRef } from "effect"
 import { Context, Match, Predicate, Schema } from "effect"
 import type { Source } from "../../core/query/Query"
 import type { CacheKey } from "../../core/store/Store"
@@ -22,6 +22,12 @@ export interface LinkStateOptions {
   readonly key?: string
   /** Stops following before the view goes: when what shows the link does (a row
    * taken out of a list that stays). */
+  readonly until?: AbortSignal
+}
+
+/** How a view follows a service's ref. */
+export interface FollowOptions {
+  /** Stops following before the view goes: when what follows it does. */
   readonly until?: AbortSignal
 }
 
@@ -69,6 +75,13 @@ export interface ViewTools<out H extends Host = Host> {
   readonly onPage: (listener: (page: PageInfo) => void) => void
   /** Re-read a mounted resource without reloading its route or sibling resources. */
   readonly retryResource: <Args>(query: Pick<Source<Args, unknown, unknown, never>, "keyOfEffect">, args: NoInfer<Args>) => void
+  /** Calls `listener` now, with what a service's ref holds, and again with each new
+   * value, for as long as the view, or the element ref receiving these tools, is on
+   * screen: what a view does by hand when another part of the screen changes a
+   * service (`dialog.showModal()`, a focus, a canvas drawn again). A value equal to
+   * the one before is not told twice. It draws nothing again: what the page shows of
+   * a value is in its template. */
+  readonly follow: <A>(ref: SubscriptionRef.SubscriptionRef<A>, listener: (value: A) => void, options?: FollowOptions) => void
   /** Runs an Effect a view starts (a click that changes a service of its level), for
    * as long as the view, or the element ref receiving these tools, is on screen: it is
    * interrupted when that goes. Its failures are handled before it is handed over:

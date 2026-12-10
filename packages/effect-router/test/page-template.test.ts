@@ -31,7 +31,7 @@ const fixture = (resources: Props["resources"]) => {
     dataKey: route.cacheKey({ params: {}, url }),
     href: () => "/", onUpdate: (run) => { update = run },
     linkState: () => {}, navigate: () => {}, actionState: () => {}, submitState: () => {}, onPage: () => {},
-    retryResource: () => undefined, run: () => undefined, services: Context.empty(), store: { update: () => {}, invalidate: () => {} },
+    retryResource: () => undefined, run: () => undefined, follow: () => undefined, services: Context.empty(), store: { update: () => {}, invalidate: () => {} },
   }
   return { props, update: (next: Props["resources"], data = props.data) => update({ ...props, data, resources: next }), close: () => controller.abort() }
 }

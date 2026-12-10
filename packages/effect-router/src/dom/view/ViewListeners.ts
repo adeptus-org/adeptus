@@ -1,5 +1,5 @@
 import * as ActionState from "../../core/router/actions/ActionState"
-import { Cause, Effect, Equal, MutableRef, Option, Result } from "effect"
+import { Cause, Effect, Equal, MutableRef, Option, Result, Stream, SubscriptionRef } from "effect"
 import { ActionStatus, hrefIn } from "../../core/route/Route"
 import type { AnyRoute, LinkStatus } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
@@ -229,6 +229,22 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
       retryResource: (query, args) => {
         if (!signal.aborted) ask("A view could not retry its resource", Effect.flatMap(query.keyOfEffect(args), (key) =>
           signal.aborted ? Effect.void : router.retryResource(key)))
+      },
+      follow: (ref, listener, options) => {
+        const until = Option.fromNullishOr(options?.until)
+        if (signal.aborted || Option.exists(until, (one) => one.aborted)) return
+        // Told now, as every listener of a view's is: the ref's own stream starts with
+        // what it holds, which is then the same as the one before, and not told twice.
+        const last = MutableRef.make(SubscriptionRef.getUnsafe(ref))
+        listener(MutableRef.get(last))
+        const told = Stream.runForEach(SubscriptionRef.changes(ref), (value) =>
+          Effect.sync(() => {
+            if (Equal.equals(MutableRef.get(last), value)) return
+            MutableRef.set(last, value)
+            listener(value)
+          }))
+        const ends = Option.match(until, { onNone: () => gone(signal), onSome: (shorter) => Effect.raceFirst(gone(signal), gone(shorter)) })
+        ask("A listener a view follows a service with died", Effect.raceFirst(told, ends))
       },
       run: (effect) => {
         // Ends with the view, or the element these tools were handed to: whichever goes first.
