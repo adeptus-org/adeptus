@@ -74,7 +74,7 @@ const productQuery = Query.define("supply/product", {
   fetch: ({ slug }, ctx) => request("/api/products/" + encodeURIComponent(slug), Product, {}, ctx),
 })
 const bagQuery = Query.define("supply/bag", {
-  success: Cart, error: SupplyError, staleTime: "30 seconds", tags: () => ["bag"],
+  success: Cart, error: SupplyError, staleTime: "30 seconds",
   fetch: (_, ctx) => request("/api/cart", Cart, {}, ctx),
 })
 
@@ -86,8 +86,8 @@ export const shell = Route.define({
   // What the shop's screens share besides its data: held by its level, for every page under it.
   provides: [BagDrawer.layer, Theme.layer, CatalogLayout.layer, FloorMemory.layer],
   actions: ({ action }) => ({
-    add: action({ ...cartForm, invalidates: () => ["bag"] }),
-    update: action({ ...cartForm, invalidates: () => ["bag"] }),
+    add: action({ ...cartForm, invalidates: () => [bagQuery] }),
+    update: action({ ...cartForm, invalidates: () => [bagQuery] }),
   }),
 })
 

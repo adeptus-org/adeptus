@@ -22,6 +22,7 @@ import { KeysShown } from "../resources/KeysShown"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import type { ActionRunData, Found } from "../screen/State"
 import type { Cache } from "../../cache/CachePort"
+import { invalidatedName } from "../../query/RouteQuery"
 import type { Loads } from "../../loads/Loads"
 
 // The actions a screen sends: each run through its branch's guards, told as it goes.
@@ -213,9 +214,13 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
               // Saved already: an `invalidates` that throws is logged, and the action is
               // still done. Nothing named is made old, and the whole screen loads again
               // behind it, as for an action that names nothing: it never runs again.
+              // What it names is the store's keys and tags by then: a query is its own
+              // tag, one with its arguments its entry's key. Arguments that do not encode
+              // name no entry, as an `invalidates` that throws names nothing.
               const named = yield* Effect.try(invalidates).pipe(
+                Effect.flatMap((said) => Effect.transposeOption(Option.map(said, (all) => Effect.forEach(all, invalidatedName)))),
                 Effect.catchCause((cause) =>
-                  Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), Option.none())),
+                  Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), Option.none<ReadonlyArray<string>>())),
               )
               const names = Option.getOrElse(named, (): ReadonlyArray<string> => [])
               // Every key named is made old, on screen too: its version moves, so a load

@@ -513,6 +513,23 @@ export function checkRouteQuery() {
   return [data, error, services]
 }
 
+// An action names what it made old by the query itself: one that is not a query, or
+// arguments that are not that query's, do not compile.
+const NamedItem = Query.define("types/named-item", { args: { id: Schema.Number }, success: Schema.String, fetch: () => Effect.succeed("item") })
+Route.define({
+  id: "names-queries", load: () => Effect.void,
+  actions: ({ action }) => ({
+    byQuery: action({ run: () => Effect.void, invalidates: () => [NamedItem] }),
+    byEntry: action({ run: () => Effect.void, invalidates: () => [Route.query(NamedItem, { id: 1 })] }),
+    byTag: action({ run: () => Effect.void, invalidates: () => ["items"] }),
+    // @ts-expect-error The query's arguments have an `id`, a number: this entry does not exist.
+    wrongEntry: action({ run: () => Effect.void, invalidates: () => [Route.query(NamedItem, { slug: "one" })] }),
+    // @ts-expect-error A route is not what an action makes old: its query is, or its key.
+    notAQuery: action({ run: () => Effect.void, invalidates: () => [readsNothing] }),
+  }),
+})
+const readsNothing = Route.define({ id: "reads-nothing", load: () => Effect.void })
+
 // Guards give their branch services: a child reads what its layout's guard gave, and
 // the app is not asked for it; a route outside the branch still is.
 class Viewer extends Context.Service<Viewer, string>()("types/Viewer") {}

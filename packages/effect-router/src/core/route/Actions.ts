@@ -1,6 +1,7 @@
 import { Effect, Predicate, Schema, Option } from "effect"
 import type { Codec } from "../cache/CacheContract"
 import type { Values } from "./Schemas"
+import type { Invalidated } from "../query/RouteQuery"
 
 /** A form's fields, by name, as an action receives them before its own schema. */
 export const FormFields = Schema.Record(Schema.String, Schema.String)
@@ -55,8 +56,9 @@ export type ActionStatus = typeof ActionStatus.Type
  *   written to the store. Taken back alone if the change fails, without undoing
  *   another change made meanwhile; kept once it is made, until the screen loads again.
  * - `run` makes the change: its error is typed, and reaches the view.
- * - `invalidates` names what else the change made old: keys (`project:42`) or tags
- *   that routes give their data (`projects`, and every query's own). What of it is on
+ * - `invalidates` names what else the change made old: a query (every entry of it), a
+ *   query with its arguments (`Route.query(ProjectById, { id })`, that entry), or by
+ *   name a tag that routes and queries give their data (`projects`) or a key. What of it is on
  *   screen is loaded again at once, and only that; the rest is loaded again before it
  *   is drawn next. An action without it (or whose `invalidates` throws) loads the whole
  *   screen again, as it cannot say what it changed.
@@ -70,7 +72,7 @@ export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
     context: { readonly input: I; readonly params: Params; readonly search: Search; readonly formData: FormData; readonly url: URL; readonly intent: string },
   ) => Effect.Effect<A, E, R>
   readonly invalidates?:
-    | ((context: { readonly input: I; readonly params: Params; readonly search: Search; readonly result: A }) => ReadonlyArray<string>)
+    | ((context: { readonly input: I; readonly params: Params; readonly search: Search; readonly result: A }) => ReadonlyArray<Invalidated>)
     | undefined
 }
 
@@ -79,7 +81,7 @@ export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
 interface PreparedAction<Data, A, E, R> {
   readonly optimistic?: ((data: Data) => Data) | undefined
   /** `invalidates`: None for an action that names nothing (it has none). */
-  readonly run: Effect.Effect<{ readonly result: A; readonly invalidates: () => Option.Option<ReadonlyArray<string>> }, E, R>
+  readonly run: Effect.Effect<{ readonly result: A; readonly invalidates: () => Option.Option<ReadonlyArray<Invalidated>> }, E, R>
 }
 
 const prepareAction = Symbol("effect-router/prepareAction")
