@@ -73,7 +73,8 @@ it("a layout's template is described with the page under it, and again when anot
     expect(layout()?.dataset.backdrop).toBe("none")
     // The layout itself stayed: the same element, described again for each page.
     expect(layout()).toBe(element)
-    expect(drawn.scene).toBeGreaterThanOrEqual(3)
+    // Once for each page, and no more: nothing of its own changed.
+    expect(drawn.scene).toBe(3)
     // And `onPage` says the params too.
     expect(told.at(-1)).toEqual({ routeId: "about", href: "/shop/about", params: {} })
     expect(told.some((info) => info.routeId === "product" && info.params["id"] === 9)).toBe(true)
