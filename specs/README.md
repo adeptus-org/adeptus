@@ -16,9 +16,10 @@ before a fix, kept to see the check fail.
 | `ActionRuns` | the page's summary of an intent, and a button's state, tell the latest run not interrupted | passes | `ActionRuns_before.cfg` fails |
 | `Navigations` | at rest: no pending left, every `navigate` answered, the screen is the URL's (with Back, Stop, both timing gaps, and a push that redirects) | passes | `Navigations_before*.cfg` fail, but `_before_pushes` |
 
-`Navigations_history_redirects.cfg` is the redirect as the history carries it out, in the
-same browser navigation (the precommit controller's `redirect`), instead of the core
-cancelling and navigating again: it passes too.
+A redirect is the history's to carry out, and the code has both ways: `Navigations.cfg`
+is the navigation made anew (a history that holds nothing, or a browser that will not
+take the navigation there), and `Navigations_history_redirects.cfg` the same browser
+navigation going on to the target (the precommit controller's `redirect`). Both pass.
 
 `DataCache` still models the optimistic patches the Store held (`patch`, `keep`,
 `unpatch`). They are gone: an action's optimistic change is shown over the screen's
