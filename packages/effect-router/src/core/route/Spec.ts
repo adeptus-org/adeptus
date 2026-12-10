@@ -1,4 +1,4 @@
-import type { Duration, Effect, Schema } from "effect"
+import type { Duration, Effect, Layer, Schema } from "effect"
 import type { RouteId } from "../Ids"
 import type { Codec } from "../store/Store"
 import type { FreshnessMode } from "../cache/Freshness"
@@ -6,7 +6,7 @@ import type { ResourceState } from "../ResourceState"
 import type { AnyRouteQuery, RouteQuery } from "../query/RouteQuery"
 import type { ActionBuilder, Actions, ActionsFor } from "./Actions"
 import type { Values } from "./Schemas"
-import type { GuardError, Guards } from "./Guards"
+import type { GuardError, Guards, Provisions } from "./Guards"
 import type { CommitWhen, DecodedSearch, ErrorPlacement, ParamsSchema, SearchSchema } from "./Schemas"
 
 // What a route is declared with: what its load is handed, where its data comes from,
@@ -119,12 +119,19 @@ export type RouteOptions<
   Res extends Resources,
   Acts extends Actions = {},
   G extends Guards = [],
+  P extends ReadonlyArray<Layer.Any> = [],
 > = DataSource<Params, Search, Data, E, R> & {
   readonly id: Id
   /** Run in their order, before anything of the branch loads (its own data, its
    * children's, its resources, an action sent to it): see `Route.guard`. A layout's
    * guards stay passed while its children change, for one session and its params. */
   readonly guards?: G
+  /** Services this layout's level holds: each Layer built once its guards pass (it may
+   * use what they gave), in its order, kept while the layout stays on screen, and
+   * released when it goes. The routes under it, their loads, resources and actions
+   * read them; the types take them out of what the app must provide. A layout's only:
+   * a page mounted with `provides` does not compile (`Route.tree`). */
+  readonly provides?: P
   /** What changes this route's page can send, by name. */
   readonly actions?: (builder: ActionBuilder<Params, Data, Search>) => Acts & ActionsFor<NoInfer<Params>, NoInfer<Data>, NoInfer<Search>>
   readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
@@ -133,8 +140,16 @@ export type RouteOptions<
   readonly commit?: CommitWhen
   /** Only a `when-ready` navigation whose URL has not moved can show the error
    * at its origin; every other one shows it at the destination. Defaults to `origin`. */
-  readonly onLoadError?: ErrorPlacement | ((error: E | GuardError<G[number]>) => ErrorPlacement)
+  readonly onLoadError?: ErrorPlacement | ((error: E | GuardError<Steps<G, P>[number]>) => ErrorPlacement)
 }
+
+/** The Layers a route provides, as declared: none when it declares none. (`define`
+ * defaults `P` to its own constraint: a default of `[]` breaks the inference of a Layer
+ * built in place, `Layer.succeed(Tag, value)`, so an absent `provides` leaves `P` wide.) */
+export type Provided<P extends ReadonlyArray<Layer.Any>> = ReadonlyArray<Layer.Any> extends P ? readonly [] : P
+
+/** What runs before a route's branch loads, in order: its guards, then what it provides. */
+export type Steps<G extends Guards, P extends ReadonlyArray<Layer.Any>> = readonly [...G, ...Provisions<Provided<P>>]
 
 export type WithParams<
   S extends ParamsSchema,
@@ -146,8 +161,9 @@ export type WithParams<
   Acts extends Actions,
   SS extends SearchSchema | undefined,
   G extends Guards,
+  P extends ReadonlyArray<Layer.Any> = [],
 > =
-  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, G>
+  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, G, P>
   & {
     /** The params of the address it is mounted at, the layouts' above it included:
      * the app's tree checks that its path names these and no other. */
@@ -165,8 +181,9 @@ export type WithoutParams<
   Acts extends Actions,
   SS extends SearchSchema | undefined,
   G extends Guards,
+  P extends ReadonlyArray<Layer.Any> = [],
 > =
-  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, G>
+  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, G, P>
   & { readonly params?: never; readonly search?: SS }
 
 /** The options of any route, its own types erased: what `define` reads once the
@@ -188,4 +205,5 @@ export interface ErasedSpec {
   readonly staleTime?: Duration.Input
   readonly freshness?: FreshnessMode
   readonly guards?: Guards
+  readonly provides?: ReadonlyArray<Layer.Layer<never, unknown, unknown>>
 }

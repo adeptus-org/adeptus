@@ -1,9 +1,11 @@
 import { Boolean as Bool, Duration, Match as Matching, Option, Predicate, Result } from "effect"
+import type { Layer } from "effect"
 import { dataKeyOfMatch } from "../cache/CacheKey"
 import { buildAction } from "./Actions"
 import type { Actions } from "./Actions"
 import { encoder } from "./Encoder"
 import type { Values } from "./Schemas"
+import { provision } from "./Guards"
 import type { AnyGuard, Guards } from "./Guards"
 import * as Keys from "./Keys"
 import * as Loader from "./Loader"
@@ -13,7 +15,7 @@ import * as Queries from "./Queries"
 import type { ParamsSchema, SearchSchema } from "./Schemas"
 import { routeResources, runLoader } from "./Shapes"
 import type { DefinedRoute, MountedRoute } from "./Shapes"
-import type { ErasedSpec, LoadContext, Resources, WithParams, WithoutParams } from "./Spec"
+import type { ErasedSpec, LoadContext, Provided, Resources, Steps, WithParams, WithoutParams } from "./Spec"
 
 // A route's declaration made a descriptor: what an address loads and how, with no
 // address of its own, and what it becomes mounted at a path of a tree.
@@ -44,9 +46,10 @@ export function define<
   Acts extends Actions = {},
   const SS extends SearchSchema | undefined = undefined,
   const G extends Guards = [],
+  const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
 >(
-  spec: WithParams<S, Id, Data, E, R, Res, Acts, SS, G>,
-): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, G>
+  spec: WithParams<S, Id, Data, E, R, Res, Acts, SS, G, P>,
+): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, Steps<G, P>, Provided<P>>
 export function define<
   const Id extends string,
   Data,
@@ -56,9 +59,10 @@ export function define<
   Acts extends Actions = {},
   const SS extends SearchSchema | undefined = undefined,
   const G extends Guards = [],
+  const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
 >(
-  spec: WithoutParams<Id, Data, E, R, Res, Acts, SS, G>,
-): DefinedRoute<undefined, Id, Data, E, R, Res, Acts, SS, G>
+  spec: WithoutParams<Id, Data, E, R, Res, Acts, SS, G, P>,
+): DefinedRoute<undefined, Id, Data, E, R, Res, Acts, SS, Steps<G, P>, Provided<P>>
 export function define(options: ErasedSpec): unknown {
   const spec = { ...options }
   // What the route leaves unsaid, said once.
@@ -66,7 +70,9 @@ export function define(options: ErasedSpec): unknown {
   const searchSchema = Option.fromNullishOr(spec.search)
   // A mutable guard object may be reused by the caller. Keep the run function
   // whose input and output were counted when this descriptor was declared.
-  const guards = Object.freeze((spec.guards ?? []).map((one): AnyGuard =>
+  // What it provides runs after its guards, as the last steps of its branch: built in
+  // the same scope of its level, with what the guards gave.
+  const guards = Object.freeze([...(spec.guards ?? []), ...(spec.provides ?? []).map(provision)].map((one): AnyGuard =>
     Object.freeze({ _tag: "Guard", run: one.run.bind(one) })))
   const tags = spec.tags ?? (() => [])
   const resources = spec.resources ?? (() => ({}))

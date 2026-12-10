@@ -2,7 +2,7 @@ import type { Effect, Result } from "effect"
 import type { InvalidRouteParams, InvalidSearch } from "../errors"
 import type { HrefBuilder, HrefError } from "./Href"
 import type { MountedTree } from "./Mount"
-import type { AnyRoute, GivesOf, ParamsOf, ReadServicesOf, SearchOf, ServicesOf } from "./Shapes"
+import type { AnyRoute, GivesOf, ParamsOf, ProvidesOf, ReadServicesOf, SearchOf, ServicesOf } from "./Shapes"
 
 // What a tree of routes is, as the types see it: its entries, the routes and layouts
 // in it, what they need of the app, the paths checked against the params, and what an
@@ -74,13 +74,19 @@ type ParamsAt<Path extends string, Rt> = string extends Path | keyof ParamsOf<Rt
   : [Exclude<PathKeys<Path>, keyof ParamsOf<Rt>> | Exclude<keyof ParamsOf<Rt>, PathKeys<Path>>] extends [never] ? unknown
   : { readonly "the params of its path are not the route's": { readonly path: Path; readonly path_params: PathKeys<Path>; readonly route_params: keyof ParamsOf<Rt> } }
 
+/** Unknown for a route that provides nothing; otherwise what says only a layout holds
+ * services: a page is drawn again on each visit and each action, so what it held
+ * would not stay. */
+type PageProvides<Rt> = ProvidesOf<Rt> extends readonly [] ? unknown
+  : { readonly "only a layout provides services: move `provides` to a layout above this page": ProvidesOf<Rt> }
+
 type ValidEntry<E, Prefix extends string> = E extends { readonly path: infer P extends string; readonly route: infer R } ?
-  E & { readonly route: R & ParamsAt<Join<Prefix, P>, R> }
+  E & { readonly route: R & ParamsAt<Join<Prefix, P>, R> & PageProvides<R> }
   : E extends { readonly path: infer P extends string; readonly layout: infer L } ?
       & E
       & { readonly layout: L & ParamsAt<Join<Prefix, P>, L> }
       & (Extract<"index" | "children", keyof E> extends never ? { readonly "a layout must declare its index or children": true } : unknown)
-      & (E extends { readonly index: infer I } ? { readonly index: I & ParamsAt<Join<Prefix, P>, I> } : unknown)
+      & (E extends { readonly index: infer I } ? { readonly index: I & ParamsAt<Join<Prefix, P>, I> & PageProvides<I> } : unknown)
       & (E extends { readonly children: infer C } ? { readonly children: ValidEntries<C, Join<Prefix, P>> } : unknown)
   : E
 

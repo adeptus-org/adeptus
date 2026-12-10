@@ -1,4 +1,4 @@
-import type { Effect, Option, Result, Scope } from "effect"
+import type { Effect, Layer, Option, Result, Scope } from "effect"
 import type { RouteId } from "../Ids"
 import type { CacheKey, Codec } from "../store/Store"
 import type { dataKeyOfMatch } from "../cache/CacheKey"
@@ -84,6 +84,7 @@ export interface DefinedRoute<
   Acts extends Actions = {},
   SS extends SearchSchema | undefined = undefined,
   G extends Guards = [],
+  P extends ReadonlyArray<Layer.Any> = [],
 > extends AnyRoute {
   readonly id: Id
   readonly params: S
@@ -123,6 +124,9 @@ export interface DefinedRoute<
     /** What its guards give the routes under it. */
     readonly gives: GuardsGive<G>
     readonly guardNeeds: Exclude<GuardsNeed<G>, Scope.Scope>
+    /** The Layers its level holds (`provides`): already counted in `G`, its branch's
+     * steps; kept apart so a tree can refuse them on a page. */
+    readonly provides: P
     readonly actions: Acts
     readonly resources: ResourceStates<Res>
   }
@@ -140,5 +144,7 @@ export type ReadServicesOf<Rt> = Rt extends { readonly "~types": { readonly read
 export type ResourcesOf<Rt> = Rt extends { readonly "~types": { readonly resources: infer X } } ? X : Readonly<Record<string, ResourceState<unknown, unknown>>>
 type DeclaredGives<Rt> = Rt extends { readonly "~types": { readonly gives: infer G } } ? G : never
 type MissingGives<Rt, Possible> = Rt extends unknown ? Exclude<Possible, DeclaredGives<Rt>> : never
+/** The Layers a route's level holds, if any: what only a layout may declare. */
+export type ProvidesOf<Rt> = Rt extends { readonly "~types": { readonly provides: infer P } } ? P : readonly []
 /** Only services provided by every possible descriptor may be removed from a child's requirements. */
 export type GivesOf<Rt> = Exclude<DeclaredGives<Rt>, MissingGives<Rt, DeclaredGives<Rt>>>
