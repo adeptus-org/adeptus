@@ -1,17 +1,17 @@
-import { SubscriptionRef } from "effect"
+import { MutableRef, Option, SubscriptionRef } from "effect"
 import type { Page, ViewTools } from "effect-router/web"
 import type { Catalog, Facet, ProductSummary } from "./data"
 import { when } from "./optional"
 import type { CatalogLayout, CatalogMode as Mode } from "./services"
+import type { ArtPosition, Camera, FloorMemory } from "./floor-memory"
 
 type El = Page.TemplateUI["el"]
 type Layout = CatalogLayout["Service"]
-type Camera = { x: number; y: number; zoom: number }
+type Memory = FloorMemory["Service"]
 
 const lower = "filter.v.price.gte"
 const upper = "filter.v.price.lte"
 const money = (value: number) => "$" + value.toLocaleString("en-US")
-const cameras = new Map<string, Camera>()
 
 function productTile(el: El, item: ProductSummary) {
   return el("a", {
@@ -59,13 +59,13 @@ function filters(el: El, data: Catalog, url: URL, title: string) {
 // Each ref closes over the layout service of its level: kept apart by it, so a level
 // built again (another session) is never handed a ref of the one that went.
 const catalogRefs = new WeakMap<Layout, Map<string, NonNullable<Page.TemplateAttributes["ref"]>>>()
-function catalogRef(layout: Layout, href: string, products: Catalog["products"]) {
+function catalogRef(layout: Layout, memory: Memory, href: string, products: Catalog["products"]) {
   const refs = catalogRefs.get(layout) ?? new Map<string, NonNullable<Page.TemplateAttributes["ref"]>>()
   catalogRefs.set(layout, refs)
   const signature = JSON.stringify([href, products])
   const previous = refs.get(signature)
   if (previous) return previous
-  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (node, tools, signal) => mountCatalog(node, tools, signal, href, layout)
+  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (node, tools, signal) => mountCatalog(node, tools, signal, href, layout, memory)
   refs.set(signature, ref)
   if (refs.size > 40) refs.delete(refs.keys().next().value!)
   return ref
@@ -91,7 +91,7 @@ function floorWorld(el: El, data: Catalog, title: string, total: string, section
       ...products), el("div", { class: "sy-mirror-host", "aria-hidden": "true" }))
 }
 
-export function catalogView(data: Catalog, url: URL, el: El, layout: Layout): Page.TemplateElement {
+export function catalogView(data: Catalog, url: URL, el: El, layout: Layout, memory: Memory): Page.TemplateElement {
   // What the level holds now: a server draws the surface, a browser what the shopper left.
   const shown = SubscriptionRef.getUnsafe(layout.mode)
   const [section, slug] = url.pathname.split("/").filter(Boolean)
@@ -105,7 +105,7 @@ export function catalogView(data: Catalog, url: URL, el: El, layout: Layout): Pa
   const rest = data.products.filter(item => !families.has(item.collection))
   if (rest.length) groups.push({ slug: "other", name: "Other objects", count: rest.length, items: rest })
   return el("section", { class: "sy-catalog", "data-mode": shown, "data-catalog-theme": slug ?? section ?? "all",
-    ref: catalogRef(layout, url.pathname + url.search, data.products) },
+    ref: catalogRef(layout, memory, url.pathname + url.search, data.products) },
     el("div", { class: "sy-toolbar" }, filters(el, data, url, facet || section === "stickers" ? title : "All objects"),
       el("div", { class: "sy-modes", role: "group", "aria-label": "Catalog view" },
         ...(["surface", "rows"] as const).map(mode => el("button", { type: "button", "data-mode-button": mode,
@@ -130,21 +130,7 @@ export function catalogView(data: Catalog, url: URL, el: El, layout: Layout): Pa
         el("button", { type: "button", "aria-label": "Zoom in", "data-zoom": "+" }, "+")))))
 }
 
-interface ArtPosition {
-  left: number
-  top: number
-  width: number
-  height: number
-}
-
 interface Artwork extends ArtPosition { image: HTMLImageElement }
-const arriving = new WeakMap<Document, {
-  href: string
-  camera: Camera
-  colors: string
-  positions: Map<string, ArtPosition>
-  focus: string | undefined
-}>()
 
 function artworkAt(root: HTMLElement) {
   const viewport = root.getBoundingClientRect()
@@ -245,16 +231,21 @@ function floorPainter(floor: HTMLElement, world: HTMLElement, sheet: HTMLElement
   }
 }
 
-// The same tile can appear on either side of the wrapping floor. Keep its
-// actual screen position so entering a product can continue from the visible copy.
-const pickedOnFloor = new WeakMap<Document, { slug: string; zoom: number; x: number; y: number }>()
+// The backdrop's ref closes over its level's memory: one for each level, the same for
+// every drawing of it.
+const backdropRefs = new WeakMap<Memory, NonNullable<Page.TemplateAttributes["ref"]>>()
+function backdropRef(memory: Memory) {
+  const kept = backdropRefs.get(memory)
+  if (kept) return kept
+  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (node, tools, signal) => mountProductBackdrop(node, tools, signal, memory)
+  backdropRefs.set(memory, ref)
+  return ref
+}
 
-const closingFloor = new WeakMap<Document, { slug: string; zoom: number; art: ArtPosition }>()
-
-export function productBackdrop(data: Catalog, el: El, initialSlug?: string): Page.TemplateElement {
+export function productBackdrop(data: Catalog, el: El, memory: Memory, initialSlug?: string): Page.TemplateElement {
   const initial = data.products.find(item => item.slug === initialSlug)
   const total = data.products.length + (data.products.length === 1 ? " object" : " objects")
-  return el("div", { class: "sy-catalog sy-product-backdrop", inert: true, "aria-hidden": "true", ref: mountProductBackdrop },
+  return el("div", { class: "sy-catalog sy-product-backdrop", inert: true, "aria-hidden": "true", ref: backdropRef(memory) },
     el("div", { class: "sy-floor" }, floorWorld(el, data, "Supply floor", total, undefined, true),
       el("span", { class: "sy-camera-focus" },
         when(initial, () => el("img", { class: "sy-first-art", src: initial!.image, alt: "", fetchpriority: "high" })))))
@@ -272,7 +263,7 @@ export function selectCatalogArtwork(source: HTMLElement, slug: string, image: s
   }
 }
 
-function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: AbortSignal) {
+function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: AbortSignal, memory: Memory) {
   const win = tools.document.defaultView!
   const floor = root.querySelector<HTMLElement>(".sy-floor")!
   const anchor = floor.querySelector<HTMLElement>(".sy-camera-focus")!
@@ -296,9 +287,11 @@ function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: Abort
     stop()
     dimensions = [floor.clientWidth, floor.clientHeight, sheet.offsetWidth, sheet.offsetHeight].join(",")
     const target = anchor.getBoundingClientRect()
-    const picked = pickedOnFloor.get(tools.document)
+    // The same tile can appear on either side of the wrapping floor: the catalog left
+    // where the one picked was on screen, so the scene continues from the visible copy.
+    const picked = Option.getOrUndefined(MutableRef.get(memory.picked))
     const origin = !positioned && picked?.slug === selected.dataset.product ? picked : undefined
-    if (picked) pickedOnFloor.delete(tools.document)
+    MutableRef.set(memory.picked, Option.none())
     if (origin) camera.zoom = origin.zoom
     root.style.setProperty("--sy-camera-zoom", String(camera.zoom))
     draw(camera)
@@ -366,7 +359,7 @@ function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: Abort
       target?.pathname !== "/" || !selected) return
     const slug = selected.dataset.product!
     const art = artworkAt(root).get(slug)
-    if (art) closingFloor.set(tools.document, { slug, zoom: camera.zoom, art })
+    if (art) MutableRef.set(memory.closing, Option.some({ slug, zoom: camera.zoom, art }))
   }, { capture: true, signal })
   // A template ref can run before the layout is attached to the document.
   // The first measurement also covers adoption of server-rendered product pages.
@@ -380,7 +373,7 @@ function mountProductBackdrop(root: HTMLElement, tools: ViewTools, signal: Abort
   signal.addEventListener("abort", () => { observer.disconnect(); stop() }, { once: true })
 }
 
-function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, key: string, layout: Layout) {
+function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, key: string, layout: Layout, memory: Memory) {
   if (root.closest("[inert]")) return
   const { document: doc } = tools
   const win = doc.defaultView!
@@ -388,9 +381,10 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   const world = root.querySelector<HTMLElement>(".sy-world")
   const sheet = root.querySelector<HTMLElement>(".sy-sheet")
   const mirrorHost = root.querySelector<HTMLElement>(".sy-mirror-host")
-  const incoming = arriving.get(doc)?.href === key ? arriving.get(doc) : undefined
+  // What the catalog being left handed this one, if it was meant for this address.
+  const incoming = Option.getOrUndefined(Option.filter(MutableRef.get(memory.arriving), (handed) => handed.href === key))
 
-  const camera = { ...incoming?.camera ?? cameras.get(key) ?? { x: 0, y: 0, zoom: 1 } }
+  const camera = { ...incoming?.camera ?? memory.cameras.get(key) ?? { x: 0, y: 0, zoom: 1 } }
   const zoomLabel = root.querySelector<HTMLElement>("[data-zoom=home]")
   const menu = root.querySelector<HTMLDetailsElement>(".sy-filters")!
   const modeButtons = root.querySelectorAll<HTMLButtonElement>("[data-mode-button]")
@@ -428,15 +422,15 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
     if (!win.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       for (const [slug, { left, top, width, height }] of artworkAt(root)) positions.set(slug, { left, top, width, height })
     }
-    arriving.set(doc, { href, positions, colors: win.getComputedStyle(root).backgroundColor, camera: { ...camera }, focus })
+    MutableRef.set(memory.arriving, Option.some({ href, positions, colors: win.getComputedStyle(root).backgroundColor, camera: { ...camera }, focus }))
   }
   root.addEventListener("click", e => {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     const link = (e.target as Element).closest<HTMLAnchorElement>("a[href]")
     if (link?.dataset.product && mode === "surface") {
       const art = link.querySelector(".sy-photo")!.getBoundingClientRect()
-      pickedOnFloor.set(doc, { slug: link.dataset.product, zoom: camera.zoom,
-        x: art.left + art.width / 2, y: art.top + art.height / 2 })
+      MutableRef.set(memory.picked, Option.some({ slug: link.dataset.product, zoom: camera.zoom,
+        x: art.left + art.width / 2, y: art.top + art.height / 2 }))
     }
     if (!link || !/^\/(?:$|collections\/|categories\/)/.test(link.pathname)) return
     preserveFloor(link.pathname + link.search, link.matches(":focus-visible") ? "filter" : undefined)
@@ -444,7 +438,7 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   if (incoming) {
     const frame = win.requestAnimationFrame(() => {
       if (!root.isConnected || signal.aborted) return
-      if (arriving.get(doc) === incoming) arriving.delete(doc)
+      if (Option.getOrUndefined(MutableRef.get(memory.arriving)) === incoming) MutableRef.set(memory.arriving, Option.none())
       if (incoming.focus === "filter") menu.querySelector("summary")?.focus({ preventScroll: true })
       else if (incoming.focus) {
         menu.open = true
@@ -507,8 +501,8 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   form.addEventListener("submit", event => { event.preventDefault(); applyPrice(event) }, abort)
   if (!floor || !world || !sheet) return
 
-  const closing = key === "/" ? closingFloor.get(doc) : undefined
-  closingFloor.delete(doc)
+  const closing = key === "/" ? Option.getOrUndefined(MutableRef.get(memory.closing)) : undefined
+  MutableRef.set(memory.closing, Option.none())
   let returned = false
   const observer = new ResizeObserver(() => {
     paint()
@@ -541,9 +535,9 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   }, abort)
   signal.addEventListener("abort", () => {
     observer.disconnect()
-    cameras.delete(key)
-    cameras.set(key, { ...camera })
-    if (cameras.size > 40) cameras.delete(cameras.keys().next().value!)
+    memory.cameras.delete(key)
+    memory.cameras.set(key, { ...camera })
+    if (memory.cameras.size > 40) memory.cameras.delete(memory.cameras.keys().next().value!)
   }, { once: true })
   function zoomAt(value: number, x: number, y: number) {
     const next = Math.max(.7, Math.min(1.8, value))
@@ -646,10 +640,10 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   floor.addEventListener("dragstart", event => event.preventDefault(), abort)
 }
 
-export function stickerView(data: Catalog, url: URL, el: El, layout: Layout): Page.TemplateElement {
+export function stickerView(data: Catalog, url: URL, el: El, layout: Layout, memory: Memory): Page.TemplateElement {
   const decals = data.products.filter(product => product.collection === "stickers")
   return el("div", { class: "sy-sticker-scene" },
-    el("div", { inert: true, "aria-hidden": "true" }, catalogView(data, new URL("/", url), el, layout)),
+    el("div", { inert: true, "aria-hidden": "true" }, catalogView(data, new URL("/", url), el, layout, memory)),
     el("a", { class: "sy-sticker-scrim", href: "/", "aria-label": "Close stickers", tabindex: -1 }),
     el("dialog", { open: true, class: "sy-sticker-folder", "aria-labelledby": "stickers-heading",
       ref(node, tools, signal) {

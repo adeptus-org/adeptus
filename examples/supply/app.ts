@@ -11,6 +11,7 @@ import type { Catalog, Product } from "./data"
 import { nothing, when } from "./optional"
 import { BagDrawer, CatalogLayout, Panels, Theme } from "./services"
 import type { Panel } from "./services"
+import { FloorMemory } from "./floor-memory"
 import type { Cart } from "./data"
 
 const brand = (el: Page.TemplateUI["el"]) => el("a", { class: "sy-brand", href: "/", "aria-label": "Switchyard Supply home" },
@@ -80,10 +81,13 @@ const shellView = Page.template(shell, (page, ui) => {
 })
 
 /** A catalog, laid out as the level says: every catalog on screen follows the same choice. */
-const CatalogFloor = Page.component({ uses: { layout: CatalogLayout } },
-  (props: { readonly data: Catalog; readonly url: URL }, { layout }, { el }) => catalogView(props.data, props.url, el, layout))
-const StickerFloor = Page.component({ uses: { layout: CatalogLayout } },
-  (props: { readonly data: Catalog; readonly url: URL }, { layout }, { el }) => stickerView(props.data, props.url, el, layout))
+const CatalogFloor = Page.component({ uses: { layout: CatalogLayout, memory: FloorMemory } },
+  (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, { el }) => catalogView(props.data, props.url, el, layout, memory))
+const StickerFloor = Page.component({ uses: { layout: CatalogLayout, memory: FloorMemory } },
+  (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, { el }) => stickerView(props.data, props.url, el, layout, memory))
+/** The floor behind a product: it starts from where the catalog left the object picked. */
+const ProductBackdrop = Page.component({ uses: { memory: FloorMemory } },
+  (props: { readonly data: Catalog; readonly slug: string | undefined }, { memory }, { el }) => productBackdrop(props.data, el, memory, props.slug))
 /** A product's sheet: the form that adds it to the bag opens the bag once it has. */
 const ProductSheet = Page.component({ uses: { bag: BagDrawer } },
   (props: { readonly product: Product; readonly url: URL }, { bag }, { el }) => productView(props.product, props.url, el, bag.show))
@@ -158,10 +162,11 @@ function mountProductScene(scene: HTMLElement, tools: ViewTools, signal: AbortSi
     else tools.navigate("/", { history: "replace" })
   }, { signal })
 }
-const productSceneView = Page.template(productScene, (page, { el }) => {
+const productSceneView = Page.template(productScene, (page, ui) => {
+  const { el } = ui
   const slug = page.url.pathname.split("/")[2]
   return el("section", { class: "sy-product-scene", ref: mountProductScene },
-    productBackdrop(page.data, el, slug),
+    ProductBackdrop(ui, { data: page.data, slug }),
     el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true" }),
     el("div", { class: "sy-product-outlet", "data-router-outlet": "" }),
     productCarousel(page.data, slug, el))
