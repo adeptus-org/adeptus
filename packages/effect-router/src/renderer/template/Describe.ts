@@ -11,7 +11,7 @@ import { voidTags } from "../Html"
 import { RegionId, regionAttributes } from "../Markers"
 import type { RenderId } from "../Markers"
 import { InvalidTemplate } from "./errors"
-import { AttributeName, TagName } from "./Description"
+import { AttributeName, heardBy, TagName } from "./Description"
 import type { Described, Description, ElementDescription, TextDescription } from "./Description"
 import { liveNodes, pageResources, Region } from "./Nodes"
 import type { Attributes, TemplateElement, TemplateNode } from "./Nodes"
@@ -54,7 +54,7 @@ const decodeAttribute = (name: string): Result.Result<AttributeName, InvalidTemp
 const ownedByRenderer: ReadonlySet<string> = new Set(["on", "ref", "key"])
 
 /** An attribute's value as HTML writes it: none for `false` and for what is not one. */
-const written = (value: Attributes[string]): Option.Option<string> =>
+const written = (value: Attributes<never>[string]): Option.Option<string> =>
   Match.value(value).pipe(
     Match.when(true, () => Option.some("")),
     Match.when(Predicate.isString, (text) => Option.some(text)),
@@ -62,7 +62,7 @@ const written = (value: Attributes[string]): Option.Option<string> =>
     Match.orElse(() => Option.none()),
   )
 
-const attributesOf = (attrs: Attributes): Result.Result<Readonly<Record<string, string>>, InvalidTemplate> =>
+const attributesOf = (attrs: Attributes<never>): Result.Result<Readonly<Record<string, string>>, InvalidTemplate> =>
   Result.map(
     Result.all(
       Object.entries(attrs)
@@ -125,7 +125,7 @@ export const describe = (root: TemplateElement<unknown>, writing: Writing): Resu
       ({ tag, attributes, children }) =>
         Result.liftPredicate(
           {
-            _tag: "Element" as const, tag, attributes, children, ref: Option.fromNullishOr(node.attrs.ref), on: node.attrs.on ?? {},
+            _tag: "Element" as const, tag, attributes, children, ...heardBy(node.attrs),
             // Described again by itself, with what its refs hold by then: no branch of its own to keep.
             live: Option.getOrUndefined(Option.map(live, (component) => ({
               follows: component.follows,

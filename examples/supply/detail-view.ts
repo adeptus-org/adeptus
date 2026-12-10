@@ -253,12 +253,11 @@ function giftFields(el: El) {
     el("label", {}, "Recipient name", el("input", { type: "text", name: "recipientName", required: true, maxlength: 60, autocomplete: "off" })),
     el("label", {}, "Recipient email", el("input", { type: "email", name: "recipientEmail", required: true, autocomplete: "off" })),
     el("label", {}, "Gift message (optional)", el("textarea", { name: "giftMessage", rows: 3, maxlength: 200, "aria-describedby": "gift-remaining",
-      ref(node, _tools, signal) {
-        const input = node as HTMLTextAreaElement
-        const count = node.ownerDocument.getElementById("gift-remaining")
+      ref(input, _tools, signal) {
+        const count = input.ownerDocument.getElementById("gift-remaining")
         const update = () => { if (count) count.textContent = `${200 - input.value.length} characters remaining` }
         update()
-        node.addEventListener("input", update, { signal })
+        input.addEventListener("input", update, { signal })
       },
     })),
     el("small", { id: "gift-remaining" }, "200 characters remaining"),

@@ -32,13 +32,47 @@ export type AttributeName = typeof AttributeName.Type
 
 /** Called once an element is in the document, with its view's tools and a signal that
  * ends with the element (or with the view). Browser-only work belongs here. */
-export type Ref = (element: HTMLElement, tools: ViewTools, signal: AbortSignal) => void
+export type Ref = ElementRef<AnyElement>
 /** Event listeners by event name. */
 /** What an element does on an event, by the event's name. A handler that returns an
  * Effect has it run by the renderer for as long as its view is on screen (a click that
  * changes a service of its level): one with an error left does not compile. */
-export type Handler = (event: Event) => void | Effect.Effect<unknown>
+export type Handler = ElementHandler<Event>
 export type Events = Readonly<Record<string, Handler>>
+
+// What a template's author writes, typed by the element it is written on. The DOM
+// mounter hears every element as an `HTMLElement` and every event as an `Event`: these
+// say the kind `el("dialog", …)` makes, and the event `click` brings.
+
+/** Any element a template makes. */
+export type AnyElement = HTMLElement
+
+/** A ref of an element of its own kind: `el("dialog", { ref })` hands it the dialog.
+ * One written for any element is one for a dialog too; one written for a dialog is
+ * none for a div. */
+export type ElementRef<E extends AnyElement> = (element: E, tools: ViewTools, signal: AbortSignal) => void
+
+/** What an element does on one event, handed that event's own kind. */
+export type ElementHandler<Ev extends Event> = (event: Ev) => void | Effect.Effect<unknown>
+
+/** An element's listeners: each of the DOM's events by its name, handed its own kind
+ * of event (`click` a `MouseEvent`); an event of the app's own, named with a dash, a
+ * plain `Event`. A name the DOM does not have is a typo, and does not compile. */
+export type ElementEvents =
+  & { readonly [K in keyof HTMLElementEventMap]?: ElementHandler<HTMLElementEventMap[K]> }
+  & { readonly [custom: `${string}-${string}`]: ElementHandler<Event> }
+
+/**
+ * A node's ref and listeners as the mounter hears them: every element an
+ * `HTMLElement`, every event an `Event`. The two widenings of the template family, both
+ * here: the mounter makes each element from the very tag its ref was typed by
+ * (`createElement(tag)`), and the DOM hands each listener the event its name says, so
+ * what the author's types said still holds when they are called.
+ */
+export const heardBy = (attrs: { readonly ref?: ElementRef<never> | undefined; readonly on?: ElementEvents | undefined }): Pick<ElementDescription, "ref" | "on"> => ({
+  ref: Option.map(Option.fromNullishOr(attrs.ref), (ref) => ref as Ref),
+  on: (attrs.on ?? {}) as Events,
+})
 
 /** Follows one of a component's refs for as long as `until` does not abort, calling
  * `changed` with each value after the one it holds now. */
