@@ -25,12 +25,6 @@ function mountProduct(node: HTMLElement, tools: ViewTools, signal: AbortSignal) 
     const current = new URL(document.URL)
     if (signal.aborted || !node.isConnected || current.pathname !== tools.url.pathname) return
     document.title = node.querySelector("h1")!.textContent + " · Switchyard Supply"
-    // Only a different object starts a fresh sheet; variant and cart updates keep its reading position.
-    const outlet = node.closest<HTMLElement>(".sy-product-outlet")
-    if (outlet && outlet.dataset.displayedProduct !== node.dataset.product) {
-      outlet.scrollTop = 0
-      outlet.dataset.displayedProduct = node.dataset.product
-    }
     if (node.dataset.defaultSize && !current.searchParams.has("Size") && !current.searchParams.has("variant")) {
       current.searchParams.set("Size", node.dataset.defaultSize)
       tools.navigate(current.href, { history: "replace" })

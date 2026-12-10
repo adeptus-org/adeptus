@@ -1,9 +1,24 @@
 import { Context, Effect, Layer, Option, Schema } from "effect"
 import { ListenerInputs } from "./Inputs"
 
-/** The scroll position of an entry. */
+/** A scroll position: the window's, or a container's. */
 const Position = Schema.Struct({ left: Schema.Number, top: Schema.Number })
 type Position = typeof Position.Type
+
+/** Where an entry was left: its window, and each container with a scroll of its own
+ * that the page marks `data-router-scroll="name"`, by that name. */
+interface Left {
+  readonly window: Position
+  readonly containers: ReadonlyMap<string, Position>
+}
+
+const top: Position = { left: 0, top: 0 }
+
+/** The containers a page marks as scrolling on their own, each by its name: a list in
+ * a panel, a sheet over the page. The router keeps and puts back their scroll as it
+ * does the window's. */
+const containersIn = (document: Document): ReadonlyArray<readonly [string, Element]> =>
+  Array.from(document.querySelectorAll("[data-router-scroll]"), (element) => [element.getAttribute("data-router-scroll") ?? "", element] as const)
 
 /** Positions and dispose listeners belong to one active browser history listener. */
 export const positionsFor = Effect.fnUntraced(function*(navigation: typeof globalThis.navigation, window: Window) {
@@ -11,10 +26,19 @@ export const positionsFor = Effect.fnUntraced(function*(navigation: typeof globa
   // `event.scroll()` once the screen is drawn, put a list back where the page
   // left behind it had been scrolled, not where the list was left; this is the
   // same position, kept by the router and put back after the data is drawn.
-  const positions = new Map<string, Position>()
+  const positions = new Map<string, Left>()
   const keepPosition = () => {
     for (const entry of Option.toArray(Option.fromNullishOr(navigation.currentEntry))) {
-      positions.set(entry.key, { left: window.scrollX, top: window.scrollY })
+      positions.set(entry.key, {
+        window: { left: window.scrollX, top: window.scrollY },
+        containers: new Map(containersIn(window.document).map(([name, element]) => [name, { left: element.scrollLeft, top: element.scrollTop }])),
+      })
+    }
+  }
+  /** Puts each marked container where `at` says: at its top, when it says nothing of it. */
+  const scrollContainers = (at: ReadonlyMap<string, Position>) => {
+    for (const [name, element] of containersIn(window.document)) {
+      element.scrollTo({ ...Option.getOrElse(Option.fromNullishOr(at.get(name)), () => top), behavior: "instant" })
     }
   }
   // Positions of entries the browser drops go with them: each entry, with what
@@ -30,12 +54,19 @@ export const positionsFor = Effect.fnUntraced(function*(navigation: typeof globa
   }
 
   /** The scroll of the entry arrived at: where the router kept it, for Back and
-   * Forward, or the browser's own. */
+   * Forward, or the browser's own, with every marked container at its top: another
+   * page starts from its beginning. */
   const scrolled = (event: NavigateEvent) => Effect.sync(() => {
     const kept = Option.filter(Option.fromNullishOr(positions.get(event.destination.key)), () => event.navigationType === "traverse")
     Option.match(kept, {
-      onNone: () => event.scroll(),
-      onSome: ({ left, top }) => window.scrollTo({ left, top, behavior: "instant" }),
+      onNone: () => {
+        event.scroll()
+        scrollContainers(new Map())
+      },
+      onSome: (left) => {
+        window.scrollTo({ ...left.window, behavior: "instant" })
+        scrollContainers(left.containers)
+      },
     })
   })
   const watchEntries = () => {
