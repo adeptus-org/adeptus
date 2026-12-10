@@ -39,8 +39,21 @@
    `abandon`, told by Navigation.ts when the browser aborts a navigation whose
    precommit had resolved, which releases its pending and settles its token;
    and `draw` publishing only while `shown` is still its own number.
+   Redirects (Redirected, Dest): a push whose guard, or whose load, leads
+   elsewhere (`Route.redirect`). As the code is (HistoryRedirects = FALSE,
+   core/router/navigation/Redirects.ts): its decision is Cancel, its token
+   stays waiting, and a fiber forked from it (`redirecting`, after a
+   `yieldNow`) starts another browser navigation to the target, Redir, which
+   carries the same token; unless a newer navigation started meanwhile
+   (`isNewest`), which settles the token as aborted. A pending the cancelled
+   decision had marked (a load's redirect) is let go by whichever navigation
+   marks its own next. With HistoryRedirects = TRUE the history carries the
+   redirect out inside the same browser navigation (the precommit
+   controller's `redirect`): the push goes on deciding, to the target, under
+   a new number, and no second navigation is made.
    Left out: emulated mode, the jump-to-anchor resume, `immediate` commits,
-   forms and actions, view transitions skipping one another.
+   forms and actions, view transitions skipping one another, redirects of
+   Back and of the first screen (the URL has moved: the target replaces it).
 
    The promises, once nothing is under way (Quiet):
    - RestPendingClear: no link is left showing it loads.
@@ -52,7 +65,9 @@
          everystate -config specs/Navigations_before_pushes.cfg specs/Navigations.tla    (before, pushes only, no gaps: passes)
          everystate -config specs/Navigations_before_precommit.cfg specs/Navigations.tla (before, PrecommitGap: fails RestTokensSettled)
          everystate -config specs/Navigations_before_claim.cfg specs/Navigations.tla     (before, ClaimGap: fails RestScreenIsUrl)
-   Read against effect-router at f70e42d, and the fixes in the commit after b5fa23f. *)
+         everystate -config specs/Navigations_history_redirects.cfg specs/Navigations.tla (the redirect carried out by the history: passes)
+   Read against effect-router at f70e42d, and the fixes in the commit after b5fa23f;
+   its redirects against 150a269. *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS
@@ -64,13 +79,20 @@ CONSTANTS
   ClaimGap,
   Fixed,
   MaxResyncs,
-  NoNav
+  NoNav,
+  Redirected,        \* the pushes whose decision leads elsewhere
+  Dest,              \* the address they lead to
+  HistoryRedirects   \* whether the history carries a redirect out in the same navigation
 
 First == "first"
 Back == "back"
 Resync == "resync"
+Redir == "redir"
 Navs == {First} \cup Pushes \cup (IF WithBack THEN {Back} ELSE {}) \cup (IF Fixed THEN {Resync} ELSE {})
-Addresses == Pushes \cup {Home, Prev}
+          \cup (IF Redirected # {} /\ ~HistoryRedirects THEN {Redir} ELSE {})
+Addresses == Pushes \cup {Home, Prev, Dest}
+\* Held before the URL moves: decided in the precommit handler.
+Held == Pushes \cup {Redir}
 
 Phases == {"idle", "deciding", "decided", "committed", "claimed", "done", "gone"}
 
@@ -87,20 +109,30 @@ VARIABLES
   stops,     \* Stop pressed so far
   wantSync,  \* a `resyncLater` forked and not run yet
   syncTo,    \* the address the resync navigation draws
-  syncs      \* resyncs made so far
+  syncs,     \* resyncs made so far
+  wantRedir, \* a `redirecting` forked and not run yet
+  redirFor,  \* the push whose token the redirect carries, or NoNav
+  led        \* the pushes the history has redirected inside their own navigation
 
-vars == <<phase, idOf, started, shown, url, screen, pending, token, ongoing, stops, wantSync, syncTo, syncs>>
+vars == <<phase, idOf, started, shown, url, screen, pending, token, ongoing, stops, wantSync, syncTo, syncs, wantRedir, redirFor, led>>
+redirs == <<wantRedir, redirFor, led>>
 
-Target(n) == CASE n = First -> Home [] n = Back -> Prev [] n = Resync -> syncTo [] OTHER -> n
+Target(n) == CASE n = First -> Home [] n = Back -> Prev [] n = Resync -> syncTo [] n = Redir -> Dest
+               [] n \in led -> Dest [] OTHER -> n
+\* Whose `router.navigate` a navigation answers: a redirect's, the push it came from.
+Owner(n) == IF n = Redir THEN redirFor ELSE n
 
 TypeOK ==
   /\ phase \in [Navs -> Phases]
   /\ idOf \in [Navs -> Nat] /\ started \in Nat /\ shown \in Nat
   /\ url \in Addresses /\ screen \in Addresses /\ syncTo \in Addresses
-  /\ pending \in Pushes \cup {NoNav}
+  /\ pending \in Held \cup {NoNav}
   /\ token \in [Pushes -> {"none", "waiting", "settled"}]
   /\ ongoing \in Navs \cup {NoNav}
   /\ wantSync \in BOOLEAN
+  /\ wantRedir \in BOOLEAN
+  /\ redirFor \in Pushes \cup {NoNav}
+  /\ led \subseteq Pushes
 
 Init ==
   /\ phase = [n \in Navs |-> IF n = First THEN "deciding" ELSE "idle"]
@@ -116,9 +148,13 @@ Init ==
   /\ wantSync = FALSE
   /\ syncTo = Home
   /\ syncs = 0
+  /\ wantRedir = FALSE
+  /\ redirFor = NoNav
+  /\ led = {}
 
-Settle(n) == token' = IF n \in Pushes /\ token[n] = "waiting"
-                      THEN [token EXCEPT ![n] = "settled"] ELSE token
+Settled(owner) == IF owner \in Pushes /\ token[owner] = "waiting"
+                  THEN [token EXCEPT ![owner] = "settled"] ELSE token
+Settle(n) == token' = Settled(Owner(n))
 Unpend(n) == pending' = IF pending = n THEN NoNav ELSE pending
 \* A navigation that ends without drawing asks for a resync (the fix).
 Sync == wantSync' = (Fixed \/ wantSync)
@@ -133,8 +169,10 @@ Live(n) == n # NoNav /\ phase[n] \in {"deciding", "decided"}
 Released(n) == n # NoNav /\ (phase[n] = "deciding" \/ (Fixed /\ phase[n] = "decided"))
 AbortedPhase == IF Live(ongoing) THEN [phase EXCEPT ![ongoing] = "gone"] ELSE phase
 AbortedPending == IF Released(ongoing) /\ pending = ongoing THEN NoNav ELSE pending
-AbortedToken == IF Released(ongoing) /\ ongoing \in Pushes /\ token[ongoing] = "waiting"
-                THEN [token EXCEPT ![ongoing] = "settled"] ELSE token
+AbortedToken == IF Released(ongoing) THEN Settled(Owner(ongoing)) ELSE token
+\* A navigation that marks its own pending (every decision does, `markPending`) takes
+\* the place of one a cancelled decision left marked: a redirect's.
+Overwritten(held) == IF held # NoNav /\ phase[held] = "done" THEN NoNav ELSE held
 AbortedSync == wantSync' = (wantSync \/ (Fixed /\ Live(ongoing)))
 
 Begin(n) ==
@@ -152,19 +190,19 @@ StartPush(p) ==
   /\ token' = [AbortedToken EXCEPT ![p] = "waiting"]
   /\ ongoing' = p
   /\ AbortedSync
-  /\ UNCHANGED <<shown, url, screen, stops, syncTo, syncs>>
+  /\ UNCHANGED <<shown, url, screen, stops, syncTo, syncs, redirs>>
 
 \* Back: the URL moves at once; the handler decides it in the runner.
 StartBack ==
   /\ WithBack /\ phase[Back] = "idle"
   /\ Begin(Back)
   /\ phase' = [AbortedPhase EXCEPT ![Back] = "deciding"]
-  /\ pending' = AbortedPending
+  /\ pending' = Overwritten(AbortedPending)
   /\ token' = AbortedToken
   /\ url' = Prev
   /\ ongoing' = Back
   /\ AbortedSync
-  /\ UNCHANGED <<shown, screen, stops, syncTo, syncs>>
+  /\ UNCHANGED <<shown, screen, stops, syncTo, syncs, redirs>>
 
 \* Stop: the browser aborts the navigation under way.
 Stop ==
@@ -176,7 +214,7 @@ Stop ==
   /\ ongoing' = NoNav
   /\ stops' = stops + 1
   /\ AbortedSync
-  /\ UNCHANGED <<idOf, started, shown, url, screen, syncTo, syncs>>
+  /\ UNCHANGED <<idOf, started, shown, url, screen, syncTo, syncs, redirs>>
 
 \* `resync`, once its fiber runs: no navigation is being decided or drawn (the
 \* first screen is not counted), and the screen is not the URL's: the router
@@ -191,21 +229,23 @@ RunResync ==
           /\ phase' = [phase EXCEPT ![Resync] = "deciding"]
           /\ syncTo' = url
           /\ syncs' = syncs + 1
-     ELSE UNCHANGED <<idOf, started, phase, syncTo, syncs>>
-  /\ UNCHANGED <<shown, url, screen, pending, token, ongoing, stops>>
+          /\ pending' = Overwritten(pending)
+     ELSE UNCHANGED <<idOf, started, phase, syncTo, syncs, pending>>
+  /\ UNCHANGED <<shown, url, screen, token, ongoing, stops, redirs>>
 
 \* The decision ends: Commit, or (a push only) Cancel at its origin.
 Decide(n) ==
   /\ phase[n] = "deciding"
-  /\ \E commit \in IF n \in Pushes THEN BOOLEAN ELSE {TRUE} :
+  /\ ~(n \in Redirected /\ n \notin led)
+  /\ \E commit \in IF n \in Held THEN BOOLEAN ELSE {TRUE} :
        IF commit THEN
-         /\ IF n \in Pushes THEN
+         /\ IF n \in Held THEN
               \* The precommit handler resolves; without the gap the browser commits at once.
               IF PrecommitGap
               THEN /\ phase' = [phase EXCEPT ![n] = "decided"]
                    /\ UNCHANGED url
               ELSE /\ phase' = [phase EXCEPT ![n] = "committed"]
-                   /\ url' = n
+                   /\ url' = Target(n)
             ELSE /\ phase' = [phase EXCEPT ![n] = "committed"]
                  /\ UNCHANGED url
          /\ UNCHANGED <<pending, token, wantSync>>
@@ -216,14 +256,50 @@ Decide(n) ==
          /\ Sync
          /\ UNCHANGED url
   /\ ongoing' = IF ongoing = n /\ phase'[n] = "done" THEN NoNav ELSE ongoing
-  /\ UNCHANGED <<idOf, started, shown, screen, stops, syncTo, syncs>>
+  /\ UNCHANGED <<idOf, started, shown, screen, stops, syncTo, syncs, redirs>>
 
-\* The browser commits a push whose precommit handler resolved.
+\* The decision of a push leads elsewhere (a guard's redirect, or its load's).
+Redirect(p) ==
+  /\ p \in Redirected /\ p \notin led
+  /\ phase[p] = "deciding"
+  /\ IF HistoryRedirects
+     THEN \* The history's own: the same browser navigation goes on, to the target, and
+          \* the router decides that address under a new number. Nothing is cancelled.
+          /\ led' = led \cup {p}
+          /\ Begin(p)
+          /\ UNCHANGED <<phase, pending, token, ongoing, wantSync, wantRedir, redirFor>>
+     ELSE \* The core's: Cancel, and a fiber forked to navigate to the target. Its token
+          \* waits for that navigation; its pending, if it had marked one, stays marked.
+          /\ phase' = [phase EXCEPT ![p] = "done"]
+          /\ wantRedir' = TRUE
+          /\ redirFor' = p
+          /\ ongoing' = IF ongoing = p THEN NoNav ELSE ongoing
+          /\ Sync
+          /\ UNCHANGED <<idOf, started, pending, token, led>>
+  /\ UNCHANGED <<shown, url, screen, stops, syncTo, syncs>>
+
+\* `redirecting`, once its fiber runs: the navigation to the target, if no navigation
+\* started since its decision (`isNewest`); else whoever waits is told it was aborted.
+RunRedir ==
+  /\ wantRedir
+  /\ wantRedir' = FALSE
+  /\ IF idOf[redirFor] = started /\ phase[Redir] = "idle"
+     THEN /\ Begin(Redir)
+          /\ phase' = [AbortedPhase EXCEPT ![Redir] = "deciding"]
+          /\ pending' = Redir
+          /\ token' = AbortedToken
+          /\ ongoing' = Redir
+          /\ AbortedSync
+     ELSE /\ token' = Settled(redirFor)
+          /\ UNCHANGED <<idOf, started, phase, pending, ongoing, wantSync>>
+  /\ UNCHANGED <<shown, url, screen, stops, syncTo, syncs, redirFor, led>>
+
+\* The browser commits a held navigation whose precommit handler resolved.
 BrowserCommit(p) ==
   /\ phase[p] = "decided"
   /\ phase' = [phase EXCEPT ![p] = "committed"]
-  /\ url' = p
-  /\ UNCHANGED <<idOf, started, shown, screen, pending, token, ongoing, stops, wantSync, syncTo, syncs>>
+  /\ url' = Target(p)
+  /\ UNCHANGED <<idOf, started, shown, screen, pending, token, ongoing, stops, wantSync, syncTo, syncs, redirs>>
 
 Drawn(n) ==
   /\ phase' = [phase EXCEPT ![n] = "done"]
@@ -246,7 +322,7 @@ Claim(n) ==
                   /\ UNCHANGED <<screen, pending, token>>
              ELSE Drawn(n)
   /\ ongoing' = IF ongoing = n /\ phase'[n] = "done" THEN NoNav ELSE ongoing
-  /\ UNCHANGED <<idOf, started, url, stops, wantSync, syncTo, syncs>>
+  /\ UNCHANGED <<idOf, started, url, stops, wantSync, syncTo, syncs, redirs>>
 
 \* render: the screen published, after the awaits. With the fix, only while
 \* `shown` is still its own number.
@@ -259,13 +335,15 @@ Publish(n) ==
           /\ UNCHANGED screen
      ELSE Drawn(n)
   /\ ongoing' = IF ongoing = n THEN NoNav ELSE ongoing
-  /\ UNCHANGED <<idOf, started, shown, url, stops, wantSync, syncTo, syncs>>
+  /\ UNCHANGED <<idOf, started, shown, url, stops, wantSync, syncTo, syncs, redirs>>
 
 Next ==
-  \/ \E p \in Pushes : StartPush(p) \/ BrowserCommit(p)
+  \/ \E p \in Pushes : StartPush(p) \/ Redirect(p)
+  \/ \E p \in Held \cap Navs : BrowserCommit(p)
   \/ StartBack
   \/ Stop
   \/ RunResync
+  \/ RunRedir
   \/ \E n \in Navs : Decide(n) \/ Claim(n) \/ Publish(n)
 
 Spec == Init /\ [][Next]_vars
@@ -274,6 +352,7 @@ Spec == Init /\ [][Next]_vars
 
 Quiet == /\ \A n \in Navs : phase[n] \in {"idle", "done", "gone"}
          /\ ~wantSync
+         /\ ~wantRedir
 
 RestPendingClear == Quiet => pending = NoNav
 RestTokensSettled == Quiet => \A p \in Pushes : token[p] # "waiting"
