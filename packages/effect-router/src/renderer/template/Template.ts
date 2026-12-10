@@ -96,7 +96,9 @@ const levelOf = Symbol("effect-router/template/level")
 
 const draws = {
   /** An element, its attributes, and its children: it needs what they need. */
-  el<const C extends ReadonlyArray<Child<unknown>>>(tag: keyof HTMLElementTagNameMap, attrs: Attributes, ...children: C): TemplateElement<NeedsOf<C[number]>> {
+  el<T extends keyof HTMLElementTagNameMap, const C extends ReadonlyArray<Child<unknown>>>(
+    tag: T, attrs: Attributes<HTMLElementTagNameMap[T]>, ...children: C
+  ): TemplateElement<NeedsOf<C[number]>> {
     return { _tag: "Element", tag, attrs, children: children.map((child) => nodeOf(child)) }
   },
   /** Read a resource in the surrounding template. Later values update the view

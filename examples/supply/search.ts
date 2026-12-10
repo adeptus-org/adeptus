@@ -10,8 +10,7 @@ export const searchView = Page.template(search, (page, ui) => {
     el("form", { method: "get", action: "/search", role: "search", class: "search-form" },
       el("input", { name: "q", type: "search", value: query, placeholder: "Search products",
         "aria-label": "Search products", autocomplete: "off",
-        ref(node, tools, signal) {
-          const input = node as HTMLInputElement
+        ref(input, tools, signal) {
           let timer: ReturnType<typeof setTimeout>
           input.addEventListener("input", () => {
             clearTimeout(timer)

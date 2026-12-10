@@ -658,8 +658,7 @@ export function stickerView(data: Catalog, url: URL, ui: Page.TemplateUI, layout
     el("div", { inert: true, "aria-hidden": "true" }, catalogView(data, new URL("/", url), ui, layout, memory)),
     el("a", { class: "sy-sticker-scrim", href: "/", "aria-label": "Close stickers", tabindex: -1 }),
     el("dialog", { open: true, class: "sy-sticker-folder", "aria-labelledby": "stickers-heading",
-      ref(node, tools, signal) {
-        const dialog = node as HTMLDialogElement
+      ref(dialog, tools, signal) {
         const frame = requestAnimationFrame(() => {
           if (!dialog.isConnected || signal.aborted) return
           dialog.close()

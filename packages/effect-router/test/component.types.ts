@@ -185,3 +185,29 @@ const Followed = Page.component({ uses: { compare: CompareOpen }, follows: ({ co
   (_props: {}, _services, ui, { open }) => ui.el("b", {}, String(open)))
 const followedView = Page.template(about, (_page, ui) => ui.el("p", {}, Followed(ui, {})))
 export const followedNeeds: Is<ReturnType<NonNullable<(typeof followedView)["~needs"]>>, CompareOpen> = true
+
+// 9. A ref and a listener are typed by the element and the event they are written on --
+
+Page.template(about, (_page, ui) => ui.el("dialog", {
+  // The dialog itself: its own methods are there, with no cast.
+  ref: (dialog) => { dialog.showModal() },
+  on: {
+    // Each event by its name, handed its own kind.
+    click: (event) => { const at: number = event.clientX; return void at },
+    keydown: (event) => { const key: string = event.key; return void key },
+    close: () => undefined,
+    // An event of the app's own, named with a dash: a plain Event.
+    "cart-saved": (event) => { const type: string = event.type; return void type },
+  },
+}))
+// A ref written for any element fits every tag.
+const anyElement = (_element: HTMLElement): void => undefined
+Page.template(about, (_page, ui) => ui.el("section", { ref: anyElement }, ui.el("input", { ref: anyElement })))
+// @ts-expect-error A div is no dialog: a ref written for one is not handed the other.
+Page.template(about, (_page, ui) => ui.el("div", { ref: (dialog: HTMLDialogElement) => dialog.showModal() }))
+// @ts-expect-error Nor is a section, whose element is the plain one.
+Page.template(about, (_page, ui) => ui.el("section", { ref: (input: HTMLInputElement) => input.select() }))
+// @ts-expect-error `clik` is no event of the DOM's: a typo does not compile.
+Page.template(about, (_page, ui) => ui.el("button", { on: { clik: () => undefined } }))
+// @ts-expect-error A click brings no key.
+Page.template(about, (_page, ui) => ui.el("button", { on: { click: (event) => event.key } }))

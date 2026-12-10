@@ -31,10 +31,9 @@ const PanelButton = Page.component({ uses: { panels: Panels } }, (props: { reado
 
 /** The header's link to the bag: a plain click opens it over the page instead. */
 const BagToggle = Page.component({ uses: { bag: BagDrawer } }, (props: { readonly quantity: number }, { bag }, { el }) =>
-  el("a", { class: "bag-toggle", href: "/cart", "aria-haspopup": "dialog", on: { click: event => {
-    const click = event as MouseEvent
+  el("a", { class: "bag-toggle", href: "/cart", "aria-haspopup": "dialog", on: { click: click => {
     if (click.metaKey || click.ctrlKey || click.shiftKey || click.altKey || click.button) return
-    event.preventDefault()
+    click.preventDefault()
     return bag.show
   } } }, "Bag ", el("b", { "data-bag-count": "" }, props.quantity)))
 
@@ -49,8 +48,7 @@ const BagDialog = Page.component({ uses: { bag: BagDrawer } }, (props: { readonl
         if (target === event.currentTarget || target.closest("[data-close-bag], a[href]")) return bag.hide
       },
     },
-    ref(node, tools) {
-      const dialog = node as HTMLDialogElement
+    ref(dialog, tools) {
       tools.follow(bag.open, open => {
         if (open === dialog.open) return
         if (open) dialog.showModal()
@@ -67,11 +65,10 @@ const shellView = Page.template(shell, (page, ui) => {
       el("nav", { class: "sy-nav", "aria-label": "Store" },
         el("a", { href: "/search" }, "Search"),
         ThemeButton(ui, {}),
-        el("details", { class: "shop-menu", ref(node, tools, signal) {
-          const menu = node as HTMLDetailsElement
+        el("details", { class: "shop-menu", ref(menu, tools, signal) {
           tools.onPage(() => { menu.open = false })
-          node.ownerDocument.addEventListener("pointerdown", e => { if (!node.contains(e.target as Node)) menu.open = false }, { signal })
-          node.addEventListener("keydown", e => { if (e.key === "Escape") { menu.open = false; menu.querySelector("summary")?.focus() } }, { signal })
+          menu.ownerDocument.addEventListener("pointerdown", e => { if (!menu.contains(e.target as Node)) menu.open = false }, { signal })
+          menu.addEventListener("keydown", e => { if (e.key === "Escape") { menu.open = false; menu.querySelector("summary")?.focus() } }, { signal })
         } }, el("summary", {}, "Menu"), el("div", { class: "shop-menu-list" },
           el("a", { href: "/products/digital-gift-card" }, "Gift cards"),
           el("a", { href: "/about" }, "About"), el("a", { href: "/faq" }, "FAQs"),

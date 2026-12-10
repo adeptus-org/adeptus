@@ -6,7 +6,7 @@
 import { Match, Predicate } from "effect"
 import type { Effect } from "effect"
 import type { ResourceState } from "../../core/route/Route"
-import type { Events, Following, Ref } from "./Description"
+import type { AnyElement, ElementEvents, ElementRef, Following } from "./Description"
 import type { InvalidTemplate } from "./errors"
 
 type State = ResourceState<unknown, unknown>
@@ -16,12 +16,14 @@ type State = ResourceState<unknown, unknown>
 /** An attribute's value: `true` writes it empty, `false` leaves it out. */
 export type Attr = string | number | boolean
 
-/** `key`, `ref` and `on` belong to the browser renderer. All other entries are HTML attributes. */
-export interface Attributes {
-  readonly [name: string]: Attr | Ref | Events | undefined
+/** `key`, `ref` and `on` belong to the browser renderer. All other entries are HTML
+ * attributes. Typed by the element they are written on: its ref is handed that kind of
+ * element, and each of its listeners that event's own. */
+export interface Attributes<E extends AnyElement = AnyElement> {
+  readonly [name: string]: Attr | ElementRef<E> | ElementEvents | undefined
   readonly key?: string | number
-  readonly ref?: Ref
-  readonly on?: Events
+  readonly ref?: ElementRef<E>
+  readonly on?: ElementEvents
 }
 
 /**
@@ -42,7 +44,8 @@ export type NeedsOf<C> = C extends unknown
 export interface TemplateElement<out N = never> extends Needing<N> {
   readonly _tag: "Element"
   readonly tag: string
-  readonly attrs: Attributes
+  /** Of whatever element its tag makes: `el` checked them against it. */
+  readonly attrs: Attributes<never>
   readonly children: ReadonlyArray<TemplateNode<unknown>>
 }
 
