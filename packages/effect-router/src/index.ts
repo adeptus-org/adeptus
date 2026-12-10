@@ -37,6 +37,8 @@ export type {
   HrefArgs,
   HrefInput,
   HrefError,
+  Given,
+  GivenAt,
   IntentOf,
   LayoutEntry,
   LoadContext,

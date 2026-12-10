@@ -4,7 +4,7 @@ import { Context, Effect, Layer, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { InvalidRouteParams, InvalidSearch, Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
-import type { TreeMatch } from "../src"
+import type { Given, TreeMatch } from "../src"
 import { match as routerMatch, rootsOf } from "../src/core/route/Route"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
@@ -67,7 +67,10 @@ const at = (href: string) => Effect.runPromise(tree.match(new URL(href, "https:/
 
 it("needs nothing to run, and is typed by the tree", () => {
   const matching = tree.match(new URL("https://app.test/"))
-  expectTypeOf(matching).toEqualTypeOf<Effect.Effect<TreeMatch<typeof home | typeof team | typeof issue | typeof newIssue | typeof member, typeof team>>>()
+  // Each route as the tree holds it, marked with what its place gives it: the team's
+  // guard gives the User to the layout and to the routes under it, and nothing to home.
+  type Under<R> = Given<R, User>
+  expectTypeOf(matching).toEqualTypeOf<Effect.Effect<TreeMatch<Given<typeof home, never> | Under<typeof team> | Under<typeof issue> | Under<typeof newIssue> | Under<typeof member>, typeof team>>>()
 })
 
 it("says an address no route takes is not found", async () => {

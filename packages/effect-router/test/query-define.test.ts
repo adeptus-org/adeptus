@@ -390,7 +390,8 @@ describe("in a router", () => {
     })
     // The guard gives the language: the app is not asked for it.
     const tree = Route.tree([{ path: "/", route: greeted }])
-    expectTypeOf(tree).toEqualTypeOf<import("../src").RouteTree<typeof greeted, never, never, never>>()
+    // Its routes are marked with what their place gives them: here, the page's own guard's.
+    expectTypeOf(tree).toEqualTypeOf<import("../src").RouteTree<import("../src").Given<typeof greeted, Language>, never, never, never>>()
     await Effect.runPromise(Effect.provide(Effect.gen(function*() {
       const router = yield* Router.make({ routes: tree })
       yield* router.firstScreen

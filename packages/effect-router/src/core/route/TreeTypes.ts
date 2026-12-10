@@ -29,8 +29,35 @@ export type TreeEntry = RouteEntry | LayoutEntry
 type IndexOfEntry<E> = "index" extends keyof E ? Extract<E["index"], AnyRoute> : never
 type ChildOfEntry<E> = "children" extends keyof E ? Extract<E["children"], ReadonlyArray<TreeEntry>>[number] : never
 
-type EntryRoutes<E> = E extends RouteEntry ? E["route"]
-  : E extends LayoutEntry ? LayoutEntry extends E ? AnyRoute : E["layout"] | IndexOfEntry<E> | EntryRoutes<ChildOfEntry<E>>
+/**
+ * A route as its tree holds it, marked with the services its place gives it: what the
+ * layouts above it give (their guards', what they provide) and, for a layout, its own.
+ * What the views of its page may use without the app providing it (`GivenAt`). Types
+ * only, as `AsLayout`: the route itself is unchanged, and one not marked is given
+ * nothing. Contravariant: a route given more goes where one given less is expected,
+ * never the other way.
+ */
+export type Given<R, G> = R & { readonly "~given"?: (given: G) => void }
+
+type DeclaredGiven<R> = R extends unknown
+  ? "~given" extends keyof R ? R extends { readonly "~given"?: (given: infer G) => void } ? G : never : never
+  : never
+type MissingGiven<R, Possible> = R extends unknown ? Exclude<Possible, DeclaredGiven<R>> : never
+/** What a tree's routes of that id are given, in every place it mounts one: a route
+ * of no tree, or one mounted where it is given less, is given the least of them. */
+export type GivenAt<Routes, Id> = Extract<Routes, { readonly id: Id }> extends infer R
+  ? [R] extends [never] ? never : Exclude<DeclaredGiven<R>, MissingGiven<R, DeclaredGiven<R>>>
+  : never
+
+/** A route in its place: given what is above it and what its own guards give. */
+type Placed<R, Above> = R extends unknown ? Given<R, Above | GivesOf<R>> : never
+
+type EntryRoutes<E, Above = never> = E extends RouteEntry ? Placed<E["route"], Above>
+  : E extends LayoutEntry ? LayoutEntry extends E ? AnyRoute
+    :
+      | Placed<E["layout"], Above>
+      | Placed<IndexOfEntry<E>, Above | GivesOf<E["layout"]>>
+      | EntryRoutes<ChildOfEntry<E>, Above | GivesOf<E["layout"]>>
   : never
 
 /** Every route of a tree's entries, its layouts and the routes under them included. */
