@@ -1,7 +1,7 @@
 import { Boolean as Bool, Context, Effect, Exit, Layer, Option, PrimaryKey, Record, Schema } from "effect"
 import { KeyValueStore, Persistable, Persistence } from "effect/persistence"
 import type { Random } from "effect"
-import { VersionToken } from "../core/cache/CacheContract"
+import { CountedVersion, VersionToken } from "../core/cache/CacheContract"
 import type { Codec } from "../core/cache/CacheContract"
 
 /** How long the store keeps a value at most, whatever its response said. */
@@ -70,7 +70,10 @@ export const open = Effect.fnUntraced(function*(
       onNone: () => Effect.succeed(true),
       onSome: (expected) => Effect.map(version(name), (current) => current === expected),
     })
-  const nextToken = (previous: string) => `${(Number.parseInt(previous, 10) || 0) + 1}.${random.nextIntUnsafe().toString(36)}`
+  // The count of the token before, one more; anything else (never written, or not a
+  // token) counts none.
+  const countOf = (previous: string) => Option.match(Schema.decodeUnknownOption(CountedVersion)(previous), { onNone: () => 0, onSome: ([count]) => count })
+  const nextToken = (previous: string) => `${countOf(previous) + 1}.${random.nextIntUnsafe().toString(36)}`
   const nextVersion = (name: string) => Effect.map(version(name), nextToken)
   // The storage may refuse a write (its quota, a private window): memory still holds
   // the value, so the cache goes on, and the log says what was not kept.

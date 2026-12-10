@@ -3,6 +3,7 @@ import { remainingAt } from "../core/store/Store"
 import { read } from "../core/query/Query"
 import { lifetimeHeader, lifetimeJson, type Endpoint } from "../core/query/QueryEndpoint"
 import { runRequest } from "./Request"
+import { IfNoneMatch, listed } from "./HeaderLists"
 
 const problem = (status: number, message: string, headers?: HeadersInit) =>
   new Response(message, { status, headers: { "cache-control": "no-store", ...headers } })
@@ -55,7 +56,7 @@ export function queryHandler<Args, A, E, Acquire, Run>(
         // session-aware query store manages its own bounded lifetime.
         headers.set("cache-control", "private, no-cache")
         headers.set("etag", etag)
-        const matches = request.headers.get("if-none-match")?.split(",").some(tag => tag.trim().replace(/^W\//, "") === etag || tag.trim() === "*")
+        const matches = listed(IfNoneMatch, request.headers.get("if-none-match")).some((tag) => tag === etag || tag === "*")
         if (matches) return new Response(null, { headers, status: 304 })
       }
       return new Response(body, { headers })

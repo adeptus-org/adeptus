@@ -16,6 +16,11 @@ export const cacheFailureOwner: unique symbol = Symbol("effect-router/cache/fail
  * the same count still write different versions. "" when none was written. */
 export const VersionToken = Schema.String.check(Schema.isPattern(/^(?:\d+\.[0-9a-z-]+)?$/))
 export type VersionToken = typeof VersionToken.Type
+/** A version token read as its parts: how many writes it counts, and the random
+ * mark that tells two writes with the same count apart. "" (never written) is none. */
+export const CountedVersion = VersionToken.pipe(
+  Schema.decodeTo(Schema.TemplateLiteralParser([Schema.FiniteFromString, ".", Schema.String])),
+)
 
 /** Where a read found its value. `network`: loaded for this read. `cache`: fresh in
  * memory. `stale-cache`: in memory past its time. `stored`: from the store, after a
