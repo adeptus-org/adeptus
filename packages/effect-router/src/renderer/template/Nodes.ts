@@ -6,7 +6,7 @@
 import { Match, Predicate } from "effect"
 import type { Effect } from "effect"
 import type { ResourceState } from "../../core/route/Route"
-import type { Events, Ref } from "./Description"
+import type { Events, Following, Ref } from "./Description"
 import type { InvalidTemplate } from "./errors"
 
 type State = ResourceState<unknown, unknown>
@@ -88,6 +88,14 @@ export const nodeOf = <N = never>(child: Child<N>): TemplateNode<N> =>
     Match.orElse((node) => node),
   )
 
+
+/** A component that follows refs, by the root it drew: what it follows, and its root
+ * drawn again with what they hold by then (which says the same of itself). */
+export interface LiveNode {
+  readonly follows: ReadonlyArray<Following>
+  readonly again: () => TemplateElement<unknown>
+}
+export const liveNodes = new WeakMap<TemplateElement<unknown>, LiveNode>()
 
 /** The resources of each page a template was made for: what its regions may name. */
 export const pageResources = new WeakMap<TemplateElement<unknown>, ReadonlySet<object>>()

@@ -1,4 +1,4 @@
-import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema } from "effect"
+import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema, SubscriptionRef } from "effect"
 import type { AnyRoute, Resources, ResourceState } from "../../core/route/Route"
 import { routeResources } from "../../core/route/Route"
 import { isRouteQuery, queryOfResource } from "../../core/query/RouteQuery"
@@ -10,7 +10,7 @@ import { writeView } from "./TemplateHtml"
 import type { ViewScope } from "../Markers"
 import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import { InvalidTemplate } from "./errors"
-import { nodeOf, pageResources, Region } from "./Nodes"
+import { liveNodes, nodeOf, pageResources, Region } from "./Nodes"
 import type { Attributes, Child, Fragment, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
 export { nodeOf, Region } from "./Nodes"
 export type { Attr, Attributes, Child, Fragment, Needing, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
@@ -19,6 +19,7 @@ export { describe } from "./Describe"
 export type { BranchCache, Writing } from "./Describe"
 export { AttributeName, Description, TagName } from "./Description"
 export type { Described, ElementDescription, Events, Ref, TextDescription } from "./Description"
+import type { Following } from "./Description"
 
 
 /**
@@ -89,7 +90,7 @@ const nothing: Fragment = { _tag: "Fragment", children: [] }
 
 /** The services of the level a template is drawn in, on the `ui` it is drawn with: what
  * a component's declared services are resolved from. The renderer's own key. */
-const level = Symbol("effect-router/template/level")
+const levelOf = Symbol("effect-router/template/level")
 
 const draws = {
   /** An element, its attributes, and its children: it needs what they need. */
@@ -135,11 +136,11 @@ const draws = {
 }
 
 /** What a template is drawn with: its elements, and the level it is drawn in. */
-export type TemplateUI = typeof draws & { readonly [level]: Context.Context<never> }
+export type TemplateUI = typeof draws & { readonly [levelOf]: Context.Context<never> }
 
 /** What a template is drawn with in a level of those services: `ui` for a component
  * drawn apart from any page, in a test (`Page.ui(Context.make(Drawer, drawer))`). */
-export const uiIn = (services: Context.Context<never>): TemplateUI => Object.freeze({ ...draws, [level]: services })
+export const uiIn = (services: Context.Context<never>): TemplateUI => Object.freeze({ ...draws, [levelOf]: services })
 
 // Components -------------------------------------------------------------------------
 
@@ -164,6 +165,34 @@ export type Resolved<U extends Uses> = { readonly [K in keyof U]: Context.Servic
 /** What a component's uses ask of the layouts above its page: each service's identifier. */
 export type UsesOf<U extends Uses> = { readonly [K in keyof U]: Context.Service.Identifier<U[K]> }[keyof U]
 
+/** The refs of its services a component follows, by the names its draw reads their
+ * values under. Each is a `SubscriptionRef`, of whatever it holds. */
+export type Follows<F> = { readonly [K in keyof F]: SubscriptionRef.SubscriptionRef<HeldBy<F[K]>> }
+type HeldBy<Ref> = Ref extends SubscriptionRef.SubscriptionRef<infer A> ? A : never
+
+/** What each followed ref holds as the component is drawn. */
+export type Now<F> = { readonly [K in keyof F]: HeldBy<F[K]> }
+
+/** What each of a component's refs holds now, under its name. */
+const heldNow = <F extends Follows<F>>(refs: F): Now<F> => {
+  const now: { [K in keyof F]?: HeldBy<F[K]> } = {}
+  for (const name of Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)) {
+    now[name] = SubscriptionRef.getUnsafe<HeldBy<F[typeof name]>>(refs[name])
+  }
+  // Every name of the refs was given its value just above.
+  return now as Now<F>
+}
+
+/** A ref as an element follows it: told each value after the one it holds now. */
+const following = <A>(ref: SubscriptionRef.SubscriptionRef<A>): Following => (tools, changed, until) => {
+  // `follow` tells what the ref holds now first: the element was just drawn with it.
+  let told = false
+  tools.follow(ref, () => {
+    if (told) changed()
+    told = true
+  }, { until })
+}
+
 /**
  * A component: a part of a template that declares the services it uses, by name, and
  * is handed them as it is drawn. The services are the level's it is drawn in: what a
@@ -175,25 +204,70 @@ export type UsesOf<U extends Uses> = { readonly [K in keyof U]: Context.Service.
  * ```ts
  * const CompareButton = Page.component({ uses: { compare: CompareOpen } },
  *   (props: { label: string }, { compare }, ui) =>
- *     ui.el("button", { ref: (button, tools) => button.addEventListener("click", () => tools.run(compare.toggle), { signal: tools.signal }) }, props.label))
+ *     ui.el("button", { on: { click: () => compare.toggle } }, props.label))
  *
  * Page.template(product, (page, ui) => ui.el("main", {}, CompareButton(ui, { label: "Compare" })))
  * ```
  *
  * It is drawn with the `ui` of the template it is in, given first: nothing says which
  * level it is drawn in but that.
+ *
+ * With `follows`, it names the refs of its services whose values it draws, and is
+ * handed what each holds. When one changes, the component is drawn again by itself:
+ * its own element and what is under it, nothing else of its page. Nothing is followed
+ * that it does not name, and nothing is derived: what it draws is a function of its
+ * props, its services and those values.
+ *
+ * ```ts
+ * const CompareCount = Page.component({
+ *   uses: { compare: Compare },
+ *   follows: ({ compare }) => ({ items: compare.items }),
+ * }, (_props: {}, _services, ui, { items }) => ui.el("b", {}, items.length))
+ * ```
+ *
+ * Its element stays while it is drawn again, as any element of a template described
+ * again does: only what changed of it is written. It draws no resource's region
+ * (`ui.stream`), which a page's own template does.
  */
-export const component = <const U extends Uses, P = {}, N = never>(
+export function component<const U extends Uses, F extends Follows<F>, P = {}, N = never>(
+  spec: { readonly uses: U; readonly follows: (services: Resolved<U>) => F },
+  draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateElement<N>,
+): (ui: TemplateUI, props: P) => TemplateElement<N | UsesOf<U>>
+export function component<const U extends Uses, P = {}, N = never>(
   spec: { readonly uses: U },
   draw: (props: P, services: Resolved<U>, ui: TemplateUI) => TemplateElement<N>,
-) =>
-(ui: TemplateUI, props: P): TemplateElement<N | UsesOf<U>> => {
-  const services = ui[level]
-  const resolved = Record.map(spec.uses, (key) =>
-    Option.getOrThrowWith(Context.getOption(services, key), () => new ServiceNotProvided({ service: key.key })))
-  // Record.map keeps every name, but says one type for all: each is its own service's.
-  return draw(props, resolved as Resolved<U>, ui)
+): (ui: TemplateUI, props: P) => TemplateElement<N | UsesOf<U>>
+export function component<U extends Uses, F extends Follows<F>, P, N>(
+  spec: { readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
+  draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateElement<N>,
+) {
+  return (ui: TemplateUI, props: P): TemplateElement<N | UsesOf<U>> => {
+    const level = ui[levelOf]
+    const resolved = Record.map(spec.uses, (key) =>
+      Option.getOrThrowWith(Context.getOption(level, key), () => new ServiceNotProvided({ service: key.key })))
+    // Record.map keeps every name, but says one type for all: each is its own service's.
+    const services = resolved as Resolved<U>
+    const followed = Option.map(Option.fromUndefinedOr(spec.follows), (follows) => follows(services))
+    return Option.match(followed, {
+      // Nothing followed: a function of its props and services, drawn with its page.
+      onNone: () => draw(props, services, ui, emptyNow<F>()),
+      onSome: (refs) => {
+        const follows = Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)
+          .map((name) => following<HeldBy<F[typeof name]>>(refs[name]))
+        // Its root, drawn with what its refs hold now: each drawing says the same of
+        // itself, so the element it becomes is drawn again whenever one of them changes.
+        const rooted = (): TemplateElement<N> => {
+          const root = { ...draw(props, services, ui, heldNow(refs)) }
+          liveNodes.set(root, { follows, again: rooted })
+          return root
+        }
+        return rooted()
+      },
+    })
+  }
 }
+/** What a component that follows nothing is handed for it: nothing. */
+const emptyNow = <F>(): Now<F> => Object.freeze({}) as Now<F>
 
 export type TemplateScreen<P extends ViewTools> = ServerProps<P>
 
@@ -231,8 +305,11 @@ export const template = <R extends AnyRoute, N = never>(
   templates.view((props: ServerProps<ReadyProps<R>>) => {
     const { page, issued } = pageOf(route, props)
     // The app may return a previously constructed tree. Each draw has its own resource bindings.
-    const root = { ...draw(page, uiIn(props.services)) }
+    const drawn = draw(page, uiIn(props.services))
+    const root = { ...drawn }
     if (issued.length) pageResources.set(root, new Set(issued))
+    // A page that is one component that follows refs: its root is still that component's.
+    for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
     return root
   })
 
@@ -252,7 +329,12 @@ export function screen<P extends ViewTools = ViewTools>(
 ): TemplateView<P>
 export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<unknown>) {
   const made = <N>(draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<N>): TemplateView<P, N> =>
-    templates.view((props: TemplateScreen<P>) => ({ ...draw(props, uiIn(props.services)) }))
+    templates.view((props: TemplateScreen<P>) => {
+      const drawn = draw(props, uiIn(props.services))
+      const root = { ...drawn }
+      for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
+      return root
+    })
   return given === undefined ? made : made(given)
 }
 
