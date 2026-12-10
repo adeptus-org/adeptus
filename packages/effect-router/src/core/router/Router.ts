@@ -42,6 +42,7 @@ import * as HistoryWork from "./navigation/HistoryWork"
 import * as Redirects from "./navigation/Redirects"
 import * as Identity from "./session/Identity"
 import * as Config from "./Config"
+import * as JournalWriter from "../journal/Writer"
 import type { LevelRead } from "./reads/Shapes"
 import { formOf, intentOf } from "./actions/Actions"
 import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, State } from "./screen/State"
@@ -128,6 +129,7 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
         Operations.layer,
         HistoryWork.layer,
         Redirects.firstLayer,
+        JournalWriter.layer,
         Config.layer({
           routes,
           initialUrl,

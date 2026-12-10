@@ -24,6 +24,9 @@ import { ScreenState } from "../screen/Screens"
 import * as Underway from "./Underway"
 import { NavigationsUnderway } from "./Underway"
 import { ScreenNames } from "../screen/ScreenNames"
+import { address } from "../reads/Addresses"
+import { JournalWriter, outcomeOf } from "../../journal/Writer"
+import type { NavigationOutcome } from "../../journal/Event"
 
 // The one authority over navigations: which attempt is still current, when one is
 // cancelled, and when its screen is published. Every other module is a capability it
@@ -51,6 +54,18 @@ export const make = Effect.fnUntraced(function*() {
   const moves = yield* HistoryMoves
   const commits = yield* CommitSteps
   const decideFound = yield* DestinationDecisions
+  const journal = yield* JournalWriter
+  /** How a navigation ended, told to the journal. Its drawing tells whether it drew
+   * its screen or another's (`Commits`): here, only what stopped it before. */
+  const ended = (navigation: NavigationId, outcome: NavigationOutcome) => journal.write({ _tag: "NavigationEnded", navigation, outcome })
+  /** A deciding or a drawing that did not succeed: how it stopped. */
+  const stopped = (navigation: NavigationId) => <A, E>(exit: Exit.Exit<A, E>) =>
+    Matching.value(outcomeOf(exit)).pipe(
+      Matching.when("success", () => Effect.void),
+      Matching.when("interrupted", () => ended(navigation, "interrupted")),
+      Matching.when("failure", () => ended(navigation, "failed")),
+      Matching.exhaustive,
+    )
 
   /** The address in the URL bar without its fragment, as screens are told apart. */
   const urlPath = () => {
@@ -105,19 +120,25 @@ export const make = Effect.fnUntraced(function*() {
    * is a scope of that generation's, closed once what it decided is drawn or dropped. */
   const decideAs = (request: NavigationRequest, id: NavigationId): Effect.Effect<Decision> =>
     Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
+      yield* journal.write({ _tag: "NavigationStarted", navigation: id, href: address(request.url), kind: request.kind })
       const owner = generation()
       const attempt = yield* Scope.fork(owner.scope, "sequential")
       const decision = yield* restore(owned(owner.scope,
         Effect.andThen(Deferred.await(owner.ready), decideAttempt(request, id, attempt)),
-      )).pipe(Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))))
+      )).pipe(Effect.onError((cause) => Effect.andThen(stopped(id)(Exit.failCause(cause)), Scope.close(attempt, Exit.failCause(cause)))))
       return yield* Matching.valueTags(decision, {
-        Cancel: (cancelled): Effect.Effect<Decision> => Effect.as(Scope.close(attempt, Exit.interrupt()), cancelled),
+        Cancel: (cancelled): Effect.Effect<Decision> =>
+          Effect.as(Effect.andThen(ended(id, "cancelled"), Scope.close(attempt, Exit.interrupt())), cancelled),
         Commit: (commit): Effect.Effect<Decision> =>
           Effect.succeed({
             ...commit,
-            render: owned(owner.scope, commit.render).pipe(Effect.onExit((exit) => Scope.close(attempt, exit))),
+            render: owned(owner.scope, commit.render).pipe(Effect.onExit((exit) => Effect.andThen(stopped(id)(exit), Scope.close(attempt, exit)))),
             // The browser never committed it: the URL may be left without its screen.
-            abandon: commit.abandon.pipe(Effect.ensuring(resyncLater), Effect.ensuring(Scope.close(attempt, Exit.interrupt()))),
+            abandon: commit.abandon.pipe(
+              Effect.ensuring(ended(id, "abandoned")),
+              Effect.ensuring(resyncLater),
+              Effect.ensuring(Scope.close(attempt, Exit.interrupt())),
+            ),
           }),
       })
     }))

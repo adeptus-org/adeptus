@@ -10,6 +10,7 @@ import type { KeyRead } from "./Shapes"
 import { dataCodecOf, queryAt, queryTags } from "./Queries"
 import { Lifetimes, owned } from "../session/Generations"
 import { BranchServices } from "../session/Branches"
+import { JournalWriter } from "../../journal/Writer"
 import type { Found, LoadErrorData } from "../screen/State"
 
 // How a route's address and a resource's key are read through the store: the one cache.
@@ -20,6 +21,7 @@ export const make = Effect.gen(function*() {
   const store = yield* fromPorts
   const { generation } = yield* Lifetimes
   const { runLoad, branchesOf, borrow } = yield* BranchServices
+  const journal = yield* JournalWriter
   /** Reads a key through the store, with the loader's services and an abort
    * signal for it, and its failures as the route's typed load errors. */
   const readKey = (read: KeyRead, force: boolean): ReturnType<typeof readMade> => Option.match(read.keyError, {
@@ -80,7 +82,7 @@ export const make = Effect.gen(function*() {
       // hears it, so a later change to one of them makes this old, and it is
       // kept for no longer than they are (`no-store` in one: by nobody).
       load: (signal) =>
-        timed.attempt((respond) =>
+        journal.loader(found.route.id, key)(timed.attempt((respond) =>
           found.route[runLoader]({
             params: found.params,
             search: found.search,
@@ -89,7 +91,7 @@ export const make = Effect.gen(function*() {
             formData: Option.getOrNull(formData),
             cache,
             respond,
-          })),
+          }))),
       schema: dataCodecOf(found, url),
       failure: Option.getOrUndefined(query),
       freshness: timed.freshness,
