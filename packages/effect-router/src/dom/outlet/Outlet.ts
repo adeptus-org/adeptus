@@ -7,7 +7,7 @@ import type { AnyRoute, AsLayout, ErrorOf } from "../../core/route/Route"
 import type { Views } from "../DomView"
 import { lookupFor } from "../../screen/view/ViewRegistry"
 import type { ForeignViews } from "../../screen/page/Page"
-import { end, ended, mountWithListeners } from "../view/ViewListeners"
+import { end, ended, mountWithListeners, placed } from "../view/ViewListeners"
 import type { Listeners } from "../view/ViewListeners"
 import { pageInfoOf } from "../../renderer/view/View"
 import type { PageInfo } from "../../renderer/view/View"
@@ -195,6 +195,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
           })
           const inner = markedIn(drawn.node, outletMark, layout.routeId)
           place(into, drawn.node)
+          placed(own)
           return {
             own, routeId: layout.routeId, key: layout.key, scoped: layout.scoped, params: layout.params, search: layout.search,
             standIn: drawn.standIn, outlet: inner, content: contentOf(layout),
@@ -227,6 +228,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
           const made = framed.draw(withChildSlot(tools(framed.href, own), "frame"), adoptFrom(Option.some(into), "frame", framed.routeId))
           const slot = markedIn(made, slotMark, framed.routeId)
           place(into, made)
+          placed(own)
           return { own, routeId: framed.routeId, href: framed.href, slot }
         })
       )
@@ -283,6 +285,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
           return yield* Result.try((): OnScreen<Rt> => {
             const container = Option.match(frame, { onNone: () => into, onSome: (around) => around.slot })
             place(container, node)
+            placed(own)
             return { levels: on.levels, frame, page: Option.some({ screenId: screen.screenId, own, content: planned.content }) }
           })
         })
