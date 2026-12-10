@@ -1,8 +1,8 @@
 import { Page } from "effect-router/web"
 import { search } from "./routes"
-import { when } from "./optional"
 
-export const searchView = Page.template(search, (page, { el }) => {
+export const searchView = Page.template(search, (page, ui) => {
+  const { el } = ui
   const query = page.search.q ?? ""
   return el("section", { class: "search-page" },
     el("div", { class: "search-head" }, el("h1", { tabindex: -1, "data-router-focus": "" }, "Product index"),
@@ -27,10 +27,10 @@ export const searchView = Page.template(search, (page, { el }) => {
     el("p", { class: "search-count", role: "status" }, String(page.data.products.length) + " products"),
     ...page.data.collections.map(collection => {
       const matches = page.data.products.filter(product => product.collection === collection.slug)
-      return when(matches.length > 0, () => el("section", { class: "search-group" }, el("h2", {}, collection.name),
+      return ui.when(matches.length > 0, () => el("section", { class: "search-group" }, el("h2", {}, collection.name),
         el("ul", {}, ...matches.map(product => el("li", {}, el("a", { href: "/products/" + product.slug },
           el("img", { src: product.image, alt: "", width: 54, height: 54, loading: "lazy", "data-router-flight": "product-art" }),
           el("span", {}, product.name), el("small", {}, "$" + product.price)))))))
     }),
-    when(page.data.products.length === 0, () => el("p", {}, "No products match this search. ", el("a", { href: "/search" }, "Show all products"))))
+    ui.when(page.data.products.length === 0, () => el("p", {}, "No products match this search. ", el("a", { href: "/search" }, "Show all products"))))
 })

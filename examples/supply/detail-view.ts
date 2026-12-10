@@ -1,11 +1,12 @@
+import { Option } from "effect"
 import type { Effect } from "effect"
 import type { Page, ViewTools } from "effect-router/web"
 import type { Cart, Catalog, Product } from "./data"
 import type { GalleryArtwork } from "./services"
-import { nothing, when } from "./optional"
 import { closesProduct } from "./product-return"
 
 type El = Page.TemplateUI["el"]
+type UI = Page.TemplateUI
 
 const price = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })
 const title = (slug: string) => slug.split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ")
@@ -101,9 +102,10 @@ function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal)
   }, { signal })
 }
 
-export function productCarousel(catalog: Catalog, slug: string | undefined, el: El) {
+export function productCarousel(catalog: Catalog, slug: string | undefined, ui: UI) {
+  const { el } = ui
   const products = catalog.products
-  if (!products.length) return nothing
+  if (!products.length) return ui.fragment()
   const index = Math.max(0, products.findIndex(product => product.slug === slug))
   const route = (item: Catalog["products"][number]) => {
     const path = "/products/" + encodeURIComponent(item.slug)
@@ -264,7 +266,8 @@ function giftFields(el: El) {
     el("small", { id: "gift-delivery" }, "Choose a day in the next 90 days. Gift delivery is simulated."))
 }
 
-export function productView(product: Product, url: URL, el: El, added: Effect.Effect<void>, show: Show) {
+export function productView(product: Product, url: URL, ui: UI, added: Effect.Effect<void>, show: Show) {
+  const { el } = ui
   const option = product.optionName
   const variants = product.variants
   const choice = url.searchParams.get(option) ?? url.searchParams.get("variant")
@@ -286,7 +289,7 @@ export function productView(product: Product, url: URL, el: El, added: Effect.Ef
           el("p", { class: "sy-price" }, amount)),
         gallery(el, product, show),
         el("p", { class: "sy-description" }, product.description),
-        when(selected, () => el("fieldset", { class: "sy-variants" },
+        ui.option(Option.fromNullishOr(selected), selected => el("fieldset", { class: "sy-variants" },
           el("legend", {}, option, el("span", {}, selected.label)),
           ...variants.map(v => el("a", {
             key: v.id, class: "sy-option", href: `${url.pathname}?${new URLSearchParams({ [option]: v.label })}`,
@@ -295,7 +298,7 @@ export function productView(product: Product, url: URL, el: El, added: Effect.Ef
           }, v.label)))),
         el("form", { method: "post", class: "sy-buy", ref: mountBuying(added) },
           ...mutationFields(el, product, selected?.id ?? "", "add"),
-          when(gift, () => giftFields(el)),
+          ui.when(gift, () => giftFields(el)),
           el("input", { type: "hidden", name: "quantity", value: 1 }),
           el("button", { class: "sy-primary", type: "submit", value: "add", disabled: !available, "data-unavailable": String(!available) },
             el("span", {}, available ? "Add to bag" : "Sold out"), el("span", {}, amount)),
@@ -305,7 +308,13 @@ export function productView(product: Product, url: URL, el: El, added: Effect.Ef
         el("a", { class: "sy-collection-link", href: collectionHref }, `Explore ${title(product.collection)}`, el("span", { "aria-hidden": "true" }, "↗")))))
 }
 
-function cartLine(el: El, line: Cart["lines"][number]) {
+/** Who a gift is for, when the line is one. */
+const giftFor = (ui: UI, recipient: Cart["lines"][number]["recipient"], attrs: Page.TemplateAttributes = {}) =>
+  ui.option(Option.fromNullishOr(recipient), to =>
+    ui.el("p", attrs, `For ${to.name} · ${to.email}`, ui.option(Option.fromNullishOr(to.sendOn), day => ` · ${day}`)))
+
+function cartLine(ui: UI, line: Cart["lines"][number]) {
+  const { el } = ui
   const { product, variantId, quantity, lineId, unitPrice, recipient } = line
   const variant = product.variants.find(v => v.id === variantId)
   const href = `/products/${encodeURIComponent(product.slug)}?${new URLSearchParams({ variant: variantId })}`
@@ -315,7 +324,7 @@ function cartLine(el: El, line: Cart["lines"][number]) {
     el("div", { class: "sy-cart-line-main" },
       el("div", { class: "sy-cart-line-title" }, el("a", { href }, product.name), el("span", {}, price.format(unitPrice * quantity))),
       el("p", {}, variant?.label ?? variantId),
-      when(recipient, () => el("p", { class: "sy-recipient" }, `For ${recipient!.name} · ${recipient!.email}`, when(recipient!.sendOn, () => ` · ${recipient!.sendOn}`))),
+      giftFor(ui, recipient, { class: "sy-recipient" }),
       el("form", { method: "post", class: "sy-cart-form", ref: mountMutation },
         ...mutationFields(el, product, variantId, "update"),
         el("input", { type: "hidden", name: "lineId", value: lineId }),
@@ -327,14 +336,15 @@ function cartLine(el: El, line: Cart["lines"][number]) {
         el("span", { role: "status", "data-form-status": "" }))))
 }
 
-export function cartView(cart: Cart, el: El, options: { overlay?: boolean } = {}) {
+export function cartView(cart: Cart, ui: UI, options: { overlay?: boolean } = {}) {
+  const { el } = ui
   const heading = options.overlay ? "h2" : "h1"
   return el("section", { class: options.overlay ? "sy-cart sy-cart-overlay" : "sy-cart sy-cart-page", "data-cart-view": "" },
     el("div", { class: "sy-cart-header" },
       el(heading, { tabindex: -1, "data-router-focus": options.overlay ? undefined : "" }, "Bag", el("sup", {}, cart.quantity)),
       options.overlay ? el("button", { class: "sy-round-close", type: "button", "data-close-bag": "", "aria-label": "Close bag" }, "×")
         : el("a", { href: "/", class: "sy-inline-link" }, "Continue browsing ↗")),
-    cart.lines.length ? el("div", { class: "sy-cart-items" }, el("ul", {}, ...cart.lines.map(line => cartLine(el, line))),
+    cart.lines.length ? el("div", { class: "sy-cart-items" }, el("ul", {}, ...cart.lines.map(line => cartLine(ui, line))),
       el("div", { class: "sy-cart-total" }, el("span", {}, "Subtotal"), el("strong", {}, price.format(cart.total))),
       el("p", { class: "sy-cart-note" }, "Demo store · All prices in USD."),
       el("a", { href: "/checkout", class: "sy-checkout-link" }, "Checkout", el("span", { "aria-hidden": "true" }, "→")))
@@ -345,7 +355,8 @@ export function cartView(cart: Cart, el: El, options: { overlay?: boolean } = {}
           : el("a", { href: "/", class: "sy-inline-link" }, "Explore the catalog ↗")))
 }
 
-export function checkoutView(cart: Cart, el: El) {
+export function checkoutView(cart: Cart, ui: UI) {
+  const { el } = ui
   return el("section", { class: "sy-cart sy-cart-page sy-checkout", "data-checkout": "" },
     el("div", { class: "sy-cart-header" }, el("h1", { tabindex: -1, "data-router-focus": "" }, "Checkout"),
       el("a", { href: "/cart", class: "sy-inline-link" }, "← Back to bag")),
@@ -359,7 +370,7 @@ export function checkoutView(cart: Cart, el: El) {
           el("div", { class: "sy-cart-line-main" },
             el("div", { class: "sy-cart-line-title" }, el("strong", {}, product.name), el("span", {}, price.format(unitPrice * quantity))),
             el("p", {}, `${variant?.label ?? variantId} · Qty ${quantity}`),
-            when(recipient, () => el("p", {}, `For ${recipient!.name} · ${recipient!.email}`, when(recipient!.sendOn, () => ` · ${recipient!.sendOn}`)))))
+            giftFor(ui, recipient)))
       })),
       el("div", { class: "sy-cart-total" }, el("span", {}, "Total"), el("strong", {}, price.format(cart.total))),
       el("p", { class: "sy-cart-note" }, "USD"))
