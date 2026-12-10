@@ -4,7 +4,7 @@ import { Effect, Fiber, Layer, Schema, Stream } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Journal, Route, Router } from "../src"
+import { Inspector, Journal, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
@@ -26,7 +26,7 @@ function fixture() {
 }
 type R = RoutesOfTree<ReturnType<typeof fixture>>
 
-const run = <A>(journal: Journal.RouterJournal, body: (router: RouterService<R>) => Effect.Effect<A, unknown>) => {
+const run = <A>(journal: Journal.RouterJournal, body: (router: RouterService<R>) => Effect.Effect<A, unknown>, inspector: Inspector.RouterInspector = Inspector.noop) => {
   const program = Effect.gen(function*() {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     const memory = yield* Navigation.makeMemory("https://app.test/")
@@ -39,6 +39,7 @@ const run = <A>(journal: Journal.RouterJournal, body: (router: RouterService<R>)
     Layer.merge(headless),
     Layer.provideMerge(TestClock.layer()),
     Layer.merge(Layer.succeed(Journal.RouterJournal, journal)),
+    Layer.merge(Layer.succeed(Inspector.RouterInspector, inspector)),
   )
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
@@ -105,4 +106,20 @@ describe("the router's journal", () => {
       const events = yield* Fiber.join(heard)
       expect(Array.from(events).map((event) => event.seq)).toEqual([1, 2])
     }))))
+
+  it("an inspector gets the router's handle: a key it makes old loads again, as the app's would", async () => {
+    const journal = Journal.makeMemory()
+    const handles: Array<Inspector.RouterHandle> = []
+    const inspector: Inspector.RouterInspector = { enabled: true, attach: (handle) => Effect.sync(() => void handles.push(handle)) }
+    await run(journal, (router) =>
+      Effect.gen(function*() {
+        yield* router.navigate("/counter")
+        expect(handles).toHaveLength(1)
+        yield* handles[0]!.invalidate(["counter"])
+        yield* Effect.sleep("50 millis")
+      }), inspector)
+    const after = journal.events().slice(journal.events().findIndex((event) => event._tag === "KeysExpired"))
+    expect(after[0]).toMatchObject({ _tag: "KeysExpired", cause: "explicit", keys: ["counter"] })
+    expect(after.some((event) => event._tag === "LoaderEnded" && event.route === "counter" && event.outcome === "success")).toBe(true)
+  })
 })

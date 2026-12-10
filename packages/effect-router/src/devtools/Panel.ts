@@ -23,12 +23,20 @@ export interface PanelOptions {
   readonly open?: boolean | undefined
 }
 
+/** What the panel can ask of the router it shows: none until a router hands its handle. */
+export interface Controls {
+  readonly invalidate: (key: string) => void
+  readonly reload: () => void
+}
+
 interface Entry {
   readonly seq: string
   readonly at: number
   readonly row: Row
   readonly raw: unknown
   readonly boundary: boolean
+  /** The cache key it is about, if it is about one: what the panel can make old. */
+  readonly key?: string | undefined
 }
 
 const kinds: ReadonlyArray<readonly [Kind, string]> = [
@@ -45,7 +53,7 @@ const summary = (elements: ReadonlyArray<Element>) => {
   return Array.from(counts, ([name, count]) => count > 1 ? `${name}×${count}` : name).join(", ")
 }
 
-export const mount = (document: Document, options: PanelOptions = {}): Effect.Effect<Panel, never, Scope.Scope> =>
+export const mount = (document: Document, controls: Controls, options: PanelOptions = {}): Effect.Effect<Panel, never, Scope.Scope> =>
   Effect.acquireRelease(
     Effect.sync(() => {
       const size = Math.max(1, options.size ?? 500)
@@ -95,6 +103,7 @@ export const mount = (document: Document, options: PanelOptions = {}): Effect.Ef
         make("strong", undefined, "effect-router"),
         ...kinds.map(([kind, label]) =>
           chip(label, () => shown.has(kind), () => shown.has(kind) ? shown.delete(kind) : shown.add(kind))),
+        chip("reload", () => false, () => controls.reload()),
         chip("flash", () => flash, () => {
           flash = !flash
         }),
@@ -131,7 +140,18 @@ export const mount = (document: Document, options: PanelOptions = {}): Effect.Ef
           make("span", "title", entry.row.title),
         )
         li.append(line, make("div", "detail", entry.row.detail))
-        if (expanded.has(entry)) li.append(make("pre", undefined, JSON.stringify(entry.raw, null, 2)))
+        if (expanded.has(entry)) {
+          const key = entry.key
+          if (key !== undefined) {
+            const invalidate = make("button", "chip", "invalidate")
+            invalidate.addEventListener("click", (event) => {
+              event.stopPropagation()
+              controls.invalidate(key)
+            })
+            li.append(invalidate)
+          }
+          li.append(make("pre", undefined, JSON.stringify(entry.raw, null, 2)))
+        }
         li.addEventListener("click", () => {
           if (expanded.has(entry)) expanded.delete(entry)
           else expanded.add(entry)
@@ -189,7 +209,8 @@ export const mount = (document: Document, options: PanelOptions = {}): Effect.Ef
           if (event._tag === "NavigationStarted") navigations.set(event.navigation, event.at)
           const row = rowOf(event, { navigation: (id) => navigations.get(id) })
           if (row.tone === "bad") failures++
-          push({ seq: String(event.seq), at: event.at, row, raw: event, boundary: event._tag === "NavigationStarted" })
+          const key = event._tag === "LoaderStarted" || event._tag === "LoaderEnded" ? event.key : undefined
+          push({ seq: String(event.seq), at: event.at, row, raw: event, boundary: event._tag === "NavigationStarted", key })
         },
         changed: (elements) => {
           // Only what is in the page still: an element added and removed in one batch is not.

@@ -100,3 +100,5 @@ export * as Session from "./core/Session"
 export { FormAction, FormRequestError } from "./core/route/FormAction"
 /** What a router did, as events a journal hears: for devtools and tests. */
 export * as Journal from "./core/journal/index"
+/** The way into a router for a tool: what devtools ask of it. */
+export * as Inspector from "./core/inspector/index"
