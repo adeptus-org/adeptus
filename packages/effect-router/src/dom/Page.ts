@@ -7,6 +7,7 @@ import type { ViewTools } from "./DomView"
 export { ForeignViews, InvalidPages, lazy, State, Transitions } from "../screen/page/Page"
 export type { Lazy } from "../screen/page/Page"
 export { component, screen, ServiceNotProvided, template, uiIn as ui } from "../renderer/template/Template"
+export { paramsOf } from "../renderer/view/View"
 export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, TemplateView, Attributes as TemplateAttributes } from "../renderer/template/Template"
 
 // A page, a view or a table of pages typed by hand says its components use no service:

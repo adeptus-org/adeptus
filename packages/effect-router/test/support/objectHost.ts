@@ -7,6 +7,7 @@ import { hrefIn, rootsOf } from "../../src/core/route/Route"
 import type { AnyRoute, RouteTree } from "../../src/core/route/Route"
 import { viewKeys } from "../../src/core/router/reads/Addresses"
 import type { RouterState } from "../../src/core/router/screen/State"
+import { pageInfoOf } from "../../src/renderer/view/View"
 import type { Host, View, ViewTools } from "../../src/renderer/view/View"
 import type { DrawnRoute, ViewsTable } from "../../src/screen/view/View"
 import { lookupFor, make } from "../../src/screen/view/ViewRegistry"
@@ -72,7 +73,7 @@ export const objectOutlet = <R extends AnyRoute>(
       onSome: (view) => drawn(view, {
         ...tools(screen.href, nothing),
         dataKey: dataKey(screen, url), params: screen.params, search: screen.search,
-        data: screen.data, resources: screen.resources, services: Context.empty(), onUpdate: () => undefined,
+        data: screen.data, resources: screen.resources, services: Context.empty(), under: pageInfoOf(screen), onUpdate: () => undefined,
       }),
     })
     // Inside out: the innermost layout holds the page, each holds the one under it.
@@ -82,7 +83,7 @@ export const objectOutlet = <R extends AnyRoute>(
         onSome: (view) => drawn(view, {
           ...tools(screen.href, inside),
           dataKey: dataKey(layout, url), params: layout.params, search: layout.search,
-          data: layout.data, resources: layout.resources, services: Context.empty(), onUpdate: () => undefined,
+          data: layout.data, resources: layout.resources, services: Context.empty(), under: pageInfoOf(screen), onUpdate: () => undefined,
         }),
       }), page)
   }

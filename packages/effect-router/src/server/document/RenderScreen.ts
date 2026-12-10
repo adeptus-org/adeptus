@@ -4,6 +4,7 @@ import type { RouteId } from "../../core/Ids"
 import type { ResourceState } from "../../core/route/Route"
 import { boundResource, queryOfResource } from "../../core/query/RouteQuery"
 import { LoadDefect } from "../../core/errors"
+import { address } from "../../core/router/reads/Addresses"
 import type { viewKeys } from "../../core/router/reads/Addresses"
 import type { LayoutScreen } from "../../core/router/screen/State"
 import { noSlots, viewScope } from "../../renderer/Markers"
@@ -12,6 +13,7 @@ import type { RegionWriter, ServerView, ServerViewInput, ServerViewTarget } from
 import type { ViewRendererShape } from "../../dom/DomView"
 import type { Lookup, ScreenData } from "../../dom/outlet/OutletPlan"
 import type { Fallbacks } from "../../dom/DomView"
+import { pageInfoOf } from "../../renderer/view/View"
 import type { View } from "../../renderer/view/View"
 import type { ErrorViewProps, ViewTools } from "../../dom/DomView"
 import type { Slot } from "../../screen/view/View"
@@ -82,6 +84,8 @@ export const writeScreen = Effect.fnUntraced(function*<E>(
         }))),
     })
   const drawn = Option.flatMap(Option.fromNullishOr(screen.routeId), lookup)
+  /** The page this document shows, as each layout around it is told of it. */
+  const under = pageInfoOf({ ...screen, href: address(tools.url) })
   /** The route's own view of a state it may not draw, if its code is here. */
   const own = <P>(slot: (route: DrawnRoute) => Option.Option<Slot<P>>): Option.Option<View<P>> =>
     Option.flatMap(drawn, (route) => Option.flatMap(slot(route), (said) => said.now()))
@@ -90,6 +94,7 @@ export const writeScreen = Effect.fnUntraced(function*<E>(
       _tag: "Ready", ...tools, params: part.params, search: part.search, data: part.data, dataKey: dataKey(part, tools.url),
       resources: Option.getOrElse(Option.fromNullishOr(resources.get(part.routeId)), () => loadingResources(part)),
       services: servicesOf(part),
+      under,
     }, slots)
   const failed = (routeId: RouteId, error: ErrorViewProps<E>["error"], retry: Option.Option<() => void>, view: Option.Option<View<ErrorViewProps<unknown>>>) =>
     draw(Option.orElse(view, () => Option.some(fallbacks.errorView)), "page", Option.some(routeId), { _tag: "Failed", ...tools, error, retry })

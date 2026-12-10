@@ -4,7 +4,7 @@ import type { LinkStatus } from "../../core/route/Route"
 import { LinkState } from "../../core/router/screen/State"
 import type { ActionRun, ActionRunStatus, RouterState } from "../../core/router/screen/State"
 import { isForm, isSubmitter } from "../../renderer/Nodes"
-import type { PageInfo, SubmitStatus } from "../../renderer/view/View"
+import type { SubmitStatus } from "../../renderer/view/View"
 
 // How the router's state is said to a view: a run of an action, a link, the page shown.
 
@@ -69,6 +69,3 @@ export const linkStatus = (found: typeof LinkState.Type): LinkStatus =>
 
 /** The screen the router shows, as its schema has it. */
 export type ScreenShown = typeof RouterState.Type["screen"]
-
-/** The page under the layouts, as a layout is told of it. */
-export const pageInfo = (screen: ScreenShown): PageInfo => ({ routeId: screen.routeId, href: screen.href })

@@ -6,7 +6,7 @@ import type { AnyRoute } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
 import { actionKeyOf } from "../../core/router/reads/Addresses"
 import type { RouterState } from "../../core/router/screen/State"
-import { withLifetime } from "../../renderer/view/View"
+import { pageInfoOf, withLifetime } from "../../renderer/view/View"
 import type { SubmitStatus } from "../../renderer/view/View"
 import { Dom } from "../Dom"
 import type { ViewTools } from "../DomView"
@@ -14,7 +14,7 @@ import { lifetime } from "./Lifetime"
 import type { Lifetime } from "./Lifetime"
 import { watching } from "./ViewListeners"
 import type { Listeners, Watch } from "./ViewListeners"
-import { actionStatus, linkStatus, pageInfo, submitStatus } from "./ViewStatus"
+import { actionStatus, linkStatus, submitStatus } from "./ViewStatus"
 
 /** A view can observe any route. Read the state as the router's schema has it,
  * which is the value the router keeps, before the routes type it. */
@@ -86,7 +86,7 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
           const tell = (page: Parameters<typeof listener>[0]) => listener(page)
           own.pages.add(tell)
           whole.onEnd(() => { own.pages.delete(tell) })
-          listener(pageInfo(router.snapshot().screen))
+          listener(pageInfoOf(router.snapshot().screen))
         }),
       retryResource: (query, args) =>
         whole.while(() => {
