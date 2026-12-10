@@ -1,8 +1,8 @@
-import { Context, Option, Schema } from "effect"
+import { Option, Schema } from "effect"
 import type { Effect, Scope } from "effect"
 import type { ResourceState } from "../../core/route/Route"
 import { RendererFamily, viewFamily } from "./View"
-import type { DescribedView, DomView, ServerProps, ServerViewInput, ServerViewTarget, View, ViewTools } from "./View"
+import type { DescribedView, DomView, ElementOf, NodeOf, ServerProps, ServerViewInput, ServerViewTarget, View, ViewTools } from "./View"
 import type { RegionId } from "../Markers"
 import type { InvalidTemplate } from "../template/errors"
 
@@ -34,27 +34,23 @@ export type ViewRenderError = InvalidTemplate | ViewRenderFailed
 export { ViewNotRendered } from "./ViewNotRendered"
 
 /**
- * What draws route views on the web and writes them on a server.
+ * What draws route views for a host and writes them on a server.
  *
- * `mount` is the synchronous edge with the DOM: it returns the view's root, and what a
+ * `mount` is the synchronous edge with the host (`T`'s, the DOM on the web): it returns
+ * the view's root, and what a
  * view's own code throws reaches the outlet as the view's failure. `adopt` is the
  * server's HTML for this view, if the document has it. `render` writes a view for a
  * server's render, in the request's scope: `None` declines it, and the client draws it.
  */
 export type ServerView<Input> = DomView<never> | DescribedView<Input>
 
-export interface ViewRendererShape {
-  readonly mount: <P extends ViewTools>(view: View<P>, props: P, adopt: Option.Option<Element>) => Node
+export interface ViewRendererShape<T extends ViewTools = ViewTools> {
+  readonly mount: <P extends T>(view: View<P>, props: P, adopt: Option.Option<ElementOf<T>>) => NodeOf<T>
   readonly render: <Input extends ServerViewInput>(
     view: ServerView<NoInfer<Input>>, input: Input, target: ServerViewTarget,
   ) => Effect.Effect<Option.Option<RenderedView>, ViewRenderError, Scope.Scope>
 }
 
-/** The renderer of an app, as a service the outlet and a server's render ask for: the
- * router's templates (`effect-router/renderer/template`'s `layer`, which
- * `WebRouter.platform` gives by default) or another
- * (`Layer.succeed(ViewRenderer, renderer)`, at a mount or for a request). */
-export class ViewRenderer extends Context.Service<ViewRenderer, ViewRendererShape>()("effect-router/ViewRenderer") {}
 
 /**
  * Views of another library, described for its renderer: `view(describe)` makes a

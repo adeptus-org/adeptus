@@ -10,7 +10,7 @@ import { Dom } from "../dom/Dom"
 import { isElement } from "../renderer/Nodes"
 import { install } from "./MotionSheet"
 import type { Motion } from "../screen/page/Motion"
-import type { Views } from "../screen/view/ViewRegistry"
+import type { Views } from "../dom/DomView"
 
 export interface TransitionOptions {
   /** What takes the focus once a screen is drawn. Defaults to the first element

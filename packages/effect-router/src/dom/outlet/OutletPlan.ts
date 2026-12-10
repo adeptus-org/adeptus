@@ -2,13 +2,15 @@ import { Array as Arr, Boolean as Bool, Match, Option, Predicate, Schema } from 
 import { ViewUnavailable } from "../../core/errors"
 import type { LoadError } from "../../core/errors"
 import type { RouteId } from "../../core/Ids"
-import type { ViewRendererShape } from "../../renderer/view/ViewRenderer"
+import type { ViewRendererShape } from "../DomView"
 import { sameLayout } from "../../core/router/screen/Parts"
 import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../../core/router/screen/State"
 import type { CacheKey } from "../../core/store/Store"
-import type { AnyFrameProps, AnyReadyProps, View, ViewTools } from "../../renderer/view/View"
-import type { DrawnRoute, Slot } from "../../screen/view/View"
-import type { Fallbacks } from "../../screen/view/Fallbacks"
+import type { View } from "../../renderer/view/View"
+import type { AnyFrameProps, AnyReadyProps, ViewTools } from "../DomView"
+import type { Slot } from "../../screen/view/View"
+import type { DrawnRoute } from "../DomView"
+import type { Fallbacks } from "../DomView"
 
 /**
  * What the outlet decides before it touches the document, as functions of values: what

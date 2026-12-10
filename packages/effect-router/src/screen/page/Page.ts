@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import type { AnyRoute, ErrorOf } from "../../core/route/Route"
 import { MotionInput } from "./Motion"
 import { lazy as lazyView } from "../view/View"
-import type { Draw, ErrorViewProps, FrameProps, ReadyProps } from "../../renderer/view/View"
+import type { Draw, ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "../../renderer/view/View"
 import type { Lazy as LazyOf, RouteView, ViewInput } from "../view/View"
 
 /**
@@ -34,10 +34,10 @@ export const Transitions = Schema.Struct({
 export type Transitions = typeof Transitions.Type
 
 /** The page of one route, as `WebRouter.define` takes it under the route's id. */
-export interface Spec<R extends AnyRoute> {
+export interface Spec<R extends AnyRoute, T extends ViewTools = ViewTools> {
   /** Its screen by state: `ready` with the loader's data; `loading`, `error` and the
    * `frame` around them are optional. Each can be `Page.lazy(() => import(…))`. */
-  readonly views: RouteView<R>
+  readonly views: RouteView<R, T>
   readonly transitions?: Transitions
 }
 
@@ -53,15 +53,15 @@ export const State = Schema.Literals(["ready", "loading", "error", "frame"])
 export type State = typeof State.Type
 
 /** What a page's view of that state is given, for a view written apart. */
-export type Props<R extends AnyRoute, S extends State> = S extends "ready" ? ReadyProps<R>
-  : S extends "error" ? ErrorViewProps<ErrorOf<R>>
-  : FrameProps<R>
+export type Props<R extends AnyRoute, S extends State, T extends ViewTools = ViewTools> = S extends "ready" ? ReadyProps<R, T>
+  : S extends "error" ? ErrorViewProps<ErrorOf<R>, T>
+  : FrameProps<R, T>
 
 /** A page's view of that state, written apart: `const projectView: Page.View<typeof project, "ready"> = (props) => …`. */
-export type View<R extends AnyRoute, S extends State = "ready"> = Draw<Props<R, S>>
+export type View<R extends AnyRoute, S extends State = "ready", T extends ViewTools = ViewTools> = Draw<Props<R, S, T>>
 
 /** A page's view of that state, given at once or lazily. */
-export type Input<R extends AnyRoute, S extends State = "ready"> = ViewInput<Props<R, S>>
+export type Input<R extends AnyRoute, S extends State = "ready", T extends ViewTools = ViewTools> = ViewInput<Props<R, S, T>>
 
 // Every route has its page ----------------------------------------------------
 
@@ -99,4 +99,4 @@ export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, Templ
 
 /** One page for each route of the tree, layouts and their children included, under
  * the route's id: each typed by its route. */
-export type PagesOf<Routes extends AnyRoute> = { readonly [R in Routes as R["id"]]: Spec<R> }
+export type PagesOf<Routes extends AnyRoute, T extends ViewTools = ViewTools> = { readonly [R in Routes as R["id"]]: Spec<R, T> }

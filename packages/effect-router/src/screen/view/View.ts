@@ -1,7 +1,7 @@
 import type { Effect, Option } from "effect"
 import type { ViewUnavailable } from "../../core/errors"
 import type { AnyRoute, ErrorOf } from "../../core/route/Route"
-import type { AnyFrameProps, AnyReadyProps, Draw, ErrorViewProps, FrameProps, ReadyProps, View } from "../../renderer/view/View"
+import type { AnyFrameProps, AnyReadyProps, Draw, ErrorViewProps, FrameProps, ReadyProps, View, ViewTools } from "../../renderer/view/View"
 import type { Motion, MotionInput } from "../page/Motion"
 
 /** What a view is belongs to the renderer (`renderer/view/View`); the screen adds how a
@@ -33,14 +33,14 @@ export interface Slot<Props> {
 
 /** A route's views as the outlet draws them: for any route, so with the props any
  * route's view is given. */
-export interface AnyRouteView {
-  readonly ready: ViewInput<AnyReadyProps>
-  readonly loading?: ViewInput<AnyFrameProps> | undefined
-  readonly error?: ViewInput<ErrorViewProps<unknown>> | undefined
-  readonly frame?: ViewInput<AnyFrameProps> | undefined
+export interface AnyRouteView<T extends ViewTools = ViewTools> {
+  readonly ready: ViewInput<AnyReadyProps<T>>
+  readonly loading?: ViewInput<AnyFrameProps<T>> | undefined
+  readonly error?: ViewInput<ErrorViewProps<unknown, T>> | undefined
+  readonly frame?: ViewInput<AnyFrameProps<T>> | undefined
 }
-export interface AnyRouteViews {
-  readonly view: AnyRouteView
+export interface AnyRouteViews<T extends ViewTools = ViewTools> {
+  readonly view: AnyRouteView<T>
   readonly enter?: MotionInput | undefined
   readonly exit?: MotionInput | undefined
 }
@@ -67,17 +67,17 @@ export interface AnyRouteViews {
  *
  * `loading` and `error` left out are the app's defaults.
  */
-export interface RouteView<R extends AnyRoute> {
-  readonly ready: ViewInput<ReadyProps<R>>
-  readonly loading?: ViewInput<FrameProps<R>>
-  readonly error?: ViewInput<ErrorViewProps<ErrorOf<R>>>
-  readonly frame?: ViewInput<FrameProps<R>>
+export interface RouteView<R extends AnyRoute, T extends ViewTools = ViewTools> {
+  readonly ready: ViewInput<ReadyProps<R, T>>
+  readonly loading?: ViewInput<FrameProps<R, T>>
+  readonly error?: ViewInput<ErrorViewProps<ErrorOf<R>, T>>
+  readonly frame?: ViewInput<FrameProps<R, T>>
 }
 
 
-/** How one route is drawn on the web, and how its screen comes in and goes out. */
-export interface RouteViews<R extends AnyRoute> {
-  readonly view: RouteView<R>
+/** How one route is drawn, and how its screen comes in and goes out. */
+export interface RouteViews<R extends AnyRoute, T extends ViewTools = ViewTools> {
+  readonly view: RouteView<R, T>
   /** View Transition types: the enter motion of the screen reached, with the exit
    * motion of the one left. */
   readonly enter?: MotionInput
@@ -85,7 +85,7 @@ export interface RouteViews<R extends AnyRoute> {
 }
 
 /** One entry per route of the tree, layouts included, by the route's id. */
-export type ViewsTable<Rt extends AnyRoute> = { readonly [R in Rt as R["id"]]: RouteViews<R> }
+export type ViewsTable<Rt extends AnyRoute, T extends ViewTools = ViewTools> = { readonly [R in Rt as R["id"]]: RouteViews<R, T> }
 
 /** Loaded slots share the lifetime of one mounted table. */
 export interface DrawnSlots<Ready, Frame, Failure> {
@@ -98,4 +98,4 @@ export interface DrawnSlots<Ready, Frame, Failure> {
 }
 
 /** The internal renderer has established which descriptor supplied the screen. */
-export type DrawnRoute = DrawnSlots<AnyReadyProps, AnyFrameProps, ErrorViewProps<unknown>>
+export type DrawnRoute<T extends ViewTools = ViewTools> = DrawnSlots<AnyReadyProps<T>, AnyFrameProps<T>, ErrorViewProps<unknown, T>>

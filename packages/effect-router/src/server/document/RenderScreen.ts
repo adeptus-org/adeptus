@@ -7,11 +7,14 @@ import type { viewKeys } from "../../core/router/reads/Addresses"
 import type { LayoutScreen } from "../../core/router/screen/State"
 import { noSlots, viewScope } from "../../renderer/Markers"
 import type { RenderId, ViewKind } from "../../renderer/Markers"
-import type { RegionWriter, ServerView, ServerViewInput, ServerViewTarget, ViewRendererShape } from "../../renderer/view/ViewRenderer"
+import type { RegionWriter, ServerView, ServerViewInput, ServerViewTarget } from "../../renderer/view/ViewRenderer"
+import type { ViewRendererShape } from "../../dom/DomView"
 import type { Lookup, ScreenData } from "../../dom/outlet/OutletPlan"
-import type { Fallbacks } from "../../screen/view/Fallbacks"
-import type { ErrorViewProps, View, ViewTools } from "../../renderer/view/View"
-import type { DrawnRoute, Slot } from "../../screen/view/View"
+import type { Fallbacks } from "../../dom/DomView"
+import type { View } from "../../renderer/view/View"
+import type { ErrorViewProps, ViewTools } from "../../dom/DomView"
+import type { Slot } from "../../screen/view/View"
+import type { DrawnRoute } from "../../dom/DomView"
 
 export type ResourceStates = Record<string, ResourceState<unknown, unknown>>
 export type RouteRegion = RegionWriter & { readonly routeId: RouteId }
