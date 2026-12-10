@@ -110,11 +110,16 @@ describe("what a view is told", () => {
     expect(Option.isNone(told(shown, { ...shown }))).toBe(true)
   })
 
-  it("says its content when any of the three is another value", () => {
+  it("says its content when its data is another value, or its resources or its query hold another", () => {
     expect(changed(shown, { ...shown, data: { n: 1 } })).toBe(true)
-    expect(changed(shown, { ...shown, resources: {} })).toBe(true)
-    expect(changed(shown, { ...shown, search: {} })).toBe(true)
+    expect(changed(shown, { ...shown, resources: { ...resources, late: { _tag: "Loading" } } })).toBe(true)
+    expect(changed(shown, { ...shown, search: { ...search, tab: "notes" } })).toBe(true)
     expect(told(shown, { ...shown, data: 2 })).toEqual(Option.some({ data: 2, resources, search }))
+  })
+
+  it("says nothing of a query or of resources read anew that hold what they held", () => {
+    // Each read of a level makes both records anew: a layout that stays reads the same.
+    expect(changed(shown, { ...shown, resources: { ...resources }, search: { ...search } })).toBe(false)
   })
 })
 
