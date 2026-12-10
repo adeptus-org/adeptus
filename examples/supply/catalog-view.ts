@@ -1,8 +1,10 @@
 import { MutableRef, Option, SubscriptionRef } from "effect"
-import type { Page, ViewTools } from "effect-router/web"
+import { Page } from "effect-router/web"
+import type { ViewTools } from "effect-router/web"
 import type { Catalog, Facet, ProductSummary } from "./data"
 import { when } from "./optional"
-import type { CatalogLayout, CatalogMode as Mode } from "./services"
+import { CatalogLayout } from "./services"
+import type { CatalogMode as Mode } from "./services"
 import type { ArtPosition, Camera, FloorMemory } from "./floor-memory"
 
 type El = Page.TemplateUI["el"]
@@ -91,7 +93,17 @@ function floorWorld(el: El, data: Catalog, title: string, total: string, section
       ...products), el("div", { class: "sy-mirror-host", "aria-hidden": "true" }))
 }
 
-export function catalogView(data: Catalog, url: URL, el: El, layout: Layout, memory: Memory): Page.TemplateElement {
+/** The two buttons that choose every catalog's layout. They follow it: whichever
+ * catalog's are pressed, each catalog's buttons are drawn again, and nothing else of it. */
+const ModeButtons = Page.component({ uses: { layout: CatalogLayout }, follows: ({ layout }) => ({ mode: layout.mode }) },
+  (_props: {}, { layout }, { el }, { mode }) =>
+    el("div", { class: "sy-modes", role: "group", "aria-label": "Catalog view" },
+      ...(["surface", "rows"] as const).map(choice => el("button", { type: "button", "data-mode-button": choice,
+        "aria-pressed": String(choice === mode), on: { click: () => layout.choose(choice) } },
+        el("i", { class: "sy-mode-icon sy-icon-" + choice, "aria-hidden": "true" }), choice === "surface" ? "Surface" : "Rows"))))
+
+export function catalogView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout, memory: Memory): Page.TemplateElement<CatalogLayout> {
+  const { el } = ui
   // What the level holds now: a server draws the surface, a browser what the shopper left.
   const shown = SubscriptionRef.getUnsafe(layout.mode)
   const [section, slug] = url.pathname.split("/").filter(Boolean)
@@ -107,9 +119,7 @@ export function catalogView(data: Catalog, url: URL, el: El, layout: Layout, mem
   return el("section", { class: "sy-catalog", "data-mode": shown, "data-catalog-theme": slug ?? section ?? "all",
     ref: catalogRef(layout, memory, url.pathname + url.search, data.products) },
     el("div", { class: "sy-toolbar" }, filters(el, data, url, facet || section === "stickers" ? title : "All objects"),
-      el("div", { class: "sy-modes", role: "group", "aria-label": "Catalog view" },
-        ...(["surface", "rows"] as const).map(mode => el("button", { type: "button", "data-mode-button": mode,
-          "aria-pressed": String(mode === shown) }, el("i", { class: "sy-mode-icon sy-icon-" + mode, "aria-hidden": "true" }), mode === "surface" ? "Surface" : "Rows")))),
+      ModeButtons(ui, {})),
     when(count > 0, () => el("div", { class: "sy-floor", tabindex: 0, role: "region", "aria-label": title + ". Drag or use arrow keys to explore. Use plus and minus to zoom." },
       floorWorld(el, data, title, total, section, !section && !url.search))),
     when(count > 0, () => el("div", { class: "sy-rows", tabindex: -1, "aria-label": "Catalog rows" },
@@ -387,7 +397,6 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   const camera = { ...incoming?.camera ?? memory.cameras.get(key) ?? { x: 0, y: 0, zoom: 1 } }
   const zoomLabel = root.querySelector<HTMLElement>("[data-zoom=home]")
   const menu = root.querySelector<HTMLDetailsElement>(".sy-filters")!
-  const modeButtons = root.querySelectorAll<HTMLButtonElement>("[data-mode-button]")
   const abort = { signal }
   let mode: Mode = SubscriptionRef.getUnsafe(layout.mode)
 
@@ -399,7 +408,6 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   function setMode(next: Mode) {
     mode = next
     root.dataset.mode = next
-    for (const button of modeButtons) button.setAttribute("aria-pressed", String(button.dataset.modeButton === next))
     paint()
   }
   setMode(mode)
@@ -413,9 +421,6 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
     setMode(next)
     if (before) endMotion = rearrange(root, before, signal)
   })
-  for (const button of modeButtons) button.addEventListener("click", () => {
-    tools.run(layout.choose(button.dataset.modeButton as Mode))
-  }, abort)
 
   function preserveFloor(href: string, focus?: string) {
     const positions = new Map<string, ArtPosition>()
@@ -640,10 +645,11 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   floor.addEventListener("dragstart", event => event.preventDefault(), abort)
 }
 
-export function stickerView(data: Catalog, url: URL, el: El, layout: Layout, memory: Memory): Page.TemplateElement {
+export function stickerView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout, memory: Memory): Page.TemplateElement<CatalogLayout> {
+  const { el } = ui
   const decals = data.products.filter(product => product.collection === "stickers")
   return el("div", { class: "sy-sticker-scene" },
-    el("div", { inert: true, "aria-hidden": "true" }, catalogView(data, new URL("/", url), el, layout, memory)),
+    el("div", { inert: true, "aria-hidden": "true" }, catalogView(data, new URL("/", url), ui, layout, memory)),
     el("a", { class: "sy-sticker-scrim", href: "/", "aria-label": "Close stickers", tabindex: -1 }),
     el("dialog", { open: true, class: "sy-sticker-folder", "aria-labelledby": "stickers-heading",
       ref(node, tools, signal) {

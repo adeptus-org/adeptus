@@ -277,3 +277,41 @@ test("the native product form writes once and redirects to that shopper's cart",
   const second = await shopper(t, { javaScriptEnabled: false })
   assert.equal((await (await second.request.get(url("/api/cart"))).json()).quantity, 0)
 })
+
+test("the catalog's layout and the theme draw their own buttons again, and nothing else of the screen", async t => {
+  const page = await shopper(t)
+  await visit(page, "/")
+  const pressed = mode => page.locator(`.sy-catalog:not([inert] *) [data-mode-button="${mode}"]`).first().getAttribute("aria-pressed")
+  assert.deepEqual([await pressed("surface"), await pressed("rows")], ["true", "false"])
+  // Each node marked now is the one looked at later: none of them is made anew.
+  await page.evaluate(() => {
+    for (const selector of [".shop-shell", ".sy-catalog", ".sy-modes", ".sy-floor", '[data-mode-button="rows"]']) {
+      document.querySelector(selector).dataset.kept = selector
+    }
+  })
+  await page.getByRole("button", { name: "Rows", exact: true }).click()
+  await page.locator('.sy-catalog[data-mode="rows"]').waitFor()
+  await page.locator('[data-mode-button="rows"][aria-pressed="true"]').first().waitFor()
+  assert.equal(await pressed("surface"), "false")
+  assert.deepEqual(await page.evaluate(() => Array.from(document.querySelectorAll("[data-kept]"), node => node.dataset.kept).sort()),
+    [".shop-shell", ".sy-catalog", ".sy-floor", ".sy-modes", '[data-mode-button="rows"]'])
+  // Another catalog, drawn later in the same level: it starts from the same choice.
+  await page.locator(".sy-filters summary").click()
+  await page.locator('.sy-filter-menu a[href^="/collections/"]').first().click()
+  await page.waitForURL(/\/collections\//)
+  await page.locator('.sy-catalog[data-mode="rows"] [data-mode-button="rows"][aria-pressed="true"]').first().waitFor()
+  // The theme's button follows the theme, and the document does too.
+  const theme = page.getByRole("button", { name: "Toggle dark theme" })
+  assert.equal(await theme.getAttribute("aria-pressed"), "false")
+  await theme.evaluate(node => { node.dataset.kept = "theme" })
+  await theme.click()
+  await page.locator('.theme-button[aria-pressed="true"]').waitFor()
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark")
+  assert.equal(await theme.getAttribute("data-kept"), "theme")
+  // A new document: the server draws the surface and the light theme, and the shopper's
+  // own choices are back once the page is taken over.
+  await page.reload()
+  await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
+  await page.locator('.sy-catalog[data-mode="rows"] [data-mode-button="rows"][aria-pressed="true"]').first().waitFor()
+  await page.locator('.theme-button[aria-pressed="true"]').waitFor()
+})
