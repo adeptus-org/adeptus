@@ -24,6 +24,7 @@ li .at { color: #6b7080; min-width: 6ch; text-align: right; }
 li .tag { min-width: 6ch; font-weight: 600; }
 li .title { flex: 1; overflow-wrap: anywhere; }
 li .detail { color: #8b90a0; padding-left: calc(15ch + 16px); overflow-wrap: anywhere; }
+li > button.chip { margin-top: 6px; }
 li pre { margin: 6px 0 0; padding: 8px; background: #0f1115; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: #c0c4ce; }
 li.navigation .tag { color: #7aa2f7; } li.load .tag { color: #e0af68; } li.action .tag { color: #bb9af7; }
 li.cache .tag { color: #7dcfff; } li.dom .tag { color: #9ece6a; }

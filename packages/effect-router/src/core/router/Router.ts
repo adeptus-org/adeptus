@@ -43,6 +43,7 @@ import * as Redirects from "./navigation/Redirects"
 import * as Identity from "./session/Identity"
 import * as Config from "./Config"
 import * as JournalWriter from "../journal/Writer"
+import { RouterInspector } from "../inspector/Inspector"
 import type { LevelRead } from "./reads/Shapes"
 import { formOf, intentOf } from "./actions/Actions"
 import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, State } from "./screen/State"
@@ -277,6 +278,16 @@ const makeEngine = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRou
       redirected: () => Option.getOrNull(MutableRef.get(firstRedirect)),
       forScreen: screens.forScreen,
     }
+    // A tool that inspects the router (devtools) gets its handle while it lasts.
+    const inspector = yield* RouterInspector
+    yield* Effect.when(
+      inspector.attach({
+        invalidate: (keys) => Effect.asVoid(store.ports.cache.expire(keys)),
+        navigate: (href) => Effect.ignore(router.navigate(href)),
+        reload: router.reload,
+      }).pipe(Effect.provideService(Scope.Scope, scope)),
+      Effect.succeed(inspector.enabled),
+    )
     const readResource: Engine<typeof router>["readResource"] = (part, url, name, query) =>
       Option.match(Option.filter(liveOwner(part), (owner) => owner.found.route.id === part.routeId), {
         onNone: () => Effect.die(new Error(`No active owner for resource ${part.routeId}.${name}`)),
