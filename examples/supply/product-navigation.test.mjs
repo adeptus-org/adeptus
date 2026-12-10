@@ -501,3 +501,40 @@ test("the gallery's image is the one the floor behind the sheet shows, said thro
     `${scene} [data-product="relay-radio"] .sy-photo img`)
   assert.notEqual(overview, null)
 })
+
+test("a guard's redirect is one navigation of the browser's: the one held goes on to its target", async t => {
+  const page = await shopper(t, { reducedMotion: "reduce" })
+  await visit(page, "/")
+  // Every navigation the browser makes from here on, and every one it gives up.
+  const native = await page.evaluate(() => {
+    window.seen = { navigations: [], errors: 0 }
+    navigation.addEventListener("navigate", event => {
+      window.seen.navigations.push(event.navigationType + " " + new URL(event.destination.url).pathname + new URL(event.destination.url).search)
+    })
+    navigation.addEventListener("navigateerror", () => { window.seen.errors++ })
+    const link = Object.assign(document.createElement("a"), { href: "/products/digital-gift-card", textContent: "Gift card link" })
+    link.id = "pushed-link"
+    document.body.append(link)
+    return "NavigationPrecommitController" in window
+  })
+  const entries = await page.evaluate(() => navigation.entries().length)
+  await page.locator("#pushed-link").click({ force: true })
+  // The gift card's guard leads to its first value: the address the reader ends at.
+  await page.waitForURL(url("/products/digital-gift-card?Value=%2415"))
+  await productData(page, "digital-gift-card", "Digital Gift Card")
+  const seen = await page.evaluate(() => window.seen)
+  if (native) {
+    // The browser's own deferred commit: the press is the only navigation, taken on
+    // to the target while it is held. None is cancelled, and none is made anew.
+    assert.deepEqual(seen.navigations, ["push /products/digital-gift-card"])
+    assert.equal(seen.errors, 0)
+  } else {
+    // Emulated: the press is cancelled, as every held navigation is, and the target is
+    // then committed. Two, and never a third in between.
+    assert.deepEqual(seen.navigations, ["push /products/digital-gift-card", "push /products/digital-gift-card?Value=%2415"])
+  }
+  // One entry more, of the target: Back returns to the catalog.
+  assert.equal(await page.evaluate(() => navigation.entries().length), entries + 1)
+  await page.goBack()
+  await page.waitForURL(url("/"))
+})

@@ -40,17 +40,19 @@
    precommit had resolved, which releases its pending and settles its token;
    and `draw` publishing only while `shown` is still its own number.
    Redirects (Redirected, Dest): a push whose guard, or whose load, leads
-   elsewhere (`Route.redirect`). As the code is (HistoryRedirects = FALSE,
-   core/router/navigation/Redirects.ts): its decision is Cancel, its token
-   stays waiting, and a fiber forked from it (`redirecting`, after a
+   elsewhere (`Route.redirect`). Made anew (HistoryRedirects = FALSE: the
+   decision's `again`, core/router/navigation/Redirects.ts, which a history
+   runs when it cannot do better): the navigation held is cancelled, its token
+   stays waiting, and a fiber forked for it (`redirecting`, after a
    `yieldNow`) starts another browser navigation to the target, Redir, which
    carries the same token; unless a newer navigation started meanwhile
    (`isNewest`), which settles the token as aborted. A pending the cancelled
    decision had marked (a load's redirect) is let go by whichever navigation
    marks its own next. With HistoryRedirects = TRUE the history carries the
    redirect out inside the same browser navigation (the precommit
-   controller's `redirect`): the push goes on deciding, to the target, under
-   a new number, and no second navigation is made.
+   controller's `redirect`, navigation/browser/Native.ts): the push goes on
+   deciding, to the target, under a new number, and no second navigation is
+   made.
    Left out: emulated mode, the jump-to-anchor resume, `immediate` commits,
    forms and actions, view transitions skipping one another, redirects of
    Back and of the first screen (the URL has moved: the target replaces it).
@@ -67,7 +69,7 @@
          everystate -config specs/Navigations_before_claim.cfg specs/Navigations.tla     (before, ClaimGap: fails RestScreenIsUrl)
          everystate -config specs/Navigations_history_redirects.cfg specs/Navigations.tla (the redirect carried out by the history: passes)
    Read against effect-router at f70e42d, and the fixes in the commit after b5fa23f;
-   its redirects against 150a269. *)
+   its redirects against the commit that made them the history's to carry out. *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS

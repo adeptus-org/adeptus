@@ -1,11 +1,12 @@
-import { Context, Effect, Fiber, Layer, Match, MutableRef, Option } from "effect"
+import { Boolean as Bool, Context, Effect, Fiber, Layer, Match, MutableRef, Option } from "effect"
 import type { Held } from "./Attempts"
 import { drawingOf } from "../DrawingNavigation"
 import type { Drawing } from "../DrawingNavigation"
 import { quiet, wrapInfo } from "./Envelope"
 import type { InfoEnvelope } from "./Envelope"
 import { abandoned } from "../Navigation"
-import type { Commit } from "../Navigation"
+import type { Commit, NavigationRequest } from "../Navigation"
+import { leadsHere, requestTo } from "./Leads"
 import { HistoryRunner, ListenerInputs } from "./Inputs"
 import { ScrollPositions } from "./Scroll"
 
@@ -21,7 +22,7 @@ export interface Waiting {
 }
 
 export const make = Effect.fnUntraced(function*() {
-  const { navigation, claims } = yield* ListenerInputs
+  const { navigation, claims, handler } = yield* ListenerInputs
   const { runner } = yield* HistoryRunner
   const { keepPosition } = yield* ScrollPositions
   // A marker that names none of the decisions waiting (used already, or copied by
@@ -37,18 +38,20 @@ export const make = Effect.fnUntraced(function*() {
       return waiting
     })
 
-  const replayed = ({ event, url, request, kind, info }: Held): void => {
+  const replayed = ({ event, request, kind }: Held): void => {
     claims.claim(event)
     event.preventDefault()
-    const fiber = runner.start(request)
-    const again = (decided: Commit) => {
-      const commit = `${url.href}#${MutableRef.incrementAndGet(commitCount)}`
-      commits.set(commit, { decided, href: url.href, drawing: drawingOf(event) })
+    const drawing = drawingOf(event)
+    /** Makes the navigation again, to the address that was decided, marked to commit it at once. */
+    const again = (decided: Commit, to: NavigationRequest) => {
+      const href = to.url.href
+      const commit = `${href}#${MutableRef.incrementAndGet(commitCount)}`
+      commits.set(commit, { decided, href, drawing })
       keepPosition()
-      const result = navigation.navigate(url.href, {
+      const result = navigation.navigate(href, {
         history: kind,
-        state: event.destination.getState(),
-        info: wrapInfo({ ...info, key: Option.getOrNull(request.key) }, commit),
+        state: to.entryState,
+        info: wrapInfo({ ...to.info, key: Option.getOrNull(to.key) }, commit),
       })
       result.committed?.catch(() => {
         commits.delete(commit)
@@ -56,14 +59,24 @@ export const make = Effect.fnUntraced(function*() {
       })
       quiet(result)
     }
-    runner.fork(Effect.map(Fiber.join(fiber), (decided) =>
-      Match.value(decided).pipe(
-        Match.tag("Commit", again),
-        Match.tag("Cancel", () => undefined),
-        // The event was cancelled already: the navigation to where it leads, anew.
-        Match.tag("Redirect", ({ again }) => void runner.fork(again)),
-        Match.exhaustive,
-      )))
+    /** Decides a request, and what it leads to. The event was cancelled and the URL has
+     * not moved: a redirect of this document is decided where the one before ended,
+     * with no navigation of the browser's between them. */
+    const decideThrough = (asked: NavigationRequest): void => {
+      const fiber = runner.start(asked)
+      runner.fork(Effect.map(Fiber.join(fiber), (decided) =>
+        Match.value(decided).pipe(
+          Match.tag("Commit", (commit) => again(commit, asked)),
+          Match.tag("Cancel", () => undefined),
+          Match.tag("Redirect", (redirect) =>
+            Bool.match(leadsHere(handler, asked.url, redirect), {
+              onTrue: () => decideThrough(requestTo(asked, redirect)),
+              onFalse: () => void runner.fork(redirect.again),
+            })),
+          Match.exhaustive,
+        )))
+    }
+    decideThrough(request)
   }
 
   /** Lets go of every decision waiting, as the listener stops. */
