@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect"
+import { Effect, Layer, MutableRef } from "effect"
 import { Session } from "effect-router"
 import { start } from "effect-router/web"
 import { app } from "./app"
@@ -14,7 +14,9 @@ const includeImages = dialog.querySelector<HTMLInputElement>("#network-images")!
 const description = dialog.querySelector<HTMLElement>("#network-description")!
 const feedback = document.querySelector<HTMLElement>("#navigation-feedback")!
 const apiOrigin = document.querySelector<HTMLMetaElement>('meta[name="supply-api-origin"]')!.content
-let profile = document.querySelector<HTMLMetaElement>('meta[name="supply-network"]')!.content as Profile
+// The network lab is the document's own, outside the shop's screens: what it chose is
+// held here, where the app is put together, and handed to the app's Transport.
+const profile = MutableRef.make(document.querySelector<HTMLMetaElement>('meta[name="supply-network"]')!.content as Profile)
 async function network(method: "GET" | "POST") {
   selector.disabled = includeImages.disabled = true
   try {
@@ -23,11 +25,11 @@ async function network(method: "GET" | "POST") {
     })
     if (!response.ok) throw new Error("Could not read network settings.")
     const settings = await response.json()
-    profile = settings.profile
-    selector.value = profile
+    MutableRef.set(profile, settings.profile)
+    selector.value = settings.profile
     includeImages.checked = settings.images
     description.textContent = settings.profile === "offline" ? "The API returns HTTP 503. The network controls stay available."
-      : profile === "real" ? "Requests use the actual network without an added delay."
+      : settings.profile === "real" ? "Requests use the actual network without an added delay."
       : settings.profile === "throttled" ? `Responses wait ${settings.latencyMs} ms and arrive in chunks.`
       : `Each API request waits ${settings.latencyMs} ms before responding.`
   } catch (error) { if (!signal.aborted) description.textContent = String(error) }
@@ -62,7 +64,7 @@ const mounted = start(app, {
   root: "#view", hydrate: true,
   provide: Layer.mergeAll(
     Layer.succeed(Transport, { origin: apiOrigin, bagOrigin: location.origin,
-      publicProfile: apiOrigin !== location.origin ? () => profile : undefined }),
+      publicProfile: apiOrigin !== location.origin ? () => MutableRef.get(profile) : undefined }),
     // The theme and the catalog's layout, as this browser kept them.
     Preferences.browser(() => localStorage),
     // The panels are this document's own, outside the shop's screens: opened here.

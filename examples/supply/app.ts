@@ -9,7 +9,6 @@ import type { SupplyError } from "./routes"
 import { searchView } from "./search"
 import { filterCatalog } from "./filter"
 import type { Catalog, Product } from "./data"
-import { nothing, when } from "./optional"
 import { BagDrawer, CatalogLayout, GalleryArtwork, Panels, Theme } from "./services"
 import type { Panel } from "./services"
 import { FloorMemory } from "./floor-memory"
@@ -40,8 +39,8 @@ const BagToggle = Page.component({ uses: { bag: BagDrawer } }, (props: { readonl
   } } }, "Bag ", el("b", { "data-bag-count": "" }, props.quantity)))
 
 /** The bag over the page: open while the level says so, whoever said it. */
-const BagDialog = Page.component({ uses: { bag: BagDrawer } }, (props: { readonly cart: Cart }, { bag }, { el }) =>
-  el("dialog", { id: "bag-drawer", "aria-label": "Shopping bag",
+const BagDialog = Page.component({ uses: { bag: BagDrawer } }, (props: { readonly cart: Cart }, { bag }, ui) =>
+  ui.el("dialog", { id: "bag-drawer", "aria-label": "Shopping bag",
     on: {
       // However it closes (Escape, its own button), the level is told.
       close: () => bag.hide,
@@ -59,7 +58,7 @@ const BagDialog = Page.component({ uses: { bag: BagDrawer } }, (props: { readonl
       })
       let href = ""
       tools.onPage(page => { if (href && page.href !== href) tools.run(bag.hide); href = page.href })
-    } }, el("div", { class: "bag-panel" }, cartView(props.cart, el, { overlay: true }))))
+    } }, ui.el("div", { class: "bag-panel" }, cartView(props.cart, ui, { overlay: true }))))
 
 const shellView = Page.template(shell, (page, ui) => {
   const { el } = ui
@@ -91,11 +90,11 @@ const StickerFloor = Page.component({ uses: { layout: CatalogLayout, memory: Flo
   (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, ui) => stickerView(props.data, props.url, ui, layout, memory))
 /** The floor behind a product: it starts from where the catalog left the object picked. */
 const ProductBackdrop = Page.component({ uses: { memory: FloorMemory, gallery: GalleryArtwork } },
-  (props: { readonly data: Catalog; readonly slug: string | undefined }, { memory, gallery }, { el }) => productBackdrop(props.data, el, memory, gallery, props.slug))
+  (props: { readonly data: Catalog; readonly slug: string | undefined }, { memory, gallery }, ui) => productBackdrop(props.data, ui, memory, gallery, props.slug))
 /** A product's sheet: the form that adds it to the bag opens the bag once it has, and
  * its gallery says which image the floor behind it shows. */
 const ProductSheet = Page.component({ uses: { bag: BagDrawer, gallery: GalleryArtwork } },
-  (props: { readonly product: Product; readonly url: URL }, { bag, gallery }, { el }) => productView(props.product, props.url, el, bag.show, gallery.show))
+  (props: { readonly product: Product; readonly url: URL }, { bag, gallery }, ui) => productView(props.product, props.url, ui, bag.show, gallery.show))
 
 /** Reflect decoded search state even on an in-place update of the existing page. */
 function currentUrl(url: URL, search: Readonly<Record<string, string | undefined>>) {
@@ -130,7 +129,7 @@ const catalogs = <R extends typeof collection | typeof category>(route: R) =>
     const inventory = read(page.resources.confirmed)
     return el("div", { class: "catalog-route", "data-inventory": inventory._tag },
       priced(inventory._tag === "Ready" ? inventory.value : page.data, url, ui),
-      when(inventory._tag === "Failed", () => el("p", { class: "catalog-stale", role: "status" },
+      ui.when(inventory._tag === "Failed", () => el("p", { class: "catalog-stale", role: "status" },
         "Showing saved catalog data. Inventory could not be refreshed.")))
   })
 const info = <R extends typeof about | typeof faq | typeof terms>(route: R) =>
@@ -150,7 +149,7 @@ const productSceneView = Page.template(productScene, (page, ui) => {
     el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true", ref: closesProduct }),
     // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
     el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
-    productCarousel(page.data, slug, el))
+    productCarousel(page.data, slug, ui))
 })
 
 const productDetail = Page.template(product, (page, ui) =>
@@ -162,7 +161,7 @@ const error = Page.screen<ErrorViewProps<SupplyError>>()((page, ui) => {
   return el("section", { class: "route-notice", role: "alert" },
     el("h1", { tabindex: -1, "data-router-focus": "" }, "Couldn’t open this page"),
     el("p", {}, page.error._tag === "LoadFailed" ? page.error.error.message : page.error.message),
-    Option.match(page.retry, { onNone: () => nothing, onSome: (retry) => el("button", { type: "button", on: { click: retry } }, "Try again") }),
+    ui.option(page.retry, (retry) => el("button", { type: "button", on: { click: retry } }, "Try again")),
     PanelButton(ui, { panel: "network", label: "Network lab" }), el("a", { href: "/" }, "Back to the store"))
 })
 const notFound = Page.screen<ViewTools>((_, { el }) => el("section", { class: "route-notice" },
@@ -179,8 +178,8 @@ export const app = WebRouter.define({
     "product-scene": { views: { ready: productSceneView } },
     product: { views: { ready: productDetail } },
     search: { views: { ready: searchView }, transitions: sheetMotion },
-    checkout: { views: { ready: Page.template(checkout, (page, { el }) => checkoutView(page.data, el)) }, transitions: sheetMotion },
-    bag: { views: { ready: Page.template(bag, (page, { el }) => cartView(page.data, el)) }, transitions: sheetMotion },
+    checkout: { views: { ready: Page.template(checkout, (page, ui) => checkoutView(page.data, ui)) }, transitions: sheetMotion },
+    bag: { views: { ready: Page.template(bag, (page, ui) => cartView(page.data, ui)) }, transitions: sheetMotion },
     about: { views: { ready: info(about) }, transitions: sheetMotion },
     faq: { views: { ready: info(faq) }, transitions: sheetMotion },
     "terms-of-service": { views: { ready: info(terms) }, transitions: sheetMotion },

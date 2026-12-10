@@ -2,12 +2,12 @@ import { MutableRef, Option, SubscriptionRef } from "effect"
 import { Page } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
 import type { Catalog, Facet, ProductSummary } from "./data"
-import { when } from "./optional"
 import { CatalogLayout } from "./services"
 import type { CatalogMode as Mode, GalleryArtwork, GalleryImage } from "./services"
 import type { ArtPosition, Camera, FloorMemory } from "./floor-memory"
 
 type El = Page.TemplateUI["el"]
+type UI = Page.TemplateUI
 type Layout = CatalogLayout["Service"]
 type Memory = FloorMemory["Service"]
 type Gallery = GalleryArtwork["Service"]
@@ -25,7 +25,8 @@ function productTile(el: El, item: ProductSummary) {
   el("span", { class: "sy-caption" }, el("span", {}, item.name), el("span", { class: "sy-price" }, money(item.price))))
 }
 
-function filters(el: El, data: Catalog, url: URL, title: string) {
+function filters(ui: UI, data: Catalog, url: URL, title: string) {
+  const { el } = ui
   const min = Number(url.searchParams.get(lower) ?? 0)
   const max = Number(url.searchParams.get(upper) ?? data.maxPrice)
   const priceSearch = new URLSearchParams()
@@ -34,7 +35,7 @@ function filters(el: El, data: Catalog, url: URL, title: string) {
   const query = priceSearch.size ? "?" + priceSearch.toString() : ""
   function filterLink(path: string, name: string, count?: number) {
     return el("a", { href: path + query, "aria-current": path === url.pathname ? "page" : undefined },
-      el("span", {}, name), when(count !== undefined, () => el("small", {}, count!)))
+      el("span", {}, name), ui.option(Option.fromNullishOr(count), shown => el("small", {}, shown)))
   }
   function facetLinks(facets: readonly Facet[], prefix: string) {
     return facets.map(facet => filterLink(prefix + encodeURIComponent(facet.slug), facet.name, facet.count))
@@ -50,7 +51,7 @@ function filters(el: El, data: Catalog, url: URL, title: string) {
       el("nav", { "aria-label": "Filter catalog" },
         filterLink("/", "All objects"),
         el("h3", {}, "Collections"), ...facetLinks(data.collections.filter(f => f.slug !== "stickers"), "/collections/"),
-        when(data.collections.some(f => f.slug === "stickers"), () => filterLink("/stickers", "Stickers")),
+        ui.when(data.collections.some(f => f.slug === "stickers"), () => filterLink("/stickers", "Stickers")),
         el("h3", {}, "Categories"), ...facetLinks(data.categories, "/categories/")),
       el("form", { action: url.pathname, method: "get", class: "sy-prices" }, el("h3", {}, "Price range"),
         priceInput(lower, "Minimum", min), priceInput(upper, "Maximum", max),
@@ -119,23 +120,23 @@ export function catalogView(data: Catalog, url: URL, ui: Page.TemplateUI, layout
   if (rest.length) groups.push({ slug: "other", name: "Other objects", count: rest.length, items: rest })
   return el("section", { class: "sy-catalog", "data-mode": shown, "data-catalog-theme": slug ?? section ?? "all",
     ref: catalogRef(layout, memory, url.pathname + url.search, data.products) },
-    el("div", { class: "sy-toolbar" }, filters(el, data, url, facet || section === "stickers" ? title : "All objects"),
+    el("div", { class: "sy-toolbar" }, filters(ui, data, url, facet || section === "stickers" ? title : "All objects"),
       ModeButtons(ui, {})),
-    when(count > 0, () => el("div", { class: "sy-floor", tabindex: 0, role: "region", "aria-label": title + ". Drag or use arrow keys to explore. Use plus and minus to zoom." },
+    ui.when(count > 0, () => el("div", { class: "sy-floor", tabindex: 0, role: "region", "aria-label": title + ". Drag or use arrow keys to explore. Use plus and minus to zoom." },
       floorWorld(el, data, title, total, section, !section && !url.search))),
-    when(count > 0, () => el("div", { class: "sy-rows", tabindex: -1, "aria-label": "Catalog rows" },
+    ui.when(count > 0, () => el("div", { class: "sy-rows", tabindex: -1, "aria-label": "Catalog rows" },
       el("div", { class: "sy-rows-title" }, el("h1", {}, title), el("span", {}, total)),
       ...groups.map(f => el("section", { class: "sy-row", "aria-label": f.name },
         el("div", { class: "sy-shelf-label" }, el("h2", {}, families.has(f.slug) ? el("a", { href: f.slug === "stickers" ? "/stickers" : "/collections/" + encodeURIComponent(f.slug) }, f.name) : f.name), el("span", {}, f.items.length)),
         el("div", { class: "sy-shelf" }, ...f.items.map(item => productTile(el, item))))))),
-    when(count === 0, () => el("div", { class: "sy-empty" }, el("h1", {}, "No matching objects"),
+    ui.when(count === 0, () => el("div", { class: "sy-empty" }, el("h1", {}, "No matching objects"),
       el("p", {}, "Try another collection or widen the price range."), el("a", { href: "/" }, "Clear filters"))),
     el("div", { class: "sy-motion-host", "aria-hidden": "true" }),
     el("div", { class: "sy-strip" },
       el("span", { class: "sy-help" },
         el("i", { class: "sy-target", "aria-hidden": "true" }), el("span", { class: "sy-surface-help" }, "Drag to explore"),
         el("span", { class: "sy-rows-help" }, "Scroll to explore")),
-      when(count > 0, () => el("div", { class: "sy-zoom", role: "group", "aria-label": "Canvas zoom" },
+      ui.when(count > 0, () => el("div", { class: "sy-zoom", role: "group", "aria-label": "Canvas zoom" },
         el("button", { type: "button", "aria-label": "Zoom out", "data-zoom": "-" }, "−"),
         el("button", { type: "button", "aria-label": "Reset canvas position and zoom", "data-zoom": "home" }, "100%"),
         el("button", { type: "button", "aria-label": "Zoom in", "data-zoom": "+" }, "+")))))
@@ -253,13 +254,14 @@ function backdropRef(memory: Memory, gallery: Gallery) {
   return ref
 }
 
-export function productBackdrop(data: Catalog, el: El, memory: Memory, gallery: Gallery, initialSlug?: string): Page.TemplateElement {
-  const initial = data.products.find(item => item.slug === initialSlug)
+export function productBackdrop(data: Catalog, ui: UI, memory: Memory, gallery: Gallery, initialSlug?: string): Page.TemplateElement {
+  const { el } = ui
+  const initial = Option.fromNullishOr(data.products.find(item => item.slug === initialSlug))
   const total = data.products.length + (data.products.length === 1 ? " object" : " objects")
   return el("div", { class: "sy-catalog sy-product-backdrop", inert: true, "aria-hidden": "true", ref: backdropRef(memory, gallery) },
     el("div", { class: "sy-floor" }, floorWorld(el, data, "Supply floor", total, undefined, true),
       el("span", { class: "sy-camera-focus" },
-        when(initial, () => el("img", { class: "sy-first-art", src: initial!.image, alt: "", fetchpriority: "high" })))))
+        ui.option(initial, first => el("img", { class: "sy-first-art", src: first.image, alt: "", fetchpriority: "high" })))))
 }
 
 /** Shows on the floor the image the gallery of the product it is centered on shows. */
