@@ -37,7 +37,7 @@ const fixture = (resources: Props["resources"]) => {
 }
 const loading = { _tag: "Loading" } as const
 /** A template written by a server's render, as the server router asks for it. */
-const rendered = <P>(view: TemplateView<P>, props: P, render: string) => Result.getOrThrow(renderTemplate(view, props, {
+const rendered = <P>(view: TemplateView<P, unknown>, props: P, render: string) => Result.getOrThrow(renderTemplate(view, props, {
   render: RenderId.make(render), scope: viewScope("page", Option.some("template")),
   slots: { outlet: Option.none(), frame: Option.none() },
 }))

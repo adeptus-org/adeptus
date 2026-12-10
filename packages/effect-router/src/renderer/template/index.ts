@@ -7,6 +7,6 @@ import { templateRenderer } from "./adapter"
 export const layer = Layer.succeed(ViewRenderer, templateRenderer)
 export { templateRenderer as renderer } from "./adapter"
 export { InvalidTemplate } from "./errors"
-export { AttributeName, Description, describe, renderTemplate, screen, TagName, template, TemplateFamily } from "./Template"
-export type { Attributes, Child, TemplateElement, TemplateNode, TemplatePage, TemplateScreen, TemplateUI, TemplateView } from "./Template"
+export { AttributeName, component, Description, describe, renderTemplate, screen, ServiceNotProvided, TagName, template, TemplateFamily, uiIn } from "./Template"
+export type { Attributes, Child, NeedsOf, Resolved, TemplateElement, TemplateNode, TemplatePage, TemplateScreen, TemplateUI, TemplateView, Uses, UsesOf } from "./Template"
 export { htmlOf } from "./TemplateHtml"

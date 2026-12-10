@@ -98,15 +98,15 @@ const joined = (children: ReadonlyArray<Description>): ReadonlyArray<Description
  * for the same state), and its writer for the HTML sent later. A region inside another
  * is refused: the late patch of the outer one would drop the inner one.
  */
-export const describe = (root: TemplateElement, writing: Writing): Result.Result<Described, InvalidTemplate> => {
+export const describe = (root: TemplateElement<unknown>, writing: Writing): Result.Result<Described, InvalidTemplate> => {
   const occurrences = MutableHashMap.empty<string, number>()
   const regions: Array<RegionWriter> = []
   const used = new Set<RegionId>()
 
-  const visitAll = (nodes: ReadonlyArray<TemplateNode>, inRegion: boolean): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
+  const visitAll = (nodes: ReadonlyArray<TemplateNode<unknown>>, inRegion: boolean): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
     Result.map(Result.all(nodes.map((node) => visit(node, inRegion))), (each) => joined(each.flat()))
 
-  const element = (node: TemplateElement, inRegion: boolean): Result.Result<ElementDescription, InvalidTemplate> =>
+  const element = (node: TemplateElement<unknown>, inRegion: boolean): Result.Result<ElementDescription, InvalidTemplate> =>
     Result.flatMap(
       Result.all({ tag: decodeTag(node.tag), attributes: attributesOf(node.attrs), children: visitAll(node.children, inRegion) }),
       ({ tag, attributes, children }) =>
@@ -117,7 +117,7 @@ export const describe = (root: TemplateElement, writing: Writing): Result.Result
         ),
     )
 
-  const region = (node: Region): Result.Result<ElementDescription, InvalidTemplate> => {
+  const region = (node: Region<unknown>): Result.Result<ElementDescription, InvalidTemplate> => {
     const name = node.name
     if (!node.belongsTo(pageResources.get(root))) return Result.fail(invalid("UnknownResource", name))
     const state = node.state
@@ -125,7 +125,7 @@ export const describe = (root: TemplateElement, writing: Writing): Result.Result
     MutableHashMap.set(occurrences, name, occurrence + 1)
     const id = RegionId.make([...Option.toArray(Option.liftPredicate(writing.prefix, (prefix) => prefix !== "")), `r${occurrence}-${encodeURIComponent(name)}`].join("/"))
     used.add(id)
-    const branch = (child: TemplateNode) => visitAll([child], true)
+    const branch = (child: TemplateNode<unknown>) => visitAll([child], true)
     regions.push({ name, id, html: (next) => Effect.flatMap(node.patch(next), (child) =>
       Effect.fromResult(Result.map(branch(child), (children) => children.map((desc) => htmlOf(desc)).join("")))) })
     const kept = Option.filter(
@@ -144,7 +144,7 @@ export const describe = (root: TemplateElement, writing: Writing): Result.Result
     )
   }
 
-  const visit = (node: TemplateNode, inRegion: boolean): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
+  const visit = (node: TemplateNode<unknown>, inRegion: boolean): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
     Match.valueTags(node, {
       Text: (text) => Result.succeed([{ _tag: "Text" as const, text: text.text }]),
       Fragment: (fragment) => visitAll(fragment.children, inRegion),
