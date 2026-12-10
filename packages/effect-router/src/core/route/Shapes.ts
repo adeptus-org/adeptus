@@ -10,7 +10,7 @@ import type { ResourceState } from "../ResourceState"
 import type { AnyRouteQuery } from "../query/RouteQuery"
 import type { ActionServices, Actions, ActionsFor } from "./Actions"
 import type { Values } from "./Schemas"
-import type { GuardError, Guards, GuardsGive, GuardsNeed } from "./Guards"
+import type { GuardError, Guards, GuardsGive, GuardsNeed, Redirect } from "./Guards"
 import type { MountRole, RouteDescriptor } from "./Mount"
 import type { CommitWhen, Decoded, DecodedSearch, ErrorPlacement, ParamsSchema, SearchSchema } from "./Schemas"
 import type { LoadContext, ResourceServices, ResourceStates, Resources } from "./Spec"
@@ -106,8 +106,9 @@ export interface DefinedRoute<
     readonly params: Decoded<S>
     readonly search: DecodedSearch<SS>
     readonly data: Data
-    /** The load's errors and its guards'. */
-    readonly error: E | GuardError<G[number]>
+    /** The load's errors and its guards'. Never a redirect: the router follows one, from
+     * a guard or from a load of its own, and no view is told of it. */
+    readonly error: Exclude<E, Redirect> | GuardError<G[number]>
     /** What the route needs from the app, but what its guards give it and the router's
      * own store (a load's `Query.get` reads it, and a guard's: one that needs a datum to
      * decide reads it there), and what the guards themselves need.

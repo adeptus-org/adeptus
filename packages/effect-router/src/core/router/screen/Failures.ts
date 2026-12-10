@@ -1,7 +1,8 @@
-import { Boolean as Bool, Cause, Effect, Match as Matching, Option } from "effect"
+import { Boolean as Bool, Cause, Effect, Match as Matching, Option, Schema } from "effect"
 import type { RouteId } from "../../Ids"
 import * as Query from "../../query/Query"
 import { LoadDefect, LoadFailed } from "../../errors"
+import { Redirect } from "../../route/Guards"
 import type { ErrorPlacement } from "../../route/Route"
 import type { Found, LoadErrorData, OriginErrorData } from "./State"
 
@@ -14,6 +15,14 @@ export const loadErrorOf = (routeId: RouteId, cause: Cause.Cause<unknown>): Load
     onSome: (error): LoadErrorData => new LoadFailed({ routeId, error }),
     onNone: (): LoadErrorData => new LoadDefect({ routeId, cause }),
   })
+
+/** The redirect a load of its own failed with (`Route.redirect`), if it is one: the
+ * router follows it, as it does a guard's, and never draws it. */
+export const redirectIn = (error: OriginErrorData): Option.Option<Redirect> =>
+  Option.liftPredicate(error, (one): one is Extract<OriginErrorData, { readonly _tag: "LoadFailed" }> => one._tag === "LoadFailed").pipe(
+    Option.map((failed) => failed.error),
+    Option.filter(Schema.is(Redirect)),
+  )
 
 /** Where a route's failure is drawn: where the route says for an error of its own,
  * at the origin for views that could not be had, at the destination for a defect. */
