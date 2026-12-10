@@ -34,9 +34,11 @@ import type { NavigationBy, NavigationOutcome } from "../../journal/Event"
 // (`Destinations`) and its arrival (`Arrivals`), redirects (`Redirects`) and the
 // history's moves (`Moves`).
 
-/** What a decision the router made for itself goes on to: its drawing, if it commits. */
+/** What a decision the router made for itself goes on to: its drawing, if it commits;
+ * the navigation it leads to, if it redirects. Nothing holds it: there is no history's
+ * navigation to carry the redirect out in. */
 export const rendering = (decided: Decision): Effect.Effect<void> =>
-  Matching.valueTags(decided, { Commit: (commit) => commit.render, Cancel: () => Effect.void })
+  Matching.valueTags(decided, { Commit: (commit) => commit.render, Cancel: () => Effect.void, Redirect: (redirect) => redirect.again })
 
 /** Decides each navigation the history hands over, and draws the screen it commits. */
 export const make = Effect.fnUntraced(function*() {
@@ -112,7 +114,9 @@ export const make = Effect.fnUntraced(function*() {
             onFalse: () => Effect.andThen(breakOperation(request.info, cause), releasing(id)),
           })
         ),
-        Effect.tap((decided) => Matching.valueTags(decided, { Cancel: () => resyncLater, Commit: () => Effect.void })),
+        // Neither draws: the URL may be left without its screen (Back, then a redirect
+        // that a newer navigation supersedes).
+        Effect.tap((decided) => Matching.valueTags(decided, { Cancel: () => resyncLater, Redirect: () => resyncLater, Commit: () => Effect.void })),
       )
     })
 
@@ -137,9 +141,12 @@ export const make = Effect.fnUntraced(function*() {
       const decision = yield* restore(owned(owner.scope,
         Effect.andThen(Deferred.await(owner.ready), decideAttempt(request, id, attempt)),
       )).pipe(Effect.onError((cause) => Effect.andThen(stopped(id)(Exit.failCause(cause)), Scope.close(attempt, Exit.failCause(cause)))))
+      /** A decision that draws nothing of its own: its attempt ends here. */
+      const undrawn = (decided: Decision): Effect.Effect<Decision> =>
+        Effect.as(Effect.andThen(ended(id, "cancelled"), Scope.close(attempt, Exit.interrupt())), decided)
       return yield* Matching.valueTags(decision, {
-        Cancel: (cancelled): Effect.Effect<Decision> =>
-          Effect.as(Effect.andThen(ended(id, "cancelled"), Scope.close(attempt, Exit.interrupt())), cancelled),
+        Cancel: undrawn,
+        Redirect: undrawn,
         Commit: (commit): Effect.Effect<Decision> =>
           Effect.succeed({
             ...commit,

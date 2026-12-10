@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Effect, Layer, Match as Matching, MutableRef, Option, Result, Scope } from "effect"
+import { Boolean as Bool, Context, Effect, Layer, Match as Matching, MutableRef, Option, Result } from "effect"
 import type { NavigationId } from "../../Ids"
 import { changesFragment, Navigation } from "../../../navigation/Navigation"
 import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
@@ -8,13 +8,12 @@ import { HistoryMoves } from "./Moves"
 import { NavigationsUnderway } from "./Underway"
 import { NavigationOperations } from "./Operations"
 
-// A guard led elsewhere: the decision that met it ends, and the navigation there
-// starts once it has ended.
+// A guard, or a load, led elsewhere: the router says where, and the history carries it
+// out. What the router gives it is the way every history has: the navigation there,
+// made anew once the decision that met it has ended.
 
 /** How many redirects in a row a navigation follows before it is a failure. */
 export const MAX_REDIRECTS = 5
-
-const cancel: Decision = { _tag: "Cancel" }
 
 export const make = Effect.fnUntraced(function*() {
   const { claims } = yield* EngineConfig
@@ -23,10 +22,8 @@ export const make = Effect.fnUntraced(function*() {
   const underway = yield* NavigationsUnderway
   const { redirect, settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const backend = yield* Navigation
-  const scope = yield* Scope.Scope
 
-  /** Not inside the decision: the history starts the redirect's own decision, which
-   * would otherwise stop this one. `redirects` counts this one. */
+  /** `redirects` counts this one. */
   return (request: NavigationRequest, id: NavigationId, redirects: number, to: URL): Effect.Effect<Decision> =>
     Effect.gen(function*() {
       const first = request.initial === true
@@ -51,11 +48,14 @@ export const make = Effect.fnUntraced(function*() {
           ),
         )
       )
-      yield* Effect.forkIn(
-        Effect.andThen(Effect.yieldNow, redirecting).pipe(Effect.onError((cause) => breakOperation(info, cause))),
-        scope,
-      )
-      return cancel
+      return {
+        _tag: "Redirect",
+        to,
+        info,
+        // Not inside the decision: the history starts the redirect's own decision,
+        // which would otherwise stop this one.
+        again: Effect.andThen(Effect.yieldNow, redirecting).pipe(Effect.onError((cause) => breakOperation(info, cause)), Effect.ignoreCause),
+      }
     })
 })
 

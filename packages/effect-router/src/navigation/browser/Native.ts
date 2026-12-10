@@ -38,6 +38,8 @@ export const make = Effect.fnUntraced(function*() {
         onFailure: (cause) => refused(Effect.failCause(cause)),
         onSuccess: (decision) => Match.value(decision).pipe(
           Match.tag("Cancel", () => refused(Effect.fail(new NavigationCancelled()))),
+          // The navigation held is cancelled, and the one to where it leads made anew.
+          Match.tag("Redirect", ({ again }) => Effect.andThen(Effect.sync(() => void runner.fork(again)), refused(Effect.fail(new NavigationCancelled())))),
           Match.tag("Commit", (commit) => Effect.succeed(commit)),
           Match.exhaustive,
         ),

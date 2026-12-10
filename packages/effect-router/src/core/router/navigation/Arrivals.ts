@@ -4,6 +4,7 @@ import { LoadDefect } from "../../errors"
 import type { RedirectLoop, ViewUnavailable } from "../../errors"
 import type { Redirect } from "../../route/Guards"
 import { redirectIn } from "../screen/Failures"
+import { redirectedAnew } from "../../../navigation/Navigation"
 import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
 import type { CacheRead } from "../../store/Store"
 import { pathOf } from "../reads/Addresses"
@@ -123,7 +124,8 @@ export const make = Effect.fnUntraced(function*() {
             onFailure: ({ at, error: met }) =>
               Result.match(ledBy(to, at, met), {
                 // Its load led elsewhere: that address takes this one's entry.
-                onSuccess: (target) => Effect.asVoid(to.follow(target, true)),
+                // Decided after the history let this navigation go: nothing holds it.
+                onSuccess: (target) => Effect.flatMap(to.follow(target, true), redirectedAnew),
                 onFailure: (error) =>
                   Effect.gen(function*() {
                     yield* prepareError(at, chain.held)

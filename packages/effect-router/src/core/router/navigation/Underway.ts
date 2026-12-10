@@ -36,6 +36,8 @@ export const make = () => {
             Commit: (commit): Effect.Effect<Decision> =>
               Effect.succeed({ ...commit, render: Effect.ensuring(commit.render, done), abandon: Effect.andThen(done, commit.abandon) }),
             Cancel: (cancelled): Effect.Effect<Decision> => Effect.as(done, cancelled),
+            // The navigation it leads to is another, counted when it starts.
+            Redirect: (redirect): Effect.Effect<Decision> => Effect.as(done, redirect),
           })
         ),
         Effect.onError(() => done),

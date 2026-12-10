@@ -60,6 +60,8 @@ export const make = Effect.fnUntraced(function*() {
       Match.value(decided).pipe(
         Match.tag("Commit", again),
         Match.tag("Cancel", () => undefined),
+        // The event was cancelled already: the navigation to where it leads, anew.
+        Match.tag("Redirect", ({ again }) => void runner.fork(again)),
         Match.exhaustive,
       )))
   }
