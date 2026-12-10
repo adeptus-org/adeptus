@@ -96,13 +96,6 @@ const ProductBackdrop = Page.component({ uses: { memory: FloorMemory, gallery: G
 const ProductSheet = Page.component({ uses: { bag: BagDrawer, gallery: GalleryArtwork } },
   (props: { readonly product: Product; readonly url: URL }, { bag, gallery }, ui) => productView(props.product, props.url, ui, bag.show, gallery.show))
 
-/** Reflect decoded search state even on an in-place update of the existing page. */
-function currentUrl(url: URL, search: Readonly<Record<string, string | undefined>>) {
-  const current = new URL(url)
-  current.search = ""
-  for (const [name, value] of Object.entries(search)) if (value !== undefined) current.searchParams.set(name, value)
-  return current
-}
 // Price is URL state over the inventory already on screen; changing it needs no network read.
 function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
   const { el } = ui
@@ -125,7 +118,7 @@ function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
 const catalogs = <R extends typeof collection | typeof category>(route: R) =>
   Page.template(route, (page, ui) => {
     const { el, read } = ui
-    const url = currentUrl(page.url, page.search)
+    const url = page.url
     const inventory = read(page.resources.confirmed)
     return el("div", { class: "catalog-route", "data-inventory": inventory._tag },
       priced(inventory._tag === "Ready" ? inventory.value : page.data, url, ui),
@@ -153,7 +146,7 @@ const productSceneView = Page.template(productScene, (page, ui) => {
 })
 
 const productDetail = Page.template(product, (page, ui) =>
-  ProductSheet(ui, { product: page.data, url: currentUrl(page.url, page.search) }))
+  ProductSheet(ui, { product: page.data, url: page.url }))
 
 // Drawn when a route failed, in no level: its button is handed the app's own Panels.
 const error = Page.screen<ErrorViewProps<SupplyError>>()((page, ui) => {
@@ -171,7 +164,7 @@ export const app = WebRouter.define({
   router: SupplyRouter,
   pages: {
     shop: { views: { ready: shellView } },
-    home: { views: { ready: Page.template(home, (page, ui) => priced(page.data, currentUrl(page.url, page.search), ui)) }, transitions: surfaceMotion },
+    home: { views: { ready: Page.template(home, (page, ui) => priced(page.data, page.url, ui)) }, transitions: surfaceMotion },
     collection: { views: { ready: catalogs(collection) }, transitions: surfaceMotion },
     category: { views: { ready: catalogs(category) }, transitions: surfaceMotion },
     stickers: { views: { ready: Page.template(stickers, (page, ui) => StickerFloor(ui, { data: page.data, url: page.url })) }, transitions: surfaceMotion },

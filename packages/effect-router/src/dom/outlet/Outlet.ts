@@ -136,12 +136,14 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
 
     /** Deliver each content change once. Even a listener that throws has received
      * that snapshot. A pending link must be able to navigate away from its view. */
-    const updateViews = (on: OnScreen<Rt>, planned: Plan): Applied<Rt> => {
+    const updateViews = (on: OnScreen<Rt>, planned: Plan, screen: ScreenShown): Applied<Rt> => {
       let failure = Option.none<unknown>()
+      // Told with the screen's address as it is now: its query may be what changed.
+      const url = new URL(screen.href, dom.base())
       const notify = (own: Listeners<Rt>, next: Content) => {
         for (const listener of own.updates) {
           try {
-            listener(next)
+            listener({ ...next, url })
           } catch (error) {
             if (Option.isNone(failure)) failure = Option.some(error)
           }
@@ -352,7 +354,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
         screen.href.split("#")[0] === initial.href.split("#")[0]
       ))
       const planned = plan<ErrorOf<Rt>>(on, screen, lookup, options, renderer)
-      const applied = Result.flatMap(updateViews(on, planned), updated => apply(updated, screen, planned))
+      const applied = Result.flatMap(updateViews(on, planned, screen), updated => apply(updated, screen, planned))
       MutableRef.set(adopting, Option.none())
       // What is on screen is known either way, and kept before anything is thrown.
       MutableRef.set(shown, Result.match(applied, { onSuccess: (next) => next, onFailure: (stopped) => stopped.shown }))
