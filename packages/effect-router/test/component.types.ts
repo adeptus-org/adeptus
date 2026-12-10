@@ -165,3 +165,23 @@ Page.component({ uses: { compare: CompareOpen } }, (_props: {}, { compare }, ui)
 Page.component({ uses: {} }, (_props: {}, _services, ui) =>
   // @ts-expect-error An Effect that may fail is handled before the renderer is handed it.
   ui.el("button", { on: { click: () => Effect.fail("unhandled") } }, "Fails"))
+
+// 8. What a component follows: refs of its services, handed as what they hold --------
+
+Page.component({ uses: { compare: CompareOpen }, follows: ({ compare }) => ({ open: compare.open }) },
+  (_props: {}, _services, ui, { open }) => {
+    // What the ref holds, by its own type.
+    const shown: boolean = open
+    return ui.el("b", {}, shown ? "open" : "closed")
+  })
+Page.component({ uses: { compare: CompareOpen }, follows: ({ compare }) => ({ open: compare.open }) },
+  // @ts-expect-error `closed` was not named in follows.
+  (_props: {}, _services, ui, { closed }) => ui.el("b", {}, String(closed)))
+// @ts-expect-error Only a SubscriptionRef is followed: a plain value never changes.
+Page.component({ uses: { theme: Theme }, follows: ({ theme }) => ({ mode: theme.mode }) },
+  (_props: {}, _services, ui) => ui.el("b", {}, "mode"))
+// It still says what it uses: following adds nothing to what its page must be given.
+const Followed = Page.component({ uses: { compare: CompareOpen }, follows: ({ compare }) => ({ open: compare.open }) },
+  (_props: {}, _services, ui, { open }) => ui.el("b", {}, String(open)))
+const followedView = Page.template(about, (_page, ui) => ui.el("p", {}, Followed(ui, {})))
+export const followedNeeds: Is<ReturnType<NonNullable<(typeof followedView)["~needs"]>>, CompareOpen> = true

@@ -4,7 +4,8 @@
  * (`TemplateHtml`, `TemplateDom`) and the template (`Template`) all read it.
  */
 import { Option, Predicate, Schema } from "effect"
-import type { Effect } from "effect"
+import type { Effect, Result } from "effect"
+import type { InvalidTemplate } from "./errors"
 import type { ViewTools } from "../../dom/DomView"
 import type { RegionWriter } from "../view/ViewRenderer"
 
@@ -39,6 +40,21 @@ export type Ref = (element: HTMLElement, tools: ViewTools, signal: AbortSignal) 
 export type Handler = (event: Event) => void | Effect.Effect<unknown>
 export type Events = Readonly<Record<string, Handler>>
 
+/** Follows one of a component's refs for as long as `until` does not abort, calling
+ * `changed` with each value after the one it holds now. */
+export type Following = (tools: ViewTools, changed: () => void, until: AbortSignal) => void
+
+/**
+ * A component that follows refs of its services, as its element carries it: what it
+ * follows, and its description made again, with what those refs hold by then. The
+ * browser draws the element again, alone, when one of them changes; a server writes it
+ * once.
+ */
+export interface Live {
+  readonly follows: ReadonlyArray<Following>
+  readonly again: () => Result.Result<ElementDescription, InvalidTemplate>
+}
+
 // What goes on the wire -------------------------------------------------------------
 
 /** A function, which a schema can only say is one. */
@@ -55,6 +71,8 @@ export interface ElementDescription {
   readonly ref: Option.Option<Ref>
   readonly on: Events
   readonly children: ReadonlyArray<Description>
+  /** Only on the element of a component that follows refs. */
+  readonly live?: Live | undefined
 }
 export interface TextDescription {
   readonly _tag: "Text"
@@ -71,6 +89,7 @@ export const Description: Schema.Schema<Description> = Schema.Union([
     ref: Schema.Option(RefSchema),
     on: Schema.Record(Schema.String, Handler),
     children: Schema.Array(Schema.suspend((): Schema.Schema<Description> => Description)),
+    live: Schema.optional(Schema.declare((value): value is Live => Predicate.hasProperty(value, "again") && Predicate.isFunction(value.again))),
   }),
 ])
 

@@ -1,11 +1,11 @@
-import { Array as Arr, Boolean as Bool, Effect, Match, MutableRef, Option, Predicate } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Match, MutableRef, Option, Predicate, Result } from "effect"
 import { constVoid } from "effect/Function"
 import type { ViewTools } from "../../dom/DomView"
 import { withLifetime } from "../view/View"
 import { voidTags } from "../Html"
 import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
 import { isElement } from "../Nodes"
-import type { Description, ElementDescription, Handler, Ref, TextDescription } from "./Description"
+import type { Description, ElementDescription, Handler, Live, Ref, TextDescription } from "./Description"
 
 /**
  * Mounts a template's description over the DOM: the server's HTML for it, adopted as
@@ -87,6 +87,68 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     return listener
   }
 
+  // Components that follow refs ---------------------------------------------------
+
+  /** Each component on screen that follows refs, by its element: what ends its
+   * following, and how it is described again. */
+  const lives = new Map<HTMLElement, { readonly lifetime: AbortController; readonly live: Live }>()
+  /** Those whose refs changed since they were drawn, until the next drawing. */
+  const changed = new Set<HTMLElement>()
+  const waiting = MutableRef.make(false)
+
+  /** Follows what an element's component follows, in place of what it followed before. */
+  const followFor = (element: HTMLElement, live: Option.Option<Live>) => {
+    lives.get(element)?.lifetime.abort()
+    lives.delete(element)
+    changed.delete(element)
+    for (const component of Option.toArray(live)) {
+      const lifetime = new AbortController()
+      lives.set(element, { lifetime, live: component })
+      for (const follow of component.follows) follow(props, () => drawLater(element), lifetime.signal)
+    }
+  }
+
+  /** A ref of a component changed: it is drawn again once whatever changed it is
+   * done, so several changes at once, or one that an outer and an inner component both
+   * follow, draw each once. */
+  const drawLater = (element: HTMLElement) => {
+    changed.add(element)
+    if (MutableRef.get(waiting)) return
+    MutableRef.set(waiting, true)
+    queueMicrotask(drawChanged)
+  }
+
+  const drawChanged = () => {
+    MutableRef.set(waiting, false)
+    const elements = Array.from(changed)
+    changed.clear()
+    if (signal.aborted) return
+    // The outermost first: drawn again, it draws those inside it again too.
+    const outermost = elements.filter((one) => !elements.some((other) => other !== one && other.contains(one)))
+    try {
+      for (const element of outermost) {
+        for (const { live } of Option.toArray(Option.fromNullishOr(lives.get(element)))) drawAgain(element, live)
+      }
+      flush()
+    } catch (error) {
+      // No navigation is under way to take what a view throws: said to the app's Logger.
+      props.run(Effect.logError("A component that follows refs could not be drawn again", error))
+    }
+  }
+
+  /** Draws a component again by itself: its own element, and what is under it. */
+  const drawAgain = (element: HTMLElement, live: Live) => {
+    const updated = reconcile(Option.some(element), Result.getOrThrow(live.again()))
+    // Another element altogether (its tag changed): it takes the place of the one before.
+    onlyIf(updated !== element, () => {
+      const parent = Option.fromNullishOr(element.parentElement)
+      element.replaceWith(updated)
+      retire(element)
+      for (const holder of Option.toArray(parent)) knownChildren.set(holder, Array.from(holder.childNodes))
+      onlyIf(MutableRef.get(root) === element, () => MutableRef.set(root, updated))
+    })
+  }
+
   const previousElement = (element: Node): Option.Option<ElementDescription> =>
     Option.filter(Option.fromNullishOr(previous.get(element)), (old): old is ElementDescription => old._tag === "Element")
 
@@ -98,6 +160,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
       }
       bindings.get(element)?.abort()
       bindings.delete(element)
+      followFor(element, Option.none())
       previous.delete(element)
       knownChildren.delete(element)
       onlyIf(pending.delete(element), () => element.removeAttribute("data-router-render"))
@@ -169,6 +232,9 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     const sameChildren = Option.exists(old, (was) => was.children === next.children || (was.children.length === 0 && next.children.length === 0))
     onlyIf(!Option.exists(MutableRef.get(owner), (marked) => marked === element) && !sameChildren, () => placeChildren(element, next.children))
     bindRef(element, Option.flatMap(old, (was) => was.ref), next.ref)
+    // What its component follows now: the description it was just brought to says how
+    // it is described again.
+    onlyIf(next.live !== undefined || lives.has(element), () => followFor(element, Option.fromNullishOr(next.live)))
     const oldOn = Option.match(old, { onNone: () => ({}), onSome: (was) => was.on })
     for (const [name, handler] of Object.entries(oldOn).filter(([event, was]) => was !== next.on[event])) element.removeEventListener(name, listenerOf(handler))
     for (const [name, handler] of Object.entries(next.on).filter(([event, now]) => now !== Reflect.get(oldOn, event))) element.addEventListener(name, listenerOf(handler))
@@ -243,6 +309,9 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     releasePending()
     for (const lifetime of bindings.values()) lifetime.abort()
     bindings.clear()
+    for (const { lifetime } of lives.values()) lifetime.abort()
+    lives.clear()
+    changed.clear()
     retire(MutableRef.get(root))
   }
   signal.addEventListener("abort", dispose, { once: true })
