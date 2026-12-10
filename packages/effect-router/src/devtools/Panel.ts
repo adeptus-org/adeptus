@@ -27,6 +27,11 @@ export interface PanelOptions {
 export interface Controls {
   readonly invalidate: (key: string) => void
   readonly reload: () => void
+  /** Shows the screen as it was at an event, until `resume`. */
+  readonly travel: (seq: number) => void
+  readonly resume: () => void
+  /** The session so far, as a recording's JSON: what a test plays again. */
+  readonly recording: () => string
 }
 
 interface Entry {
@@ -37,6 +42,8 @@ interface Entry {
   readonly boundary: boolean
   /** The cache key it is about, if it is about one: what the panel can make old. */
   readonly key?: string | undefined
+  /** The journal's number, for a router's event: where time travel can go. */
+  readonly journalSeq?: number | undefined
 }
 
 const kinds: ReadonlyArray<readonly [Kind, string]> = [
@@ -87,6 +94,8 @@ export const mount = (document: Document, controls: Controls, options: PanelOpti
       let origin: number | undefined
       let lastAt = 0
       let scheduled = false
+      let travelling: number | undefined
+      const status = make("span", "status")
 
       const chip = (label: string, on: () => boolean, toggle: () => void) => {
         const button = make("button", "chip", label)
@@ -103,7 +112,9 @@ export const mount = (document: Document, controls: Controls, options: PanelOpti
         make("strong", undefined, "effect-router"),
         ...kinds.map(([kind, label]) =>
           chip(label, () => shown.has(kind), () => shown.has(kind) ? shown.delete(kind) : shown.add(kind))),
+        status,
         chip("reload", () => false, () => controls.reload()),
+        chip("export", () => false, () => download(controls.recording())),
         chip("flash", () => flash, () => {
           flash = !flash
         }),
@@ -125,13 +136,40 @@ export const mount = (document: Document, controls: Controls, options: PanelOpti
         draw()
       })
 
+      /** Saves the recording as a file, and copies it where the browser lets it. */
+      const download = (json: string) => {
+        const view = document.defaultView
+        const link = make("a")
+        link.download = "effect-router-recording.json"
+        link.href = `data:application/json;charset=utf-8,${encodeURIComponent(json)}`
+        root.append(link)
+        link.click()
+        link.remove()
+        void view?.navigator.clipboard?.writeText(json).catch(() => undefined)
+      }
+      const travelTo = (seq: number | undefined) => {
+        travelling = seq
+        if (seq === undefined) controls.resume()
+        else controls.travel(seq)
+        draw()
+      }
+
       const paintLauncher = () => {
         launcher.replaceChildren(make("span", "dot"), make("span", undefined, `router · ${entries.length}`))
         if (failures > 0) launcher.append(make("span", "bad", `✕ ${failures}`))
+        if (travelling !== undefined) launcher.append(make("span", "past", `paused at #${travelling}`))
+        status.replaceChildren(...(travelling === undefined ? [] : [
+          make("span", "past", `paused at #${travelling}`),
+          (() => {
+            const resume = make("button", "chip on", "resume")
+            resume.addEventListener("click", () => travelTo(undefined))
+            return resume
+          })(),
+        ]))
       }
 
       const item = (entry: Entry) => {
-        const li = make("li", `${entry.row.kind} ${entry.row.tone}${entry.boundary ? " boundary" : ""}`)
+        const li = make("li", `${entry.row.kind} ${entry.row.tone}${entry.boundary ? " boundary" : ""}${entry.journalSeq !== undefined && entry.journalSeq === travelling ? " here" : ""}`)
         const line = make("div", "line")
         line.append(
           make("span", "seq", entry.seq),
@@ -141,6 +179,15 @@ export const mount = (document: Document, controls: Controls, options: PanelOpti
         )
         li.append(line, make("div", "detail", entry.row.detail))
         if (expanded.has(entry)) {
+          const seq = entry.journalSeq
+          if (seq !== undefined) {
+            const travel = make("button", `chip${travelling === seq ? " on" : ""}`, "time travel")
+            travel.addEventListener("click", (event) => {
+              event.stopPropagation()
+              travelTo(seq)
+            })
+            li.append(travel)
+          }
           const key = entry.key
           if (key !== undefined) {
             const invalidate = make("button", "chip", "invalidate")
@@ -210,7 +257,7 @@ export const mount = (document: Document, controls: Controls, options: PanelOpti
           const row = rowOf(event, { navigation: (id) => navigations.get(id) })
           if (row.tone === "bad") failures++
           const key = event._tag === "LoaderStarted" || event._tag === "LoaderEnded" ? event.key : undefined
-          push({ seq: String(event.seq), at: event.at, row, raw: event, boundary: event._tag === "NavigationStarted", key })
+          push({ seq: String(event.seq), at: event.at, row, raw: event, boundary: event._tag === "NavigationStarted", key, journalSeq: event.seq })
         },
         changed: (elements) => {
           // Only what is in the page still: an element added and removed in one batch is not.

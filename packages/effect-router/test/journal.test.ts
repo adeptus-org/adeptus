@@ -110,7 +110,7 @@ describe("the router's journal", () => {
   it("an inspector gets the router's handle: a key it makes old loads again, as the app's would", async () => {
     const journal = Journal.makeMemory()
     const handles: Array<Inspector.RouterHandle> = []
-    const inspector: Inspector.RouterInspector = { enabled: true, attach: (handle) => Effect.sync(() => void handles.push(handle)) }
+    const inspector: Inspector.RouterInspector = { ...Inspector.noop, enabled: true, attach: (handle) => Effect.sync(() => void handles.push(handle)) }
     await run(journal, (router) =>
       Effect.gen(function*() {
         yield* router.navigate("/counter")

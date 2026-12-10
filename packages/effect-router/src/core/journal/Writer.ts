@@ -1,5 +1,7 @@
-import { Boolean as Bool, Cause, Clock, Context, Effect, Exit, Layer, MutableRef } from "effect"
+import { Boolean as Bool, Cause, Clock, Context, Effect, Exit, Layer, MutableRef, Option } from "effect"
 import type { RouteId } from "../Ids"
+import type { Codec } from "../cache/CacheContract"
+import * as Json from "./Json"
 import type { EventBody, Outcome } from "./Event"
 import { RouterJournal } from "./Journal"
 
@@ -10,8 +12,11 @@ import { RouterJournal } from "./Journal"
  */
 export class JournalWriter extends Context.Service<JournalWriter, {
   readonly write: (body: EventBody) => Effect.Effect<void>
-  /** A loader's call, heard as it starts and as it ends. */
-  readonly loader: (route: RouteId, key: string) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  /** The number of the last event written: 0 before any, and always with no journal. */
+  readonly last: () => number
+  /** A loader's call, heard as it starts and as it ends, with what it answered as
+   * JSON (by `codec`, the route's schema, if it has one). */
+  readonly loader: (route: RouteId, key: string, codec: Option.Option<Codec>) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }>()("effect-router/journal/JournalWriter") {}
 
 /** What an exit says of how its work ended. */
@@ -21,7 +26,7 @@ export const outcomeOf = <A, E>(exit: Exit.Exit<A, E>): Outcome =>
     onFailure: (cause) => Bool.match(Cause.hasInterruptsOnly(cause), { onTrue: () => "interrupted", onFalse: () => "failure" }),
   })
 
-const silent = JournalWriter.of({ write: () => Effect.void, loader: () => (self) => self })
+const silent = JournalWriter.of({ write: () => Effect.void, last: () => 0, loader: () => (self) => self })
 
 const writing = (journal: RouterJournal) => {
   const seq = MutableRef.make(0)
@@ -29,11 +34,21 @@ const writing = (journal: RouterJournal) => {
     Effect.map(Clock.currentTimeMillis, (at) => journal.record({ ...body, seq: MutableRef.incrementAndGet(seq), at }))
   return JournalWriter.of({
     write,
-    loader: (route, key) => (self) =>
+    last: () => MutableRef.get(seq),
+    loader: (route, key, codec) => (self) =>
       Effect.flatMap(Effect.andThen(write({ _tag: "LoaderStarted", route, key }), Clock.currentTimeMillis), (started) =>
         self.pipe(Effect.onExit((exit) =>
-          Effect.flatMap(Clock.currentTimeMillis, (now) =>
-            write({ _tag: "LoaderEnded", route, key, outcome: outcomeOf(exit), millis: now - started }))))),
+          Effect.flatMap(Clock.currentTimeMillis, (now) => {
+            const answered = Exit.match(exit, {
+              onSuccess: (value) => Option.match(Json.encode(codec, value), { onNone: () => ({}), onSome: (data) => ({ data }) }),
+              onFailure: (cause) =>
+                Option.match(Option.flatMap(Cause.findErrorOption(cause), (error) => Json.encode(Option.none(), error)), {
+                  onNone: () => ({}),
+                  onSome: (error) => ({ error }),
+                }),
+            })
+            return write({ _tag: "LoaderEnded", route, key, outcome: outcomeOf(exit), millis: now - started, ...answered })
+          })))),
   })
 }
 

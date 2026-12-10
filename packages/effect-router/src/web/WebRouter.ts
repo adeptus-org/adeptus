@@ -13,7 +13,9 @@ import { SessionIdentity } from "../core/Session"
 import type { ServerPayload } from "../core/ServerPayload"
 import { Router } from "../core/router/Router"
 import type { AnyRoute } from "../core/route/Route"
-import { InvalidRoutes } from "../core/errors"
+import { InvalidRoutes, NavigationAborted } from "../core/errors"
+import { RouterInspector } from "../core/inspector/Inspector"
+import * as PastScreen from "./PastScreen"
 import * as defaults from "../dom/defaults"
 import { Dom } from "../dom/Dom"
 import { pageDocument } from "./PageDocument"
@@ -243,6 +245,28 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
         pendingAfter: options.pendingAfter,
         // The table was made above, of the app's tree: it cannot be of another.
       }).pipe(Effect.orDie)
+      // A tool that shows past screens (devtools' time travel) gets them drawn by the same
+      // views, from the state as it was, in an inert copy of the root: a router frozen
+      // there, which moves nowhere and loads nothing.
+      const inspector = yield* RouterInspector
+      const drawingContext = yield* Effect.context<Dom | ViewRenderer>()
+      yield* Effect.when(inspector.attachPainter({
+        paint: (seq) =>
+          Effect.gen(function*() {
+            const state = Option.getOrElse(router.stateAt(seq), router.snapshot)
+            const copy = yield* PastScreen.beside(root)
+            yield* Outlet.mount({
+              tree: router.tree,
+              store: router.store,
+              link: router.link,
+              snapshot: () => state,
+              subscribe: () => () => undefined,
+              reload: Effect.void,
+              retryResource: () => Effect.void,
+              navigate: (href) => Effect.fail(new NavigationAborted({ href })),
+            }, copy, views, defaults.fallbacksOf(app.screens)).pipe(Effect.orDie, Effect.provideContext(drawingContext))
+          }),
+      }), Effect.succeed(inspector.enabled))
       return router
     }).pipe(Effect.withSpan("WebRouter.build")),
   )

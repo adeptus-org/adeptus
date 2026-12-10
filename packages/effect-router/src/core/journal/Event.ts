@@ -12,12 +12,19 @@ import { NavigationKind } from "../../navigation/Navigation"
  */
 const told = { seq: Schema.Int, at: Schema.Number }
 
+/** Who asked for a navigation: the reader or the app (`user`: a link, Back,
+ * `router.navigate`), a guard's redirect, the router itself (the URL's screen drawn
+ * again), or the document's first screen. Only a `user` one is an input to replay. */
+export const NavigationBy = Schema.Literals(["user", "redirect", "router", "initial"])
+export type NavigationBy = typeof NavigationBy.Type
+
 /** A navigation the router started to decide: a link, a form, Back, a reload. */
 export const NavigationStarted = Schema.TaggedStruct("NavigationStarted", {
   ...told,
   navigation: NavigationId,
   href: Schema.String,
   kind: NavigationKind,
+  by: NavigationBy,
 })
 
 /** How a navigation ended: its screen drawn (`committed`), another's drawn in its place
@@ -51,6 +58,11 @@ export const LoaderEnded = Schema.TaggedStruct("LoaderEnded", {
   key: Schema.String,
   outcome: Outcome,
   millis: Schema.Number,
+  /** What it answered, encoded to JSON by the route's schema (or as it was, if it was
+   * JSON already): what a replay answers with. Absent if it could not be encoded. */
+  data: Schema.optionalKey(Schema.Json),
+  /** What it failed with, if that was JSON. */
+  error: Schema.optionalKey(Schema.Json),
 })
 
 /** What an action's run is: pending, saved, failed, or forgotten (interrupted before it saved). */
@@ -65,6 +77,8 @@ export const ActionRun = Schema.TaggedStruct("ActionRun", {
   intent: Schema.String,
   href: Schema.String,
   status: RunStatus,
+  /** The form's text fields, as it was sent: what a replay sends again. Told as it starts. */
+  fields: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 })
 
 /** Keys the store made old together: by name (`explicit`) or through what they were built from. */

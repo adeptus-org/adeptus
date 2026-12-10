@@ -102,3 +102,5 @@ export { FormAction, FormRequestError } from "./core/route/FormAction"
 export * as Journal from "./core/journal/index"
 /** The way into a router for a tool: what devtools ask of it. */
 export * as Inspector from "./core/inspector/index"
+/** A recorded session played again, for tests. */
+export * as Replay from "./core/replay/index"

@@ -129,7 +129,10 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
       const run: ActionRunData = { id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, status, input: fields, error: Option.getOrNull(error) }
       // The page's summary of the intent holds no element: only `runs` does, and lets it
       // go with its screen. Both change in one publication.
-      return Effect.andThen(journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status }), tell(actionKey, source, run))
+      return Effect.andThen(
+        journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status, ...(status === "pending" ? { fields } : {}) }),
+        tell(actionKey, source, run),
+      )
     }
     const fail = (error: ActionError<E>) => Effect.andThen(say("error", Option.some(error)), Effect.fail(error))
     const key = dataKeyOf(at, url)

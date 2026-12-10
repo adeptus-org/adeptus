@@ -30,6 +30,11 @@ li.navigation .tag { color: #7aa2f7; } li.load .tag { color: #e0af68; } li.actio
 li.cache .tag { color: #7dcfff; } li.dom .tag { color: #9ece6a; }
 li.good .title { color: #9ece6a; } li.bad .title { color: #f7768e; } li.muted .title { color: #6b7080; }
 li.boundary { border-top: 2px solid #3a3f4b; }
+.past { color: #e0af68; font-weight: 600; }
+.status { display: flex; gap: 6px; align-items: center; }
+.status:empty { display: none; }
+li.here { background: #2a2416; box-shadow: inset 3px 0 0 #e0af68; }
+li > button.chip + button.chip { margin-left: 6px; }
 .empty { padding: 16px; color: #6b7080; }
 .flash { position: fixed; pointer-events: none; z-index: 2147483645; border: 2px solid #9ece6a; background: rgba(158,206,106,.12);
   border-radius: 3px; transition: opacity .6s ease-out; }

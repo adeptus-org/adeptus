@@ -26,7 +26,7 @@ import { NavigationsUnderway } from "./Underway"
 import { ScreenNames } from "../screen/ScreenNames"
 import { address } from "../reads/Addresses"
 import { JournalWriter, outcomeOf } from "../../journal/Writer"
-import type { NavigationOutcome } from "../../journal/Event"
+import type { NavigationBy, NavigationOutcome } from "../../journal/Event"
 
 // The one authority over navigations: which attempt is still current, when one is
 // cancelled, and when its screen is published. Every other module is a capability it
@@ -97,7 +97,7 @@ export const make = Effect.fnUntraced(function*() {
   const resync: Effect.Effect<void> = Effect.suspend(() =>
     Bool.match(!underway.idle() || pathOf(now().screen.href) === urlPath(), {
       onTrue: () => Effect.void,
-      onFalse: () => Effect.flatMap(counted(decideAs(ownRequest("traverse"), nextNavigation())), rendering),
+      onFalse: () => Effect.flatMap(counted(decideAs(ownRequest("traverse"), nextNavigation(), "router")), rendering),
     })
   ).pipe(Effect.withSpan("Router.resync"))
   const resyncLater: Effect.Effect<void> = Effect.suspend(() => Effect.forkIn(Effect.andThen(Effect.yieldNow, resync), scope)).pipe(Effect.asVoid)
@@ -118,9 +118,13 @@ export const make = Effect.fnUntraced(function*() {
 
   /** Decides a navigation in the generation that is current as it starts: its attempt
    * is a scope of that generation's, closed once what it decided is drawn or dropped. */
-  const decideAs = (request: NavigationRequest, id: NavigationId): Effect.Effect<Decision> =>
+  /** Who asked for a navigation, as its request says: the first screen, a redirect, or the reader. */
+  const askedBy = (request: NavigationRequest): NavigationBy =>
+    request.initial === true ? "initial" : request.info.redirects !== undefined ? "redirect" : "user"
+
+  const decideAs = (request: NavigationRequest, id: NavigationId, by: NavigationBy = askedBy(request)): Effect.Effect<Decision> =>
     Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
-      yield* journal.write({ _tag: "NavigationStarted", navigation: id, href: address(request.url), kind: request.kind })
+      yield* journal.write({ _tag: "NavigationStarted", navigation: id, href: address(request.url), kind: request.kind, by })
       const owner = generation()
       const attempt = yield* Scope.fork(owner.scope, "sequential")
       const decision = yield* restore(owned(owner.scope,
@@ -165,7 +169,7 @@ export const make = Effect.fnUntraced(function*() {
   /** Decides the address on display again, as a reload would, and draws what it decides,
    * in `owner` (a new session's generation): nobody waits for it. */
   const redecide = (owner: Scope.Scope) =>
-    Effect.suspend(() => Effect.forkIn(Effect.flatMap(counted(decideAs(ownRequest("reload"), nextNavigation())), rendering), owner)).pipe(Effect.asVoid)
+    Effect.suspend(() => Effect.forkIn(Effect.flatMap(counted(decideAs(ownRequest("reload"), nextNavigation(), "router")), rendering), owner)).pipe(Effect.asVoid)
 
   return { nextNavigation, ownRequest, decide, decideAs, redecide, navigateBackend: moves.navigateBackend, navigateFragment: moves.navigateFragment }
 })
