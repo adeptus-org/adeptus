@@ -1,14 +1,18 @@
 import { Array as Arr, Boolean as Bool, Effect } from "effect"
 import type { Context } from "effect"
-import type { AnyRoute, AsLayout, RouteTree } from "../core/route/Route"
+import type { AnyRoute, AsLayout, GivenAt, RouteTree } from "../core/route/Route"
 import { flatten, rootsOf, sharedRouteIds } from "../core/route/Route"
 import type { RouterOf, ServiceClass } from "../core/router/Router"
 import { InvalidPages } from "../screen/page/Page"
 import { pagesRegistry } from "../screen/view/ViewRegistry"
 import type { PagesOf, Views, ViewTools } from "./DomView"
+import type { Lazy } from "../screen/view/View"
 import type { Screens } from "./defaults"
 
-export type { PagesOf } from "./DomView"
+/** A page for each route, as an app types a table of them by hand: their views'
+ * components use no service. Pages whose components do are typed by what
+ * `Page.template` returns: given to `WebRouter.define` as they are, or `satisfies` this. */
+export type { PagesOf } from "./Page"
 export type { Screens } from "./defaults"
 
 
@@ -19,6 +23,23 @@ export type { Screens } from "./defaults"
 export type NoExtra<Routes extends AnyRoute, P> = [Exclude<Extract<keyof P, string>, Routes["id"]>] extends [never] ? unknown
   : { readonly "pages of routes that are not in `routes`": Exclude<Extract<keyof P, string>, Routes["id"]> }
 
+
+/** What a view says its components use: nothing for a view of its own DOM code, which
+ * has no components; whatever a described view says, a lazy one's included. */
+type NeedsOfView<V> = V extends Lazy<infer Loaded> ? NeedsOfView<Loaded>
+  : "~needs" extends keyof V ? V extends { readonly "~needs"?: () => infer N } ? N : never
+  : never
+type ReadyOf<Spec> = Spec extends { readonly views: { readonly ready: infer V } } ? V : never
+
+/**
+ * What the views of an app's pages use that their place in the tree does not give
+ * them: for each page, what its ready view's components use, but what the layouts
+ * above its route provide (and its own guards give). What is left the app provides,
+ * as it does what its routes ask: `WebRouter.define` adds it to what the app is asked
+ * for, on the client and on a server. A component used where no layout provides its
+ * service, with an app that does not either, does not compile where the app is mounted.
+ */
+export type ViewNeeds<Routes, P> = { readonly [Id in keyof P]: Exclude<NeedsOfView<ReadyOf<P[Id]>>, GivenAt<Routes, Id>> }[keyof P]
 
 /**
  * An app on the web: its router (`Router.Service`, which holds its tree), a page for
@@ -101,7 +122,7 @@ export const define = <
     readonly pages: (P & NoExtra<Routes, P>) | Effect.Effect<P & NoExtra<Routes, P>, never, PR>
     readonly screens?: Screens<Routes | AsLayout<Layouts>>
   },
-): Definition<Routes, Services, Reads, PR, Layouts, Self> => {
+): Definition<Routes, Services | ViewNeeds<Routes, P>, Reads | ViewNeeds<Routes, P>, PR, Layouts, Self> => {
   const tree = definition.router.tree
   return {
     _tag: "WebRouterDefinition",

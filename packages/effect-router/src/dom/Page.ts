@@ -6,11 +6,13 @@ import type { ViewTools } from "./DomView"
  * What the web exports as `Page`. */
 export { ForeignViews, InvalidPages, lazy, State, Transitions } from "../screen/page/Page"
 export type { Lazy } from "../screen/page/Page"
-export { screen, template } from "../renderer/template/Template"
-export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, Attributes as TemplateAttributes } from "../renderer/template/Template"
+export { component, screen, ServiceNotProvided, template, uiIn as ui } from "../renderer/template/Template"
+export type { TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, TemplateView, Attributes as TemplateAttributes } from "../renderer/template/Template"
 
-export type Spec<R extends AnyRoute> = Base.Spec<R, ViewTools>
+// A page, a view or a table of pages typed by hand says its components use no service:
+// one whose components do is typed by what `Page.template` returns, which says which.
+export type Spec<R extends AnyRoute> = Base.Spec<R, ViewTools, never>
 export type Props<R extends AnyRoute, S extends Base.State> = Base.Props<R, S, ViewTools>
 export type View<R extends AnyRoute, S extends Base.State = "ready"> = Base.View<R, S, ViewTools>
-export type Input<R extends AnyRoute, S extends Base.State = "ready"> = Base.Input<R, S, ViewTools>
-export type PagesOf<Routes extends AnyRoute> = Base.PagesOf<Routes, ViewTools>
+export type Input<R extends AnyRoute, S extends Base.State = "ready"> = Base.Input<R, S, ViewTools, never>
+export type PagesOf<Routes extends AnyRoute> = Base.PagesOf<Routes, ViewTools, never>

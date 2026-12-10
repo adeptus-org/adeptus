@@ -168,10 +168,15 @@ export interface DomView<in Props> {
 
 /** A view a renderer draws from what `describe` says of the route's input: a template,
  * a component of another library. Only the renderer of its family can draw it. */
-export interface DescribedView<in Props, out Description = unknown> {
+export interface DescribedView<in Props, out Description = unknown, out Needs = unknown> {
   readonly _tag: "DescribedView"
   readonly family: RendererFamily
   readonly describe: (page: Props) => Description
+  /** Types only: the services its components use, which the layouts above its route,
+   * or else the app, provide (`WebRouter.define`). A view whose type no longer says
+   * (one annotated as any `View`) may use any: the app is then asked for what nothing
+   * can give, and does not compile. */
+  readonly "~needs"?: () => Needs
 }
 
 /** The props available when describing a view on either platform. */
@@ -188,8 +193,9 @@ export type View<Props> = DomView<Props> | DescribedView<ServerProps<Props>>
 export const viewFamily = <Description>(family: RendererFamily) => {
   const members = new WeakSet<object>()
   return {
-    view<Props>(draw: (input: Props) => Description): DescribedView<Props, Description> {
-      const view: DescribedView<Props, Description> = Object.freeze({ _tag: "DescribedView", family, describe: draw })
+    /** `Needs` is the family's to say: none, unless its views say which services they use. */
+    view<Props, Needs = never>(draw: (input: Props) => Description): DescribedView<Props, Description, Needs> {
+      const view: DescribedView<Props, Description, Needs> = Object.freeze({ _tag: "DescribedView", family, describe: draw })
       members.add(view)
       return view
     },

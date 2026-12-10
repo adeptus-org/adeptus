@@ -1,0 +1,137 @@
+// Types only: what a component uses is carried through its template to its route's
+// page, and an app whose layouts do not provide it, and that does not either, does not
+// compile where it is mounted. Each way the need could be lost fails closed.
+import { Context, Effect, Layer, SubscriptionRef } from "effect"
+import { Route } from "../src"
+import type { RoutesOfTree, ServicesOfTree } from "../src"
+import { Page, WebRouter } from "../src/web"
+import type { Definition, PagesOf } from "../src/web"
+import { routerOf } from "./support/router"
+
+class CompareOpen extends Context.Service<CompareOpen, {
+  readonly open: SubscriptionRef.SubscriptionRef<boolean>
+  readonly toggle: Effect.Effect<void>
+}>()("types/component/CompareOpen") {
+  static readonly layer = Layer.effect(CompareOpen, Effect.map(SubscriptionRef.make(false), (open) => ({
+    open, toggle: SubscriptionRef.update(open, (now) => !now),
+  })))
+}
+class Theme extends Context.Service<Theme, { readonly mode: "light" | "dark" }>()("types/component/Theme") {
+  static readonly layer = Layer.succeed(Theme, { mode: "light" as const })
+}
+
+const CompareButton = Page.component({ uses: { compare: CompareOpen } },
+  (props: { readonly label: string }, { compare }, ui) =>
+    ui.el("button", { ref: (button, tools) => button.addEventListener("click", () => tools.run(compare.toggle), { signal: tools.signal }) }, props.label))
+// A component may draw another: it needs both.
+const ThemedCard = Page.component({ uses: { theme: Theme } },
+  (props: { readonly title: string }, { theme }, ui) =>
+    ui.el("article", { class: theme.mode }, ui.el("h2", {}, props.title), CompareButton(ui, { label: "Compare" })))
+// One that uses nothing is a function of its props.
+const Plain = Page.component({ uses: {} }, (props: { readonly text: string }, _services, ui) => ui.el("p", {}, props.text))
+
+const root = Route.define({ id: "root", load: () => Effect.void, provides: [Theme.layer] })
+const shop = Route.define({ id: "shop", load: () => Effect.void, provides: [CompareOpen.layer] })
+const product = Route.define({ id: "product", load: () => Effect.succeed({ name: "Tee" }) })
+const about = Route.define({ id: "about", load: () => Effect.succeed("about") })
+const entries = [{
+  path: "/", layout: root, children: [
+    { path: "shop", layout: shop, children: [{ path: "p", route: product }] },
+    { path: "about", route: about },
+  ],
+}] as const
+const App = routerOf(entries)
+
+type NeedsOf<D> = D extends Definition<infer _Routes, infer Services, infer _Reads, infer _PR, infer _Layouts, infer _Self> ? Services : never
+type Is<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
+
+const rootView = Page.template(root, (_page, ui) => ui.el("body", { "data-router-outlet": "" }))
+const shopView = Page.template(shop, (_page, ui) => ui.el("div", { "data-router-outlet": "" }, CompareButton(ui, { label: "Compare" })))
+const productView = Page.template(product, (page, ui) => ui.el("main", {}, ThemedCard(ui, { title: page.data.name })))
+const aboutView = Page.template(about, (page, ui) => ui.el("p", {}, Plain(ui, { text: page.data })))
+
+// 1. Each view's needs are provided above it: nothing is asked of the app ----------
+
+const provided = WebRouter.define({
+  router: App,
+  pages: { root: { views: { ready: rootView } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView } }, about: { views: { ready: aboutView } } },
+})
+export const nothingAsked: Is<NeedsOf<typeof provided>, ServicesOfTree<(typeof App)["tree"]>> = true
+export const treeAsksNothing: Is<ServicesOfTree<(typeof App)["tree"]>, never> = true
+
+// 2. A page outside the shop draws the button: the app is asked for CompareOpen ----
+
+const aboutWithButton = Page.template(about, (_page, ui) => ui.el("p", {}, CompareButton(ui, { label: "Compare" })))
+const leaky = WebRouter.define({
+  router: App,
+  pages: { root: { views: { ready: rootView } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView } }, about: { views: { ready: aboutWithButton } } },
+})
+export const askedOfTheApp: Is<NeedsOf<typeof leaky>, CompareOpen> = true
+const mountLeaky = () => WebRouter.layer(leaky, { root: "#view" })
+// Mounted without it, the Layer is left asking for it: it cannot be run.
+export const leftAsking: CompareOpen extends Layer.Services<ReturnType<typeof mountLeaky>> ? true : false = true
+// Given by the app's own Layer, it no longer is.
+const mountGiven = () => mountLeaky().pipe(Layer.provide(CompareOpen.layer))
+export const givenByTheApp: CompareOpen extends Layer.Services<ReturnType<typeof mountGiven>> ? false : true = true
+// The app that asks nothing of its views is not left asking for it either.
+const mountProvided = () => WebRouter.layer(provided, { root: "#view" })
+export const providedAsksNone: CompareOpen extends Layer.Services<ReturnType<typeof mountProvided>> ? false : true = true
+
+// 3. A layout's view sees what it and the layouts above provide, not those below ---
+
+const rootWithButton = Page.template(root, (_page, ui) => ui.el("body", { "data-router-outlet": "" }, CompareButton(ui, { label: "Compare" })))
+const upward = WebRouter.define({
+  router: App,
+  pages: { root: { views: { ready: rootWithButton } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView } }, about: { views: { ready: aboutView } } },
+})
+export const notFromBelow: Is<NeedsOf<typeof upward>, CompareOpen> = true
+
+// 4. A component reads only what it declared --------------------------------------
+
+Page.component({ uses: { compare: CompareOpen } },
+  // @ts-expect-error `theme` was not declared in uses.
+  (_props: {}, { theme }, ui) => ui.el("p", {}, String(theme)))
+
+// 5. Needs travel through lists, conditions, options, fragments and regions -------
+
+declare const ids: ReadonlyArray<string>
+const listed = Page.template(about, (_page, ui) => ui.el("section", {},
+  ...ids.map((id) => ui.el("li", { key: id }, ThemedCard(ui, { title: id }))),
+  ui.when(ids.length > 0, () => CompareButton(ui, { label: "Compare" })),
+  ui.fragment("text", 1, Plain(ui, { text: "plain" }))))
+export const throughLists: Is<NonNullable<ReturnType<NonNullable<(typeof listed)["~needs"]>>>, Theme | CompareOpen> = true
+// Text alone, in every position, needs nothing.
+const textOnly = Page.template(about, (page, ui) => ui.el("section", {}, "text", 1, ui.when(true, () => "shown"), ui.fragment("a", "b"), ui.text(page.data)))
+export const textNeedsNothing: Is<ReturnType<NonNullable<(typeof textOnly)["~needs"]>>, never> = true
+
+// 6. The need cannot be hidden ------------------------------------------------------
+
+// A helper that says it returns an element that needs nothing cannot return one that does.
+export const hidden = (ui: Page.TemplateUI): Page.TemplateElement =>
+  // @ts-expect-error TemplateElement<CompareOpen> is not a TemplateElement.
+  ui.el("div", {}, CompareButton(ui, { label: "Compare" }))
+// A table of pages typed by hand says its views need nothing: a view that does is refused.
+const alone = routerOf([{ path: "/about", route: about }])
+export const byHand: PagesOf<RoutesOfTree<(typeof alone)["tree"]>> = {
+  // @ts-expect-error This view's components use CompareOpen: the table cannot say they use nothing.
+  about: { views: { ready: aboutWithButton } },
+}
+export const byHandPlain: PagesOf<RoutesOfTree<(typeof alone)["tree"]>> = { about: { views: { ready: aboutView } } }
+// A loading, error or frame view is drawn in no level: no component that uses a service.
+Page.screen((_page, ui) =>
+  // @ts-expect-error A screen's element needs nothing.
+  ui.el("p", {}, CompareButton(ui, { label: "Compare" })))
+// A view whose type no longer says what it needs may need anything: the app is asked
+// for what nothing can give.
+const erased: import("../src/web").DescribedView<Parameters<(typeof aboutWithButton)["describe"]>[0]> = aboutWithButton
+const blind = WebRouter.define({
+  router: App,
+  pages: { root: { views: { ready: rootView } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView } }, about: { views: { ready: erased } } },
+})
+export const erasedAsksEverything: unknown extends NeedsOf<typeof blind> ? true : false = true
+// A lazy view says what it needs as one given at once does.
+const lazyLeak = WebRouter.define({
+  router: App,
+  pages: { root: { views: { ready: rootView } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView } }, about: { views: { ready: Page.lazy(() => Promise.resolve(aboutWithButton)) } } },
+})
+export const lazyAsked: Is<NeedsOf<typeof lazyLeak>, CompareOpen> = true

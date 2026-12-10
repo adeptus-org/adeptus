@@ -62,7 +62,7 @@ export const rendererViews = <Description>(family: string) => {
   const members = viewFamily<Description>(name)
   return {
     family: name,
-    view<P extends ViewTools>(describe: (page: ServerProps<P>) => Description): DescribedView<ServerProps<P>, Description> {
+    view<P extends ViewTools>(describe: (page: ServerProps<P>) => Description): DescribedView<ServerProps<P>, Description, never> {
       return members.view(describe)
     },
     get<P>(view: ServerView<P>, input: NoInfer<P>): Option.Option<Description> {

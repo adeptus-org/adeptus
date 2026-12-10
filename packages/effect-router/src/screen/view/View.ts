@@ -1,7 +1,7 @@
 import type { Effect, Option } from "effect"
 import type { ViewUnavailable } from "../../core/errors"
 import type { AnyRoute, ErrorOf } from "../../core/route/Route"
-import type { AnyFrameProps, AnyReadyProps, Draw, ErrorViewProps, FrameProps, ReadyProps, View, ViewTools } from "../../renderer/view/View"
+import type { AnyFrameProps, AnyReadyProps, DescribedView, DomView, Draw, ErrorViewProps, FrameProps, ReadyProps, ServerProps, View, ViewTools } from "../../renderer/view/View"
 import type { Motion, MotionInput } from "../page/Motion"
 
 /** What a view is belongs to the renderer (`renderer/view/View`); the screen adds how a
@@ -16,7 +16,10 @@ export interface Lazy<V> {
 }
 
 /** A view given at once (a bare function, or a tagged view), or one to load first. */
-export type ViewInput<Props> = View<Props> | Draw<Props> | Lazy<View<Props> | Draw<Props>>
+/** A view as a page gives it: at once or lazily. `Needs` is what a described view's
+ * components may use: any, unless said (a page's own types say none: `Page.Input`). */
+export type ViewInput<Props, Needs = unknown> = Given<Props, Needs> | Draw<Props> | Lazy<Given<Props, Needs> | Draw<Props>>
+type Given<Props, Needs> = DomView<Props> | DescribedView<ServerProps<Props>, unknown, Needs>
 
 /** Marks a view to load when its route is about to be drawn, in a module of its own:
  * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`. */
@@ -67,11 +70,13 @@ export interface AnyRouteViews<T extends ViewTools = ViewTools> {
  *
  * `loading` and `error` left out are the app's defaults.
  */
-export interface RouteView<R extends AnyRoute, T extends ViewTools = ViewTools> {
-  readonly ready: ViewInput<ReadyProps<R, T>>
-  readonly loading?: ViewInput<FrameProps<R, T>>
-  readonly error?: ViewInput<ErrorViewProps<ErrorOf<R>, T>>
-  readonly frame?: ViewInput<FrameProps<R, T>>
+export interface RouteView<R extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown> {
+  readonly ready: ViewInput<ReadyProps<R, T>, Needs>
+  // Drawn before the route has loaded, or once it failed: in no level, so a view of
+  // these states uses no service.
+  readonly loading?: ViewInput<FrameProps<R, T>, never>
+  readonly error?: ViewInput<ErrorViewProps<ErrorOf<R>, T>, never>
+  readonly frame?: ViewInput<FrameProps<R, T>, never>
 }
 
 
