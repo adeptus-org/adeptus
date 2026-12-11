@@ -6,29 +6,42 @@ import { startSupply } from "../server.mjs"
 import { filterCatalog, FilterError } from "../src/domain/filter.ts"
 
 let server
-before(async () => { server = await startSupply({ port: 0, production: process.env.SUPPLY_PRODUCTION === "1" }) })
-after(async () => { await server?.close() })
+before(async () => {
+  server = await startSupply({ port: 0, production: process.env.SUPPLY_PRODUCTION === "1" })
+})
+after(async () => {
+  await server?.close()
+})
 
 function api(path, { cookie = "", method = "GET", body, signal } = {}) {
   return fetch(server.origin + "/api/" + path, {
-    method, signal, headers: { cookie, "content-type": "application/json" },
+    method,
+    signal,
+    headers: { cookie, "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
 }
-const cookies = (response) => response.headers.getSetCookie().map(value => value.split(";")[0]).join("; ")
+const cookies = (response) =>
+  response.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ")
 
 test("facet URLs, product data, empty matches and validation use the HTTP contract", async () => {
   const catalog = await (await api("catalog")).json()
   assert.ok(catalog.products.length >= 10)
-  assert.ok(catalog.products.every(item => !("variants" in item) && !("details" in item)))
+  assert.ok(catalog.products.every((item) => !("variants" in item) && !("details" in item)))
   const filtered = await (await api("catalog?category=objects&collection=stickers&max=4&q=decal")).json()
   assert.equal(filtered.products.length, 2)
-  assert.ok(filtered.products.every(item => item.category === "objects" && item.collection === "stickers"))
+  assert.ok(filtered.products.every((item) => item.category === "objects" && item.collection === "stickers"))
   for (const query of ["q=field", "min=150&max=150", "min=151&max=175", "category=apparel&max=32"]) {
     const fresh = await (await api("catalog?" + query)).json()
     assert.deepEqual(filterCatalog(catalog, new URLSearchParams(query)), fresh)
   }
-  assert.deepEqual(filterCatalog(catalog, new URLSearchParams("min=150&max=150")).products.map(p => p.slug), ["digital-gift-card"])
+  assert.deepEqual(
+    filterCatalog(catalog, new URLSearchParams("min=150&max=150")).products.map((p) => p.slug),
+    ["digital-gift-card"],
+  )
   assert.throws(() => filterCatalog(catalog, new URLSearchParams("min=NaN")), FilterError)
   assert.deepEqual((await (await api("catalog?min=500")).json()).products, [])
   assert.equal((await api("catalog?collection=missing")).status, 404)
@@ -40,16 +53,20 @@ test("facet URLs, product data, empty matches and validation use the HTTP contra
 
 test("the external catalog supports credential-free reads, resource timing and optional network profiles", async () => {
   const service = createSupplyBackend({ defaultProfile: "real" })
-  const crossOrigin = (path, init) => service(new Request("https://api.example.test/api/" + path, {
-    headers: { Origin: "https://shop.example.test" }, ...init,
-  }))
+  const crossOrigin = (path, init) =>
+    service(
+      new Request("https://api.example.test/api/" + path, {
+        headers: { Origin: "https://shop.example.test" },
+        ...init,
+      }),
+    )
   const catalog = await crossOrigin("catalog?collection=stickers")
   assert.equal(catalog.headers.get("server-timing"), "simulated;dur=0")
   assert.equal(catalog.headers.get("access-control-allow-origin"), "*")
   assert.equal(catalog.headers.get("timing-allow-origin"), "*")
   assert.equal(catalog.headers.get("access-control-allow-credentials"), null)
   assert.equal(catalog.headers.get("set-cookie"), null)
-  assert.ok((await catalog.json()).products.every(row => row.collection === "stickers"))
+  assert.ok((await catalog.json()).products.every((row) => row.collection === "stickers"))
 
   const offline = await crossOrigin("products/relay-radio?network=offline")
   assert.equal(offline.status, 503)
@@ -64,8 +81,10 @@ test("the external catalog supports credential-free reads, resource timing and o
     assert.equal(response.headers.get("access-control-allow-origin"), null)
     assert.equal((await crossOrigin(path, { method: "POST", body: "{}" })).status, 403)
   }
-  assert.equal(supplyCookies("analytics=10; sy_network=slow; sy_test=ignored; sy_bag=id; sy_images=1"),
-    "sy_bag=id; sy_network=slow; sy_images=1")
+  assert.equal(
+    supplyCookies("analytics=10; sy_network=slow; sy_test=ignored; sy_bag=id; sy_images=1"),
+    "sy_bag=id; sy_network=slow; sy_images=1",
+  )
 })
 
 test("newsletter validates the email and returns a simulated acknowledgement", async () => {
@@ -78,18 +97,30 @@ test("isolated bags validate inventory and merge concurrent additions atomically
   const alice = cookies(await api("cart"))
   const bob = cookies(await api("cart"))
   assert.notEqual(alice, bob)
-  const update = (quantity, options = {}) => api("cart", {
-    cookie: alice, method: "POST", body: { slug: "relay-radio", variantId: "signal-orange", quantity }, ...options,
-  })
+  const update = (quantity, options = {}) =>
+    api("cart", {
+      cookie: alice,
+      method: "POST",
+      body: { slug: "relay-radio", variantId: "signal-orange", quantity },
+      ...options,
+    })
   const writes = await Promise.all([update(5), update(5)])
-  assert.deepEqual(writes.map(r => r.status).sort(), [200, 409])
+  assert.deepEqual(writes.map((r) => r.status).sort(), [200, 409])
   assert.equal((await (await api("cart", { cookie: alice })).json()).total, 340)
   assert.equal((await (await api("cart", { cookie: bob })).json()).quantity, 0)
   assert.equal((await update(1.5)).status, 400)
   assert.equal((await update(-1)).status, 400)
   assert.equal((await update(0)).status, 400)
-  assert.equal((await api("cart", { cookie: alice, method: "POST",
-    body: { slug: "survey-compass", variantId: "brass", quantity: 1 } })).status, 409)
+  assert.equal(
+    (
+      await api("cart", {
+        cookie: alice,
+        method: "POST",
+        body: { slug: "survey-compass", variantId: "brass", quantity: 1 },
+      })
+    ).status,
+    409,
+  )
   assert.equal((await (await update(2, { method: "PATCH" })).json()).quantity, 2)
   assert.deepEqual(await (await update(0, { method: "PATCH" })).json(), { lines: [], quantity: 0, total: 0 })
 })
@@ -137,8 +168,15 @@ test("network profiles affect real time to first response, bandwidth, failure an
   assert.ok(performance.now() - start >= 1100)
   assert.equal(read.headers.get("server-timing"), "simulated;dur=1200")
   const kill = AbortSignal.timeout(150)
-  await assert.rejects(api("cart", { cookie: slow, method: "POST", signal: kill,
-    body: { slug: "relay-radio", variantId: "signal-orange", quantity: 1 } }), error => error.name === "TimeoutError")
+  await assert.rejects(
+    api("cart", {
+      cookie: slow,
+      method: "POST",
+      signal: kill,
+      body: { slug: "relay-radio", variantId: "signal-orange", quantity: 1 },
+    }),
+    (error) => error.name === "TimeoutError",
+  )
 
   const offline = await select("offline")
   assert.equal((await api("catalog", { cookie: offline })).status, 503)
@@ -156,7 +194,7 @@ test("network profiles affect real time to first response, bandwidth, failure an
 test("the optional image profile delays, fails and paces original WebP files per browser", async () => {
   const jar = new Map()
   const cookie = () => Array.from(jar, ([name, value]) => name + "=" + value).join("; ")
-  const set = async body => {
+  const set = async (body) => {
     const response = await api("network", { method: "POST", cookie: cookie(), body })
     assert.equal(response.status, 200)
     for (const entry of response.headers.getSetCookie()) {
@@ -197,7 +235,7 @@ test("the optional image profile delays, fails and paces original WebP files per
   while (received < 2048) received += (await reader.read()).value.length
   assert.ok(performance.now() - start >= 250)
   abort.abort()
-  await assert.rejects(reader.read(), error => error.name === "AbortError")
+  await assert.rejects(reader.read(), (error) => error.name === "AbortError")
   assert.equal((await set({ images: false })).profile, "throttled")
   assert.equal((await (await api("network", { cookie: cookie() })).json()).images, false)
   const unpaced = await art()

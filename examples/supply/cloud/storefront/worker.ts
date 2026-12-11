@@ -8,7 +8,10 @@ interface StorefrontEnv {
 }
 
 function problem(message: string, status: number) {
-  return new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } })
+  return new Response(message, {
+    status,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  })
 }
 
 async function art(request: Request, env: StorefrontEnv) {
@@ -31,14 +34,19 @@ async function document(request: Request, url: URL, env: StorefrontEnv) {
   let cookies = supplyCookies(request.headers.get("cookie") ?? "")
   const fresh = sessionCookie(cookies)
   if (fresh) {
-    const retained = cookies.split("; ").filter(part => part && !part.startsWith("sy_bag="))
+    const retained = cookies.split("; ").filter((part) => part && !part.startsWith("sy_bag="))
     cookies = [fresh.split(";", 1)[0], ...retained].join("; ")
   }
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cookies))
-  const namespace = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")
+  const namespace = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
   const headers = new Headers(request.headers)
   headers.set("cookie", cookies)
-  const page = await render(new Request(url, { headers, signal: request.signal }), await asset.text(), namespace, env.API_ORIGIN)
+  const page = await render(
+    new Request(url, { headers, signal: request.signal }),
+    await asset.text(),
+    namespace,
+    env.API_ORIGIN,
+  )
   const reply = new Headers(page.headers)
   reply.set("cache-control", "private, no-store")
   if (fresh) addCookie(reply, fresh, url)
@@ -51,7 +59,10 @@ export default {
     const url = new URL(request.url)
     const read = request.method === "GET" || request.method === "HEAD"
     const origin = request.headers.get("origin")
-    if (!read && ((origin !== null && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site")) {
+    if (
+      !read &&
+      ((origin !== null && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site")
+    ) {
       return problem("Cross-origin submission refused", 403)
     }
     if (url.pathname.startsWith("/api/")) {
@@ -66,8 +77,12 @@ export default {
       response.headers.set("cache-control", "public, max-age=31536000, immutable")
       return response
     }
-    if (/^\/(assets|art|supply)(?:\/|$)/.test(url.pathname) || /\.[a-z0-9]+$/i.test(url.pathname) ||
-      !/text\/html|\*\/\*/.test(request.headers.get("accept") ?? "*/*")) return problem("Not found", 404)
+    if (
+      /^\/(assets|art|supply)(?:\/|$)/.test(url.pathname) ||
+      /\.[a-z0-9]+$/i.test(url.pathname) ||
+      !/text\/html|\*\/\*/.test(request.headers.get("accept") ?? "*/*")
+    )
+      return problem("Not found", 404)
     return document(request, url, env)
   },
 }

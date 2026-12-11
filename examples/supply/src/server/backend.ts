@@ -1,8 +1,30 @@
 import { DateTime, Option, Schema } from "effect"
-import { CartChange, Email, NetworkSettings, ProductSummary, type Profile, Recipient, type Cart, type Catalog, type Product } from "../domain/data.ts"
+import {
+  CartChange,
+  Email,
+  NetworkSettings,
+  ProductSummary,
+  type Profile,
+  Recipient,
+  type Cart,
+  type Catalog,
+  type Product,
+} from "../domain/data.ts"
 import { categoryNames, collectionNames, products } from "./fixtures.ts"
 import { filterCatalog, FilterError } from "../domain/filter.ts"
-import { applyLatency, bytesPerSecond, cookieFlags, delays, imagesName, isProfile, networkSettings, pacedBody, profileName, sessionCookie, sessionId } from "./network.ts"
+import {
+  applyLatency,
+  bytesPerSecond,
+  cookieFlags,
+  delays,
+  imagesName,
+  isProfile,
+  networkSettings,
+  pacedBody,
+  profileName,
+  sessionCookie,
+  sessionId,
+} from "./network.ts"
 
 export { serveArt, sessionCookie } from "./network.ts"
 
@@ -13,17 +35,21 @@ const decodeCartChange = Schema.decodeUnknownOption(CartChange)
 const bySlug = new Map(products.map((p) => [p.slug, p]))
 // Project once. A warm catalog can filter prices without fetching any PDP-only data.
 const asSummary = Schema.decodeUnknownSync(ProductSummary)
-const summaries = products.map(product => {
-  const prices = [...new Set(product.variants.map(v => v.price ?? product.price))]
+const summaries = products.map((product) => {
+  const prices = [...new Set(product.variants.map((v) => v.price ?? product.price))]
   return asSummary(prices.length > 1 ? { ...product, prices } : product)
 })
 const facets = (labels: Record<string, string>, field: "collection" | "category") =>
-  Object.entries(labels).map(([slug, name]) => ({ slug, name, count: products.filter((p) => p[field] === slug).length }))
+  Object.entries(labels).map(([slug, name]) => ({
+    slug,
+    name,
+    count: products.filter((p) => p[field] === slug).length,
+  }))
 const all: Catalog = {
   products: summaries,
   collections: facets(collectionNames, "collection"),
   categories: facets(categoryNames, "category"),
-  maxPrice: Math.max(...summaries.flatMap(product => product.prices ?? [product.price])),
+  maxPrice: Math.max(...summaries.flatMap((product) => product.prices ?? [product.price])),
 }
 
 class HttpError extends Error {
@@ -53,16 +79,22 @@ function readBag(bag: Bag): Cart {
 
 function giftRecipient(input: CartChange): Recipient {
   const fields = decodeRecipient({
-    name: input.recipientName, email: input.recipientEmail,
-    message: input.giftMessage || undefined, sendOn: input.sendOn || undefined,
+    name: input.recipientName,
+    email: input.recipientEmail,
+    message: input.giftMessage || undefined,
+    sendOn: input.sendOn || undefined,
   })
   if (Option.isNone(fields)) throw new HttpError(400, "Check the recipient's name, email, message and delivery date.")
   const { sendOn } = fields.value
   if (sendOn) {
     const parsed = DateTime.make(sendOn)
     const now = DateTime.nowUnsafe()
-    if (Option.isNone(parsed) || DateTime.formatIsoDateUtc(parsed.value) !== sendOn ||
-      sendOn < DateTime.formatIsoDateUtc(now) || sendOn > DateTime.formatIsoDateUtc(DateTime.add(now, { days: 90 }))) {
+    if (
+      Option.isNone(parsed) ||
+      DateTime.formatIsoDateUtc(parsed.value) !== sendOn ||
+      sendOn < DateTime.formatIsoDateUtc(now) ||
+      sendOn > DateTime.formatIsoDateUtc(DateTime.add(now, { days: 90 }))
+    ) {
       throw new HttpError(400, "Choose a delivery date within the next 90 days.")
     }
   }
@@ -71,13 +103,13 @@ function giftRecipient(input: CartChange): Recipient {
 
 function changeLine(bag: Bag, product: Product, input: CartChange, add: boolean) {
   const { slug, quantity, variantId } = input
-  const variant = product.variants.find(v => v.id === variantId)
+  const variant = product.variants.find((v) => v.id === variantId)
   if (!variant) throw new HttpError(400, "Unknown product option.")
   if (add && quantity === 0) throw new HttpError(400, "Choose at least one item.")
   const gift = product.optionName === "Value"
   // Gift lines have independent delivery instructions, even for the same denomination.
   const defaultId = slug + "/" + variantId
-  const lineId = add ? (gift ? crypto.randomUUID() : defaultId) : input.lineId ?? defaultId
+  const lineId = add ? (gift ? crypto.randomUUID() : defaultId) : (input.lineId ?? defaultId)
   const existing = bag.get(lineId)
   if (!add && (!existing || existing.product.slug !== slug || existing.variantId !== variantId)) {
     throw new HttpError(404, "This bag line no longer exists.")
@@ -86,12 +118,23 @@ function changeLine(bag: Bag, product: Product, input: CartChange, add: boolean)
   if (target > variant.stock) throw new HttpError(409, `Only ${variant.stock} available in this option.`)
   const recipient = add && gift ? giftRecipient(input) : existing?.recipient
   if (target === 0) bag.delete(lineId)
-  else bag.set(lineId, { product, variantId, lineId, quantity: target, unitPrice: variant.price ?? product.price, recipient })
+  else
+    bag.set(lineId, {
+      product,
+      variantId,
+      lineId,
+      quantity: target,
+      unitPrice: variant.price ?? product.price,
+      recipient,
+    })
 }
 
 async function jsonInput(request: Request) {
-  try { return await request.json() as unknown }
-  catch { throw new HttpError(400, "A JSON request body is required.") }
+  try {
+    return (await request.json()) as unknown
+  } catch {
+    throw new HttpError(400, "A JSON request body is required.")
+  }
 }
 
 export interface CartOperation {
@@ -99,7 +142,7 @@ export interface CartOperation {
   add: boolean
 }
 
-type CartResult = { status: number, data: Cart | { error: string } }
+type CartResult = { status: number; data: Cart | { error: string } }
 type CartHandler = (id: string, operation?: CartOperation) => CartResult | Promise<CartResult>
 
 /** The read, stock check and write form a single synchronous turn in either storage implementation. */
@@ -128,7 +171,10 @@ function memoryCarts(): CartHandler {
   }
 }
 
-export function createSupplyBackend({ carts = memoryCarts(), defaultProfile = "fast" }: {
+export function createSupplyBackend({
+  carts = memoryCarts(),
+  defaultProfile = "fast",
+}: {
   carts?: CartHandler
   defaultProfile?: Profile
 } = {}) {
@@ -136,8 +182,10 @@ export function createSupplyBackend({ carts = memoryCarts(), defaultProfile = "f
     const url = new URL(request.url)
     const { pathname: path, searchParams } = url
     const origin = request.headers.get("origin")
-    if ((request.method === "POST" || request.method === "PATCH") &&
-      ((origin !== null && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site")) {
+    if (
+      (request.method === "POST" || request.method === "PATCH") &&
+      ((origin !== null && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site")
+    ) {
       return Response.json({ error: "Cross-origin submission refused." }, { status: 403 })
     }
     const incoming = request.headers.get("cookie") ?? ""
@@ -152,7 +200,7 @@ export function createSupplyBackend({ carts = memoryCarts(), defaultProfile = "f
     const headers = new Headers({
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "private, no-store",
-      "Vary": "Cookie",
+      Vary: "Cookie",
     })
     if (publicRead) {
       headers.set("Access-Control-Allow-Origin", "*")
@@ -167,7 +215,10 @@ export function createSupplyBackend({ carts = memoryCarts(), defaultProfile = "f
     const json = (value: unknown, status = 200) => {
       const bytes = new TextEncoder().encode(JSON.stringify(value))
       headers.set("Content-Length", String(bytes.byteLength))
-      return new Response(profile === "throttled" && !networkControl ? pacedBody(bytes, request.signal) : bytes, { status, headers })
+      return new Response(profile === "throttled" && !networkControl ? pacedBody(bytes, request.signal) : bytes, {
+        status,
+        headers,
+      })
     }
     try {
       if (override !== null) {
@@ -191,7 +242,12 @@ export function createSupplyBackend({ carts = memoryCarts(), defaultProfile = "f
             headers.append("Set-Cookie", `${imagesName}=${nextImages ? "1" : "0"}; ${cookieFlags}`)
           }
         } else if (request.method !== "GET") throw new HttpError(405, "Use GET or POST for network settings.")
-        return json({ profile: nextProfile, images: nextImages, latencyMs: delays[nextProfile], bytesPerSecond: nextProfile === "throttled" ? bytesPerSecond : null })
+        return json({
+          profile: nextProfile,
+          images: nextImages,
+          latencyMs: delays[nextProfile],
+          bytesPerSecond: nextProfile === "throttled" ? bytesPerSecond : null,
+        })
       }
 
       await applyLatency(profile, headers, request.signal)
@@ -212,7 +268,8 @@ export function createSupplyBackend({ carts = memoryCarts(), defaultProfile = "f
       const id = sessionId(newCookie ?? incoming)!
       let operation: CartOperation | undefined
       if (request.method !== "GET") {
-        if (request.method !== "POST" && request.method !== "PATCH") throw new HttpError(405, "Use GET, POST or PATCH for the bag.")
+        if (request.method !== "POST" && request.method !== "PATCH")
+          throw new HttpError(405, "Use GET, POST or PATCH for the bag.")
         const parsed = decodeCartChange(await jsonInput(request))
         if (Option.isNone(parsed)) throw new HttpError(400, "Invalid bag change.")
         operation = { input: parsed.value, add: request.method === "POST" }
@@ -221,7 +278,8 @@ export function createSupplyBackend({ carts = memoryCarts(), defaultProfile = "f
       const result = await carts(id, operation)
       return json(result.data, result.status)
     } catch (error) {
-      if (error instanceof HttpError || error instanceof FilterError) return json({ error: error.message }, error.status)
+      if (error instanceof HttpError || error instanceof FilterError)
+        return json({ error: error.message }, error.status)
       throw error
     }
   }

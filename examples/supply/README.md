@@ -39,15 +39,15 @@ Para otra cuenta, configura `SUPPLY_API_ORIGIN` al desplegar la tienda con la UR
 
 ## Recorridos
 
-| Recorrido | Qué observar |
-| --- | --- |
-| `/` | Arrastra la superficie o usa las flechas. La rueda desplaza el catálogo, el gesto de pinza y los controles de zoom cambian su escala. Surface y Rows comparten URL. Atrás recupera la posición al salir de una ficha. |
-| `/collections/field-kit` y `/categories/apparel` | Al entrar desde el catálogo ya cargado, el título, el color y los productos cambian mientras el servidor confirma el inventario. Los dos límites de precio se guardan en `filter.v.price.gte` y `filter.v.price.lte`. |
-| `/products/mile-marker-tee?Size=Medium` | La ficha translúcida se abre sobre el catálogo. En un acceso directo, el HTML ya incluye imágenes, variantes y enlaces del carrusel. Elegir una talla reemplaza la misma entrada del historial. Extra large está agotada. |
-| `/search?q=radio`, `/stickers` | La búsqueda refleja el término en la URL. Stickers abre una bandeja sobre el catálogo y cada calcomanía lleva a su ficha. |
-| Bolsa y `/cart` | La cabecera abre la bolsa sobre la ruta actual. La URL directa presenta una página completa. Las cantidades y subtotales pertenecen a la sesión y sobreviven a una recarga. |
-| `/products/digital-gift-card`, `/checkout` | La tarjeta admite seis valores, destinatario, mensaje y fecha. El checkout muestra el resumen local de la compra simulada. |
-| `/about`, `/faq`, `/terms-of-service` | Las páginas informativas se abren sobre el catálogo. El menú también ofrece la suscripción de prueba. |
+| Recorrido                                        | Qué observar                                                                                                                                                                                                              |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                                              | Arrastra la superficie o usa las flechas. La rueda desplaza el catálogo, el gesto de pinza y los controles de zoom cambian su escala. Surface y Rows comparten URL. Atrás recupera la posición al salir de una ficha.     |
+| `/collections/field-kit` y `/categories/apparel` | Al entrar desde el catálogo ya cargado, el título, el color y los productos cambian mientras el servidor confirma el inventario. Los dos límites de precio se guardan en `filter.v.price.gte` y `filter.v.price.lte`.     |
+| `/products/mile-marker-tee?Size=Medium`          | La ficha translúcida se abre sobre el catálogo. En un acceso directo, el HTML ya incluye imágenes, variantes y enlaces del carrusel. Elegir una talla reemplaza la misma entrada del historial. Extra large está agotada. |
+| `/search?q=radio`, `/stickers`                   | La búsqueda refleja el término en la URL. Stickers abre una bandeja sobre el catálogo y cada calcomanía lleva a su ficha.                                                                                                 |
+| Bolsa y `/cart`                                  | La cabecera abre la bolsa sobre la ruta actual. La URL directa presenta una página completa. Las cantidades y subtotales pertenecen a la sesión y sobreviven a una recarga.                                               |
+| `/products/digital-gift-card`, `/checkout`       | La tarjeta admite seis valores, destinatario, mensaje y fecha. El checkout muestra el resumen local de la compra simulada.                                                                                                |
+| `/about`, `/faq`, `/terms-of-service`            | Las páginas informativas se abren sobre el catálogo. El menú también ofrece la suscripción de prueba.                                                                                                                     |
 
 ### Del canvas a otra ficha
 
@@ -59,26 +59,26 @@ Atrás vuelve al catálogo y Adelante recupera la última ficha abierta. En móv
 
 Abre **Menu → Network lab**, selecciona un perfil y abre una ficha por primera vez. Para el recorrido entre fichas, observa cuándo cambia la URL, cuándo comienza el movimiento del canvas y cuándo aparece el selector de variantes del destino. Usa las miniaturas para ir de A a B, volver a A y elegir B de nuevo. Cada clic hace un GET del producto, incluso cuando acabas de visitarlo. **Reload this document** inicia una nueva petición SSR con el perfil activo.
 
-| Perfil | Espera antes de responder | Transferencia |
-| --- | ---: | --- |
-| Real network (predeterminado con la API externa) | 0 ms añadidos | Red real |
-| Fast | 35 ms | Normal |
-| High latency | 1.200 ms | Normal |
-| Limited bandwidth | 300 ms | Bloques de 512 bytes a 4 KiB/s por respuesta |
-| Service unavailable | 100 ms | HTTP 503 |
+| Perfil                                           | Espera antes de responder | Transferencia                                |
+| ------------------------------------------------ | ------------------------: | -------------------------------------------- |
+| Real network (predeterminado con la API externa) |             0 ms añadidos | Red real                                     |
+| Fast                                             |                     35 ms | Normal                                       |
+| High latency                                     |                  1.200 ms | Normal                                       |
+| Limited bandwidth                                |                    300 ms | Bloques de 512 bytes a 4 KiB/s por respuesta |
+| Service unavailable                              |                    100 ms | HTTP 503                                     |
 
 El perfil se guarda en cookies de la sesión. La opción **Apply to product images too** extiende el perfil a las siguientes peticiones de imágenes. El documento, el código del cliente y los controles del laboratorio siguen disponibles para recuperar la tienda. La query de producto usa la política HTTP de la API, `Cache-Control: private, no-store`. El catálogo y la bolsa tienen un `staleTime` de 30 segundos. Las miniaturas se construyen con los resúmenes del catálogo. En una ráfaga de selecciones, los GET de productos anteriores pueden completar su transferencia. El panel presenta únicamente el destino que siga seleccionado.
 
 En DevTools, filtra por el dominio de la API para ver los GET del carrusel. Cada respuesta pública expone en `Server-Timing` la demora artificial añadida. La duración observada en el navegador incluye la red y el procesamiento. Para comparar frameworks, ambos frontends pueden consumir esta misma API con el mismo perfil y recorrido. Cloudflare puede atender ambos Workers desde el mismo centro de datos. El sitio público de Shopify tiene su propia infraestructura y otros recursos.
 
-| Método y URL | Función |
-| --- | --- |
-| `GET /api/catalog` | Resúmenes de productos y facetas. Admite `collection`, `category`, `min`, `max` y `q`. |
-| `GET /api/products/:slug` | Ficha con fotografías, opciones, precios e inventario por variante. |
-| `GET /api/cart` | Bolsa de la sesión. |
-| `POST /api/cart`, `PATCH /api/cart` | Añadir o fijar la cantidad de una línea. Cantidad cero en PATCH la elimina. |
-| `GET /api/network`, `POST /api/network` | Leer o cambiar el perfil. El panel funciona también durante el fallo simulado. |
-| `POST /api/newsletter` | Validar una dirección y devolver la confirmación simulada. |
+| Método y URL                            | Función                                                                                |
+| --------------------------------------- | -------------------------------------------------------------------------------------- |
+| `GET /api/catalog`                      | Resúmenes de productos y facetas. Admite `collection`, `category`, `min`, `max` y `q`. |
+| `GET /api/products/:slug`               | Ficha con fotografías, opciones, precios e inventario por variante.                    |
+| `GET /api/cart`                         | Bolsa de la sesión.                                                                    |
+| `POST /api/cart`, `PATCH /api/cart`     | Añadir o fijar la cantidad de una línea. Cantidad cero en PATCH la elimina.            |
+| `GET /api/network`, `POST /api/network` | Leer o cambiar el perfil. El panel funciona también durante el fallo simulado.         |
+| `POST /api/newsletter`                  | Validar una dirección y devolver la confirmación simulada.                             |
 
 En Cloudflare cada bolsa persiste en SQLite. Las compras, la entrega de tarjetas y la suscripción son simuladas.
 

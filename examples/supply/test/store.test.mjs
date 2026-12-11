@@ -8,19 +8,22 @@ before(async () => {
   shop = await startSupply({ port: 0, production: process.env.SUPPLY_PRODUCTION === "1" })
   browser = await (process.env.ENGINE === "webkit" ? webkit : chromium).launch()
 })
-after(async () => { await browser?.close(); await shop?.close() })
+after(async () => {
+  await browser?.close()
+  await shop?.close()
+})
 
 async function shopper(t, options = {}) {
   const context = await browser.newContext({ reducedMotion: "reduce", ...options })
   t.after(() => context.close())
   const page = await context.newPage()
   const errors = []
-  page.on("pageerror", error => errors.push(error.message))
+  page.on("pageerror", (error) => errors.push(error.message))
   t.after(() => assert.deepEqual(errors, []))
   page.setDefaultTimeout(7000)
   return page
 }
-const url = path => new URL(path, shop.origin).href
+const url = (path) => new URL(path, shop.origin).href
 async function visit(page, path) {
   const response = await page.goto(url(path))
   await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
@@ -30,32 +33,47 @@ async function setProfile(page, profile) {
   const response = await page.request.post(url("/api/network"), { data: { profile } })
   assert.equal(response.status(), 200)
 }
-const add = page => page.getByRole("button", { name: /Add to bag/ }).click({ noWaitAfter: true })
+const add = (page) => page.getByRole("button", { name: /Add to bag/ }).click({ noWaitAfter: true })
 
 // Native Navigation API actions cancel the document POST. In Chromium, locator
 // actions can still wait for that navigation. Press once the control is stable.
 async function pressInDrawer(page, selector) {
-  const position = await page.waitForFunction(async selector => {
+  const position = await page.waitForFunction(async (selector) => {
     const control = document.querySelector("#bag-drawer[open] " + selector)
     if (!control || control.disabled) return false
     const start = control.getBoundingClientRect()
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const rect = control.getBoundingClientRect()
-    if (!control.isConnected || start.x !== rect.x || start.y !== rect.y || start.width !== rect.width || start.height !== rect.height) return false
-    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2
+    if (
+      !control.isConnected ||
+      start.x !== rect.x ||
+      start.y !== rect.y ||
+      start.width !== rect.width ||
+      start.height !== rect.height
+    )
+      return false
+    const x = rect.x + rect.width / 2,
+      y = rect.y + rect.height / 2
     return control.contains(document.elementFromPoint(x, y)) ? { x, y } : false
   }, selector)
   const { x, y } = await position.jsonValue()
   await page.mouse.click(x, y)
 }
 
-test("direct URLs include their content in the HTML and hydration adopts the no-store product without reading it", async t => {
+test("direct URLs include their content in the HTML and hydration adopts the no-store product without reading it", async (t) => {
   const direct = await fetch(url("/products/mile-marker-tee?Size=Medium"))
   assert.equal(direct.status, 200)
   const html = await direct.text()
   assert.match(html, /<h1[^>]*>Mile Marker Tee<\/h1>/)
   assert.match(html, /name="variantId" value="m"/)
-  for (const [path, status] of [["/missing", 404], ["/products/unknown", 404], ["/collections/unknown",404], ["/categories/apparel", 200], ["/faq",200], ["/cart",200]]) {
+  for (const [path, status] of [
+    ["/missing", 404],
+    ["/products/unknown", 404],
+    ["/collections/unknown", 404],
+    ["/categories/apparel", 200],
+    ["/faq", 200],
+    ["/cart", 200],
+  ]) {
     const response = await fetch(url(path))
     assert.equal(response.status, status, path)
     if (path === "/categories/apparel") {
@@ -67,24 +85,37 @@ test("direct URLs include their content in the HTML and hydration adopts the no-
   const page = await shopper(t)
   // The title the HTML arrived with, and whether a loading screen was ever drawn.
   await page.addInitScript(() => {
-    const seen = window.__supplyHydration = { title: null, loading: false }
+    const seen = (window.__supplyHydration = { title: null, loading: false })
     new MutationObserver(() => {
       seen.title ??= document.querySelector(".sy-product h1")
-      if ([...document.querySelectorAll(".route-notice[role=status]")].some(node => node.textContent.includes("Loading"))) seen.loading = true
+      if (
+        [...document.querySelectorAll(".route-notice[role=status]")].some((node) =>
+          node.textContent.includes("Loading"),
+        )
+      )
+        seen.loading = true
     }).observe(document, { childList: true, subtree: true, characterData: true })
   })
   const reads = []
-  page.on("request", r => { if (/\/api\/products\//.test(r.url())) reads.push(r.url()) })
+  page.on("request", (r) => {
+    if (/\/api\/products\//.test(r.url())) reads.push(r.url())
+  })
   await visit(page, "/products/relay-radio")
   await page.waitForTimeout(200)
   assert.deepEqual(reads, [])
-  assert.deepEqual(await page.evaluate(() => {
-    const seen = window.__supplyHydration
-    return { sameTitle: seen.title !== null && seen.title === document.querySelector(".sy-product h1"), loading: seen.loading }
-  }), { sameTitle: true, loading: false })
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const seen = window.__supplyHydration
+      return {
+        sameTitle: seen.title !== null && seen.title === document.querySelector(".sy-product h1"),
+        loading: seen.loading,
+      }
+    }),
+    { sameTitle: true, loading: false },
+  )
 })
 
-test("rows, zoom and browser history return the shopper to their catalog", async t => {
+test("rows, zoom and browser history return the shopper to their catalog", async (t) => {
   const page = await shopper(t)
   await visit(page, "/")
   await page.getByRole("button", { name: "Zoom in" }).click()
@@ -102,7 +133,7 @@ test("rows, zoom and browser history return the shopper to their catalog", async
   await page.getByRole("heading", { name: "Relay Radio" }).waitFor()
 })
 
-test("the catalog stays on screen while a cold product loads, and a later link wins", async t => {
+test("the catalog stays on screen while a cold product loads, and a later link wins", async (t) => {
   const page = await shopper(t)
   await visit(page, "/")
   await setProfile(page, "slow")
@@ -119,7 +150,7 @@ test("the catalog stays on screen while a cold product loads, and a later link w
   assert.equal(await page.locator(".sy-product").count(), 0)
 })
 
-test("variant replacement, cart drawer, count and independently rendered cart agree", async t => {
+test("variant replacement, cart drawer, count and independently rendered cart agree", async (t) => {
   const page = await shopper(t)
   await visit(page, "/categories/apparel")
   await page.getByRole("button", { name: "Rows", exact: true }).click()
@@ -136,12 +167,14 @@ test("variant replacement, cart drawer, count and independently rendered cart ag
   await page.locator(".sy-catalog").waitFor()
   assert.equal(page.url(), url("/categories/apparel"))
   await visit(page, "/cart")
-  await page.waitForFunction(() => document.querySelector('main [aria-label="Quantity 2"]')?.getClientRects().length > 0)
+  await page.waitForFunction(
+    () => document.querySelector('main [aria-label="Quantity 2"]')?.getClientRects().length > 0,
+  )
   await page.getByRole("button", { name: "Remove Mile Marker Tee" }).click({ noWaitAfter: true })
   await page.waitForFunction(() => document.querySelector("main")?.textContent.includes("Your bag is empty"))
 })
 
-test("collection and price URLs, search results and empty state match direct visits", async t => {
+test("collection and price URLs, search results and empty state match direct visits", async (t) => {
   const page = await shopper(t)
   await visit(page, "/collections/field-kit?filter.v.price.lte=30")
   await page.getByRole("heading", { name: /No matching objects/ }).waitFor()
@@ -154,7 +187,7 @@ test("collection and price URLs, search results and empty state match direct vis
   await page.getByText("No products match this search.", { exact: false }).waitFor()
 })
 
-test("network controls recover a failed cold document and slow down actual HTTP transfers", async t => {
+test("network controls recover a failed cold document and slow down actual HTTP transfers", async (t) => {
   const page = await shopper(t)
   await visit(page, "/")
   await page.locator(".shop-menu summary").click()
@@ -171,14 +204,14 @@ test("network controls recover a failed cold document and slow down actual HTTP 
   const response = await page.request.get(url("/api/catalog"))
   const bytes = (await response.body()).length
   assert.equal(response.status(), 200)
-  assert.ok(performance.now() - start >= 270 + bytes * 1000 / 4096 - 120)
+  assert.ok(performance.now() - start >= 270 + (bytes * 1000) / 4096 - 120)
   await page.getByLabel("API connection").selectOption("fast")
   await page.getByText(/35 ms/).waitFor()
   await page.getByRole("button", { name: "Reload this document" }).click()
   await page.getByRole("heading", { name: "Dispatch Cap" }).waitFor()
 })
 
-test("mobile bag opens over the catalog, closes on Escape and fits the viewport", async t => {
+test("mobile bag opens over the catalog, closes on Escape and fits the viewport", async (t) => {
   const page = await shopper(t, { viewport: { width: 390, height: 844 }, hasTouch: true })
   await visit(page, "/")
   await page.locator(".bag-toggle").tap()
@@ -188,13 +221,15 @@ test("mobile bag opens over the catalog, closes on Escape and fits the viewport"
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 })
 
-test("warm collection projects its catalog before the HTTP confirmation completes", async t => {
+test("warm collection projects its catalog before the HTTP confirmation completes", async (t) => {
   const page = await shopper(t)
   await visit(page, "/")
   await setProfile(page, "slow")
-  const confirmation = page.waitForResponse(r => r.url().includes("/api/catalog?collection=field-kit"))
+  const confirmation = page.waitForResponse((r) => r.url().includes("/api/catalog?collection=field-kit"))
   let confirmed = false
-  confirmation.then(() => { confirmed = true })
+  confirmation.then(() => {
+    confirmed = true
+  })
   await page.locator(".sy-filters summary").click()
   await page.locator('.sy-filter-menu a[href="/collections/field-kit"]').click({ noWaitAfter: true })
   await page.waitForURL(url("/collections/field-kit"))
@@ -204,10 +239,13 @@ test("warm collection projects its catalog before the HTTP confirmation complete
   await page.locator('[data-inventory="Ready"] .sy-catalog').waitFor()
 })
 
-test("sticker folder, information sheet, theme and newsletter work from the shell", async t => {
+test("sticker folder, information sheet, theme and newsletter work from the shell", async (t) => {
   const page = await shopper(t)
   await visit(page, "/stickers")
-  await page.getByRole("dialog", { name: "Stickers" }).getByRole("link", { name: /Summit Decal/i }).waitFor()
+  await page
+    .getByRole("dialog", { name: "Stickers" })
+    .getByRole("link", { name: /Summit Decal/i })
+    .waitFor()
   await page.keyboard.press("Escape")
   await page.waitForURL(url("/"))
   await page.getByRole("button", { name: "Toggle dark theme" }).click()
@@ -224,7 +262,7 @@ test("sticker folder, information sheet, theme and newsletter work from the shel
   await page.getByText("You’re on the demo list.").waitFor()
 })
 
-test("gift selection survives a shareable URL, the bag and the simulated checkout", async t => {
+test("gift selection survives a shareable URL, the bag and the simulated checkout", async (t) => {
   const page = await shopper(t)
   await visit(page, "/products/digital-gift-card")
   assert.equal(new URL(page.url()).searchParams.get("Value"), "$15")
@@ -240,7 +278,7 @@ test("gift selection survives a shareable URL, the bag and the simulated checkou
   assert.match(await page.locator("main").innerText(), /\$50/)
 })
 
-test("product navigation animates the selected artwork and respects reduced motion", async t => {
+test("product navigation animates the selected artwork and respects reduced motion", async (t) => {
   for (const prefersMotion of [true, false]) {
     const page = await shopper(t, { reducedMotion: prefersMotion ? "no-preference" : "reduce" })
     await visit(page, "/")
@@ -258,16 +296,19 @@ test("product navigation animates the selected artwork and respects reduced moti
     const motion = await page.locator("html").getAttribute("data-observed-motion")
     if (available && prefersMotion) {
       assert.match(motion, /fade-out/)
-      assert.equal(await page.locator(".sy-plate img").evaluate(image => getComputedStyle(image).viewTransitionName), "product-art")
+      assert.equal(
+        await page.locator(".sy-plate img").evaluate((image) => getComputedStyle(image).viewTransitionName),
+        "product-art",
+      )
     } else assert.equal(motion, null)
   }
 })
 
-test("the native product form writes once and redirects to that shopper's cart", async t => {
+test("the native product form writes once and redirects to that shopper's cart", async (t) => {
   const page = await shopper(t, { javaScriptEnabled: false })
   await page.goto(url("/products/relay-radio"))
   const posts = []
-  page.on("response", response => {
+  page.on("response", (response) => {
     if (response.request().method() === "POST") posts.push([new URL(response.url()).pathname, response.status()])
   })
   await page.getByRole("button", { name: /Add to bag/ }).click()
@@ -278,10 +319,11 @@ test("the native product form writes once and redirects to that shopper's cart",
   assert.equal((await (await second.request.get(url("/api/cart"))).json()).quantity, 0)
 })
 
-test("the catalog's layout and the theme draw their own buttons again, and nothing else of the screen", async t => {
+test("the catalog's layout and the theme draw their own buttons again, and nothing else of the screen", async (t) => {
   const page = await shopper(t)
   await visit(page, "/")
-  const pressed = mode => page.locator(`.sy-catalog:not([inert] *) [data-mode-button="${mode}"]`).first().getAttribute("aria-pressed")
+  const pressed = (mode) =>
+    page.locator(`.sy-catalog:not([inert] *) [data-mode-button="${mode}"]`).first().getAttribute("aria-pressed")
   assert.deepEqual([await pressed("surface"), await pressed("rows")], ["true", "false"])
   // Each node marked now is the one looked at later: none of them is made anew.
   await page.evaluate(() => {
@@ -293,8 +335,10 @@ test("the catalog's layout and the theme draw their own buttons again, and nothi
   await page.locator('.sy-catalog[data-mode="rows"]').waitFor()
   await page.locator('[data-mode-button="rows"][aria-pressed="true"]').first().waitFor()
   assert.equal(await pressed("surface"), "false")
-  assert.deepEqual(await page.evaluate(() => Array.from(document.querySelectorAll("[data-kept]"), node => node.dataset.kept).sort()),
-    [".shop-shell", ".sy-catalog", ".sy-floor", ".sy-modes", '[data-mode-button="rows"]'])
+  assert.deepEqual(
+    await page.evaluate(() => Array.from(document.querySelectorAll("[data-kept]"), (node) => node.dataset.kept).sort()),
+    [".shop-shell", ".sy-catalog", ".sy-floor", ".sy-modes", '[data-mode-button="rows"]'],
+  )
   // Another catalog, drawn later in the same level: it starts from the same choice.
   await page.locator(".sy-filters summary").click()
   await page.locator('.sy-filter-menu a[href^="/collections/"]').first().click()
@@ -303,7 +347,9 @@ test("the catalog's layout and the theme draw their own buttons again, and nothi
   // The theme's button follows the theme, and the document does too.
   const theme = page.getByRole("button", { name: "Toggle dark theme" })
   assert.equal(await theme.getAttribute("aria-pressed"), "false")
-  await theme.evaluate(node => { node.dataset.kept = "theme" })
+  await theme.evaluate((node) => {
+    node.dataset.kept = "theme"
+  })
   await theme.click()
   await page.locator('.theme-button[aria-pressed="true"]').waitFor()
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark")

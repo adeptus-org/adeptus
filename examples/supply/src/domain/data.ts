@@ -19,12 +19,14 @@ export const Product = Schema.Struct({
   optionName: Schema.Literals(["Size", "Color", "Finish", "Value"]),
   description: Schema.String,
   details: Schema.Array(Schema.String),
-  variants: Schema.Array(Schema.Struct({
-    id: Schema.String,
-    label: Schema.String,
-    stock: NonnegativeInteger,
-    price: Schema.optional(NonnegativeInteger),
-  })),
+  variants: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.String,
+      stock: NonnegativeInteger,
+      price: Schema.optional(NonnegativeInteger),
+    }),
+  ),
 })
 export type Product = typeof Product.Type
 
@@ -53,14 +55,16 @@ export const Recipient = Schema.Struct({
 export type Recipient = typeof Recipient.Type
 
 export const Cart = Schema.Struct({
-  lines: Schema.Array(Schema.Struct({
-    product: Product,
-    lineId: Schema.String,
-    unitPrice: NonnegativeInteger,
-    recipient: Schema.optional(Recipient),
-    variantId: Schema.String,
-    quantity: NonnegativeInteger,
-  })),
+  lines: Schema.Array(
+    Schema.Struct({
+      product: Product,
+      lineId: Schema.String,
+      unitPrice: NonnegativeInteger,
+      recipient: Schema.optional(Recipient),
+      variantId: Schema.String,
+      quantity: NonnegativeInteger,
+    }),
+  ),
   quantity: NonnegativeInteger,
   total: NonnegativeInteger,
 })
@@ -80,4 +84,7 @@ export type CartChange = typeof CartChange.Type
 
 export const Profile = Schema.Literals(["real", "fast", "slow", "throttled", "offline"])
 export type Profile = typeof Profile.Type
-export const NetworkSettings = Schema.Struct({ profile: Schema.optional(Profile), images: Schema.optional(Schema.Boolean) })
+export const NetworkSettings = Schema.Struct({
+  profile: Schema.optional(Profile),
+  images: Schema.optional(Schema.Boolean),
+})

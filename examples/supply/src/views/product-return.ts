@@ -6,7 +6,7 @@ import type { ViewTools } from "effect-router/web"
 const catalogPath = /^\/(?:$|(?:collections|categories)\/|(?:stickers|search)$)/
 
 /** The catalog the reader came from, when the entry before this one is one. */
-const catalogBefore = (tools: ViewTools) => Option.filter(tools.urlAt(-1), url => catalogPath.test(url.pathname))
+const catalogBefore = (tools: ViewTools) => Option.filter(tools.urlAt(-1), (url) => catalogPath.test(url.pathname))
 
 /**
  * A link that closes the product: back to the catalog the reader came from, with its
@@ -16,10 +16,28 @@ const catalogBefore = (tools: ViewTools) => Option.filter(tools.urlAt(-1), url =
 export const closesProduct = Page.ref<HTMLAnchorElement>()((link, tools, signal) =>
   Effect.sync(() => {
     // Told now and with each product drawn: the entry before it may be another.
-    tools.onPage(() => link.setAttribute("href", Option.match(catalogBefore(tools), { onNone: () => "/", onSome: url => url.href })))
-    link.addEventListener("click", event => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-      event.preventDefault()
-      Option.match(catalogBefore(tools), { onSome: () => tools.back(), onNone: () => tools.navigate("/", { history: "replace" }) })
-    }, { signal })
-  }))
+    tools.onPage(() =>
+      link.setAttribute("href", Option.match(catalogBefore(tools), { onNone: () => "/", onSome: (url) => url.href })),
+    )
+    link.addEventListener(
+      "click",
+      (event) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.shiftKey
+        )
+          return
+        event.preventDefault()
+        Option.match(catalogBefore(tools), {
+          onSome: () => tools.back(),
+          onNone: () => tools.navigate("/", { history: "replace" }),
+        })
+      },
+      { signal },
+    )
+  }),
+)

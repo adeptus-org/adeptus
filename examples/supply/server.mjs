@@ -9,19 +9,34 @@ import { proxyApi } from "./cloud/proxy.ts"
 import { supplyApiOrigin } from "./cloud/origin.ts"
 
 const root = new URL("./", import.meta.url)
-const contentTypes = { css: "text/css", js: "text/javascript", webp: "image/webp", png: "image/png", woff2: "font/woff2", svg: "image/svg+xml" }
-const text = (message, status) => new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8" } })
+const contentTypes = {
+  css: "text/css",
+  js: "text/javascript",
+  webp: "image/webp",
+  png: "image/png",
+  woff2: "font/woff2",
+  svg: "image/svg+xml",
+}
+const text = (message, status) =>
+  new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8" } })
 
 export async function startSupply({ port = 5183, production = false, apiOrigin } = {}) {
-  const backend = apiOrigin ? request => proxyApi(request, apiOrigin) : (await import("./src/server/backend.ts")).createSupplyBackend()
+  const backend = apiOrigin
+    ? (request) => proxyApi(request, apiOrigin)
+    : (await import("./src/server/backend.ts")).createSupplyBackend()
   const built = new URL("dist/", root)
   const entry = production ? await import(new URL("server/entry.server.js", built)) : undefined
-  const template = await readFile(production ? new URL("client/index.html", built) : new URL("index.html", root), "utf8")
+  const template = await readFile(
+    production ? new URL("client/index.html", built) : new URL("index.html", root),
+    "utf8",
+  )
   let origin
   let vite
   async function handle(incoming, outgoing) {
     const controller = new AbortController()
-    outgoing.once("close", () => { if (!outgoing.writableFinished) controller.abort() })
+    outgoing.once("close", () => {
+      if (!outgoing.writableFinished) controller.abort()
+    })
     const path = incoming.url ?? "/"
     // Keep the document origin independent of client-supplied Host headers.
     const url = new URL(origin)
@@ -29,7 +44,8 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
     url.pathname = address.pathname
     url.search = address.search
     const headers = new Headers()
-    for (const [name, value] of Object.entries(incoming.headers)) if (value !== undefined) headers.set(name, String(value))
+    for (const [name, value] of Object.entries(incoming.headers))
+      if (value !== undefined) headers.set(name, String(value))
     const method = incoming.method
     const init = { headers, signal: controller.signal, method }
     if (method !== "GET" && method !== "HEAD") Object.assign(init, { body: Readable.toWeb(incoming), duplex: "half" })
@@ -40,30 +56,49 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
       result = await backend(request)
     } else if (method === "GET" && /^\/art\/[a-z0-9-]+\.webp$/.test(url.pathname)) {
       const art = production ? new URL("client" + url.pathname, built) : new URL("public" + url.pathname, root)
-      try { result = await serveArt(request, await readFile(art), apiOrigin ? "real" : "fast") }
-      catch (error) { if (error.code !== "ENOENT") throw error; result = text("File not found", 404) }
-    } else if (production && (method === "GET" || method === "HEAD") && /^\/assets\/[a-zA-Z0-9_.-]+$/.test(url.pathname)) {
+      try {
+        result = await serveArt(request, await readFile(art), apiOrigin ? "real" : "fast")
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error
+        result = text("File not found", 404)
+      }
+    } else if (
+      production &&
+      (method === "GET" || method === "HEAD") &&
+      /^\/assets\/[a-zA-Z0-9_.-]+$/.test(url.pathname)
+    ) {
       const type = contentTypes[url.pathname.split(".").at(-1)] ?? "application/octet-stream"
       const gzip = /\bgzip\b/.test(headers.get("accept-encoding") ?? "") && /\.(js|css)$/.test(url.pathname)
       const file = new URL("client" + url.pathname + (gzip ? ".gz" : ""), built)
       try {
-        result = new Response(await readFile(file), { headers: { "content-type": type, "vary": "Accept-Encoding",
-          "cache-control": "public, max-age=31536000, immutable", ...(gzip && { "content-encoding": "gzip" }) } })
-      } catch { result = text("File not found", 404) }
+        result = new Response(await readFile(file), {
+          headers: {
+            "content-type": type,
+            vary: "Accept-Encoding",
+            "cache-control": "public, max-age=31536000, immutable",
+            ...(gzip && { "content-encoding": "gzip" }),
+          },
+        })
+      } catch {
+        result = text("File not found", 404)
+      }
     } else if (method === "POST" && !url.pathname.startsWith("/api/")) {
-      const { submit } = entry ?? await vite.ssrLoadModule("/src/entry.server.ts")
+      const { submit } = entry ?? (await vite.ssrLoadModule("/src/entry.server.ts"))
       result = await submit(request, apiOrigin ?? origin)
     } else if (method === "GET" || method === "HEAD") {
-      if (!/text\/html|\*\/\*/.test(headers.get("accept") ?? "*/*") || /\.[a-z0-9]+$/i.test(url.pathname)) result = text("Not found", 404)
+      if (!/text\/html|\*\/\*/.test(headers.get("accept") ?? "*/*") || /\.[a-z0-9]+$/i.test(url.pathname))
+        result = text("Not found", 404)
       else {
         const existing = supplyCookies(headers.get("cookie") ?? "")
         cookie = sessionCookie(existing)
         if (cookie) headers.set("cookie", [cookie.split(";")[0], existing].filter(Boolean).join("; "))
         request = new Request(url, { headers, signal: controller.signal })
         const html = vite ? await vite.transformIndexHtml(url.pathname, template) : template
-        const { render } = entry ?? await vite.ssrLoadModule("/src/entry.server.ts")
+        const { render } = entry ?? (await vite.ssrLoadModule("/src/entry.server.ts"))
         // An opaque cache namespace for hydration, distinct from the credential accepted by the API.
-        const session = createHash("sha256").update(headers.get("cookie") ?? "").digest("hex")
+        const session = createHash("sha256")
+          .update(headers.get("cookie") ?? "")
+          .digest("hex")
         result = await render(request, html, session, apiOrigin)
       }
     } else result = text("Method not allowed", 405)
@@ -77,31 +112,51 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
     const setCookies = result.headers.getSetCookie()
     if (setCookies.length) outgoing.setHeader("set-cookie", setCookies)
     if (cookie) outgoing.setHeader("set-cookie", cookie)
-    if (!result.body || method === "HEAD") { await result.body?.cancel(); outgoing.end(); return }
+    if (!result.body || method === "HEAD") {
+      await result.body?.cancel()
+      outgoing.end()
+      return
+    }
     await pipeline(Readable.fromWeb(result.body), outgoing, { signal: controller.signal })
   }
   const server = createServer((req, res) => {
-    const serve = () => handle(req, res).catch(error => {
-      if (res.destroyed) return
-      console.error(error)
-      if (!res.headersSent) res.writeHead(500)
-      res.end("Unable to serve this request.")
-    })
+    const serve = () =>
+      handle(req, res).catch((error) => {
+        if (res.destroyed) return
+        console.error(error)
+        if (!res.headersSent) res.writeHead(500)
+        res.end("Unable to serve this request.")
+      })
     if (vite && !/^\/(api|art)\//.test(req.url ?? "")) vite.middlewares(req, res, serve)
     else void serve()
   })
   if (!production) {
     const { createServer } = await import("vite-plus")
-    vite = await createServer({ configFile: fileURLToPath(new URL("vite.config.ts", root)),
-      root: fileURLToPath(root), server: { middlewareMode: true, hmr: { server } }, appType: "custom", logLevel: "error" })
+    vite = await createServer({
+      configFile: fileURLToPath(new URL("vite.config.ts", root)),
+      root: fileURLToPath(root),
+      server: { middlewareMode: true, hmr: { server } },
+      appType: "custom",
+      logLevel: "error",
+    })
   }
   await new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve))
   origin = "http://127.0.0.1:" + server.address().port
-  return { origin, async close() { await vite?.close(); await new Promise(resolve => server.close(resolve)) } }
+  return {
+    origin,
+    async close() {
+      await vite?.close()
+      await new Promise((resolve) => server.close(resolve))
+    },
+  }
 }
 
 if (import.meta.main) {
   const apiOrigin = process.env.SUPPLY_LOCAL_API === "1" ? undefined : process.env.SUPPLY_API_ORIGIN || supplyApiOrigin
-  const { origin } = await startSupply({ port: Number(process.env.PORT ?? 5183), production: process.argv.includes("--production"), apiOrigin })
+  const { origin } = await startSupply({
+    port: Number(process.env.PORT ?? 5183),
+    production: process.argv.includes("--production"),
+    apiOrigin,
+  })
   console.log("Switchyard Supply is running at " + origin + " with API " + (apiOrigin || origin))
 }

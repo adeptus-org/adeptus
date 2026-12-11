@@ -12,15 +12,20 @@ export const isProfile = Schema.is(Profile)
 const isSession = Schema.is(Schema.String.check(Schema.isUUID(4)))
 
 function cookieValue(cookies: string, name: string): string | undefined {
-  const entry = cookies.split(";").map((part) => part.trim()).find((part) => part.startsWith(name + "="))
+  const entry = cookies
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(name + "="))
   return entry?.slice(name.length + 1)
 }
 
 export function supplyCookies(cookies: string): string {
-  return [sessionName, profileName, imagesName].flatMap(name => {
-    const value = cookieValue(cookies, name)
-    return value === undefined ? [] : [name + "=" + value]
-  }).join("; ")
+  return [sessionName, profileName, imagesName]
+    .flatMap((name) => {
+      const value = cookieValue(cookies, name)
+      return value === undefined ? [] : [name + "=" + value]
+    })
+    .join("; ")
 }
 
 export function sessionId(cookies: string) {
@@ -35,7 +40,9 @@ export function networkSettings(cookies: string, defaultProfile: Profile = "fast
 
 /** The document handler establishes the cookie before issuing parallel SSR reads. */
 export function sessionCookie(cookies: string): string | undefined {
-  return isSession(cookieValue(cookies, sessionName)) ? undefined : `${sessionName}=${crypto.randomUUID()}; ${cookieFlags}`
+  return isSession(cookieValue(cookies, sessionName))
+    ? undefined
+    : `${sessionName}=${crypto.randomUUID()}; ${cookieFlags}`
 }
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {
@@ -49,13 +56,15 @@ export function pacedBody(bytes: Uint8Array, requestSignal: AbortSignal) {
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       const next = bytes.subarray(offset, offset + chunkSize)
-      await delay(next.byteLength * 1000 / bytesPerSecond, signal)
+      await delay((next.byteLength * 1000) / bytesPerSecond, signal)
       signal.throwIfAborted()
       controller.enqueue(next)
       offset += next.byteLength
       if (offset === bytes.byteLength) controller.close()
     },
-    cancel() { lifecycle.abort() },
+    cancel() {
+      lifecycle.abort()
+    },
   })
 }
 
@@ -66,10 +75,16 @@ export async function applyLatency(profile: Profile, headers: Headers, signal: A
 }
 
 /** Serve the original bytes through the same response delay and per-response bandwidth model as the API. */
-export async function serveArt(request: Request, bytes: Uint8Array, defaultProfile: Profile = "fast"): Promise<Response> {
+export async function serveArt(
+  request: Request,
+  bytes: Uint8Array,
+  defaultProfile: Profile = "fast",
+): Promise<Response> {
   const { profile, images } = networkSettings(request.headers.get("cookie") ?? "", defaultProfile)
   const headers = new Headers({
-    "Content-Type": "image/webp", "Cache-Control": "private, no-store", "Vary": "Cookie",
+    "Content-Type": "image/webp",
+    "Cache-Control": "private, no-store",
+    Vary: "Cookie",
   })
   if (images) {
     await applyLatency(profile, headers, request.signal)
