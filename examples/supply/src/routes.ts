@@ -1,112 +1,15 @@
-import { Context, Effect, Option, Schema } from "effect"
-import { FormAction, Query, Route, Router } from "effect-router"
-import { Cart, Catalog, Product, type Profile } from "./domain/data"
-import { filterCatalog } from "./domain/filter"
+import { Context, Effect, Schema } from "effect"
+import { Route, Router } from "effect-router"
+import { cartForm } from "./actions/cart"
+import { bagQuery, catalogAt, productQuery } from "./queries"
 import { BagDrawer, CatalogLayout, GalleryArtwork, Theme } from "./services"
 import { FloorMemory } from "./services/floor-memory"
-
-/** Public inventory reads can go straight to the API. The browser uses its own origin for the bag. */
-export class Transport extends Context.Service<
-  Transport,
-  {
-    readonly origin: string
-    readonly bagOrigin?: string
-    readonly publicProfile?: () => Profile
-    readonly cookie?: string
-  }
->()("supply/Transport") {}
-
-export class SupplyError extends Schema.TaggedError<SupplyError>()("SupplyError", {
-  status: Schema.Int,
-  message: Schema.String,
-}) {}
-
-export const request = Effect.fn("Supply.request")(function* <A>(
-  path: string,
-  schema: Schema.Codec<A, unknown>,
-  init: RequestInit,
-  query?: Query.Fetch,
-) {
-  const transport = yield* Transport
-  const value = yield* Effect.tryPromise({
-    try: async (signal) => {
-      const headers = new Headers(init.headers)
-      const bag = path === "/api/cart"
-      const url = new URL(path, bag ? (transport.bagOrigin ?? transport.origin) : transport.origin)
-      const publicProfile = !bag && transport.publicProfile?.()
-      if (publicProfile && publicProfile !== "real") url.searchParams.set("network", publicProfile)
-      if (transport.cookie && (bag || !transport.publicProfile)) headers.set("cookie", transport.cookie)
-      const response = await fetch(url, {
-        ...init,
-        headers,
-        ...(query && query.cache !== "default" && { cache: query.cache }),
-        credentials: transport.publicProfile && !bag ? "omit" : "same-origin",
-        redirect: "manual",
-        signal: query ? AbortSignal.any([signal, query.signal]) : signal,
-      })
-      const body = await response.json()
-      if (!response.ok)
-        throw new SupplyError({ status: response.status, message: String(body.error ?? response.statusText) })
-      query?.respond(response)
-      return body
-    },
-    catch: (error) =>
-      error instanceof SupplyError
-        ? error
-        : new SupplyError({ status: 503, message: "The shop could not reach the inventory service." }),
-  })
-  return yield* Schema.decodeUnknownEffect(schema)(value).pipe(
-    Effect.mapError(
-      () => new SupplyError({ status: 502, message: "The inventory service returned an unreadable response." }),
-    ),
-  )
-})
 
 const optional = Schema.optional(Schema.String)
 const priceBound = Schema.optional(Schema.String.check(Schema.isPattern(/^\d{1,12}(?:\.\d{1,4})?$/)))
 const filters = Schema.Struct({ "filter.v.price.gte": priceBound, "filter.v.price.lte": priceBound })
 const slug = Schema.Struct({ slug: Schema.String })
-const catalogQuery: Query.Defined<"supply/catalog", { readonly query: string }, Catalog, SupplyError, Transport> =
-  Query.define("supply/catalog", {
-    args: { query: Schema.String },
-    staleTime: "30 seconds",
-    success: Catalog,
-    error: SupplyError,
-    // Client-only instant projection for filtered facets when the full catalog is already cached.
-    // Never runs during SSR; background confirmation replaces it (or transitions to Failed on 404).
-    placeholder: ({ args, peek }) => {
-      if (args.query === "") return Option.none()
-      return Option.flatMap(peek(catalogQuery, { query: "" }), (all) =>
-        Option.liftThrowable(() => filterCatalog(all, new URLSearchParams(args.query)))(),
-      )
-    },
-    fetch: ({ query }, ctx) => request("/api/catalog?" + query, Catalog, {}, ctx),
-  })
-const productQuery = Query.define("supply/product", {
-  args: { slug: Schema.String },
-  whenStale: "wait",
-  success: Product,
-  error: SupplyError,
-  fetch: ({ slug }, ctx) => request("/api/products/" + encodeURIComponent(slug), Product, {}, ctx),
-})
-const bagQuery = Query.define("supply/bag", {
-  success: Cart,
-  error: SupplyError,
-  staleTime: "30 seconds",
-  fetch: (_, ctx) => request("/api/cart", Cart, {}, ctx),
-})
 
-const line = Schema.Struct({
-  slug: Schema.String,
-  variantId: Schema.String,
-  quantity: Schema.NumberFromString,
-  lineId: optional,
-  recipientName: optional,
-  recipientEmail: optional,
-  giftMessage: optional,
-  sendOn: optional,
-})
-export const cartForm = FormAction.define({ input: line, success: Cart, error: SupplyError })
 export const shell = Route.define({
   id: "shop",
   load: () => Route.query(bagQuery, {}),
@@ -118,9 +21,6 @@ export const shell = Route.define({
   }),
 })
 
-function catalogAt(facet?: [string, string]) {
-  return Route.query(catalogQuery, { query: new URLSearchParams(facet ? [facet] : []).toString() })
-}
 export const home = Route.define({ id: "home", search: filters, load: () => catalogAt() })
 export const collection = Route.define({
   id: "collection",
@@ -167,6 +67,7 @@ export const search = Route.define({
   search: Schema.Struct({ q: optional }),
   load: ({ search }) => catalogAt(search.q ? ["q", search.q] : undefined),
 })
+
 const info = <const Id extends string>(id: Id) => Route.define({ id, load: () => catalogAt() })
 export const about = info("about")
 export const faq = info("faq")

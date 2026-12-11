@@ -1,44 +1,19 @@
 import { Effect, MutableRef, Option, SubscriptionRef } from "effect"
 import { Page } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
-import type { Catalog, Facet, ProductSummary } from "../domain/data"
-import { CatalogLayout, GalleryArtwork } from "../services"
-import type { CatalogMode as Mode, GalleryImage } from "../services"
+import type { Catalog, Facet } from "../domain/data"
+import { CatalogLayout } from "../services"
+import type { CatalogMode as Mode } from "../services"
 import { FloorMemory } from "../services/floor-memory"
-import type { ArtPosition, Camera } from "../services/floor-memory"
+import type { ArtPosition } from "../services/floor-memory"
+import { artworkAt, floorPainter, floorWorld, productTile, rearrange, wrap } from "./catalog-surface"
+import { formatPrice, type UI } from "./shared"
 
-type El = Page.TemplateUI["el"]
-type UI = Page.TemplateUI
 type Layout = CatalogLayout["Service"]
 type Memory = FloorMemory["Service"]
-type Gallery = GalleryArtwork["Service"]
 
 const lower = "filter.v.price.gte"
 const upper = "filter.v.price.lte"
-const money = (value: number) => "$" + value.toLocaleString("en-US")
-
-function productTile(el: El, item: ProductSummary) {
-  return el(
-    "a",
-    {
-      class: "sy-object",
-      href: "/products/" + encodeURIComponent(item.slug),
-      draggable: false,
-      "data-product": item.slug,
-    },
-    el(
-      "span",
-      { class: "sy-photo" },
-      el("img", { src: item.image, alt: "", draggable: false, decoding: "async", "data-router-flight": "product-art" }),
-    ),
-    el(
-      "span",
-      { class: "sy-caption" },
-      el("span", {}, item.name),
-      el("span", { class: "sy-price" }, money(item.price)),
-    ),
-  )
-}
 
 function filters(ui: UI, data: Catalog, url: URL, title: string) {
   const { el } = ui
@@ -63,7 +38,7 @@ function filters(ui: UI, data: Catalog, url: URL, title: string) {
     return el(
       "label",
       { class: "sy-range" },
-      el("span", {}, label, el("output", {}, money(value))),
+      el("span", {}, label, el("output", {}, formatPrice.format(value))),
       el("input", {
         type: "range",
         name,
@@ -125,55 +100,6 @@ const catalogRef = Page.ref<HTMLElement, { readonly href: string; readonly signa
     mountCatalog(node, tools, signal, href, layout, memory)
   }),
 )
-
-function floorWorld(
-  el: El,
-  data: Catalog,
-  title: string,
-  total: string,
-  section: string | undefined,
-  includeCollections: boolean,
-) {
-  const products = data.products.flatMap((item, index) => {
-    const tile = productTile(el, item)
-    if (!includeCollections || index < 5 || (index - 5) % 2 !== 0) return [tile]
-    const collection = data.collections[(index - 5) / 2]
-    if (!collection) return [tile]
-    const href = collection.slug === "stickers" ? "/stickers" : "/collections/" + encodeURIComponent(collection.slug)
-    return [
-      tile,
-      el(
-        "a",
-        { class: "sy-collection-card", href },
-        el("small", {}, "Collection"),
-        el("strong", {}, collection.name, el("span", { "aria-hidden": "true" }, " ↗")),
-        el("span", {}, collection.count + " objects"),
-      ),
-    ]
-  })
-  return el(
-    "div",
-    { class: "sy-world" },
-    el(
-      "div",
-      { class: "sy-sheet" },
-      el(
-        "div",
-        { class: "sy-floor-title" },
-        el(
-          "div",
-          { class: "sy-location" },
-          el("i", { "aria-hidden": "true" }),
-          section === "categories" ? "Category" : section ? "Collection" : "Object catalog",
-        ),
-        el("h1", {}, title, el("span", { "aria-hidden": "true" }, ".")),
-        el("p", {}, total),
-      ),
-      ...products,
-    ),
-    el("div", { class: "sy-mirror-host", "aria-hidden": "true" }),
-  )
-}
 
 /** The two buttons that choose every catalog's layout. They follow it: whichever
  * catalog's are pressed, each catalog's buttons are drawn again, and nothing else of it. */
@@ -300,331 +226,6 @@ export function catalogView(data: Catalog, url: URL, ui: Page.TemplateUI, layout
         ),
       ),
     ),
-  )
-}
-
-interface Artwork extends ArtPosition {
-  image: HTMLImageElement
-}
-
-function artworkAt(root: HTMLElement) {
-  const viewport = root.getBoundingClientRect()
-  const images = new Map<string, Artwork>()
-  const center = viewport.left + viewport.width / 2
-  const mid = viewport.top + viewport.height / 2
-  const distance = (art: Artwork) => Math.hypot(art.left + art.width / 2 - center, art.top + art.height / 2 - mid)
-  for (const image of root.querySelectorAll<HTMLImageElement>(".sy-object img")) {
-    const box = image.getBoundingClientRect()
-    if (!box.width || !box.height || !image.naturalWidth) continue
-    const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight)
-    const width = image.naturalWidth * scale,
-      height = image.naturalHeight * scale
-    const art = {
-      image,
-      left: box.left + (box.width - width) / 2,
-      top: box.top + (box.height - height) / 2,
-      width,
-      height,
-    }
-    const slug = image.closest<HTMLElement>("[data-product]")!.dataset.product!
-    const previous = images.get(slug)
-    if (!previous || distance(art) < distance(previous)) images.set(slug, art)
-  }
-  return images
-}
-
-function rearrange(root: HTMLElement, previous: Map<string, ArtPosition>, signal: AbortSignal) {
-  const viewport = root.getBoundingClientRect()
-  const layer = root.ownerDocument.createElement("div")
-  layer.className = "sy-mode-motion"
-  layer.setAttribute("aria-hidden", "true")
-  root.querySelector(".sy-motion-host")!.append(layer)
-  const visible = (art: ArtPosition) =>
-    art.left < viewport.right &&
-    art.top < viewport.bottom &&
-    art.left + art.width > viewport.left &&
-    art.top + art.height > viewport.top
-  const flights: Animation[] = []
-  const destinations: HTMLImageElement[] = []
-  const finish = () => {
-    for (const flight of flights) flight.cancel()
-    for (const image of destinations) image.style.removeProperty("visibility")
-    layer.remove()
-    signal.removeEventListener("abort", finish)
-  }
-  for (const [slug, to] of artworkAt(root)) {
-    const from = previous.get(slug)
-    if (!from || (!visible(from) && !visible(to))) continue
-    const ghost = to.image.cloneNode() as HTMLImageElement
-    ghost.removeAttribute("data-router-flight")
-    ghost.style.cssText = `left:${to.left - viewport.left}px;top:${to.top - viewport.top}px;width:${to.width}px;height:${to.height}px`
-    layer.append(ghost)
-    to.image.style.visibility = "hidden"
-    destinations.push(to.image)
-    flights.push(
-      ghost.animate(
-        [
-          { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` },
-          { transform: "none" },
-        ],
-        { duration: 900, easing: "cubic-bezier(.15,.77,.22,1)", fill: "both" },
-      ),
-    )
-  }
-  signal.addEventListener("abort", finish, { once: true })
-  void Promise.allSettled(flights.map((flight) => flight.finished)).then(() => {
-    if (layer.isConnected) finish()
-  })
-  return finish
-}
-
-const wrap = (n: number, size: number) => n - Math.round(n / size) * size
-
-function floorPainter(
-  floor: HTMLElement,
-  world: HTMLElement,
-  sheet: HTMLElement,
-  mirrorHost: HTMLElement,
-  signal: AbortSignal,
-) {
-  const mirrors = new Map<string, HTMLElement>()
-  // Mirror only sheets that intersect the lens. A one-object filtered sheet
-  // can repeat many times vertically; the full catalog usually needs one copy.
-  function tileViewport(x: number, y: number, width: number, height: number) {
-    const needed = new Set<string>()
-    const firstCol = Math.floor(-x / width),
-      firstRow = Math.floor(-y / height)
-    const lastCol = Math.ceil((floor.clientWidth - x) / width)
-    const lastRow = Math.ceil((floor.clientHeight - y) / height)
-    for (let row = firstRow; row < lastRow; row++) {
-      for (let col = firstCol; col < lastCol; col++) {
-        if (!row && !col) continue
-        const position = col + "," + row
-        needed.add(position)
-        if (mirrors.has(position)) continue
-        const mirror = sheet.cloneNode(true) as HTMLElement
-        mirror.classList.add("sy-mirror")
-        mirror.setAttribute("aria-hidden", "true")
-        mirror.style.left = col * 100 + "%"
-        mirror.style.top = row * 100 + "%"
-        for (const link of mirror.querySelectorAll("a")) link.tabIndex = -1
-        mirrorHost.append(mirror)
-        mirrors.set(position, mirror)
-      }
-    }
-    for (const [position, mirror] of mirrors) {
-      if (!needed.has(position)) {
-        mirror.remove()
-        mirrors.delete(position)
-      }
-    }
-  }
-  signal.addEventListener(
-    "abort",
-    () => {
-      for (const mirror of mirrors.values()) mirror.remove()
-    },
-    { once: true },
-  )
-  return (camera: Camera, wrapCamera = true) => {
-    if (!sheet.offsetWidth || !sheet.offsetHeight) return
-    // Keep the live tile nearest the lens; adjacent copies fill its exposed edges.
-    const width = sheet.offsetWidth * camera.zoom,
-      height = sheet.offsetHeight * camera.zoom
-    const x = wrapCamera ? wrap(camera.x, width) : camera.x
-    const y = wrapCamera ? wrap(camera.y, height) : camera.y
-    tileViewport(x, y, width, height)
-    world.style.transform = `translate3d(${x}px,${y}px,0) scale(${camera.zoom})`
-    floor.style.backgroundPosition = `${x}px ${y}px`
-    floor.style.backgroundSize = `${24 * camera.zoom}px ${24 * camera.zoom}px`
-  }
-}
-
-const backdropRef = Page.ref<HTMLDivElement>()(
-  Effect.fnUntraced(function* (node, tools, signal) {
-    const memory = yield* FloorMemory
-    const gallery = yield* GalleryArtwork
-    mountProductBackdrop(node, tools, signal, memory, gallery)
-  }),
-)
-
-export function productBackdrop(data: Catalog, ui: UI, initialSlug?: string) {
-  const { el } = ui
-  const initial = Option.fromNullishOr(data.products.find((item) => item.slug === initialSlug))
-  const total = data.products.length + (data.products.length === 1 ? " object" : " objects")
-  return el(
-    "div",
-    { class: "sy-catalog sy-product-backdrop", inert: true, "aria-hidden": "true", ref: backdropRef() },
-    el(
-      "div",
-      { class: "sy-floor" },
-      floorWorld(el, data, "Supply floor", total, undefined, true),
-      el(
-        "span",
-        { class: "sy-camera-focus" },
-        ui.option(initial, (first) =>
-          el("img", { class: "sy-first-art", src: first.image, alt: "", fetchpriority: "high" }),
-        ),
-      ),
-    ),
-  )
-}
-
-/** Shows on the floor the image the gallery of the product it is centered on shows. */
-function showArtwork(backdrop: HTMLElement, { slug, image, detail }: GalleryImage) {
-  if (backdrop.dataset.cameraProduct !== slug) return
-  for (const tile of backdrop.querySelectorAll<HTMLElement>("[data-product]")) {
-    if (tile.dataset.product !== slug) continue
-    const img = tile.querySelector<HTMLImageElement>(".sy-photo img")!
-    img.dataset.overview ??= img.getAttribute("src")!
-    img.setAttribute("src", image)
-    img.toggleAttribute("data-detail", detail)
-  }
-}
-
-function mountProductBackdrop(
-  root: HTMLElement,
-  tools: ViewTools,
-  signal: AbortSignal,
-  memory: Memory,
-  gallery: Gallery,
-) {
-  // What the sheet's gallery shows, the floor behind it shows: said through the scene's
-  // level, not looked up in the document.
-  tools.follow(
-    gallery.shown,
-    Option.match({ onNone: () => undefined, onSome: (artwork) => showArtwork(root, artwork) }),
-  )
-  const win = tools.document.defaultView!
-  const floor = root.querySelector<HTMLElement>(".sy-floor")!
-  const anchor = floor.querySelector<HTMLElement>(".sy-camera-focus")!
-  const world = floor.querySelector<HTMLElement>(".sy-world")!
-  const sheet = world.querySelector<HTMLElement>(".sy-sheet")!
-  const draw = floorPainter(floor, world, sheet, world.querySelector(".sy-mirror-host")!, signal)
-  const camera: Camera = { x: 0, y: 0, zoom: 1 }
-  const motion = win.matchMedia("(prefers-reduced-motion: reduce)")
-  let frame = 0
-  let selected: HTMLElement | undefined
-  let positioned = false
-  let dimensions = ""
-
-  function stop() {
-    win.cancelAnimationFrame(frame)
-    delete root.dataset.cameraMoving
-  }
-
-  function focus(animate: boolean) {
-    if (!selected || !floor.clientWidth || !sheet.offsetHeight) return
-    stop()
-    dimensions = [floor.clientWidth, floor.clientHeight, sheet.offsetWidth, sheet.offsetHeight].join(",")
-    const target = anchor.getBoundingClientRect()
-    // The same tile can appear on either side of the wrapping floor: the catalog left
-    // where the one picked was on screen, so the scene continues from the visible copy.
-    const picked = Option.getOrUndefined(MutableRef.get(memory.picked))
-    const origin = !positioned && picked?.slug === selected.dataset.product ? picked : undefined
-    MutableRef.set(memory.picked, Option.none())
-    if (origin) camera.zoom = origin.zoom
-    root.style.setProperty("--sy-camera-zoom", String(camera.zoom))
-    draw(camera)
-    const photo = selected.querySelector(".sy-photo")!
-    const width = sheet.offsetWidth * camera.zoom,
-      height = sheet.offsetHeight * camera.zoom
-    function offsetTo(x: number, y: number) {
-      const art = photo.getBoundingClientRect()
-      return {
-        x: wrap(x - art.left - art.width / 2, width),
-        y: wrap(y - art.top - art.height / 2, height),
-      }
-    }
-    if (origin) {
-      const shift = offsetTo(origin.x, origin.y)
-      camera.x += shift.x
-      camera.y += shift.y
-      draw(camera)
-    }
-    // Travel to the nearest periodic copy of this product from the current frame.
-    const fromX = camera.x,
-      fromY = camera.y
-    const { x: dx, y: dy } = offsetTo(target.left, target.top)
-    const travel = animate && (positioned || !!origin) && !motion.matches && Math.hypot(dx, dy) > 1
-    positioned = true
-    function paint(progress: number) {
-      camera.x = fromX + dx * progress
-      camera.y = fromY + dy * progress
-      draw(camera)
-    }
-    root.dataset.cameraReady = ""
-    if (!travel) {
-      paint(1)
-      return
-    }
-    root.dataset.cameraMoving = ""
-    const start = win.performance.now()
-    function tick(now: number) {
-      const progress = Math.min(1, (now - start) / 740)
-      paint(1 - (1 - progress) ** 3)
-      if (progress < 1) frame = win.requestAnimationFrame(tick)
-      else delete root.dataset.cameraMoving
-    }
-    frame = win.requestAnimationFrame(tick)
-  }
-
-  tools.onPage((page) => {
-    const path = new URL(page.href, tools.url).pathname.replace(/\/$/, "")
-    const tile = Array.from(sheet.querySelectorAll<HTMLElement>("[data-product]")).find(
-      (node) => node.getAttribute("href") === path,
-    )
-    if (tile === selected) return
-    for (const img of root.querySelectorAll<HTMLImageElement>("img[data-overview]")) {
-      img.setAttribute("src", img.dataset.overview!)
-      delete img.dataset.overview
-      img.removeAttribute("data-detail")
-    }
-    stop()
-    for (const existing of world.querySelectorAll<HTMLElement>("[data-featured]"))
-      existing.removeAttribute("data-featured")
-    if (tile)
-      for (const copy of world.querySelectorAll<HTMLElement>("[data-product]")) {
-        if (copy.dataset.product === tile.dataset.product) copy.setAttribute("data-featured", "")
-      }
-    selected = tile
-    if (!tile) {
-      delete root.dataset.cameraProduct
-      return
-    }
-    root.dataset.cameraProduct = tile.dataset.product!
-    focus(true)
-  })
-  // The product closes onto the home: where its object is now is where it flies back from,
-  // whatever closed it (its link, Back, Escape).
-  tools.beforePage((next) => {
-    if (next.routeId !== "home" || !selected) return
-    const slug = selected.dataset.product!
-    const art = artworkAt(root).get(slug)
-    if (art) MutableRef.set(memory.closing, Option.some({ slug, zoom: camera.zoom, art }))
-  })
-  // Measured again whenever the floor or its sheet changes size. The first measurement
-  // also covers adoption of server-rendered product pages.
-  const observer = new ResizeObserver(() => {
-    const next = [floor.clientWidth, floor.clientHeight, sheet.offsetWidth, sheet.offsetHeight].join(",")
-    if (next !== dimensions) focus(!positioned)
-  })
-  observer.observe(floor)
-  observer.observe(sheet)
-  motion.addEventListener(
-    "change",
-    () => {
-      if (motion.matches) focus(false)
-    },
-    { signal },
-  )
-  signal.addEventListener(
-    "abort",
-    () => {
-      observer.disconnect()
-      stop()
-    },
-    { once: true },
   )
 }
 
@@ -769,7 +370,7 @@ function mountCatalog(
     for (const input of ranges) {
       const label = input.labels?.[0]
       const output = label?.querySelector("output")
-      if (output) output.textContent = money(input.valueAsNumber)
+      if (output) output.textContent = formatPrice.format(input.valueAsNumber)
     }
   }
   function applyPrice(event: Event) {
@@ -833,8 +434,8 @@ function mountCatalog(
     (event) => {
       const card = (event.target as Element).closest<HTMLElement>("a:focus-visible")
       if (!card) return
-      const item = card.getBoundingClientRect(),
-        lens = floor.getBoundingClientRect()
+      const item = card.getBoundingClientRect()
+      const lens = floor.getBoundingClientRect()
       if (item.left >= lens.left && item.right <= lens.right && item.top >= lens.top && item.bottom <= lens.bottom)
         return
       const worldRect = world.getBoundingClientRect()
@@ -978,8 +579,8 @@ function mountCatalog(
       pointers.set(e.pointerId, point)
       if (peer) {
         const rect = floor.getBoundingClientRect()
-        const before = center(old, peer),
-          after = center(point, peer)
+        const before = center(old, peer)
+        const after = center(point, peer)
         const ratio = distance(point, peer) / Math.max(distance(old, peer), 1)
         zoomAt(camera.zoom * ratio, before.x - rect.left, before.y - rect.top)
         camera.x += after.x - before.x
@@ -1010,68 +611,4 @@ function mountCatalog(
     { capture: true, signal },
   )
   floor.addEventListener("dragstart", (event) => event.preventDefault(), abort)
-}
-
-const stickerDialogRef = Page.ref<HTMLDialogElement>()((dialog, tools, signal) =>
-  Effect.sync(() => {
-    const frame = requestAnimationFrame(() => {
-      if (!dialog.isConnected || signal.aborted) return
-      dialog.close()
-      dialog.showModal()
-    })
-    signal.addEventListener(
-      "abort",
-      () => {
-        cancelAnimationFrame(frame)
-        if (dialog.open) dialog.close()
-      },
-      { once: true },
-    )
-    dialog.addEventListener(
-      "cancel",
-      (event) => {
-        event.preventDefault()
-        tools.navigate("/")
-      },
-      { signal },
-    )
-    dialog.addEventListener(
-      "click",
-      (event) => {
-        if (event.target !== dialog) return
-        const bounds = dialog.getBoundingClientRect()
-        if (
-          event.clientX < bounds.left ||
-          event.clientX > bounds.right ||
-          event.clientY < bounds.top ||
-          event.clientY > bounds.bottom
-        ) {
-          tools.navigate("/")
-        }
-      },
-      { signal },
-    )
-  }),
-)
-
-export function stickerView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout) {
-  const { el } = ui
-  const decals = data.products.filter((product) => product.collection === "stickers")
-  return el(
-    "div",
-    { class: "sy-sticker-scene" },
-    el("div", { inert: true, "aria-hidden": "true" }, catalogView(data, new URL("/", url), ui, layout)),
-    el("a", { class: "sy-sticker-scrim", href: "/", "aria-label": "Close stickers", tabindex: -1 }),
-    el(
-      "dialog",
-      { open: true, class: "sy-sticker-folder", "aria-labelledby": "stickers-heading", ref: stickerDialogRef() },
-      el(
-        "header",
-        { class: "sy-folder-head" },
-        el("div", {}, el("p", {}, "Collection"), el("h1", { id: "stickers-heading" }, "Stickers")),
-        el("a", { href: "/", class: "sy-folder-close", "aria-label": "Close stickers" }, "Close ×"),
-      ),
-      el("div", { class: "sy-folder-tray" }, ...decals.map((product) => productTile(el, product))),
-    ),
-  )
 }

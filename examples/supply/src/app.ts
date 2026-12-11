@@ -20,11 +20,14 @@ import {
   SupplyRouter,
   terms,
 } from "./routes"
-import type { SupplyError } from "./routes"
+import type { SupplyError } from "./api/client"
 import { Theme } from "./services"
-import { productBackdrop } from "./views/catalog.view"
-import { cartView, checkoutView, infoView, productCarousel, productView } from "./views/detail.view"
+import { cartView } from "./views/cart.view"
+import { productBackdrop } from "./views/catalog-backdrop"
+import { checkoutView } from "./views/checkout.view"
+import { infoView } from "./views/info.view"
 import { closesProduct } from "./views/product-return"
+import { productCarousel, productView } from "./views/product.view"
 import { searchView } from "./views/search.view"
 
 // Price is URL state over the inventory already on screen; changing it needs no network read.
