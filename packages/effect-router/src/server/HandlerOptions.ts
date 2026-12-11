@@ -4,10 +4,11 @@ import type { Loads } from "../core/loads/Loads"
 import type { AnyRoute } from "../core/route/Route"
 import type { RouterState } from "../core/router/screen/State"
 import type { ConfigInput } from "../screen/PublicConfig"
+import type { Binding } from "./Actions"
 
 /** The HTTP response settings of a handler. The document it writes in is the
  * `DocumentShell` the server provides. */
-export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, CacheNeeds = Loads> {
+export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, CacheNeeds = Loads, ActionNeeds = never> {
   /** Response headers. Personalized documents are private and uncached by default.
    * A custom Content-Security-Policy can use the same nonce as the document. */
   readonly headers?: (request: Request, nonce?: string) => HeadersInit
@@ -25,6 +26,9 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * the client loads it. Twice this, the request's scope (its `requestLayer`
    * included) is closed even if nobody reads or cancels the body. */
   readonly streamTimeout?: Duration.Input
+  /** Optional server action bindings (`ServerActions.bind`) dispatched automatically on
+   * non-GET/HEAD requests using the same `requestLayer` as document renders. */
+  readonly actions?: ReadonlyArray<Binding<ActionNeeds>>
   /** Typed public configuration shipped inside the SSR payload (`PublicConfig.Service`),
    * either static or derived per `Request`. Decoded on the client with the same `Schema`. */
   readonly config?: ConfigInput | ((request: Request) => ConfigInput)

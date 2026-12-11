@@ -27,11 +27,24 @@ export const wrapInfo = (info: RouterInfo, commit?: string): InfoEnvelope =>
 export const sourceKey = (event: NavigateEvent): Option.Option<string> =>
   Option.fromNullishOr(event.sourceElement?.getAttribute("data-router-link"))
 
+const formOf = (element: Element): Pick<Element, "getAttribute"> | null => {
+  if ("form" in element && Predicate.isObject(element.form) && "getAttribute" in element.form) {
+    return element.form as Pick<Element, "getAttribute">
+  }
+  return typeof element.closest === "function" ? element.closest("form") : null
+}
+
 /** Whether the element that started a navigation asks to take its entry's place: a
- * link marked `data-router-history="replace"`, for a page's own state in its query (a
- * tab, a size), so Back does not walk through every change. */
-export const sourceReplaces = (event: NavigateEvent): boolean =>
-  event.sourceElement?.getAttribute("data-router-history") === "replace"
+ * link or `<form method="get">` (including a submitter linked via `form="id"` outside
+ * the form) marked `data-router-history="replace"`, so Back does not walk through every
+ * query change. An explicit attribute on the submitter overrides the form's. */
+export const sourceReplaces = (event: NavigateEvent): boolean => {
+  const source = event.sourceElement
+  if (!source) return false
+  const own = source.getAttribute("data-router-history")
+  if (own !== null) return own === "replace"
+  return formOf(source)?.getAttribute("data-router-history") === "replace"
+}
 
 /** The router tells how a navigation went by its own means; the browser's promises
  * reject whenever one is cancelled or replaced, which is expected here. */
