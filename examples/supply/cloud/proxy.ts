@@ -1,4 +1,4 @@
-import { supplyCookies } from "../network.ts"
+import { supplyCookies } from "../src/server/network.ts"
 
 export function responseCookies(headers: Headers): string[] {
   // workerd also supports the older getAll API for Set-Cookie.

@@ -4,10 +4,10 @@
   "type": "module",
   "scripts": {
     "dev": "node server.mjs",
-    "build": "vp build && vp build --ssr entry.server.ts",
+    "build": "vp build && vp build --ssr src/entry.server.ts",
     "start": "node server.mjs --production",
     "typecheck": "tsc --noEmit && tsc -p cloud/api/tsconfig.json",
-    "test": "node --test ./*.test.mjs",
+    "test": "node --test ./test/*.test.mjs",
     "test:live": "node --test cloud/live.test.mjs",
     "deploy:api": "cd cloud/api && cf deploy",
     "deploy:storefront": "vp run build && cd cloud/storefront && cf deploy"

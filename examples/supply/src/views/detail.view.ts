@@ -1,8 +1,8 @@
 import { Effect, Option } from "effect"
 import { Page } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
-import type { Cart, Catalog, Product } from "./data"
-import { BagDrawer, GalleryArtwork } from "./services"
+import type { Cart, Catalog, Product } from "../domain/data"
+import { BagDrawer, GalleryArtwork } from "../services"
 import { closesProduct } from "./product-return"
 
 type El = Page.TemplateUI["el"]

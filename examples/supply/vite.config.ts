@@ -17,6 +17,6 @@ export default defineConfig(({ isSsrBuild }) => ({
   }],
   build: {
     outDir: isSsrBuild ? "dist/server" : "dist/client",
-    rolldownOptions: { input: isSsrBuild ? "entry.server.ts" : "index.html" },
+    rolldownOptions: { input: isSsrBuild ? "src/entry.server.ts" : "index.html" },
   },
 }))

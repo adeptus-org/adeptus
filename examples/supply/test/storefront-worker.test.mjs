@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises"
 import { after, before, test } from "node:test"
 import { createServer } from "vite-plus"
 import { fileURLToPath } from "node:url"
-import { createSupplyBackend } from "./backend.ts"
+import { createSupplyBackend } from "../src/server/backend.ts"
 
 const store = "https://shop.example.test"
 const api = "https://inventory.example.test"
-const template = await readFile(new URL("./index.html", import.meta.url), "utf8")
+const template = await readFile(new URL("../index.html", import.meta.url), "utf8")
 const paths = []
 const assets = {
   async fetch(request) {
@@ -21,7 +21,7 @@ const assets = {
 
 let vite, worker
 before(async () => {
-  vite = await createServer({ root: fileURLToPath(new URL("./", import.meta.url)), configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" })
+  vite = await createServer({ root: fileURLToPath(new URL("../", import.meta.url)), configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" })
   worker = (await vite.ssrLoadModule("/cloud/storefront/worker.ts")).default
 })
 after(async () => { await vite?.close() })

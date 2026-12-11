@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
-import { serveArt, sessionCookie, supplyCookies } from "./network.ts"
+import { serveArt, sessionCookie, supplyCookies } from "./src/server/network.ts"
 import { proxyApi } from "./cloud/proxy.ts"
 import { supplyApiOrigin } from "./cloud/origin.ts"
 
@@ -13,7 +13,7 @@ const contentTypes = { css: "text/css", js: "text/javascript", webp: "image/webp
 const text = (message, status) => new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8" } })
 
 export async function startSupply({ port = 5183, production = false, apiOrigin } = {}) {
-  const backend = apiOrigin ? request => proxyApi(request, apiOrigin) : (await import("./backend.ts")).createSupplyBackend()
+  const backend = apiOrigin ? request => proxyApi(request, apiOrigin) : (await import("./src/server/backend.ts")).createSupplyBackend()
   const built = new URL("dist/", root)
   const entry = production ? await import(new URL("server/entry.server.js", built)) : undefined
   const template = await readFile(production ? new URL("client/index.html", built) : new URL("index.html", root), "utf8")
@@ -51,7 +51,7 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
           "cache-control": "public, max-age=31536000, immutable", ...(gzip && { "content-encoding": "gzip" }) } })
       } catch { result = text("File not found", 404) }
     } else if (method === "POST" && !url.pathname.startsWith("/api/")) {
-      const { submit } = entry ?? await vite.ssrLoadModule("/entry.server.ts")
+      const { submit } = entry ?? await vite.ssrLoadModule("/src/entry.server.ts")
       result = await submit(request, apiOrigin ?? origin)
     } else if (method === "GET" || method === "HEAD") {
       if (!/text\/html|\*\/\*/.test(headers.get("accept") ?? "*/*") || /\.[a-z0-9]+$/i.test(url.pathname)) result = text("Not found", 404)
@@ -61,7 +61,7 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
         if (cookie) headers.set("cookie", [cookie.split(";")[0], existing].filter(Boolean).join("; "))
         request = new Request(url, { headers, signal: controller.signal })
         const html = vite ? await vite.transformIndexHtml(url.pathname, template) : template
-        const { render } = entry ?? await vite.ssrLoadModule("/entry.server.ts")
+        const { render } = entry ?? await vite.ssrLoadModule("/src/entry.server.ts")
         // An opaque cache namespace for hydration, distinct from the credential accepted by the API.
         const session = createHash("sha256").update(headers.get("cookie") ?? "").digest("hex")
         result = await render(request, html, session, apiOrigin)

@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { Page } from "effect-router/web"
-import { search } from "./routes"
+import { search } from "../routes"
 
 const searchInputRef = Page.ref<HTMLInputElement>()((input, tools, signal) =>
   Effect.sync(() => {

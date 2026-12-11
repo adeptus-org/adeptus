@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
 import { PublicConfig } from "effect-router/web"
-import { Profile } from "./data"
+import { Profile } from "../domain/data"
 
 /** Server-to-client public settings shipped inside the SSR payload. */
 export class SupplyConfig extends PublicConfig.Service<SupplyConfig>()("supply/Config", Schema.Struct({

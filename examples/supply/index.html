@@ -7,9 +7,9 @@
   <title>Switchyard Supply</title>
   <link rel="icon" href="data:,">
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("supply-theme")||"light"}catch{}</script>
-  <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/catalog.css">
-  <link rel="stylesheet" href="/detail.css">
+  <link rel="stylesheet" href="/src/styles/style.css">
+  <link rel="stylesheet" href="/src/styles/catalog.css">
+  <link rel="stylesheet" href="/src/styles/detail.css">
 </head>
 <body>
   <div id="view"><!--router-view--></div>
@@ -37,7 +37,7 @@
     <p id="network-description" role="status">Reading server settings…</p>
     <button id="cold-load" type="button">Reload this document</button>
   </dialog>
-  <script type="module" src="/entry.client.ts"></script>
+  <script type="module" src="/src/entry.client.ts"></script>
   <!--router-tail-->
 </body>
 </html>

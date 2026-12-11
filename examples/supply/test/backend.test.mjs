@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
-import { createSupplyBackend } from "./backend.ts"
-import { supplyCookies } from "./network.ts"
-import { startSupply } from "./server.mjs"
-import { filterCatalog, FilterError } from "./filter.ts"
+import { createSupplyBackend } from "../src/server/backend.ts"
+import { supplyCookies } from "../src/server/network.ts"
+import { startSupply } from "../server.mjs"
+import { filterCatalog, FilterError } from "../src/domain/filter.ts"
 
 let server
 before(async () => { server = await startSupply({ port: 0, production: process.env.SUPPLY_PRODUCTION === "1" }) })
