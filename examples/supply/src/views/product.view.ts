@@ -1,14 +1,14 @@
 import { Effect, Option } from "effect"
-import { Page } from "effect-router/web"
+import { Page, RouterStatus } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
+import { CloseProductLink } from "../components/close-product-link"
 import { productCarousel } from "../components/product-carousel"
 import { ProductGallery } from "../components/product-gallery"
 import type { Product } from "../domain/data"
 import { product, productScene } from "../routes"
 import { BagDrawer } from "../services"
 import { productBackdrop } from "./catalog-backdrop"
-import { closesProduct } from "./product-return"
-import { fold, formatPrice, formatTitle, mountMutation, mutationFields, type El, type UI } from "./shared"
+import { fold, formatPrice, formatTitle, mutationFields, type El, type UI } from "./shared"
 
 function mountProduct(node: HTMLElement, tools: ViewTools, signal: AbortSignal) {
   queueMicrotask(() => {
@@ -29,13 +29,38 @@ const mountProductRef = Page.ref<HTMLElement>()((node, tools, signal) =>
 const buyingRef = Page.ref<HTMLFormElement>()(
   Effect.fnUntraced(function* (form, tools) {
     const bag = yield* BagDrawer
-    mountMutation(form, tools)
     for (const button of form.querySelectorAll<HTMLButtonElement>("button[type=submit]")) {
       tools.submitState(button, (state) => {
         if (state._tag === "Succeeded") tools.run(bag.show)
       })
     }
   }),
+)
+
+const AddToBagControls = Page.component(
+  { uses: { status: RouterStatus }, follows: ({ status }) => ({ add: status.action("add") }) },
+  (props: { readonly available: boolean; readonly amount: string }, _services, { el }, { add }) =>
+    el(
+      "div",
+      { class: "sy-buy-controls" },
+      el(
+        "button",
+        {
+          class: "sy-primary",
+          type: "submit",
+          value: "add",
+          disabled: !props.available || add._tag === "Pending",
+          "data-unavailable": String(!props.available),
+        },
+        el("span", {}, props.available ? "Add to bag" : "Sold out"),
+        el("span", {}, props.amount),
+      ),
+      el(
+        "span",
+        { role: "status", "data-form-status": "" },
+        add._tag === "Failed" ? add.message : add._tag === "Pending" ? "Updating bag…" : "",
+      ),
+    ),
 )
 
 function giftFields(el: El) {
@@ -101,7 +126,7 @@ export const productScenePage = Page.template(productScene, (page, ui) => {
     "section",
     { class: "sy-product-scene" },
     productBackdrop(page.data, ui, slug),
-    el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true", ref: closesProduct() }),
+    CloseProductLink(ui, { class: "sy-product-dismiss", tabindex: -1, "aria-hidden": "true" }),
     // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
     el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
     productCarousel(page.data, slug, ui),
@@ -133,11 +158,11 @@ export function productView(product: Product, url: URL, ui: UI) {
     el(
       "nav",
       { class: "sy-crumb", "aria-label": "Product navigation" },
-      el(
-        "a",
-        { href: "/", "data-close-product": "", "aria-label": `Close ${product.name}`, ref: closesProduct() },
-        "← Back to catalog",
-      ),
+      CloseProductLink(ui, {
+        "data-close-product": "",
+        "aria-label": `Close ${product.name}`,
+        label: "← Back to catalog",
+      }),
       el("a", { href: collectionHref }, formatTitle(product.collection)),
     ),
     el(
@@ -183,19 +208,7 @@ export function productView(product: Product, url: URL, ui: UI) {
           ...mutationFields(el, product, selected?.id ?? "", "add"),
           ui.when(gift, () => giftFields(el)),
           el("input", { type: "hidden", name: "quantity", value: 1 }),
-          el(
-            "button",
-            {
-              class: "sy-primary",
-              type: "submit",
-              value: "add",
-              disabled: !available,
-              "data-unavailable": String(!available),
-            },
-            el("span", {}, available ? "Add to bag" : "Sold out"),
-            el("span", {}, amount),
-          ),
-          el("span", { role: "status", "data-form-status": "" }),
+          AddToBagControls(ui, { available: Boolean(available), amount }),
         ),
         fold(el, "Object details", el("ul", {}, ...product.details.map((line) => el("li", {}, line)))),
         fold(
