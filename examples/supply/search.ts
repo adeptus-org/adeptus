@@ -1,5 +1,19 @@
+import { Effect } from "effect"
 import { Page } from "effect-router/web"
 import { search } from "./routes"
+
+const searchInputRef = Page.ref<HTMLInputElement>()((input, tools, signal) =>
+  Effect.sync(() => {
+    let timer: ReturnType<typeof setTimeout>
+    input.addEventListener("input", () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        const q = input.value.trim()
+        tools.navigate(q ? "/search?" + new URLSearchParams({ q }) : "/search", { history: "replace" })
+      }, 180)
+    }, { signal })
+    signal.addEventListener("abort", () => clearTimeout(timer), { once: true })
+  }))
 
 export const searchView = Page.template(search, (page, ui) => {
   const { el } = ui
@@ -10,17 +24,7 @@ export const searchView = Page.template(search, (page, ui) => {
     el("form", { method: "get", action: "/search", role: "search", class: "search-form" },
       el("input", { name: "q", type: "search", value: query, placeholder: "Search products",
         "aria-label": "Search products", autocomplete: "off",
-        ref(input, tools, signal) {
-          let timer: ReturnType<typeof setTimeout>
-          input.addEventListener("input", () => {
-            clearTimeout(timer)
-            timer = setTimeout(() => {
-              const q = input.value.trim()
-              tools.navigate(q ? "/search?" + new URLSearchParams({ q }) : "/search", { history: "replace" })
-            }, 180)
-          }, { signal })
-          signal.addEventListener("abort", () => clearTimeout(timer), { once: true })
-        } }), el("button", { type: "submit" }, "Search")),
+        ref: searchInputRef() }), el("button", { type: "submit" }, "Search")),
     el("nav", { class: "suggestions", "aria-label": "Suggestions" }, ...["cap", "tee", "sticker"].map(q =>
       el("a", { href: "/search?" + new URLSearchParams({ q }) }, q))),
     el("p", { class: "search-count", role: "status" }, String(page.data.products.length) + " products"),

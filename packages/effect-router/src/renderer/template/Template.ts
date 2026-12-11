@@ -1,4 +1,5 @@
 import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema, Stream, SubscriptionRef } from "effect"
+import type { Scope } from "effect"
 import { heldAfter } from "../../core/effect/refs"
 import { aborted } from "../../core/effect/signals"
 import type { AnyRoute, Resources, ResourceState } from "../../core/route/Route"
@@ -13,15 +14,15 @@ import type { ViewScope } from "../Markers"
 import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import { InvalidTemplate } from "./errors"
 import { liveNodes, nodeOf, pageResources, Region } from "./Nodes"
-import type { Attributes, Child, Fragment, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
+import type { Attributes, Child, ClientNeedsOf, Fragment, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
 export { nodeOf, Region } from "./Nodes"
-export type { Attr, Attributes, Child, Fragment, Needing, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
+export type { Attr, Attributes, Child, ClientNeedsOf, Fragment, Needing, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
 import { describe, invalid } from "./Describe"
 export { describe } from "./Describe"
 export type { BranchCache, Writing } from "./Describe"
 export { AttributeName, Description, TagName } from "./Description"
-export type { Described, ElementDescription, Events, Ref, TextDescription } from "./Description"
-import type { Following } from "./Description"
+export type { AnyElement, Described, ElementDescription, Events, Ref, RefBinding, TextDescription } from "./Description"
+import type { AnyElement, Following, RefBinding } from "./Description"
 
 
 /**
@@ -72,10 +73,10 @@ class ResourceRef<A, E> {
   }
 }
 
-type Branches<A, E, NL, NR, NE> = {
-  readonly loading: () => Child<NL>
-  readonly ready: (value: A) => Child<NR>
-  readonly error: (error: Extract<ResourceState<A, E>, { _tag: "Failed" }>["error"]) => Child<NE>
+type Branches<A, E, NL, NR, NE, CL = never, CR = never, CE = never> = {
+  readonly loading: () => Child<NL, CL>
+  readonly ready: (value: A) => Child<NR, CR>
+  readonly error: (error: Extract<ResourceState<A, E>, { _tag: "Failed" }>["error"]) => Child<NE, CE>
 }
 
 type RefOf<S> = [S] extends [ResourceState<infer A, infer E>] ? ResourceRef<A, E> : never
@@ -94,11 +95,18 @@ const nothing: Fragment = { _tag: "Fragment", children: [] }
  * a component's declared services are resolved from. The renderer's own key. */
 const levelOf = Symbol("effect-router/template/level")
 
+/** When `attrs` has no `ref`, contextual typing can infer `CN` as `unknown`; collapse that to `never`. */
+type RefNeeds<CN> = [unknown] extends [CN] ? never : CN
+
 const draws = {
   /** An element, its attributes, and its children: it needs what they need. */
-  el<T extends keyof HTMLElementTagNameMap, const C extends ReadonlyArray<Child<unknown>>>(
-    tag: T, attrs: Attributes<HTMLElementTagNameMap[T]>, ...children: C
-  ): TemplateElement<NeedsOf<C[number]>> {
+  el<
+    T extends keyof HTMLElementTagNameMap,
+    CN = never,
+    const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>,
+  >(
+    tag: T, attrs: Attributes<HTMLElementTagNameMap[T], CN>, ...children: C
+  ): TemplateElement<NeedsOf<C[number]>, RefNeeds<CN> | ClientNeedsOf<C[number]>> {
     return { _tag: "Element", tag, attrs, children: children.map((child) => nodeOf(child)) }
   },
   /** Read a resource in the surrounding template. Later values update the view
@@ -111,28 +119,28 @@ const draws = {
     return { _tag: "Text", text }
   },
   /** Children side by side, with no element around them. */
-  fragment<const C extends ReadonlyArray<Child<unknown>>>(...children: C): Fragment<NeedsOf<C[number]>> {
+  fragment<const C extends ReadonlyArray<Child<unknown, unknown>>>(...children: C): Fragment<NeedsOf<C[number]>, ClientNeedsOf<C[number]>> {
     return { _tag: "Fragment", children: children.map((child) => nodeOf(child)) }
   },
   /** What a value that may be absent draws: nothing when it is. */
-  option<A, N = never>(value: Option.Option<A>, draw: (value: A) => Child<N>): TemplateNode<N> {
+  option<A, N = never, CN = never>(value: Option.Option<A>, draw: (value: A) => Child<N, CN>): TemplateNode<N, CN> {
     return Option.match(value, { onNone: () => nothing, onSome: (present) => nodeOf(draw(present)) })
   },
   /** What a condition draws: nothing when it does not hold. It needs what it would
    * draw, drawn or not. */
-  when<N = never>(condition: boolean, draw: () => Child<N>): TemplateNode<N> {
+  when<N = never, CN = never>(condition: boolean, draw: () => Child<N, CN>): TemplateNode<N, CN> {
     return condition ? nodeOf(draw()) : nothing
   },
 
   /** A resource's region: each of its states drawn by its branch, the value and the
    * error typed by the route. It needs what any of its branches needs. */
-  stream<A, E, NL = never, NR = never, NE = never>(
-    resource: ResourceRef<A, E>, branches: Branches<NoInfer<A>, NoInfer<E>, NL, NR, NE>, attrs: Attributes = {},
-  ): Region<NL | NR | NE> {
-    const draw = (state: ResourceState<A, E>): TemplateNode<unknown> => nodeOf<unknown>(Match.valueTags(state, {
-      Loading: (): Child<unknown> => branches.loading(),
-      Ready: ({ value }): Child<unknown> => branches.ready(value),
-      Failed: ({ error }): Child<unknown> => branches.error(error),
+  stream<A, E, NL = never, NR = never, NE = never, CL = never, CR = never, CE = never, CA = never>(
+    resource: ResourceRef<A, E>, branches: Branches<NoInfer<A>, NoInfer<E>, NL, NR, NE, CL, CR, CE>, attrs: Attributes<AnyElement, CA> = {},
+  ): Region<NL | NR | NE, CL | CR | CE | RefNeeds<CA>> {
+    const draw = (state: ResourceState<A, E>): TemplateNode<unknown, unknown> => nodeOf<unknown, unknown>(Match.valueTags(state, {
+      Loading: (): Child<unknown, unknown> => branches.loading(),
+      Ready: ({ value }): Child<unknown, unknown> => branches.ready(value),
+      Failed: ({ error }): Child<unknown, unknown> => branches.error(error),
     }))
     return new Region(attrs, resource, () => draw(resource.state), state =>
       Effect.map(resource.decode(state), draw))
@@ -145,6 +153,43 @@ export type TemplateUI = typeof draws & { readonly [levelOf]: Context.Context<ne
 /** What a template is drawn with in a level of those services: `ui` for a component
  * drawn apart from any page, in a test (`Page.ui(Context.make(Drawer, drawer))`). */
 export const uiIn = (services: Context.Context<never>): TemplateUI => Object.freeze({ ...draws, [levelOf]: services })
+
+/**
+ * Declares a module-level element ref behavior: runs inside the element's own Effect
+ * `Scope` once placed in the browser DOM, and re-runs only when the element changes or
+ * its explicit `capture` changes (compared field-by-field with `Equal.equals`).
+ *
+ * Services yielded inside `mount` flow into the view's `ClientNeeds` channel:
+ * `WebRouter.layer` requires them (minus what layouts above the route provide), while
+ * `ServerRouter.handler` never asks for them because refs never run during SSR.
+ */
+export function ref<E extends AnyElement = AnyElement>(): <R = never>(
+  mount: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>,
+) => () => RefBinding<E, Exclude<R, Scope.Scope>>
+export function ref<E extends AnyElement, Capture>(): <R = never>(
+  mount: (element: E, capture: Capture, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>,
+) => (capture: Capture) => RefBinding<E, Exclude<R, Scope.Scope>>
+export function ref<E extends AnyElement = AnyElement, Capture = void>() {
+  const definition = Object.freeze({})
+  return <R = never>(
+    mount:
+      | ((element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>)
+      | ((element: E, capture: Capture, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>),
+  ) =>
+    function(capture?: Capture): RefBinding<E, Exclude<R, Scope.Scope>> {
+      const hasCapture = arguments.length > 0
+      return Object.freeze({
+        _tag: "RefBinding",
+        definition,
+        capture,
+        run: (element: E, tools: ViewTools, signal: AbortSignal) =>
+          (hasCapture
+            ? (mount as (element: E, capture: Capture, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>)(element, capture as Capture, tools, signal)
+            : (mount as (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>)(element, tools, signal)
+          ) as Effect.Effect<unknown, never, Scope.Scope>,
+      })
+    }
+}
 
 // Components -------------------------------------------------------------------------
 
@@ -228,19 +273,19 @@ const following = <A>(ref: SubscriptionRef.SubscriptionRef<A>, drawn: A): Follow
  * again does: only what changed of it is written. It draws no resource's region
  * (`ui.stream`), which a page's own template does.
  */
-export function component<const U extends Uses, F extends Follows<F>, P = {}, N = never>(
+export function component<const U extends Uses, F extends Follows<F>, P = {}, N = never, CN = never>(
   spec: { readonly uses: U; readonly follows: (services: Resolved<U>) => F },
-  draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateElement<N>,
-): (ui: TemplateUI, props: P) => TemplateElement<N | UsesOf<U>>
-export function component<const U extends Uses, P = {}, N = never>(
+  draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateElement<N, CN>,
+): (ui: TemplateUI, props: P) => TemplateElement<N | UsesOf<U>, CN>
+export function component<const U extends Uses, P = {}, N = never, CN = never>(
   spec: { readonly uses: U },
-  draw: (props: P, services: Resolved<U>, ui: TemplateUI) => TemplateElement<N>,
-): (ui: TemplateUI, props: P) => TemplateElement<N | UsesOf<U>>
-export function component<U extends Uses, F extends Follows<F>, P, N>(
+  draw: (props: P, services: Resolved<U>, ui: TemplateUI) => TemplateElement<N, CN>,
+): (ui: TemplateUI, props: P) => TemplateElement<N | UsesOf<U>, CN>
+export function component<U extends Uses, F extends Follows<F>, P, N, CN>(
   spec: { readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
-  draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateElement<N>,
+  draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateElement<N, CN>,
 ) {
-  return (ui: TemplateUI, props: P): TemplateElement<N | UsesOf<U>> => {
+  return (ui: TemplateUI, props: P): TemplateElement<N | UsesOf<U>, CN> => {
     const level = ui[levelOf]
     const resolved = Record.map(spec.uses, (key) =>
       Option.getOrThrowWith(Context.getOption(level, key), () => new ServiceNotProvided({ service: key.key })))
@@ -254,7 +299,7 @@ export function component<U extends Uses, F extends Follows<F>, P, N>(
         const names = Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)
         // Its root, drawn with what its refs hold now: each drawing says the same of
         // itself, so the element it becomes is drawn again whenever one of them changes.
-        const rooted = (): TemplateElement<N> => {
+        const rooted = (): TemplateElement<N, CN> => {
           const now = heldNow(refs)
           const root = { ...draw(props, services, ui, now) }
           liveNodes.set(root, { follows: names.map((name) => following<HeldBy<F[typeof name]>>(refs[name], now[name])), again: rooted })
@@ -291,16 +336,17 @@ const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>)
   return { page, issued }
 }
 
-/** What a template view describes: its tree. `N` is what its components use. */
-export type TemplateView<Props, N = never> = DescribedView<ServerProps<Props>, TemplateElement<unknown>, N>
+/** What a template view describes: its tree. `N` is what its components use (client +
+ * server), and `CN` is what its browser-only refs use (client only). */
+export type TemplateView<Props, N = never, CN = never> = DescribedView<ServerProps<Props>, TemplateElement<unknown, unknown>, N, CN>
 
-const templates = viewFamily<TemplateElement<unknown>>(TemplateFamily)
+const templates = viewFamily<TemplateElement<unknown, unknown>>(TemplateFamily)
 
 /** A route's page as a template: it can be written before a DOM exists, on a server.
- * It needs what the components it draws use. */
-export const template = <R extends AnyRoute, N = never>(
-  route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateElement<N>,
-): TemplateView<ReadyProps<R>, N> =>
+ * It needs what the components it draws use, and on the client what its refs use. */
+export const template = <R extends AnyRoute, N = never, CN = never>(
+  route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateElement<N, CN>,
+): TemplateView<ReadyProps<R>, N, CN> =>
   templates.view((props: ServerProps<ReadyProps<R>>) => {
     const { page, issued } = pageOf(route, props)
     // The app may return a previously constructed tree. Each draw has its own resource bindings.
@@ -317,17 +363,17 @@ export const template = <R extends AnyRoute, N = never>(
  * are handed the app's own services, and what they use is asked of the app, whatever
  * the layouts above its route provide.
  *
- * Given its draw at once, it uses no service. One whose components do is made in two
- * steps, its props said first and what it uses read off its draw:
+ * Given its draw at once, it uses no service. One whose components or refs do is made
+ * in two steps, its props said first and what it uses read off its draw:
  * `Page.screen<ErrorViewProps<E>>()((page, ui) => …)`. */
-export function screen<P extends ViewTools = ViewTools>(): <N = never>(
-  draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<N>,
-) => TemplateView<P, N>
+export function screen<P extends ViewTools = ViewTools>(): <N = never, CN = never>(
+  draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<N, CN>,
+) => TemplateView<P, N, CN>
 export function screen<P extends ViewTools = ViewTools>(
   draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement,
 ): TemplateView<P>
-export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<unknown>) {
-  const made = <N>(draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<N>): TemplateView<P, N> =>
+export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<unknown, unknown>) {
+  const made = <N, CN>(draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateElement<N, CN>): TemplateView<P, N, CN> =>
     templates.view((props: TemplateScreen<P>) => {
       const drawn = draw(props, uiIn(props.services))
       const root = { ...drawn }
@@ -338,10 +384,10 @@ export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, to
 }
 
 /** Whether a view is one of the router's templates. */
-export const isTemplate = <Props>(view: DescribedView<Props>): view is DescribedView<Props, TemplateElement<unknown>> => templates.owns(view)
+export const isTemplate = <Props>(view: DescribedView<Props>): view is DescribedView<Props, TemplateElement<unknown, unknown>> => templates.owns(view)
 
 /** Writes a template for a server's render. */
-export const renderTemplate = <Props>(view: DescribedView<Props, TemplateElement<unknown>>, input: NoInfer<Props>, target: ServerViewTarget): Result.Result<RenderedView, InvalidTemplate> =>
+export const renderTemplate = <Props>(view: DescribedView<Props, TemplateElement<unknown, unknown>>, input: NoInfer<Props>, target: ServerViewTarget): Result.Result<RenderedView, InvalidTemplate> =>
   Result.flatMap(
     describe(view.describe(input), { render: Option.some(target.render), prefix: target.scope, cache: Option.none() }),
     (described) => writeView(described, target),

@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { RouteId } from "./Ids"
+import { RouterEvent } from "./journal/Event"
 import { Lifetime } from "./store/Store"
 
 /**
@@ -89,6 +90,11 @@ export const ServerPayload = Schema.Struct({
    * the first decision of this document only, taken by one router at most. A payload
    * without them is still one. */
   initialData: Schema.optionalKey(Schema.Array(InitialDatum)),
+  /** Typed public configuration entries encoded on the server (`PublicConfig`) and
+   * decoded on the client with the same `Schema`. */
+  config: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  /** Development-only server journal events carried into the client's devtools timeline. */
+  journal: Schema.optionalKey(Schema.Array(RouterEvent)),
 })
 export type ServerPayload = typeof ServerPayload.Type
 

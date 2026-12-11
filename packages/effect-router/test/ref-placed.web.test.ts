@@ -24,19 +24,18 @@ it("a layout's and a page's refs find their elements in the document, on the fir
     const item = Route.define({ id: "item", load: () => Effect.succeed("item") })
     // What each ref found as it ran: whether it was in the document, and what was around it.
     const found: Array<string> = []
-    const seen = (name: string) => (element: Element) => {
-      found.push(`${name}: ${element.isConnected ? "in" : "out of"} the document, under ${element.closest("[data-shell]") ? "the shell" : "nothing"}`)
-    }
-    // One function for each element: written in place, a ref is another at each description.
-    const refs = { shell: seen("shell"), list: seen("list"), item: seen("item") }
+    const seen = Page.ref<HTMLElement, string>()((element, name) =>
+      Effect.sync(() => {
+        found.push(`${name}: ${element.isConnected ? "in" : "out of"} the document, under ${element.closest("[data-shell]") ? "the shell" : "nothing"}`)
+      }))
     const root = document.createElement("main")
     document.body.replaceChildren(root)
     const site = WebRouter.define({
       router: routerOf([{ path: "/", layout: shell, children: [{ path: "list", route: list }, { path: "item", route: item }] }]),
       pages: {
-        shell: { views: { ready: Page.template(shell, (_page, ui) => ui.el("div", { "data-shell": "", ref: refs.shell }, ui.el("main", { "data-router-outlet": "" }))) } },
-        list: { views: { ready: Page.template(list, (_page, ui) => ui.el("h1", { ref: refs.list }, "List")) } },
-        item: { views: { ready: Page.template(item, (_page, ui) => ui.el("h1", { ref: refs.item }, "Item")) } },
+        shell: { views: { ready: Page.template(shell, (_page, ui) => ui.el("div", { "data-shell": "", ref: seen("shell") }, ui.el("main", { "data-router-outlet": "" }))) } },
+        list: { views: { ready: Page.template(list, (_page, ui) => ui.el("h1", { ref: seen("list") }, "List")) } },
+        item: { views: { ready: Page.template(item, (_page, ui) => ui.el("h1", { ref: seen("item") }, "Item")) } },
       },
     })
     const mounted = yield* built(Layer.provide(

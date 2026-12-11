@@ -1,10 +1,11 @@
-import { Array as Arr, Boolean as Bool, Effect, Match, MutableRef, Option, Predicate, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Exit, Match, MutableRef, Option, Predicate, Result, Scope } from "effect"
 import { constVoid } from "effect/Function"
 import type { ViewTools } from "../../dom/DomView"
 import { whenPlaced, withLifetime } from "../view/View"
 import { voidTags } from "../Html"
 import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
 import { isElement } from "../Nodes"
+import { sameRef } from "./Description"
 import type { Description, ElementDescription, Handler, Live, Ref, TextDescription } from "./Description"
 import { liveElements } from "./LiveElements"
 
@@ -69,7 +70,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   /** The element the outlet puts its child in: the first that carries the slot's mark. */
   const owner = MutableRef.make(Option.none<HTMLElement>())
   const previous = new WeakMap<Node, Description>()
-  const bindings = new Map<HTMLElement, AbortController>()
+  const bindings = new Map<HTMLElement, { readonly lifetime: AbortController; readonly scope: Scope.Closeable }>()
   const queued: Array<() => void> = []
   /** Regions the server still owns: their HTML may arrive before their data. */
   const pending = new Set<Element>()
@@ -112,14 +113,23 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   const previousElement = (element: Node): Option.Option<ElementDescription> =>
     Option.filter(Option.fromNullishOr(previous.get(element)), (old): old is ElementDescription => old._tag === "Element")
 
+  const releaseBinding = (element: HTMLElement) => {
+    const active = bindings.get(element)
+    if (active === undefined) return
+    bindings.delete(element)
+    active.lifetime.abort()
+    // Run Scope.close directly so finalizers still execute when dispose() runs after
+    // the view's own AbortSignal has already aborted (which would skip props.run).
+    Effect.runFork(Scope.close(active.scope, Exit.void))
+  }
+
   const retire = (node: Node): void => {
     for (const element of Option.toArray(elementOf(Option.some(node)))) {
       for (const child of knownChildren.get(element) ?? []) retire(child)
       for (const old of Option.toArray(previousElement(element))) {
         for (const [event, handler] of Object.entries(old.on)) element.removeEventListener(event, listenerOf(handler))
       }
-      bindings.get(element)?.abort()
-      bindings.delete(element)
+      releaseBinding(element)
       live.follow(element, Option.none())
       previous.delete(element)
       knownChildren.delete(element)
@@ -167,7 +177,9 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
       element.removeAttribute("data-router-render")
     })
     const names = Option.match(old, { onNone: () => element.getAttributeNames(), onSome: (was) => Object.keys(was.attributes) })
-    for (const name of names.filter((one) => !Object.hasOwn(next.attributes, one))) element.removeAttribute(name)
+    // Preserve user-toggled `open` on <details>/<dialog> during hydration when the template does not declare it.
+    const preserveOpen = Option.isNone(old) && (element.localName === "details" || element.localName === "dialog")
+    for (const name of names.filter((one) => !Object.hasOwn(next.attributes, one) && !(preserveOpen && one === "open"))) element.removeAttribute(name)
     const written = Object.entries(next.attributes).filter(([name, value]) => {
       // Only a still-pending server-owned region may receive an incoming server patch.
       const allowed = name !== "data-router-render" || pending.has(element)
@@ -201,20 +213,24 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     return element
   }
 
-  /** A ref that changed ends the one before, and runs once the element is placed. */
+  /** A ref whose definition or capture changed ends the one before and mounts once placed. */
   const bindRef = (element: HTMLElement, was: Option.Option<Ref>, next: Option.Option<Ref>) => {
-    onlyIf(Option.getOrNull(was) !== Option.getOrNull(next), () => {
-      bindings.get(element)?.abort()
-      bindings.delete(element)
+    onlyIf(!sameRef(was, next), () => {
+      releaseBinding(element)
       for (const ref of Option.toArray(next)) {
         const lifetime = new AbortController()
-        bindings.set(element, lifetime)
+        const scope = Scope.makeUnsafe()
+        bindings.set(element, { lifetime, scope })
         queued.push(() => onlyIf(!lifetime.signal.aborted, () => {
           const tools = Option.match(Option.fromNullishOr(props[withLifetime]), {
             onNone: () => props,
             onSome: (scoped) => scoped(lifetime.signal),
           })
-          ref(element, tools, lifetime.signal)
+          const job = ref.run(element, tools, lifetime.signal).pipe(
+            Effect.provide(props.services),
+            Effect.provideService(Scope.Scope, scope),
+          )
+          tools.run(job)
         }))
       }
     })
@@ -267,8 +283,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   }
   const dispose = () => {
     releasePending()
-    for (const lifetime of bindings.values()) lifetime.abort()
-    bindings.clear()
+    for (const element of [...bindings.keys()]) releaseBinding(element)
     live.end()
     retire(MutableRef.get(root))
   }

@@ -1,7 +1,7 @@
 import type { ViewRenderer } from "../dom/DomView"
 import * as TemplateRenderer from "../renderer/template"
-import { Context, Effect, Layer, Match, Option, Schema } from "effect"
-import * as Navigation from "../navigation/Navigation"
+import { Clock, Context, Effect, Layer, Match, Option, Schema } from "effect"
+import * as Navigation from "../core/Navigation"
 import * as Browser from "../navigation/browser/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/browser/BrowserMode"
 import * as Renderer from "../core/Renderer"
@@ -15,6 +15,7 @@ import { Router } from "../core/router/Router"
 import type { AnyRoute } from "../core/route/Route"
 import { InvalidRoutes, NavigationAborted } from "../core/errors"
 import { RouterInspector } from "../core/inspector/Inspector"
+import { RouterJournal } from "../core/journal/Journal"
 import * as PastScreen from "./PastScreen"
 import * as defaults from "../dom/defaults"
 import { Dom } from "../dom/Dom"
@@ -229,6 +230,13 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       // The session the router starts in: a server's render is taken only for its own.
       const session = yield* SessionIdentity
       const identity = yield* session.current
+      const clientJournal = yield* RouterJournal
+      if (clientJournal.enabled && Option.isSome(payload)) {
+        const shipped = payload.value
+        for (const event of shipped.journal ?? []) {
+          clientJournal.record({ ...event, origin: "server" })
+        }
+      }
       // A server's render: the entries it shipped go in the store before the first screen is decided.
       const router = yield* Router.make({ routes: app.tree, ...(yield* hydration(dom.document, payload, identity)) }).pipe(
         Effect.provideService(Renderer.Renderer, renderer),
@@ -236,8 +244,32 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       // The server's HTML is adopted only if it drew the screen, for this session.
       const adopt = yield* Option.match(Option.filter(payload, (shipped) => shipped.rendered), {
         onNone: () => Effect.succeedNone,
-        onSome: (shipped) => Effect.map(session.current, (identity) => Option.filter(Option.some(shipped), (one) => one.identity === identity)),
+        onSome: (shipped) => Effect.map(session.current, (current) => Option.filter(Option.some(shipped), (one) => one.identity === current)),
       })
+      if (clientJournal.enabled && options.hydrate !== undefined) {
+        const currentUrl = navigation.currentUrl()
+        const href = currentUrl.pathname + currentUrl.search
+        const at = yield* Clock.currentTimeMillis
+        if (Option.isNone(payload)) {
+          clientJournal.record({ _tag: "HydrationDecided", seq: 0, at, render: "", href, adopted: false, reason: "no-payload", entries: 0, pending: 0, origin: "client" })
+        } else {
+          const shipped = payload.value
+          const adopted = Option.isSome(adopt)
+          const reason = adopted ? "adopted" : !shipped.rendered ? "not-rendered" : "session-mismatch"
+          clientJournal.record({
+            _tag: "HydrationDecided",
+            seq: 0,
+            at,
+            render: shipped.render,
+            href: shipped.href,
+            adopted,
+            reason,
+            entries: shipped.entries.length,
+            pending: shipped.pending.length,
+            origin: "client",
+          })
+        }
+      }
       yield* Outlet.mount(router, root, views, {
         adopt: Option.getOrUndefined(adopt),
         ...defaults.fallbacksOf(app.screens),

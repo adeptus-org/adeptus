@@ -1,10 +1,11 @@
-import { MutableRef, Option, SubscriptionRef } from "effect"
+import { Effect, MutableRef, Option, SubscriptionRef } from "effect"
 import { Page } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
 import type { Catalog, Facet, ProductSummary } from "./data"
-import { CatalogLayout } from "./services"
-import type { CatalogMode as Mode, GalleryArtwork, GalleryImage } from "./services"
-import type { ArtPosition, Camera, FloorMemory } from "./floor-memory"
+import { CatalogLayout, GalleryArtwork } from "./services"
+import type { CatalogMode as Mode, GalleryImage } from "./services"
+import { FloorMemory } from "./floor-memory"
+import type { ArtPosition, Camera } from "./floor-memory"
 
 type El = Page.TemplateUI["el"]
 type UI = Page.TemplateUI
@@ -60,20 +61,13 @@ function filters(ui: UI, data: Catalog, url: URL, title: string) {
 
 // Projected inventory and its HTTP confirmation usually describe identical objects.
 // Retain controls and pointer bindings across those two native template updates.
-// Each ref closes over the layout service of its level: kept apart by it, so a level
-// built again (another session) is never handed a ref of the one that went.
-const catalogRefs = new WeakMap<Layout, Map<string, NonNullable<Page.TemplateAttributes["ref"]>>>()
-function catalogRef(layout: Layout, memory: Memory, href: string, products: Catalog["products"]) {
-  const refs = catalogRefs.get(layout) ?? new Map<string, NonNullable<Page.TemplateAttributes["ref"]>>()
-  catalogRefs.set(layout, refs)
-  const signature = JSON.stringify([href, products])
-  const previous = refs.get(signature)
-  if (previous) return previous
-  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (node, tools, signal) => mountCatalog(node, tools, signal, href, layout, memory)
-  refs.set(signature, ref)
-  if (refs.size > 40) refs.delete(refs.keys().next().value!)
-  return ref
-}
+const catalogRef = Page.ref<HTMLElement, { readonly href: string; readonly signature: string }>()(
+  Effect.fnUntraced(function*(node, { href }, tools, signal) {
+    const layout = yield* CatalogLayout
+    const memory = yield* FloorMemory
+    mountCatalog(node, tools, signal, href, layout, memory)
+  }),
+)
 
 function floorWorld(el: El, data: Catalog, title: string, total: string, section: string | undefined, includeCollections: boolean) {
   const products = data.products.flatMap((item, index) => {
@@ -104,7 +98,7 @@ const ModeButtons = Page.component({ uses: { layout: CatalogLayout }, follows: (
         "aria-pressed": String(choice === mode), on: { click: () => layout.choose(choice) } },
         el("i", { class: "sy-mode-icon sy-icon-" + choice, "aria-hidden": "true" }), choice === "surface" ? "Surface" : "Rows"))))
 
-export function catalogView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout, memory: Memory): Page.TemplateElement<CatalogLayout> {
+export function catalogView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout) {
   const { el } = ui
   // What the level holds now: a server draws the surface, a browser what the shopper left.
   const shown = SubscriptionRef.getUnsafe(layout.mode)
@@ -119,7 +113,7 @@ export function catalogView(data: Catalog, url: URL, ui: Page.TemplateUI, layout
   const rest = data.products.filter(item => !families.has(item.collection))
   if (rest.length) groups.push({ slug: "other", name: "Other objects", count: rest.length, items: rest })
   return el("section", { class: "sy-catalog", "data-mode": shown, "data-catalog-theme": slug ?? section ?? "all",
-    ref: catalogRef(layout, memory, url.pathname + url.search, data.products) },
+    ref: catalogRef({ href: url.pathname + url.search, signature: JSON.stringify(data.products) }) },
     el("div", { class: "sy-toolbar" }, filters(ui, data, url, facet || section === "stickers" ? title : "All objects"),
       ModeButtons(ui, {})),
     ui.when(count > 0, () => el("div", { class: "sy-floor", tabindex: 0, role: "region", "aria-label": title + ". Drag or use arrow keys to explore. Use plus and minus to zoom." },
@@ -243,22 +237,19 @@ function floorPainter(floor: HTMLElement, world: HTMLElement, sheet: HTMLElement
   }
 }
 
-// The backdrop's ref closes over its scene's gallery and the shop's memory: one for each
-// scene, the same for every drawing of it.
-const backdropRefs = new WeakMap<Gallery, NonNullable<Page.TemplateAttributes["ref"]>>()
-function backdropRef(memory: Memory, gallery: Gallery) {
-  const kept = backdropRefs.get(gallery)
-  if (kept) return kept
-  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (node, tools, signal) => mountProductBackdrop(node, tools, signal, memory, gallery)
-  backdropRefs.set(gallery, ref)
-  return ref
-}
+const backdropRef = Page.ref<HTMLDivElement>()(
+  Effect.fnUntraced(function*(node, tools, signal) {
+    const memory = yield* FloorMemory
+    const gallery = yield* GalleryArtwork
+    mountProductBackdrop(node, tools, signal, memory, gallery)
+  }),
+)
 
-export function productBackdrop(data: Catalog, ui: UI, memory: Memory, gallery: Gallery, initialSlug?: string): Page.TemplateElement {
+export function productBackdrop(data: Catalog, ui: UI, initialSlug?: string) {
   const { el } = ui
   const initial = Option.fromNullishOr(data.products.find(item => item.slug === initialSlug))
   const total = data.products.length + (data.products.length === 1 ? " object" : " objects")
-  return el("div", { class: "sy-catalog sy-product-backdrop", inert: true, "aria-hidden": "true", ref: backdropRef(memory, gallery) },
+  return el("div", { class: "sy-catalog sy-product-backdrop", inert: true, "aria-hidden": "true", ref: backdropRef() },
     el("div", { class: "sy-floor" }, floorWorld(el, data, "Supply floor", total, undefined, true),
       el("span", { class: "sy-camera-focus" },
         ui.option(initial, first => el("img", { class: "sy-first-art", src: first.image, alt: "", fetchpriority: "high" })))))
@@ -651,32 +642,35 @@ function mountCatalog(root: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   floor.addEventListener("dragstart", event => event.preventDefault(), abort)
 }
 
-export function stickerView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout, memory: Memory): Page.TemplateElement<CatalogLayout> {
+const stickerDialogRef = Page.ref<HTMLDialogElement>()((dialog, tools, signal) =>
+  Effect.sync(() => {
+    const frame = requestAnimationFrame(() => {
+      if (!dialog.isConnected || signal.aborted) return
+      dialog.close()
+      dialog.showModal()
+    })
+    signal.addEventListener("abort", () => { cancelAnimationFrame(frame); if (dialog.open) dialog.close() }, { once: true })
+    dialog.addEventListener("cancel", event => {
+      event.preventDefault()
+      tools.navigate("/")
+    }, { signal })
+    dialog.addEventListener("click", event => {
+      if (event.target !== dialog) return
+      const bounds = dialog.getBoundingClientRect()
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+        tools.navigate("/")
+      }
+    }, { signal })
+  }))
+
+export function stickerView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout) {
   const { el } = ui
   const decals = data.products.filter(product => product.collection === "stickers")
   return el("div", { class: "sy-sticker-scene" },
-    el("div", { inert: true, "aria-hidden": "true" }, catalogView(data, new URL("/", url), ui, layout, memory)),
+    el("div", { inert: true, "aria-hidden": "true" }, catalogView(data, new URL("/", url), ui, layout)),
     el("a", { class: "sy-sticker-scrim", href: "/", "aria-label": "Close stickers", tabindex: -1 }),
     el("dialog", { open: true, class: "sy-sticker-folder", "aria-labelledby": "stickers-heading",
-      ref(dialog, tools, signal) {
-        const frame = requestAnimationFrame(() => {
-          if (!dialog.isConnected || signal.aborted) return
-          dialog.close()
-          dialog.showModal()
-        })
-        signal.addEventListener("abort", () => { cancelAnimationFrame(frame); if (dialog.open) dialog.close() }, { once: true })
-        dialog.addEventListener("cancel", event => {
-          event.preventDefault()
-          tools.navigate("/")
-        }, { signal })
-        dialog.addEventListener("click", event => {
-          if (event.target !== dialog) return
-          const bounds = dialog.getBoundingClientRect()
-          if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
-            tools.navigate("/")
-          }
-        }, { signal })
-      } },
+      ref: stickerDialogRef() },
       el("header", { class: "sy-folder-head" }, el("div", {},
         el("p", {}, "Collection"), el("h1", { id: "stickers-heading" }, "Stickers")),
         el("a", { href: "/", class: "sy-folder-close", "aria-label": "Close stickers" }, "Close ×")),

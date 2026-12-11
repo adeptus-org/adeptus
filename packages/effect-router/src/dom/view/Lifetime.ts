@@ -17,6 +17,8 @@ export interface Lifetime {
   readonly onEnd: (stop: () => void) => void
   /** Ends when it does: what an Effect of the view's is raced against. */
   readonly ended: Effect.Effect<void>
+  /** Aborts when any of this lifetime's signals aborts. */
+  readonly signal: AbortSignal
 }
 
 export const lifetime = (view: AbortSignal, shorter: ReadonlyArray<AbortSignal>): Lifetime => {
@@ -30,5 +32,6 @@ export const lifetime = (view: AbortSignal, shorter: ReadonlyArray<AbortSignal>)
       for (const one of all.slice(1)) one.addEventListener("abort", stop, { once: true, signal: view })
     },
     ended: Effect.raceAllFirst(all.map(aborted)),
+    signal: all.length === 1 ? view : AbortSignal.any(all),
   }
 }

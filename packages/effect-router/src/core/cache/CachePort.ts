@@ -62,6 +62,19 @@ export interface CacheSession {
  * load commits to it, what makes its keys old and who hears of it, by session. Its
  * implementations say what it keeps (`Store.layerMemory`: memory and a storage).
  */
+/** Read-only snapshot of a single cache entry for devtools and diagnostics. */
+export interface CacheEntrySnapshot {
+  readonly key: string
+  readonly stale: boolean
+  readonly freshLeftMillis: number
+  readonly usableLeftMillis: number | null
+  readonly builtFrom: ReadonlyArray<string>
+  readonly dependents: ReadonlyArray<string>
+  readonly families: ReadonlyArray<string>
+  readonly retained: boolean
+  readonly version: string
+}
+
 /** What a read asks of the cache: the session it pins, what it holds now, and the
  * contract a value is read back with. */
 export interface CacheReads {
@@ -71,6 +84,10 @@ export interface CacheReads {
   readonly knows: (key: string) => boolean
   readonly holds: (key: string, schema?: Codec) => Effect.Effect<boolean>
   readonly version: (key: string) => Effect.Effect<string>
+  /** Optional read-only snapshot of all entries and their dependency graph (devtools). */
+  readonly inspect?: Effect.Effect<ReadonlyArray<CacheEntrySnapshot>>
+  /** Optional simulation of which keys would expire in cascade if `names` were invalidated. */
+  readonly dependentsOf?: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
 }
 
 /** What changes what it holds: the app's own writes, expiry, and a move to another session. */

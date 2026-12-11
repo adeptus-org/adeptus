@@ -3,6 +3,7 @@ import type { Cache } from "../core/cache/CachePort"
 import type { Loads } from "../core/loads/Loads"
 import type { AnyRoute } from "../core/route/Route"
 import type { RouterState } from "../core/router/screen/State"
+import type { ConfigInput } from "../screen/PublicConfig"
 
 /** The HTTP response settings of a handler. The document it writes in is the
  * `DocumentShell` the server provides. */
@@ -24,10 +25,16 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * the client loads it. Twice this, the request's scope (its `requestLayer`
    * included) is closed even if nobody reads or cancels the body. */
   readonly streamTimeout?: Duration.Input
+  /** Typed public configuration shipped inside the SSR payload (`PublicConfig.Service`),
+   * either static or derived per `Request`. Decoded on the client with the same `Schema`. */
+  readonly config?: ConfigInput | ((request: Request) => ConfigInput)
   /** The cache each request reads through: built anew for every request, over the
    * loads in flight the handler adds (`Loads`, which a cache may need). One that keeps
    * nothing by default; `Cache.memory` of `effect-router/cache` keeps what one request
    * reads for the rest of it. One that fails to be built answers the request with a
    * 500; what else it needs, the handler needs. */
   readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
+  /** Development-only: ship this request's server `RouterJournal` events in the SSR
+   * payload so browser devtools can render a unified Server → Hydration → Client timeline. */
+  readonly includeJournal?: boolean
 }

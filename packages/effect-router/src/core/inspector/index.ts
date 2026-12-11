@@ -1,2 +1,12 @@
-/** The way into a router for a tool (devtools, a test): its handle, by `RouterInspector`. */
-export * from "./Inspector"
+export {
+  CacheEntryInfo,
+  OptimisticOverlayInfo,
+  RouteLevelInfo,
+  RouterInspectionSnapshot,
+  RouterInspector,
+  StateDiffEntry,
+  noop,
+} from "./Inspector"
+export type { RouterHandle, RouterPainter } from "./Inspector"
+export { ChaosError, ChaosRule, ChaosTarget, HeldCall, RouterChaos, layer as chaosLayer, make as makeChaos, noop as noopChaos } from "./Chaos"
+export type { ChaosController } from "./Chaos"

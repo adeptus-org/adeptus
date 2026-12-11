@@ -23,13 +23,13 @@ const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState
 /** What each view is handed: the router's tools, with the document of `Dom`. */
 export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
   router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot" | "store" | "services">,
-  run: (job: Effect.Effect<unknown, unknown>) => unknown,
+  run: (job: Effect.Effect<unknown, unknown>, options?: Effect.RunOptions) => unknown,
 ) {
   const dom = yield* Dom
   /** Runs what a view asks for. Nobody waits for its fiber, so its failure (a change
    * that throws, say) is logged instead of lost. */
-  const ask = (message: string, effect: Effect.Effect<unknown, unknown>) =>
-    run(Effect.tapCauseIf(effect, (cause) => !Cause.hasInterruptsOnly(cause), (cause) => Effect.logError(message, cause)))
+  const ask = (message: string, effect: Effect.Effect<unknown, unknown>, options?: Effect.RunOptions) =>
+    run(Effect.tapCauseIf(effect, (cause) => !Cause.hasInterruptsOnly(cause), (cause) => Effect.logError(message, cause)), options)
   const tools = (href: string, own: Listeners<Rt>, signal = own.lifetime.signal): ViewTools => {
     /** Until the view ends, or the element these tools were handed to, or `until`. */
     const during = (until?: AbortSignal) => lifetime(own.lifetime.signal, [signal, ...Option.toArray(Option.fromNullishOr(until))])
@@ -42,9 +42,10 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
         watch.tell(router.snapshot())
         life.onEnd(() => { own.watches.delete(watch) })
       })
-    /** An Effect of the view's, interrupted when what it is for ends. */
+    /** An Effect of the view's, interrupted when what it is for ends. Passing `signal`
+     * directly avoids a `raceFirst` fork so synchronous setup runs in the current tick. */
     const whileLasts = (life: Lifetime, message: string, effect: Effect.Effect<unknown, unknown>) =>
-      life.while(() => { ask(message, Effect.raceFirst(effect, life.ended)) })
+      life.while(() => { ask(message, effect, { signal: life.signal }) })
     // The address of the screen on display, as it is asked for: the same URL while the
     // screen stays at it. A view drawn before its screen is published reads its own.
     const at = MutableRef.make(new URL(href, dom.base()))

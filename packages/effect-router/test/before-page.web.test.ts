@@ -26,18 +26,22 @@ it("the page that goes and the layout that stays are told before the document ch
     const told: Array<string> = []
     const root = document.createElement("main")
     const seen = () => root.querySelector("h1")?.textContent
+    const watchBefore = Page.ref<HTMLElement, "shell" | "list" | "item">()(
+      (_element, who, tools) =>
+        Effect.sync(() => {
+          tools.beforePage((next) => {
+            if (who === "shell") told.push(`shell: ${next.routeId} ${next.href}, showing ${seen()}`)
+            else if (who === "list") told.push(`list: ${next.routeId} ${String(next.params["id"])}, showing ${seen()}`)
+            else told.push(`item: ${next.routeId}, showing ${seen()}`)
+          })
+        }),
+    )
     const site = WebRouter.define({
       router: routerOf([{ path: "/", layout: shell, children: [{ path: "list", route: list }, { path: "items/:id", route: item }] }]),
       pages: {
-        shell: { views: { ready: Page.template(shell, (_page, ui) => ui.el("div", {
-          ref: (_element, tools) => tools.beforePage((next) => { told.push(`shell: ${next.routeId} ${next.href}, showing ${seen()}`) }),
-        }, ui.el("main", { "data-router-outlet": "" }))) } },
-        list: { views: { ready: Page.template(list, (_page, ui) => ui.el("h1", {
-          ref: (_element, tools) => tools.beforePage((next) => { told.push(`list: ${next.routeId} ${String(next.params["id"])}, showing ${seen()}`) }),
-        }, "List ")) } },
-        item: { views: { ready: Page.template(item, (page, ui) => ui.el("h1", {
-          ref: (_element, tools) => tools.beforePage((next) => { told.push(`item: ${next.routeId}, showing ${seen()}`) }),
-        }, `Item ${page.params.id}`)) } },
+        shell: { views: { ready: Page.template(shell, (_page, ui) => ui.el("div", { ref: watchBefore("shell") }, ui.el("main", { "data-router-outlet": "" }))) } },
+        list: { views: { ready: Page.template(list, (_page, ui) => ui.el("h1", { ref: watchBefore("list") }, "List ")) } },
+        item: { views: { ready: Page.template(item, (page, ui) => ui.el("h1", { ref: watchBefore("item") }, `Item ${page.params.id}`)) } },
       },
     })
     const mounted = yield* built(Layer.provide(

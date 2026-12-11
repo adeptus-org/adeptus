@@ -31,13 +31,13 @@ const fixture = (resources: Props["resources"]) => {
     dataKey: route.cacheKey({ params: {}, url }), under: { routeId: route.id, href: "/", params: {} },
     href: () => "/", onUpdate: (run) => { update = run },
     linkState: () => {}, navigate: () => {}, back: () => {}, forward: () => {}, urlAt: () => Option.none(), actionState: () => {}, submitState: () => {}, onPage: () => {}, beforePage: () => undefined,
-    retryResource: () => undefined, run: () => undefined, follow: () => undefined, services: Context.empty(), store: { update: () => {}, invalidate: () => {} },
+    retryResource: () => undefined, run: (effect) => void Effect.runFork(effect, { signal: controller.signal }), follow: () => undefined, services: Context.empty(), store: { update: () => {}, invalidate: () => {} },
   }
   return { props, update: (next: Props["resources"], data = props.data) => update({ ...props, data, resources: next }), close: () => controller.abort() }
 }
 const loading = { _tag: "Loading" } as const
 /** A template written by a server's render, as the server router asks for it. */
-const rendered = <P>(view: TemplateView<P, unknown>, props: P, render: string) => Result.getOrThrow(renderTemplate(view, props, {
+const rendered = <P>(view: TemplateView<P, unknown, unknown>, props: P, render: string) => Result.getOrThrow(renderTemplate(view, props, {
   render: RenderId.make(render), scope: viewScope("page", Option.some("template")),
   slots: { outlet: Option.none(), frame: Option.none() },
 }))
@@ -125,9 +125,9 @@ it("escapes the payload of a late region, and rejects unsupported nested stream 
 it("repairs stale attributes, preserves a draft until its declared value changes, and replaces ref callbacks", () => {
   const calls: string[] = []
   const client = fixture({ left: loading, right: loading })
-  const view = Page.template(route, (page, { el }) => el("div", {}, el("input", { type: "search", value: page.data, ref(node, _, signal) {
-    node.addEventListener("change", () => calls.push(page.data), { signal })
-  } }), el("input", { type: "checkbox", checked: page.data === "new" })))
+  const onChange = Page.ref<HTMLInputElement, string>()((node, value, _tools, signal) =>
+    Effect.sync(() => { node.addEventListener("change", () => calls.push(value), { signal }) }))
+  const view = Page.template(route, (page, { el }) => el("div", {}, el("input", { type: "search", value: page.data, ref: onChange(page.data) }), el("input", { type: "checkbox", checked: page.data === "new" })))
   document.body.innerHTML = rendered(view, client.props, "test").html
   const root = document.body.firstElementChild!
   const input = root.querySelector<HTMLInputElement>("input[type=search]")!
@@ -156,11 +156,13 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
   const page = Route.define({ id: "detail", load: () => Route.query(title, {}) })
   const sibling = Route.define({ id: "settings", load: () => Effect.succeed("settings") })
   const announced: string[] = []
+  const announce = Page.ref<HTMLElement, string>()((_node, value, tools) =>
+    Effect.sync(() => { tools.onPage(info => announced.push(value + ":" + info.routeId)) }))
   const app = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: page, children: [{ path: "settings", route: sibling }] }]),
     pages: {
       outer: { views: { ready: Page.template(layout, (p, { el, when }) =>
-        el("section", { ref(_, tools) { tools.onPage(info => announced.push(p.data + ":" + info.routeId)) } },
+        el("section", { ref: announce(p.data) },
           el("textarea", {}), when(p.data === "updated", () => el("main", {}, "updated")), el("main", { "data-router-outlet": "" }))) } },
       detail: { views: {
         frame: Page.screen((_, { el }) => el("article", { "data-router-slot": "" })),

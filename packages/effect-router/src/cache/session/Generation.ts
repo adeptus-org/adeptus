@@ -1,12 +1,13 @@
-import { Context, Effect, Layer, Option, PubSub, Ref } from "effect"
+import { Context, Effect, HashMap, Layer, Option, PubSub, Ref } from "effect"
 import type { Scope } from "effect"
 import type { Clock, Random } from "effect"
 import type { KeyValueStore, Persistence } from "effect/persistence"
-import type { CacheSession, CacheShape } from "../../core/cache/CachePort"
+import type { CacheEntrySnapshot, CacheSession, CacheShape } from "../../core/cache/CachePort"
 import type { LoadSession } from "../../core/loads/Loads"
 import type { Codec, ExpiryBatch } from "../../core/cache/CacheContract"
 import * as Collection from "./Collection"
 import * as Contracts from "./Contracts"
+import { dependentsOf, retainedInputs } from "./Dependencies"
 import * as Entries from "./Entries"
 import * as Expiry from "./Expiry"
 import { ending, fits, fitting, remaining } from "./Held"
@@ -115,6 +116,55 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
     version: durable.version,
     expire: expiry.expire,
     dependencies: (name) => Effect.map(Ref.get(state), (s) => [...readsOf(s, name).keys()]),
+    inspect: Effect.map(Ref.get(state), (s): ReadonlyArray<CacheEntrySnapshot> => {
+      const at = now()
+      const retains = (key: string) => {
+        for (const consumer of consumers) if (consumer(key)) return true
+        return false
+      }
+      const retained = retainedInputs(s, retains)
+      const active = new Set<string>()
+      for (const [key] of s.entries) if (retains(key) || retained.has(key)) active.add(key)
+      const reverse = new Map<string, Array<string>>()
+      for (const [parent, reads] of s.builtFrom) {
+        for (const child of reads.keys()) {
+          const list = reverse.get(child)
+          if (list) list.push(parent)
+          else reverse.set(child, [parent])
+        }
+      }
+      const result: Array<CacheEntrySnapshot> = []
+      for (const [key, entry] of s.entries) {
+        if (Option.isNone(entry.held)) continue
+        const held = entry.held.value
+        if (at >= held.usableUntil) continue
+        const left = remaining(held, at)
+        const builtFrom = [...readsOf(s, key).keys()]
+        const families = Option.getOrElse(HashMap.get(s.queryFamilies, key), () => [])
+        result.push({
+          key,
+          stale: at >= held.freshUntil,
+          freshLeftMillis: Math.max(0, Math.round(left.freshFor)),
+          usableLeftMillis: left.usableFor === null ? null : Math.max(0, Math.round(left.usableFor)),
+          builtFrom,
+          dependents: reverse.get(key) ?? [],
+          families: [...families],
+          retained: retains(key) || retained.has(key),
+          version: held.version,
+        })
+      }
+      return result.sort((a, b) => a.key.localeCompare(b.key))
+    }),
+    dependentsOf: (names) =>
+      Effect.map(Ref.get(state), (s): ReadonlyArray<string> => {
+        const retains = (key: string) => {
+          for (const consumer of consumers) if (consumer(key)) return true
+          return false
+        }
+        const active = new Set<string>()
+        for (const [key] of s.entries) if (retains(key)) active.add(key)
+        return [...dependentsOf(s, names, active)].sort()
+      }),
     dependOn: (name, reads) => exclusively(Effect.gen(function*() {
       yield* Ref.update(state, (s) => withReads(s, name, reads))
       if (!(yield* readsCurrent(reads))) yield* expiry.expireLocked([name], "dependency")

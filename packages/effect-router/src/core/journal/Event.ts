@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { NavigationId, RouteId, RunId } from "../Ids"
-import { NavigationKind } from "../../navigation/Navigation"
+import { NavigationKind } from "../Navigation"
 
 /**
  * What the router tells a journal, one event at a time: each is a Schema, so a sink can
@@ -16,6 +16,8 @@ const told = {
   /** The span it happened in, if any: where a trace shows it. */
   traceId: Schema.optionalKey(Schema.String),
   spanId: Schema.optionalKey(Schema.String),
+  /** Where the event was written: absent or `"client"` in the browser, `"server"` when carried from SSR. */
+  origin: Schema.optionalKey(Schema.Literals(["server", "client"])),
 }
 
 /** Who asked for a navigation: the reader or the app (`user`: a link, Back,
@@ -94,7 +96,73 @@ export const KeysExpired = Schema.TaggedStruct("KeysExpired", {
   keys: Schema.Array(Schema.String),
 })
 
-export const RouterEvent = Schema.Union([NavigationStarted, NavigationEnded, LoaderStarted, LoaderEnded, ActionRun, KeysExpired])
+/** A route's data read was satisfied by the cache without calling its loader. */
+export const CacheHit = Schema.TaggedStruct("CacheHit", {
+  ...told,
+  route: RouteId,
+  key: Schema.String,
+  stale: Schema.Boolean,
+})
+
+/** A route's guards ran (or were reused from an already-mounted layout). */
+export const GuardOutcomeKind = Schema.Literals(["allow", "redirect", "refuse", "reused"])
+export type GuardOutcomeKind = typeof GuardOutcomeKind.Type
+
+export const GuardEvaluated = Schema.TaggedStruct("GuardEvaluated", {
+  ...told,
+  route: RouteId,
+  href: Schema.String,
+  outcome: GuardOutcomeKind,
+  target: Schema.optionalKey(Schema.String),
+})
+
+/** An optimistic overlay on a cache key was applied, settled, replaced by a newer load, or failed to recompose. */
+export const OptimisticPhase = Schema.Literals(["apply", "keep", "takeBack", "replaced", "failed"])
+export type OptimisticPhase = typeof OptimisticPhase.Type
+
+export const OptimisticUpdated = Schema.TaggedStruct("OptimisticUpdated", {
+  ...told,
+  run: RunId,
+  key: Schema.String,
+  phase: OptimisticPhase,
+  depth: Schema.Int,
+  epoch: Schema.Int,
+})
+
+/** The client decided whether to adopt the server's shipped SSR payload for the first screen. */
+export const HydrationDecided = Schema.TaggedStruct("HydrationDecided", {
+  ...told,
+  render: Schema.String,
+  href: Schema.String,
+  adopted: Schema.Boolean,
+  reason: Schema.String,
+  entries: Schema.Int,
+  pending: Schema.Int,
+})
+
+/** A guarded route level's scope was opened, reused, or closed. */
+export const ScopeAction = Schema.Literals(["opened", "reused", "closed"])
+export type ScopeAction = typeof ScopeAction.Type
+
+export const ScopeChanged = Schema.TaggedStruct("ScopeChanged", {
+  ...told,
+  route: RouteId,
+  action: ScopeAction,
+})
+
+export const RouterEvent = Schema.Union([
+  NavigationStarted,
+  NavigationEnded,
+  LoaderStarted,
+  LoaderEnded,
+  ActionRun,
+  KeysExpired,
+  CacheHit,
+  GuardEvaluated,
+  OptimisticUpdated,
+  HydrationDecided,
+  ScopeChanged,
+])
 export type RouterEvent = typeof RouterEvent.Type
 
 /** An event as a piece of the router writes it: the writer numbers and times it. */

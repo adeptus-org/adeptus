@@ -20,6 +20,7 @@ export function render(request: Request, template: string, transport?: ApiTransp
     cache: Cache.memory,
     requestLayer: request => servicesForRequest(request, transport),
     status: statusForScreen,
+    includeJournal: true,
   })
   return Effect.runPromise(handle(request).pipe(Effect.provide(Layer.merge(DocumentShell.layer(template), Templates.layer))))
 }

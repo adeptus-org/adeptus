@@ -12,6 +12,7 @@ import { Lifetimes, owned } from "../session/Generations"
 import { BranchServices } from "../session/Branches"
 import { JournalWriter } from "../../journal/Writer"
 import * as Json from "../../journal/Json"
+import { RouterChaos } from "../../inspector/Chaos"
 import { RecordedAnswers } from "../../replay/Answers"
 import type { Found, LoadErrorData } from "../screen/State"
 
@@ -25,6 +26,7 @@ export const make = Effect.gen(function*() {
   const { runLoad, branchesOf, borrow } = yield* BranchServices
   const journal = yield* JournalWriter
   const answers = yield* RecordedAnswers
+  const chaos = yield* RouterChaos
   /** Reads a key through the store, with the loader's services and an abort
    * signal for it, and its failures as the route's typed load errors. */
   const readKey = (read: KeyRead, force: boolean): ReturnType<typeof readMade> => Option.match(read.keyError, {
@@ -108,6 +110,7 @@ export const make = Effect.gen(function*() {
           cache,
           respond,
         }))
+    let loaded = false
     return readKey({
       owner: found,
       key,
@@ -116,7 +119,13 @@ export const make = Effect.gen(function*() {
       // What it reads (a load of its own, or a query built from others): the store
       // hears it, so a later change to one of them makes this old, and it is
       // kept for no longer than they are (`no-store` in one: by nobody).
-      load: (signal) => journal.loader(found.route.id, key, codec)(recorded(signal)),
+      load: (signal) => {
+        loaded = true
+        const effect = chaos.enabled
+          ? chaos.intercept("loader", found.route.id, key)(recorded(signal))
+          : recorded(signal)
+        return journal.loader(found.route.id, key, codec)(effect)
+      },
       schema: codec,
       failure: Option.getOrUndefined(query),
       freshness: timed.freshness,
@@ -127,7 +136,13 @@ export const make = Effect.gen(function*() {
           onNone: () => found.route.tagsOf(found.params, data, found.search),
           onSome: queryTags,
         }),
-    }, force).pipe(Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }))
+    }, force).pipe(
+      Effect.tap((answer) =>
+        loaded
+          ? Effect.void
+          : journal.write({ _tag: "CacheHit", route: found.route.id, key, stale: answer.lifetime.freshFor <= 0 })),
+      Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }),
+    )
   }
   return { readKey, read }
 })

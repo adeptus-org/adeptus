@@ -20,23 +20,29 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
 const list = Route.define({ id: "list", load: () => Effect.succeed("list") })
 const item = Route.define({ id: "item", load: () => Effect.succeed("item") })
 
+const forwardRef = Page.ref<HTMLButtonElement>()((button, tools) =>
+  Effect.sync(() => { button.addEventListener("click", () => tools.forward(), { signal: tools.signal }) }))
+
+const closeRef = Page.ref<HTMLButtonElement>()((button, tools) =>
+  Effect.sync(() => {
+    button.dataset.from = Option.match(tools.urlAt(-1), { onNone: () => "nowhere", onSome: (url) => url.pathname })
+    button.addEventListener("click", () =>
+      Option.match(Option.filter(tools.urlAt(-1), (url) => url.pathname === "/"), {
+        onSome: () => tools.back(),
+        onNone: () => tools.navigate("/", { history: "replace" }),
+      }), { signal: tools.signal })
+  }))
+
 /** A page with a link that closes it: back to the list, when the reader came from it. */
 const site = WebRouter.define({
   router: routerOf([{ path: "/", route: list }, { path: "/item", route: item }]),
   pages: {
     list: { views: { ready: Page.template(list, (_page, ui) => ui.el("div", {},
       ui.el("a", { href: "/item" }, "Open"),
-      ui.el("button", { type: "button", "data-again": "", ref: (button, tools) => button.addEventListener("click", () => tools.forward(), { signal: tools.signal }) }, "Again"))) } },
+      ui.el("button", { type: "button", "data-again": "", ref: forwardRef() }, "Again"))) } },
     item: { views: { ready: Page.template(item, (_page, ui) => ui.el("button", {
       type: "button",
-      ref: (button, tools) => {
-        button.dataset.from = Option.match(tools.urlAt(-1), { onNone: () => "nowhere", onSome: (url) => url.pathname })
-        button.addEventListener("click", () =>
-          Option.match(Option.filter(tools.urlAt(-1), (url) => url.pathname === "/"), {
-            onSome: () => tools.back(),
-            onNone: () => tools.navigate("/", { history: "replace" }),
-          }), { signal: tools.signal })
-      },
+      ref: closeRef(),
     }, "Close")) } },
   },
 })

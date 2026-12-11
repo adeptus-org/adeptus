@@ -3,8 +3,8 @@
  * the server writes as HTML and the browser builds as elements. A leaf: the writers
  * (`TemplateHtml`, `TemplateDom`) and the template (`Template`) all read it.
  */
-import { Option, Predicate, Schema } from "effect"
-import type { Effect, Result } from "effect"
+import { Equal, Option, Predicate, Schema } from "effect"
+import type { Effect, Result, Scope } from "effect"
 import type { InvalidTemplate } from "./errors"
 import type { ViewTools } from "../../dom/DomView"
 import type { RegionWriter } from "../view/ViewRenderer"
@@ -30,10 +30,50 @@ export type AttributeName = typeof AttributeName.Type
 
 // What only the browser uses ------------------------------------------------------
 
-/** Called once an element is in the document, with its view's tools and a signal that
- * ends with the element (or with the view). Browser-only work belongs here. */
-export type Ref = ElementRef<AnyElement>
-/** Event listeners by event name. */
+/** A bound element ref created by `Page.ref(...)`: carries its module-level definition
+ * identity, explicit capture values (compared field-by-field with `Equal.equals`), and
+ * the scoped Effect that runs while the element is mounted in the browser. */
+export interface RefBinding<in E extends AnyElement = AnyElement, out C = never> {
+  readonly _tag: "RefBinding"
+  /** Module-level definition identity: compared by reference (`===`). */
+  readonly definition: object
+  /** Explicit capture values: compared shallowly field-by-field with `Equal.equals`. */
+  readonly capture: unknown
+  /** Runs inside the element's `Scope` with the level's services. */
+  readonly run: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, Scope.Scope>
+  /** Phantom type for browser-only services required by this ref. */
+  readonly "~clientNeeds"?: () => C
+}
+
+/** A bound element ref as the DOM mounter hears it. */
+export type Ref = RefBinding<AnyElement, unknown>
+
+export const isRefBinding = (value: unknown): value is Ref =>
+  Predicate.isTagged(value, "RefBinding") && Predicate.hasProperty(value, "run") && Predicate.isFunction(value.run)
+
+const isPlainRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  Predicate.isObject(value) && !Array.isArray(value)
+
+const sameCapture = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  if (isPlainRecord(a) && isPlainRecord(b)) {
+    const keysA = Object.keys(a)
+    const keysB = Object.keys(b)
+    if (keysA.length !== keysB.length) return false
+    return keysA.every((key) => Object.hasOwn(b, key) && Equal.equals(a[key], b[key]))
+  }
+  return Equal.equals(a, b)
+}
+
+/** True when two refs name the same module-level definition with equal captures. */
+export const sameRef = (was: Option.Option<Ref>, next: Option.Option<Ref>): boolean => {
+  if (Option.isNone(was) && Option.isNone(next)) return true
+  if (Option.isSome(was) && Option.isSome(next)) {
+    return was.value.definition === next.value.definition && sameCapture(was.value.capture, next.value.capture)
+  }
+  return false
+}
+
 /** What an element does on an event, by the event's name. A handler that returns an
  * Effect has it run by the renderer for as long as its view is on screen (a click that
  * changes a service of its level): one with an error left does not compile. */
@@ -47,10 +87,10 @@ export type Events = Readonly<Record<string, Handler>>
 /** Any element a template makes. */
 export type AnyElement = HTMLElement
 
-/** A ref of an element of its own kind: `el("dialog", { ref })` hands it the dialog.
- * One written for any element is one for a dialog too; one written for a dialog is
- * none for a div. */
-export type ElementRef<E extends AnyElement> = (element: E, tools: ViewTools, signal: AbortSignal) => void
+/** A ref of an element of its own kind: `el("dialog", { ref: dialogRef() })` hands it
+ * the dialog. One written for any element is one for a dialog too; one written for a
+ * dialog is none for a div. */
+export type ElementRef<E extends AnyElement, C = never> = RefBinding<E, C>
 
 /** What an element does on one event, handed that event's own kind. */
 export type ElementHandler<Ev extends Event> = (event: Ev) => void | Effect.Effect<unknown>
@@ -69,7 +109,7 @@ export type ElementEvents =
  * (`createElement(tag)`), and the DOM hands each listener the event its name says, so
  * what the author's types said still holds when they are called.
  */
-export const heardBy = (attrs: { readonly ref?: ElementRef<never> | undefined; readonly on?: ElementEvents | undefined }): Pick<ElementDescription, "ref" | "on"> => ({
+export const heardBy = (attrs: { readonly ref?: ElementRef<never, unknown> | undefined; readonly on?: ElementEvents | undefined }): Pick<ElementDescription, "ref" | "on"> => ({
   ref: Option.map(Option.fromNullishOr(attrs.ref), (ref) => ref as Ref),
   on: (attrs.on ?? {}) as Events,
 })
@@ -93,7 +133,7 @@ export interface Live {
 
 /** A function, which a schema can only say is one. */
 const Handler = Schema.declare((value): value is Handler => Predicate.isFunction(value))
-const RefSchema = Schema.declare((value): value is Ref => Predicate.isFunction(value))
+const RefSchema = Schema.declare(isRefBinding)
 
 /** An element as the writer and the DOM agree on it: its name and attributes checked,
  * with what only the browser uses (`ref`, `on`) beside them. */
