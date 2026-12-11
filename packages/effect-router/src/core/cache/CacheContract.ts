@@ -3,7 +3,7 @@
  * (`CacheRead`), and the stamps and lifetimes both sides agree on. A leaf: the cache
  * port, its keys, the loads and the store all read it, and it reads none of them.
  */
-import { Effect, Option, Schema } from "effect"
+import { Effect, Option, Schema, SchemaGetter } from "effect"
 import type { Fiber } from "effect"
 import type { Freshness } from "./Freshness"
 
@@ -28,12 +28,21 @@ export const CountedVersion = VersionToken.pipe(
 export const CacheSource = Schema.Literals(["network", "cache", "stale-cache", "stored"])
 export type CacheSource = typeof CacheSource.Type
 
+/** Milliseconds a value stays fresh: a finite number on the wire, or `null` for `Infinity`
+ * (fresh until explicitly invalidated), because JSON cannot represent `Infinity`. */
+const FreshFor = Schema.NullOr(Schema.Finite).pipe(
+  Schema.decodeTo(Schema.Number, {
+    decode: SchemaGetter.transform((value) => (value === null ? Number.POSITIVE_INFINITY : value)),
+    encode: SchemaGetter.transform((value) => (value === Number.POSITIVE_INFINITY ? null : value)),
+  }),
+)
+
 /** How much longer a value is fresh, and may be drawn at all (`null`: as long as
  * nothing replaces it), in milliseconds from when it is told: relative, so two
  * machines' clocks never have to agree. */
 export const Lifetime = Schema.Struct({
-  freshFor: Schema.Number,
-  usableFor: Schema.NullOr(Schema.Number),
+  freshFor: FreshFor,
+  usableFor: Schema.NullOr(Schema.Finite),
 })
 export type Lifetime = typeof Lifetime.Type
 

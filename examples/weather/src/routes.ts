@@ -16,7 +16,7 @@ export const overview = Route.define({
   id: "weather-overview",
   load: () => Route.query(CitiesOverview, {}),
   persist: true,
-  commit: "immediate",
+  commit: "when-ready",
 })
 
 export const cityLayout = Route.define({
@@ -33,6 +33,7 @@ export const city = Route.define({
     air: Route.query(AirQualityQuery, params),
   }),
   persist: true,
+  commit: "when-ready",
   actions: ({ action }) => ({
     refresh: action({
       run: ({ params }) =>

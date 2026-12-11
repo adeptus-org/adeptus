@@ -1,4 +1,5 @@
-import { Devtools } from "effect-router/devtools"
+import * as Cache from "effect-router/cache"
+import { Devtools } from "effect-router-devtools"
 import { start } from "effect-router/web"
 import { app } from "./app"
 import { weatherClient } from "./data"
@@ -6,6 +7,7 @@ import { weatherClient } from "./data"
 const mounted = start(app, {
   root: "#view",
   hydrate: true,
+  cache: Cache.memory,
   provide: weatherClient,
   devtools: import.meta.env.DEV ? Devtools.layer({ root: "#view", bridge: import.meta.hot }) : undefined,
 })

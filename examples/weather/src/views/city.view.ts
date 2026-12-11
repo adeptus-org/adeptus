@@ -17,6 +17,7 @@ import {
 import { city, cityLayout, overview } from "../routes"
 import { CityStudioUi, WeatherPrefs, type AtmosphereOverride } from "../services"
 import { weatherGlyph } from "./icons"
+import { linkPendingRef } from "./link-pending"
 
 const ATMOSPHERE_OPTIONS: ReadonlyArray<{ readonly value: AtmosphereOverride; readonly label: string }> = [
   { value: "auto", label: "Auto" },
@@ -104,7 +105,17 @@ const AtmosphericStage = Page.component(
         ui.el(
           "div",
           { class: "hero-top-row" },
-          ui.el("a", { href: props.homeHref, class: "back-link" }, "← Radar global"),
+          ui.el(
+            "a",
+            {
+              href: props.homeHref,
+              class: "back-link",
+              "data-router-link": "back-overview",
+              ref: linkPendingRef({ href: props.homeHref, key: "back-overview" }),
+            },
+            ui.el("span", { class: "back-link-dot", "aria-hidden": "true" }),
+            "← Radar global",
+          ),
           ui.el(
             "div",
             { class: "hero-actions" },

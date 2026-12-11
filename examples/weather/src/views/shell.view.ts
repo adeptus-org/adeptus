@@ -4,6 +4,7 @@ import { CITIES, describeWeather, formatTemp, type CitySummary } from "../domain
 import { city, overview, shell } from "../routes"
 import { WeatherPrefs } from "../services"
 import { weatherGlyph } from "./icons"
+import { linkPendingRef } from "./link-pending"
 
 const UnitSegmentedControl = Page.component(
   {
@@ -87,11 +88,14 @@ const CitySwitcherDialog = Page.component(
           ...CITIES.map((item) => {
             const live = props.cities.find((c) => c.slug === item.slug)
             const desc = describeWeather(live?.code ?? item.fallbackCode, live?.isDay ?? item.fallbackIsDay)
+            const href = props.cityHref(item.slug)
             return ui.el(
               "a",
               {
-                href: props.cityHref(item.slug),
+                href,
                 class: "dialog-city-item",
+                "data-router-link": `dialog-${item.slug}`,
+                ref: linkPendingRef({ href, key: `dialog-${item.slug}` }),
                 on: { click: () => prefs.closeDialog() },
               },
               weatherGlyph(ui, desc.atmosphere, "sm"),
@@ -135,7 +139,12 @@ const CinemaShell = Page.component(
           { class: "topbar-inner" },
           ui.el(
             "a",
-            { href: props.homeHref, class: "brand" },
+            {
+              href: props.homeHref,
+              class: "brand",
+              "data-router-link": "brand-overview",
+              ref: linkPendingRef({ href: props.homeHref, key: "brand-overview" }),
+            },
             ui.el("span", { class: "brand-mark", "aria-hidden": "true" }),
             ui.el(
               "span",

@@ -32,6 +32,7 @@ import type { RegionOverrideMode } from "./Inspect"
  * said as a filter over what it lets through, where it is read: `onlyIf`.
  */
 
+const SVG_NS = "http://www.w3.org/2000/svg"
 const elementOf = (node: Option.Option<Node>): Option.Option<HTMLElement> =>
   Option.filter(node, (one): one is HTMLElement => isElement(one))
 
@@ -159,14 +160,19 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     return node
   }
 
-  /** The element to reconcile: the one there, if it is the same kind of element. */
+  /** The element to reconcile: the one there, if it is the same kind and namespace. */
   const elementFor = (at: Option.Option<Node>, next: ElementDescription): HTMLElement => {
     const candidate = elementOf(at)
     const same = (name: string) => Option.getOrNull(attribute(candidate, name)) === Option.getOrNull(said(next, name))
     const sameControl = !controls.has(next.tag) || ["name", "type", "form"].every(same)
+    const sameNs = (el: Element) => (next.ns === "svg") === (el.namespaceURI === SVG_NS)
     return Option.getOrElse(
-      Option.filter(candidate, (element) => element.localName === next.tag && sameControl && same("data-router-region")),
-      () => document.createElement(next.tag),
+      Option.filter(candidate, (element) => element.localName === next.tag && sameNs(element) && sameControl && same("data-router-region")),
+      () =>
+        Bool.match(next.ns === "svg", {
+          onTrue: () => document.createElementNS(SVG_NS, next.tag) as unknown as HTMLElement,
+          onFalse: () => document.createElement(next.tag),
+        }),
     )
   }
 

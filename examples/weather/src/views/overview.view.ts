@@ -4,6 +4,7 @@ import { describeWeather, formatTemp, formatWind, type CitySummary } from "../do
 import { city, overview } from "../routes"
 import { WeatherPrefs } from "../services"
 import { weatherGlyph } from "./icons"
+import { linkPendingRef } from "./link-pending"
 
 const OverviewStage = Page.component(
   {
@@ -44,13 +45,16 @@ const OverviewStage = Page.component(
         { class: "city-grid" },
         ...props.cities.map((item, idx) => {
           const desc = describeWeather(item.code, item.isDay)
+          const href = props.hrefFor(item.slug)
           return ui.el(
             "a",
             {
-              href: props.hrefFor(item.slug),
+              href,
               class: "city-card",
+              "data-router-link": item.slug,
               "data-atmosphere": desc.atmosphere,
               style: `--stagger: ${idx * 40}ms`,
+              ref: linkPendingRef({ href, key: item.slug }),
             },
             ui.el(
               "div",
