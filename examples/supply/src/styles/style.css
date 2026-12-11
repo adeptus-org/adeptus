@@ -191,35 +191,9 @@ dialog::backdrop {
     transform: translateX(100%);
   }
 }
-#network-panel {
-  padding: 30px;
-  max-width: min(410px, calc(100vw - 24px));
-  border-radius: 8px;
-  box-shadow: 0 18px 70px #14293429;
-}
-#network-panel h2 {
-  margin: 0 30px 26px 0;
-  font-size: 32px;
-  letter-spacing: -0.05em;
-}
-#network-panel form {
-  float: right;
-}
-#network-panel select {
-  display: block;
-  width: 100%;
-  margin: 7px 0;
-  padding: 8px;
-  background: var(--paper);
-}
-#network-panel button,
 .route-notice button {
   padding: 8px 12px;
   border-radius: 3px;
-}
-#network-panel p {
-  min-height: 2.5em;
-  line-height: 1.4;
 }
 #navigation-feedback {
   position: fixed;
@@ -356,27 +330,6 @@ dialog::backdrop {
     animation-duration: 0.01ms !important;
     transition: none !important;
   }
-}
-#signup-panel {
-  padding: 28px;
-  width: min(390px, calc(100vw - 24px));
-  border-radius: 8px;
-}
-#signup-panel h2 {
-  font-size: 30px;
-  letter-spacing: -0.05em;
-  margin: 0 0 24px;
-}
-#signup-panel form[method="dialog"] {
-  float: right;
-}
-#signup-form {
-  display: grid;
-  gap: 8px;
-}
-#signup-panel input,
-#signup-panel button {
-  padding: 8px 12px;
 }
 .catalog-stale {
   position: fixed;

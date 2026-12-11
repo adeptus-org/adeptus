@@ -18,31 +18,6 @@
   <body>
     <div id="view"><!--router-view--></div>
     <div id="navigation-feedback" role="status" hidden></div>
-    <dialog id="signup-panel" aria-labelledby="signup-title">
-      <form method="dialog"><button aria-label="Close mailing list">×</button></form>
-      <h2 id="signup-title">Switchyard mail</h2>
-      <form id="signup-form">
-        <label for="signup-email">Email address</label>
-        <input id="signup-email" name="email" type="email" required placeholder="you@example.com" />
-        <button type="submit">Join the list</button>
-      </form>
-      <p role="status">Demo signup. Email delivery is simulated.</p>
-    </dialog>
-    <dialog id="network-panel" aria-labelledby="network-title">
-      <form method="dialog"><button aria-label="Close network settings">×</button></form>
-      <h2 id="network-title">Network lab</h2>
-      <label for="network-profile">API connection</label>
-      <select id="network-profile">
-        <option value="real">Real network</option>
-        <option value="fast">Fast</option>
-        <option value="slow">High latency</option>
-        <option value="throttled">Limited bandwidth</option>
-        <option value="offline">Service unavailable</option>
-      </select>
-      <label class="include-images"><input id="network-images" type="checkbox" /> Apply to product images too</label>
-      <p id="network-description" role="status">Reading server settings…</p>
-      <button id="cold-load" type="button">Reload this document</button>
-    </dialog>
     <script type="module" src="/src/entry.client.ts"></script>
     <!--router-tail-->
   </body>

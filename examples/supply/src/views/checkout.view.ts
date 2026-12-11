@@ -1,5 +1,9 @@
+import { Page } from "effect-router/web"
 import type { Cart } from "../domain/data"
+import { checkout } from "../routes"
 import { formatPrice, giftFor, type UI } from "./shared"
+
+export const checkoutPage = Page.template(checkout, (page, ui) => checkoutView(page.data, ui))
 
 export function checkoutView(cart: Cart, ui: UI) {
   const { el } = ui

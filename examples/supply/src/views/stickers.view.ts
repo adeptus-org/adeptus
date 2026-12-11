@@ -1,7 +1,8 @@
 import { Effect } from "effect"
 import { Page } from "effect-router/web"
 import type { Catalog } from "../domain/data"
-import type { CatalogLayout } from "../services"
+import { stickers } from "../routes"
+import { CatalogLayout } from "../services"
 import { productTile } from "./catalog-surface"
 import { catalogView } from "./catalog.view"
 
@@ -48,6 +49,14 @@ const stickerDialogRef = Page.ref<HTMLDialogElement>()((dialog, tools, signal) =
     )
   }),
 )
+
+const StickerFloor = Page.component(
+  { uses: { layout: CatalogLayout } },
+  (props: { readonly data: Catalog; readonly url: URL }, { layout }, ui) =>
+    stickerView(props.data, props.url, ui, layout),
+)
+
+export const stickerPage = Page.template(stickers, (page, ui) => StickerFloor(ui, { data: page.data, url: page.url }))
 
 export function stickerView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout) {
   const { el } = ui

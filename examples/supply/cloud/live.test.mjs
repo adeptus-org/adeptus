@@ -60,14 +60,10 @@ test("a direct product document and a cold carousel click cross the API boundary
     }),
     { sameTitle: true, loading: false },
   )
-  await page.getByText("Menu", { exact: true }).click()
-  await page.getByRole("button", { name: "Network lab" }).click()
-  await page.waitForFunction(() => !document.querySelector("#network-profile").disabled)
-  assert.equal(await page.locator("#network-profile").inputValue(), "real")
-  const setting = page.waitForResponse((r) => r.url() === shop + "/api/network" && r.request().method() === "POST")
-  await page.selectOption("#network-profile", "slow")
-  assert.equal((await setting).status(), 200)
-  await page.getByRole("button", { name: "Close network settings" }).click()
+  const setting = await page.request.post(shop + "/api/network", { data: { profile: "slow" } })
+  assert.equal(setting.status(), 200)
+  await page.reload({ waitUntil: "domcontentloaded" })
+  await page.waitForFunction(() => document.documentElement.hasAttribute("data-app-ready"))
   const pending = page.waitForResponse((r) => new URL(r.url()).pathname === detailPath(second.slug))
   const thumbnail = page.locator(`[data-carousel-product="${second.slug}"]`)
   await thumbnail.click({ noWaitAfter: true })

@@ -1,3 +1,6 @@
+import { Page } from "effect-router/web"
+import type { about, faq, terms } from "../routes"
+import { CatalogFloor } from "./catalog.view"
 import { closeOnEscapeRef, fold, type El } from "./shared"
 
 const infoTitles: Readonly<Record<string, string>> = {
@@ -5,6 +8,20 @@ const infoTitles: Readonly<Record<string, string>> = {
   faq: "FAQs",
   "terms-of-service": "Terms of service",
 }
+
+export const infoPage = <R extends typeof about | typeof faq | typeof terms>(route: R) =>
+  Page.template(route, (page, ui) =>
+    ui.el(
+      "div",
+      { class: "sheet-scene" },
+      ui.el(
+        "div",
+        { inert: true, "aria-hidden": "true", class: "sheet-backdrop" },
+        CatalogFloor(ui, { data: page.data, url: new URL("/", page.url) }),
+      ),
+      infoView(route.id, ui.el),
+    ),
+  )
 
 export function infoView(slug: string, el: El) {
   const id = slug.replace(/^\//, "")

@@ -2,12 +2,14 @@ import { Effect, MutableRef, Option, SubscriptionRef } from "effect"
 import { Page } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
 import type { Catalog, Facet } from "../domain/data"
+import { filterCatalog } from "../domain/filter"
+import type { category, collection, home } from "../routes"
 import { CatalogLayout } from "../services"
 import type { CatalogMode as Mode } from "../services"
 import { FloorMemory } from "../services/floor-memory"
 import type { ArtPosition } from "../services/floor-memory"
 import { artworkAt, floorPainter, floorWorld, productTile, rearrange, wrap } from "./catalog-surface"
-import { formatPrice, type UI } from "./shared"
+import { formatPrice, pageTitle, type UI } from "./shared"
 
 type Layout = CatalogLayout["Service"]
 type Memory = FloorMemory["Service"]
@@ -124,6 +126,39 @@ const ModeButtons = Page.component(
       ),
     ),
 )
+
+/** A catalog, laid out as the level says: every catalog on screen follows the same choice. */
+export const CatalogFloor = Page.component(
+  { uses: { layout: CatalogLayout } },
+  (props: { readonly data: Catalog; readonly url: URL }, { layout }, ui) =>
+    catalogView(props.data, props.url, ui, layout),
+)
+
+// Price is URL state over the inventory already on screen; changing it needs no network read.
+function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
+  const price = new URLSearchParams()
+  for (const [bound, name] of [
+    ["gte", "min"],
+    ["lte", "max"],
+  ]) {
+    const value = url.searchParams.get("filter.v.price." + bound)
+    if (value) price.set(name, value)
+  }
+  return CatalogFloor(ui, { data: price.size ? filterCatalog(data, price) : data, url })
+}
+
+export const catalogPage = <R extends typeof home | typeof collection | typeof category>(route: R) =>
+  Page.template(route, (page, ui) => priced(page.data, page.url, ui))
+
+export const catalogHead = <R extends typeof collection | typeof category>(
+  route: R,
+  kind: "collections" | "categories",
+) =>
+  Page.head(route, (page) => {
+    const slug = (page.params as { readonly slug: string }).slug
+    const facet = page.data[kind].find((f) => f.slug === slug)
+    return { title: pageTitle(facet?.name ?? (kind === "collections" ? "Collection not found" : "Category not found")) }
+  })
 
 export function catalogView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout) {
   const { el } = ui

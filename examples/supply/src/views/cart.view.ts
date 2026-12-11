@@ -1,4 +1,6 @@
+import { Page } from "effect-router/web"
 import type { Cart } from "../domain/data"
+import { bag } from "../routes"
 import { formatPrice, giftFor, mountMutationRef, mutationFields, type UI } from "./shared"
 
 function cartLine(ui: UI, line: Cart["lines"][number]) {
@@ -68,6 +70,8 @@ function cartLine(ui: UI, line: Cart["lines"][number]) {
     ),
   )
 }
+
+export const cartPage = Page.template(bag, (page, ui) => cartView(page.data, ui))
 
 export function cartView(cart: Cart, ui: UI, options: { overlay?: boolean } = {}) {
   const { el } = ui
