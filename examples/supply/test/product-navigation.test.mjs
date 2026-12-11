@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { chromium, webkit } from "playwright"
-import { startSupply } from "./server.mjs"
+import { startSupply } from "../server.mjs"
 
 let shop, browser
 before(async () => {

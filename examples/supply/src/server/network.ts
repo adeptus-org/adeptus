@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Profile } from "./data.ts"
+import { Profile } from "../domain/data.ts"
 
 const sessionName = "sy_bag"
 export const profileName = "sy_network"

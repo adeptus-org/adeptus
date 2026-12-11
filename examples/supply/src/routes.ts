@@ -1,9 +1,9 @@
 import { Context, Effect, Schema } from "effect"
 import { FormAction, Query, Route, Router } from "effect-router"
-import { Cart, Catalog, Product, type Profile } from "./data"
-import { FilterError, filterCatalog } from "./filter"
+import { Cart, Catalog, Product, type Profile } from "./domain/data"
+import { FilterError, filterCatalog } from "./domain/filter"
 import { BagDrawer, CatalogLayout, GalleryArtwork, Theme } from "./services"
-import { FloorMemory } from "./floor-memory"
+import { FloorMemory } from "./services/floor-memory"
 
 /** Public inventory reads can go straight to the API. The browser uses its own origin for the bag. */
 export class Transport extends Context.Service<Transport, {

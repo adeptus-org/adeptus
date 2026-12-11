@@ -1,7 +1,7 @@
 import { DateTime, Option, Schema } from "effect"
-import { CartChange, Email, NetworkSettings, ProductSummary, type Profile, Recipient, type Cart, type Catalog, type Product } from "./data.ts"
+import { CartChange, Email, NetworkSettings, ProductSummary, type Profile, Recipient, type Cart, type Catalog, type Product } from "../domain/data.ts"
 import { categoryNames, collectionNames, products } from "./fixtures.ts"
-import { filterCatalog, FilterError } from "./filter.ts"
+import { filterCatalog, FilterError } from "../domain/filter.ts"
 import { applyLatency, bytesPerSecond, cookieFlags, delays, imagesName, isProfile, networkSettings, pacedBody, profileName, sessionCookie, sessionId } from "./network.ts"
 
 export { serveArt, sessionCookie } from "./network.ts"

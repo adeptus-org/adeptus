@@ -3,7 +3,7 @@ import { Session } from "effect-router"
 import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server"
 import { app } from "./app"
 import { cartForm, request as inventory, shell as shop, Transport } from "./routes"
-import { networkSettings, sessionCookie, supplyCookies } from "./network"
+import { networkSettings, sessionCookie, supplyCookies } from "./server/network"
 import { Panels, Preferences, SupplyConfig } from "./services"
 import * as Templates from "effect-router/renderer/template"
 

@@ -1,6 +1,6 @@
 import { addCookie, proxyApi } from "../proxy.ts"
-import { render, submit } from "../../entry.server"
-import { networkSettings, serveArt, sessionCookie, supplyCookies } from "../../network.ts"
+import { render, submit } from "../../src/entry.server"
+import { networkSettings, serveArt, sessionCookie, supplyCookies } from "../../src/server/network.ts"
 
 interface StorefrontEnv {
   ASSETS: { fetch(request: Request): Promise<Response> }

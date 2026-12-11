@@ -1,5 +1,5 @@
 // The backend owns these records. Browser routes consume the HTTP representations.
-import type { Product } from "./data.ts"
+import type { Product } from "../domain/data.ts"
 
 const sizes = { optionName: "Size" as const, variants: [
   { id: "s", label: "Small", stock: 6 },

@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { createSupplyBackend, handleCart, type Bag, type CartLine, type CartOperation } from "../../backend.ts"
+import { createSupplyBackend, handleCart, type Bag, type CartLine, type CartOperation } from "../../src/server/backend.ts"
 
 interface Env {
   CARTS: DurableObjectNamespace<SupplyCart>

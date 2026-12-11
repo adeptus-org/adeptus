@@ -1,11 +1,11 @@
 import { Effect, MutableRef, Option, SubscriptionRef } from "effect"
 import { Page } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
-import type { Catalog, Facet, ProductSummary } from "./data"
-import { CatalogLayout, GalleryArtwork } from "./services"
-import type { CatalogMode as Mode, GalleryImage } from "./services"
-import { FloorMemory } from "./floor-memory"
-import type { ArtPosition, Camera } from "./floor-memory"
+import type { Catalog, Facet, ProductSummary } from "../domain/data"
+import { CatalogLayout, GalleryArtwork } from "../services"
+import type { CatalogMode as Mode, GalleryImage } from "../services"
+import { FloorMemory } from "../services/floor-memory"
+import type { ArtPosition, Camera } from "../services/floor-memory"
 
 type El = Page.TemplateUI["el"]
 type UI = Page.TemplateUI
