@@ -14,10 +14,10 @@ import type { RegionWriter } from "../view/ViewRenderer"
 /** Elements whose content HTML parses by rules of its own: a template never writes them. */
 const specialTags: ReadonlySet<string> = new Set(["script", "style", "plaintext", "xmp", "iframe", "noscript", "noembed", "noframes", "template"])
 
-/** An element's name a template may write: lowercase, and none of the special ones. */
+/** An element's name a template may write: HTML lowercase or SVG camelCase, none of the special ones. */
 export const TagName = Schema.String.check(
-  Schema.isPattern(/^[a-z][a-z0-9-]*$/),
-  Schema.makeFilter((tag: string) => !specialTags.has(tag) || `<${tag}> parses its content by rules of its own`),
+  Schema.isPattern(/^[a-z][a-zA-Z0-9-]*$/),
+  Schema.makeFilter((tag: string) => !specialTags.has(tag.toLowerCase()) || `<${tag}> parses its content by rules of its own`),
 ).pipe(Schema.brand("TagName"))
 export type TagName = typeof TagName.Type
 
@@ -33,7 +33,7 @@ export type AttributeName = typeof AttributeName.Type
 /** A bound element ref created by `Page.ref(...)`: carries its module-level definition
  * identity, explicit capture values (compared field-by-field with `Equal.equals`), and
  * the scoped Effect that runs while the element is mounted in the browser. */
-export interface RefBinding<in E extends AnyElement = AnyElement, out C = never> {
+export interface RefBinding<in E extends Element = AnyElement, out C = never> {
   readonly _tag: "RefBinding"
   /** Module-level definition identity: compared by reference (`===`). */
   readonly definition: object
@@ -90,7 +90,7 @@ export type AnyElement = HTMLElement
 /** A ref of an element of its own kind: `el("dialog", { ref: dialogRef() })` hands it
  * the dialog. One written for any element is one for a dialog too; one written for a
  * dialog is none for a div. */
-export type ElementRef<E extends AnyElement, C = never> = RefBinding<E, C>
+export type ElementRef<E extends Element, C = never> = RefBinding<E, C>
 
 /** What an element does on one event, handed that event's own kind. */
 export type ElementHandler<Ev extends Event> = (event: Ev) => void | Effect.Effect<unknown>
@@ -140,6 +140,8 @@ const RefSchema = Schema.declare(isRefBinding)
 export interface ElementDescription {
   readonly _tag: "Element"
   readonly tag: TagName
+  /** XML namespace for SVG elements (`ui.svg`); omitted for HTML elements (`ui.el`). */
+  readonly ns?: "svg" | undefined
   /** Each name checked by `AttributeName` when the template is described. */
   readonly attributes: Readonly<Record<string, string>>
   readonly ref: Option.Option<Ref>
@@ -162,6 +164,7 @@ export const Description: Schema.Schema<Description> = Schema.Union([
   Schema.TaggedStruct("Text", { text: Schema.String }),
   Schema.TaggedStruct("Element", {
     tag: TagName,
+    ns: Schema.optional(Schema.Literals(["svg"])),
     attributes: Schema.Record(Schema.String, Schema.String),
     ref: Schema.Option(RefSchema),
     on: Schema.Record(Schema.String, Handler),

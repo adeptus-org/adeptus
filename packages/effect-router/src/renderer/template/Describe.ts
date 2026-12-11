@@ -146,7 +146,12 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
         Result.tap(
           Result.liftPredicate(
             {
-              _tag: "Element" as const, tag, attributes, children, ...heardBy(node.attrs),
+              _tag: "Element" as const,
+              tag,
+              ...(node.ns === "svg" ? { ns: "svg" as const } : {}),
+              attributes,
+              children,
+              ...heardBy(node.attrs),
               // Described again by itself, with what its refs hold by then: no branch of its own to keep,
               // while preserving any page-projected `ui.stream` regions untouched.
               live: Option.getOrUndefined(Option.map(live, (component) => ({

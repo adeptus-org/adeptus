@@ -140,7 +140,7 @@ export const attachDevtoolsBridge = (server: ViteDevServer, options: DevtoolsBri
 <body>
   <script type="module">
     import { Effect, Fiber } from "effect"
-    import { Popout } from "effect-router/devtools"
+    import { Popout } from "effect-router-devtools"
     const params = new URLSearchParams(location.search)
     const fiber = Effect.runFork(
       Effect.scoped(

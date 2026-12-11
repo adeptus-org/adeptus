@@ -623,6 +623,45 @@ a:focus-visible,
   border-color: var(--border-strong);
 }
 
+.city-card[data-link-state="Loading"] {
+  border-color: rgba(255, 255, 255, 0.44);
+  background: rgba(255, 255, 255, 0.12);
+  animation: linkPulse 1.1s ease-in-out infinite;
+}
+
+.city-card[data-link-state="Loading"] .city-card-cta {
+  opacity: 0.7;
+}
+
+.back-link-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  display: none;
+}
+
+.back-link[data-link-state="Loading"] {
+  border-color: rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.18);
+  animation: linkPulse 1s ease-in-out infinite;
+}
+
+.back-link[data-link-state="Loading"] .back-link-dot {
+  display: inline-block;
+  animation: dotBlink 0.9s ease-in-out infinite;
+}
+
+.brand[data-link-state="Loading"] .brand-mark {
+  animation: spin 0.9s linear infinite;
+}
+
+.dialog-city-item[data-link-state="Loading"] {
+  border-color: rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.14);
+  animation: linkPulse 1s ease-in-out infinite;
+}
+
 .city-card-top {
   display: flex;
   justify-content: space-between;
@@ -1486,6 +1525,16 @@ a:focus-visible,
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+@keyframes linkPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+
+@keyframes dotBlink {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.55); opacity: 0.35; }
 }
 
 @media (max-width: 680px) {

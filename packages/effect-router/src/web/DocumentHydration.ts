@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Effect, Match, Option, Predicate, Queue, Schema, Stream } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Effect, Match, Option, Predicate, Queue, Result, Schema, Stream } from "effect"
 import { LateEntry, ServerPayload } from "../core/ServerPayload"
 import type { InitialDatum, ReceivedLate } from "../core/ServerPayload"
 import { LATE_QUEUE, PAYLOAD_ID } from "../screen/Transport"
@@ -90,17 +90,24 @@ export const payloadId: (hydrate: boolean | string | undefined) => Option.Option
 )
 
 /** The payload a server's render left in the document, if it decodes and is of this address. */
-const payloadIn = (document: Document, address: URL, id: string): Option.Option<ServerPayload> =>
+const payloadIn = (document: Document, address: URL, id: string, warnOnInvalid = false): Option.Option<ServerPayload> =>
   Option.fromNullishOr(document.getElementById(id)?.textContent).pipe(
-    Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(ServerPayload))),
+    Option.flatMap((raw) =>
+      Result.match(Schema.decodeUnknownResult(Schema.fromJsonString(ServerPayload))(raw), {
+        onSuccess: Option.some,
+        onFailure: (issue) => {
+          if (warnOnInvalid) console.warn(`[router] Ignored invalid SSR payload in #${id}:`, issue.message)
+          return Option.none()
+        },
+      })),
     Option.filter((payload) => payload.href.split("#")[0] === address.pathname + address.search),
   )
 
 /** An async client bundle can run before the parser has finished the payload's text node. */
 export const initialPayload = (document: Document, address: () => URL, id: string, root: string | HTMLElement) =>
   Effect.callback<Option.Option<ServerPayload>>((resume) => {
-    const available = () => payloadIn(document, address(), id)
-    const first = available()
+    const available = (warnOnInvalid = false) => payloadIn(document, address(), id, warnOnInvalid)
+    const first = available(document.readyState !== "loading")
     const hasRoot = () => typeof root !== "string" || document.querySelector(root) !== null
     if (document.readyState !== "loading" || (Option.isSome(first) && hasRoot())) {
       resume(Effect.succeed(first))
@@ -108,10 +115,10 @@ export const initialPayload = (document: Document, address: () => URL, id: strin
     }
     const Observer = document.defaultView?.MutationObserver
     const observer = Observer && new Observer(() => {
-      const next = available()
+      const next = available(false)
       if (Option.isSome(next) && hasRoot()) finish(next)
     })
-    const done = () => finish(available())
+    const done = () => finish(available(true))
     const cleanup = () => {
       observer?.disconnect()
       document.removeEventListener("DOMContentLoaded", done)

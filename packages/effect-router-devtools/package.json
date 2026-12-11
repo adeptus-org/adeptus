@@ -1,0 +1,40 @@
+{
+  "name": "effect-router-devtools",
+  "version": "0.1.0",
+  "description": "Declarative DevTools for effect-router built with effect-router/template and effect-router-ui.",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "prepack": "vp pack",
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0",
+    "effect-router": "0.1.0",
+    "effect-router-ui": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.2.0",
+    "effect": "4.2.0",
+    "effect-router": "0.1.0",
+    "effect-router-ui": "0.1.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "~7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0",
+    "vitest": "5.1.2"
+  }
+}

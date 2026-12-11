@@ -1,6 +1,6 @@
 import { Effect, Fiber, Layer } from "effect"
 import { WebRouter } from "effect-router/web"
-import { Devtools } from "effect-router/devtools"
+import { Devtools } from "effect-router-devtools"
 import { app } from "./app/app"
 import { ClientServices } from "./app/services"
 import { SignedIn, userFromCookie } from "./app/session"

@@ -1,8 +1,9 @@
-import { Effect, Layer, Schema } from "effect"
+import { Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
 import { Store } from "../src/advanced"
+import { Lifetime } from "../src/core/cache/CacheContract"
 import { ViewRenderer } from "../src/renderer"
 import { renderer } from "../src/renderer/template"
 import { ServerPayload, ServerRouter } from "../src/server"
@@ -53,4 +54,36 @@ it.each(["max-age=0, must-revalidate", "no-store"])("honors each reader's policy
   expect(shared).toHaveLength(1)
   if (policy === "no-store") expect(shared?.[0]?.storable).toBeUndefined()
   else expect(shared?.[0]?.lifetime).toEqual({ freshFor: 0, usableFor: 0 })
+})
+
+it("round-trips infinite freshness (and load-free layouts) through JSON without rejecting SSR hydration", async () => {
+  const layout = Route.define({ id: "layout" })
+  const q = Query.define("document/forever", {
+    success: Schema.String,
+    staleTime: Duration.infinity,
+    fetch: () => Effect.succeed("evergreen"),
+  })
+  const page = Route.define({ id: "page", load: () => Route.query(q, {}) })
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/", layout, index: page }]),
+    pages: {
+      layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("main", { "data-router-outlet": "" })) } },
+      page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, p.data)) } },
+    },
+  })
+  const response = await Effect.runPromise(
+    served(ServerRouter.handler(app, { cache: memoryCache }), shell)(request()).pipe(Effect.provide(headless)),
+  )
+  const raw = payloadText(await response.text())
+  const state = decode(raw)
+  expect(state.screen).toBe("Ready")
+  expect(state.entries.map((entry) => entry.lifetime)).toEqual([
+    { freshFor: Number.POSITIVE_INFINITY, usableFor: null },
+    { freshFor: Number.POSITIVE_INFINITY, usableFor: null },
+  ])
+})
+
+it("rejects non-finite NaN lifetimes at encode time instead of shipping corrupt JSON", () => {
+  const encodeLifetime = Schema.encodeSync(Lifetime)
+  expect(() => encodeLifetime({ freshFor: Number.NaN, usableFor: null })).toThrow()
 })

@@ -19,7 +19,7 @@ export type Attr = string | number | boolean
 /** `key`, `ref` and `on` belong to the browser renderer. All other entries are HTML
  * attributes. Typed by the element they are written on: its ref is handed that kind of
  * element, and each of its listeners that event's own. */
-export interface Attributes<E extends AnyElement = AnyElement, C = never> {
+export interface Attributes<E extends Element = AnyElement, C = never> {
   readonly [name: string]: Attr | ElementRef<E, C> | ElementEvents | undefined
   readonly key?: string | number
   readonly ref?: ElementRef<E, C>
@@ -49,7 +49,9 @@ export type ClientNeedsOf<C> = C extends unknown
 export interface TemplateElement<out N = never, out C = never> extends Needing<N, C> {
   readonly _tag: "Element"
   readonly tag: string
-  /** Of whatever element its tag makes: `el` checked them against it. */
+  /** XML namespace for SVG elements (`ui.svg`); omitted for HTML elements (`ui.el`). */
+  readonly ns?: "svg" | undefined
+  /** Of whatever element its tag makes: `el`/`svg` checked them against it. */
   readonly attrs: Attributes<never, unknown>
   readonly children: ReadonlyArray<TemplateNode<unknown, unknown>>
 }

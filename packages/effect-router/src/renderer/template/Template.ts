@@ -110,6 +110,17 @@ const draws = {
   ): TemplateElement<NeedsOf<C[number]>, RefNeeds<CN> | ClientNeedsOf<C[number]>> {
     return { _tag: "Element", tag, attrs, children: children.map((child) => nodeOf(child)) }
   },
+  /** An SVG element created in the SVG XML namespace (`http://www.w3.org/2000/svg`), with its
+   * attributes and children. Works identically in SSR HTML and browser DOM reconciliation. */
+  svg<
+    T extends keyof SVGElementTagNameMap,
+    CN = never,
+    const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>,
+  >(
+    tag: T, attrs: Attributes<SVGElementTagNameMap[T], CN>, ...children: C
+  ): TemplateElement<NeedsOf<C[number]>, RefNeeds<CN> | ClientNeedsOf<C[number]>> {
+    return { _tag: "Element", tag, ns: "svg", attrs, children: children.map((child) => nodeOf(child)) }
+  },
   /** Read a resource in the surrounding template. Later values update the view
    * during client reconciliation without introducing a streamed HTML region. */
   read<A, E>(resource: ResourceRef<A, E>): ResourceState<A, E> {
