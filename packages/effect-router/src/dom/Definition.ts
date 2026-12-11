@@ -6,6 +6,7 @@ import type { RouterOf, ServiceClass } from "../core/router/Router"
 import { InvalidPages } from "../screen/page/Page"
 import { pagesRegistry } from "../screen/view/ViewRegistry"
 import type { PagesOf, Views, ViewTools } from "./DomView"
+import type { BuiltinViewServices } from "../renderer/view/NavigationServices"
 import type { Lazy } from "../screen/view/View"
 import type { ScreensOf } from "./defaults"
 
@@ -44,17 +45,21 @@ type StatesOf<Spec> = Spec extends { readonly views: infer Views } ? Views[Extra
  * `Page.head`), minus what layouts above each route provide. Asked of both `WebRouter.layer`
  * and `ServerRouter.handler`.
  */
-export type ViewNeeds<Routes, P, S = {}> =
+export type ViewNeeds<Routes, P, S = {}> = Exclude<
   | { readonly [Id in keyof P]: Exclude<NeedsOfView<ReadyOf<P[Id]>> | NeedsOfView<HeadOf<P[Id]>>, GivenAt<Routes, Id>> | NeedsOfView<StatesOf<P[Id]>> }[keyof P]
-  | ScreenNeeds<S>
+  | ScreenNeeds<S>,
+  BuiltinViewServices
+>
 /**
  * What the views of an app's pages use on the client only (`Page.ref`), minus what
  * layouts above each route provide. Asked of `WebRouter.layer` and `start`, never of
  * `ServerRouter.handler`.
  */
-export type ClientViewNeeds<Routes, P, S = {}> =
+export type ClientViewNeeds<Routes, P, S = {}> = Exclude<
   | { readonly [Id in keyof P]: Exclude<ClientNeedsOfView<ReadyOf<P[Id]>>, GivenAt<Routes, Id>> | ClientNeedsOfView<StatesOf<P[Id]>> }[keyof P]
-  | ClientScreenNeeds<S>
+  | ClientScreenNeeds<S>,
+  BuiltinViewServices
+>
 /** What the app's own screens use. An app that gives none leaves `S` as wide as it may
  * be (a default would break the typing of a screen written in place): then none. */
 type ScreenNeeds<S> = ScreensOf<AnyRoute> extends S ? never : NeedsOfView<S[keyof S]>

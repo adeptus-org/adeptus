@@ -5,6 +5,8 @@ export { rendererViews, ServerViewInput, ServerViewTarget, ViewNotRendered, View
 export type { RegionWriter, RenderedView, ServerView, ServerViewField, ViewRenderError } from "./view/ViewRenderer"
 export type { ViewRendererShape as HostRendererShape } from "./view/ViewRenderer"
 export { ViewRenderer } from "../dom/DomView"
+export { Navigator, RouterStatus } from "./view/NavigationServices"
+export type { BuiltinViewServices, NavigatorShape, RouterStatusShape } from "./view/NavigationServices"
 export type { DomHost, ViewRendererShape, ViewTools } from "../dom/DomView"
 export { RegionId, regionAttributes, RenderId, rootAttributes, ViewScope, viewScope } from "./Markers"
 export { escapeAttribute, escapeText, inScript } from "./Html"
