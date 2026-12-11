@@ -32,14 +32,17 @@ export const formContractOf = (spec: {
 }
 
 /**
- * How an action of a page is doing, for the view that shows it: nothing to say,
- * running (with the fields sent), or failed (with what to tell). A view matches on
- * it (`ActionStatus.match`), so each case has only what that case knows.
+ * How an action of a page is doing, for the view that shows it: never sent (`Idle`),
+ * running (`Pending`, with the fields sent), finished cleanly (`Succeeded`, with the
+ * fields sent), or failed (`Failed`, with what to tell). A view matches on it
+ * (`ActionStatus.match`), so each case has only what that case knows.
  */
 export const ActionStatus = Schema.Union([
   Schema.TaggedStruct("Idle", {}),
   /** The fields sent, while it runs. */
   Schema.TaggedStruct("Pending", { input: FormFields }),
+  /** The fields sent, once the run finished cleanly. */
+  Schema.TaggedStruct("Succeeded", { input: FormFields }),
   Schema.TaggedStruct("Failed", { message: Schema.String }),
 ]).pipe(Schema.toTaggedUnion("_tag"))
 export type ActionStatus = typeof ActionStatus.Type

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
+import type { ActionStatus } from "../src"
 import { Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { WebRouter } from "../src/web"
@@ -65,4 +66,82 @@ it("marks the button that sent an action, and only it, while it runs and when it
     expect(states[0]).toEqual({ _tag: "Idle" })
     expect(states[1]).toEqual({ _tag: "Pending", input: {} })
     expect(states[2]).toMatchObject({ _tag: "Failed", retry: expect.any(Function) })
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
+
+it("emits Succeeded with input on both submitState and actionState, including repeated runs", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const firstGate = yield* Deferred.make<void>()
+    const secondGate = yield* Deferred.make<void>()
+    let runs = 0
+    const item = Route.define({
+      id: "item",
+      load: () => Effect.succeed("item"),
+      actions: ({ action }) => ({
+        save: action({
+          run: () => Effect.andThen(Deferred.await(++runs === 1 ? firstGate : secondGate), Effect.succeed("saved")),
+        }),
+      }),
+    })
+    const submitStates: Array<SubmitStatus> = []
+    const actionStates: Array<ActionStatus> = []
+    let saveButton!: HTMLButtonElement
+    const site = WebRouter.define({
+      router: routerOf([{ path: "/item", route: item }]),
+      pages: {
+        item: {
+          views: {
+            ready: (props) => {
+              const form = document.createElement("form")
+              saveButton = document.createElement("button")
+              form.append(saveButton)
+              props.submitState(saveButton, (state) => { submitStates.push(state) })
+              props.actionState("save", (state) => { actionStates.push(state) })
+              return form
+            },
+          },
+        },
+      },
+    })
+    const host = document.createElement("main")
+    const memory = yield* Navigation.makeMemory("https://app.test/item")
+    const context = yield* Layer.build(WebRouter.layer(site, { root: host }).pipe(
+      Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Layer.succeed(Navigation.Navigation, memory.backend) })),
+    ))
+    const router = yield* Effect.provide(site.router, context)
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+
+    // First run
+    const first = new FormData()
+    first.set("intent", "save")
+    first.set("title", "First")
+    const sent1 = yield* Effect.forkChild(router.submit("/item", first, saveButton))
+    yield* Effect.promise(() => expect.poll(() => submitStates.at(-1)?._tag).toBe("Pending"))
+    yield* Deferred.succeed(firstGate, undefined)
+    yield* Fiber.join(sent1)
+    yield* Effect.promise(() => expect.poll(() => submitStates.at(-1)?._tag).toBe("Succeeded"))
+
+    // Second run on the same button fires Pending -> Succeeded again
+    const second = new FormData()
+    second.set("intent", "save")
+    second.set("title", "Second")
+    const sent2 = yield* Effect.forkChild(router.submit("/item", second, saveButton))
+    yield* Effect.promise(() => expect.poll(() => submitStates.length).toBe(4))
+    yield* Deferred.succeed(secondGate, undefined)
+    yield* Fiber.join(sent2)
+    yield* Effect.promise(() => expect.poll(() => submitStates.length).toBe(5))
+
+    expect(submitStates).toEqual([
+      { _tag: "Idle" },
+      { _tag: "Pending", input: { title: "First" } },
+      { _tag: "Succeeded", input: { title: "First" } },
+      { _tag: "Pending", input: { title: "Second" } },
+      { _tag: "Succeeded", input: { title: "Second" } },
+    ])
+    expect(actionStates).toEqual([
+      { _tag: "Idle" },
+      { _tag: "Pending", input: { title: "First" } },
+      { _tag: "Succeeded", input: { title: "First" } },
+      { _tag: "Pending", input: { title: "Second" } },
+      { _tag: "Succeeded", input: { title: "Second" } },
+    ])
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))

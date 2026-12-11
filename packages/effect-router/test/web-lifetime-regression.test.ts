@@ -63,7 +63,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     yield* router.act(route, "save", "/p")
     expect(frames.length).toBe(1)
     expect(frames[0]!.aborted).toBe(false)
-    expect(statuses).toEqual(["Idle", "Pending", "Idle"])
+    expect(statuses).toEqual(["Idle", "Pending", "Succeeded"])
     yield* Scope.close(scope, Exit.void)
     expect(frames[0]!.aborted).toBe(true)
   }), headless)))

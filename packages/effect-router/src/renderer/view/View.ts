@@ -164,6 +164,7 @@ const Retry = Schema.declare((value): value is () => void => Predicate.isFunctio
 export const SubmitStatus = Schema.Union([
   ActionStatus.cases.Idle,
   ActionStatus.cases.Pending,
+  ActionStatus.cases.Succeeded,
   Schema.TaggedStruct("Failed", { message: ActionStatus.cases.Failed.fields.message, retry: Retry }),
 ]).pipe(Schema.toTaggedUnion("_tag"))
 export type SubmitStatus = typeof SubmitStatus.Type
