@@ -3,7 +3,7 @@
  * reads it, and the source every query is made into. A leaf: the query module, its
  * keys and timing, the endpoints and the routes read it without reading each other.
  */
-import type { Context, Effect, Layer, Schema, Scope } from "effect"
+import type { Context, Effect, Layer, Option, Schema, Scope } from "effect"
 import type { Cache } from "../cache/CachePort"
 import type { InvalidQueryArgs } from "../errors"
 import type * as Freshness from "../cache/Freshness"
@@ -52,10 +52,23 @@ export interface Metadata<A = unknown, E = unknown> {
   readonly whenStale: "draw" | "wait"
 }
 
+/** Synchronous, typed read of another query's currently cached value in memory. */
+export type PlaceholderPeek = <OtherArgs, OtherA, OtherE, Acquire, Run>(
+  query: Source<OtherArgs, OtherA, OtherE, Acquire, Run>,
+  args: NoInfer<OtherArgs>,
+) => Option.Option<OtherA>
+
+/** Projects provisional client-only data from already-cached entries while the real fetch runs. */
+export type Placeholder<Args, A> = (context: {
+  readonly args: Args
+  readonly peek: PlaceholderPeek
+}) => Option.Option<A>
+
 /** A query's public definition retains the input type shared by its codec and tags. */
 export interface Definition<Args = unknown, A = unknown, E = unknown> extends Metadata<A, E> {
   readonly args: Schema.Codec<Args, unknown>
   readonly tags: (args: Args) => ReadonlyArray<QueryTag>
+  readonly placeholder?: Placeholder<Args, A>
 }
 
 /**

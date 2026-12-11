@@ -344,14 +344,19 @@ export const make = Effect.fnUntraced(function*() {
   })
 
   /** Loads a screen's data again behind it, in the router's scope. */
-  const revalidate = (found: Found, url: URL, screenId: ScreenId) =>
+  const revalidate = (
+    found: Found,
+    url: URL,
+    screenId: ScreenId,
+    onFailure?: (error: LoadErrorData) => Effect.Effect<void>,
+  ) =>
     read(found, url, Option.none(), true).pipe(
       // Drawn as it arrives; the entry's snapshot follows (a no-store one goes first).
       Effect.tap((answer) => drawnThenRetained(answer,
         Effect.andThen(Effect.andThen(arrived(dataKeyOf(found, url)), acceptRead(found, url, Option.some(screenId), answer)),
           Effect.asVoid(publishWith(({ screen }) => Option.map(Option.liftPredicate(screen, isScreen(screenId)), () => ({ source: "network" as const }))))),
         persistData(found, url, screenId, dataKeyOf(found, url), answer))),
-      keepShown,
+      (effect) => onFailure === undefined ? keepShown(effect) : Effect.catch(effect, onFailure),
       Effect.catchCause(reportDrawFailure),
       Effect.forkIn(generation().scope),
     )

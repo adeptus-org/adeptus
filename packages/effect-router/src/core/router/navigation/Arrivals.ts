@@ -8,7 +8,7 @@ import { redirectedAnew } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
 import type { CacheRead } from "../../store/Store"
 import { pathOf } from "../reads/Addresses"
-import { levelRead } from "../reads/BranchReads"
+import { isPlaceholderAnswer, levelRead } from "../reads/BranchReads"
 import type { ChainLoaded } from "../reads/BranchReads"
 import type { Committing } from "./Commits"
 import type { Restored } from "../history/EntryRetention"
@@ -281,7 +281,22 @@ export const make = Effect.fnUntraced(function*() {
         early: chain.early,
       })
       yield* tellReads(to, ready.screen.screenId, chain, Option.some(answer))
-      const behind = Bool.match(again, { onTrue: () => revalidate(found, url, ready.screen.screenId), onFalse: () => Effect.void })
+      const provisional = isPlaceholderAnswer(answer)
+      const onPlaceholderFailure = provisional
+        ? (error: OriginErrorData) =>
+            Effect.when(
+              Effect.gen(function*() {
+                yield* prepareError(found, chain.held)
+                const screen = failed(url, found, error, chain.held)
+                yield* publishWith((state) => Option.map(Option.liftPredicate(state.screen, isScreen(ready.screen.screenId)), () => ({ screen })))
+              }),
+              Effect.sync(() => now().screen.screenId === ready.screen.screenId),
+            )
+        : undefined
+      const behind = Bool.match(again, {
+        onTrue: () => revalidate(found, url, ready.screen.screenId, onPlaceholderFailure),
+        onFalse: () => Effect.void,
+      })
       return to.commit(
         { screen: ready.screen, source },
         Effect.andThen(chain.startLayouts, Effect.andThen(ready.start, Effect.andThen(behind, to.expiries.catchExpired))),

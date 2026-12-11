@@ -8,8 +8,8 @@ export type { ParameterizedTag } from "./Tag"
 export * from "./Timing"
 import type { QueryTag } from "./Tag"
 import type { FreshnessMode } from "../cache/Freshness"
-import type { ArgsSchema, Defined, Definition, Fetch, Fetcher, NoServices, Query } from "./Types"
-export type { Any, ArgsSchema, Defined, Definition, Fetch, Fetcher, Metadata, NoServices, Query, Source } from "./Types"
+import type { ArgsSchema, Defined, Definition, Fetch, Fetcher, NoServices, Placeholder, Query } from "./Types"
+export type { Any, ArgsSchema, Defined, Definition, Fetch, Fetcher, Metadata, NoServices, Placeholder, PlaceholderPeek, Query, Source } from "./Types"
 import { QueryLayerClosed } from "../errors"
 import { fromPorts, remainingAt } from "../store/Store"
 import { inputsOfRead } from "../cache/CacheContract"
@@ -170,6 +170,9 @@ interface Options<Args, Success, Error> {
    * (a price, a permission: data that must not be seen old). */
   readonly whenStale?: "draw" | "wait"
   readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<QueryTag>
+  /** Optional client-only projection from already-cached queries while `fetch` confirms in the background.
+   * Never runs during SSR, never enters the cache, and transitions to `Failed` if `fetch` fails. */
+  readonly placeholder?: Placeholder<ArgsSchema<Args>["Type"], Success["Type"]>
 }
 
 /** A query's definition, from its options: what every reader of it goes by. */
@@ -195,6 +198,7 @@ const definitionOf = <Args extends NoServices | Readonly<Record<PropertyKey, NoS
     freshness: options.freshness ?? Option.match(staleTime, { onNone: (): FreshnessMode => "http", onSome: (): FreshnessMode => "staleTime" }),
     whenStale: options.whenStale ?? "draw",
     tags,
+    ...(options.placeholder !== undefined ? { placeholder: options.placeholder } : {}),
   }
 }
 

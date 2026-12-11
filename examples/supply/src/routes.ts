@@ -1,7 +1,7 @@
-import { Context, Effect, Schema } from "effect"
+import { Context, Effect, Option, Schema } from "effect"
 import { FormAction, Query, Route, Router } from "effect-router"
 import { Cart, Catalog, Product, type Profile } from "./domain/data"
-import { FilterError, filterCatalog } from "./domain/filter"
+import { filterCatalog } from "./domain/filter"
 import { BagDrawer, CatalogLayout, GalleryArtwork, Theme } from "./services"
 import { FloorMemory } from "./services/floor-memory"
 
@@ -11,7 +11,6 @@ export class Transport extends Context.Service<Transport, {
   readonly bagOrigin?: string
   readonly publicProfile?: () => Profile
   readonly cookie?: string
-  readonly documentRequest?: boolean
 }>()("supply/Transport") {}
 
 export class SupplyError extends Schema.TaggedError<SupplyError>()("SupplyError", {
@@ -53,21 +52,16 @@ const optional = Schema.optional(Schema.String)
 const priceBound = Schema.optional(Schema.String.check(Schema.isPattern(/^\d{1,12}(?:\.\d{1,4})?$/)))
 const filters = Schema.Struct({ "filter.v.price.gte": priceBound, "filter.v.price.lte": priceBound })
 const slug = Schema.Struct({ slug: Schema.String })
-const catalogQuery = Query.define("supply/catalog", {
+const catalogQuery: Query.Defined<"supply/catalog", { readonly query: string }, Catalog, SupplyError, Transport> = Query.define("supply/catalog", {
   args: { query: Schema.String }, staleTime: "30 seconds", success: Catalog, error: SupplyError,
+  // Client-only instant projection for filtered facets when the full catalog is already cached.
+  // Never runs during SSR; background confirmation replaces it (or transitions to Failed on 404).
+  placeholder: ({ args, peek }) => {
+    if (args.query === "") return Option.none()
+    return Option.flatMap(peek(catalogQuery, { query: "" }), (all) =>
+      Option.liftThrowable(() => filterCatalog(all, new URLSearchParams(args.query)))())
+  },
   fetch: ({ query }, ctx) => request("/api/catalog?" + query, Catalog, {}, ctx),
-})
-// The initial document already read the authoritative inventory. On a client navigation
-// the same resource confirms the preview over HTTP and updates the rendered inventory.
-const facetConfirmation = Query.define("supply/confirm-facet", {
-  args: { query: Schema.String }, staleTime: 0, whenStale: "wait", success: Catalog, error: SupplyError,
-  fetch: ({ query }, ctx) => Effect.gen(function*() {
-    if (!(yield* Transport).documentRequest) return yield* request("/api/catalog?" + query, Catalog, {}, ctx)
-    const all = yield* catalogQuery.get({ query: "" }).pipe(Effect.catchTag("InvalidQueryArgs", Effect.die))
-    return yield* Effect.try({ try: () => filterCatalog(all, new URLSearchParams(query)),
-      catch: error => new SupplyError({ status: error instanceof FilterError ? error.status : 500,
-        message: error instanceof Error ? error.message : "Could not filter the catalog." }) })
-  }),
 })
 const productQuery = Query.define("supply/product", {
   args: { slug: Schema.String }, whenStale: "wait", success: Product, error: SupplyError,
@@ -94,16 +88,11 @@ export const shell = Route.define({
 function catalogAt(facet?: [string, string]) {
   return Route.query(catalogQuery, { query: new URLSearchParams(facet ? [facet] : []).toString() })
 }
-function facetArgs(key: "collection" | "category", slug: string) {
-  return { query: new URLSearchParams([[key, slug]]).toString() }
-}
 export const home = Route.define({ id: "home", search: filters, load: () => catalogAt() })
 export const collection = Route.define({ id: "collection", params: slug, search: filters,
-  load: () => catalogAt(),
-  resources: ({ params }) => ({ confirmed: Route.query(facetConfirmation, facetArgs("collection", params.slug)) }) })
+  load: ({ params }) => catalogAt(["collection", params.slug]) })
 export const category = Route.define({ id: "category", params: slug, search: filters,
-  load: () => catalogAt(),
-  resources: ({ params }) => ({ confirmed: Route.query(facetConfirmation, facetArgs("category", params.slug)) }) })
+  load: ({ params }) => catalogAt(["category", params.slug]) })
 export const stickers = Route.define({ id: "stickers", load: () => catalogAt() })
 export const productScene = Route.define({ id: "product-scene", load: () => catalogAt(), provides: [GalleryArtwork.layer] })
 export const product = Route.define({ id: "product", params: slug,

@@ -19,20 +19,16 @@ export async function render(request: Request, template: string, session: string
     requestLayer: () => Layer.mergeAll(
       Session.fixed(session),
       Templates.layer,
-      Layer.succeed(Transport, { origin, cookie, documentRequest: true,
+      Layer.succeed(Transport, { origin, cookie,
         publicProfile: remote ? () => profile : undefined }),
       // A server knows no shopper's theme or layout: every first screen is drawn the same.
       Preferences.none,
       Panels.none,
     ),
-    status: ({ screen }) => {
-      if (screen._tag === "Failed" && screen.error._tag === "LoadFailed") return Option.some(screen.error.error.status)
-      if (screen._tag === "Ready" && (screen.routeId === "collection" || screen.routeId === "category")) {
-        const facets = screen.routeId === "collection" ? screen.data.collections : screen.data.categories
-        return Option.some(facets.some(facet => facet.slug === screen.params.slug) ? 200 : 404)
-      }
-      return Option.none()
-    },
+    status: ({ screen }) =>
+      screen._tag === "Failed" && screen.error._tag === "LoadFailed"
+        ? Option.some(screen.error.error.status)
+        : Option.none(),
   })
   return Effect.runPromise(handle(request).pipe(Effect.provide(shell)), { signal: request.signal })
 }
