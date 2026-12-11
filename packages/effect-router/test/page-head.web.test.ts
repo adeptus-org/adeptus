@@ -1,0 +1,185 @@
+// @vitest-environment happy-dom
+// C4: Page.head composes <title>, <html ...> attributes, <meta>, and <link> from
+// outermost layout to innermost page on both SSR and client, including reactive `follows`.
+import { Context, Effect, Exit, Layer, Schema, Scope, SubscriptionRef } from "effect"
+import { expect, it } from "vitest"
+import { Query, Route } from "../src"
+import { Navigation } from "../src/advanced"
+import * as Caches from "../src/cache"
+import { ServerRouter } from "../src/server"
+import { Page, WebRouter } from "../src/web"
+import { testCache } from "./support/defaults"
+import { headless } from "./support/headless"
+import { routerOf } from "./support/router"
+import { DocumentShell, served } from "./support/served"
+
+class Theme extends Context.Service<Theme, {
+  readonly current: SubscriptionRef.SubscriptionRef<"light" | "dark">
+  readonly set: (next: "light" | "dark") => Effect.Effect<void>
+}>()("test/page-head/Theme") {
+  static readonly layer = (initial: "light" | "dark" = "light") =>
+    Layer.effect(Theme, Effect.map(SubscriptionRef.make<"light" | "dark">(initial), (current) => ({
+      current,
+      set: (next) => SubscriptionRef.set(current, next),
+    })))
+}
+
+const built = <A, E>(layer: Layer.Layer<A, E>) =>
+  Effect.gen(function*() {
+    const scope = yield* Scope.make()
+    const context = yield* Layer.buildWithScope(layer, scope)
+    return { context, close: Scope.close(scope, Exit.void) }
+  })
+
+const shellQ = Query.define("test/page-head/shell", { success: Schema.Null, fetch: () => Effect.succeed(null) })
+const productQ = Query.define("test/page-head/product", {
+  args: Schema.Struct({ slug: Schema.String }),
+  success: Schema.Struct({ name: Schema.String, summary: Schema.String }),
+  fetch: ({ slug }) => Effect.succeed({
+    name: slug === "xss" ? `<script>alert(1)</script>` : `Item ${slug}`,
+    summary: `Summary for ${slug}`,
+  }),
+})
+
+const shop = Route.define({
+  id: "shop",
+  load: () => Route.query(shellQ, {}),
+  provides: [Theme.layer("dark")],
+})
+const home = Route.define({
+  id: "home",
+  load: () => Route.query(shellQ, {}),
+})
+const product = Route.define({
+  id: "product",
+  params: Schema.Struct({ slug: Schema.String }),
+  load: ({ params }) => Route.query(productQ, params),
+})
+
+const site = WebRouter.define({
+  router: routerOf([{
+    path: "/",
+    layout: shop,
+    index: home,
+    children: [{ path: "p/:slug", route: product }],
+  }]),
+  pages: {
+    shop: {
+      views: { ready: Page.template(shop, (_page, ui) => ui.el("div", {}, ui.el("main", { "data-router-outlet": "" }))) },
+      head: Page.head(
+        shop,
+        { uses: { theme: Theme }, follows: ({ theme }) => ({ current: theme.current }) },
+        (_page, _services, { current }) => ({
+          title: "Supply",
+          htmlAttributes: { "data-theme": current },
+          meta: [
+            { name: "description", content: "Default store description" },
+            { name: "application-name", content: "Supply" },
+          ],
+          links: [{ rel: "canonical", href: "https://app.test/" }],
+        }),
+      ),
+    },
+    home: {
+      views: { ready: Page.template(home, (_page, ui) => ui.el("h1", {}, "Home")) },
+    },
+    product: {
+      views: { ready: Page.template(product, (page, ui) => ui.el("h1", {}, page.data.name)) },
+      head: Page.head(product, (page) => ({
+        title: `${page.data.name} — Supply`,
+        htmlAttributes: { "data-page": "product" },
+        meta: [{ name: "description", content: page.data.summary }],
+        links: [{ rel: "canonical", href: `https://app.test/p/${page.params.slug}` }],
+      })),
+    },
+  },
+})
+
+it("composes layout and page head into SSR HTML with escaping and deduplication", async () => {
+  const handle = served(
+    ServerRouter.handler(site, { cache: testCache }),
+    DocumentShell.layer(
+      `<!doctype html><html lang="en"><head><title>Fallback</title></head><body><main><!--router-view--></main><!--router-tail--></body></html>`,
+    ),
+  )
+  const html = await Effect.runPromise(Effect.provide(
+    Effect.flatMap(handle(new Request("https://app.test/p/lamp")), (response) => Effect.promise(() => response.text())),
+    headless,
+  ))
+
+  // Layout + page htmlAttributes merged onto existing <html lang="en">
+  expect(html).toContain(`<html lang="en" data-theme="dark" data-page="product">`)
+  // Page title replaced the shell's fallback <title>
+  expect(html).toContain(`<title>Item lamp — Supply</title>`)
+  expect(html).not.toContain(`<title>Fallback</title>`)
+  // Page description overrides layout description; layout's application-name is kept
+  expect(html).toContain(`<meta name="description" content="Summary for lamp" data-router-head="">`)
+  expect(html).not.toContain(`Default store description`)
+  expect(html).toContain(`<meta name="application-name" content="Supply" data-router-head="">`)
+  // Canonical link overridden by page
+  expect(html).toContain(`<link rel="canonical" href="https://app.test/p/lamp" data-router-head="">`)
+  expect(html).not.toContain(`href="https://app.test/"`)
+
+  // HTML escaping in title
+  const xssHtml = await Effect.runPromise(Effect.provide(
+    Effect.flatMap(handle(new Request("https://app.test/p/xss")), (response) => Effect.promise(() => response.text())),
+    headless,
+  ))
+  expect(xssHtml).toContain(`<title>&lt;script&gt;alert(1)&lt;/script&gt; — Supply</title>`)
+})
+
+it("updates title, meta, htmlAttributes on navigation and reacts to followed services", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    document.documentElement.setAttribute("lang", "en")
+    document.title = "Shell Title"
+    const root = document.createElement("main")
+    document.body.append(root)
+
+    const mounted = yield* built(Layer.provide(
+      WebRouter.layer(site, { root }).pipe(
+        Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") })),
+      ),
+      headless,
+    ))
+    const router = yield* site.router.pipe(Effect.provide(mounted.context))
+
+    // Home inherits layout head
+    yield* Effect.promise(() => expect.poll(() => document.title).toBe("Supply"))
+    expect(document.documentElement.getAttribute("lang")).toBe("en")
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark")
+    expect(document.documentElement.hasAttribute("data-page")).toBe(false)
+    expect(document.head.querySelector(`meta[name="description"]`)?.getAttribute("content")).toBe("Default store description")
+
+    // Navigate to product: page overrides title/meta and adds data-page
+    yield* router.navigate("/p/lamp")
+    yield* Effect.promise(() => expect.poll(() => document.title).toBe("Item lamp — Supply"))
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark")
+    expect(document.documentElement.getAttribute("data-page")).toBe("product")
+    expect(document.head.querySelector(`meta[name="description"]`)?.getAttribute("content")).toBe("Summary for lamp")
+    expect(document.head.querySelector(`link[rel="canonical"]`)?.getAttribute("href")).toBe("https://app.test/p/lamp")
+
+    // Mutate Theme service: layout head follows Theme.current and updates <html> reactively
+    const screen = router.snapshot().screen
+    if (screen._tag !== "Ready") throw new Error("expected ready screen")
+    const shopLayout = screen.layouts[0]!
+    const theme = Context.getUnsafe(router.servicesOf(shopLayout).pipe((o) => {
+      if (o._tag === "None") throw new Error("expected shop services")
+      return o.value
+    }), Theme)
+    yield* theme.set("light")
+    yield* Effect.promise(() => expect.poll(() => document.documentElement.getAttribute("data-theme")).toBe("light"))
+
+    // Navigate back to home: data-page is cleaned up, lang="en" untouched, theme stays "light"
+    yield* router.navigate("/")
+    yield* Effect.promise(() => expect.poll(() => document.title).toBe("Supply"))
+    expect(document.documentElement.hasAttribute("data-page")).toBe(false)
+    expect(document.documentElement.getAttribute("lang")).toBe("en")
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light")
+
+    yield* mounted.close
+    // Unmounting restores router-owned htmlAttributes and clears data-router-head tags
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false)
+    expect(document.documentElement.getAttribute("lang")).toBe("en")
+    expect(document.head.querySelectorAll("[data-router-head]").length).toBe(0)
+    root.remove()
+  })))

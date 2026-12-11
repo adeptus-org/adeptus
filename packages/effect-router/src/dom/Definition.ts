@@ -29,26 +29,36 @@ export type NoExtra<Routes extends AnyRoute, P> = [Exclude<Extract<keyof P, stri
 type NeedsOfView<V> = V extends Lazy<infer Loaded> ? NeedsOfView<Loaded>
   : "~needs" extends keyof V ? V extends { readonly "~needs"?: () => infer N } ? N : never
   : never
+/** What a view says its browser-only refs use (`Page.ref`): never required on the server. */
+type ClientNeedsOfView<V> = V extends Lazy<infer Loaded> ? ClientNeedsOfView<Loaded>
+  : "~clientNeeds" extends keyof V ? V extends { readonly "~clientNeeds"?: () => infer CN } ? CN : never
+  : never
 type ReadyOf<Spec> = Spec extends { readonly views: { readonly ready: infer V } } ? V : never
+/** What a page's `head` declares it uses, if any. */
+type HeadOf<Spec> = Spec extends { readonly head?: infer H } ? H : never
 /** A page's views of the states that have no level: loading, error and frame. */
 type StatesOf<Spec> = Spec extends { readonly views: infer Views } ? Views[Extract<keyof Views, "loading" | "error" | "frame">] : never
 
 /**
- * What the views of an app's pages use that their place in the tree does not give
- * them: for each page, what its ready view's components use, but what the layouts
- * above its route provide (and its own guards give). What is left the app provides,
- * as it does what its routes ask: `WebRouter.define` adds it to what the app is asked
- * for, on the client and on a server. A component used where no layout provides its
- * service, with an app that does not either, does not compile where the app is mounted.
- * The views of a page's other states (loading, error, frame) and the app's own screens
- * are drawn in no level: all they use is asked of the app.
+ * What the views and heads of an app's pages use on both client and server (`Page.component`,
+ * `Page.head`), minus what layouts above each route provide. Asked of both `WebRouter.layer`
+ * and `ServerRouter.handler`.
  */
 export type ViewNeeds<Routes, P, S = {}> =
-  | { readonly [Id in keyof P]: Exclude<NeedsOfView<ReadyOf<P[Id]>>, GivenAt<Routes, Id>> | NeedsOfView<StatesOf<P[Id]>> }[keyof P]
+  | { readonly [Id in keyof P]: Exclude<NeedsOfView<ReadyOf<P[Id]>> | NeedsOfView<HeadOf<P[Id]>>, GivenAt<Routes, Id>> | NeedsOfView<StatesOf<P[Id]>> }[keyof P]
   | ScreenNeeds<S>
+/**
+ * What the views of an app's pages use on the client only (`Page.ref`), minus what
+ * layouts above each route provide. Asked of `WebRouter.layer` and `start`, never of
+ * `ServerRouter.handler`.
+ */
+export type ClientViewNeeds<Routes, P, S = {}> =
+  | { readonly [Id in keyof P]: Exclude<ClientNeedsOfView<ReadyOf<P[Id]>>, GivenAt<Routes, Id>> | ClientNeedsOfView<StatesOf<P[Id]>> }[keyof P]
+  | ClientScreenNeeds<S>
 /** What the app's own screens use. An app that gives none leaves `S` as wide as it may
  * be (a default would break the typing of a screen written in place): then none. */
 type ScreenNeeds<S> = ScreensOf<AnyRoute> extends S ? never : NeedsOfView<S[keyof S]>
+type ClientScreenNeeds<S> = ScreensOf<AnyRoute> extends S ? never : ClientNeedsOfView<S[keyof S]>
 
 /**
  * An app on the web: its router (`Router.Service`, which holds its tree), a page for
@@ -132,7 +142,7 @@ export const define = <
     readonly pages: (P & NoExtra<Routes, P>) | Effect.Effect<P & NoExtra<Routes, P>, never, PR>
     readonly screens?: S
   },
-): Definition<Routes, Services | ViewNeeds<Routes, P, S>, Reads | ViewNeeds<Routes, P, S>, PR, Layouts, Self> => {
+): Definition<Routes, Services | ViewNeeds<Routes, P, S> | ClientViewNeeds<Routes, P, S>, Reads | ViewNeeds<Routes, P, S>, PR, Layouts, Self> => {
   const tree = definition.router.tree
   return {
     _tag: "WebRouterDefinition",

@@ -22,6 +22,7 @@ import type { ViewKind } from "../../renderer/Markers"
 import { ViewRenderer } from "../DomView"
 import { Dom } from "../Dom"
 import { isFocusable } from "../../renderer/Nodes"
+import { makeDocumentHead } from "./DocumentHeadDom"
 import * as Marks from "./Marks"
 import { findMark, outletMark, slotMark } from "./OutletMarks"
 import type { Mark } from "./OutletMarks"
@@ -369,13 +370,16 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     }
 
     const marks = yield* Marks.make(router, { pendingAfter, run })
+    const documentHead = makeDocumentHead({ document: dom.document, base: dom.base, lookup, servicesOf, run })
     const follow = (state: RouterState<Rt>) => {
       draw(state)
+      documentHead.sync(state.screen)
       marks.follow(state)
     }
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         end(viewsOn(MutableRef.get(shown)))
+        documentHead.clear()
         marks.clear()
         // Unmounted: what it drew goes with it.
         outlet.replaceChildren()

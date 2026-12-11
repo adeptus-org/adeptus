@@ -4,6 +4,7 @@ import type { Target } from "../../core/Renderer"
 import { flatten, rootsOf } from "../../core/route/Route"
 import type { AnyRoute, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
 import type { ViewUnavailable } from "../../core/errors"
+import type { AnyHeadSpec } from "../page/Head"
 import type { PagesOf } from "../page/Page"
 import { motionOf } from "../page/Motion"
 import type { MotionInput } from "../page/Motion"
@@ -49,12 +50,13 @@ interface Slots<Ready, Frame, Failure> {
 interface Transitions { readonly enter?: MotionInput | undefined; readonly exit?: MotionInput | undefined }
 
 export const drawnSlots = <Ready, Frame, Failure>(
-  id: RouteId, view: Slots<Ready, Frame, Failure>, transitions: Transitions = {},
+  id: RouteId, view: Slots<Ready, Frame, Failure>, transitions: Transitions = {}, head?: AnyHeadSpec,
 ): DrawnSlots<Ready, Frame, Failure> => ({
   ready: Option.getOrElse(slotOf(id, view.ready), () => missingSlot<Ready>(id, "ready")),
   loading: slotOf(id, view.loading),
   error: slotOf(id, view.error),
   frame: slotOf(id, view.frame),
+  head: Option.fromUndefinedOr(head),
   enter: motionOf(transitions.enter),
   exit: motionOf(transitions.exit),
 })
@@ -98,7 +100,7 @@ export const make = <R extends AnyRoute, T extends ViewTools = ViewTools>(tree: 
 
 /** The named pages were checked for completeness, extra keys and duplicate routes by tableOf. */
 export const pagesRegistry = <R extends AnyRoute, T extends ViewTools = ViewTools>(tree: RouteTree<R, unknown, unknown>, table: NoInfer<PagesOf<R, T>>): Views<R, T> => {
-  type Page = { readonly views: Slots<never, never, never>; readonly transitions?: Transitions }
-  const entries = new Map(Object.entries<Page>(table).map(([id, page]) => [id, drawnSlots(id, page.views, page.transitions)]))
+  type Page = { readonly views: Slots<never, never, never>; readonly head?: AnyHeadSpec; readonly transitions?: Transitions }
+  const entries = new Map(Object.entries<Page>(table).map(([id, page]) => [id, drawnSlots(id, page.views, page.transitions, page.head)]))
   return registry<R, T>(tree, entries)
 }

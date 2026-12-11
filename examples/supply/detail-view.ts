@@ -1,8 +1,8 @@
-import { Option } from "effect"
-import type { Effect } from "effect"
-import type { Page, ViewTools } from "effect-router/web"
+import { Effect, Option } from "effect"
+import { Page } from "effect-router/web"
+import type { ViewTools } from "effect-router/web"
 import type { Cart, Catalog, Product } from "./data"
-import type { GalleryArtwork } from "./services"
+import { BagDrawer, GalleryArtwork } from "./services"
 import { closesProduct } from "./product-return"
 
 type El = Page.TemplateUI["el"]
@@ -26,7 +26,6 @@ function mountProduct(node: HTMLElement, tools: ViewTools, signal: AbortSignal) 
     const document = node.ownerDocument
     const current = new URL(document.URL)
     if (signal.aborted || !node.isConnected || current.pathname !== tools.url.pathname) return
-    document.title = node.querySelector("h1")!.textContent + " · Switchyard Supply"
     if (node.dataset.defaultSize && !current.searchParams.has("Size") && !current.searchParams.has("variant")) {
       current.searchParams.set("Size", node.dataset.defaultSize)
       tools.navigate(current.href, { history: "replace" })
@@ -102,6 +101,26 @@ function mountCarousel(node: HTMLElement, tools: ViewTools, signal: AbortSignal)
   }, { signal })
 }
 
+const closeOnEscapeRef = Page.ref<HTMLElement>()((node, tools, signal) =>
+  Effect.sync(() => closeOnEscape(node, tools, signal)))
+
+const mountProductRef = Page.ref<HTMLElement>()((node, tools, signal) =>
+  Effect.sync(() => mountProduct(node, tools, signal)))
+
+const mountCarouselRef = Page.ref<HTMLElement>()((node, tools, signal) =>
+  Effect.sync(() => mountCarousel(node, tools, signal)))
+
+const giftMessageRef = Page.ref<HTMLTextAreaElement>()((input, _tools, signal) =>
+  Effect.sync(() => {
+    const count = input.ownerDocument.getElementById("gift-remaining")
+    const update = () => { if (count) count.textContent = `${200 - input.value.length} characters remaining` }
+    update()
+    input.addEventListener("input", update, { signal })
+  }))
+
+const mountMutationRef = Page.ref<HTMLFormElement>()((form, tools) =>
+  Effect.sync(() => mountMutation(form, tools)))
+
 export function productCarousel(catalog: Catalog, slug: string | undefined, ui: UI) {
   const { el } = ui
   const products = catalog.products
@@ -113,7 +132,7 @@ export function productCarousel(catalog: Catalog, slug: string | undefined, ui: 
   }
   const previous = products[(index + products.length - 1) % products.length]!
   const next = products[(index + 1) % products.length]!
-  return el("nav", { class: "sy-product-carousel", "data-product-carousel": "", "aria-label": "All products", ref: mountCarousel },
+  return el("nav", { class: "sy-product-carousel", "data-product-carousel": "", "aria-label": "All products", ref: mountCarouselRef() },
     el("a", { class: "sy-carousel-step", href: route(previous), "data-router-history": "replace", "data-previous-product-link": "", "aria-label": "Previous product: " + previous.name }, "←"),
     el("ul", { class: "sy-carousel-track" }, ...products.map(product => el("li", { key: product.slug },
       el("a", { href: route(product), "data-router-history": "replace", "data-carousel-product": product.slug, "aria-current": product.slug === slug ? "page" : undefined,
@@ -122,17 +141,13 @@ export function productCarousel(catalog: Catalog, slug: string | undefined, ui: 
     el("a", { class: "sy-carousel-step", href: route(next), "data-router-history": "replace", "data-next-product-link": "", "aria-label": "Next product: " + next.name }, "→"))
 }
 
-/** The gallery's ref closes over how it says which image it shows: one for each scene,
- * the same for every drawing of it. */
 type Show = GalleryArtwork["Service"]["show"]
-const galleries = new WeakMap<Show, NonNullable<Page.TemplateAttributes["ref"]>>()
-function galleryRef(show: Show) {
-  const kept = galleries.get(show)
-  if (kept) return kept
-  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (node, tools, signal) => mountGallery(node, tools, signal, show)
-  galleries.set(show, ref)
-  return ref
-}
+const galleryRef = Page.ref<HTMLElement>()(
+  Effect.fnUntraced(function*(node, tools, signal) {
+    const gallery = yield* GalleryArtwork
+    mountGallery(node, tools, signal, gallery.show)
+  }),
+)
 
 function mountGallery(node: HTMLElement, tools: ViewTools, signal: AbortSignal, show: Show) {
   const plate = node.querySelector<HTMLButtonElement>("[data-plate]")!
@@ -177,10 +192,10 @@ function mountGallery(node: HTMLElement, tools: ViewTools, signal: AbortSignal, 
   signal.addEventListener("abort", () => { if (dialog.open) dialog.close() }, { once: true })
 }
 
-function gallery(el: El, product: Product, show: Show) {
+function gallery(el: El, product: Product) {
   const views = product.images.map((image, index) => ({ image, label: index === 0 ? "Overview" : `Angle ${index + 1}`, framing: "overview" }))
   views.push({ image: product.image, label: "Detail", framing: "detail" })
-  return el("section", { class: "sy-gallery", "aria-label": `${product.name} images`, "data-gallery-product": product.slug, "data-framing": "overview", ref: galleryRef(show) },
+  return el("section", { class: "sy-gallery", "aria-label": `${product.name} images`, "data-gallery-product": product.slug, "data-framing": "overview", ref: galleryRef() },
     el("div", { class: "sy-gallery-stage" },
       el("button", { type: "button", class: "sy-plate", "data-plate": "", "aria-label": `Enlarge ${product.name} image` },
         el("img", { src: product.image, alt: product.name, fetchpriority: "high", draggable: "false" })),
@@ -211,26 +226,19 @@ function mountMutation(form: HTMLElement, tools: ViewTools) {
   }
 }
 
-// The form that adds to the bag says so once its write is done: whoever shows the bag
-// decides what that means. Kept by the Effect it runs, which is its level's: the same
-// ref for every drawing, so a drawing again does not bind it again.
-const buying = new WeakMap<Effect.Effect<void>, NonNullable<Page.TemplateAttributes["ref"]>>()
-function mountBuying(added: Effect.Effect<void>): NonNullable<Page.TemplateAttributes["ref"]> {
-  const kept = buying.get(added)
-  if (kept) return kept
-  const ref: NonNullable<Page.TemplateAttributes["ref"]> = (form, tools) => {
+const buyingRef = Page.ref<HTMLFormElement>()(
+  Effect.fnUntraced(function*(form, tools) {
+    const bag = yield* BagDrawer
     mountMutation(form, tools)
     let sending = false
     for (const button of form.querySelectorAll<HTMLButtonElement>("button[type=submit]")) {
       tools.submitState(button, state => {
-        if (sending && state._tag === "Idle") tools.run(added)
+        if (sending && state._tag === "Idle") tools.run(bag.show)
         sending = state._tag === "Pending"
       })
     }
-  }
-  buying.set(added, ref)
-  return ref
-}
+  }),
+)
 
 function mutationFields(el: El, product: Product, variantId: string, intent: "add" | "update") {
   return [
@@ -253,19 +261,14 @@ function giftFields(el: El) {
     el("label", {}, "Recipient name", el("input", { type: "text", name: "recipientName", required: true, maxlength: 60, autocomplete: "off" })),
     el("label", {}, "Recipient email", el("input", { type: "email", name: "recipientEmail", required: true, autocomplete: "off" })),
     el("label", {}, "Gift message (optional)", el("textarea", { name: "giftMessage", rows: 3, maxlength: 200, "aria-describedby": "gift-remaining",
-      ref(input, _tools, signal) {
-        const count = input.ownerDocument.getElementById("gift-remaining")
-        const update = () => { if (count) count.textContent = `${200 - input.value.length} characters remaining` }
-        update()
-        input.addEventListener("input", update, { signal })
-      },
+      ref: giftMessageRef(),
     })),
     el("small", { id: "gift-remaining" }, "200 characters remaining"),
     el("label", {}, "Send on (optional)", el("input", { type: "date", name: "sendOn", min: today.toISOString().slice(0, 10), max: deadline.toISOString().slice(0, 10), "aria-describedby": "gift-delivery" })),
     el("small", { id: "gift-delivery" }, "Choose a day in the next 90 days. Gift delivery is simulated."))
 }
 
-export function productView(product: Product, url: URL, ui: UI, added: Effect.Effect<void>, show: Show) {
+export function productView(product: Product, url: URL, ui: UI) {
   const { el } = ui
   const option = product.optionName
   const variants = product.variants
@@ -276,9 +279,9 @@ export function productView(product: Product, url: URL, ui: UI, added: Effect.Ef
   const gift = option === "Value"
   const collectionHref = `/collections/${encodeURIComponent(product.collection)}`
   return el("article", { key: product.slug, class: "sy-product", "data-product": product.slug,
-    "data-default-size": option === "Size" && variants.length > 1 ? selected?.label : undefined, ref: mountProduct },
+    "data-default-size": option === "Size" && variants.length > 1 ? selected?.label : undefined, ref: mountProductRef() },
     el("nav", { class: "sy-crumb", "aria-label": "Product navigation" },
-      el("a", { href: "/", "data-close-product": "", "aria-label": `Close ${product.name}`, ref: closesProduct }, "← Back to catalog"),
+      el("a", { href: "/", "data-close-product": "", "aria-label": `Close ${product.name}`, ref: closesProduct() }, "← Back to catalog"),
       el("a", { href: collectionHref }, title(product.collection))),
     el("div", { class: "sy-product-grid" },
       el("section", { class: "sy-spec" },
@@ -286,7 +289,7 @@ export function productView(product: Product, url: URL, ui: UI, added: Effect.Ef
           el("p", { class: "sy-category" }, title(product.category)),
           el("h1", { tabindex: -1, "data-router-focus": "" }, product.name),
           el("p", { class: "sy-price" }, amount)),
-        gallery(el, product, show),
+        gallery(el, product),
         el("p", { class: "sy-description" }, product.description),
         ui.option(Option.fromNullishOr(selected), selected => el("fieldset", { class: "sy-variants" },
           el("legend", {}, option, el("span", {}, selected.label)),
@@ -295,7 +298,7 @@ export function productView(product: Product, url: URL, ui: UI, added: Effect.Ef
             "aria-current": v.id === selected.id ? "true" : undefined, "data-stock": v.stock > 0 ? "available" : "sold-out",
             "aria-label": v.stock > 0 ? v.label : `${v.label} — Sold out`, "data-router-history": "replace",
           }, v.label)))),
-        el("form", { method: "post", class: "sy-buy", ref: mountBuying(added) },
+        el("form", { method: "post", class: "sy-buy", ref: buyingRef() },
           ...mutationFields(el, product, selected?.id ?? "", "add"),
           ui.when(gift, () => giftFields(el)),
           el("input", { type: "hidden", name: "quantity", value: 1 }),
@@ -324,7 +327,7 @@ function cartLine(ui: UI, line: Cart["lines"][number]) {
       el("div", { class: "sy-cart-line-title" }, el("a", { href }, product.name), el("span", {}, price.format(unitPrice * quantity))),
       el("p", {}, variant?.label ?? variantId),
       giftFor(ui, recipient, { class: "sy-recipient" }),
-      el("form", { method: "post", class: "sy-cart-form", ref: mountMutation },
+      el("form", { method: "post", class: "sy-cart-form", ref: mountMutationRef() },
         ...mutationFields(el, product, variantId, "update"),
         el("input", { type: "hidden", name: "lineId", value: lineId }),
         el("div", { class: "sy-stepper" },
@@ -381,7 +384,7 @@ const infoTitles: Readonly<Record<string, string>> = { about: "About", faq: "FAQ
 export function infoView(slug: string, el: El) {
   const id = slug.replace(/^\//, "")
   const heading = infoTitles[id] ?? "About"
-  return el("section", { class: "sy-info", "aria-label": heading, ref: closeOnEscape }, el("a", { href: "/", class: "sy-info-dismiss", tabindex: -1, "aria-hidden": "true" }),
+  return el("section", { class: "sy-info", "aria-label": heading, ref: closeOnEscapeRef() }, el("a", { href: "/", class: "sy-info-dismiss", tabindex: -1, "aria-hidden": "true" }),
   el("dialog", { open: true, class: "sy-info-sheet", "aria-label": heading },
     el("header", {}, el("h1", { tabindex: -1, "data-router-focus": "" }, heading), el("a", { class: "sy-round-close", href: "/", "data-close-sheet": "", "aria-label": `Close ${heading}` }, "×")),
     id === "faq" ? el("div", { class: "sy-info-body" },

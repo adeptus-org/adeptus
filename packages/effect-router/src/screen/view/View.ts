@@ -2,6 +2,7 @@ import type { Effect, Option } from "effect"
 import type { ViewUnavailable } from "../../core/errors"
 import type { AnyRoute, ErrorOf } from "../../core/route/Route"
 import type { AnyFrameProps, AnyReadyProps, DescribedView, DomView, Draw, ErrorViewProps, FrameProps, ReadyProps, ServerProps, View, ViewTools } from "../../renderer/view/View"
+import type { AnyHeadSpec } from "../page/Head"
 import type { Motion, MotionInput } from "../page/Motion"
 
 /** What a view is belongs to the renderer (`renderer/view/View`); the screen adds how a
@@ -18,9 +19,9 @@ export interface Lazy<V> {
 /** A view given at once (a bare function, or a tagged view), or one to load first. */
 /** A view as a page gives it: at once or lazily. `Needs` is what a described view's
  * components may use: any, unless said (a page's own types say none: `Page.Input`). */
-export type ViewInput<Props, Needs = unknown> = Given<Props, Needs> | Draw<Props> | Lazy<Given<Props, Needs> | Draw<Props>>
-/** A view given at once: of its own DOM code, or described, with what its components use. */
-export type Given<Props, Needs = unknown> = DomView<Props> | DescribedView<ServerProps<Props>, unknown, Needs>
+export type ViewInput<Props, Needs = unknown, ClientNeeds = unknown> = Given<Props, Needs, ClientNeeds> | Draw<Props> | Lazy<Given<Props, Needs, ClientNeeds> | Draw<Props>>
+/** A view given at once: of its own DOM code, or described, with what its components and refs use. */
+export type Given<Props, Needs = unknown, ClientNeeds = unknown> = DomView<Props> | DescribedView<ServerProps<Props>, unknown, Needs, ClientNeeds>
 
 /** Marks a view to load when its route is about to be drawn, in a module of its own:
  * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`. */
@@ -71,13 +72,13 @@ export interface AnyRouteViews<T extends ViewTools = ViewTools> {
  *
  * `loading` and `error` left out are the app's defaults.
  */
-export interface RouteView<R extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown> {
-  readonly ready: ViewInput<ReadyProps<R, T>, Needs>
+export interface RouteView<R extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown, ClientNeeds = unknown> {
+  readonly ready: ViewInput<ReadyProps<R, T>, Needs, ClientNeeds>
   // Drawn before the route has loaded, or once it failed: in no level. What a view of
   // these states uses is the app's to provide, whatever the layouts above provide.
-  readonly loading?: ViewInput<FrameProps<R, T>, Needs>
-  readonly error?: ViewInput<ErrorViewProps<ErrorOf<R>, T>, Needs>
-  readonly frame?: ViewInput<FrameProps<R, T>, Needs>
+  readonly loading?: ViewInput<FrameProps<R, T>, Needs, ClientNeeds>
+  readonly error?: ViewInput<ErrorViewProps<ErrorOf<R>, T>, Needs, ClientNeeds>
+  readonly frame?: ViewInput<FrameProps<R, T>, Needs, ClientNeeds>
 }
 
 
@@ -99,6 +100,7 @@ export interface DrawnSlots<Ready, Frame, Failure> {
   readonly loading: Option.Option<Slot<Frame>>
   readonly error: Option.Option<Slot<Failure>>
   readonly frame: Option.Option<Slot<Frame>>
+  readonly head: Option.Option<AnyHeadSpec>
   readonly enter: Option.Option<Motion>
   readonly exit: Option.Option<Motion>
 }

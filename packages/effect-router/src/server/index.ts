@@ -11,3 +11,5 @@ export type { ServerDom, Shell } from "./document/Shell"
 export { queryHandler } from "./QueryHandler"
 
 export { ServerActions } from "./Actions"
+export { InvalidPublicConfig, Service as publicConfigService } from "../screen/PublicConfig"
+export type { ConfigInput, ConfigSchema, ConfigServiceClass, EncodedPublicConfig } from "../screen/PublicConfig"

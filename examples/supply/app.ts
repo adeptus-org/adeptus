@@ -1,29 +1,44 @@
-import { Option } from "effect"
+import { Effect, Option } from "effect"
 import { closesProduct } from "./product-return"
 import { Motion, Page, WebRouter } from "effect-router/web"
 import type { ErrorViewProps, ViewTools } from "effect-router/web"
 import { catalogView, productBackdrop, stickerView } from "./catalog-view"
 import { cartView, checkoutView, infoView, productCarousel, productView } from "./detail-view"
-import { about, bag, category, checkout, collection, faq, home, product, productScene, shell, stickers, SupplyRouter, terms } from "./routes"
+import { about, bag, category, checkout, collection, faq, home, product, productScene, search, shell, stickers, SupplyRouter, terms } from "./routes"
 import type { SupplyError } from "./routes"
 import { searchView } from "./search"
 import { filterCatalog } from "./filter"
-import type { Catalog, Product } from "./data"
-import { BagDrawer, CatalogLayout, GalleryArtwork, Panels, Theme } from "./services"
+import type { Catalog } from "./data"
+import { BagDrawer, CatalogLayout, Panels, Theme } from "./services"
 import type { Panel } from "./services"
-import { FloorMemory } from "./floor-memory"
 import type { Cart } from "./data"
 
 const brand = (el: Page.TemplateUI["el"]) => el("a", { class: "sy-brand", href: "/", "aria-label": "Switchyard Supply home" },
   el("span", { class: "sy-mark", "aria-hidden": "true" }, "S"), el("span", {}, "Switchyard", el("b", {}, "Supply")))
 
-/** The header's theme button. The theme is the level's; the document's own attribute follows it. */
-// It follows the theme too: the button says whether the dark theme is on.
+const bagDialogRef = Page.ref<HTMLDialogElement>()(Effect.fnUntraced(function*(dialog, tools) {
+  const bag = yield* BagDrawer
+  tools.follow(bag.open, open => {
+    if (open === dialog.open) return
+    if (open) dialog.showModal()
+    else dialog.close()
+  })
+  let href = ""
+  tools.onPage(page => { if (href && page.href !== href) tools.run(bag.hide); href = page.href })
+}))
+
+const shopMenuRef = Page.ref<HTMLDetailsElement>()((menu, tools, signal) =>
+  Effect.sync(() => {
+    tools.onPage(() => { menu.open = false })
+    menu.ownerDocument.addEventListener("pointerdown", e => { if (!menu.contains(e.target as Node)) menu.open = false }, { signal })
+    menu.addEventListener("keydown", e => { if (e.key === "Escape") { menu.open = false; menu.querySelector("summary")?.focus() } }, { signal })
+  }))
+
+/** The header's theme button. Follows the level's theme; `shop`'s `Page.head` keeps `<html data-theme>` in sync. */
 const ThemeButton = Page.component({ uses: { theme: Theme }, follows: ({ theme }) => ({ mode: theme.mode }) },
   (_props: {}, { theme }, { el }, { mode }) =>
     el("button", { type: "button", class: "theme-button", "aria-label": "Toggle dark theme", "aria-pressed": String(mode === "dark"),
-      on: { click: () => theme.toggle },
-      ref: (button, tools) => tools.follow(theme.mode, now => { button.ownerDocument.documentElement.dataset.theme = now }) }, "◐"))
+      on: { click: () => theme.toggle } }, "◐"))
 
 /** A button that opens one of the document's panels: in the menu, and on the error screen. */
 const PanelButton = Page.component({ uses: { panels: Panels } }, (props: { readonly panel: Panel; readonly label: string }, { panels }, { el }) =>
@@ -48,15 +63,7 @@ const BagDialog = Page.component({ uses: { bag: BagDrawer } }, (props: { readonl
         if (target === event.currentTarget || target.closest("[data-close-bag], a[href]")) return bag.hide
       },
     },
-    ref(dialog, tools) {
-      tools.follow(bag.open, open => {
-        if (open === dialog.open) return
-        if (open) dialog.showModal()
-        else dialog.close()
-      })
-      let href = ""
-      tools.onPage(page => { if (href && page.href !== href) tools.run(bag.hide); href = page.href })
-    } }, ui.el("div", { class: "bag-panel" }, cartView(props.cart, ui, { overlay: true }))))
+    ref: bagDialogRef() }, ui.el("div", { class: "bag-panel" }, cartView(props.cart, ui, { overlay: true }))))
 
 const shellView = Page.template(shell, (page, ui) => {
   const { el } = ui
@@ -65,11 +72,7 @@ const shellView = Page.template(shell, (page, ui) => {
       el("nav", { class: "sy-nav", "aria-label": "Store" },
         el("a", { href: "/search" }, "Search"),
         ThemeButton(ui, {}),
-        el("details", { class: "shop-menu", ref(menu, tools, signal) {
-          tools.onPage(() => { menu.open = false })
-          menu.ownerDocument.addEventListener("pointerdown", e => { if (!menu.contains(e.target as Node)) menu.open = false }, { signal })
-          menu.addEventListener("keydown", e => { if (e.key === "Escape") { menu.open = false; menu.querySelector("summary")?.focus() } }, { signal })
-        } }, el("summary", {}, "Menu"), el("div", { class: "shop-menu-list" },
+        el("details", { class: "shop-menu", ref: shopMenuRef() }, el("summary", {}, "Menu"), el("div", { class: "shop-menu-list" },
           el("a", { href: "/products/digital-gift-card" }, "Gift cards"),
           el("a", { href: "/about" }, "About"), el("a", { href: "/faq" }, "FAQs"),
           el("a", { href: "/terms-of-service" }, "Terms of service"),
@@ -81,17 +84,10 @@ const shellView = Page.template(shell, (page, ui) => {
 })
 
 /** A catalog, laid out as the level says: every catalog on screen follows the same choice. */
-const CatalogFloor = Page.component({ uses: { layout: CatalogLayout, memory: FloorMemory } },
-  (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, ui) => catalogView(props.data, props.url, ui, layout, memory))
-const StickerFloor = Page.component({ uses: { layout: CatalogLayout, memory: FloorMemory } },
-  (props: { readonly data: Catalog; readonly url: URL }, { layout, memory }, ui) => stickerView(props.data, props.url, ui, layout, memory))
-/** The floor behind a product: it starts from where the catalog left the object picked. */
-const ProductBackdrop = Page.component({ uses: { memory: FloorMemory, gallery: GalleryArtwork } },
-  (props: { readonly data: Catalog; readonly slug: string | undefined }, { memory, gallery }, ui) => productBackdrop(props.data, ui, memory, gallery, props.slug))
-/** A product's sheet: the form that adds it to the bag opens the bag once it has, and
- * its gallery says which image the floor behind it shows. */
-const ProductSheet = Page.component({ uses: { bag: BagDrawer, gallery: GalleryArtwork } },
-  (props: { readonly product: Product; readonly url: URL }, { bag, gallery }, ui) => productView(props.product, props.url, ui, bag.show, gallery.show))
+const CatalogFloor = Page.component({ uses: { layout: CatalogLayout } },
+  (props: { readonly data: Catalog; readonly url: URL }, { layout }, ui) => catalogView(props.data, props.url, ui, layout))
+const StickerFloor = Page.component({ uses: { layout: CatalogLayout } },
+  (props: { readonly data: Catalog; readonly url: URL }, { layout }, ui) => stickerView(props.data, props.url, ui, layout))
 
 // Price is URL state over the inventory already on screen; changing it needs no network read.
 function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
@@ -135,15 +131,15 @@ const productSceneView = Page.template(productScene, (page, ui) => {
   // The product drawn under the scene, by its own route's params.
   const slug = Option.getOrUndefined(Option.map(Page.paramsOf(page.under, product), params => params.slug))
   return el("section", { class: "sy-product-scene" },
-    ProductBackdrop(ui, { data: page.data, slug }),
-    el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true", ref: closesProduct }),
+    productBackdrop(page.data, ui, slug),
+    el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true", ref: closesProduct() }),
     // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
     el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
     productCarousel(page.data, slug, ui))
 })
 
 const productDetail = Page.template(product, (page, ui) =>
-  ProductSheet(ui, { product: page.data, url: page.url }))
+  productView(page.data, page.url, ui))
 
 // Drawn when a route failed, in no level: its button is handed the app's own Panels.
 const error = Page.screen<ErrorViewProps<SupplyError>>()((page, ui) => {
@@ -157,22 +153,83 @@ const error = Page.screen<ErrorViewProps<SupplyError>>()((page, ui) => {
 const notFound = Page.screen<ViewTools>((_, { el }) => el("section", { class: "route-notice" },
   el("h1", { tabindex: -1, "data-router-focus": "" }, "Page not found"), el("a", { href: "/" }, "Back to the store")))
 
+const pageTitle = (heading: string) => `${heading} · Switchyard Supply`
+const catalogHead = <R extends typeof collection | typeof category>(route: R, kind: "collections" | "categories") =>
+  Page.head(route, (page) => {
+    const slug = (page.params as { readonly slug: string }).slug
+    const facet = page.data[kind].find(f => f.slug === slug)
+    return { title: pageTitle(facet?.name ?? (kind === "collections" ? "Collection not found" : "Category not found")) }
+  })
+
 export const app = WebRouter.define({
   router: SupplyRouter,
   pages: {
-    shop: { views: { ready: shellView } },
-    home: { views: { ready: Page.template(home, (page, ui) => priced(page.data, page.url, ui)) }, transitions: surfaceMotion },
-    collection: { views: { ready: catalogs(collection) }, transitions: surfaceMotion },
-    category: { views: { ready: catalogs(category) }, transitions: surfaceMotion },
-    stickers: { views: { ready: Page.template(stickers, (page, ui) => StickerFloor(ui, { data: page.data, url: page.url })) }, transitions: surfaceMotion },
+    shop: {
+      views: { ready: shellView },
+      head: Page.head(
+        shell,
+        { uses: { theme: Theme }, follows: ({ theme }) => ({ mode: theme.mode }) },
+        (_page, _services, { mode }) => ({
+          title: "Switchyard Supply",
+          htmlAttributes: { "data-theme": mode },
+        }),
+      ),
+    },
+    home: {
+      views: { ready: Page.template(home, (page, ui) => priced(page.data, page.url, ui)) },
+      head: Page.head(home, () => ({ title: pageTitle("Supply floor") })),
+      transitions: surfaceMotion,
+    },
+    collection: {
+      views: { ready: catalogs(collection) },
+      head: catalogHead(collection, "collections"),
+      transitions: surfaceMotion,
+    },
+    category: {
+      views: { ready: catalogs(category) },
+      head: catalogHead(category, "categories"),
+      transitions: surfaceMotion,
+    },
+    stickers: {
+      views: { ready: Page.template(stickers, (page, ui) => StickerFloor(ui, { data: page.data, url: page.url })) },
+      head: Page.head(stickers, () => ({ title: pageTitle("Stickers") })),
+      transitions: surfaceMotion,
+    },
     "product-scene": { views: { ready: productSceneView } },
-    product: { views: { ready: productDetail } },
-    search: { views: { ready: searchView }, transitions: sheetMotion },
-    checkout: { views: { ready: Page.template(checkout, (page, ui) => checkoutView(page.data, ui)) }, transitions: sheetMotion },
-    bag: { views: { ready: Page.template(bag, (page, ui) => cartView(page.data, ui)) }, transitions: sheetMotion },
-    about: { views: { ready: info(about) }, transitions: sheetMotion },
-    faq: { views: { ready: info(faq) }, transitions: sheetMotion },
-    "terms-of-service": { views: { ready: info(terms) }, transitions: sheetMotion },
+    product: {
+      views: { ready: productDetail },
+      head: Page.head(product, (page) => ({ title: pageTitle(page.data.name) })),
+    },
+    search: {
+      views: { ready: searchView },
+      head: Page.head(search, () => ({ title: pageTitle("Search") })),
+      transitions: sheetMotion,
+    },
+    checkout: {
+      views: { ready: Page.template(checkout, (page, ui) => checkoutView(page.data, ui)) },
+      head: Page.head(checkout, () => ({ title: pageTitle("Checkout") })),
+      transitions: sheetMotion,
+    },
+    bag: {
+      views: { ready: Page.template(bag, (page, ui) => cartView(page.data, ui)) },
+      head: Page.head(bag, () => ({ title: pageTitle("Shopping bag") })),
+      transitions: sheetMotion,
+    },
+    about: {
+      views: { ready: info(about) },
+      head: Page.head(about, () => ({ title: pageTitle("About") })),
+      transitions: sheetMotion,
+    },
+    faq: {
+      views: { ready: info(faq) },
+      head: Page.head(faq, () => ({ title: pageTitle("FAQs") })),
+      transitions: sheetMotion,
+    },
+    "terms-of-service": {
+      views: { ready: info(terms) },
+      head: Page.head(terms, () => ({ title: pageTitle("Terms of service") })),
+      transitions: sheetMotion,
+    },
   },
   screens: { error, notFound, loading },
 })

@@ -20,9 +20,14 @@ class Theme extends Context.Service<Theme, { readonly mode: "light" | "dark" }>(
   static readonly layer = Layer.succeed(Theme, { mode: "light" as const })
 }
 
+const compareRef = Page.ref<HTMLButtonElement>()(Effect.fnUntraced(function*(button, tools) {
+  const compare = yield* CompareOpen
+  button.addEventListener("click", () => tools.run(compare.toggle), { signal: tools.signal })
+}))
+
 const CompareButton = Page.component({ uses: { compare: CompareOpen } },
-  (props: { readonly label: string }, { compare }, ui) =>
-    ui.el("button", { ref: (button, tools) => button.addEventListener("click", () => tools.run(compare.toggle), { signal: tools.signal }) }, props.label))
+  (props: { readonly label: string }, _services, ui) =>
+    ui.el("button", { ref: compareRef() }, props.label))
 // A component may draw another: it needs both.
 const ThemedCard = Page.component({ uses: { theme: Theme } },
   (props: { readonly title: string }, { theme }, ui) =>
@@ -188,9 +193,13 @@ export const followedNeeds: Is<ReturnType<NonNullable<(typeof followedView)["~ne
 
 // 9. A ref and a listener are typed by the element and the event they are written on --
 
+const dialogRef = Page.ref<HTMLDialogElement>()((dialog) => Effect.sync(() => { dialog.showModal() }))
+const inputRef = Page.ref<HTMLInputElement>()((input) => Effect.sync(() => { input.select() }))
+const anyElement = Page.ref()(() => Effect.void)
+
 Page.template(about, (_page, ui) => ui.el("dialog", {
   // The dialog itself: its own methods are there, with no cast.
-  ref: (dialog) => { dialog.showModal() },
+  ref: dialogRef(),
   on: {
     // Each event by its name, handed its own kind.
     click: (event) => { const at: number = event.clientX; return void at },
@@ -201,13 +210,76 @@ Page.template(about, (_page, ui) => ui.el("dialog", {
   },
 }))
 // A ref written for any element fits every tag.
-const anyElement = (_element: HTMLElement): void => undefined
-Page.template(about, (_page, ui) => ui.el("section", { ref: anyElement }, ui.el("input", { ref: anyElement })))
+Page.template(about, (_page, ui) => ui.el("section", { ref: anyElement() }, ui.el("input", { ref: anyElement() })))
+// @ts-expect-error Inline functions are forbidden in `ref`: use module-level `Page.ref`.
+Page.template(about, (_page, ui) => ui.el("dialog", { ref: (dialog: HTMLDialogElement) => { dialog.showModal() } }))
 // @ts-expect-error A div is no dialog: a ref written for one is not handed the other.
-Page.template(about, (_page, ui) => ui.el("div", { ref: (dialog: HTMLDialogElement) => dialog.showModal() }))
+Page.template(about, (_page, ui) => ui.el("div", { ref: dialogRef() }))
 // @ts-expect-error Nor is a section, whose element is the plain one.
-Page.template(about, (_page, ui) => ui.el("section", { ref: (input: HTMLInputElement) => input.select() }))
+Page.template(about, (_page, ui) => ui.el("section", { ref: inputRef() }))
 // @ts-expect-error `clik` is no event of the DOM's: a typo does not compile.
 Page.template(about, (_page, ui) => ui.el("button", { on: { clik: () => undefined } }))
 // @ts-expect-error A click brings no key.
 Page.template(about, (_page, ui) => ui.el("button", { on: { click: (event) => event.key } }))
+
+// 10. Browser-only services in `Page.ref` are required on the client, never on SSR --
+
+class Clipboard extends Context.Service<Clipboard, { readonly copy: (text: string) => Effect.Effect<void> }>()("types/component/Clipboard") {}
+const copyRef = Page.ref<HTMLButtonElement>()(Effect.fnUntraced(function*(button) {
+  const clipboard = yield* Clipboard
+  yield* clipboard.copy(button.textContent ?? "")
+}))
+const aboutWithCopy = Page.template(about, (_page, ui) => ui.el("button", { ref: copyRef() }, "Copy"))
+const clientOnlyApp = WebRouter.define({
+  router: App,
+  pages: { root: { views: { ready: rootView } }, shop: { views: { ready: shopView } }, product: { views: { ready: productView } }, about: { views: { ready: aboutWithCopy } } },
+})
+type ReadsOf<D> = D extends Definition<infer _Routes, infer _Services, infer Reads, infer _PR, infer _Layouts, infer _Self> ? Reads : never
+export const clientNeedsClipboard: Is<NeedsOf<typeof clientOnlyApp>, Clipboard> = true
+export const serverNeedsNoClipboard: Is<ReadsOf<typeof clientOnlyApp>, never> = true
+
+// 11. Page.head propagates service needs to both client and server (minus layout provides)
+//     and binds its head spec to its route.
+const productHeadWithCompare = Page.head(product, { uses: { compare: CompareOpen }, follows: ({ compare }) => ({ open: compare.open }) }, (page, _services, { open }) => ({
+  title: `${page.data.name} (${open ? "open" : "closed"})`,
+}))
+const aboutHeadWithCompare = Page.head(about, { uses: { compare: CompareOpen } }, (_page, { compare }) => ({
+  title: `About (${compare.open ? "yes" : "no"})`,
+}))
+// CompareOpen is provided by shop above product → zero extra needs on client or server.
+const headProvidedApp = WebRouter.define({
+  router: App,
+  pages: {
+    root: { views: { ready: rootView } },
+    shop: { views: { ready: shopView } },
+    product: { views: { ready: productView }, head: productHeadWithCompare },
+    about: { views: { ready: aboutView } },
+  },
+})
+export const headProvidedNeedsNothing: Is<NeedsOf<typeof headProvidedApp>, never> = true
+export const headProvidedReadsNothing: Is<ReadsOf<typeof headProvidedApp>, never> = true
+
+// CompareOpen is NOT provided above about → required by BOTH client and server.
+const headUnprovidedApp = WebRouter.define({
+  router: App,
+  pages: {
+    root: { views: { ready: rootView } },
+    shop: { views: { ready: shopView } },
+    product: { views: { ready: productView } },
+    about: { views: { ready: aboutView }, head: aboutHeadWithCompare },
+  },
+})
+export const headUnprovidedNeedsCompare: Is<NeedsOf<typeof headUnprovidedApp>, CompareOpen> = true
+export const headUnprovidedReadsCompare: Is<ReadsOf<typeof headUnprovidedApp>, CompareOpen> = true
+
+// A head declared for `product` cannot be attached to `about`.
+WebRouter.define({
+  router: App,
+  pages: {
+    root: { views: { ready: rootView } },
+    shop: { views: { ready: shopView } },
+    product: { views: { ready: productView } },
+    // @ts-expect-error productHeadWithCompare is bound to `product`, not `about`
+    about: { views: { ready: aboutView }, head: productHeadWithCompare },
+  },
+})

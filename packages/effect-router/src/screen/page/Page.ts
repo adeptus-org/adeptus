@@ -1,9 +1,14 @@
 import { Schema } from "effect"
 import type { AnyRoute, ErrorOf } from "../../core/route/Route"
+import { DocumentHead, head, HeadAttr, HeadTag } from "./Head"
+import type { HeadPage, HeadSpec } from "./Head"
 import { MotionInput } from "./Motion"
 import { lazy as lazyView } from "../view/View"
 import type { Draw, ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "../../renderer/view/View"
 import type { Lazy as LazyOf, RouteView, ViewInput } from "../view/View"
+
+export { DocumentHead, head, HeadAttr, HeadTag }
+export type { HeadPage, HeadSpec }
 
 /**
  * A page: how one route is drawn on the web, by its state, and how its screen comes
@@ -34,10 +39,13 @@ export const Transitions = Schema.Struct({
 export type Transitions = typeof Transitions.Type
 
 /** The page of one route, as `WebRouter.define` takes it under the route's id. */
-export interface Spec<R extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown> {
+export interface Spec<R extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown, ClientNeeds = unknown> {
   /** Its screen by state: `ready` with the loader's data; `loading`, `error` and the
    * `frame` around them are optional. Each can be `Page.lazy(() => import(…))`. */
-  readonly views: RouteView<R, T, Needs>
+  readonly views: RouteView<R, T, Needs, ClientNeeds>
+  /** Declarative document metadata (`title`, `htmlAttributes`, `meta`, `links`) composed
+   * from outermost layout to innermost page on both server and client. */
+  readonly head?: HeadSpec<R, Needs>
   readonly transitions?: Transitions
 }
 
@@ -61,7 +69,7 @@ export type Props<R extends AnyRoute, S extends State, T extends ViewTools = Vie
 export type View<R extends AnyRoute, S extends State = "ready", T extends ViewTools = ViewTools> = Draw<Props<R, S, T>>
 
 /** A page's view of that state, given at once or lazily. */
-export type Input<R extends AnyRoute, S extends State = "ready", T extends ViewTools = ViewTools, Needs = unknown> = ViewInput<Props<R, S, T>, Needs>
+export type Input<R extends AnyRoute, S extends State = "ready", T extends ViewTools = ViewTools, Needs = unknown, ClientNeeds = unknown> = ViewInput<Props<R, S, T>, Needs, ClientNeeds>
 
 // Every route has its page ----------------------------------------------------
 
@@ -100,4 +108,4 @@ export class ForeignViews extends Schema.TaggedError<ForeignViews>()("ForeignVie
 /** A page for each route. `Needs` is what their ready views' components may use: any,
  * for what the app is handed (`WebRouter.define` reads what each says); none, for a
  * table the app types by hand (`PagesOf` on the web). */
-export type PagesOf<Routes extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown> = { readonly [R in Routes as R["id"]]: Spec<R, T, Needs> }
+export type PagesOf<Routes extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown, ClientNeeds = unknown> = { readonly [R in Routes as R["id"]]: Spec<R, T, Needs, ClientNeeds> }

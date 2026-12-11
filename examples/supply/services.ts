@@ -1,4 +1,13 @@
-import { Context, Effect, Layer, Option, SubscriptionRef } from "effect"
+import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
+import { PublicConfig } from "effect-router/web"
+import { Profile } from "./data"
+
+/** Server-to-client public settings shipped inside the SSR payload. */
+export class SupplyConfig extends PublicConfig.Service<SupplyConfig>()("supply/Config", Schema.Struct({
+  session: Schema.String,
+  apiOrigin: Schema.String,
+  network: Profile,
+})) {}
 
 // What the shop's screens share besides its data: each a service of the shop's own
 // level (its layout provides them), so a part of one screen changes what another shows
