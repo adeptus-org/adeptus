@@ -1,0 +1,173 @@
+import { Clock, Context, Deferred, Effect, Layer, Ref, Schema } from "effect"
+
+/** What a chaos rule intercepts: a route's loader or an action's run. */
+export const ChaosTarget = Schema.Literals(["loader", "action"])
+export type ChaosTarget = typeof ChaosTarget.Type
+
+/**
+ * A rule that perturbs matching loaders or actions in development or tests: delays them
+ * by `delayMillis`, freezes them in flight (`hold`) until released, or forces a failure
+ * (`fail`). `match` matches a route id, cache key, or action intent (or `"*"` for all).
+ */
+export const ChaosRule = Schema.Struct({
+  id: Schema.String,
+  target: ChaosTarget,
+  match: Schema.String,
+  delayMillis: Schema.optionalKey(Schema.Number),
+  hold: Schema.optionalKey(Schema.Boolean),
+  fail: Schema.optionalKey(Schema.String),
+})
+export type ChaosRule = typeof ChaosRule.Type
+
+/** An in-flight loader or action currently frozen by a `hold` chaos rule. */
+export const HeldCall = Schema.Struct({
+  id: Schema.String,
+  target: ChaosTarget,
+  route: Schema.String,
+  key: Schema.String,
+  startedAt: Schema.Number,
+})
+export type HeldCall = typeof HeldCall.Type
+
+/** Synthetic failure injected by a `fail` chaos rule. */
+export class ChaosError extends Schema.TaggedError<ChaosError>()("ChaosError", {
+  target: ChaosTarget,
+  match: Schema.String,
+  message: Schema.String,
+}) {
+  override get message(): string {
+    return this._tag + `: ${this.target} "${this.match}" failed by chaos rule: ${super.message || ""}`
+  }
+}
+
+export interface ChaosController {
+  readonly enabled: boolean
+  readonly rules: Effect.Effect<ReadonlyArray<ChaosRule>>
+  readonly setRule: (rule: ChaosRule) => Effect.Effect<void>
+  readonly removeRule: (id: string) => Effect.Effect<void>
+  readonly clearRules: Effect.Effect<void>
+  readonly held: Effect.Effect<ReadonlyArray<HeldCall>>
+  readonly release: (id: string) => Effect.Effect<boolean>
+  readonly releaseAll: Effect.Effect<number>
+  readonly intercept: (
+    target: ChaosTarget,
+    route: string,
+    key: string,
+  ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E | ChaosError, R>
+}
+
+export const noop: ChaosController = {
+  enabled: false,
+  rules: Effect.succeed([]),
+  setRule: () => Effect.void,
+  removeRule: () => Effect.void,
+  clearRules: Effect.void,
+  held: Effect.succeed([]),
+  release: () => Effect.succeed(false),
+  releaseAll: Effect.succeed(0),
+  intercept: () => (effect) => effect,
+}
+
+export const RouterChaos = Context.Reference<ChaosController>("effect-router/RouterChaos", {
+  defaultValue: () => noop,
+})
+
+const matches = (pattern: string, route: string, key: string): boolean => {
+  if (pattern === "*" || pattern === "") return true
+  if (pattern.endsWith("*")) {
+    const prefix = pattern.slice(0, -1)
+    return route.startsWith(prefix) || key.startsWith(prefix)
+  }
+  return route === pattern || key === pattern || key.includes(pattern)
+}
+
+interface HeldEntry {
+  readonly call: HeldCall
+  readonly gate: Deferred.Deferred<void>
+}
+
+export const make: Effect.Effect<ChaosController> = Effect.gen(function*() {
+  const rulesRef = yield* Ref.make<ReadonlyArray<ChaosRule>>([])
+  const heldRef = yield* Ref.make<ReadonlyMap<string, HeldEntry>>(new Map())
+  const seqRef = yield* Ref.make(0)
+
+  const setRule = (rule: ChaosRule) =>
+    Ref.update(rulesRef, (all) => [...all.filter((existing) => existing.id !== rule.id), rule])
+
+  const removeRule = (id: string) =>
+    Ref.update(rulesRef, (all) => all.filter((existing) => existing.id !== id))
+
+  const clearRules = Ref.set(rulesRef, [])
+
+  const held = Effect.map(Ref.get(heldRef), (map) => Array.from(map.values(), (entry) => entry.call))
+
+  const release = Effect.fnUntraced(function*(id: string) {
+    const map = yield* Ref.get(heldRef)
+    const entry = map.get(id)
+    if (entry === undefined) return false
+    yield* Ref.update(heldRef, (current) => {
+      const next = new Map(current)
+      next.delete(id)
+      return next
+    })
+    yield* Deferred.succeed(entry.gate, undefined)
+    return true
+  })
+
+  const releaseAll = Effect.gen(function*() {
+    const entries = yield* Ref.getAndSet(heldRef, new Map<string, HeldEntry>())
+    for (const entry of entries.values()) {
+      yield* Deferred.succeed(entry.gate, undefined)
+    }
+    return entries.size
+  })
+
+  const intercept = (target: ChaosTarget, route: string, key: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | ChaosError, R> =>
+    Effect.gen(function*() {
+      const rules = yield* Ref.get(rulesRef)
+      const matching = rules.filter((rule) => rule.target === target && matches(rule.match, route, key))
+      if (matching.length === 0) return yield* effect
+
+      for (const rule of matching) {
+        if (rule.delayMillis !== undefined && rule.delayMillis > 0) {
+          yield* Effect.sleep(rule.delayMillis)
+        }
+        if (rule.hold === true) {
+          const id = `held-${yield* Ref.updateAndGet(seqRef, (n) => n + 1)}`
+          const startedAt = yield* Clock.currentTimeMillis
+          const gate = yield* Deferred.make<void>()
+          const entry: HeldEntry = { call: { id, target, route, key, startedAt }, gate }
+          yield* Ref.update(heldRef, (current) => new Map(current).set(id, entry))
+          yield* Deferred.await(gate).pipe(
+            Effect.ensuring(
+              Ref.update(heldRef, (current) => {
+                if (!current.has(id)) return current
+                const next = new Map(current)
+                next.delete(id)
+                return next
+              }),
+            ),
+          )
+        }
+        if (rule.fail !== undefined && rule.fail.length > 0) {
+          return yield* new ChaosError({ target, match: rule.match, message: rule.fail })
+        }
+      }
+      return yield* effect
+    })
+
+  return {
+    enabled: true,
+    rules: Ref.get(rulesRef),
+    setRule,
+    removeRule,
+    clearRules,
+    held,
+    release,
+    releaseAll,
+    intercept,
+  }
+})
+
+export const layer: Layer.Layer<never> = Layer.effect(RouterChaos, make)

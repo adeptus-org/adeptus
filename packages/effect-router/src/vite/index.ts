@@ -4,6 +4,8 @@ import { resolve } from "node:path"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { createServer } from "vite"
+export { attachDevtoolsBridge, createBridgeStore, devtoolsBridge } from "./DevtoolsBridge"
+export type { BridgeStore, BridgeStoreOptions, DevtoolsBridgeOptions } from "./DevtoolsBridge"
 
 /** A document request with a signal scoped to the client's connection. */
 export const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL): Request => {

@@ -32,7 +32,7 @@ const atEdge = <A, E>(result: Result.Result<A, E>): A => Result.getOrThrow(resul
  * time another page is drawn under it. Its kept branches belong to its data and query:
  * another of either draws every region again.
  */
-const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown>, props: P, adopt: Option.Option<Element>): Node => {
+const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unknown>, props: P, adopt: Option.Option<Element>): Node => {
   const cache: BranchCache = MutableHashMap.empty()
   const writing: Writing = { render: renderOf(adopt), prefix: scopeOf(adopt), cache: Option.some(cache) }
   const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)

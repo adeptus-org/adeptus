@@ -61,4 +61,9 @@ export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<strin
       LoaderEnded: (e) => `loader ${e.route} ${e.key} ${e.outcome}`,
       ActionRun: (e) => `action ${e.intent} ${e.href} ${e.status}`,
       KeysExpired: (e) => `expired ${e.cause} ${[...e.keys].sort().join(" ")}`,
+      CacheHit: (e) => `cache hit ${e.route} ${e.key}${e.stale ? " stale" : ""}`,
+      GuardEvaluated: (e) => `guard ${e.route} ${e.outcome}${e.target === undefined ? "" : ` ${e.target}`}`,
+      OptimisticUpdated: (e) => `optimistic ${e.key} ${e.phase} depth=${e.depth}`,
+      HydrationDecided: (e) => `hydration ${e.href} ${e.adopted ? "adopted" : "rejected"} ${e.reason}`,
+      ScopeChanged: (e) => `scope ${e.route} ${e.action}`,
     }))

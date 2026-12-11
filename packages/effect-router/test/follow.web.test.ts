@@ -34,12 +34,20 @@ const app = Effect.gen(function*() {
   }))
   // What each listener was told, by who was told.
   const told: Array<string> = []
-  const Dialog = Page.component({ uses: { drawer: Drawer } }, (_props: {}, { drawer }, ui) =>
-    ui.el("dialog", { ref: (dialog, tools) => tools.follow(drawer.open, (open) => { told.push(`dialog ${open}`); dialog.toggleAttribute("open", open) }) }))
+  const dialogRef = Page.ref<HTMLDialogElement>()(Effect.fnUntraced(function*(dialog, tools) {
+    const drawer = yield* Drawer
+    tools.follow(drawer.open, (open) => { told.push(`dialog ${open}`); dialog.toggleAttribute("open", open) })
+  }))
+  const rowRef = Page.ref<HTMLLIElement, string>()(Effect.fnUntraced(function*(_row, name, tools) {
+    const drawer = yield* Drawer
+    tools.follow(drawer.open, (open) => { told.push(`row ${name} ${open}`) })
+  }))
+  const Dialog = Page.component({ uses: { drawer: Drawer } }, (_props: {}, _services, ui) =>
+    ui.el("dialog", { ref: dialogRef() }))
   // A row that goes while its page stays: what follows with it ends with it.
-  const Rows = Page.component({ uses: { drawer: Drawer } }, (props: { readonly names: ReadonlyArray<string> }, { drawer }, ui) =>
+  const Rows = Page.component({ uses: { drawer: Drawer } }, (props: { readonly names: ReadonlyArray<string> }, _services, ui) =>
     ui.el("ul", {}, ...props.names.map((name) =>
-      ui.el("li", { key: name, ref: (_row, tools) => tools.follow(drawer.open, (open) => { told.push(`row ${name} ${open}`) }) }, name))))
+      ui.el("li", { key: name, ref: rowRef(name) }, name))))
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
   const shop = Route.define({ id: "shop", search: tab, load: () => Effect.void, provides: [layer] })
   const item = Route.define({ id: "item", load: () => Effect.succeed(["a", "b"] as ReadonlyArray<string>) })
@@ -82,22 +90,18 @@ it("ends with the element that follows, while its page stays; and with the view,
     const w = yield* app
     yield* w.settled(3)
     const drawer = w.made[0]!
-    // Row b goes from the list: the page stays, and so do the dialog and row a.
+    // Row b goes from the list: the page stays, and row a keeps its ref without re-binding.
     yield* w.router.store.update(w.item.cacheKey({ params: {}, url: new URL("https://app.test/shop/item") }), () => ["a"])
     yield* Effect.promise(() => expect.poll(() => w.root.querySelectorAll("li").length).toBe(1))
-    // The page was described again: row a's ref, written in place, is a new function,
-    // so it is bound again, and what it follows tells it what it holds now. The one
-    // bound before has ended, as row b's has.
-    yield* w.settled(4)
-    expect(w.told[3]).toBe("row a false")
+    expect(w.told.length).toBe(3)
     yield* SubscriptionRef.set(drawer.open, true)
-    yield* w.settled(6)
-    expect(w.told.slice(4).toSorted()).toEqual(["dialog true", "row a true"])
+    yield* w.settled(5)
+    expect(w.told.slice(3).toSorted()).toEqual(["dialog true", "row a true"])
     // The whole screen goes: nothing follows the service any more.
     yield* Effect.exit(w.router.navigate("/"))
     yield* SubscriptionRef.set(drawer.open, false)
     yield* Effect.sleep("20 millis")
-    expect(w.told.length).toBe(6)
+    expect(w.told.length).toBe(5)
     yield* w.mounted.close
   })))
 

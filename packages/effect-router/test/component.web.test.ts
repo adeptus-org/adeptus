@@ -23,12 +23,17 @@ class Compare extends Context.Service<Compare, {
   })))
 }
 
+const compareClickRef = Page.ref<HTMLButtonElement>()(Effect.fnUntraced(function*(button, tools) {
+  const compare = yield* Compare
+  button.addEventListener("click", () => tools.run(compare.toggle), { signal: tools.signal })
+}))
+
 /** The header's button: changes the level's service. */
 const CompareButton = Page.component({ uses: { compare: Compare } },
-  (props: { readonly label: string }, { compare }, ui) =>
+  (props: { readonly label: string }, _services, ui) =>
     ui.el("button", {
       "data-compare-button": "",
-      ref: (button, tools) => button.addEventListener("click", () => tools.run(compare.toggle), { signal: tools.signal }),
+      ref: compareClickRef(),
     }, props.label))
 
 /** Another part of the screen, drawn by another route's page: it says what the service holds. */

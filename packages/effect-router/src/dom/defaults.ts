@@ -13,19 +13,19 @@ export type NotFoundProps = ViewTools & { readonly error: RouteNotFound }
 /** The app's own screens, for what no route draws. Each left out is the router's.
  * `Needs` is what their components may use, which the app provides: any, for what the
  * app is handed (`WebRouter.define` reads what each says). */
-export interface ScreensOf<Routes extends AnyRoute, Needs = unknown> {
+export interface ScreensOf<Routes extends AnyRoute, Needs = unknown, ClientNeeds = unknown> {
   /** An address no route has. */
-  readonly notFound?: Given<NotFoundProps, Needs> | Draw<NotFoundProps>
+  readonly notFound?: Given<NotFoundProps, Needs, ClientNeeds> | Draw<NotFoundProps>
   /** For a route with no `error` view of its own, and for a view whose module did
    * not load: typed by the errors of every route of the tree. */
-  readonly error?: Given<ErrorViewProps<ErrorOf<Routes>>, Needs> | Draw<ErrorViewProps<ErrorOf<Routes>>>
+  readonly error?: Given<ErrorViewProps<ErrorOf<Routes>>, Needs, ClientNeeds> | Draw<ErrorViewProps<ErrorOf<Routes>>>
   /** For a route with no `loading` view of its own. */
-  readonly loading?: Given<ViewTools, Needs> | Draw<ViewTools>
+  readonly loading?: Given<ViewTools, Needs, ClientNeeds> | Draw<ViewTools>
 }
 
-/** The app's own screens, as an app types them by hand: their components use no
- * service. Screens whose components do are typed by what `Page.screen` returns. */
-export type Screens<Routes extends AnyRoute> = ScreensOf<Routes, never>
+/** The app's own screens, as an app types them by hand: their components and refs use no
+ * service. Screens whose components or refs do are typed by what `Page.screen` returns. */
+export type Screens<Routes extends AnyRoute> = ScreensOf<Routes, never, never>
 
 /**
  * The screens an app gets unless it gives its own: an address no route matches, a

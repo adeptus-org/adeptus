@@ -19,46 +19,52 @@ export type Attr = string | number | boolean
 /** `key`, `ref` and `on` belong to the browser renderer. All other entries are HTML
  * attributes. Typed by the element they are written on: its ref is handed that kind of
  * element, and each of its listeners that event's own. */
-export interface Attributes<E extends AnyElement = AnyElement> {
-  readonly [name: string]: Attr | ElementRef<E> | ElementEvents | undefined
+export interface Attributes<E extends AnyElement = AnyElement, C = never> {
+  readonly [name: string]: Attr | ElementRef<E, C> | ElementEvents | undefined
   readonly key?: string | number
-  readonly ref?: ElementRef<E>
+  readonly ref?: ElementRef<E, C>
   readonly on?: ElementEvents
 }
 
 /**
  * A node's mark of the services it, or anything under it, uses: what a component
- * declared (`Page.component`), carried up to the page of its route. Types only. A
- * node not marked uses none, and one that uses some never passes for it: a helper
- * that says it returns a `TemplateElement` cannot hide a component's needs.
+ * declared (`Page.component`, needed on client and server) and what browser-only refs
+ * (`Page.ref`, needed on client only) require, carried up to the page of its route.
  */
-export interface Needing<out N> {
+export interface Needing<out N, out C = never> {
   readonly "~needs"?: () => N
+  readonly "~clientNeeds"?: () => C
 }
 
-/** What a child needs: a node's mark, nothing for text. */
+/** What a child needs on both client and server: a node's mark, nothing for text. */
 export type NeedsOf<C> = C extends unknown
   ? "~needs" extends keyof C ? C extends { readonly "~needs"?: () => infer N } ? N : never : never
   : never
 
-export interface TemplateElement<out N = never> extends Needing<N> {
+/** What a child or ref needs on the client only: browser-only services from `Page.ref`. */
+export type ClientNeedsOf<C> = C extends unknown
+  ? "~clientNeeds" extends keyof C ? C extends { readonly "~clientNeeds"?: () => infer CN } ? CN : never : never
+  : never
+
+export interface TemplateElement<out N = never, out C = never> extends Needing<N, C> {
   readonly _tag: "Element"
   readonly tag: string
   /** Of whatever element its tag makes: `el` checked them against it. */
-  readonly attrs: Attributes<never>
-  readonly children: ReadonlyArray<TemplateNode<unknown>>
+  readonly attrs: Attributes<never, unknown>
+  readonly children: ReadonlyArray<TemplateNode<unknown, unknown>>
 }
 
 /** A resource's place: its state drawn now, and drawn again as it arrives. */
-export class Region<out N = never> implements Needing<N> {
+export class Region<out N = never, out C = never> implements Needing<N, C> {
   readonly _tag = "Region"
   declare readonly "~needs"?: () => N
+  declare readonly "~clientNeeds"?: () => C
 
   constructor(
-    readonly attrs: Attributes,
+    readonly attrs: Attributes<AnyElement, unknown>,
     private readonly source: { readonly name: string; readonly state: State },
-    readonly current: () => TemplateNode<unknown>,
-    readonly patch: (state: State) => Effect.Effect<TemplateNode<unknown>, InvalidTemplate>,
+    readonly current: () => TemplateNode<unknown, unknown>,
+    readonly patch: (state: State) => Effect.Effect<TemplateNode<unknown, unknown>, InvalidTemplate>,
   ) {
     Object.freeze(this)
   }
@@ -74,20 +80,20 @@ export interface Text {
 }
 
 /** Children with no element of their own: none at all, to draw nothing. */
-export interface Fragment<out N = never> extends Needing<N> {
+export interface Fragment<out N = never, out C = never> extends Needing<N, C> {
   readonly _tag: "Fragment"
-  readonly children: ReadonlyArray<TemplateNode<unknown>>
+  readonly children: ReadonlyArray<TemplateNode<unknown, unknown>>
 }
 
-export type TemplateNode<N = never> = TemplateElement<N> | Region<N> | Text | Fragment<N>
+export type TemplateNode<N = never, C = never> = TemplateElement<N, C> | Region<N, C> | Text | Fragment<N, C>
 
 /** What a template takes as a child: a node, or text (a number is its text). */
-export type Child<N = never> = TemplateNode<N> | string | number
+export type Child<N = never, C = never> = TemplateNode<N, C> | string | number
 
-export const nodeOf = <N = never>(child: Child<N>): TemplateNode<N> =>
+export const nodeOf = <N = never, C = never>(child: Child<N, C>): TemplateNode<N, C> =>
   Match.value(child).pipe(
-    Match.when(Predicate.isString, (text): TemplateNode<N> => ({ _tag: "Text", text })),
-    Match.when(Predicate.isNumber, (value): TemplateNode<N> => ({ _tag: "Text", text: String(value) })),
+    Match.when(Predicate.isString, (text): TemplateNode<N, C> => ({ _tag: "Text", text })),
+    Match.when(Predicate.isNumber, (value): TemplateNode<N, C> => ({ _tag: "Text", text: String(value) })),
     Match.orElse((node) => node),
   )
 
@@ -96,9 +102,9 @@ export const nodeOf = <N = never>(child: Child<N>): TemplateNode<N> =>
  * drawn again with what they hold by then (which says the same of itself). */
 export interface LiveNode {
   readonly follows: ReadonlyArray<Following>
-  readonly again: () => TemplateElement<unknown>
+  readonly again: () => TemplateElement<unknown, unknown>
 }
-export const liveNodes = new WeakMap<TemplateElement<unknown>, LiveNode>()
+export const liveNodes = new WeakMap<TemplateElement<unknown, unknown>, LiveNode>()
 
 /** The resources of each page a template was made for: what its regions may name. */
-export const pageResources = new WeakMap<TemplateElement<unknown>, ReadonlySet<object>>()
+export const pageResources = new WeakMap<TemplateElement<unknown, unknown>, ReadonlySet<object>>()

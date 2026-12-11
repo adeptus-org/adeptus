@@ -1,5 +1,5 @@
+import { Effect } from "effect"
 import { Page } from "effect-router/web"
-import type { ViewTools } from "effect-router/web"
 import type { Market, MarketStats, Trade } from "./market"
 import { MarketTrades } from "./data"
 import { catalog, detail, live } from "./routes"
@@ -8,17 +8,23 @@ import type { ElementBuilder } from "./ui"
 
 const refreshButton = 'button[name="intent"][value="refresh"]'
 
-function bindRefresh(form: HTMLElement, tools: ViewTools) {
-  const submit = form.querySelector<HTMLButtonElement>(refreshButton)!
-  const feedback = form.querySelector<HTMLElement>('[role="status"]')!
-  const retry = form.querySelector<HTMLButtonElement>('[data-testid="retry-action"]')!
-  tools.submitState(submit, (state) => {
-    feedback.dataset.state = state._tag
-    feedback.textContent = state._tag === "Pending" ? "Actualizando…" : state._tag === "Failed" ? state.message : ""
-    retry.hidden = state._tag !== "Failed"
-    retry.onclick = state._tag === "Failed" ? state.retry : null
-  })
-}
+const bindRefresh = Page.ref<HTMLFormElement>()((form, tools) =>
+  Effect.sync(() => {
+    const submit = form.querySelector<HTMLButtonElement>(refreshButton)!
+    const feedback = form.querySelector<HTMLElement>('[role="status"]')!
+    const retry = form.querySelector<HTMLButtonElement>('[data-testid="retry-action"]')!
+    tools.submitState(submit, (state) => {
+      feedback.dataset.state = state._tag
+      feedback.textContent = state._tag === "Pending" ? "Actualizando…" : state._tag === "Failed" ? state.message : ""
+      retry.hidden = state._tag !== "Failed"
+      retry.onclick = state._tag === "Failed" ? state.retry : null
+    })
+  }))
+
+const retryTrades = Page.ref<HTMLButtonElement, { readonly id: string }>()((button, { id }, tools) =>
+  Effect.sync(() => {
+    button.onclick = () => tools.retryResource(MarketTrades, { id })
+  }))
 
 function marketSummary(el: ElementBuilder, market: Market, stats: MarketStats) {
   function metric(label: string, value: string) {
@@ -35,7 +41,7 @@ function marketSummary(el: ElementBuilder, market: Market, stats: MarketStats) {
 }
 
 function refreshForm(el: ElementBuilder, id: string, action: string) {
-  return el("form", { id, class: "refresh", method: "post", action, ref: bindRefresh },
+  return el("form", { id, class: "refresh", method: "post", action, ref: bindRefresh() },
     el("button", { class: "secondary", type: "submit", name: "intent", value: "refresh" }, "Actualizar cotización"),
     el("span", { class: "action-feedback", role: "status", "data-testid": "action-feedback" }),
     el("button", { class: "secondary", type: "button", hidden: true, "data-testid": "retry-action" }, "Reintentar"),
@@ -75,7 +81,7 @@ export const detailView = Page.template(detail, (page, ui) => {
         loading: () => el("p", { class: "muted", role: "status" }, "Cargando operaciones…"),
         error: error => el("div", {},
           el("p", { class: "problem", role: "alert" }, error.message),
-          el("button", { class: "secondary", type: "button", ref(button, tools) { button.onclick = () => tools.retryResource(MarketTrades, { id }) } }, "Reintentar operaciones")),
+          el("button", { class: "secondary", type: "button", ref: retryTrades({ id }) }, "Reintentar operaciones")),
         ready: trades => tradesTable(el, market, trades),
       }, { "data-testid": "trades" })),
   )

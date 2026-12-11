@@ -30,6 +30,8 @@ const about = Route.define({ id: "about", load: () => Route.query(frame, {}) })
 const app = () => {
   const drawn = { scene: 0 }
   const told: Array<PageInfo> = []
+  const watchPage = Page.ref<HTMLDivElement>()((_element, tools) =>
+    Effect.sync(() => { tools.onPage((info) => { told.push(info) }) }))
   const site = WebRouter.define({
     router: routerOf([{ path: "/shop", layout: scene, children: [{ path: "products/:id", route: product }, { path: "about", route: about }] }]),
     pages: {
@@ -41,7 +43,7 @@ const app = () => {
           onSome: ({ id }) => `product ${id + 1}`,
         })
         return ui.el("div", { "data-under": page.under.routeId ?? "", "data-backdrop": backdrop,
-          ref: (_element, tools) => tools.onPage((info) => { told.push(info) }) },
+          ref: watchPage() },
           ui.el("main", { "data-router-outlet": "" }))
       }) } },
       product: { views: { ready: Page.template(product, (page, ui) => ui.el("h1", {}, `Product ${page.params.id}`, ui.el("i", {}, page.under.routeId ?? ""))) } },

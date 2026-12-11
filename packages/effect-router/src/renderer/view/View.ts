@@ -236,15 +236,16 @@ export interface DomView<in Props> {
 
 /** A view a renderer draws from what `describe` says of the route's input: a template,
  * a component of another library. Only the renderer of its family can draw it. */
-export interface DescribedView<in Props, out Description = unknown, out Needs = unknown> {
+export interface DescribedView<in Props, out Description = unknown, out Needs = unknown, out ClientNeeds = unknown> {
   readonly _tag: "DescribedView"
   readonly family: RendererFamily
   readonly describe: (page: Props) => Description
-  /** Types only: the services its components use, which the layouts above its route,
-   * or else the app, provide (`WebRouter.define`). A view whose type no longer says
-   * (one annotated as any `View`) may use any: the app is then asked for what nothing
-   * can give, and does not compile. */
+  /** Types only: the services its components use (client and server), which the layouts
+   * above its route, or else the app, provide (`WebRouter.define`). */
   readonly "~needs"?: () => Needs
+  /** Types only: browser-only services its refs use (client only), which the layouts
+   * above its route, or else the client app, provide (`WebRouter.layer` / `start`). */
+  readonly "~clientNeeds"?: () => ClientNeeds
 }
 
 /** The props available when describing a view on either platform. */
@@ -261,9 +262,9 @@ export type View<Props> = DomView<Props> | DescribedView<ServerProps<Props>>
 export const viewFamily = <Description>(family: RendererFamily) => {
   const members = new WeakSet<object>()
   return {
-    /** `Needs` is the family's to say: none, unless its views say which services they use. */
-    view<Props, Needs = never>(draw: (input: Props) => Description): DescribedView<Props, Description, Needs> {
-      const view: DescribedView<Props, Description, Needs> = Object.freeze({ _tag: "DescribedView", family, describe: draw })
+    /** `Needs` and `ClientNeeds` are the family's to say: none, unless its views say which services they use. */
+    view<Props, Needs = never, ClientNeeds = never>(draw: (input: Props) => Description): DescribedView<Props, Description, Needs, ClientNeeds> {
+      const view: DescribedView<Props, Description, Needs, ClientNeeds> = Object.freeze({ _tag: "DescribedView", family, describe: draw })
       members.add(view)
       return view
     },

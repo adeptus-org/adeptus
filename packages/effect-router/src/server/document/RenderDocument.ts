@@ -8,6 +8,7 @@ import { makeInitial } from "../../core/router/Router"
 import type { LevelRead } from "../../core/router/reads/Shapes"
 import * as Renderer from "../../core/Renderer"
 import type { ServerPayload, ShippedEntry } from "../../core/ServerPayload"
+import * as Journal from "../../core/journal/Journal"
 import { SessionIdentity } from "../../core/Session"
 import * as Store from "../../core/store/Store"
 import type { Cache } from "../../core/cache/CachePort"
@@ -19,12 +20,16 @@ import { resourceAnswer } from "../../core/router/screen/Failures"
 import { Screen } from "../../core/router/screen/State"
 import type { FailedScreen, ReadyScreen } from "../../core/router/screen/State"
 import { appServices } from "../../core/effect/services"
-import type { Navigation } from "../../navigation/Navigation"
+import type { Navigation } from "../../core/Navigation"
 import { ViewRenderer } from "../../dom/DomView"
 import { tableOf } from "../../dom/Definition"
 import type { Definition } from "../../dom/Definition"
 import { Dom } from "../../dom/Dom"
 import { Outlet } from "../../dom/outlet/Outlet"
+import { pageInfoOf } from "../../renderer/view/View"
+import { mergeHeads } from "../../screen/page/Head"
+import type { DocumentHead } from "../../screen/page/Head"
+import { collectConfig } from "../../screen/PublicConfig"
 import type { InvalidPages } from "../../screen/page/Page"
 import type { ViewTools } from "../../dom/DomView"
 import { lookupFor } from "../../screen/view/ViewRegistry"
@@ -89,10 +94,41 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Effect.catchCause(unlessInterrupted((cause) =>
           Effect.as(Effect.logWarning("The view could not be drawn on the server.", cause), Option.none<Drawn>()))),
       )
+    const headOf = (
+      screen: AppScreen,
+      servicesOf: (part: { readonly params: object }) => Context.Context<never>,
+    ): Effect.Effect<DocumentHead | undefined> => {
+      if (screen._tag !== "Ready") return Effect.succeed(undefined)
+      const href = tools.url.pathname + tools.url.search
+      const under = pageInfoOf({ routeId: screen.routeId, href, params: screen.params })
+      const parts = [...screen.layouts, screen]
+      return Effect.try(() => {
+        const collected: Array<DocumentHead> = []
+        for (const part of parts) {
+          const headSpec = Option.flatMap(lookup(part.routeId), (drawn) => drawn.head)
+          for (const spec of Option.toArray(headSpec)) {
+            collected.push(spec.evaluate({
+              data: part.data,
+              params: part.params,
+              search: part.search,
+              url: tools.url,
+              href,
+              under,
+            }, servicesOf(part)))
+          }
+        }
+        return collected.length > 0 ? mergeHeads(collected) : undefined
+      }).pipe(
+        Effect.catchCause(unlessInterrupted((cause) =>
+          Effect.as(Effect.logWarning("The head could not be evaluated on the server.", cause), undefined))),
+      )
+    }
+    const config = collectConfig(typeof options.config === "function" ? options.config(request) : options.config)
     /** The client will load its own data. A marked shell can still have the screen drawn. */
     const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: RouteId | null, initial: Option.Option<AppScreen>) => {
       const payload: ServerPayload = {
         href: url.pathname + url.search, status, screen, routeId, rendered: false, render, identity, entries: [], pending: [],
+        ...(config !== undefined ? { config } : {}),
       }
       return Match.valueTags(shell, {
         Marked: (marked) =>
@@ -162,6 +198,14 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const readsOf = new Map<ScreenId, ReadonlyArray<LevelRead>>()
       // Built for one render, which runs no action: what only the routes' actions use
       // is never read, so the server asks for what reading them needs alone.
+      const serverJournal = options.includeJournal === true
+        ? Option.some(yield* Journal.make({ size: 200 }))
+        : Option.none<Journal.Kept>()
+      const ambientJournal = yield* Journal.RouterJournal
+      const journalService = Option.match(serverJournal, {
+        onNone: () => ambientJournal,
+        onSome: (kept) => Journal.fanout(kept, ambientJournal),
+      })
       const router = yield* makeInitial({
         routes: app.tree,
         resources: false,
@@ -171,6 +215,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Effect.provideService(Renderer.Renderer, drawing),
         // Acquire the router's subscriptions in the render scope.
         Effect.provideService(Scope.Scope, routerScope),
+        Effect.provideService(Journal.RouterJournal, journalService),
       )
       yield* router.firstScreen
       const state = router.snapshot()
@@ -290,16 +335,22 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           Resources: ({ entries }) => entries,
         })],
         pending: late.map(({ key, query }) => ({ key, query: query.source.definition.name })),
+        ...(config !== undefined ? { config } : {}),
       }
       // Each unretained value goes with the first screen that drew it. Keep its
       // measurement time until the view and all asynchronous encoders have finished.
       const initialData = yield* onceAnswers(screenReads, branch, payload)
+      const serverEvents = yield* Option.match(serverJournal, {
+        onNone: () => Effect.succeed(undefined),
+        onSome: (kept) => Effect.map(kept.events, (events) => events.map((event) => ({ ...event, origin: "server" as const }))),
+      })
       const payloadFor = (rendered: boolean) => Effect.map(Clock.currentTimeMillis, (now) => {
         const entries = payload.entries.map((entry) => entryAt(entry, now))
+        const withJournal = serverEvents !== undefined && serverEvents.length > 0 ? { journal: serverEvents } : {}
         if (rendered && initialData.length > 0) {
-          return serializePayload({ ...payload, entries, rendered, initialData: initialData.map((datum) => datumAt(datum, now)) })
+          return serializePayload({ ...payload, ...withJournal, entries, rendered, initialData: initialData.map((datum) => datumAt(datum, now)) })
         }
-        return serializePayload({ ...payload, entries, rendered })
+        return serializePayload({ ...payload, ...withJournal, entries, rendered })
       })
 
       // Whether the screen can be drawn here, and with which states of its resources.
@@ -308,6 +359,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Failed: () => Option.some(new Map()),
         Resources: ({ states }) => Option.some(states),
       })
+      const head = yield* headOf(screen, (part) => Option.getOrElse(router.servicesOf(part), noServices))
       const written = yield* Match.valueTags(shell, {
         Marked: (marked) => Effect.gen(function*() {
           const drawn = yield* Option.match(drawable, { onNone: () => Effect.succeedNone, onSome: (states) =>
@@ -319,6 +371,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
               html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
               payload: yield* payloadFor(Option.isSome(drawn)),
               tail: Shell.tailOf(late.length > 0, regions.length > 0),
+              head,
             }, nonce),
           }
         }),
@@ -348,7 +401,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           for (const into of Option.toArray(root)) into.innerHTML = Option.getOrElse(html, () => "")
           return {
             regions: Arr.empty<RouteRegion>(),
-            parts: Shell.writeParsed(dom, yield* payloadFor(Option.isSome(html)), late.length > 0, nonce),
+            parts: Shell.writeParsed(dom, yield* payloadFor(Option.isSome(html)), late.length > 0, nonce, head),
           }
         }),
       })

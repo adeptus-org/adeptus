@@ -1,6 +1,6 @@
 import { defineConfig } from "vite-plus"
 import type { ViteDevServer } from "vite"
-import { requestOf, send } from "effect-router/vite"
+import { devtoolsBridge, requestOf, send } from "effect-router/vite"
 import { activityApi } from "./src/playground/backend/activity"
 import { memoryCatalog, projectsApi } from "./src/playground/backend/projects"
 
@@ -18,6 +18,6 @@ function installApi(server: Pick<ViteDevServer, "middlewares">) {
 }
 
 export default defineConfig({
-  plugins: [{ name: "playground-api", configureServer: installApi, configurePreviewServer: installApi }],
+  plugins: [devtoolsBridge(), { name: "playground-api", configureServer: installApi, configurePreviewServer: installApi }],
   test: { include: ["test/**/*.test.ts"] },
 })

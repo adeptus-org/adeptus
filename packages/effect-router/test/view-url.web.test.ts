@@ -26,14 +26,16 @@ it("in a screen updated in place, its template and its tools read the address it
     // One entry of the cache whatever its query: only the query changes, so the screen stays.
     const board = Route.define({ id: "board", search: tab, load: () => Route.query(frame, {}) })
     const held: { tools?: ViewTools; mounted: number; updates: Array<string> } = { mounted: 0, updates: [] }
+    const holdTools = Page.ref<HTMLHeadingElement>()((_element, tools) =>
+      Effect.sync(() => {
+        held.tools = tools
+        held.mounted++
+      }))
     const site = WebRouter.define({
       router: routerOf([{ path: "/board", route: board }]),
       pages: { board: { views: { ready: Page.template(board, (page, ui) => ui.el("h1", {
         "data-search": page.url.search,
-        ref: (_element, tools) => {
-          held.tools = tools
-          held.mounted++
-        },
+        ref: holdTools(),
       }, page.search.tab ?? "none")) } } },
     })
     const root = document.createElement("main")
@@ -69,15 +71,17 @@ it("a layout that stays reads the address of the page now under it, and hears th
     })
     const heard: Array<string> = []
     const held: { tools?: ViewTools } = {}
+    const watchSave = Page.ref<HTMLDivElement>()((_element, tools) =>
+      Effect.sync(() => {
+        held.tools = tools
+        tools.actionState("save", (state) => { heard.push(state._tag) })
+      }))
     const site = WebRouter.define({
       router: routerOf([{ path: "/", layout: shell, children: [{ path: "one", route: one }, { path: "two", route: two }] }]),
       pages: {
         shell: { views: { ready: Page.template(shell, (page, ui) => ui.el("div", {
           "data-at": page.url.pathname,
-          ref: (_element, tools) => {
-            held.tools = tools
-            tools.actionState("save", (state) => { heard.push(state._tag) })
-          },
+          ref: watchSave(),
         }, ui.el("main", { "data-router-outlet": "" }))) } },
         one: { views: { ready: Page.template(one, (page, ui) => ui.el("h1", {}, page.data)) } },
         two: { views: { ready: Page.template(two, (page, ui) => ui.el("h1", {}, page.data)) } },

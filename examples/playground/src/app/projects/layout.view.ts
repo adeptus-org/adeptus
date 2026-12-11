@@ -1,13 +1,15 @@
+import { Effect } from "effect"
 import { Page } from "effect-router/web"
-import type { ViewTools } from "effect-router/web"
 import { backLink, projectArt } from "../ui/template"
 import { project, projectEdit, projectLayout, projectOwner } from "./routes"
 
-const bindTab = (routeId: string) => (node: HTMLElement, tools: ViewTools) =>
-  tools.onPage(child => {
-    if (child.routeId === routeId) node.setAttribute("aria-current", "page")
-    else node.removeAttribute("aria-current")
-  })
+const bindTab = Page.ref<HTMLAnchorElement, string>()((node, routeId, tools) =>
+  Effect.sync(() => {
+    tools.onPage(child => {
+      if (child.routeId === routeId) node.setAttribute("aria-current", "page")
+      else node.removeAttribute("aria-current")
+    })
+  }))
 
 const tabs = [
   { route: project, key: "tab-detalles", title: "Detalles", ref: bindTab(project.id) },

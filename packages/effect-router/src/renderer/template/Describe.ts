@@ -54,7 +54,7 @@ const decodeAttribute = (name: string): Result.Result<AttributeName, InvalidTemp
 const ownedByRenderer: ReadonlySet<string> = new Set(["on", "ref", "key"])
 
 /** An attribute's value as HTML writes it: none for `false` and for what is not one. */
-const written = (value: Attributes<never>[string]): Option.Option<string> =>
+const written = (value: Attributes<never, unknown>[string]): Option.Option<string> =>
   Match.value(value).pipe(
     Match.when(true, () => Option.some("")),
     Match.when(Predicate.isString, (text) => Option.some(text)),
@@ -62,7 +62,7 @@ const written = (value: Attributes<never>[string]): Option.Option<string> =>
     Match.orElse(() => Option.none()),
   )
 
-const attributesOf = (attrs: Attributes<never>): Result.Result<Readonly<Record<string, string>>, InvalidTemplate> =>
+const attributesOf = (attrs: Attributes<never, unknown>): Result.Result<Readonly<Record<string, string>>, InvalidTemplate> =>
   Result.map(
     Result.all(
       Object.entries(attrs)
@@ -108,15 +108,15 @@ const refusedIn: { readonly [W in Exclude<Within, "page">]: InvalidTemplate["rea
   component: "RegionInComponent",
 }
 
-export const describe = (root: TemplateElement<unknown>, writing: Writing): Result.Result<Described, InvalidTemplate> => {
+export const describe = (root: TemplateElement<unknown, unknown>, writing: Writing): Result.Result<Described, InvalidTemplate> => {
   const occurrences = MutableHashMap.empty<string, number>()
   const regions: Array<RegionWriter> = []
   const used = new Set<RegionId>()
 
-  const visitAll = (nodes: ReadonlyArray<TemplateNode<unknown>>, within: Within): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
+  const visitAll = (nodes: ReadonlyArray<TemplateNode<unknown, unknown>>, within: Within): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
     Result.map(Result.all(nodes.map((node) => visit(node, within))), (each) => joined(each.flat()))
 
-  const element = (node: TemplateElement<unknown>, within: Within): Result.Result<ElementDescription, InvalidTemplate> => {
+  const element = (node: TemplateElement<unknown, unknown>, within: Within): Result.Result<ElementDescription, InvalidTemplate> => {
     const live = Option.fromNullishOr(liveNodes.get(node))
     // What a component that follows refs draws is the component's, wherever it is.
     const inside: Within = Option.isSome(live) && within === "page" ? "component" : within
@@ -138,7 +138,7 @@ export const describe = (root: TemplateElement<unknown>, writing: Writing): Resu
     )
   }
 
-  const region = (node: Region<unknown>): Result.Result<ElementDescription, InvalidTemplate> => {
+  const region = (node: Region<unknown, unknown>): Result.Result<ElementDescription, InvalidTemplate> => {
     const name = node.name
     if (!node.belongsTo(pageResources.get(root))) return Result.fail(invalid("UnknownResource", name))
     const state = node.state
@@ -146,7 +146,7 @@ export const describe = (root: TemplateElement<unknown>, writing: Writing): Resu
     MutableHashMap.set(occurrences, name, occurrence + 1)
     const id = RegionId.make([...Option.toArray(Option.liftPredicate(writing.prefix, (prefix) => prefix !== "")), `r${occurrence}-${encodeURIComponent(name)}`].join("/"))
     used.add(id)
-    const branch = (child: TemplateNode<unknown>) => visitAll([child], "region")
+    const branch = (child: TemplateNode<unknown, unknown>) => visitAll([child], "region")
     regions.push({ name, id, html: (next) => Effect.flatMap(node.patch(next), (child) =>
       Effect.fromResult(Result.map(branch(child), (children) => children.map((desc) => htmlOf(desc)).join("")))) })
     const kept = Option.filter(
@@ -167,7 +167,7 @@ export const describe = (root: TemplateElement<unknown>, writing: Writing): Resu
     )
   }
 
-  const visit = (node: TemplateNode<unknown>, within: Within): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
+  const visit = (node: TemplateNode<unknown, unknown>, within: Within): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
     Match.valueTags(node, {
       Text: (text) => Result.succeed([{ _tag: "Text" as const, text: text.text }]),
       Fragment: (fragment) => visitAll(fragment.children, within),

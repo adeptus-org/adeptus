@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 import { LinkStatus } from "effect-router"
 import type { ErrorViewProps, ViewTools } from "effect-router/web"
 import { Page } from "effect-router/web"
@@ -15,20 +16,27 @@ export function utc(time: string) {
 
 export type ElementBuilder = Page.TemplateUI["el"]
 
-export function marketLink(el: ElementBuilder, href: string, label: string, key: string, className: string) {
-  const id = `feedback-${key}`
-  return el("div", { class: "route-link" },
-    el("a", { href, class: className, "data-router-link": key, "aria-describedby": id }, label),
-    el("span", {
-      id, class: "link-feedback", role: "status", "data-testid": "link-feedback",
-      ref: (node, tools, signal) => tools.linkState(href, state => {
+const linkFeedbackRef = Page.ref<HTMLSpanElement, { readonly href: string; readonly key: string }>()(
+  (node, { href, key }, tools, signal) =>
+    Effect.sync(() => {
+      tools.linkState(href, state => {
         node.dataset.state = state._tag
         node.textContent = LinkStatus.match(state, {
           Idle: () => "",
           Loading: () => "Cargando…",
           Failed: ({ message }) => `${message} Vuelve a abrir el enlace para reintentar.`,
         })
-      }, { key, until: signal }),
+      }, { key, until: signal })
+    }),
+)
+
+export function marketLink(el: ElementBuilder, href: string, label: string, key: string, className: string) {
+  const id = `feedback-${key}`
+  return el("div", { class: "route-link" },
+    el("a", { href, class: className, "data-router-link": key, "aria-describedby": id }, label),
+    el("span", {
+      id, class: "link-feedback", role: "status", "data-testid": "link-feedback",
+      ref: linkFeedbackRef({ href, key }),
     }),
   )
 }
