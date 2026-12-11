@@ -1,97 +1,20 @@
 import { Effect, MutableRef, Option, SubscriptionRef } from "effect"
 import { Page } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
-import type { Catalog, Facet } from "../domain/data"
+import { catalogFilters, ModeButtons, PRICE_MIN } from "../components/catalog-filters"
+import { productTile } from "../components/product-tile"
+import type { Catalog } from "../domain/data"
 import { filterCatalog } from "../domain/filter"
 import type { category, collection, home } from "../routes"
 import { CatalogLayout } from "../services"
 import type { CatalogMode as Mode } from "../services"
 import { FloorMemory } from "../services/floor-memory"
 import type { ArtPosition } from "../services/floor-memory"
-import { artworkAt, floorPainter, floorWorld, productTile, rearrange, wrap } from "./catalog-surface"
-import { formatPrice, pageTitle, type UI } from "./shared"
+import { artworkAt, floorPainter, floorWorld, rearrange, wrap } from "./catalog-surface"
+import { pageTitle } from "./shared"
 
 type Layout = CatalogLayout["Service"]
 type Memory = FloorMemory["Service"]
-
-const lower = "filter.v.price.gte"
-const upper = "filter.v.price.lte"
-
-function filters(ui: UI, data: Catalog, url: URL, title: string) {
-  const { el } = ui
-  const min = Number(url.searchParams.get(lower) ?? 0)
-  const max = Number(url.searchParams.get(upper) ?? data.maxPrice)
-  const priceSearch = new URLSearchParams()
-  if (min > 0) priceSearch.set(lower, String(min))
-  if (max < data.maxPrice) priceSearch.set(upper, String(max))
-  const query = priceSearch.size ? "?" + priceSearch.toString() : ""
-  function filterLink(path: string, name: string, count?: number) {
-    return el(
-      "a",
-      { href: path + query, "aria-current": path === url.pathname ? "page" : undefined },
-      el("span", {}, name),
-      ui.option(Option.fromNullishOr(count), (shown) => el("small", {}, shown)),
-    )
-  }
-  function facetLinks(facets: readonly Facet[], prefix: string) {
-    return facets.map((facet) => filterLink(prefix + encodeURIComponent(facet.slug), facet.name, facet.count))
-  }
-  function priceInput(name: string, label: string, value: number) {
-    return el(
-      "label",
-      { class: "sy-range" },
-      el("span", {}, label, el("output", {}, formatPrice.format(value))),
-      el("input", {
-        type: "range",
-        name,
-        min: 0,
-        max: data.maxPrice,
-        step: 1,
-        value,
-        "aria-label": label + " price in USD",
-      }),
-    )
-  }
-  return el(
-    "details",
-    { class: "sy-filters" },
-    el(
-      "summary",
-      {},
-      el("i", { class: "sy-filter-icon", "aria-hidden": "true" }),
-      el("span", {}, title),
-      el("span", { class: "sy-chevron", "aria-hidden": "true" }),
-    ),
-    el(
-      "div",
-      { class: "sy-filter-menu" },
-      el(
-        "nav",
-        { "aria-label": "Filter catalog" },
-        filterLink("/", "All objects"),
-        el("h3", {}, "Collections"),
-        ...facetLinks(
-          data.collections.filter((f) => f.slug !== "stickers"),
-          "/collections/",
-        ),
-        ui.when(
-          data.collections.some((f) => f.slug === "stickers"),
-          () => filterLink("/stickers", "Stickers"),
-        ),
-        el("h3", {}, "Categories"),
-        ...facetLinks(data.categories, "/categories/"),
-      ),
-      el(
-        "form",
-        { action: url.pathname, method: "get", class: "sy-prices" },
-        el("h3", {}, "Price range"),
-        priceInput(lower, "Minimum", min),
-        priceInput(upper, "Maximum", max),
-        el("button", { type: "submit" }, "Apply prices"),
-      ),
-    ),
-  )
-}
 
 // Projected inventory and its HTTP confirmation usually describe identical objects.
 // Retain controls and pointer bindings across those two native template updates.
@@ -101,30 +24,6 @@ const catalogRef = Page.ref<HTMLElement, { readonly href: string; readonly signa
     const memory = yield* FloorMemory
     mountCatalog(node, tools, signal, href, layout, memory)
   }),
-)
-
-/** The two buttons that choose every catalog's layout. They follow it: whichever
- * catalog's are pressed, each catalog's buttons are drawn again, and nothing else of it. */
-const ModeButtons = Page.component(
-  { uses: { layout: CatalogLayout }, follows: ({ layout }) => ({ mode: layout.mode }) },
-  (_props: {}, { layout }, { el }, { mode }) =>
-    el(
-      "div",
-      { class: "sy-modes", role: "group", "aria-label": "Catalog view" },
-      ...(["surface", "rows"] as const).map((choice) =>
-        el(
-          "button",
-          {
-            type: "button",
-            "data-mode-button": choice,
-            "aria-pressed": String(choice === mode),
-            on: { click: () => layout.choose(choice) },
-          },
-          el("i", { class: "sy-mode-icon sy-icon-" + choice, "aria-hidden": "true" }),
-          choice === "surface" ? "Surface" : "Rows",
-        ),
-      ),
-    ),
 )
 
 /** A catalog, laid out as the level says: every catalog on screen follows the same choice. */
@@ -186,7 +85,7 @@ export function catalogView(data: Catalog, url: URL, ui: Page.TemplateUI, layout
     el(
       "div",
       { class: "sy-toolbar" },
-      filters(ui, data, url, facet || section === "stickers" ? title : "All objects"),
+      catalogFilters(ui, data, url, facet || section === "stickers" ? title : "All objects"),
       ModeButtons(ui, {}),
     ),
     ui.when(count > 0, () =>
@@ -384,34 +283,12 @@ function mountCatalog(
     },
     abort,
   )
-  root.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.key === "Escape" && menu.open) {
-        menu.open = false
-        menu.querySelector("summary")?.focus()
-      }
-    },
-    abort,
-  )
   const form = menu.querySelector("form")!
   const ranges = Array.from(form.querySelectorAll("input"))
-  function setPrice(event: Event) {
-    const [lo, hi] = ranges
-    if (lo.valueAsNumber > hi.valueAsNumber) {
-      const changed = event.target === hi ? hi : lo
-      changed.value = event.target === hi ? lo.value : hi.value
-    }
-    for (const input of ranges) {
-      const label = input.labels?.[0]
-      const output = label?.querySelector("output")
-      if (output) output.textContent = formatPrice.format(input.valueAsNumber)
-    }
-  }
   function applyPrice(event: Event) {
     const params = new URLSearchParams(tools.url.search)
     for (const input of ranges) {
-      const initial = input.name === lower ? input.min : input.max
+      const initial = input.name === PRICE_MIN ? input.min : input.max
       if (input.value === initial) params.delete(input.name)
       else params.set(input.name, input.value)
     }
@@ -422,7 +299,6 @@ function mountCatalog(
       tools.navigate(href, { history: "replace" })
     } else menu.open = false
   }
-  form.addEventListener("input", setPrice, abort)
   form.addEventListener("change", applyPrice, abort)
   form.addEventListener(
     "submit",
