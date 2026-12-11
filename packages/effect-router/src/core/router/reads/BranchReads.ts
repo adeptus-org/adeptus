@@ -1,5 +1,7 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, FiberSet, Layer, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, FiberSet, Layer, Option, Result, Schema } from "effect"
+import * as Query from "../../query/Query"
 import { fromPorts } from "../../store/Store"
+import { EngineConfig } from "../Config"
 import { ScreenState } from "../screen/Screens"
 import { KeyReads } from "./Loads"
 import { ScreenResources } from "../resources/Resources"
@@ -37,14 +39,49 @@ export interface BranchRead {
   readonly restored: Option.Option<Restored>
 }
 
+/** Marks provisional `CacheRead` answers projected by `Query.placeholder` so `Arrivals`
+ * transitions the screen to `Failed` if background confirmation fails. */
+const placeholderAnswers = new WeakSet<CacheRead>()
+export const isPlaceholderAnswer = (answer: CacheRead): boolean => placeholderAnswers.has(answer)
+
 /** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
 export const make = Effect.fnUntraced(function*() {
+  const { delivers } = yield* EngineConfig
   const store = yield* fromPorts
   const { screenFibers } = yield* ScreenState
   const { read } = yield* KeyReads
   const { startResources, bindResources, acceptRead, shownOver } = yield* ScreenResources
   const { first: shippedFirst } = yield* ShippedAnswers
   const { fromRender } = yield* LevelAvailability
+
+  const peekInStore: Query.PlaceholderPeek = (otherQuery, otherArgs) => {
+    const otherKey = Query.keyOf(otherQuery.definition, otherArgs)
+    if (otherKey === null) return Option.none()
+    return Option.flatMap(store.peek(otherKey), (held) =>
+      Schema.decodeUnknownOption(Schema.toType(otherQuery.definition.success))(held.data))
+  }
+
+  const placeholderFor = (at: Found, url: URL, force: boolean, formData: Option.Option<FormData>): Option.Option<CacheRead> => {
+    if (!delivers || force || Option.isSome(formData)) return Option.none()
+    const key = dataKeyOf(at, url)
+    if (Option.isSome(store.peek(key))) return Option.none()
+    return Option.flatMap(queryAt(at, url), (query) => {
+      if (query.source.definition.whenStale === "wait") return Option.none()
+      return Option.map(query.placeholder(peekInStore), (data): CacheRead => {
+        const answer: CacheRead = {
+          data,
+          source: "stale-cache",
+          keep: false,
+          storable: false,
+          lifetime: { freshFor: 0, usableFor: 0 },
+          at: 0,
+          builtFrom: [],
+        }
+        placeholderAnswers.add(answer)
+        return answer
+      })
+    })
+  }
   const loadChain = Effect.fn("Router.loadChain")(function*(branch: BranchRead) {
     const { layouts, found, url, first, keys, pageForce, layoutForce } = branch
     const pageKey = dataKeyOf(found, url)
@@ -73,7 +110,11 @@ export const make = Effect.fnUntraced(function*() {
                 Option.match(Option.filter(branch.restored, (restored) =>
                   restored.key === key && !force && Option.isNone(formData) && Option.isNone(store.peek(key))), {
                   onSome: (restored) => Effect.succeed(restored.answer),
-                  onNone: () => read(at, url, formData, force),
+                  onNone: () =>
+                    Option.match(placeholderFor(at, url, force, formData), {
+                      onSome: Effect.succeed,
+                      onNone: () => read(at, url, formData, force),
+                    }),
                 }),
             }),
         }),

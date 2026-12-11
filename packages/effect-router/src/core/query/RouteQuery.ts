@@ -1,4 +1,4 @@
-import { Effect, Predicate } from "effect"
+import { Effect, Option, Predicate } from "effect"
 import type { Scope } from "effect"
 import type { InvalidQueryArgs } from "../errors"
 import type { ResourceState } from "../ResourceState"
@@ -19,6 +19,7 @@ export interface RouteQuery<A, E, R> {
   readonly _tag: "RouteQuery"
   readonly source: { readonly definition: Query.Metadata<A, E> }
   readonly tags: () => ReadonlyArray<QueryTag>
+  readonly placeholder: (peek: Query.PlaceholderPeek) => Option.Option<A>
   readonly fetch: (options: Query.Fetch) => Effect.Effect<A, E, R | Scope.Scope>
   readonly read: () => Effect.Effect<{ readonly data: A; readonly keep: boolean }, E | InvalidQueryArgs, R | Cache | Loads>
   readonly args: unknown
@@ -63,6 +64,7 @@ export const query = <Args, A, E, Acquire, Run>(
   source,
   args,
   tags: () => source.definition.tags(args),
+  placeholder: (peek) => source.definition.placeholder ? source.definition.placeholder({ args, peek }) : Option.none(),
   fetch: (options) => Effect.flatMap(source.fetcher, (fetcher) => fetcher(args, options)),
   read: () => Effect.flatMap(source.fetcher, (fetcher) => Query.read(source.definition, args, fetcher, { force: false, lends: true })),
 })

@@ -14,17 +14,7 @@ import { searchView } from "./views/search.view"
 
 // Price is URL state over the inventory already on screen; changing it needs no network read.
 function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
-  const { el } = ui
   const price = new URLSearchParams()
-  const [section, encoded] = url.pathname.split("/").slice(1)
-  if (section === "collections" || section === "categories") {
-    const name = decodeURIComponent(encoded)
-    const collection = section === "collections"
-    if (!(collection ? data.collections : data.categories).some(facet => facet.slug === name)) {
-      return el("section", { class: "route-notice" }, el("h1", {}, collection ? "Collection not found" : "Category not found"), el("a", { href: "/" }, "Back to the store"))
-    }
-    price.set(collection ? "collection" : "category", name)
-  }
   for (const [bound, name] of [["gte", "min"], ["lte", "max"]]) {
     const value = url.searchParams.get("filter.v.price." + bound)
     if (value) price.set(name, value)
@@ -32,15 +22,7 @@ function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
   return CatalogFloor(ui, { data: price.size ? filterCatalog(data, price) : data, url })
 }
 const catalogs = <R extends typeof collection | typeof category>(route: R) =>
-  Page.template(route, (page, ui) => {
-    const { el, read } = ui
-    const url = page.url
-    const inventory = read(page.resources.confirmed)
-    return el("div", { class: "catalog-route", "data-inventory": inventory._tag },
-      priced(inventory._tag === "Ready" ? inventory.value : page.data, url, ui),
-      ui.when(inventory._tag === "Failed", () => el("p", { class: "catalog-stale", role: "status" },
-        "Showing saved catalog data. Inventory could not be refreshed.")))
-  })
+  Page.template(route, (page, ui) => priced(page.data, page.url, ui))
 const info = <R extends typeof about | typeof faq | typeof terms>(route: R) =>
   Page.template(route, (page, ui) => ui.el("div", { class: "sheet-scene" },
     ui.el("div", { inert: true, "aria-hidden": "true", class: "sheet-backdrop" }, CatalogFloor(ui, { data: page.data, url: new URL("/", page.url) })),
