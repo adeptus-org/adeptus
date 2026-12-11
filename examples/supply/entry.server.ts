@@ -4,7 +4,7 @@ import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server
 import { app } from "./app"
 import { cartForm, request as inventory, shell as shop, Transport } from "./routes"
 import { networkSettings, sessionCookie, supplyCookies } from "./network"
-import { Panels, Preferences } from "./services"
+import { Panels, Preferences, SupplyConfig } from "./services"
 import * as Templates from "effect-router/renderer/template"
 
 export async function render(request: Request, template: string, session: string, apiOrigin?: string) {
@@ -13,10 +13,9 @@ export async function render(request: Request, template: string, session: string
   const remote = origin !== storefront
   const cookie = supplyCookies(request.headers.get("cookie") ?? "")
   const { profile } = networkSettings(cookie, remote ? "real" : "fast")
-  const shell = DocumentShell.layer(template.replace("__SUPPLY_SESSION__", session)
-    .replace("__SUPPLY_API_ORIGIN__", origin)
-    .replace("__SUPPLY_NETWORK__", profile))
+  const shell = DocumentShell.layer(template)
   const handle = ServerRouter.handler(app, {
+    config: SupplyConfig.encode({ session, apiOrigin: origin, network: profile }),
     requestLayer: () => Layer.mergeAll(
       Session.fixed(session),
       Templates.layer,

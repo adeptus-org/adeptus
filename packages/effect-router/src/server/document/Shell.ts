@@ -1,4 +1,6 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option, Result, Schema } from "effect"
+import { applyHtmlAttributes, renderHeadTags, renderTitle } from "../../screen/page/Head"
+import type { DocumentHead } from "../../screen/page/Head"
 import { LATE_QUEUE, PAYLOAD_ID, lateQueueScript, patchQueueScript } from "../../screen/Transport"
 
 /**
@@ -14,6 +16,7 @@ import { LATE_QUEUE, PAYLOAD_ID, lateQueueScript, patchQueueScript } from "../..
 
 const VIEW = "<!--router-view-->"
 const TAIL = "<!--router-tail-->"
+const HEAD = "<!--router-head-->"
 // Use this marker in the trusted app template, including Vite's html.cspNonce.
 const NONCE = "__ROUTER_NONCE__"
 
@@ -148,14 +151,36 @@ const tailScripts: Record<Tail, string> = {
   QueueAndPatches: `${lateQueueScript};${patchQueueScript}`,
 }
 
+const TITLE_TAG = /<title\b[^>]*>[\s\S]*?<\/title>/i
+
+/** Applies declared `DocumentHead` (html attributes, `<title>`, `<meta>`, `<link>`) into `shell.before`. */
+const withHead = (before: string, head: DocumentHead | undefined): string => {
+  if (head === undefined) return before.includes(HEAD) ? before.replace(HEAD, "") : before
+  let out = head.htmlAttributes !== undefined ? applyHtmlAttributes(before, head.htmlAttributes) : before
+  let titleTag = ""
+  if (head.title !== undefined) {
+    const rendered = renderTitle(head.title)
+    if (TITLE_TAG.test(out)) out = out.replace(TITLE_TAG, rendered)
+    else titleTag = rendered
+  }
+  const tags = titleTag + renderHeadTags(head)
+  if (out.includes(HEAD)) return out.replace(HEAD, tags)
+  if (tags !== "" && /<\/head>/i.test(out)) return out.replace(/<\/head>/i, (close) => `${tags}${close}`)
+  return out
+}
+
 /** A marked shell with the view written in, and the payload and the queue at the end of its body. */
-export const write = (shell: Marked, body: { readonly html: string; readonly payload: string; readonly tail: Tail }, nonce?: string): DocumentParts => {
+export const write = (
+  shell: Marked,
+  body: { readonly html: string; readonly payload: string; readonly tail: Tail; readonly head?: DocumentHead | undefined },
+  nonce?: string,
+): DocumentParts => {
   const attr = nonceAttribute(nonce)
   const code = tailScripts[body.tail]
   return {
     // Install the queue before the parser exposes the payload to hydration. Its
     // next element is this render's payload, even if the app renames the id.
-    first: shell.before + body.html + shell.between + (code && `<script${attr}>${code}</script>`) +
+    first: withHead(shell.before, body.head) + body.html + shell.between + (code && `<script${attr}>${code}</script>`) +
       `<script type="application/json" id="${PAYLOAD_ID}"${attr}>${body.payload}</script>`,
     last: shell.last,
   }
@@ -172,7 +197,33 @@ export const tailOf = (pending: boolean, patches: boolean): Tail =>
 
 /** A parsed document, its view drawn in already: the payload and the queue added, and
  * cut at the end of its body. */
-export const writeParsed = (dom: ServerDom, payload: string, pending: boolean, nonce?: string): DocumentParts => {
+export const writeParsed = (dom: ServerDom, payload: string, pending: boolean, nonce?: string, head?: DocumentHead): DocumentParts => {
+  if (head !== undefined) {
+    if (head.title !== undefined) dom.document.title = head.title
+    if (head.htmlAttributes !== undefined) {
+      for (const [name, value] of Object.entries(head.htmlAttributes)) {
+        if (value === true) dom.document.documentElement.setAttribute(name, "")
+        else if (typeof value === "string") dom.document.documentElement.setAttribute(name, value)
+        else dom.document.documentElement.removeAttribute(name)
+      }
+    }
+    const target = dom.document.head
+    if (target) {
+      for (const node of Array.from(target.querySelectorAll("[data-router-head]"))) node.remove()
+      for (const meta of head.meta ?? []) {
+        const el = dom.document.createElement("meta")
+        for (const [k, v] of Object.entries(meta)) el.setAttribute(k, v)
+        el.setAttribute("data-router-head", "")
+        target.append(el)
+      }
+      for (const link of head.links ?? []) {
+        const el = dom.document.createElement("link")
+        for (const [k, v] of Object.entries(link)) el.setAttribute(k, v)
+        el.setAttribute("data-router-head", "")
+        target.append(el)
+      }
+    }
+  }
   Bool.match(pending, {
     onTrue: () => {
       const queue = dom.document.createElement("script")
