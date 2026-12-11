@@ -26,6 +26,7 @@ import { tableOf } from "../../dom/Definition"
 import type { Definition } from "../../dom/Definition"
 import { Dom } from "../../dom/Dom"
 import { Outlet } from "../../dom/outlet/Outlet"
+import { inertNavigator, Navigator, RouterStatus, staticRouterStatus } from "../../renderer/view/NavigationServices"
 import { pageInfoOf } from "../../renderer/view/View"
 import { mergeHeads } from "../../screen/page/Head"
 import type { DocumentHead } from "../../screen/page/Head"
@@ -77,15 +78,28 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const shell = nonce === undefined ? template : Shell.withNonce(template, nonce)
     const fallbacks = defaults.fallbacksOf(app.screens)
     const renderer = yield* ViewRenderer
+    const initialBuiltins = Context.merge(
+      Context.make(Navigator, inertNavigator),
+      Context.make(RouterStatus, staticRouterStatus({ href: url.pathname + url.search, routeId: undefined, params: {} })),
+    )
     // The app's services, as the router keeps them: what a view of no level is drawn with.
     const tools: Pick<ViewTools, "url" | "href" | "services"> = {
-      url, href: hrefIn.bind(undefined, app.tree), services: appServices(yield* Effect.context<Reads>()),
+      url, href: hrefIn.bind(undefined, app.tree), services: Context.merge(initialBuiltins, appServices(yield* Effect.context<Reads>())),
     }
     const dataKey = viewKeys(rootsOf(app.tree))
     type AppScreen = DocumentScreen<ErrorOf<Routes | AsLayout<Layouts>>>
+    const builtinsFor = (screen: AppScreen) => {
+      const page = screen._tag === "Ready"
+        ? pageInfoOf({ routeId: screen.routeId, href: url.pathname + url.search, params: screen.params })
+        : { href: url.pathname + url.search, routeId: undefined, params: {} }
+      return Context.merge(
+        Context.make(Navigator, inertNavigator),
+        Context.make(RouterStatus, staticRouterStatus(page)),
+      )
+    }
     /** A screen no router of this request built (only its Loading view is drawn) has no
      * level to draw a ready view in. */
-    const noServices = (): Context.Context<never> => Context.empty()
+    const noServices = (): Context.Context<never> => initialBuiltins
     const drawViews = (
       screen: AppScreen, resources: ReadonlyMap<RouteId, ResourceStates> = new Map(),
       servicesOf: (part: { readonly params: object }) => Context.Context<never> = noServices,
@@ -359,11 +373,14 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Failed: () => Option.some(new Map()),
         Resources: ({ states }) => Option.some(states),
       })
-      const head = yield* headOf(screen, (part) => Option.getOrElse(router.servicesOf(part), noServices))
+      const screenBuiltins = builtinsFor(screen)
+      const servicesFor = (part: { readonly params: object }) =>
+        Context.merge(screenBuiltins, Option.getOrElse(router.servicesOf(part), () => Context.empty()))
+      const head = yield* headOf(screen, servicesFor)
       const written = yield* Match.valueTags(shell, {
         Marked: (marked) => Effect.gen(function*() {
           const drawn = yield* Option.match(drawable, { onNone: () => Effect.succeedNone, onSome: (states) =>
-            drawViews(screen, states, (part) => Option.getOrElse(router.servicesOf(part), noServices)) })
+            drawViews(screen, states, servicesFor) })
           const regions = Option.match(drawn, { onNone: () => [], onSome: (one) => one.regions })
           return {
             regions,

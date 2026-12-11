@@ -12,6 +12,7 @@ import type { Listeners } from "../view/ViewListeners"
 import { pageInfoOf } from "../../renderer/view/View"
 import type { PageInfo } from "../../renderer/view/View"
 import type { ScreenShown } from "../view/ViewStatus"
+import { makeRouterServices } from "../view/RouterServices"
 import { toolsFor } from "../view/ViewTools"
 import { viewKeys } from "../../core/router/reads/Addresses"
 import type { Router } from "../../core/router/Router"
@@ -83,10 +84,13 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     const warn = (message: string) => void run(Effect.logWarning(message))
     const dataKey = viewKeys(rootsOf(router.tree))
     const reload = () => void run(router.reload)
-    const tools = yield* toolsFor<Rt>(router, run)
+    const builtin = makeRouterServices<Rt>(router, dom.base)
+    const routerWithBuiltins = { ...router, services: Context.merge(builtin.context, router.services) }
+    const tools = yield* toolsFor<Rt>(routerWithBuiltins, run)
     /** The services of the level a part on screen is drawn in: the router's own for
      * it. A part it did not mount (none it publishes) is drawn with none. */
-    const servicesOf = (part: { readonly params: object }) => Option.getOrElse(router.servicesOf(part), () => Context.empty())
+    const servicesOf = (part: { readonly params: object }) =>
+      Context.merge(builtin.context, Option.getOrElse(router.servicesOf(part), () => Context.empty()))
 
     // What is on screen ----------------------------------------------------------
 
@@ -373,6 +377,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     const documentHead = makeDocumentHead({ document: dom.document, base: dom.base, lookup, servicesOf, run })
     const follow = (state: RouterState<Rt>) => {
       draw(state)
+      builtin.sync(state)
       documentHead.sync(state.screen)
       marks.follow(state)
     }
