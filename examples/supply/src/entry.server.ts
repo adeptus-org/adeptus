@@ -6,7 +6,7 @@ import { request as inventory, Transport } from "./api/client"
 import { app } from "./app"
 import { shell as shop } from "./routes"
 import { networkSettings, sessionCookie, supplyCookies } from "./server/network"
-import { Panels, Preferences, SupplyConfig } from "./services"
+import { Preferences, SupplyConfig } from "./services"
 import * as Templates from "effect-router/renderer/template"
 
 export async function render(request: Request, template: string, session: string, apiOrigin?: string) {
@@ -25,7 +25,6 @@ export async function render(request: Request, template: string, session: string
         Layer.succeed(Transport, { origin, cookie, publicProfile: remote ? () => profile : undefined }),
         // A server knows no shopper's theme or layout: every first screen is drawn the same.
         Preferences.none,
-        Panels.none,
       ),
     status: ({ screen }) =>
       screen._tag === "Failed" && screen.error._tag === "LoadFailed"

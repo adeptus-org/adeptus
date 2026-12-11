@@ -1,11 +1,8 @@
 import { Effect } from "effect"
 import { Page } from "effect-router/web"
-import type { Cart, Catalog } from "../domain/data"
+import type { Cart } from "../domain/data"
 import { shell } from "../routes"
-import { BagDrawer, CatalogLayout, Panels, Theme } from "../services"
-import type { Panel } from "../services"
-import { catalogView } from "../views/catalog.view"
-import { stickerView } from "../views/stickers.view"
+import { BagDrawer, Theme } from "../services"
 import { cartView } from "../views/cart.view"
 
 const brand = (el: Page.TemplateUI["el"]) =>
@@ -72,13 +69,6 @@ export const ThemeButton = Page.component(
       },
       "◐",
     ),
-)
-
-/** A button that opens one of the document's panels: in the menu, and on the error screen. */
-export const PanelButton = Page.component(
-  { uses: { panels: Panels } },
-  (props: { readonly panel: Panel; readonly label: string }, { panels }, { el }) =>
-    el("button", { type: "button", on: { click: () => panels.open(props.panel) } }, props.label),
 )
 
 /** The header's link to the bag: a plain click opens it over the page instead. */
@@ -151,8 +141,6 @@ export const shellView = Page.template(shell, (page, ui) => {
             el("a", { href: "/about" }, "About"),
             el("a", { href: "/faq" }, "FAQs"),
             el("a", { href: "/terms-of-service" }, "Terms of service"),
-            PanelButton(ui, { panel: "signup", label: "Mailing list" }),
-            PanelButton(ui, { panel: "network", label: "Network lab" }),
           ),
         ),
         BagToggle(ui, { quantity: page.data.quantity }),
@@ -163,16 +151,11 @@ export const shellView = Page.template(shell, (page, ui) => {
   )
 })
 
-/** A catalog, laid out as the level says: every catalog on screen follows the same choice. */
-export const CatalogFloor = Page.component(
-  { uses: { layout: CatalogLayout } },
-  (props: { readonly data: Catalog; readonly url: URL }, { layout }, ui) =>
-    catalogView(props.data, props.url, ui, layout),
-)
-
-/** The sticker floor, laid out with the same level layout service. */
-export const StickerFloor = Page.component(
-  { uses: { layout: CatalogLayout } },
-  (props: { readonly data: Catalog; readonly url: URL }, { layout }, ui) =>
-    stickerView(props.data, props.url, ui, layout),
+export const shellHead = Page.head(
+  shell,
+  { uses: { theme: Theme }, follows: ({ theme }) => ({ mode: theme.mode }) },
+  (_page, _services, { mode }) => ({
+    title: "Switchyard Supply",
+    htmlAttributes: { "data-theme": mode },
+  }),
 )

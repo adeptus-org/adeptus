@@ -2,7 +2,9 @@ import { Effect, Option } from "effect"
 import { Page } from "effect-router/web"
 import type { ViewTools } from "effect-router/web"
 import type { Catalog, Product } from "../domain/data"
+import { product, productScene } from "../routes"
 import { BagDrawer, GalleryArtwork } from "../services"
+import { productBackdrop } from "./catalog-backdrop"
 import { closesProduct } from "./product-return"
 import {
   closeOnEscape,
@@ -415,6 +417,23 @@ export function productCarousel(catalog: Catalog, slug: string | undefined, ui: 
     ),
   )
 }
+
+export const productScenePage = Page.template(productScene, (page, ui) => {
+  const { el } = ui
+  // The product drawn under the scene, by its own route's params.
+  const slug = Option.getOrUndefined(Option.map(Page.paramsOf(page.under, product), (params) => params.slug))
+  return el(
+    "section",
+    { class: "sy-product-scene" },
+    productBackdrop(page.data, ui, slug),
+    el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true", ref: closesProduct() }),
+    // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
+    el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
+    productCarousel(page.data, slug, ui),
+  )
+})
+
+export const productPage = Page.template(product, (page, ui) => productView(page.data, page.url, ui))
 
 export function productView(product: Product, url: URL, ui: UI) {
   const { el } = ui

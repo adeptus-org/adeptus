@@ -12,6 +12,8 @@ export const formatPrice = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 })
 
+export const pageTitle = (heading: string) => `${heading} · Switchyard Supply`
+
 export const formatTitle = (slug: string) =>
   slug
     .split("-")

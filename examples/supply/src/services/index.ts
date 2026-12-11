@@ -34,20 +34,6 @@ export class Preferences extends Context.Service<
   static readonly none = Layer.succeed(Preferences, { get: () => Option.none(), set: () => Effect.void })
 }
 
-export type Panel = "network" | "signup"
-
-/** The panels the document holds outside the shop's screens (they stay when a screen
- * fails): the whole app's, so the menu and the error screen open them alike. */
-export class Panels extends Context.Service<
-  Panels,
-  {
-    readonly open: (panel: Panel) => Effect.Effect<void>
-  }
->()("supply/Panels") {
-  /** A server draws the buttons; nobody presses them there. */
-  static readonly none = Layer.succeed(Panels, { open: () => Effect.void })
-}
-
 /** Whether the bag is open over the page. */
 export class BagDrawer extends Context.Service<
   BagDrawer,

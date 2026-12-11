@@ -187,27 +187,20 @@ test("collection and price URLs, search results and empty state match direct vis
   await page.getByText("No products match this search.", { exact: false }).waitFor()
 })
 
-test("network controls recover a failed cold document and slow down actual HTTP transfers", async (t) => {
+test("network profiles recover a failed cold document and slow down actual HTTP transfers", async (t) => {
   const page = await shopper(t)
   await visit(page, "/")
-  await page.locator(".shop-menu summary").click()
-  await page.getByRole("button", { name: "Network lab" }).click()
-  const select = page.getByLabel("API connection")
-  await select.selectOption("offline")
-  await page.getByText(/The API returns HTTP 503/).waitFor()
+  await setProfile(page, "offline")
   const failed = await visit(page, "/products/dispatch-cap")
   assert.equal(failed.status(), 503)
-  await page.getByRole("button", { name: "Network lab" }).last().click()
-  await page.getByLabel("API connection").selectOption("throttled")
-  await page.getByText(/arrive in chunks/).waitFor()
+  await setProfile(page, "throttled")
   const start = performance.now()
   const response = await page.request.get(url("/api/catalog"))
   const bytes = (await response.body()).length
   assert.equal(response.status(), 200)
   assert.ok(performance.now() - start >= 270 + (bytes * 1000) / 4096 - 120)
-  await page.getByLabel("API connection").selectOption("fast")
-  await page.getByText(/35 ms/).waitFor()
-  await page.getByRole("button", { name: "Reload this document" }).click()
+  await setProfile(page, "fast")
+  await page.getByRole("button", { name: "Try again" }).click()
   await page.getByRole("heading", { name: "Dispatch Cap" }).waitFor()
 })
 
@@ -239,7 +232,7 @@ test("warm collection projects its catalog before the HTTP confirmation complete
   await page.locator('[data-inventory="Ready"] .sy-catalog').waitFor()
 })
 
-test("sticker folder, information sheet, theme and newsletter work from the shell", async (t) => {
+test("sticker folder, information sheet and theme work from the shell", async (t) => {
   const page = await shopper(t)
   await visit(page, "/stickers")
   await page
@@ -255,11 +248,6 @@ test("sticker folder, information sheet, theme and newsletter work from the shel
   await page.getByRole("heading", { name: "FAQs" }).waitFor()
   await page.keyboard.press("Escape")
   await page.waitForURL(url("/"))
-  await page.locator(".shop-menu summary").click()
-  await page.getByRole("button", { name: "Mailing list" }).click()
-  await page.getByLabel("Email address").fill("shopper@example.test")
-  await page.getByRole("button", { name: "Join the list" }).click()
-  await page.getByText("You’re on the demo list.").waitFor()
 })
 
 test("gift selection survives a shareable URL, the bag and the simulated checkout", async (t) => {
