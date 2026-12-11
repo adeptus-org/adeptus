@@ -18,6 +18,7 @@ import * as RequestLifecycle from "./RequestLifecycle"
 import { DocumentShell } from "./document/Shell"
 import type { ViewRenderer } from "../dom/DomView"
 import type { HandlerOptions } from "./HandlerOptions"
+import { ServerActions } from "./Actions"
 
 export { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
 export { PAYLOAD_ID } from "../screen/Transport"
@@ -90,24 +91,50 @@ const headed = (response: Response, headers: Headers) => {
 type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope
 
 
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE = never, CR = never>(
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE = never, CR = never, AR = never>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR> & {
+  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR, AR> & {
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | SessionIdentity | ViewRenderer, Out | Built> | Exclude<In, Built> | Exclude<CR, Loads> | DocumentShell>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, CE = never, CR = never>(
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | AR | SessionIdentity | ViewRenderer, Out | Built> | Exclude<In, Built> | Exclude<CR, Loads> | DocumentShell>
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, CE = never, CR = never, AR = never>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR>,
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR, Built> | SessionIdentity | Exclude<CR, Loads> | DocumentShell | ViewRenderer>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR>(
+  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR, AR>,
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | AR, Built> | SessionIdentity | Exclude<CR, Loads> | DocumentShell | ViewRenderer>
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR, AR>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
+  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR, AR> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
   // What this handler has said once of the queries that hold a `Schema.Redacted`.
   const told = MutableHashSet.empty<string>()
+  const actionHandler = options.actions !== undefined && options.actions.length > 0
+    ? ServerActions.handler(app.tree, options.actions)
+    : undefined
   return Effect.fnUntraced(function*(request: Request) {
+    if (actionHandler !== undefined && request.method !== "GET" && request.method !== "HEAD") {
+      const actionScope = yield* Scope.make()
+      return yield* Effect.ensuring(
+        Effect.gen(function*() {
+          const memo = yield* Layer.makeMemoMap
+          const cache = Store.ports(options.cache ?? CacheNone)
+          const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(cache)))
+          const local = yield* Layer.buildWithMemoMap(privateLayers, memo, actionScope)
+          const runAction = actionHandler(request)
+          return yield* Option.match(Option.fromNullishOr(options.requestLayer), {
+            onNone: () => Effect.provide(runAction, local),
+            onSome: (layer) => Effect.flatMap(
+              Layer.buildWithMemoMap(layer(request), memo, actionScope).pipe(Effect.provide(local)),
+              (services) => Effect.provide(runAction, Context.merge(services, local)),
+            ),
+          })
+        }).pipe(
+          Effect.provideService(Scope.Scope, actionScope),
+          Effect.provideService(CurrentRequest, Option.some(request)),
+        ),
+        Scope.close(actionScope, Exit.void),
+      )
+    }
     const nonce = nonceFor(options.scriptNonce, request)
     const lifecycle = yield* RequestLifecycle.make
     const { scope, routerScope, drain, close } = lifecycle
