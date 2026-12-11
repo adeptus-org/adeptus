@@ -9,7 +9,7 @@ export class MarketList extends Query.Service<MarketList>()("public/MarketList",
   success: Schema.Array(Market), error: MarketError,
 }) {}
 
-export const marketStatsTag = ({ id }: { readonly id: string }) => "market-stats:" + id
+export const marketStatsTag = Query.tag("market-stats", { id: MarketId })
 
 export class MarketDetail extends Query.Service<MarketDetail>()("public/MarketDetail", {
   args: { id: MarketId }, success: MarketDetails, error: MarketError,

@@ -2,13 +2,15 @@ import { Data, Effect, Fiber, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Route, Router } from "../src"
+import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
 
 class Refused extends Data.TaggedError("Refused")<{ readonly message: string }> {}
+
+const notesTag = Query.tag("notes")
 
 /** A tiny server: notes by id, and a list of their titles. */
 function fixture() {
@@ -36,7 +38,7 @@ function fixture() {
             server.set(params.n, `${server.get(params.n)}${input.text}`)
             return server.get(params.n)
           }),
-        invalidates: () => ["notes"],
+        invalidates: () => [notesTag],
       }),
     }),
   })
@@ -47,7 +49,7 @@ function fixture() {
         loads.push("list")
         return [...server.values()]
       }),
-    tags: () => ["notes"],
+    tags: () => [notesTag],
     staleTime: "1 hour",
   })
   return { server, loads, refuse, routes: Route.tree([{ path: "/", route: list }, { path: "/notes/:n", route: note }]) }

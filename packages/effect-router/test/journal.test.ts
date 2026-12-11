@@ -4,21 +4,24 @@ import { Effect, Fiber, Layer, Schema, Stream, Tracer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Inspector, Journal, Route, Router } from "../src"
+import { Inspector, Journal, Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
+
+const counterTag = Query.tag("counter")
 
 function fixture() {
   const server = { count: 0 }
   const counter = Route.define({
     id: "counter",
     key: () => "counter",
+    tags: () => [counterTag],
     staleTime: "1 hour",
     load: () => Effect.suspend(() => Effect.as(Effect.sleep("20 millis"), server.count)),
     actions: ({ action }) => ({
-      bump: action({ run: () => Effect.sync(() => ++server.count), invalidates: () => ["counter"] }),
+      bump: action({ run: () => Effect.sync(() => ++server.count), invalidates: () => [counterTag] }),
     }),
   })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })

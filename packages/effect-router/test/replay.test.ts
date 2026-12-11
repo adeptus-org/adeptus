@@ -4,7 +4,7 @@ import { Effect, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Journal, Replay, Route, Router } from "../src"
+import { Journal, Query, Replay, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
@@ -12,15 +12,18 @@ import { headless } from "./support/headless"
 
 const Counter = Schema.Struct({ count: Schema.Number, at: Schema.Date })
 
+const counterTag = Query.tag("counter")
+
 function fixture(server: { count: number }) {
   const counter = Route.define({
     id: "counter",
     key: () => "counter",
+    tags: () => [counterTag],
     staleTime: "1 hour",
     dataSchema: Counter,
     load: () => Effect.suspend(() => Effect.as(Effect.sleep("20 millis"), { count: server.count, at: new Date(server.count * 1000) })),
     actions: ({ action }) => ({
-      bump: action({ run: ({ formData }) => Effect.sync(() => server.count += Number(formData.get("by") ?? 1)), invalidates: () => ["counter"] }),
+      bump: action({ run: ({ formData }) => Effect.sync(() => server.count += Number(formData.get("by") ?? 1)), invalidates: () => [counterTag] }),
     }),
   })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })

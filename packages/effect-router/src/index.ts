@@ -94,6 +94,7 @@ export type {
 export type { ActionRunOf, LayoutScreenOf, LayoutsOf } from "./core/router/screen/State"
 export type { CacheKey } from "./core/store/Store"
 export type { RouteQuery } from "./core/query/RouteQuery"
+export type { ParameterizedTag, QueryTag } from "./core/query/Tag"
 /** The router's own queries: data loaded by its arguments and shared, kept in its store. */
 export * as Query from "./core/query/Query"
 /** Whose data the router holds: the app's session publishes it, the router follows it. */

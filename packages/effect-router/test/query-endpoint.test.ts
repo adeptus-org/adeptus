@@ -6,9 +6,11 @@ import { CurrentRequest, queryHandler } from "../src/server"
 import { lifetimeOf } from "./support/lifetime"
 import { layerMemory } from "./support/defaults"
 
+const statsTag = Query.tag("stats", { id: Schema.Number })
+
 class Detail extends Query.Service<Detail>()("transport/detail", {
   args: { id: Schema.NumberFromString.check(Schema.isInt()) }, success: Schema.String, error: Schema.String,
-  staleTime: "1 minute", tags: ({ id }) => ["stats:" + id],
+  staleTime: "1 minute", tags: ({ id }) => [statsTag({ id })],
 }) {}
 const remote = Query.endpoint(Detail, { path: "/data/detail", onTransportError: () => "transport unavailable" })
 const handle = queryHandler(remote, { status: () => 403 })
@@ -72,7 +74,7 @@ describe("query endpoints", () => {
       expect(lifetime.freshFor).toBeGreaterThan(0)
       expect(lifetime.freshFor).toBeLessThanOrEqual(3000)
       cache = "private, no-store"
-      yield* store.expire(["stats:7"])
+      yield* store.expire([statsTag({ id: 7 })])
       expect(yield* Detail.get(args)).toBe("2")
       expect(last?.headers.get("cache-control")).toContain("no-store")
       expect(last?.headers.has("etag")).toBe(false)

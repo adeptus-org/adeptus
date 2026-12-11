@@ -9,6 +9,7 @@ import type { InvalidQueryArgs } from "../errors"
 import type * as Freshness from "../cache/Freshness"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { Loads } from "../loads/Loads"
+import type { QueryTag } from "./Tag"
 
 /** What a fetch is handed besides its arguments, as a route's loader is. */
 export interface Fetch {
@@ -54,7 +55,7 @@ export interface Metadata<A = unknown, E = unknown> {
 /** A query's public definition retains the input type shared by its codec and tags. */
 export interface Definition<Args = unknown, A = unknown, E = unknown> extends Metadata<A, E> {
   readonly args: Schema.Codec<Args, unknown>
-  readonly tags: (args: Args) => ReadonlyArray<string>
+  readonly tags: (args: Args) => ReadonlyArray<QueryTag>
 }
 
 /**
@@ -104,5 +105,5 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
 /** An unbound query may expose its metadata. Supplying arguments needs the concrete source. */
 export type Any = Omit<Source<never, unknown, unknown, unknown>, "args" | "definition"> & {
   readonly args: NoServices
-  readonly definition: Metadata & { readonly tags: (args: never) => ReadonlyArray<string> }
+  readonly definition: Metadata & { readonly tags: (args: never) => ReadonlyArray<QueryTag> }
 }

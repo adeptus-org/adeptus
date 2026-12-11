@@ -13,10 +13,11 @@ class Database extends Context.Service<Database, { readonly value: number }>()("
 const options: Query.Fetch = { signal: new AbortController().signal, cache: "default", respond: () => {} }
 
 it("preserves the argument, error and service types at each query entry point", async () => {
+  const scopedTag = Query.tag("scoped", { name: Schema.String })
   const entry = Query.define("test/contracts/scoped", {
     args: { name: Schema.String },
     success: Schema.Number,
-    tags: ({ name }) => [name.toUpperCase()],
+    tags: ({ name }) => [scopedTag({ name: name.toUpperCase() })],
     fetch: () => Effect.gen(function*() {
       yield* Effect.scope
       return (yield* Database).value

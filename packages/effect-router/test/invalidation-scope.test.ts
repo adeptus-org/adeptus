@@ -14,7 +14,13 @@ const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<type
   Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(platform)))
 const settle = Effect.sleep("30 millis")
 
-const fixture = (name: string, names: (keyOf: (id: number) => string) => ReadonlyArray<string>, ids: readonly [number, number]) => {
+const otherTag = Query.tag("o")
+
+const fixture = (
+  name: string,
+  names: (detail: Query.Defined<string, { readonly id: number }, string, never, never>) => ReadonlyArray<import("../src/core/query/RouteQuery").Invalidated>,
+  ids: readonly [number, number],
+) => {
   const server = { version: 0, page: 0, other: 0 }
   const fetched: Array<number> = []
   const detail = Query.define(name, { args: { id: Schema.Number }, success: Schema.String,
@@ -25,13 +31,13 @@ const fixture = (name: string, names: (keyOf: (id: number) => string) => Readonl
   const page = Route.define({ id: "p", key: () => "p", load: () => Effect.sync(() => ++server.page),
     // Two parts of one screen that read the same query, neither inside the other.
     resources: () => ({ a: Route.query(detail, { id: ids[0] }), b: Route.query(detail, { id: ids[1] }) }),
-    actions: ({ action }) => ({ save: action({ run: () => Effect.sync(() => void server.version++), invalidates: () => names((id) => detail.keyOf({ id })!) }) }) })
-  const other = Route.define({ id: "o", key: () => "o", load: () => Effect.sync(() => `other@${server.version}#${++server.other}`) })
+    actions: ({ action }) => ({ save: action({ run: () => Effect.sync(() => void server.version++), invalidates: () => names(detail) }) }) })
+  const other = Route.define({ id: "o", key: () => "o", tags: () => [otherTag], load: () => Effect.sync(() => `other@${server.version}#${++server.other}`) })
   return { server, fetched, detail, page, other, routes: Route.tree([{ path: "/", route: page }, { path: "/other", route: other }]) }
 }
 
 it("two parts that read the same key: one load, both drawn again", () => run(Effect.gen(function*() {
-  const { server, fetched, page, routes } = fixture("scope/same", (keyOf) => [keyOf(1)], [1, 1])
+  const { server, fetched, page, routes } = fixture("scope/same", (detail) => [Route.query(detail, { id: 1 })], [1, 1])
   const router = yield* Router.make({ routes })
   yield* router.firstScreen
   yield* settle
@@ -44,7 +50,7 @@ it("two parts that read the same key: one load, both drawn again", () => run(Eff
 })))
 
 it("two parts of different keys named by the query's tag: each loads once", () => run(Effect.gen(function*() {
-  const { server, fetched, page, routes } = fixture("scope/tag", () => [Query.tagOf("scope/tag")], [1, 2])
+  const { server, fetched, page, routes } = fixture("scope/tag", (detail) => [detail], [1, 2])
   const router = yield* Router.make({ routes })
   yield* router.firstScreen
   yield* settle
@@ -57,7 +63,7 @@ it("two parts of different keys named by the query's tag: each loads once", () =
 })))
 
 it("what it names off screen is only made old: it loads when it is seen", () => run(Effect.gen(function*() {
-  const { server, page, routes } = fixture("scope/away", () => ["o"], [1, 2])
+  const { server, page, routes } = fixture("scope/away", () => [otherTag], [1, 2])
   const router = yield* Router.make({ routes })
   yield* router.navigate("/other")
   yield* router.navigate("/")

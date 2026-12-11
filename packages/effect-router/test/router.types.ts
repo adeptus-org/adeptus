@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Route } from "../src"
+import { Query, Route } from "../src"
 import { Views } from "../src/web/advanced"
 
 const ProjectId = Schema.String.check(Schema.isUUID()).pipe(Schema.brand("ProjectId"))
@@ -150,6 +150,7 @@ Route.define({
 Route.define({ id: "persisted-schema", params, load: () => Effect.succeed({ title: "t" }), persist: { data: Schema.Struct({ title: Schema.String }) } })
 
 // Actions: the input is what the schema decodes, the data is the route's, the error is the run's.
+const projectTag = Query.tag("project", { id: ProjectId })
 Route.define({
   id: "typed-actions",
   params,
@@ -162,7 +163,7 @@ Route.define({
         const id: ProjectId = params.id
         return input.title ? Effect.succeed(id) : Effect.fail(new NotThere({ where: "origin" }))
       },
-      invalidates: ({ result }) => [`project:${result}`],
+      invalidates: ({ result }) => [projectTag({ id: result })],
     }),
     wrong: action({
       input: Schema.Struct({ title: Schema.String }),
@@ -484,7 +485,6 @@ export function checkLinks(id: ProjectId) {
 
 // A route that reads a query: its data, error and services are the query's, and it
 // names no key, freshness or tags of its own, which are the query's too.
-import { Query } from "../src"
 import * as Caches from "../src/cache"
 class QueryMissing extends Schema.TaggedError<QueryMissing>()("QueryMissing", {}) {}
 const Item = Schema.Struct({ id: ProjectId, title: Schema.String })
@@ -516,17 +516,32 @@ export function checkRouteQuery() {
 // An action names what it made old by the query itself: one that is not a query, or
 // arguments that are not that query's, do not compile.
 const NamedItem = Query.define("types/named-item", { args: { id: Schema.Number }, success: Schema.String, fetch: () => Effect.succeed("item") })
+const itemsTag = Query.tag("items")
 Route.define({
   id: "names-queries", load: () => Effect.void,
   actions: ({ action }) => ({
     byQuery: action({ run: () => Effect.void, invalidates: () => [NamedItem] }),
     byEntry: action({ run: () => Effect.void, invalidates: () => [Route.query(NamedItem, { id: 1 })] }),
-    byTag: action({ run: () => Effect.void, invalidates: () => ["items"] }),
+    byTag: action({ run: () => Effect.void, invalidates: () => [itemsTag] }),
+    // @ts-expect-error Plain strings are rejected in `invalidates`: use `Query.tag(...)` instead.
+    plainString: action({ run: () => Effect.void, invalidates: () => ["items"] }),
     // @ts-expect-error The query's arguments have an `id`, a number: this entry does not exist.
     wrongEntry: action({ run: () => Effect.void, invalidates: () => [Route.query(NamedItem, { slug: "one" })] }),
     // @ts-expect-error A route is not what an action makes old: its query is, or its key.
     notAQuery: action({ run: () => Effect.void, invalidates: () => [readsNothing] }),
   }),
+})
+Route.define({
+  id: "plain-string-tag",
+  load: () => Effect.void,
+  // @ts-expect-error Plain strings are rejected in `tags`: use `Query.tag(...)` instead.
+  tags: () => ["items"],
+})
+Query.define("types/plain-string-tag", {
+  success: Schema.String,
+  // @ts-expect-error Plain strings are rejected in `tags`: use `Query.tag(...)` instead.
+  tags: () => ["items"],
+  fetch: () => Effect.succeed("x"),
 })
 const readsNothing = Route.define({ id: "reads-nothing", load: () => Effect.void })
 
