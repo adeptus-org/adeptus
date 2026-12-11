@@ -3,7 +3,7 @@ import { Page } from "effect-router/web"
 import type { Catalog } from "../domain/data"
 import { stickers } from "../routes"
 import { CatalogLayout } from "../services"
-import { productTile } from "./catalog-surface"
+import { productTile } from "../components/product-tile"
 import { catalogView } from "./catalog.view"
 
 type Layout = CatalogLayout["Service"]
