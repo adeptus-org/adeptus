@@ -18,6 +18,7 @@ export type { Definition, RoutesOfApp } from "../dom/Definition"
 export type { PagesOf } from "../dom/DomView"
 export type { Screens } from "../dom/defaults"
 
+import type { Dom } from "../dom/Dom"
 import { WebRouter } from "./WebRouter"
 import type { Options, PlatformOptions } from "./WebRouter"
 
@@ -33,6 +34,9 @@ type StartPlatform<Routes extends AnyRoute, CE, CR> =
   & {
     /** The session the router follows (`Session.fromRef`, say). None: `Session.anonymous`. */
     readonly session?: Layer.Layer<SessionIdentity, unknown, never>
+    /** Optional Devtools layer (`Devtools.layer({ root, bridge: import.meta.hot })`),
+     * provided with `WebRouter.platform(...)` so callers don't need to drop down to `WebRouter.layer`. */
+    readonly devtools?: Layer.Layer<never, unknown, Dom> | undefined
   }
 
 export type StartOptions<Routes extends AnyRoute, Services = never, PR = never, CE = never, CR = Loads> =
@@ -107,17 +111,23 @@ export async function start<Routes extends AnyRoute, Services, Reads, PR = never
   const supplied = (entry: typeof args): entry is Supplied => entry[1].provide !== undefined
   const mount = () => {
     const session = options.session ?? Session.anonymous
+    const devtools = options.devtools ?? Layer.empty
     if (supplied(args)) {
       return Layer.flatMap(args[1].provide, (context) => {
         const services = Layer.succeedContext(context)
         return WebRouter.layer(args[0], args[1]).pipe(
+          Layer.provide(devtools),
           Layer.provide(services),
           Layer.provide(session),
           Layer.provide(WebRouter.platform(args[1]).pipe(Layer.provide(services))),
         )
       })
     }
-    return WebRouter.layer(args[0], args[1]).pipe(Layer.provide(session), Layer.provide(WebRouter.platform(args[1])))
+    return WebRouter.layer(args[0], args[1]).pipe(
+      Layer.provide(devtools),
+      Layer.provide(session),
+      Layer.provide(WebRouter.platform(args[1])),
+    )
   }
   const runtime = ManagedRuntime.make(mount())
   const context = await Effect.runPromise(runtime.contextEffect.pipe(Effect.onError(() => runtime.disposeEffect)))

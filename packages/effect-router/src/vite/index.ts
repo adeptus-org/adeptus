@@ -3,7 +3,9 @@ import { createServer as createHttpServer, type IncomingMessage, type ServerResp
 import { resolve } from "node:path"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
-import { createServer } from "vite"
+import { pathToFileURL } from "node:url"
+import { createServer, type Plugin, type PluginOption } from "vite"
+import { devtoolsBridge } from "./DevtoolsBridge"
 export { attachDevtoolsBridge, createBridgeStore, devtoolsBridge } from "./DevtoolsBridge"
 export type { BridgeStore, BridgeStoreOptions, DevtoolsBridgeOptions } from "./DevtoolsBridge"
 
@@ -112,4 +114,90 @@ export async function startSsr({ root, port }: SsrOptions): Promise<{ port: numb
     throw new Error("Expected a listening TCP server")
   }
   return { port: address.port, close }
+}
+
+export interface RouterPluginOptions {
+  /** Module path to the SSR server entry in development (default: `"/src/entry.server.ts"`). */
+  readonly serverEntry?: string
+  /** Relative path to the built SSR entry in `vite preview` (default: `"dist/server/entry.server.js"`). */
+  readonly previewServerEntry?: string
+  /** Relative path to the built HTML shell in `vite preview` (default: `"dist/client/index.html"`). */
+  readonly previewTemplate?: string
+  /** Relative path to the dev HTML shell (default: `"index.html"`). */
+  readonly template?: string
+  /** Enable the Devtools Vite bridge in dev mode (default: `true`). */
+  readonly devtools?: boolean
+  /** Optional filter for requests the plugin should dispatch to `entry.server.ts`. */
+  readonly shouldHandle?: (url: URL, method: string, accept: string) => boolean
+}
+
+const isInternalAsset = (pathname: string): boolean =>
+  pathname.startsWith("/@") ||
+  pathname.startsWith("/src/") ||
+  pathname.startsWith("/assets/") ||
+  pathname.startsWith("/node_modules/") ||
+  /\.[a-z0-9]+$/i.test(pathname)
+
+/**
+ * All-in-one Vite plugin for SSR + data endpoints in both `vite dev` and `vite preview`,
+ * plus the live Devtools bridge.
+ */
+export function routerPlugin(options: RouterPluginOptions = {}): Array<PluginOption> {
+  const serverEntry = options.serverEntry ?? "/src/entry.server.ts"
+  const previewServerEntry = options.previewServerEntry ?? "dist/server/entry.server.js"
+  const previewTemplate = options.previewTemplate ?? "dist/client/index.html"
+  const devTemplate = options.template ?? "index.html"
+  const shouldHandle = options.shouldHandle ?? ((url, method, accept) => {
+    if (isInternalAsset(url.pathname)) return false
+    if (url.pathname.startsWith("/_data/")) return true
+    if (method !== "GET" && method !== "HEAD") return true
+    return /text\/html|\*\/\*/i.test(accept)
+  })
+
+  const ssrPlugin: Plugin = {
+    name: "router-ssr",
+    configureServer(server) {
+      if (server.config.server.middlewareMode) return
+      const root = server.config.root
+      server.middlewares.use(async (incoming, outgoing, next) => {
+        const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? "localhost"}`)
+        const method = incoming.method ?? "GET"
+        const accept = incoming.headers.accept ?? ""
+        if (!shouldHandle(url, method, accept)) return next()
+        try {
+          const entry = await server.ssrLoadModule(serverEntry) as ServerEntry
+          const request = requestOf(incoming, outgoing, url)
+          const template = async () =>
+            server.transformIndexHtml(url.pathname + url.search, await readFile(resolve(root, devTemplate), "utf8"))
+          const handled = await entry.handleRequest?.(request, template)
+          if (handled) {
+            await send(handled, outgoing, request.signal)
+            return
+          }
+          if ((method !== "GET" && method !== "HEAD") || !/text\/html/i.test(accept)) return next()
+          const response = await entry.render(request, await template())
+          await send(response, outgoing, request.signal)
+        } catch (error) {
+          if (!outgoing.destroyed) next(error)
+        }
+      })
+    },
+    configurePreviewServer(server) {
+      const root = server.config.root
+      const entryPromise = import(pathToFileURL(resolve(root, previewServerEntry)).href) as Promise<ServerEntry>
+      const template = () => readFile(resolve(root, previewTemplate), "utf8")
+      server.middlewares.use(async (incoming, outgoing, next) => {
+        const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? "localhost"}`)
+        if (url.pathname.startsWith("/assets/")) return next()
+        try {
+          const request = requestOf(incoming, outgoing, url)
+          await send(await dispatch(request, await entryPromise, template), outgoing, request.signal)
+        } catch (error) {
+          if (!outgoing.destroyed) next(error)
+        }
+      })
+    },
+  }
+
+  return options.devtools === false ? [ssrPlugin] : [devtoolsBridge(), ssrPlugin]
 }

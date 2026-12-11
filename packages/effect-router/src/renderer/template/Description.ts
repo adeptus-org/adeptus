@@ -147,6 +147,9 @@ export interface ElementDescription {
   readonly children: ReadonlyArray<Description>
   /** Only on the element of a component that follows refs. */
   readonly live?: Live | undefined
+  /** True on a projected `ui.stream` region placeholder during a component's own `live.again()`
+   * re-draw: tells the DOM reconciler to keep the mounted region element and its children untouched. */
+  readonly preserveChildren?: boolean | undefined
 }
 export interface TextDescription {
   readonly _tag: "Text"
@@ -164,6 +167,7 @@ export const Description: Schema.Schema<Description> = Schema.Union([
     on: Schema.Record(Schema.String, Handler),
     children: Schema.Array(Schema.suspend((): Schema.Schema<Description> => Description)),
     live: Schema.optional(Schema.declare((value): value is Live => Predicate.hasProperty(value, "again") && Predicate.isFunction(value.again))),
+    preserveChildren: Schema.optional(Schema.Boolean),
   }),
 ])
 

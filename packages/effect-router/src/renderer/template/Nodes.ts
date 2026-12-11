@@ -108,3 +108,7 @@ export const liveNodes = new WeakMap<TemplateElement<unknown, unknown>, LiveNode
 
 /** The resources of each page a template was made for: what its regions may name. */
 export const pageResources = new WeakMap<TemplateElement<unknown, unknown>, ReadonlySet<object>>()
+
+/** Regions created inside a `Page.component` that follows refs (rejected as `RegionInComponent`,
+ * while page-created regions projected into the component via props/children are preserved). */
+export const componentRegions = new WeakSet<Region<unknown, unknown>>()

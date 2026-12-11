@@ -1,7 +1,10 @@
-import { Array as Arr, Boolean as Bool, Context, Duration, Effect, FiberSet, MutableRef, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Duration, Effect, FiberSet, Match, MutableRef, Option, Result } from "effect"
 import type { Scope } from "effect"
 import type { ServerPayload } from "../../core/ServerPayload"
-import type { RouteId } from "../../core/Ids"
+import { RouteId, ScreenId } from "../../core/Ids"
+import { LoadDefect } from "../../core/errors"
+import { isInspectionEnabled, registerScreen, unregisterScreen } from "../../renderer/template/Inspect"
+import type { RegionOverrideMode } from "../../renderer/template/Inspect"
 import { rootsOf } from "../../core/route/Route"
 import type { AnyRoute, AsLayout, ErrorOf } from "../../core/route/Route"
 import type { Views } from "../DomView"
@@ -375,7 +378,67 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
 
     const marks = yield* Marks.make(router, { pendingAfter, run })
     const documentHead = makeDocumentHead({ document: dom.document, base: dom.base, lookup, servicesOf, run })
+    let latestState: RouterState<Rt> = router.snapshot()
+    let screenOverride: RegionOverrideMode = "live"
+    let syntheticScreenSeq = 900_000
+
+    const applyScreenOverride = (mode: RegionOverrideMode) => {
+      screenOverride = mode
+      const baseScreen = latestState.screen
+      const nextScreen = Match.value(mode).pipe(
+        Match.when("live", () => baseScreen),
+        Match.when("loading", () => {
+          if (baseScreen._tag !== "Ready" && baseScreen._tag !== "Failed" && baseScreen._tag !== "Loading") return baseScreen
+          syntheticScreenSeq += 1
+          return {
+            _tag: "Loading" as const,
+            screenId: ScreenId.make(syntheticScreenSeq),
+            href: baseScreen.href,
+            routeId: baseScreen.routeId,
+            params: baseScreen.params,
+            search: baseScreen.search,
+          }
+        }),
+        Match.when("error", () => {
+          if (baseScreen._tag !== "Ready" && baseScreen._tag !== "Failed" && baseScreen._tag !== "Loading") return baseScreen
+          syntheticScreenSeq += 1
+          const layouts = baseScreen._tag === "Ready" || baseScreen._tag === "Failed" ? baseScreen.layouts : []
+          return {
+            _tag: "Failed" as const,
+            screenId: ScreenId.make(syntheticScreenSeq),
+            href: baseScreen.href,
+            routeId: baseScreen.routeId,
+            params: baseScreen.params,
+            search: baseScreen.search,
+            error: new LoadDefect({
+              routeId: RouteId.make(String(baseScreen.routeId)),
+              cause: Cause.die("Simulated error from DevTools"),
+            }),
+            layouts,
+          }
+        }),
+        Match.exhaustive,
+      )
+      const nextState = Object.assign(
+        Object.create(Object.getPrototypeOf(latestState)),
+        latestState,
+        { screen: nextScreen },
+      ) as RouterState<Rt>
+      draw(nextState)
+    }
+
+    if (isInspectionEnabled()) {
+      registerScreen(outlet, {
+        getRouteId: () => latestState.screen.routeId === null ? null : String(latestState.screen.routeId),
+        getRealScreen: () => latestState.screen._tag,
+        getOverride: () => screenOverride,
+        setOverride: applyScreenOverride,
+      })
+    }
+
     const follow = (state: RouterState<Rt>) => {
+      latestState = state
+      screenOverride = "live"
       draw(state)
       builtin.sync(state)
       documentHead.sync(state.screen)
@@ -383,6 +446,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     }
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
+        unregisterScreen(outlet)
         end(viewsOn(MutableRef.get(shown)))
         documentHead.clear()
         marks.clear()

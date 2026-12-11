@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Effect, Layer, Match as Matching, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match as Matching, Option, Schema } from "effect"
 import * as Query from "../../query/Query"
 import { fromPorts } from "../../store/Store"
 import { cacheFailureOwner, cacheOwner } from "../../cache/CacheKey"
@@ -12,7 +12,7 @@ import { Lifetimes, owned } from "../session/Generations"
 import { BranchServices } from "../session/Branches"
 import { JournalWriter } from "../../journal/Writer"
 import * as Json from "../../journal/Json"
-import { RouterChaos } from "../../inspector/Chaos"
+import { ChaosError, RouterChaos } from "../../inspector/Chaos"
 import { RecordedAnswers } from "../../replay/Answers"
 import type { Found, LoadErrorData } from "../screen/State"
 
@@ -39,16 +39,25 @@ export const make = Effect.gen(function*() {
     // In a scope of its own, closed when the load ends: what the loader acquires is
     // released then, not when the router stops, and its signal is aborted with it.
     const task = runLoad(found, (signal) => read.load(signal, force))
-    const codec = Option.getOrUndefined(read.schema)
-    const contract = codec?.ast ?? found.route.descriptor
+    const failure = Option.fromUndefinedOr(read.failure)
+    const contract = Option.match(read.schema, {
+      onNone: () => found.route.descriptor,
+      onSome: (codec) => codec.ast,
+    })
     // A plain loader's dataSchema validates its shared memory key. Only a query opts its value into storage.
-    const claim = !read.failure && codec ? store.claim(read.key, contract, codec) : Effect.void
+    const claim = Option.match(Option.filter(read.schema, () => Option.isNone(failure)), {
+      onNone: () => Effect.void,
+      onSome: (codec) => store.claim(read.key, contract, codec),
+    })
     return Effect.andThen(claim, store.read(read.key, {
       staleMillis: read.staleMillis,
       force,
-      schema: read.failure?.success,
+      schema: Option.getOrUndefined(Option.map(failure, (query) => query.success)),
       [cacheOwner]: contract,
-      [cacheFailureOwner]: read.failure ? undefined : found.route.descriptor,
+      [cacheFailureOwner]: Option.match(failure, {
+        onNone: () => found.route.descriptor,
+        onSome: () => undefined,
+      }),
       freshness: read.freshness,
       tags: read.tags,
       // A shared Store load may outlive its first reader. Hold the services
@@ -58,7 +67,15 @@ export const make = Effect.gen(function*() {
         onNonEmpty: (leases) => owned(owner.scope, Effect.scoped(Effect.andThen(borrow(leases), task))),
       }),
     })).pipe(
-      Effect.catch((error) => read.failure ? Query.checkedFailure(read.failure, error) : Effect.fail(error)),
+      Effect.catch((error) =>
+        Matching.value(error).pipe(
+          Matching.when(Schema.is(ChaosError), Effect.die),
+          Matching.orElse((err) =>
+            Option.match(failure, {
+              onNone: () => Effect.fail(err),
+              onSome: (query) => Query.checkedFailure(query, err),
+            })),
+        )),
       Effect.catchCause(asLoadError(found.route.id)),
     )
   }
@@ -121,9 +138,10 @@ export const make = Effect.gen(function*() {
       // kept for no longer than they are (`no-store` in one: by nobody).
       load: (signal) => {
         loaded = true
-        const effect = chaos.enabled
-          ? chaos.intercept("loader", found.route.id, key)(recorded(signal))
-          : recorded(signal)
+        const effect = Bool.match(chaos.enabled, {
+          onFalse: () => recorded(signal),
+          onTrue: () => chaos.intercept("loader", found.route.id, key)(recorded(signal)),
+        })
         return journal.loader(found.route.id, key, codec)(effect)
       },
       schema: codec,
@@ -138,9 +156,10 @@ export const make = Effect.gen(function*() {
         }),
     }, force).pipe(
       Effect.tap((answer) =>
-        loaded
-          ? Effect.void
-          : journal.write({ _tag: "CacheHit", route: found.route.id, key, stale: answer.lifetime.freshFor <= 0 })),
+        Effect.when(
+          journal.write({ _tag: "CacheHit", route: found.route.id, key, stale: answer.lifetime.freshFor <= 0 }),
+          Effect.sync(() => !loaded),
+        )),
       Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }),
     )
   }

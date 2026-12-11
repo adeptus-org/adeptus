@@ -12,6 +12,8 @@ export interface Row {
   readonly kind: Kind
   readonly tag: string
   readonly title: string
+  /** Optional fixed status/phase pill rendered separately from `title` (e.g. pending, done, apply, keep, ok). */
+  readonly badge?: string | undefined
   readonly detail: string
   readonly tone: Tone
   /** Duration in milliseconds when known (e.g. finished navigation or loader), for waterfall bars. */
@@ -23,11 +25,12 @@ export interface Row {
 /** What started an ongoing thing, by its event, so its end can say how long it took. */
 export interface Starts {
   readonly navigation: (id: number) => number | undefined
+  readonly action?: ((run: number) => number | undefined) | undefined
 }
 
 export const rowOf = (event: RouterEvent, starts: Starts): Row =>
   Match.valueTags(event, {
-    NavigationStarted: (e): Row => ({ kind: "navigation", tag: "nav", title: e.href, detail: `#${e.navigation} ${e.kind}`, tone: "neutral", origin: e.origin }),
+    NavigationStarted: (e): Row => ({ kind: "navigation", tag: "nav", title: e.href, badge: e.kind, detail: `#${e.navigation}`, tone: "neutral", origin: e.origin }),
     NavigationEnded: (e): Row => {
       const started = starts.navigation(e.navigation)
       const millis = started === undefined ? undefined : Math.max(0, Math.round(e.at - started))
@@ -35,36 +38,45 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       return {
         kind: "navigation",
         tag: "nav",
-        title: `${e.outcome}${e.screen === undefined ? "" : ` → ${e.screen}`}`,
+        title: e.screen === undefined ? "navigation" : `→ ${e.screen}`,
+        badge: e.outcome,
         detail: `#${e.navigation}${took}`,
         tone: e.outcome === "committed" ? "good" : e.outcome === "failed" ? "bad" : "muted",
         millis,
         origin: e.origin,
       }
     },
-    LoaderStarted: (e): Row => ({ kind: "load", tag: "load", title: e.route, detail: e.key, tone: "neutral", origin: e.origin }),
+    LoaderStarted: (e): Row => ({ kind: "load", tag: "load", title: e.route, badge: "loading", detail: e.key, tone: "neutral", origin: e.origin }),
     LoaderEnded: (e): Row => ({
       kind: "load",
       tag: "load",
-      title: `${e.route} ${e.outcome}`,
+      title: e.route,
+      badge: e.outcome === "success" ? "ok" : e.outcome,
       detail: `${e.key} · ${Math.round(e.millis)}ms`,
       tone: e.outcome === "success" ? "good" : e.outcome === "failure" ? "bad" : "muted",
       millis: Math.max(0, Math.round(e.millis)),
       origin: e.origin,
     }),
-    ActionRun: (e): Row => ({
-      kind: "action",
-      tag: "action",
-      title: `${e.intent} ${e.status}`,
-      detail: `run ${e.run} · ${e.route} · ${e.href}`,
-      tone: e.status === "done" ? "good" : e.status === "error" ? "bad" : e.status === "forgotten" ? "muted" : "neutral",
-      origin: e.origin,
-    }),
-    KeysExpired: (e): Row => ({ kind: "cache", tag: "stale", title: e.keys.join(", "), detail: e.cause, tone: "neutral", origin: e.origin }),
+    ActionRun: (e): Row => {
+      const started = e.status === "pending" ? undefined : starts.action?.(e.run)
+      const millis = started === undefined ? undefined : Math.max(0, Math.round(e.at - started))
+      return {
+        kind: "action",
+        tag: "action",
+        title: e.intent,
+        badge: e.status,
+        detail: `run ${e.run} · ${e.route}`,
+        tone: e.status === "done" ? "good" : e.status === "error" ? "bad" : e.status === "forgotten" ? "muted" : "neutral",
+        millis,
+        origin: e.origin,
+      }
+    },
+    KeysExpired: (e): Row => ({ kind: "cache", tag: "stale", title: e.keys.join(", "), badge: "invalidated", detail: e.cause, tone: "neutral", origin: e.origin }),
     CacheHit: (e): Row => ({
       kind: "cache",
       tag: "hit",
-      title: `${e.route}${e.stale ? " (stale)" : ""}`,
+      title: e.route,
+      badge: e.stale ? "stale hit" : "cache hit",
       detail: e.key,
       tone: e.stale ? "muted" : "good",
       origin: e.origin,
@@ -72,7 +84,8 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
     GuardEvaluated: (e): Row => ({
       kind: "guard",
       tag: "guard",
-      title: `${e.route} ${e.outcome}${e.target === undefined ? "" : ` → ${e.target}`}`,
+      title: e.target === undefined ? e.route : `${e.route} → ${e.target}`,
+      badge: e.outcome,
       detail: e.href,
       tone: e.outcome === "allow" || e.outcome === "reused" ? "good" : e.outcome === "refuse" ? "bad" : "neutral",
       origin: e.origin,
@@ -80,7 +93,8 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
     OptimisticUpdated: (e): Row => ({
       kind: "optimistic",
       tag: "opt",
-      title: `${e.phase} · ${e.key}`,
+      title: e.key,
+      badge: e.phase,
       detail: `run ${e.run} · depth ${e.depth} · epoch ${e.epoch}`,
       tone: e.phase === "keep" ? "good" : e.phase === "takeBack" || e.phase === "failed" ? "bad" : e.phase === "replaced" ? "muted" : "neutral",
       origin: e.origin,
@@ -89,6 +103,7 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       kind: "hydration",
       tag: "ssr",
       title: e.adopted ? `adopted (${e.entries} entries)` : `rejected · ${e.reason}`,
+      badge: e.adopted ? "adopted" : "rejected",
       detail: `${e.href} · render ${e.render}${e.pending > 0 ? ` · ${e.pending} pending` : ""}`,
       tone: e.adopted ? "good" : "bad",
       origin: e.origin,
@@ -96,7 +111,8 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
     ScopeChanged: (e): Row => ({
       kind: "scope",
       tag: "scope",
-      title: `${e.route} ${e.action}`,
+      title: e.route,
+      badge: e.action,
       detail: e.action === "opened" ? "route scope acquired" : e.action === "reused" ? "layout scope kept" : "route scope closed",
       tone: e.action === "opened" ? "good" : "muted",
       origin: e.origin,

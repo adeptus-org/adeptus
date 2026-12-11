@@ -1,6 +1,8 @@
-import { Boolean as Bool, Duration, Match as Matching, Option, Predicate, Result } from "effect"
+import { Boolean as Bool, Duration, Effect, Match as Matching, Option, Predicate, Result, Schema } from "effect"
 import type { Layer } from "effect"
 import { dataKeyOfMatch } from "../cache/CacheKey"
+import * as Query from "../query/Query"
+import { query as routeQuery } from "../query/RouteQuery"
 import { buildAction } from "./Actions"
 import type { Actions } from "./Actions"
 import { encoder } from "./Encoder"
@@ -21,6 +23,15 @@ import type { ErasedSpec, LoadContext, Provided, Resources, Steps, WithParams, W
 // address of its own, and what it becomes mounted at a path of a tree.
 
 const DEFAULT_STALE = Duration.seconds(30)
+
+/** Built-in SSR-ready no-op query used when a route omits `load`. */
+const EmptyRouteData = Query.define("router/EmptyRouteData", {
+  success: Schema.Null,
+  error: Schema.Never,
+  staleTime: Duration.infinity,
+  fetch: () => Effect.succeed(null),
+})
+const emptyLoad = () => routeQuery(EmptyRouteData, {})
 
 /**
  * A route: what an address loads and how, with no address of its own. Its params
@@ -63,8 +74,29 @@ export function define<
 >(
   spec: WithoutParams<Id, Data, E, R, Res, Acts, SS, G, P>,
 ): DefinedRoute<undefined, Id, Data, E, R, Res, Acts, SS, Steps<G, P>, Provided<P>>
-export function define(options: ErasedSpec): unknown {
-  const spec = { ...options }
+export function define<
+  const S extends ParamsSchema,
+  const Id extends string,
+  Res extends Resources = {},
+  Acts extends Actions = {},
+  const SS extends SearchSchema | undefined = undefined,
+  const G extends Guards = [],
+  const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
+>(
+  spec: Omit<WithParams<S, Id, null, never, never, Res, Acts, SS, G, P>, "load"> & { readonly load?: undefined },
+): DefinedRoute<S, Id, null, never, never, Res, Acts, SS, Steps<G, P>, Provided<P>>
+export function define<
+  const Id extends string,
+  Res extends Resources = {},
+  Acts extends Actions = {},
+  const SS extends SearchSchema | undefined = undefined,
+  const G extends Guards = [],
+  const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
+>(
+  spec: Omit<WithoutParams<Id, null, never, never, Res, Acts, SS, G, P>, "load"> & { readonly load?: undefined },
+): DefinedRoute<undefined, Id, null, never, never, Res, Acts, SS, Steps<G, P>, Provided<P>>
+export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: ErasedSpec["load"] }): unknown {
+  const spec: ErasedSpec = { ...options, load: options.load ?? emptyLoad }
   // What the route leaves unsaid, said once.
   const paramsSchema = Option.fromNullishOr(spec.params)
   const searchSchema = Option.fromNullishOr(spec.search)

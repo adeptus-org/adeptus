@@ -8,6 +8,18 @@ import { isElement } from "../Nodes"
 import { sameRef } from "./Description"
 import type { Description, ElementDescription, Handler, Live, Ref, TextDescription } from "./Description"
 import { liveElements } from "./LiveElements"
+import {
+  componentDescriptionMeta,
+  isInspectionEnabled,
+  regionDescriptionMeta,
+  registerComponent,
+  registerRef,
+  registerRegion,
+  registerTemplate,
+  templateDescriptionMeta,
+  unregisterElement,
+} from "./Inspect"
+import type { RegionOverrideMode } from "./Inspect"
 
 /**
  * Mounts a template's description over the DOM: the server's HTML for it, adopted as
@@ -75,6 +87,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   /** Regions the server still owns: their HTML may arrive before their data. */
   const pending = new Set<Element>()
   const knownChildren = new WeakMap<Element, ReadonlyArray<Node>>()
+  const regionOverrides = new Map<HTMLElement, RegionOverrideMode>()
 
   /** A handler as the DOM hears it: what it returns, if an Effect, is run for as long
    * as the view is on screen. The same listener for the same handler, so a handler
@@ -131,6 +144,8 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
       }
       releaseBinding(element)
       live.follow(element, Option.none())
+      regionOverrides.delete(element)
+      unregisterElement(element)
       previous.delete(element)
       knownChildren.delete(element)
       onlyIf(pending.delete(element), () => element.removeAttribute("data-router-render"))
@@ -157,6 +172,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
 
   const element = (at: Option.Option<Node>, next: ElementDescription): HTMLElement => {
     const element = elementFor(at, next)
+    if (next.preserveChildren === true) return element
     const old = previousElement(element)
     const state = said(next, "data-router-state")
     const loading = Option.contains(state, "Loading")
@@ -210,6 +226,91 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     const oldOn = Option.match(old, { onNone: () => ({}), onSome: (was) => was.on })
     for (const [name, handler] of Object.entries(oldOn).filter(([event, was]) => was !== next.on[event])) element.removeEventListener(name, listenerOf(handler))
     for (const [name, handler] of Object.entries(next.on).filter(([event, now]) => now !== Reflect.get(oldOn, event))) element.addEventListener(name, listenerOf(handler))
+    if (isInspectionEnabled()) {
+      Option.match(Option.fromUndefinedOr(componentDescriptionMeta.get(next)), {
+        onNone: () => {},
+        onSome: (meta) => {
+          registerComponent(element, {
+            uses: meta.uses,
+            getProps: meta.getProps,
+            getOriginalProps: meta.getOriginalProps,
+            hasPropOverride: meta.hasPropOverride,
+            setProps: meta.setProps,
+            resetProps: meta.resetProps,
+            getFollows: meta.getFollows,
+            setFollow: meta.setFollow,
+            redraw: () => {
+              drawAgain(element, { follows: [], again: meta.again })
+              flush()
+            },
+          })
+        },
+      })
+      Option.match(Option.fromUndefinedOr(templateDescriptionMeta.get(next)), {
+        onNone: () => {},
+        onSome: (meta) => {
+          registerTemplate(element, {
+            routeId: meta.routeId,
+            getData: meta.getData,
+            getOriginalData: meta.getOriginalData,
+            hasDataOverride: meta.hasDataOverride,
+            setData: meta.setData,
+            resetData: meta.resetData,
+            getParams: meta.getParams,
+            getSearch: meta.getSearch,
+            redraw: () => {
+              drawAgain(element, { follows: [], again: meta.again })
+              flush()
+            },
+          })
+        },
+      })
+      Option.match(next.ref, {
+        onNone: () => {},
+        onSome: (bound) => {
+          registerRef(element, {
+            capture: bound.capture,
+            isActive: () => bindings.has(element),
+            remount: () => {
+              releaseBinding(element)
+              bindRef(element, Option.none(), Option.some(bound))
+              flush()
+            },
+          })
+        },
+      })
+      Option.match(Option.fromUndefinedOr(regionDescriptionMeta.get(next)), {
+        onNone: () => {},
+        onSome: (meta) => {
+          const applyMode = (mode: RegionOverrideMode) => {
+            Bool.match(mode === "live", {
+              onTrue: () => { regionOverrides.delete(element) },
+              onFalse: () => { regionOverrides.set(element, mode) },
+            })
+            Result.match(meta.renderMode(mode), {
+              onFailure: () => {},
+              onSuccess: ({ stateTag, children }) => {
+                element.setAttribute("data-router-state", stateTag)
+                element.setAttribute("data-state", stateTag.toLowerCase())
+                placeChildren(element, children)
+                flush()
+              },
+            })
+          }
+          registerRegion(element, {
+            regionId: meta.regionId,
+            name: meta.name,
+            getRealState: () => meta.realState,
+            getOverride: () => regionOverrides.get(element) ?? "live",
+            setOverride: applyMode,
+          })
+          const activeOverride = regionOverrides.get(element)
+          if (activeOverride !== undefined && activeOverride !== "live") {
+            applyMode(activeOverride)
+          }
+        },
+      })
+    }
     return element
   }
 

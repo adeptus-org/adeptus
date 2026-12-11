@@ -1,4 +1,4 @@
-import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema, Stream, SubscriptionRef } from "effect"
+import { Boolean as Bool, Context, Effect, Match, MutableRef, Option, Record, Result, Schema, Stream, SubscriptionRef } from "effect"
 import type { Scope } from "effect"
 import { heldAfter } from "../../core/effect/refs"
 import { aborted } from "../../core/effect/signals"
@@ -13,7 +13,8 @@ import { writeView } from "./TemplateHtml"
 import type { ViewScope } from "../Markers"
 import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import { InvalidTemplate } from "./errors"
-import { liveNodes, nodeOf, pageResources, Region } from "./Nodes"
+import { componentRegions, liveNodes, nodeOf, pageResources, Region } from "./Nodes"
+import { componentTemplateMeta, isInspectionEnabled, templateTemplateMeta } from "./Inspect"
 import type { Attributes, Child, ClientNeedsOf, Fragment, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
 export { nodeOf, Region } from "./Nodes"
 export type { Attr, Attributes, Child, ClientNeedsOf, Fragment, Needing, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
@@ -292,17 +293,71 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN>(
     // Record.map keeps every name, but says one type for all: each is its own service's.
     const services = resolved as Resolved<U>
     const followed = Option.map(Option.fromUndefinedOr(spec.follows), (follows) => follows(services))
+    const inspecting = isInspectionEnabled()
+    const propOverride = MutableRef.make(Option.none<P>())
+    const currentProps = (): P => Option.getOrElse(MutableRef.get(propOverride), () => props)
+    const useKeys = Bool.match(inspecting, {
+      onTrue: () => Object.keys(spec.uses),
+      onFalse: () => [] as ReadonlyArray<string>,
+    })
+
     return Option.match(followed, {
       // Nothing followed: a function of its props and services, drawn with its page.
-      onNone: () => draw(props, services, ui, emptyNow<F>()),
+      onNone: () => {
+        if (!inspecting) return draw(props, services, ui, emptyNow<F>())
+        const rooted = (): TemplateElement<N, CN> => {
+          const root = { ...draw(currentProps(), services, ui, emptyNow<F>()) }
+          componentTemplateMeta.set(root, {
+            uses: useKeys,
+            getProps: currentProps,
+            getOriginalProps: () => props,
+            hasPropOverride: () => Option.isSome(MutableRef.get(propOverride)),
+            setProps: (next) => MutableRef.set(propOverride, Option.some(next as P)),
+            resetProps: () => MutableRef.set(propOverride, Option.none()),
+            getFollows: () => ({}),
+            setFollow: () => Effect.void,
+            drawAgain: rooted,
+          })
+          return root
+        }
+        return rooted()
+      },
       onSome: (refs) => {
         const names = Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)
+        // Regions created inside this component's own `draw` are marked so Describe rejects
+        // them as `RegionInComponent`, whereas page-created regions projected via props stay valid.
+        const innerUi: TemplateUI = Object.freeze({
+          ...ui,
+          [levelOf]: level,
+          stream: ((resource, branches, attrs) => {
+            const created = draws.stream(resource, branches, attrs)
+            componentRegions.add(created)
+            return created
+          }) as typeof draws.stream,
+        })
         // Its root, drawn with what its refs hold now: each drawing says the same of
         // itself, so the element it becomes is drawn again whenever one of them changes.
         const rooted = (): TemplateElement<N, CN> => {
           const now = heldNow(refs)
-          const root = { ...draw(props, services, ui, now) }
+          const root = { ...draw(currentProps(), services, innerUi, now) }
           liveNodes.set(root, { follows: names.map((name) => following<HeldBy<F[typeof name]>>(refs[name], now[name])), again: rooted })
+          if (inspecting) {
+            componentTemplateMeta.set(root, {
+              uses: useKeys,
+              getProps: currentProps,
+              getOriginalProps: () => props,
+              hasPropOverride: () => Option.isSome(MutableRef.get(propOverride)),
+              setProps: (next) => MutableRef.set(propOverride, Option.some(next as P)),
+              resetProps: () => MutableRef.set(propOverride, Option.none()),
+              getFollows: () => heldNow(refs),
+              setFollow: (name, next) =>
+                Option.match(Option.fromUndefinedOr(refs[name as keyof F]), {
+                  onNone: () => Effect.void,
+                  onSome: (ref) => SubscriptionRef.set(ref as SubscriptionRef.SubscriptionRef<unknown>, next),
+                }),
+              drawAgain: rooted,
+            })
+          }
           return root
         }
         return rooted()
@@ -348,14 +403,36 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
   route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateElement<N, CN>,
 ): TemplateView<ReadyProps<R>, N, CN> =>
   templates.view((props: ServerProps<ReadyProps<R>>) => {
-    const { page, issued } = pageOf(route, props)
-    // The app may return a previously constructed tree. Each draw has its own resource bindings.
-    const drawn = draw(page, uiIn(props.services))
-    const root = { ...drawn }
-    if (issued.length) pageResources.set(root, new Set(issued))
-    // A page that is one component that follows refs: its root is still that component's.
-    for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
-    return root
+    const inspecting = isInspectionEnabled()
+    const dataOverride = MutableRef.make(Option.none<ReadyProps<R>["data"]>())
+    const currentData = () => Option.getOrElse(MutableRef.get(dataOverride), () => props.data)
+
+    const buildRoot = (): TemplateElement<unknown, unknown> => {
+      const effectiveProps = { ...props, data: currentData() }
+      const { page, issued } = pageOf(route, effectiveProps)
+      // The app may return a previously constructed tree. Each draw has its own resource bindings.
+      const drawn = draw(page, uiIn(props.services))
+      const root = { ...drawn }
+      if (issued.length) pageResources.set(root, new Set(issued))
+      // A page that is one component that follows refs: its root is still that component's.
+      for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
+      for (const cmp of Option.toArray(Option.fromNullishOr(componentTemplateMeta.get(drawn)))) componentTemplateMeta.set(root, cmp)
+      if (inspecting) {
+        templateTemplateMeta.set(root, {
+          routeId: String(route.id),
+          getData: currentData,
+          getOriginalData: () => props.data,
+          hasDataOverride: () => Option.isSome(MutableRef.get(dataOverride)),
+          setData: (next) => MutableRef.set(dataOverride, Option.some(next as ReadyProps<R>["data"])),
+          resetData: () => MutableRef.set(dataOverride, Option.none()),
+          getParams: () => props.params,
+          getSearch: () => props.search,
+          drawAgain: buildRoot,
+        })
+      }
+      return root
+    }
+    return buildRoot()
   })
 
 /** A loading, error, frame or not-found view. Browser-only work belongs in events or
