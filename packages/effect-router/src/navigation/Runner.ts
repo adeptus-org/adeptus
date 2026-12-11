@@ -1,6 +1,6 @@
 import { Effect, Fiber, FiberHandle, FiberSet } from "effect"
 import { detached } from "../core/effect/services"
-import type { Decision, NavigationHandler, NavigationRequest } from "./Navigation"
+import type { Decision, NavigationHandler, NavigationRequest } from "../core/Navigation"
 
 /** Calls `stop` when the signal aborts, or at once if it already has (no event will
  * say so). Gives how to stop listening. */

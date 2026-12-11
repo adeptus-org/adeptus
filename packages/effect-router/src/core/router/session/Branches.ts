@@ -2,11 +2,12 @@ import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, Mut
 import type { NavigationId } from "../../Ids"
 import { runGuards } from "../../route/Route"
 import type { GuardedRoute } from "../../route/Route"
+import { JournalWriter } from "../../journal/Writer"
+import { address } from "../reads/Addresses"
 import { EngineConfig } from "../Config"
 import { Lifetimes } from "./Generations"
 import { Owners } from "./Owners"
 import { ScreenState } from "../screen/Screens"
-import { LastShown } from "../screen/Shown"
 import type { GuardOutcome } from "../../route/Guards"
 import { layoutsOf } from "../screen/State"
 import type { Found } from "../screen/State"
@@ -37,10 +38,10 @@ export const make = Effect.fnUntraced(function*<Services>(
 ) {
   const branchRegistry = yield* BranchRegistry
   const { initialGuards } = yield* EngineConfig
-  const { now } = yield* ScreenState
+  const { now, shown } = yield* ScreenState
   const { generation } = yield* Lifetimes
   const { liveOwner } = yield* Owners
-  const { shown } = yield* LastShown
+  const journal = yield* JournalWriter
   const guarded = new WeakMap<GuardedRoute, Context.Context<Services>>()
   const servicesFor = (at: Found) => guarded.get(at) ?? services
   /** A level's load, in a scope of its own closed when it ends, with an abort signal
@@ -85,8 +86,18 @@ export const make = Effect.fnUntraced(function*<Services>(
     const guardedUnder = (at: Found, parents: ReadonlyArray<Scope.Closeable>): Effect.Effect<ReadonlyArray<Scope.Closeable>> =>
       Effect.gen(function*() {
         const own = yield* Option.match(shownGuard(at, parents), {
-          onNone: () => Scope.make(),
-          onSome: (shown) => Effect.sync(() => reuse(at, shown.context, shown.scope)),
+          onNone: () =>
+            Effect.gen(function*() {
+              const created = yield* Scope.make()
+              yield* Scope.addFinalizer(created, journal.write({ _tag: "ScopeChanged", route: at.route.id, action: "closed" }))
+              yield* journal.write({ _tag: "ScopeChanged", route: at.route.id, action: "opened" })
+              return created
+            }),
+          onSome: (shown) =>
+            Effect.andThen(
+              journal.write({ _tag: "ScopeChanged", route: at.route.id, action: "reused" }),
+              Effect.sync(() => reuse(at, shown.context, shown.scope)),
+            ),
         })
         yield* RcMap.get(branchRegistry, own).pipe(Scope.provide(attempt))
         return [...parents, own]
@@ -105,10 +116,24 @@ export const make = Effect.fnUntraced(function*<Services>(
       })
     yield* Effect.reduce(branch, (): ReadonlyArray<Scope.Closeable> => [], (parents, at) =>
       Effect.tap(scopesOf(at, parents), (parents) => Effect.sync(() => branches.set(at, parents))))
-    return yield* runGuards(branch, url, services, (at) => reused.get(at),
+    const outcome = yield* runGuards(branch, url, services, (at) => reused.get(at),
       (at, context) => guarded.set(at, context),
       (at) => branchesOf(at).at(-1),
     ).pipe(Scope.provide(attempt))
+    const href = address(url)
+    const guardedLevels = branch.filter((at) => at.route.guards.length > 0)
+    if (guardedLevels.length > 0) {
+      if (outcome._tag === "Open") {
+        for (const at of guardedLevels) {
+          yield* journal.write({ _tag: "GuardEvaluated", route: at.route.id, href, outcome: reused.has(at) ? "reused" : "allow" })
+        }
+      } else if (outcome._tag === "Redirect") {
+        yield* journal.write({ _tag: "GuardEvaluated", route: outcome.at.id, href, outcome: "redirect", target: outcome.href })
+      } else {
+        yield* journal.write({ _tag: "GuardEvaluated", route: outcome.at.id, href, outcome: "refuse" })
+      }
+    }
+    return outcome
   })
 
   const closing = (scope: Option.Option<Scope.Closeable>, exit: Exit.Exit<unknown, unknown>) =>

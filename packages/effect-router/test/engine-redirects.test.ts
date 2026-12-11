@@ -7,14 +7,13 @@ import { Effect, Layer, MutableRef, Option, Queue, Result } from "effect"
 import { expect, it } from "vitest"
 import { NavigationAborted } from "../src/core/errors"
 import { layerMemory } from "../src/navigation/Memory"
-import type { Decision, NavigationRequest } from "../src/navigation/Navigation"
+import type { Decision, NavigationRequest } from "../src/core/Navigation"
 import * as Config from "../src/core/router/Config"
-import * as HistoryWork from "../src/core/router/navigation/HistoryWork"
 import * as Moves from "../src/core/router/navigation/Moves"
 import * as Operations from "../src/core/router/navigation/Operations"
 import { NavigationOperations } from "../src/core/router/navigation/Operations"
 import * as Redirects from "../src/core/router/navigation/Redirects"
-import { FirstRedirect, Redirecting } from "../src/core/router/navigation/Redirects"
+import { Redirecting } from "../src/core/router/navigation/Redirects"
 import * as Underway from "../src/core/router/navigation/Underway"
 import { NavigationsUnderway } from "../src/core/router/navigation/Underway"
 
@@ -36,10 +35,9 @@ const recorded = (told: Queue.Queue<Told>) =>
 /** The redirect piece over a memory history, its addresses those under `/app`. */
 const redirecting = (told: Queue.Queue<Told>) =>
   Redirects.layer.pipe(
-    Layer.provideMerge(Layer.mergeAll(Moves.layer, Redirects.firstLayer, Underway.layer)),
+    Layer.provideMerge(Layer.mergeAll(Moves.layer, Underway.layer)),
     Layer.provideMerge(Layer.mergeAll(
       recorded(told),
-      HistoryWork.layer,
       Config.layer({
         routes: [],
         initialUrl,
@@ -67,7 +65,7 @@ const request = (path: string, initial = false): NavigationRequest => ({
 /** Carries a redirect out as a history with nothing better does: the navigation anew. */
 const again = (decided: Decision) => decided._tag === "Redirect" ? decided.again : Effect.die("expected a redirect")
 
-const run = <A, E>(body: (told: Queue.Queue<Told>) => Effect.Effect<A, E, Redirecting | NavigationsUnderway | FirstRedirect>) =>
+const run = <A, E>(body: (told: Queue.Queue<Told>) => Effect.Effect<A, E, Redirecting | NavigationsUnderway>) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const told = yield* Queue.unbounded<Told>()
     return yield* body(told).pipe(Effect.provide(redirecting(told)))
@@ -75,25 +73,25 @@ const run = <A, E>(body: (told: Queue.Queue<Told>) => Effect.Effect<A, E, Redire
 
 it("remembers where a guard led the document's first screen", () =>
   run(() => Effect.gen(function*() {
-    const redirect = yield* Redirecting
+    const { follow: redirect, firstRedirect } = yield* Redirecting
     const { nextNavigation } = yield* NavigationsUnderway
     const decided = yield* redirect(request("/account", true), nextNavigation(), 1, new URL("/app/login", initialUrl))
     // It says where, and carries nothing out by itself.
     expect(decided).toMatchObject({ _tag: "Redirect", to: new URL("/app/login", initialUrl), info: { redirects: 1 } })
-    expect(MutableRef.get((yield* FirstRedirect).cell)).toEqual(Option.some("/app/login"))
+    expect(MutableRef.get(firstRedirect)).toEqual(Option.some("/app/login"))
   })))
 
 it("does not take a later redirect for the first screen's", () =>
   run(() => Effect.gen(function*() {
-    const redirect = yield* Redirecting
+    const { follow: redirect, firstRedirect } = yield* Redirecting
     const { nextNavigation } = yield* NavigationsUnderway
     yield* redirect(request("/account"), nextNavigation(), 1, new URL("/app/login", initialUrl))
-    expect(MutableRef.get((yield* FirstRedirect).cell)).toEqual(Option.none())
+    expect(MutableRef.get(firstRedirect)).toEqual(Option.none())
   })))
 
 it("tells a redirect away from the router's addresses as a document load", () =>
   run((told) => Effect.gen(function*() {
-    const redirect = yield* Redirecting
+    const { follow: redirect } = yield* Redirecting
     const { nextNavigation } = yield* NavigationsUnderway
     const decided = yield* redirect(request("/account"), nextNavigation(), 1, new URL("https://other.test/sign-in"))
     yield* again(decided)
@@ -103,7 +101,7 @@ it("tells a redirect away from the router's addresses as a document load", () =>
 
 it("aborts the redirect of a navigation a newer one has overtaken", () =>
   run((told) => Effect.gen(function*() {
-    const redirect = yield* Redirecting
+    const { follow: redirect } = yield* Redirecting
     const { nextNavigation } = yield* NavigationsUnderway
     const overtaken = nextNavigation()
     nextNavigation()

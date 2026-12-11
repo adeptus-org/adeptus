@@ -1,7 +1,7 @@
 import { Boolean as Bool, Context, Effect, Layer, Match as Matching, MutableRef, Option, Result } from "effect"
 import type { NavigationId } from "../../Ids"
-import { changesFragment, Navigation } from "../../../navigation/Navigation"
-import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
+import { changesFragment, Navigation } from "../../Navigation"
+import type { Decision, NavigationRequest } from "../../Navigation"
 import { address } from "../reads/Addresses"
 import { EngineConfig } from "../Config"
 import { HistoryMoves } from "./Moves"
@@ -17,14 +17,15 @@ export const MAX_REDIRECTS = 5
 
 export const make = Effect.fnUntraced(function*() {
   const { claims } = yield* EngineConfig
-  const { cell: firstRedirect } = yield* FirstRedirect
+  /** Where a guard led the document's first screen instead, if one did. */
+  const firstRedirect = MutableRef.make(Option.none<string>())
   const moves = yield* HistoryMoves
   const underway = yield* NavigationsUnderway
   const { redirect, settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const backend = yield* Navigation
 
   /** `redirects` counts this one. */
-  return (request: NavigationRequest, id: NavigationId, redirects: number, to: URL): Effect.Effect<Decision> =>
+  const follow = (request: NavigationRequest, id: NavigationId, redirects: number, to: URL): Effect.Effect<Decision> =>
     Effect.gen(function*() {
       const first = request.initial === true
       MutableRef.update(firstRedirect, (before) => Option.orElse(Option.liftPredicate(address(to), () => first), () => before))
@@ -57,16 +58,10 @@ export const make = Effect.fnUntraced(function*() {
         again: Effect.andThen(Effect.yieldNow, redirecting).pipe(Effect.onError((cause) => breakOperation(info, cause)), Effect.ignoreCause),
       }
     })
+  return { follow, firstRedirect }
 })
 
 export type Redirects = Effect.Success<ReturnType<typeof make>>
-
-/** Where a guard led the document's first screen instead, if one did. */
-export class FirstRedirect extends Context.Service<FirstRedirect, {
-  readonly cell: MutableRef.MutableRef<Option.Option<string>>
-}>()("effect-router/router/FirstRedirect") {}
-
-export const firstLayer = Layer.sync(FirstRedirect, () => ({ cell: MutableRef.make(Option.none<string>()) }))
 
 /** How a guard's redirect leads elsewhere. */
 export class Redirecting extends Context.Service<Redirecting, Redirects>()("effect-router/router/Redirecting") {}

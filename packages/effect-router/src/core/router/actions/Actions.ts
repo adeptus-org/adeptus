@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Predicate, Record as Rec, Ref, Scope } from "effect"
-import { Navigation } from "../../../navigation/Navigation"
+import { Navigation } from "../../Navigation"
 import { fromPorts } from "../../store/Store"
 import { ActionDefect, ActionFailed, ActionGuardFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
 import { RunId } from "../../Ids"
@@ -16,6 +16,7 @@ import type { Settle } from "./Optimism"
 import { OptimisticChanges } from "./Optimism"
 import { ActionRuns } from "./Runs"
 import { JournalWriter } from "../../journal/Writer"
+import { ChaosError, RouterChaos } from "../../inspector/Chaos"
 import { Lifetimes } from "../session/Generations"
 import { Refreshing } from "../resources/Refresh"
 import { KeysShown } from "../resources/KeysShown"
@@ -65,6 +66,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   const runs = yield* ActionRuns
   const optimism = yield* OptimisticChanges
   const journal = yield* JournalWriter
+  const chaos = yield* RouterChaos
   const refreshing = yield* Refreshing
   const { visibleKeys } = yield* KeysShown
   const shipped = yield* ShippedAnswers
@@ -188,7 +190,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         // as is told whole.
         return yield* Effect.uninterruptibleMask((restore) =>
           Effect.flatMap(Effect.exit(restore(Effect.scoped(
-            prepared.run.pipe(Effect.provide(context)),
+            (chaos.enabled ? chaos.intercept("action", at.route.id, intent)(prepared.run) : prepared.run).pipe(Effect.provide(context)),
           ))), (exit) => Exit.match(exit, {
           onFailure: (cause) =>
             Bool.match(Cause.hasInterruptsOnly(cause), {
@@ -197,10 +199,13 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
               onFalse: () =>
                 Effect.andThen(
                   settleChange("takeBack"),
-                  fail(Option.match(Cause.findErrorOption(cause), {
-                    onSome: (error): ActionError<E> => new ActionFailed({ intent, error }),
-                    onNone: (): ActionError<E> => new ActionDefect({ intent, cause }),
-                  })),
+                  fail(Option.match(
+                    Option.filter(Cause.findErrorOption(cause), (error): error is E => !(error instanceof ChaosError)),
+                    {
+                      onSome: (error): ActionError<E> => new ActionFailed({ intent, error }),
+                      onNone: (): ActionError<E> => new ActionDefect({ intent, cause }),
+                    },
+                  )),
                 ),
             }),
           // Made: the change stays on screen until a load replaces it, so nothing flickers back. What it

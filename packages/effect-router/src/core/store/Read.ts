@@ -27,8 +27,7 @@ const fitting = (name: string, options: ReadOptions, data: unknown): Effect.Effe
 export const reader = (cache: CacheSession, loads: LoadSession) => {
   /** One attempt of a key's load: what it brings goes to the cache, which may ask for
    * another (the key was made old in flight). */
-  const attempt = (name: string, options: ReadOptions, from: number, retries: number): Effect.Effect<Landed, unknown> =>
-    Effect.gen(function*() {
+  const attempt = Effect.fnUntraced(function*(name: string, options: ReadOptions, from: number, retries: number): Effect.fn.Return<Landed, unknown> {
       const report = MutableRef.make(Option.none<Report>())
       const data = yield* Effect.provideService(options.load, LoadAttempt, {
         key: name,
@@ -53,8 +52,7 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
   /** A read, from the network: the load of its key, joined or started. A forced read
    * joins a load that began after the key was last written; any other read joins
    * whatever load is in flight. */
-  const fromNetwork = (name: string, options: ReadOptions): Effect.Effect<VersionedRead, unknown> =>
-    Effect.gen(function*() {
+  const fromNetwork = Effect.fnUntraced(function*(name: string, options: ReadOptions): Effect.fn.Return<VersionedRead, unknown> {
       const running = yield* loads.inFlight(name)
       const earlier = yield* BeforeRefresh
       const joined = Option.filter(running, (fiber) => !Option.exists(earlier, (set) => set.has(fiber)) && (!options.force || cache.joinable(name)))

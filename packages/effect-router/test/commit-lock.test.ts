@@ -56,3 +56,42 @@ it("held again by the fiber that holds it, it is not asked again", () => run(Eff
   expect(yield* lock.exclusive(lock.shared(lock.exclusive(Effect.succeed(1))))).toBe(1)
   expect(yield* lock.shared(lock.shared(Effect.succeed(2)))).toBe(2)
 })))
+
+it("two concurrent shared holders upgrading to exclusive do not deadlock", () => run(Effect.gen(function*() {
+  const lock = yield* CommitLock.make
+  const bothShared = yield* Deferred.make<void>()
+  const entered = MutableRef.make(0)
+  const order: Array<string> = []
+  const upgrade = (label: string) =>
+    lock.shared(Effect.gen(function*() {
+      if (MutableRef.incrementAndGet(entered) === 2) yield* Deferred.succeed(bothShared, undefined)
+      yield* Deferred.await(bothShared)
+      return yield* lock.exclusive(Effect.gen(function*() {
+        order.push(`${label}:start`)
+        yield* Effect.yieldNow
+        order.push(`${label}:end`)
+        return label
+      }))
+    }))
+  const [a, b] = yield* Effect.all([upgrade("a"), upgrade("b")], { concurrency: "unbounded" })
+  expect([a, b]).toEqual(["a", "b"])
+  // Exclusive sections never interleaved.
+  expect(order[0]!.slice(0, 1)).toBe(order[1]!.slice(0, 1))
+  expect(order[2]!.slice(0, 1)).toBe(order[3]!.slice(0, 1))
+  // Lock is completely free afterwards.
+  expect(yield* lock.exclusive(Effect.succeed("free"))).toBe("free")
+})))
+
+it("an interrupted shared-to-exclusive upgrade does not corrupt permits", () => run(Effect.gen(function*() {
+  const lock = yield* CommitLock.make
+  const blockerHeld = yield* Deferred.make<void>()
+  const releaseBlocker = yield* Deferred.make<void>()
+  const blocker = yield* Effect.forkChild(lock.shared(Effect.andThen(Deferred.succeed(blockerHeld, undefined), Deferred.await(releaseBlocker))))
+  yield* Deferred.await(blockerHeld)
+  const upgrading = yield* Effect.forkChild(lock.shared(lock.exclusive(Effect.succeed("never"))))
+  yield* Effect.yieldNow
+  yield* Fiber.interrupt(upgrading)
+  yield* Deferred.succeed(releaseBlocker, undefined)
+  yield* Fiber.join(blocker)
+  expect(yield* lock.exclusive(Effect.succeed("clean"))).toBe("clean")
+})))

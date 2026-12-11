@@ -5,8 +5,6 @@ import { detached } from "../../effect/services"
 import { reportBackground, reportDrawFailure } from "../Background"
 import { Screen } from "../screen/State"
 import type { ScreenData } from "../screen/State"
-import { SessionNow } from "./Identity"
-import { ScreenWork } from "../screen/ScreenWork"
 import { Lifetimes } from "./Generations"
 import { ScreenState } from "../screen/Screens"
 import { RouterNavigations } from "../navigation/Navigations"
@@ -21,10 +19,8 @@ export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
-  const { identity } = yield* SessionNow
-  const { fibers: screenFibers } = yield* ScreenWork
-  const { generations, generation, newGeneration } = yield* Lifetimes
-  const { now, publish } = yield* ScreenState
+  const { identity, generations, generation, newGeneration } = yield* Lifetimes
+  const { now, publish, screenFibers } = yield* ScreenState
   const { nextScreen } = yield* ScreenNames
   const { redecide } = yield* RouterNavigations
   const shipped = yield* ShippedAnswers

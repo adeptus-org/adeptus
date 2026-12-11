@@ -1,11 +1,12 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, Match, Option, Ref, Semaphore } from "effect"
-import { Navigation } from "../../../navigation/Navigation"
+import { Navigation } from "../../Navigation"
 import type { RunId, ScreenId } from "../../Ids"
 import { pageOf } from "../screen/Parts"
 import { layoutsOf } from "../screen/State"
 import type { Part } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
 import { ScreenResources } from "../resources/Resources"
+import { JournalWriter } from "../../journal/Writer"
 import { epochIn, pendingOf } from "./PendingChanges"
 import type { Change, Overlay } from "./PendingChanges"
 import { PendingChanges } from "./PendingChanges"
@@ -34,6 +35,7 @@ export const make = Effect.fnUntraced(function*() {
   const { now } = yield* ScreenState
   const { redraw } = yield* ScreenResources
   const { state } = yield* PendingChanges
+  const journal = yield* JournalWriter
   const backend = yield* Navigation
   const { overlays, epochs } = state
   // One change of the overlays at a time: each reads what the screen shows and redraws it.
@@ -87,6 +89,7 @@ export const make = Effect.fnUntraced(function*() {
         const shown = yield* Effect.sync(() => compose(overlay.base, changes))
         yield* Ref.update(epochs, HashMap.set(key, epoch))
         yield* Ref.update(overlays, HashMap.set(key, { base: overlay.base, changes, shown, epoch: overlay.epoch } satisfies Overlay))
+        yield* journal.write({ _tag: "OptimisticUpdated", run: id, key, phase: "apply", depth: changes.length, epoch: overlay.epoch })
         yield* show(key, showsOverlay(overlay), shown)
       }
     }))
@@ -103,6 +106,7 @@ export const make = Effect.fnUntraced(function*() {
         // A load reached the key since: what it brought is newer, and stays.
         const replaced = overlay.epoch !== epoch
         const changes = settling[how](overlay.changes, id)
+        let failed = false
         const next = yield* Match.value(how).pipe(
           Match.when("keep", () => Effect.succeed({ changes, shown: overlay.shown })),
           Match.when("takeBack", () =>
@@ -110,12 +114,13 @@ export const make = Effect.fnUntraced(function*() {
               Effect.map((shown) => ({ changes, shown })),
               // Another change no longer applies without this one: what the parts
               // showed before is shown, and the next load brings the rest.
-              Effect.catch((error) =>
-                Effect.as(
+              Effect.catch((error) => {
+                failed = true
+                return Effect.as(
                   Effect.logWarning(`An optimistic change to ${key} could not be applied again.`, error),
                   { changes: Arr.empty<Change>(), shown: overlay.base },
                 )
-              ),
+              }),
             )),
           Match.exhaustive,
         )
@@ -126,6 +131,8 @@ export const make = Effect.fnUntraced(function*() {
             onTrue: () => HashMap.set(all, key, { base: overlay.base, changes: next.changes, shown: next.shown, epoch: overlay.epoch }),
             onFalse: () => HashMap.remove(all, key),
           }))
+        const phase = replaced ? "replaced" : failed ? "failed" : how
+        yield* journal.write({ _tag: "OptimisticUpdated", run: id, key, phase, depth: next.changes.length, epoch: overlay.epoch })
         yield* Effect.when(show(key, showsOverlay(overlay), next.shown), Effect.sync(() => !replaced))
       }
     }))

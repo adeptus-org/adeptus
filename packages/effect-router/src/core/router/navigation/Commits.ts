@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Option, Ref, Result } from "effect"
 import type { NavigationId } from "../../Ids"
 import { LoadDefect } from "../../errors"
-import type { Commit, NavigationRequest } from "../../../navigation/Navigation"
+import type { Commit, NavigationRequest } from "../../Navigation"
 import type { Match } from "../../route/Route"
 import { address } from "../reads/Addresses"
 import { others, release } from "./Holds"
@@ -13,7 +13,6 @@ import { ScreenFollowing } from "../resources/Following"
 import { PendingCatchUp } from "../actions/Optimism"
 import { ActionRuns } from "../actions/Runs"
 import { ScreenDrawing } from "../screen/Drawing"
-import { LastShown } from "../screen/Shown"
 import { ScreenNames } from "../screen/ScreenNames"
 import { JournalWriter } from "../../journal/Writer"
 
@@ -21,7 +20,7 @@ import { JournalWriter } from "../../journal/Writer"
 // drawn, and what it is told if another took the screen or the browser never committed it.
 
 export const make = Effect.fnUntraced(function*() {
-  const { now, publish, publishWith } = yield* ScreenState
+  const { now, publish, publishWith, shown } = yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const { isGuarded, branchesOf, mountBranches } = yield* Guarding
@@ -30,7 +29,6 @@ export const make = Effect.fnUntraced(function*() {
   const runs = yield* ActionRuns
   const { draw } = yield* ScreenDrawing
   const journal = yield* JournalWriter
-  const { shown } = yield* LastShown
   const releasing = release(publishWith)
 
   /** `page` is the route the address leads to, if it leads to one, and `branch` the

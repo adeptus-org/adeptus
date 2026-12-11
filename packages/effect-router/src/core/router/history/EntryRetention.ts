@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, MutableRef, Option, Predicate } from "effect"
-import { Navigation } from "../../../navigation/Navigation"
+import { Navigation } from "../../Navigation"
 import type { ScreenId } from "../../Ids"
 import type { MountedRoute } from "../../route/Route"
 import { isRouteQuery } from "../../query/RouteQuery"
@@ -12,7 +12,7 @@ import { pageOf } from "../screen/Parts"
 import { ResourceReading } from "../resources/ResourceReads"
 import type { ResourceRead } from "../resources/ResourceReads"
 import { ScreenState } from "../screen/Screens"
-import { SessionNow } from "../session/Identity"
+import { Lifetimes } from "../session/Generations"
 import type { Found } from "../screen/State"
 
 // What a route that persists (`persist: true`) keeps of its screen in its history
@@ -35,7 +35,7 @@ export interface Restored {
 export const make = Effect.fnUntraced(function*() {
   const backend = yield* Navigation
   // The session the router draws data of now, the state, and how a resource is read.
-  const { identity } = yield* SessionNow
+  const { identity } = yield* Lifetimes
   const { now } = yield* ScreenState
   const { resourceRead } = yield* ResourceReading
   // The clock of the app, taken once: a snapshot's time is read against the clock

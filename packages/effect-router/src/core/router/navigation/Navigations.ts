@@ -1,7 +1,7 @@
 import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Layer, Match as Matching, Option, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
-import { Navigation } from "../../../navigation/Navigation"
-import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
+import { Navigation } from "../../Navigation"
+import type { Decision, NavigationRequest } from "../../Navigation"
 import { matchChain } from "../../route/Route"
 import { pathOf } from "../reads/Addresses"
 import { EngineConfig } from "../Config"
@@ -55,6 +55,7 @@ export const make = Effect.fnUntraced(function*() {
   const drawing = yield* ScreenDrawing
   const moves = yield* HistoryMoves
   const commits = yield* CommitSteps
+  const { firstRedirect } = yield* Redirects.Redirecting
   const decideFound = yield* DestinationDecisions
   const journal = yield* JournalWriter
   /** How a navigation ended, told to the journal. Its drawing tells whether it drew
@@ -189,7 +190,7 @@ export const make = Effect.fnUntraced(function*() {
   const redecide = (owner: Scope.Scope) =>
     Effect.suspend(() => Effect.forkIn(Effect.flatMap(counted(decideAs(ownRequest("reload"), nextNavigation(), "router")), rendering), owner)).pipe(Effect.asVoid)
 
-  return { nextNavigation, ownRequest, decide, decideAs, redecide, navigateBackend: moves.navigateBackend, navigateFragment: moves.navigateFragment }
+  return { nextNavigation, ownRequest, decide, decideAs, redecide, firstRedirect, navigateBackend: moves.navigateBackend, navigateFragment: moves.navigateFragment }
 })
 
 export type Navigations = Effect.Success<ReturnType<typeof make>>

@@ -1,5 +1,5 @@
 import { Boolean as Bool, Cause, Effect, Exit, Fiber } from "effect"
-import type { NavigationCancelled } from "../Navigation"
+import type { NavigationCancelled } from "../../core/Navigation"
 
 // The bridge to the browser's handlers and listeners.
 

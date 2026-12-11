@@ -1,5 +1,5 @@
 import { Option, Predicate, Schema } from "effect"
-import { RouterInfo } from "../Navigation"
+import { RouterInfo } from "../../core/Navigation"
 
 // What the router puts in `navigation.navigate(url, { info })`, and reads back.
 

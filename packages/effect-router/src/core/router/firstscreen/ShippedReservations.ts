@@ -6,7 +6,6 @@ import { sameQueryContract, sameQueryData, type AnyRouteQuery } from "../../quer
 import type { ShippedEntry } from "../../ServerPayload"
 import { Lifetime, type StoreShape } from "../../store/Store"
 import { queryTags } from "../reads/Queries"
-import { orSettle, settled, settleWhen } from "../../effect/Settled"
 
 /** What the server's pending resource supplied to its mounted binding. */
 export const Arrival = Schema.Union([
@@ -86,19 +85,20 @@ export const make = (
           onFalse: () => Effect.succeed(false),
         })
       }),
-      read: (asked) => settled(Effect.gen(function*() {
-        const ifCanceled = Effect.flatMap(Deferred.isDone(canceled), (done) => settleWhen(done, () => Deferred.await(canceled)))
-        yield* settleWhen(observe(queryTags(asked)), () => expireBinding)
+      read: Effect.fnUntraced(function*(asked) {
+        if (observe(queryTags(asked))) return yield* expireBinding
         const arrival = yield* Deferred.await(arrived)
-        yield* ifCanceled
-        const received = yield* orSettle(Option.filter(arrival, current), () => Effect.succeed<LateDecision>(missing))
-        yield* settleWhen(observe(received.entry.builtFrom ?? []), () => expireBinding)
+        if (yield* Deferred.isDone(canceled)) return yield* Deferred.await(canceled)
+        const filtered = Option.filter(arrival, current)
+        if (Option.isNone(filtered)) return missing
+        const received = filtered.value
+        if (observe(received.entry.builtFrom ?? [])) return yield* expireBinding
         const reader = asked.source.definition
         // A reader of other data, or (for a failure) of another error contract, than
         // the first one this entry was handed to is not handed it.
         const foreign = Option.exists(MutableRef.get(contract), (prior) =>
           !sameQueryData(reader, prior) || (received.entry.result._tag === "Failure" && !sameQueryContract(reader, prior)))
-        yield* settleWhen(foreign, () => Effect.succeed<LateDecision>(missing))
+        if (foreign) return missing
         MutableRef.set(contract, Option.some(reader))
         yield* Deferred.succeed(requested, Effect.flatMap(store.version(key), (now) =>
           Bool.match(now === version && current(), {
@@ -106,9 +106,9 @@ export const make = (
             onFalse: () => Effect.succeed<LateDecision>(missing),
           })))
         const result = yield* decision
-        yield* ifCanceled
+        if (yield* Deferred.isDone(canceled)) return yield* Deferred.await(canceled)
         return result
-      })),
+      }),
     }
     reserved.set(key, reservation)
   })

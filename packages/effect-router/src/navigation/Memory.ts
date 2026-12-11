@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Deferred, Effect, Fiber, Layer, Match, MutableRef, Option, Schema } from "effect"
-import { changesFragment, EntryId, Navigation, NavigationCancelled } from "./Navigation"
-import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo, Started } from "./Navigation"
+import { changesFragment, EntryId, Navigation, NavigationCancelled } from "../core/Navigation"
+import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo, Started } from "../core/Navigation"
 import { makeRunner } from "./Runner"
 import type { Runner } from "./Runner"
 

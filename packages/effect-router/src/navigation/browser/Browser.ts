@@ -3,7 +3,7 @@ import { BrowserNavigation, hasNativePrecommit, historyOf, NavigationUnsupported
 import type { CommitMode } from "./BrowserMode"
 import { makeClaims, quiet, wrapInfo } from "./Envelope"
 import { listen } from "./Listener"
-import { EntryId, Navigation, NavigationCancelled } from "../Navigation"
+import { EntryId, Navigation, NavigationCancelled } from "../../core/Navigation"
 
 /**
  * The history of the browser, its Navigation API, as the `Navigation` service. How a
@@ -16,8 +16,7 @@ export { DrawingNavigation } from "../DrawingNavigation"
 export type { Drawing } from "../DrawingNavigation"
 export { handlerOf } from "./Handlers"
 
-const makeBrowser = (preferred: CommitMode | undefined, of: Option.Option<Window>) =>
-  Effect.gen(function*() {
+const makeBrowser = Effect.fnUntraced(function*(preferred: CommitMode | undefined, of: Option.Option<Window>) {
     // The window whose history it is: the one given, else the page's own.
     const window = yield* Effect.fromOption(Option.orElse(of, windowHere), () => new NavigationUnsupported())
     const navigation = yield* Effect.fromOption(historyOf(window), () => new NavigationUnsupported())
