@@ -83,7 +83,7 @@ it("tells a page of its content only when that changed, as a layout is", () =>
     yield* Effect.promise(() => expect.poll(() => tools.length).toBe(1))
     // An action runs and ends: the router's state changes, the page's content does not.
     yield* router.act(route, "save", "/p")
-    expect(statuses).toEqual(["Idle", "Pending", "Idle"])
+    expect(statuses).toEqual(["Idle", "Pending", "Succeeded"])
     expect(updates).toEqual([])
     // Its data changes: told once, with the new data.
     tools[0]!.store.update(tools[0]!.dataKey, () => ({ title: "second" }))

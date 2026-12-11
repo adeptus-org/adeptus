@@ -12,12 +12,12 @@ type Run = typeof ActionRun.Type
 
 const idle: ActionStatus = { _tag: "Idle" }
 
-/** What a run says to who shows it, by its status: its fields only while it runs,
- * what to tell only when it failed. One that ended well says nothing more. */
+/** What a run says to who shows it, by its status: its fields while it runs or once it
+ * succeeded, and what to tell when it failed. */
 const runShown: { readonly [S in ActionRunStatus]: (run: Run) => ActionStatus } = {
   pending: (run) => ({ _tag: "Pending", input: run.input }),
   error: (run) => ({ _tag: "Failed", message: run.error?.message ?? "" }),
-  done: () => idle,
+  done: (run) => ({ _tag: "Succeeded", input: run.input }),
 }
 
 export const actionStatus = (run: Option.Option<Run>): ActionStatus =>
@@ -56,6 +56,7 @@ export const submitStatus = (shown: ActionStatus, element: Element): SubmitStatu
   ActionStatus.match(shown, {
     Idle: (idle): SubmitStatus => idle,
     Pending: (pending): SubmitStatus => pending,
+    Succeeded: (succeeded): SubmitStatus => succeeded,
     Failed: (failed): SubmitStatus => ({ ...failed, retry: () => void resubmit(element) }),
   })
 

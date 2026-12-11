@@ -12,6 +12,7 @@ const bindSave = Page.ref<HTMLElement>()((root, tools) =>
       note.textContent = SubmitStatus.match(state, {
         Idle: () => "",
         Pending: ({ input }) => `Guardando «${input.title ?? ""}»… El encabezado ya lo muestra.`,
+        Succeeded: () => "",
         Failed: ({ message }) => message,
       })
     })

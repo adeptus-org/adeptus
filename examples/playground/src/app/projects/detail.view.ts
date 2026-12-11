@@ -12,7 +12,7 @@ const bindSubmitters = Page.ref<HTMLFormElement>()((form, tools) =>
       const status = form.querySelector<HTMLElement>(`.source-status[data-for="${name}"]`)!
       const retry = form.querySelector<HTMLButtonElement>(`.source-retry[data-for="${name}"]`)!
       tools.submitState(button, state => {
-        status.textContent = SubmitStatus.match(state, { Idle: () => "", Pending: () => "Guardando…", Failed: ({ message }) => message })
+        status.textContent = SubmitStatus.match(state, { Idle: () => "", Pending: () => "Guardando…", Succeeded: () => "", Failed: ({ message }) => message })
         status.toggleAttribute("data-error", state._tag === "Failed")
         retry.hidden = state._tag !== "Failed"
         retry.onclick = state._tag === "Failed" ? state.retry : null

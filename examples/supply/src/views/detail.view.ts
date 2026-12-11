@@ -218,7 +218,7 @@ function mountMutation(form: HTMLElement, tools: ViewTools) {
   let submitting: HTMLButtonElement | undefined
   for (const button of buttons) {
     tools.submitState(button, state => {
-      if (state._tag === "Idle" && submitting !== button) return
+      if ((state._tag === "Idle" || state._tag === "Succeeded") && submitting !== button) return
       submitting = state._tag === "Pending" ? button : undefined
       for (const control of buttons) control.disabled = state._tag === "Pending" || control.dataset.unavailable === "true"
       status.textContent = state._tag === "Failed" ? state.message : state._tag === "Pending" ? "Updating bag…" : ""
@@ -230,11 +230,9 @@ const buyingRef = Page.ref<HTMLFormElement>()(
   Effect.fnUntraced(function*(form, tools) {
     const bag = yield* BagDrawer
     mountMutation(form, tools)
-    let sending = false
     for (const button of form.querySelectorAll<HTMLButtonElement>("button[type=submit]")) {
       tools.submitState(button, state => {
-        if (sending && state._tag === "Idle") tools.run(bag.show)
-        sending = state._tag === "Pending"
+        if (state._tag === "Succeeded") tools.run(bag.show)
       })
     }
   }),

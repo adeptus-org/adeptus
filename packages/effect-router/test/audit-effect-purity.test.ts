@@ -251,7 +251,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
       expect(told).toEqual([
         { _tag: "Idle" },
         { _tag: "Pending", input: { title: "Órbita" } },
-        { _tag: "Idle" },
+        { _tag: "Succeeded", input: { title: "Órbita" } },
       ])
       yield* Scope.close(scope, Exit.void)
     }).pipe(Effect.provide(TestClock.layer())), headless),
