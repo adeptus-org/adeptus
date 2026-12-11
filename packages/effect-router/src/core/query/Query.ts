@@ -3,7 +3,10 @@ import { Scope } from "effect"
 import { entryKey, keyOf, tagOf } from "./Key"
 import { Reads, queryTiming, revalidating, shorterLifetime, timedLoad } from "./Timing"
 export { entryKey, keyOf, tagOf } from "./Key"
+export { QueryTag, tag } from "./Tag"
+export type { ParameterizedTag } from "./Tag"
 export * from "./Timing"
+import type { QueryTag } from "./Tag"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { ArgsSchema, Defined, Definition, Fetch, Fetcher, NoServices, Query } from "./Types"
 export type { Any, ArgsSchema, Defined, Definition, Fetch, Fetcher, Metadata, NoServices, Query, Source } from "./Types"
@@ -54,7 +57,7 @@ const inFetchSpan = <A, E, R>(job: Effect.Effect<A, E, R>) =>
 
 /** Reads an entry through the store, with a fetcher and what a fetch is handed: what
  * `get` does, and the router for a route that reads a query. */
-export const read = <Args, A, E, R>(
+export const read = Effect.fnUntraced(function*<Args, A, E, R>(
   definition: Definition<Args, A, E>,
   args: NoInfer<Args>,
   fetcher: Fetcher<NoInfer<Args>, NoInfer<A>, NoInfer<E>, R>,
@@ -68,8 +71,7 @@ export const read = <Args, A, E, R>(
      * `define`), which it then lends until the load ends. */
     readonly lends?: boolean
   } = { force: false },
-) =>
-  Effect.gen(function*() {
+) {
     const store = yield* fromPorts
     const key = yield* entryKey(definition, args)
     const reads = yield* Reads
@@ -167,7 +169,7 @@ interface Options<Args, Success, Error> {
    * it (the default) and load it again behind it, or `wait` for that load first
    * (a price, a permission: data that must not be seen old). */
   readonly whenStale?: "draw" | "wait"
-  readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<string>
+  readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<QueryTag>
 }
 
 /** A query's definition, from its options: what every reader of it goes by. */
@@ -302,7 +304,7 @@ export const Service = <Self>() =>
      * it (the default) and load it again behind it, or `wait` for that load first
      * (a price, a permission: data that must not be seen old). */
     readonly whenStale?: "draw" | "wait"
-    readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<string>
+    readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<QueryTag>
   },
 ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
   const definition = definitionOf(name, options)

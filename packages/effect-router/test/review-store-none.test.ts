@@ -74,12 +74,13 @@ it("A4 invalidar la hija refresca al padre visible", () => run(Effect.gen(functi
 const tagRefresh = Effect.gen(function*() {
   const calls = { page: 0, shell: 0, detail: 0 }
   const modes: RequestCache[] = []
-  const detail = Query.define("qa/detail", { success: Schema.Number, tags: () => ["details"],
+  const detailsTag = Query.tag("details")
+  const detail = Query.define("qa/detail", { success: Schema.Number, tags: () => [detailsTag],
     fetch: (_, { cache }) => Effect.sync(() => { modes.push(cache); return ++calls.detail }) })
   const shell = Route.define({ id: "shell", key: () => "shell", load: () => Effect.sync(() => ++calls.shell) })
   const page = Route.define({ id: "page", key: () => "page", load: () => Effect.sync(() => ++calls.page),
     resources: () => ({ detail: Route.query(detail, {}) }),
-    actions: ({ action }) => ({ save: action({ run: () => Effect.void, invalidates: () => ["details"] }) }) })
+    actions: ({ action }) => ({ save: action({ run: () => Effect.void, invalidates: () => [detailsTag] }) }) })
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout: shell, index: page }]) })
   yield* router.firstScreen
   yield* settle

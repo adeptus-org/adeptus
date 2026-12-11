@@ -166,7 +166,8 @@ it("keeps an accepted SSR value and its dependencies together across rotation", 
 it("removes every transitive dependent before acknowledging a write or tag expiry", () => run(Effect.gen(function*() {
   const store = yield* Store.Store
   let source = 1
-  const child = Query.define("child", { success: Schema.Number, staleTime: "1 hour", tags: () => ["prices"], fetch: () => Effect.succeed(source) })
+  const pricesTag = Query.tag("prices")
+  const child = Query.define("child", { success: Schema.Number, staleTime: "1 hour", tags: () => [pricesTag], fetch: () => Effect.succeed(source) })
   const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(child.get({})) })
   const top = Query.define("top", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(parent.get({})) })
   const p = yield* parent.keyOfEffect({})
@@ -177,7 +178,7 @@ it("removes every transitive dependent before acknowledging a write or tag expir
   expect(store.peek(t)).toEqual(Option.none())
   expect(yield* top.get({})).toBe(2)
   source = 3
-  yield* store.expire(["prices"])
+  yield* store.expire([pricesTag])
   expect(store.peek(p)).toEqual(Option.none())
   expect(store.peek(t)).toEqual(Option.none())
   expect(yield* top.get({})).toBe(3)
@@ -209,12 +210,13 @@ it("checks child revisions before handing over a no-store answer", () => run(Eff
 
 it("rejects a cold grandparent after a child tag was expired before loading either ancestor", () => Effect.runPromise(Effect.gen(function*() {
   const warm = yield* Caches.make
-  const child = Query.define("child", { success: Schema.Number, staleTime: "1 hour", tags: () => ["pricing"], fetch: () => Effect.succeed(1) })
+  const pricingTag = Query.tag("pricing")
+  const child = Query.define("child", { success: Schema.Number, staleTime: "1 hour", tags: () => [pricingTag], fetch: () => Effect.succeed(1) })
   const parent = Query.define("parent", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(child.get({})) })
   const top = Query.define("top", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.orDie(parent.get({})) })
   expect(yield* top.get({}).pipe(Store.provide(warm))).toBe(1)
   const cold = yield* Caches.make
-  yield* cold.expire(["pricing"])
+  yield* cold.expire([pricingTag])
   const key = yield* top.keyOfEffect({})
   expect(yield* cold.read(key, { force: false, staleMillis: 60_000, schema: Schema.Number, load: Effect.succeed(9) })).toMatchObject({ source: "network", data: 9 })
 }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))

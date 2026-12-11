@@ -3,6 +3,7 @@ import { FormAction, Route } from "effect-router"
 import { ChangeRefused, Project, ProjectId } from "./domain"
 import { MembersOf, NotesOf, ProjectById, ProjectWithOwner } from "./queries"
 import { ProjectApi } from "../api"
+import { projectsTag } from "../catalog/queries"
 
 const projectParams = Schema.Struct({ id: ProjectId })
 
@@ -79,7 +80,7 @@ export const projectEdit = Route.define({
       optimistic: ({ data, input }) => ({ ...data, title: input.title }),
       run: ({ input, params }) => Effect.flatMap(ProjectApi, (api) => api.rename(params.id, input.title)),
       // The title is in every list of projects too: those load again before they show.
-      invalidates: () => ["projects"],
+      invalidates: () => [projectsTag],
     }),
   }),
 })

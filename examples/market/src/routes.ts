@@ -30,9 +30,8 @@ export const detail = Route.define({
       run: ({ params }) => Effect.gen(function*() {
         yield* MarketDetail.invalidate(params)
         yield* MarketDetail.get(params)
-        return yield* MarketTrades.keyOfEffect(params)
       }),
-      invalidates: ({ result: tradesKey }) => [tradesKey],
+      invalidates: ({ params }) => [Route.query(MarketTrades, params)],
     }),
   }),
 })

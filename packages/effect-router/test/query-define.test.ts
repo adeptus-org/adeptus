@@ -22,12 +22,14 @@ class Api extends Context.Service<Api, {
   readonly owner: (id: string) => Effect.Effect<string>
 }>()("query-define/Api") {}
 
+const projectsTag = Query.tag("projects")
+
 const CatalogList = Query.define("query-define/CatalogList", {
   args: { q: Schema.String },
   success: Schema.Array(Card),
   error: Unavailable,
   staleTime: "10 seconds",
-  tags: () => ["projects"],
+  tags: () => [projectsTag],
   fetch: ({ q }) => Effect.flatMap(Api, (api) => api.list(q)),
 })
 

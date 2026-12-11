@@ -87,15 +87,16 @@ describe("action correctness regressions", () => {
 
   it("tag invalidation refreshes visible route resources as well as the primary loader", () => run(Effect.gen(function*() {
     let note = "old", pageReads = 0
-    class Note extends Query.Service<Note>()("review/action/Note", { success: Schema.String, staleTime: "1 hour", tags: () => ["record-list"] }) {
+    const recordListTag = Query.tag("record-list")
+    class Note extends Query.Service<Note>()("review/action/Note", { success: Schema.String, staleTime: "1 hour", tags: () => [recordListTag] }) {
       static readonly layer = this.toLayer(() => Effect.sync(() => note))
     }
     const route = Route.define({
-      id:"record", tags: () => ["record-list"], staleTime:"1 hour",
+      id:"record", tags: () => [recordListTag], staleTime:"1 hour",
       load: () => Effect.sync(() => { pageReads++; return "base" }),
       resources: () => ({ note: Route.query(Note, {}) }),
       actions: ({action}) => ({ edit: action({
-        run: () => Effect.sync(() => { note="new" }), invalidates: () => ["record-list"],
+        run: () => Effect.sync(() => { note="new" }), invalidates: () => [recordListTag],
       }) }),
     })
     const mem = yield* open("/")
@@ -110,14 +111,15 @@ describe("action correctness regressions", () => {
   it("invalidating a tag while its list is loading prevents committing the pre-mutation list as fresh", () => run(Effect.gen(function*() {
     let title = "old"
     const began = gate(), release = gate()
+    const myListsTag = Query.tag("my-lists")
     const note = Route.define({
       id: "record", load: () => Effect.succeed("note"),
       actions: ({action}) => ({ edit: action({
-        run: () => Effect.sync(() => { title = "new" }), invalidates: () => ["my-lists"],
+        run: () => Effect.sync(() => { title = "new" }), invalidates: () => [myListsTag],
       }) }),
     })
     const list = Route.define({
-      id: "results", staleTime: "1 hour", tags: () => ["my-lists"],
+      id: "results", staleTime: "1 hour", tags: () => [myListsTag],
       load: () => Effect.gen(function*(){
         const response = title
         if (response==="old") { began.open(); yield* release.wait }

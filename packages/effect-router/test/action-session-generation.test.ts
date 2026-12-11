@@ -3,7 +3,7 @@
 // brings the run of the session before into the new one, nor takes a saved run back.
 import { Deferred, Effect, Fiber, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Query, Route, Router, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import { layerMemoryWith } from "./support/caches"
 import { RunId } from "../src/core/Ids"
@@ -20,12 +20,15 @@ const heldExpiry = (expiring: Deferred.Deferred<void>, release: Deferred.Deferre
       Effect.andThen(Effect.andThen(Deferred.succeed(expiring, undefined), Deferred.await(release)), cache.expire(names)),
   }))
 
+const accountTag = Query.tag("account")
+
 const accountPage = (identity: SubscriptionRef.SubscriptionRef<string>) =>
   Route.define({
     id: "account",
+    tags: () => [accountTag],
     load: () => SubscriptionRef.get(identity),
     actions: ({ action }) => ({
-      save: action({ run: () => Effect.succeed("saved"), invalidates: () => ["account"] }),
+      save: action({ run: () => Effect.succeed("saved"), invalidates: () => [accountTag] }),
     }),
   })
 

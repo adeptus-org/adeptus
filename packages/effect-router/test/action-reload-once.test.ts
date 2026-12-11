@@ -14,7 +14,9 @@ const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<type
 // Lets the fibers that publish the refresh behind the screen run.
 const settle = Effect.sleep("30 millis")
 
-const fixture = (nextPage: number, named: Option.Option<ReadonlyArray<string>> = Option.some(["p"])) => {
+const pageTag = Query.tag("p")
+
+const fixture = (nextPage: number, named: Option.Option<ReadonlyArray<Query.QueryTag>> = Option.some([pageTag])) => {
   const server = { page: 1, detail: 0 }
   const ids: Array<number> = []
   const detail = Query.define("reload-once/by-id", { args: { id: Schema.Number }, success: Schema.Number,
@@ -22,7 +24,7 @@ const fixture = (nextPage: number, named: Option.Option<ReadonlyArray<string>> =
       ids.push(id)
       return id * 100 + server.detail
     }) })
-  const page = Route.define({ id: "p", key: () => "p", load: () => Effect.sync(() => server.page),
+  const page = Route.define({ id: "p", key: () => "p", tags: () => [pageTag], load: () => Effect.sync(() => server.page),
     resources: ({ data }) => ({ detail: Route.query(detail, { id: data }) }),
     actions: ({ action }) => {
       const run = () => Effect.sync(() => {

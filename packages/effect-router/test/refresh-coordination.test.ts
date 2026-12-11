@@ -85,7 +85,7 @@ it("a page and its resource share the result of a targeted refresh", () =>
         id: "p",
         load: () => Route.query(q, {}),
         resources: () => ({ same: Route.query(q, {}) }),
-        actions: ({ action }) => ({ save: action({ run: () => Effect.void, invalidates: () => [q.keyOf({})!] }) }),
+        actions: ({ action }) => ({ save: action({ run: () => Effect.void, invalidates: () => [Route.query(q, {})] }) }),
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
       yield* router.firstScreen
@@ -127,9 +127,10 @@ it.each(["view", "action"])("a destination waiting for its layout receives an in
       const state = { value: 0 }
       const loaded = yield* Deferred.make<void>()
       const finishLayout = yield* Deferred.make<void>()
+      const pendientesTag = Query.tag("pendientes")
       const q = Query.define("review/pending", {
         success: Schema.Number,
-        tags: () => ["pendientes"],
+        tags: () => [pendientesTag],
         fetch: () =>
           Effect.gen(function* () {
             const value = state.value
@@ -148,7 +149,7 @@ it.each(["view", "action"])("a destination waiting for its layout receives an in
               Effect.sync(() => {
                 state.value = 1
               }),
-            invalidates: () => ["pendientes"],
+            invalidates: () => [pendientesTag],
           }),
         }),
       })
@@ -212,12 +213,14 @@ it("a full refresh reads a newly bound resource even when its old value is still
 it("a layout action refreshes only the sibling page whose current tag it named", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const state = { tag: "antes", a: 0, b: 0, shell: 0, invalidated: "antes" }
+      const antesTag = Query.tag("antes")
+      const ahoraTag = Query.tag("ahora")
+      const state = { tag: antesTag, a: 0, b: 0, shell: 0, invalidated: antesTag }
       const a = Route.define({
         id: "a",
         key: () => "a",
         load: () => Effect.sync(() => ++state.a),
-        tags: () => ["antes"],
+        tags: () => [antesTag],
       })
       const b = Route.define({
         id: "b",
@@ -247,15 +250,15 @@ it("a layout action refreshes only the sibling page whose current tag it named",
       yield* router.firstScreen
       yield* router.navigate("/shell/b")
       const initial = [state.a, state.b, state.shell]
-      state.tag = "ahora"
+      state.tag = ahoraTag
       yield* router.act(shell, "save", "/shell/a")
       yield* Effect.sleep("30 millis")
       expect([state.a, state.b, state.shell]).toEqual([initial[0], initial[1] + 1, initial[2]])
-      expect(router.snapshot().screen).toMatchObject({ routeId: "b", data: { tag: "ahora" } })
+      expect(router.snapshot().screen).toMatchObject({ routeId: "b", data: { tag: ahoraTag } })
       yield* router.act(shell, "save", "/shell/a")
       yield* Effect.sleep("30 millis")
       expect(state.b).toBe(initial[1] + 1)
-      state.invalidated = "ahora"
+      state.invalidated = ahoraTag
       yield* router.act(shell, "save", "/shell/a")
       yield* Effect.sleep("30 millis")
       expect(state.b).toBe(initial[1] + 2)
@@ -307,7 +310,7 @@ it("a slow refresh cannot replay an earlier resource over a later save", () =>
               Effect.sync(() => {
                 state.version = 2
               }),
-            invalidates: () => [detail.keyOf({ id: 2 })!],
+            invalidates: () => [Route.query(detail, { id: 2 })],
           }),
         }),
       })

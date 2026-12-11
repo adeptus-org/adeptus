@@ -4,6 +4,7 @@ import type { Codec } from "../store/Store"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { ResourceState } from "../ResourceState"
 import type { AnyRouteQuery, RouteQuery } from "../query/RouteQuery"
+import type { QueryTag } from "../query/Tag"
 import type { ActionBuilder, Actions, ActionsFor } from "./Actions"
 import type { Values } from "./Schemas"
 import type { GuardError, Guards, Provisions } from "./Guards"
@@ -85,9 +86,9 @@ export type DataSource<Params extends Values, Search extends Values, Data, E, R>
      * the route's id with the path and the query. Each resource is kept under this
      * key and its own name. */
     readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
-    /** Names this data answers to, besides its key, for an action's `invalidates`
-     * (a list of projects: `projects`). */
-    readonly tags?: (context: { readonly params: Params; readonly search: Search; readonly data: Data }) => ReadonlyArray<string>
+    /** Typed tags this data answers to, besides its key, for an action's `invalidates`
+     * (e.g. `Query.tag("projects")`). */
+    readonly tags?: (context: { readonly params: Params; readonly search: Search; readonly data: Data }) => ReadonlyArray<QueryTag>
     /** How long a loaded result (and each resource) is fresh. A stale one is shown at
      * once and loaded again behind it. Defaults to 30 seconds. */
     readonly staleTime?: Duration.Input

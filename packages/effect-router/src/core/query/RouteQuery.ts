@@ -3,6 +3,7 @@ import type { Scope } from "effect"
 import type { InvalidQueryArgs } from "../errors"
 import type { ResourceState } from "../ResourceState"
 import * as Query from "./Query"
+import type { QueryTag } from "./Tag"
 import type { Cache } from "../cache/CachePort"
 import type { Loads } from "../loads/Loads"
 
@@ -17,7 +18,7 @@ export interface RouteQuery<A, E, R> {
   readonly [BoundQuery]: true
   readonly _tag: "RouteQuery"
   readonly source: { readonly definition: Query.Metadata<A, E> }
-  readonly tags: () => ReadonlyArray<string>
+  readonly tags: () => ReadonlyArray<QueryTag>
   readonly fetch: (options: Query.Fetch) => Effect.Effect<A, E, R | Scope.Scope>
   readonly read: () => Effect.Effect<{ readonly data: A; readonly keep: boolean }, E | InvalidQueryArgs, R | Cache | Loads>
   readonly args: unknown
@@ -72,11 +73,10 @@ export const isRouteQuery = (value: unknown): value is AnyRouteQuery =>
 /**
  * What an action says it made old (`invalidates`): a query, which is every entry of
  * it; a query with its arguments (`Route.query(ProjectById, { id })`), which is that
- * entry; or, by name, a tag a route or a query gives its data, or a key. The first
- * two are the query itself: one that does not exist, or arguments that are not its
- * own, do not compile.
+ * entry; or a typed `QueryTag` (`Query.tag(...)`). Plain strings are refused so a typo
+ * never fails silently.
  */
-export type Invalidated = string | AnyRouteQuery | { readonly definition: Query.Metadata; readonly invalidate: (args?: never) => unknown }
+export type Invalidated = QueryTag | AnyRouteQuery | { readonly definition: Query.Metadata; readonly invalidate: (args?: never) => unknown }
 
 /** The key or the tag an action named: what the store is told is old. */
 export const invalidatedName = (named: Invalidated): Effect.Effect<string, InvalidQueryArgs> => {

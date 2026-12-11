@@ -8,7 +8,7 @@ import type { Metadata } from "./Types"
  * apart from `0`: `{ a, b }` and `{ b, a }` are one entry. None for a value JSON
  * cannot carry, which an args schema's JSON codec never gives.
  */
-const canonical: (u: unknown) => Option.Option<string> = (u) =>
+export const canonical: (u: unknown) => Option.Option<string> = (u) =>
   Match.value(u).pipe(
     Match.when(Match.null, () => Option.some("null")),
     Match.when(Match.boolean, (flag) => Option.some(String(flag))),

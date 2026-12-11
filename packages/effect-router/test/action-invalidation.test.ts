@@ -10,12 +10,15 @@ import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
 
+const counterTag = Query.tag("counter")
+
 function fixture() {
   const server = { count: 0 }
   const failNext = { load: false }
   const counter = Route.define({
     id: "counter",
     key: () => "counter",
+    tags: () => [counterTag],
     staleTime: "1 hour",
     // Reads the server as it starts, and answers a while later: a change saved
     // meanwhile is not in its answer.
@@ -31,7 +34,7 @@ function fixture() {
     actions: ({ action }) => ({
       bump: action({
         run: () => Effect.sync(() => ++server.count).pipe(Effect.delay("5 millis")),
-        invalidates: () => ["counter"],
+        invalidates: () => [counterTag],
       }),
     }),
   })
@@ -96,30 +99,35 @@ describe("an action's invalidates, over a key on screen", () => {
 })
 
 describe("the screen refresh after a save", () => {
+  const shellTag = Query.tag("shell")
+  const pageTag = Query.tag("page")
+  const collectionTag = Query.tag("collection")
+  const detailsTag = Query.tag("details")
+  const elsewhereTag = Query.tag("elsewhere")
   // What an action names is what loads again, of what is on screen: each key once. One
   // that names nothing cannot say what it changed, and the whole screen loads again.
   it.each([
-    { reason: "invalidates the page and layout keys", names: Option.some(["shell", "page"]), loaded: ["page", "shell"] },
-    { reason: "invalidates a shared tag", names: Option.some(["collection"]), loaded: ["page", "shell"] },
-    { reason: "invalidates a visible resource's tag", names: Option.some(["details"]), loaded: ["detail"] },
-    { reason: "invalidates a visible no-store key", names: Option.some(["page"]), noStore: true, loaded: ["page"] },
-    { reason: "invalidates a tag with no visible entry", names: Option.some(["elsewhere"]), loaded: [] },
+    { reason: "invalidates the page and layout keys", names: Option.some([shellTag, pageTag]), loaded: ["page", "shell"] },
+    { reason: "invalidates a shared tag", names: Option.some([collectionTag]), loaded: ["page", "shell"] },
+    { reason: "invalidates a visible resource's tag", names: Option.some([detailsTag]), loaded: ["detail"] },
+    { reason: "invalidates a visible no-store key", names: Option.some([pageTag]), noStore: true, loaded: ["page"] },
+    { reason: "invalidates a tag with no visible entry", names: Option.some([elsewhereTag]), loaded: [] },
     { reason: "names nothing", names: Option.none(), loaded: ["detail", "page", "shell"] },
   ])("loads again what it made old on screen when the action $reason", ({ names, noStore, loaded }) =>
     Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const loads: Array<string> = []
       const detail = Query.define("test/action-invalidation/detail", {
-        success: Schema.String, tags: () => ["details"], staleTime: "1 hour", fetch: () => Effect.sync(() => (loads.push("detail"), "detail")),
+        success: Schema.String, tags: () => [detailsTag], staleTime: "1 hour", fetch: () => Effect.sync(() => (loads.push("detail"), "detail")),
       })
       const shell = Route.define({
-        id: "shell", key: () => "shell", tags: () => ["collection"], staleTime: "1 hour",
+        id: "shell", key: () => "shell", tags: () => [shellTag, collectionTag], staleTime: "1 hour",
         load: () => Effect.sync(() => (loads.push("shell"), "shell")),
       })
       const page = Route.define({
         id: "page",
         key: () => "page",
-        tags: () => ["collection"],
+        tags: () => [pageTag, collectionTag],
         freshness: "http",
         load: ({ respond }) => Effect.sync(() => {
           respond?.(new Headers({ "cache-control": noStore ? "no-store" : "max-age=3600" }))

@@ -25,7 +25,7 @@ it("invalidating a key while decoding its reserved response drops that response"
     const page = Route.define({
       id: "page", load: () => Effect.succeed("p"), resources: () => ({ count: Route.query(count, {}) }),
       actions: ({ action }) => ({ save: action({
-        run: () => Effect.sync(() => { source.value = 2 }), invalidates: () => [key],
+        run: () => Effect.sync(() => { source.value = 2 }), invalidates: () => [Route.query(count, {})],
       }) }),
     })
     const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
@@ -50,10 +50,11 @@ it("invalidating a key while decoding its reserved response drops that response"
 it("the hydrated page answers its tag on the first screen", () => Effect.runPromise(
   Effect.gen(function*() {
     const source = { value: 1 }
-    const count = Query.define("qa/count", { success: Schema.Number, tags: () => ["family"], fetch: () => Effect.succeed(source.value) })
+    const familyTag = Query.tag("family")
+    const count = Query.define("qa/count", { success: Schema.Number, tags: () => [familyTag], fetch: () => Effect.succeed(source.value) })
     const key = yield* count.keyOfEffect({})
     const page = Route.define({ id: "page", load: () => Route.query(count, {}), actions: ({ action }) => ({
-      save: action({ run: () => Effect.sync(() => { source.value = 2 }), invalidates: () => ["family"] })
+      save: action({ run: () => Effect.sync(() => { source.value = 2 }), invalidates: () => [familyTag] })
     }) })
     const router = yield* Router.make({
       routes: Route.tree([{ path: "/", route: page }]),

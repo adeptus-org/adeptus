@@ -95,12 +95,13 @@ describe("Cache.none", () => {
   it("under a router, an action that names a tag reloads what the screen shows under it", () =>
     Effect.runPromise(Effect.gen(function*() {
       const server = { title: "one" }
-      const Title = Query.define("cache-none/title", { success: Schema.String, tags: () => ["titles"], fetch: () => Effect.sync(() => server.title) })
+      const titlesTag = Query.tag("titles")
+      const Title = Query.define("cache-none/title", { success: Schema.String, tags: () => [titlesTag], fetch: () => Effect.sync(() => server.title) })
       const page = Route.define({
         id: "page",
         load: () => Route.query(Title, {}),
         actions: ({ action }) => ({
-          rename: action({ run: () => Effect.sync(() => { server.title = "two" }), invalidates: () => ["titles"] }),
+          rename: action({ run: () => Effect.sync(() => { server.title = "two" }), invalidates: () => [titlesTag] }),
         }),
       })
       const memory = yield* Navigation.makeMemory("https://app.test/")

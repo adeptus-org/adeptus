@@ -45,16 +45,19 @@ it("time to live runs while the layout loads", async () => {
 it.each(["key", "tag", "dependency", "screen"] as const)("a %s refresh releases an earlier SSR reservation", (target) => Effect.runPromise(
   Effect.gen(function*() {
     const source = { value: 1, reads: 0 }
-    const count = Query.define("qa/count", { success: Schema.Number, tags: () => ["family"], fetch: () => Effect.sync(() => {
+    const familyTag = Query.tag("family")
+    const stock = Query.define("qa/stock", { success: Schema.Number, fetch: () => Effect.succeed(1) })
+    const stockKey = yield* stock.keyOfEffect({})
+    const count = Query.define("qa/count", { success: Schema.Number, tags: () => [familyTag], fetch: () => Effect.sync(() => {
       source.reads++
       return source.value
     }) })
     const key = yield* count.keyOfEffect({})
     const invalidates = {
-      key: Option.some([key]),
-      tag: Option.some(["family"]),
-      dependency: Option.some(["stock-key"]),
-      screen: Option.none<ReadonlyArray<string>>(),
+      key: Option.some<ReadonlyArray<import("../src/core/query/RouteQuery").Invalidated>>([Route.query(count, {})]),
+      tag: Option.some<ReadonlyArray<import("../src/core/query/RouteQuery").Invalidated>>([familyTag]),
+      dependency: Option.some<ReadonlyArray<import("../src/core/query/RouteQuery").Invalidated>>([Route.query(stock, {})]),
+      screen: Option.none<ReadonlyArray<import("../src/core/query/RouteQuery").Invalidated>>(),
     }[target]
     const page = Route.define({
       id: "page", load: () => Effect.succeed("p"), resources: () => ({ count: Route.query(count, {}), mirror: Route.query(count, {}) }),
@@ -74,7 +77,7 @@ it.each(["key", "tag", "dependency", "screen"] as const)("a %s refresh releases 
     yield* router.firstScreen
     yield* router.act(page, "save", "/")
     yield* Queue.offer(queue, { identity, render, entry: {
-      key, query, builtFrom: ["stock-key"], result: { _tag: "Success", value: 1 }, lifetime: { freshFor: 2000, usableFor: null },
+      key, query, builtFrom: [stockKey], result: { _tag: "Success", value: 1 }, lifetime: { freshFor: 2000, usableFor: null },
     } })
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen, { timeout: 1000 })
       .toMatchObject({ resources: { count: { _tag: "Ready", value: 2 }, mirror: { _tag: "Ready", value: 2 } } }))
