@@ -3,18 +3,22 @@
  * text joined, each region's branch kept while its state is the same. What the HTML
  * writer and the DOM read (`Description`).
  */
-import { Array as Arr, Effect, Match, MutableHashMap, Option, Predicate, Record, Result, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Effect, Match, MutableHashMap, Option, Predicate, Record, Result, Schema } from "effect"
 import type { RegionWriter } from "../view/ViewRenderer"
 import { htmlOf } from "./TemplateHtml"
 import type { ResourceState } from "../../core/route/Route"
+import { LoadDefect } from "../../core/errors"
+import { RouteId } from "../../core/Ids"
 import { voidTags } from "../Html"
 import { RegionId, regionAttributes } from "../Markers"
 import type { RenderId } from "../Markers"
 import { InvalidTemplate } from "./errors"
 import { AttributeName, heardBy, TagName } from "./Description"
 import type { Described, Description, ElementDescription, TextDescription } from "./Description"
-import { liveNodes, pageResources, Region } from "./Nodes"
+import { componentRegions, liveNodes, pageResources, Region } from "./Nodes"
 import type { Attributes, TemplateElement, TemplateNode } from "./Nodes"
+import { componentDescriptionMeta, componentTemplateMeta, isInspectionEnabled, regionDescriptionMeta, templateDescriptionMeta, templateTemplateMeta } from "./Inspect"
+import type { RegionOverrideMode } from "./Inspect"
 
 type State = ResourceState<unknown, unknown>
 
@@ -40,6 +44,9 @@ export interface Writing {
   readonly render: Option.Option<RenderId>
   readonly prefix: string
   readonly cache: Option.Option<BranchCache>
+  /** Regions already described by the enclosing page: preserved untouched when a
+   * component that follows refs re-draws itself (`live.again()`). */
+  readonly preservedRegions?: ReadonlyMap<Region<unknown, unknown>, RegionId> | undefined
 }
 
 
@@ -112,28 +119,87 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
   const occurrences = MutableHashMap.empty<string, number>()
   const regions: Array<RegionWriter> = []
   const used = new Set<RegionId>()
+  const regionIds = new Map<Region<unknown, unknown>, RegionId>()
+  const preservedForLive = writing.preservedRegions ?? regionIds
 
   const visitAll = (nodes: ReadonlyArray<TemplateNode<unknown, unknown>>, within: Within): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
     Result.map(Result.all(nodes.map((node) => visit(node, within))), (each) => joined(each.flat()))
 
   const element = (node: TemplateElement<unknown, unknown>, within: Within): Result.Result<ElementDescription, InvalidTemplate> => {
     const live = Option.fromNullishOr(liveNodes.get(node))
+    const cmpMeta = Bool.match(isInspectionEnabled(), {
+      onTrue: () => Option.fromNullishOr(componentTemplateMeta.get(node)),
+      onFalse: () => Option.none(),
+    })
+    const tplMeta = Bool.match(isInspectionEnabled(), {
+      onTrue: () => Option.fromNullishOr(templateTemplateMeta.get(node)),
+      onFalse: () => Option.none(),
+    })
     // What a component that follows refs draws is the component's, wherever it is.
-    const inside: Within = Option.isSome(live) && within === "page" ? "component" : within
+    const inside: Within = Bool.match(Option.isSome(live) && within === "page", {
+      onTrue: (): Within => "component",
+      onFalse: (): Within => within,
+    })
     return Result.flatMap(
       Result.all({ tag: decodeTag(node.tag), attributes: attributesOf(node.attrs), children: visitAll(node.children, inside) }),
       ({ tag, attributes, children }) =>
-        Result.liftPredicate(
-          {
-            _tag: "Element" as const, tag, attributes, children, ...heardBy(node.attrs),
-            // Described again by itself, with what its refs hold by then: no branch of its own to keep.
-            live: Option.getOrUndefined(Option.map(live, (component) => ({
-              follows: component.follows,
-              again: () => Result.map(describe(component.again(), { ...writing, cache: Option.none() }), (described) => described.node),
-            }))),
+        Result.tap(
+          Result.liftPredicate(
+            {
+              _tag: "Element" as const, tag, attributes, children, ...heardBy(node.attrs),
+              // Described again by itself, with what its refs hold by then: no branch of its own to keep,
+              // while preserving any page-projected `ui.stream` regions untouched.
+              live: Option.getOrUndefined(Option.map(live, (component) => ({
+                follows: component.follows,
+                again: () => Result.map(
+                  describe(component.again(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }),
+                  (described) => described.node,
+                ),
+              }))),
+            },
+            (described) => !voidTags.has(described.tag) || described.children.length === 0,
+            () => invalid("VoidChildren", tag),
+          ),
+          (described) => {
+            Option.match(cmpMeta, {
+              onNone: () => {},
+              onSome: (meta) => {
+                componentDescriptionMeta.set(described, {
+                  uses: meta.uses,
+                  getProps: meta.getProps,
+                  getOriginalProps: meta.getOriginalProps,
+                  hasPropOverride: meta.hasPropOverride,
+                  setProps: meta.setProps,
+                  resetProps: meta.resetProps,
+                  getFollows: meta.getFollows,
+                  setFollow: meta.setFollow,
+                  again: () => Result.map(
+                    describe(meta.drawAgain(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }),
+                    (next) => next.node,
+                  ),
+                })
+              },
+            })
+            Option.match(tplMeta, {
+              onNone: () => {},
+              onSome: (meta) => {
+                templateDescriptionMeta.set(described, {
+                  routeId: meta.routeId,
+                  getData: meta.getData,
+                  getOriginalData: meta.getOriginalData,
+                  hasDataOverride: meta.hasDataOverride,
+                  setData: meta.setData,
+                  resetData: meta.resetData,
+                  getParams: meta.getParams,
+                  getSearch: meta.getSearch,
+                  again: () => Result.map(
+                    describe(meta.drawAgain(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }),
+                    (next) => next.node,
+                  ),
+                })
+              },
+            })
           },
-          (described) => !voidTags.has(described.tag) || described.children.length === 0,
-          () => invalid("VoidChildren", tag),
         ),
     )
   }
@@ -146,6 +212,7 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
     MutableHashMap.set(occurrences, name, occurrence + 1)
     const id = RegionId.make([...Option.toArray(Option.liftPredicate(writing.prefix, (prefix) => prefix !== "")), `r${occurrence}-${encodeURIComponent(name)}`].join("/"))
     used.add(id)
+    regionIds.set(node, id)
     const branch = (child: TemplateNode<unknown, unknown>) => visitAll([child], "region")
     regions.push({ name, id, html: (next) => Effect.flatMap(node.patch(next), (child) =>
       Effect.fromResult(Result.map(branch(child), (children) => children.map((desc) => htmlOf(desc)).join("")))) })
@@ -163,20 +230,82 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
     })
     return Result.flatMap(
       element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, ...regionAttributes(writing.render, id, state._tag) }, children: [] }, "region"),
-      (wrapper) => Result.map(children, (drawn) => ({ ...wrapper, children: drawn })),
+      (wrapper) =>
+        Result.map(children, (drawn) => {
+          const described: ElementDescription = { ...wrapper, children: drawn }
+          if (isInspectionEnabled()) {
+            regionDescriptionMeta.set(described, {
+              regionId: id,
+              name,
+              realState: state._tag,
+              renderMode: (mode: RegionOverrideMode) =>
+                Match.value(mode).pipe(
+                  Match.when("live", () =>
+                    Result.map(branch(node.current()), (nextChildren) => ({
+                      stateTag: state._tag,
+                      children: nextChildren,
+                    }))),
+                  Match.when("loading", () =>
+                    Result.flatMap(
+                      Effect.runSync(Effect.result(node.patch({ _tag: "Loading" }))),
+                      (child) =>
+                        Result.map(branch(child), (nextChildren) => ({
+                          stateTag: "Loading" as const,
+                          children: nextChildren,
+                        })),
+                    )),
+                  Match.when("error", () =>
+                    Result.flatMap(
+                      Effect.runSync(
+                        Effect.result(
+                          node.patch({
+                            _tag: "Failed",
+                            error: new LoadDefect({
+                              routeId: RouteId.make(name),
+                              cause: Cause.die("Simulated error from DevTools"),
+                            }),
+                          }),
+                        ),
+                      ),
+                      (child) =>
+                        Result.map(branch(child), (nextChildren) => ({
+                          stateTag: "Failed" as const,
+                          children: nextChildren,
+                        })),
+                    )),
+                  Match.exhaustive,
+                ),
+            })
+          }
+          return described
+        }),
     )
   }
+
+  const preservedRegion = (node: Region<unknown, unknown>, id: RegionId): Result.Result<ElementDescription, InvalidTemplate> =>
+    Result.map(
+      element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, "data-router-region": id }, children: [] }, "region"),
+      (wrapper) => ({ ...wrapper, children: [], preserveChildren: true }),
+    )
 
   const visit = (node: TemplateNode<unknown, unknown>, within: Within): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
     Match.valueTags(node, {
       Text: (text) => Result.succeed([{ _tag: "Text" as const, text: text.text }]),
       Fragment: (fragment) => visitAll(fragment.children, within),
       Element: (el) => Result.map(element(el, within), (described) => [described]),
-      Region: (inner) =>
-        Result.map(
-          within === "page" ? region(inner) : Result.fail(invalid(refusedIn[within], inner.name)),
-          (described) => [described],
-        ),
+      Region: (inner) => {
+        const preservedId = writing.preservedRegions?.get(inner)
+        if (preservedId !== undefined) {
+          return Result.map(preservedRegion(inner, preservedId), (described) => [described])
+        }
+        if (within === "region") {
+          return Result.fail(invalid(refusedIn.region, inner.name))
+        }
+        if (within === "component" && componentRegions.has(inner)) {
+          return Result.fail(invalid(refusedIn.component, inner.name))
+        }
+        return Result.map(region(inner), (described) => [described])
+      },
     })
 
   return Result.map(element(root, "page"), (node) => {

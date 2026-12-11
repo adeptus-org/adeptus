@@ -260,7 +260,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   const serviceKeysOf = (ctx: Context.Context<never>): ReadonlyArray<string> => {
     const keys: Array<string> = []
     for (const key of ctx.mapUnsafe.keys()) {
-      if (typeof key === "string" && !key.startsWith("effect/")) keys.push(key)
+      if (typeof key === "string" && !key.startsWith("effect/") && !key.startsWith("effect-router/")) keys.push(key)
     }
     return keys.sort()
   }
@@ -310,10 +310,12 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     }
     const held = yield* chaos.held
     const rules = yield* chaos.rules
+    const routeEntries = flatten(routes).map((r) => ({ id: r.id, path: r.path }))
     return {
       href: current.href,
       screen: current._tag,
       levels,
+      routes: routeEntries,
       cache: [...cache],
       optimistic,
       held: [...held],
@@ -388,6 +390,8 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     inspector.attach({
       invalidate: (keys) => Effect.asVoid(store.ports.cache.expire(keys)),
       navigate: (href) => Effect.ignore(router.navigate(href)),
+      back: router.back,
+      forward: router.forward,
       reload: router.reload,
       inspect,
       simulateInvalidate: (keys) => store.ports.cache.dependentsOf?.(keys) ?? Effect.succeed([...keys]),

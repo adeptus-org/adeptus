@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Predicate, Record as Rec, Ref, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Predicate, Record as Rec, Ref, Schema, Scope } from "effect"
 import { Navigation } from "../../Navigation"
 import { fromPorts } from "../../store/Store"
 import { ActionDefect, ActionFailed, ActionGuardFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
@@ -190,7 +190,10 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         // as is told whole.
         return yield* Effect.uninterruptibleMask((restore) =>
           Effect.flatMap(Effect.exit(restore(Effect.scoped(
-            (chaos.enabled ? chaos.intercept("action", at.route.id, intent)(prepared.run) : prepared.run).pipe(Effect.provide(context)),
+            Bool.match(chaos.enabled, {
+              onFalse: () => prepared.run,
+              onTrue: () => chaos.intercept("action", at.route.id, intent)(prepared.run),
+            }).pipe(Effect.provide(context)),
           ))), (exit) => Exit.match(exit, {
           onFailure: (cause) =>
             Bool.match(Cause.hasInterruptsOnly(cause), {
@@ -200,7 +203,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
                 Effect.andThen(
                   settleChange("takeBack"),
                   fail(Option.match(
-                    Option.filter(Cause.findErrorOption(cause), (error): error is E => !(error instanceof ChaosError)),
+                    Option.filter(Cause.findErrorOption(cause), (error): error is E => !Schema.is(ChaosError)(error)),
                     {
                       onSome: (error): ActionError<E> => new ActionFailed({ intent, error }),
                       onNone: (): ActionError<E> => new ActionDefect({ intent, cause }),

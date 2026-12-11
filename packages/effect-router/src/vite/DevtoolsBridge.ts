@@ -128,6 +128,44 @@ export const attachDevtoolsBridge = (server: ViteDevServer, options: DevtoolsBri
       res.end(toVitest(store.getRecording()))
       return
     }
+    if (method === "GET" && sub === "/popout") {
+      const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Router devtools</title>
+  <style>html,body{margin:0;padding:0;height:100%;background:#0E0F12;color:#E8E9ED;overflow:hidden;}</style>
+</head>
+<body>
+  <script type="module">
+    import { Effect, Fiber } from "effect"
+    import { Popout } from "effect-router/devtools"
+    const params = new URLSearchParams(location.search)
+    const fiber = Effect.runFork(
+      Effect.scoped(
+        Effect.andThen(
+          Popout.mountPopout(document, {
+            channelName: params.get("channel") || undefined,
+            initialTabId: params.get("tab") || undefined,
+            onClose: () => window.close(),
+          }),
+          Effect.never,
+        ),
+      ),
+    )
+    window.addEventListener("beforeunload", () => {
+      void Effect.runPromise(Fiber.interrupt(fiber))
+    }, { once: true })
+  </script>
+</body>
+</html>`
+      const transformed = await server.transformIndexHtml(rawUrl, html)
+      res.statusCode = 200
+      res.setHeader("content-type", "text/html; charset=utf-8")
+      res.end(transformed)
+      return
+    }
     if (method === "POST" && sub === "/command") {
       try {
         const body = await readJsonBody(req)

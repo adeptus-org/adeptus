@@ -13,15 +13,16 @@
     "examples/market",
     "examples/market/cloud",
     "examples/supply",
-    "examples/supply/cloud/*"
+    "examples/supply/cloud/*",
+    "examples/weather"
   ],
   "scripts": {
     "prepare": "vp run build:framework",
-    "build:framework": "vp -C packages/effect-router pack",
+    "build:framework": "vp -C packages/effect-router pack && vp -C packages/effect-router-ui pack",
     "build": "vp run build:framework && vp run typecheck && vp run --filter '@effect-router-example/*' build",
     "test": "vp test run",
     "test:memory": "EFFECT_ROUTER_TEST_CACHE=memory vp test run",
-    "typecheck": "tsc --noEmit && vp run --filter effect-router --filter '@effect-router-example/*' typecheck",
+    "typecheck": "tsc --noEmit && vp run --filter effect-router --filter effect-router-ui --filter '@effect-router-example/*' typecheck",
     "check": "vp run lint --quiet && vp run typecheck && vp test run",
     "lint": "vp lint vite.config.ts packages examples/docs examples/playground examples/market examples/supply scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs",
     "fmt": "vp fmt",
@@ -39,6 +40,7 @@
     "qa:stream": "vp -C examples/market run qa:stream",
     "demo:stream": "vp -C examples/market run demo:stream",
     "dev:supply": "vp -C examples/supply run dev",
+    "dev:weather": "vp -C examples/weather run dev",
     "build:supply": "vp -C examples/supply run typecheck && vp -C examples/supply run build",
     "start:supply": "vp -C examples/supply run start",
     "qa:supply": "vp -C examples/supply run test",

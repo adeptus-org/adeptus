@@ -1,0 +1,26 @@
+{
+  "name": "@effect-router-example/weather",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev --open /",
+    "build": "vp build && vp build --ssr src/entry.server.ts --outDir dist/server",
+    "preview": "vp preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "effect": "4.2.0",
+    "effect-router": "0.1.0",
+    "effect-router-ui": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "~7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0",
+    "vitest": "5.1.2"
+  }
+}

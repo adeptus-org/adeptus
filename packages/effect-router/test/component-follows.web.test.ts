@@ -5,7 +5,8 @@ import { Context, Deferred, Effect, Exit, Layer, Option, Result, Schema, Scope, 
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
-import { describe as describeTemplate } from "../src/renderer/template"
+import { describe as describeTemplate, type Child } from "../src/renderer/template"
+import { mountDescription } from "../src/renderer/template/TemplateDom"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
@@ -261,6 +262,93 @@ it("a component that follows refs draws no resource's region: said as an invalid
   const described = describeTemplate(root, { render: Option.none(), prefix: "", cache: Option.none() })
   expect(Result.isFailure(described) && described.failure.reason).toBe("RegionInComponent")
 })
+
+it("a page can project ui.stream into a component that follows refs without losing the region on ref updates", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const words = Query.define("test/follows/projected-words", { success: Schema.String, fetch: () => Effect.succeed("streamed words") })
+    const route = Route.define({ id: "projected-regions", load: () => Effect.succeed("data"), resources: () => ({ words: Route.query(words, {}) }) })
+    const count = yield* SubscriptionRef.make(0)
+    const label = yield* SubscriptionRef.make("tab-a")
+    const services = Context.make(Counter, { count, label })
+
+    const Panel = Page.component(
+      { uses: { counter: Counter }, follows: ({ counter }) => ({ label: counter.label }) },
+      (props: { readonly children: Child<never, never> }, _services, ui, { label: active }) =>
+        ui.el("div", { role: "tabpanel", "data-active": active, hidden: active !== "tab-b" }, props.children),
+    )
+
+    const view = Page.template(route, (page, ui) =>
+      ui.el(
+        "section",
+        {},
+        Panel(ui, {
+          children: ui.stream(page.resources.words, {
+            loading: () => ui.el("span", { class: "skel" }, "loading…"),
+            ready: (value) => ui.el("strong", { class: "done" }, value),
+            error: () => ui.el("em", {}, "failed"),
+          }),
+        }),
+      ))
+
+    const url = new URL("https://app.test/projected")
+    const makeProps = (state: { readonly _tag: "Loading" } | { readonly _tag: "Ready"; readonly value: string }) => ({
+      url,
+      href: () => "/projected",
+      services,
+      params: {},
+      search: {},
+      data: "data",
+      dataKey: route.cacheKey({ params: {}, url }),
+      resources: { words: state },
+      under: { routeId: route.id, href: "/projected", params: {} },
+    })
+
+    // 1. Initial describe succeeds and registers the projected region
+    const initialTree = view.describe(makeProps({ _tag: "Loading" }))
+    const initialDescribed = Result.getOrThrow(describeTemplate(initialTree, { render: Option.none(), prefix: "p", cache: Option.none() }))
+    expect(initialDescribed.regions.map((r) => r.name)).toEqual(["words"])
+
+    const controller = new AbortController()
+    const run = (eff: Effect.Effect<unknown>) => { void Effect.runPromise(eff) }
+    const mounted = mountDescription(
+      {
+        document,
+        signal: controller.signal,
+        services: services as unknown as Context.Context<never>,
+        run,
+        navigate: () => {},
+        back: () => {},
+        forward: () => {},
+        urlAt: () => Option.some(url),
+        link: () => "/projected",
+        store: {} as never,
+      } as unknown as Parameters<typeof mountDescription>[0],
+      Option.none(),
+      initialDescribed.node,
+    )
+    const rootEl = mounted.root as HTMLElement
+    document.body.append(rootEl)
+
+    const panelEl = rootEl.querySelector("[role='tabpanel']")!
+    const regionEl = rootEl.querySelector("[data-router-region]")!
+    expect(panelEl.hasAttribute("hidden")).toBe(true)
+    expect(regionEl.querySelector(".skel")?.textContent).toBe("loading…")
+
+    // 2. Page updates the projected region to Ready
+    const readyTree = view.describe(makeProps({ _tag: "Ready", value: "streamed words" }))
+    const readyDescribed = Result.getOrThrow(describeTemplate(readyTree, { render: Option.none(), prefix: "p", cache: Option.none() }))
+    mounted.update(readyDescribed.node, false)
+    expect(rootEl.querySelector(".done")?.textContent).toBe("streamed words")
+
+    // 3. Component's SubscriptionRef updates (unhiding the tabpanel) -> region DOM & Ready content stay untouched!
+    yield* SubscriptionRef.set(label, "tab-b")
+    yield* Effect.promise(() => expect.poll(() => rootEl.querySelector("[role='tabpanel']")?.hasAttribute("hidden")).toBe(false))
+    expect(rootEl.querySelector("[data-router-region]")).toBe(regionEl)
+    expect(rootEl.querySelector(".done")?.textContent).toBe("streamed words")
+
+    controller.abort()
+    rootEl.remove()
+  }))))
 
 it("a server writes it once, with what its refs hold as the request is drawn", async () => {
   const frame = Query.define("test/follows/frame", { success: Schema.Null, fetch: () => Effect.succeed(null) })

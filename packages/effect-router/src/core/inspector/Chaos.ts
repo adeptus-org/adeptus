@@ -13,6 +13,7 @@ export const ChaosRule = Schema.Struct({
   id: Schema.String,
   target: ChaosTarget,
   match: Schema.String,
+  enabled: Schema.optionalKey(Schema.Boolean),
   delayMillis: Schema.optionalKey(Schema.Number),
   hold: Schema.optionalKey(Schema.Boolean),
   fail: Schema.optionalKey(Schema.String),
@@ -126,7 +127,7 @@ export const make: Effect.Effect<ChaosController> = Effect.gen(function*() {
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | ChaosError, R> =>
     Effect.gen(function*() {
       const rules = yield* Ref.get(rulesRef)
-      const matching = rules.filter((rule) => rule.target === target && matches(rule.match, route, key))
+      const matching = rules.filter((rule) => rule.enabled !== false && rule.target === target && matches(rule.match, route, key))
       if (matching.length === 0) return yield* effect
 
       for (const rule of matching) {

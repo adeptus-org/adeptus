@@ -1,0 +1,22 @@
+import { dialog, type DialogOptions } from "@ui-sdk/core/dialog"
+import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+
+export type DialogHandle = PrimitiveHandle<typeof dialog>
+
+const parts = createParts(dialog, {
+  trigger: { tag: "button", defaultAttrs: { type: "button" } },
+  backdrop: { tag: "div", optional: true },
+  viewport: { tag: "div", optional: true },
+  content: { tag: "div", optional: true },
+  title: "h2",
+  description: "p",
+  close: { tag: "button", defaultAttrs: { type: "button" } },
+})
+
+export const Dialog = {
+  primitive: dialog,
+  make: (options?: DialogOptions) => makePrimitive(dialog, options),
+  ...parts,
+} as const
+
+export type { DialogOptions }

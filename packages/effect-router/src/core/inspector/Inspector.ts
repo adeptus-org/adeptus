@@ -38,11 +38,19 @@ export const RouteLevelInfo = Schema.Struct({
 })
 export type RouteLevelInfo = typeof RouteLevelInfo.Type
 
+/** Summary of one route registered in the router tree (for Lab rule picker). */
+export const RouteEntryInfo = Schema.Struct({
+  id: Schema.String,
+  path: Schema.String,
+})
+export type RouteEntryInfo = typeof RouteEntryInfo.Type
+
 /** Point-in-time inspection snapshot of a live router: routes, cache graph, optimistic overlays, and chaos state. */
 export const RouterInspectionSnapshot = Schema.Struct({
   href: Schema.String,
   screen: Schema.String,
   levels: Schema.Array(RouteLevelInfo),
+  routes: Schema.optionalKey(Schema.Array(RouteEntryInfo)),
   cache: Schema.Array(CacheEntryInfo),
   optimistic: Schema.Array(OptimisticOverlayInfo),
   held: Schema.Array(HeldCall),
@@ -72,6 +80,8 @@ export interface RouterHandle {
    * them loads again behind it. */
   readonly invalidate: (keys: ReadonlyArray<string>) => Effect.Effect<void>
   readonly navigate: (href: string) => Effect.Effect<void>
+  readonly back?: Effect.Effect<void> | undefined
+  readonly forward?: Effect.Effect<void> | undefined
   /** Loads the screen again from the network. */
   readonly reload: Effect.Effect<void>
   /** Read-only snapshot of active routes, scopes, cache dependency graph, optimistic overlays, and chaos rules. */

@@ -4,7 +4,9 @@
   "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
   "type": "module",
   "sideEffects": false,
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -72,6 +74,7 @@
     "@types/node": "^24.0.0",
     "effect": "4.2.0",
     "happy-dom": "^21.0.4",
+    "mutant-cafe": "^0.2.0",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plus": "1.9.0",

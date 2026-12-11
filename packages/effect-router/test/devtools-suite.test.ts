@@ -172,8 +172,12 @@ describe("devtools architecture suite", () => {
         expect(released).toBe(true)
         yield* Fiber.join(navFiber)
 
-        // Inspect cache graph & route branch after commit
+        // Inspect cache graph & route branch after commit — AND verify full Schema JSON roundtrip!
         const snap = yield* handle!.inspect!
+        const snapCodec = Schema.toCodecJson(Inspector.RouterInspectionSnapshot)
+        const roundtripped = Schema.decodeUnknownSync(snapCodec)(JSON.parse(JSON.stringify(Schema.encodeSync(snapCodec)(snap))))
+        expect(roundtripped.href).toBe("/dashboard")
+        expect(roundtripped.routes?.every((r) => typeof r.path === "string")).toBe(true)
         expect(snap.href).toBe("/dashboard")
         expect(snap.screen).toBe("Ready")
         expect(snap.levels.some((l) => l.routeId === "dashboard" && l.guarded && l.serviceKeys.includes("test/Viewer"))).toBe(true)
@@ -310,5 +314,68 @@ describe("devtools architecture suite", () => {
     expect(Effect.runSync(chaos.rules)).toHaveLength(1)
 
     bridge.dispose()
+  })
+
+  it("diagnoses bottlenecks, post-commit skeleton loads, and builds a real measured SSR -> Client waterfall", () => {
+    const events: ReadonlyArray<Journal.RouterEvent> = [
+      { _tag: "NavigationStarted", seq: 1, at: 1000, navigation: 1 as never, href: "/projects/42", kind: "push", by: "initial", origin: "server" },
+      { _tag: "LoaderEnded", seq: 2, at: 1956, route: "project-layout" as never, key: "ProjectById:42", outcome: "success", millis: 956, origin: "server" },
+      { _tag: "NavigationEnded", seq: 3, at: 1960, navigation: 1 as never, outcome: "committed", screen: "Ready", origin: "server" },
+      { _tag: "HydrationDecided", seq: 0, at: 1970, render: "r1", href: "/projects/42", adopted: true, reason: "adopted", entries: 1, pending: 2, origin: "client" },
+      { _tag: "NavigationStarted", seq: 4, at: 1971, navigation: 2 as never, href: "/projects/42", kind: "reload", by: "initial", origin: "client" },
+      { _tag: "CacheHit", seq: 5, at: 1972, route: "project-layout" as never, key: "ProjectById:42", stale: true, origin: "client" },
+      { _tag: "NavigationEnded", seq: 6, at: 1974, navigation: 2 as never, outcome: "committed", screen: "Ready", origin: "client" },
+      { _tag: "LoaderEnded", seq: 7, at: 2154, route: "members" as never, key: "MembersOf:42", outcome: "success", millis: 180, origin: "client" },
+    ]
+
+    const ssrDiag = Inspector.diagnoseNavigation(events.slice(0, 3))
+    expect(ssrDiag.commitMillis).toBe(960)
+    expect(ssrDiag.blockingLoadCount).toBe(1)
+    expect(ssrDiag.findings.some((f) => f.title.includes("Bottleneck: project-layout (956ms"))).toBe(true)
+
+    const clientDiag = Inspector.diagnoseNavigation(events.slice(4))
+    expect(clientDiag.postCommitLoadCount).toBe(1)
+    expect(clientDiag.findings.some((f) => f.title.includes("1 post-commit load (180ms)"))).toBe(true)
+    expect(clientDiag.findings.some((f) => f.title.includes("1 stale hit"))).toBe(true)
+
+    const wf = Inspector.buildSsrWaterfall(events)
+    expect(wf.serverMs).toBe(960)
+    expect(wf.clientMs).toBeGreaterThanOrEqual(180)
+    expect(wf.spans.some((s) => s.lane === "server" && s.label === "project-layout" && s.durationMs === 956)).toBe(true)
+    expect(wf.spans.some((s) => s.lane === "hydration" && s.label === "Adopted")).toBe(true)
+    expect(wf.spans.some((s) => s.lane === "client" && s.label === "members" && s.durationMs === 180)).toBe(true)
+  })
+
+  it("collapses raw SUBMIT events into merged spans, readable key chips, rounded ruler ticks, and critical path", () => {
+    const key = `query:demo/ProjectById:{"id":"e5696d41-50d9-4ee1-8dfe-44c16eca044d"}`
+    const events: ReadonlyArray<Journal.RouterEvent> = [
+      { _tag: "ActionRun", seq: 5, at: 1000, run: 1 as never, route: "project-edit" as never, intent: "rename", href: "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/editar", status: "pending" },
+      { _tag: "OptimisticUpdated", seq: 6, at: 1001, run: 1 as never, key, phase: "apply", depth: 1, epoch: 0 },
+      { _tag: "OptimisticUpdated", seq: 7, at: 1728, run: 1 as never, key, phase: "keep", depth: 1, epoch: 0 },
+      { _tag: "KeysExpired", seq: 8, at: 1731, cause: "explicit", keys: [key, "tag:projects"] },
+      { _tag: "ActionRun", seq: 9, at: 1729, run: 1 as never, route: "project-edit" as never, intent: "rename", href: "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/editar", status: "done" },
+      { _tag: "LoaderStarted", seq: 10, at: 1732, route: "project-edit" as never, key },
+      { _tag: "LoaderEnded", seq: 11, at: 2691, route: "project-edit" as never, key, outcome: "success", millis: 959 },
+    ]
+
+    const trace = Inspector.collapseSpans(events)
+    // 7 raw events collapse into 4 spans: rename (bar), ProjectById optimistic (bar), invalidated (diamond), project-edit loader (bar)
+    expect(trace.spans).toHaveLength(4)
+    expect(trace.spans[0]).toMatchObject({ label: "rename", shape: "bar", durationMs: 729 })
+    expect(trace.spans[1]).toMatchObject({ label: "ProjectById", shape: "bar", barLabel: "apply → keep", indented: true })
+    expect(trace.spans[2]).toMatchObject({ label: "ProjectById", shape: "diamond" })
+    expect(trace.spans[3]).toMatchObject({ label: "project-edit", shape: "bar", durationMs: 959, isBottleneck: true })
+    expect(trace.criticalPath.map((c) => c.label)).toEqual(["rename", "project-edit"])
+    expect(trace.bottleneck).toMatchObject({ label: "project-edit", millis: 959, pct: 57 })
+
+    const ticks = Inspector.computeRulerTicks(trace.totalMs)
+    expect(ticks.map((t) => t.label)).toEqual(["0", "500ms", "1s", "1.5s"])
+
+    const readable = Inspector.parseReadableKey(key)
+    expect(readable.name).toBe("ProjectById")
+    expect(readable.chips).toEqual(["id e569…044d"])
+
+    const segs = Inspector.formatHrefSegments("/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/editar")
+    expect(segs.some((s) => s.isId && s.text === "e5696d41…044d")).toBe(true)
   })
 })
