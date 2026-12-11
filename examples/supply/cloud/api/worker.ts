@@ -1,5 +1,11 @@
 import { DurableObject } from "cloudflare:workers"
-import { createSupplyBackend, handleCart, type Bag, type CartLine, type CartOperation } from "../../src/server/backend.ts"
+import {
+  createSupplyBackend,
+  handleCart,
+  type Bag,
+  type CartLine,
+  type CartOperation,
+} from "../../src/server/backend.ts"
 
 interface Env {
   CARTS: DurableObjectNamespace<SupplyCart>
@@ -16,18 +22,23 @@ export class SupplyCart extends DurableObject<Env> {
     this.bag = {
       get(id) {
         const [row] = sql.exec<{ data: string }>("SELECT data FROM lines WHERE id = ?", id).toArray()
-        return row ? JSON.parse(row.data) as CartLine : undefined
+        return row ? (JSON.parse(row.data) as CartLine) : undefined
       },
       set(id, line) {
-        sql.exec("INSERT INTO lines (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data",
-          id, JSON.stringify(line))
+        sql.exec(
+          "INSERT INTO lines (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data",
+          id,
+          JSON.stringify(line),
+        )
       },
       delete(id) {
         sql.exec("DELETE FROM lines WHERE id = ?", id)
       },
       values() {
-        return sql.exec<{ data: string }>("SELECT data FROM lines ORDER BY rowid").toArray()
-          .map(row => JSON.parse(row.data) as CartLine)
+        return sql
+          .exec<{ data: string }>("SELECT data FROM lines ORDER BY rowid")
+          .toArray()
+          .map((row) => JSON.parse(row.data) as CartLine)
       },
     }
   }

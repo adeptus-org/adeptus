@@ -22,7 +22,9 @@ export async function proxyApi(request: Request, apiOrigin: string) {
   if (contentType) headers.set("content-type", contentType)
   const result = await fetch(destination, {
     method: request.method === "HEAD" ? "GET" : request.method,
-    headers, signal: request.signal, redirect: "manual",
+    headers,
+    signal: request.signal,
+    redirect: "manual",
     ...(request.body && { body: request.body, duplex: "half" }),
   })
   const reply = new Headers()

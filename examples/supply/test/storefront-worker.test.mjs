@@ -14,17 +14,25 @@ const assets = {
     const path = new URL(request.url).pathname
     paths.push(path)
     if (path === "/index.html") return new Response(template)
-    if (path === "/art/relay-radio.webp") return new Response(new Uint8Array([1, 2]), { headers: { "content-type": "image/webp" } })
+    if (path === "/art/relay-radio.webp")
+      return new Response(new Uint8Array([1, 2]), { headers: { "content-type": "image/webp" } })
     return new Response(null, { status: 404 })
   },
 }
 
 let vite, worker
 before(async () => {
-  vite = await createServer({ root: fileURLToPath(new URL("../", import.meta.url)), configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" })
+  vite = await createServer({
+    root: fileURLToPath(new URL("../", import.meta.url)),
+    configFile: false,
+    server: { middlewareMode: true, hmr: false },
+    appType: "custom",
+  })
   worker = (await vite.ssrLoadModule("/cloud/storefront/worker.ts")).default
 })
-after(async () => { await vite?.close() })
+after(async () => {
+  await vite?.close()
+})
 const request = (path, options) => worker.fetch(new Request(store + path, options), { API_ORIGIN: api, ASSETS: assets })
 
 function inventory(t) {
@@ -39,7 +47,7 @@ function inventory(t) {
   return requests
 }
 
-test("a cold PDP renders from the API and establishes its first-party session before private reads", async t => {
+test("a cold PDP renders from the API and establishes its first-party session before private reads", async (t) => {
   const reads = inventory(t)
   const response = await request("/products/relay-radio", { headers: { cookie: "other_app=private" } })
   assert.equal(response.status, 200)
@@ -54,10 +62,13 @@ test("a cold PDP renders from the API and establishes its first-party session be
   assert.ok(!html.includes(paired.split("=")[1]))
   // One detail read for the document, before any other request of this test: the
   // browser takes the same answer from the payload instead of reading it again.
-  assert.deepEqual(reads.filter(r => new URL(r.url).pathname.startsWith("/api/products/")).map(r => new URL(r.url).pathname), ["/api/products/relay-radio"])
+  assert.deepEqual(
+    reads.filter((r) => new URL(r.url).pathname.startsWith("/api/products/")).map((r) => new URL(r.url).pathname),
+    ["/api/products/relay-radio"],
+  )
   assert.match(html, /"initialData":\[\{"key":/)
-  assert.equal(reads.find(r => new URL(r.url).pathname === "/api/cart")?.headers.get("cookie"), paired)
-  assert.ok(reads.every(r => !r.headers.get("cookie")?.includes("other_app")))
+  assert.equal(reads.find((r) => new URL(r.url).pathname === "/api/cart")?.headers.get("cookie"), paired)
+  assert.ok(reads.every((r) => !r.headers.get("cookie")?.includes("other_app")))
   const head = await request("/products/relay-radio", { method: "HEAD", headers: { cookie: paired } })
   assert.equal(head.status, 200)
   assert.equal(head.body, null)
@@ -67,21 +78,25 @@ test("a cold PDP renders from the API and establishes its first-party session be
   assert.equal(new URL(redirect.headers.get("location"), store).searchParams.get("Value"), "$15")
 })
 
-test("network controls preserve multiple cookies and native cart submissions update the same session", async t => {
+test("network controls preserve multiple cookies and native cart submissions update the same session", async (t) => {
   const calls = inventory(t)
   const changed = await request("/api/network", {
-    method: "POST", headers: { "content-type": "application/json", origin: store },
+    method: "POST",
+    headers: { "content-type": "application/json", origin: store },
     body: JSON.stringify({ profile: "real", images: true }),
   })
   assert.equal(changed.status, 200)
   const cookies = changed.headers.getSetCookie()
-  assert.deepEqual(cookies.map(value => value.split("=")[0]).sort(), ["sy_bag", "sy_images", "sy_network"])
-  assert.ok(cookies.every(value => value.includes("; Secure")))
-  const session = cookies.map(value => value.split(";")[0]).join("; ")
+  assert.deepEqual(cookies.map((value) => value.split("=")[0]).sort(), ["sy_bag", "sy_images", "sy_network"])
+  assert.ok(cookies.every((value) => value.includes("; Secure")))
+  const session = cookies.map((value) => value.split(";")[0]).join("; ")
   const form = new URLSearchParams({ slug: "relay-radio", variantId: "signal-orange", quantity: "1", intent: "add" })
-  const action = (origin) => request("/products/relay-radio", {
-    method: "POST", headers: { origin, cookie: "other_app=private; " + session }, body: form,
-  })
+  const action = (origin) =>
+    request("/products/relay-radio", {
+      method: "POST",
+      headers: { origin, cookie: "other_app=private; " + session },
+      body: form,
+    })
   const forbidden = await action("https://another-store.example.test")
   assert.equal(forbidden.status, 403)
   assert.equal(calls.length, 1)
@@ -100,7 +115,8 @@ test("only the renderer sees the HTML template and the image network lab also ap
   }
   assert.deepEqual(paths, ["/assets/missing.js"])
   const offline = await request("/art/relay-radio.webp", {
-    method: "HEAD", headers: { cookie: "sy_images=1; sy_network=offline" },
+    method: "HEAD",
+    headers: { cookie: "sy_images=1; sy_network=offline" },
   })
   assert.equal(offline.status, 503)
   assert.equal(offline.body, null)

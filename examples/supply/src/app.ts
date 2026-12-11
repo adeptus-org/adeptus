@@ -4,7 +4,22 @@ import type { ErrorViewProps, ViewTools } from "effect-router/web"
 import { CatalogFloor, PanelButton, shellView, StickerFloor } from "./components/shell"
 import type { Catalog } from "./domain/data"
 import { filterCatalog } from "./domain/filter"
-import { about, bag, category, checkout, collection, faq, home, product, productScene, search, shell, stickers, SupplyRouter, terms } from "./routes"
+import {
+  about,
+  bag,
+  category,
+  checkout,
+  collection,
+  faq,
+  home,
+  product,
+  productScene,
+  search,
+  shell,
+  stickers,
+  SupplyRouter,
+  terms,
+} from "./routes"
 import type { SupplyError } from "./routes"
 import { Theme } from "./services"
 import { productBackdrop } from "./views/catalog.view"
@@ -15,7 +30,10 @@ import { searchView } from "./views/search.view"
 // Price is URL state over the inventory already on screen; changing it needs no network read.
 function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
   const price = new URLSearchParams()
-  for (const [bound, name] of [["gte", "min"], ["lte", "max"]]) {
+  for (const [bound, name] of [
+    ["gte", "min"],
+    ["lte", "max"],
+  ]) {
     const value = url.searchParams.get("filter.v.price." + bound)
     if (value) price.set(name, value)
   }
@@ -24,45 +42,69 @@ function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
 const catalogs = <R extends typeof collection | typeof category>(route: R) =>
   Page.template(route, (page, ui) => priced(page.data, page.url, ui))
 const info = <R extends typeof about | typeof faq | typeof terms>(route: R) =>
-  Page.template(route, (page, ui) => ui.el("div", { class: "sheet-scene" },
-    ui.el("div", { inert: true, "aria-hidden": "true", class: "sheet-backdrop" }, CatalogFloor(ui, { data: page.data, url: new URL("/", page.url) })),
-    infoView(route.id, ui.el)))
+  Page.template(route, (page, ui) =>
+    ui.el(
+      "div",
+      { class: "sheet-scene" },
+      ui.el(
+        "div",
+        { inert: true, "aria-hidden": "true", class: "sheet-backdrop" },
+        CatalogFloor(ui, { data: page.data, url: new URL("/", page.url) }),
+      ),
+      infoView(route.id, ui.el),
+    ),
+  )
 const surfaceMotion = { enter: Motion.fadeIn({ duration: 300 }), exit: Motion.fadeOut({ duration: 260 }) }
-const sheetMotion = { enter: Motion.slideIn({ from: "bottom", distance: "18px", duration: 300 }), exit: Motion.fadeOut({ duration: 180 }) }
+const sheetMotion = {
+  enter: Motion.slideIn({ from: "bottom", distance: "18px", duration: 300 }),
+  exit: Motion.fadeOut({ duration: 180 }),
+}
 
 const loading = Page.screen<ViewTools>((_, { el }) => el("div", { class: "route-notice", role: "status" }, "Loading…"))
 const productSceneView = Page.template(productScene, (page, ui) => {
   const { el } = ui
   // The product drawn under the scene, by its own route's params.
-  const slug = Option.getOrUndefined(Option.map(Page.paramsOf(page.under, product), params => params.slug))
-  return el("section", { class: "sy-product-scene" },
+  const slug = Option.getOrUndefined(Option.map(Page.paramsOf(page.under, product), (params) => params.slug))
+  return el(
+    "section",
+    { class: "sy-product-scene" },
     productBackdrop(page.data, ui, slug),
     el("a", { class: "sy-product-dismiss", href: "/", tabindex: -1, "aria-hidden": "true", ref: closesProduct() }),
     // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
     el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
-    productCarousel(page.data, slug, ui))
+    productCarousel(page.data, slug, ui),
+  )
 })
 
-const productDetail = Page.template(product, (page, ui) =>
-  productView(page.data, page.url, ui))
+const productDetail = Page.template(product, (page, ui) => productView(page.data, page.url, ui))
 
 // Drawn when a route failed, in no level: its button is handed the app's own Panels.
 const error = Page.screen<ErrorViewProps<SupplyError>>()((page, ui) => {
   const { el } = ui
-  return el("section", { class: "route-notice", role: "alert" },
+  return el(
+    "section",
+    { class: "route-notice", role: "alert" },
     el("h1", { tabindex: -1, "data-router-focus": "" }, "Couldn’t open this page"),
     el("p", {}, page.error._tag === "LoadFailed" ? page.error.error.message : page.error.message),
     ui.option(page.retry, (retry) => el("button", { type: "button", on: { click: retry } }, "Try again")),
-    PanelButton(ui, { panel: "network", label: "Network lab" }), el("a", { href: "/" }, "Back to the store"))
+    PanelButton(ui, { panel: "network", label: "Network lab" }),
+    el("a", { href: "/" }, "Back to the store"),
+  )
 })
-const notFound = Page.screen<ViewTools>((_, { el }) => el("section", { class: "route-notice" },
-  el("h1", { tabindex: -1, "data-router-focus": "" }, "Page not found"), el("a", { href: "/" }, "Back to the store")))
+const notFound = Page.screen<ViewTools>((_, { el }) =>
+  el(
+    "section",
+    { class: "route-notice" },
+    el("h1", { tabindex: -1, "data-router-focus": "" }, "Page not found"),
+    el("a", { href: "/" }, "Back to the store"),
+  ),
+)
 
 const pageTitle = (heading: string) => `${heading} · Switchyard Supply`
 const catalogHead = <R extends typeof collection | typeof category>(route: R, kind: "collections" | "categories") =>
   Page.head(route, (page) => {
     const slug = (page.params as { readonly slug: string }).slug
-    const facet = page.data[kind].find(f => f.slug === slug)
+    const facet = page.data[kind].find((f) => f.slug === slug)
     return { title: pageTitle(facet?.name ?? (kind === "collections" ? "Collection not found" : "Category not found")) }
   })
 
