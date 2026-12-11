@@ -4,8 +4,9 @@ import type { Cart, Catalog } from "../domain/data"
 import { shell } from "../routes"
 import { BagDrawer, CatalogLayout, Panels, Theme } from "../services"
 import type { Panel } from "../services"
-import { catalogView, stickerView } from "../views/catalog.view"
-import { cartView } from "../views/detail.view"
+import { catalogView } from "../views/catalog.view"
+import { stickerView } from "../views/stickers.view"
+import { cartView } from "../views/cart.view"
 
 const brand = (el: Page.TemplateUI["el"]) =>
   el(
