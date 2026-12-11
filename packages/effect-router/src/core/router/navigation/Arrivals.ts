@@ -4,8 +4,8 @@ import { LoadDefect } from "../../errors"
 import type { RedirectLoop, ViewUnavailable } from "../../errors"
 import type { Redirect } from "../../route/Guards"
 import { redirectIn } from "../screen/Failures"
-import { redirectedAnew } from "../../../navigation/Navigation"
-import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
+import { redirectedAnew } from "../../Navigation"
+import type { Decision, NavigationRequest } from "../../Navigation"
 import type { CacheRead } from "../../store/Store"
 import { pathOf } from "../reads/Addresses"
 import { levelRead } from "../reads/BranchReads"
@@ -18,8 +18,6 @@ import { isScreen, loadedAgain, pageOf, sameLayouts } from "../screen/Parts"
 import * as ScreenViews from "../screen/ScreenViews"
 import type { Found, LayoutScreen, OriginErrorData, Source } from "../screen/State"
 import { EngineConfig } from "../Config"
-import { ScreenWork } from "../screen/ScreenWork"
-import { LastShown } from "../screen/Shown"
 import { ScreenState } from "../screen/Screens"
 import { ScreenDrawing } from "../screen/Drawing"
 import { NavigationOperations } from "./Operations"
@@ -65,9 +63,7 @@ export type Load = (pageForce: boolean) => Effect.Effect<ChainLoaded>
 
 export const make = Effect.fnUntraced(function*() {
   const { onScreenReads } = yield* EngineConfig
-  const { fibers: screenFibers } = yield* ScreenWork
-  const { shown } = yield* LastShown
-  const { now, publish, publishWith, publishFailure } = yield* ScreenState
+  const { now, publish, publishWith, publishFailure, screenFibers, shown } = yield* ScreenState
   const { loading, failed, nextScreen } = yield* ScreenNames
   const { prepare, show } = yield* ScreenDrawing
   const { settle } = yield* NavigationOperations

@@ -1,5 +1,5 @@
 import { Boolean as Bool, Deferred, Effect, Option, Scope } from "effect"
-import { Navigation } from "../../../navigation/Navigation"
+import { Navigation } from "../../Navigation"
 import type { NavigationId } from "../../Ids"
 import { isDecoded, matchChain } from "../../route/Route"
 import { detached } from "../../effect/services"

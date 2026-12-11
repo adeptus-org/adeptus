@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, FiberSet, Layer, Option, Result } from "effect"
 import { fromPorts } from "../../store/Store"
-import { ScreenWork } from "../screen/ScreenWork"
+import { ScreenState } from "../screen/Screens"
 import { KeyReads } from "./Loads"
 import { ScreenResources } from "../resources/Resources"
 import { ShippedAnswers } from "../firstscreen/Shipped"
@@ -40,7 +40,7 @@ export interface BranchRead {
 /** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
 export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
-  const { fibers: screenFibers } = yield* ScreenWork
+  const { screenFibers } = yield* ScreenState
   const { read } = yield* KeyReads
   const { startResources, bindResources, acceptRead, shownOver } = yield* ScreenResources
   const { first: shippedFirst } = yield* ShippedAnswers

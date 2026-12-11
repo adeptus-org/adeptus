@@ -10,7 +10,7 @@ import { envelopeOf, sourceKey, sourceReplaces } from "./Envelope"
 import type { Claims } from "./Envelope"
 import { listening } from "./Handlers"
 import * as Inputs from "./Inputs"
-import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo } from "../Navigation"
+import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo } from "../../core/Navigation"
 import * as Native from "./Native"
 import * as Scroll from "./Scroll"
 

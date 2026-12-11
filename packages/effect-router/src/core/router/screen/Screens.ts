@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, Iterable, Layer, Match as Matching, MutableRef, Option, Result, Scope, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, FiberSet, Iterable, Layer, Match as Matching, MutableRef, Option, Ref, Result, Scope, SubscriptionRef } from "effect"
 import { match } from "../../route/Route"
 import type { MountedRoute } from "../../route/Route"
 import { freezeState } from "./Freeze"
@@ -17,6 +17,10 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   // fiber, cannot do.
   const drawers = new Map<(state: State) => void, boolean>()
   const scope = yield* Scope.Scope
+  /** Background work behind the screen on display: interrupted when another screen takes its place. */
+  const screenFibers = yield* FiberSet.make<unknown, unknown>()
+  /** Which navigation took the screen last: an earlier navigation never takes it after. */
+  const shown = yield* Ref.make(0)
   /** What owns the app's work for the screen on display (`router.forScreen`): it lives
    * as long as that screen's id, through any update in place. Another screen gets an
    * owner of its own before anyone hears of it, so work started for it as soon as it
@@ -120,7 +124,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   const publishWith = (change: (state: State) => Option.Option<Partial<State>>) =>
     modify((state): Changed<void> => [undefined, change(state)])
   const publish = (patch: Partial<State>) => publishWith(() => Option.some(patch))
-  return { drawers, forScreen, ref, now, modify, publishWith, publish, publishFailure }
+  return { drawers, forScreen, screenFibers, shown, ref, now, modify, publishWith, publish, publishFailure }
 })
 
 export type Screens = Effect.Success<ReturnType<typeof make>>

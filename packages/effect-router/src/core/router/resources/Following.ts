@@ -1,6 +1,6 @@
 import { Context, Effect, FiberSet, Layer, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
-import { Navigation } from "../../../navigation/Navigation"
+import { Navigation } from "../../Navigation"
 import type { ScreenId } from "../../Ids"
 import { fromPorts } from "../../store/Store"
 import { boundResource } from "../../query/RouteQuery"
@@ -12,7 +12,6 @@ import type { Changed } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
 import type { Part, ScreenData } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
-import { ScreenWork } from "../screen/ScreenWork"
 import { Owners } from "../session/Owners"
 import { ScreenResources } from "./Resources"
 import { PendingChanges } from "../actions/PendingChanges"
@@ -21,8 +20,7 @@ import { KeysShown } from "./KeysShown"
 /** The store's changes, followed to the screen that shows their keys: a change reaches
  * it in place. */
 export const make = Effect.fnUntraced(function*() {
-  const { now, modify } = yield* ScreenState
-  const { fibers: screenFibers } = yield* ScreenWork
+  const { now, modify, screenFibers } = yield* ScreenState
   const { mounted, liveOwner, boundKeys } = yield* Owners
   const { visibleKey } = yield* KeysShown
   const { planBindings, startJobs } = yield* ScreenResources

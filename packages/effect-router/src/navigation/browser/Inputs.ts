@@ -2,7 +2,7 @@ import { Context, Effect, Layer } from "effect"
 import type { CommitMode } from "./BrowserMode"
 import type { Claims } from "./Envelope"
 import { handlerOf } from "./Handlers"
-import type { NavigationHandler } from "../Navigation"
+import type { NavigationHandler } from "../../core/Navigation"
 import { makeRunner } from "../Runner"
 import type { Runner } from "../Runner"
 

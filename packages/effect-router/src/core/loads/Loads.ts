@@ -53,8 +53,8 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
   // that waits for it would wait for ever, and the load ending with it.
   const endingLoads = MutableRef.make(0)
 
-  const start = <A>(key: string, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) =>
-    Effect.uninterruptible(Effect.gen(function*() {
+  const start = Effect.fnUntraced(
+    function*<A>(key: string, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) {
       const registered = yield* Deferred.make<void>()
       const begun = yield* begin
       // The loader can wake another fiber as its very first instruction. Publish
@@ -66,7 +66,9 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
       yield* Effect.when(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.sync(() => MutableRef.get(endingLoads) > 0))
       yield* Deferred.succeed(registered, undefined)
       return fiber
-    }))
+    },
+    Effect.uninterruptible,
+  )
 
   const awaitLoad = (key: string, fiber: Fiber.Fiber<Landed, unknown>, failureOwner: object | undefined): Effect.Effect<Landed, unknown> =>
     Effect.flatMap(Fiber.await(fiber), (exit) =>

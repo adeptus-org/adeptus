@@ -1,21 +1,17 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, FiberSet, Layer, MutableRef, Option, Ref } from "effect"
 import type { NavigationId } from "../../Ids"
 import type { ViewUnavailable } from "../../errors"
-import type { NavigationRequest } from "../../../navigation/Navigation"
+import type { NavigationRequest } from "../../Navigation"
 import { Renderer } from "../../Renderer"
 import type { Cause as ShowCause, Target } from "../../Renderer"
 import type { State } from "./State"
 import { ScreenState } from "./Screens"
-import { ScreenWork } from "./ScreenWork"
-import { LastShown } from "./Shown"
 
 // What the renderer is asked: the views a screen needs, got ready before it is
 // committed, and the screen itself, published as the renderer shows it.
 
 export const make = Effect.fnUntraced(function*() {
-  const { now, publishWith } = yield* ScreenState
-  const { fibers: screenFibers } = yield* ScreenWork
-  const { shown } = yield* LastShown
+  const { now, publishWith, screenFibers, shown } = yield* ScreenState
   const renderer = yield* Renderer
 
   /** What the renderer needs to draw a screen, got ready before it is committed. No

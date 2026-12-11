@@ -1,8 +1,8 @@
 import { Context, Effect, Exit, Fiber, FiberHandle, Layer, MutableRef, Option } from "effect"
 import type { Drawing } from "../DrawingNavigation"
 import { quiet, wrapInfo } from "./Envelope"
-import { abandoned } from "../Navigation"
-import type { Decision, NavigationKind, NavigationRequest, RouterInfo } from "../Navigation"
+import { abandoned } from "../../core/Navigation"
+import type { Decision, NavigationKind, NavigationRequest, RouterInfo } from "../../core/Navigation"
 import { HistoryRunner, ListenerInputs } from "./Inputs"
 
 // The decision a held navigation is waiting for, and who owns it: the event that

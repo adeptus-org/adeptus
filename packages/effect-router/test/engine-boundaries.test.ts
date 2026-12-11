@@ -22,7 +22,7 @@ describe("the router's engine", () => {
   const roots = new Set([join(engine, "Router.ts"), join(engine, "navigation/Navigations.ts")])
 
   it("knows the engine's pieces", () => {
-    expect(pieces.size).toBeGreaterThan(25)
+    expect(pieces.size).toBeGreaterThan(20)
     expect(pieces.has(join(engine, "resources/Resources.ts"))).toBe(true)
     expect(pieces.has(join(engine, "navigation/Commits.ts"))).toBe(true)
     // What the export check looks for: a tag, by its key.
@@ -30,7 +30,7 @@ describe("the router's engine", () => {
   })
 
   it("builds every piece of the engine only in its composition roots", () => {
-    expect(breaches(pieces, roots, new Set(["make", "layer", "firstLayer", "guarding", "registryLayer"]))).toEqual([])
+    expect(breaches(pieces, roots, new Set(["make", "layer", "guarding", "registryLayer"]))).toEqual([])
   })
 
   it("exports no engine service from any entry point of the package", async () => {

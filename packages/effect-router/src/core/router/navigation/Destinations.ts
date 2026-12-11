@@ -13,7 +13,7 @@ import { ScreenArrivals } from "./Arrivals"
 import { ChainReads } from "../reads/BranchReads"
 import type { NavigationId } from "../../Ids"
 import { RedirectLoop } from "../../errors"
-import type { Decision, NavigationRequest } from "../../../navigation/Navigation"
+import type { Decision, NavigationRequest } from "../../Navigation"
 import { address, dataKeyOf } from "../reads/Addresses"
 import type { Destination } from "./Arrivals"
 import { loadErrorOf, placementOf } from "../screen/Failures"
@@ -37,7 +37,7 @@ export const make = Effect.fnUntraced(function*() {
   const { forBranch } = yield* DestinationExpiries
   const { prepare } = yield* ScreenDrawing
   const commits = yield* CommitSteps
-  const redirectTo = yield* Redirecting
+  const { follow: redirectTo } = yield* Redirecting
   const arrivals = yield* ScreenArrivals
   const { loadChain } = yield* ChainReads
 

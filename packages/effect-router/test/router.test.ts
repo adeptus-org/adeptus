@@ -363,4 +363,15 @@ describe("Router over the memory backend", () => {
         yield* Effect.sleep("40 millis")
         expect(finished).toBe(false)
       })))
+
+  it("malformed URLs fail in the typed error channel instead of throwing defects", () =>
+    withRouter("/", (router) =>
+      Effect.gen(function*() {
+        const navError = yield* Effect.flip(router.navigate("http://[invalid"))
+        expect(navError._tag).toBe("NavigationAborted")
+        const form = new FormData()
+        form.set("intent", "save")
+        const submitError = yield* Effect.flip(router.submit("http://[invalid", form))
+        expect(submitError._tag).toBe("RouteNotFound")
+      })))
 })

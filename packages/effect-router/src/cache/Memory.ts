@@ -32,12 +32,9 @@ export const inspection = (cache: object): Option.Option<MemoryInspection> => Op
  *
  * `loads` tells which keys load now, which memory keeps while they do.
  */
-export const make = (loads: () => Pick<LoadSession, "loading" | "size">): Effect.Effect<
-  CacheShape,
-  never,
-  Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence
-> =>
-  Effect.gen(function*() {
+export const make = Effect.fnUntraced(function*(
+  loads: () => Pick<LoadSession, "loading" | "size">,
+): Effect.fn.Return<CacheShape, never, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence> {
     const clock = yield* Clock.Clock
     const scope = yield* Scope.Scope
     const kvs = yield* KeyValueStore.KeyValueStore
@@ -74,6 +71,8 @@ export const make = (loads: () => Pick<LoadSession, "loading" | "size">): Effect
       invalidate: (key) => Effect.suspend(() => service().invalidate(key)),
       version: (key) => Effect.suspend(() => service().version(key)),
       expire: (keys) => Effect.suspend(() => service().expire(keys)),
+      inspect: Effect.suspend(() => service().inspect ?? Effect.succeed([])),
+      dependentsOf: (names) => Effect.suspend(() => service().dependentsOf?.(names) ?? Effect.succeed([...names])),
       // Moved only to another session: two routers over one cache that follow one
       // session both hear its change, and the second finds it already the session's,
       // with what the first loaded for it.

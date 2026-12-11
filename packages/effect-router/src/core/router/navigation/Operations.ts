@@ -1,6 +1,7 @@
-import { Cause, Context, Deferred, Effect, Layer, MutableHashMap, MutableRef, Option, Result } from "effect"
+import { Cause, Context, Deferred, Effect, FiberSet, Layer, MutableHashMap, MutableRef, Option, Result } from "effect"
+import { detached } from "../../effect/services"
 import { NavigationAborted } from "../../errors"
-import type { RouterInfo } from "../../../navigation/Navigation"
+import type { RouterInfo } from "../../Navigation"
 import type { Committed, DocumentLoad, FailedNavigationState } from "../screen/State"
 
 /** What `router.navigate` waits for, by the token it sends with its navigation. */
@@ -17,6 +18,8 @@ export interface Operation {
  * still waiting when the router stops are told they were aborted. */
 export const make = Effect.fnUntraced(function*() {
   const tokens = MutableHashMap.empty<string, Operation>()
+  /** Work started from history/renderer callbacks, detached from the caller's span and ended with the router. */
+  const fork = yield* detached(FiberSet.makeRuntime<never>())
   yield* Effect.addFinalizer(() => Effect.forEach(MutableHashMap.values(tokens), (operation) =>
     Deferred.fail(operation.deferred, new NavigationAborted({ href: operation.href })), { discard: true }))
   const tokenCount = MutableRef.make(0)
@@ -68,7 +71,7 @@ export const make = Effect.fnUntraced(function*() {
     })
   const abortAttempt = (info: RouterInfo, href: string) =>
     settle(info, Result.fail(new NavigationAborted({ href })))
-  return { awaitOperation, redirect, settle, breakOperation, abortAttempt }
+  return { fork, awaitOperation, redirect, settle, breakOperation, abortAttempt }
 })
 
 export type Operations = Effect.Success<ReturnType<typeof make>>

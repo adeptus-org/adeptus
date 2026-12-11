@@ -1,9 +1,10 @@
 import { Context, Effect, Match, Option, Schema, Scope } from "effect"
 
 /**
- * The history the router moves through, as an Effect service: what the core asks of
- * it, and nothing of how it is kept. Its Layers are elsewhere: the browser's Navigation
- * API (`./Browser`) and an array in memory (`./Memory`), for tests and a server.
+ * The history the router moves through, as an Effect service port: what the core asks
+ * of it, and nothing of how it is kept. Its Layers live in `navigation/`: the browser's
+ * Navigation API (`navigation/browser/Browser`) and an array in memory
+ * (`navigation/Memory`), for tests and a server.
  */
 
 export const NavigationKind = Schema.Literals(["push", "replace", "reload", "traverse"])

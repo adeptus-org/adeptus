@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Match, MutableHashSet, MutableRef, Option, Predicate, Schema, Scope, Stream } from "effect"
+import { Context, Duration, Effect, Exit, Fiber, Layer, Match, MutableHashSet, MutableRef, Option, Predicate, Schema, Scope, Stream } from "effect"
 import type { AnyRoute, AsLayout } from "../core/route/Route"
 import type { SessionIdentity } from "../core/Session"
 import { none as CacheNone } from "../core/cache/Cache"
@@ -7,13 +7,14 @@ import { NoStoreSeen } from "../core/query/ReadPolicy"
 import { Loads } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 import * as Memory from "../navigation/Memory"
-import type { Navigation } from "../navigation/Navigation"
+import type { Navigation } from "../core/Navigation"
 import type { Definition } from "../dom/Definition"
 import { DEFAULT_STREAM_TIMEOUT, HTML } from "./document/DocumentResponse"
 import type { Personal } from "./document/DocumentResponse"
 import { respond } from "./document/RenderDocument"
 import { RenderIds } from "./document/RenderPayload"
 import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
+import * as RequestLifecycle from "./RequestLifecycle"
 import { DocumentShell } from "./document/Shell"
 import type { ViewRenderer } from "../dom/DomView"
 import type { HandlerOptions } from "./HandlerOptions"
@@ -108,41 +109,8 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
   const told = MutableHashSet.empty<string>()
   return Effect.fnUntraced(function*(request: Request) {
     const nonce = nonceFor(options.scriptNonce, request)
-    const scope = yield* Scope.make()
-    // The router of the render, in a scope of its own: closing the request stops it,
-    // so nothing makes it load again (a key made old in a finalizer) while the
-    // request's services go.
-    const routerScope = yield* Scope.fork(scope)
-    // The loads under way in the request's store use what its guards and its
-    // `requestLayer` gave. Closing the request, once, whatever says so first (the body
-    // ending or cancelled, an abort, the backstop, an error), stops the router and
-    // ends those loads at the same time: what the router follows (a session's
-    // identity, a guard run again) may be waiting on one of them, and would wait for
-    // ever for the other. Then it ends whatever load started meanwhile (interrupted,
-    // and awaited, finalizers included, also those another load replaced or a
-    // finalizer started), and releases the services, in the order they were
-    // acquired: the guards', the `requestLayer`'s, and the store last, still there for
-    // their own finalizers; this last also if what came before failed. A second
-    // signal waits for it, and gets how it ended, a failure included.
-    const loads = MutableRef.make<Effect.Effect<void>>(Effect.void)
-    const endLoads = Effect.suspend(() => MutableRef.get(loads))
-    const drain = Effect.all([
-      Effect.exit(Scope.close(routerScope, Exit.void)),
-      Effect.exit(endLoads),
-    ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll), Effect.ensuring(endLoads))
-    // The first signal claims the close (a Deferred is completed once); every other
-    // waits for how that close ended.
-    const claimed = yield* Deferred.make<void>()
-    const closed = yield* Deferred.make<void>()
-    const close = (exit: Exit.Exit<unknown, unknown>) =>
-      Effect.uninterruptible(Effect.flatMap(Deferred.succeed(claimed, undefined), (first) =>
-        Bool.match(first, {
-          onFalse: () => Deferred.await(closed),
-          onTrue: () => Effect.onExit(
-            Effect.ensuring(drain, Scope.close(scope, exit)),
-            (result) => Effect.asVoid(Deferred.done(closed, result)),
-          ),
-        })))
+    const lifecycle = yield* RequestLifecycle.make
+    const { scope, routerScope, drain, close } = lifecycle
     const privateRead = MutableRef.make(false)
     const prepare = Effect.gen(function*() {
       // A child MemoMap can reuse its parent's Store. Private layers need a new root.
@@ -155,7 +123,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // built over, and so released last, after the services it gave.
       const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
       const store = Context.get(local, Loads)
-      MutableRef.set(loads, store.interruptLoads)
+      lifecycle.setEndLoads(store.interruptLoads)
       const reply = respond(app, options, request, routerScope, told, nonce)
       return yield* Option.match(Option.fromNullishOr(options.requestLayer), {
         onNone: () => Effect.provide(reply, local),
@@ -219,21 +187,8 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
             Stream.onExit(close),
           )
           const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), { signal: request.signal })
-          // The backstop: a body nobody reads, cancels or aborts (a response dropped by a
-          // middleware, say) would hold the request's scope forever. Armed now, not at the
-          // first read. Outside the scope it closes, so closing it never waits on itself.
           const lifetime = Duration.times(Duration.fromInputUnsafe(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT), 2)
-          const backstop = yield* Effect.forkDetach(
-            Effect.andThen(
-              Effect.sleep(lifetime),
-              Effect.uninterruptible(Effect.andThen(
-                Effect.logWarning("A streamed response outlived its lifetime; its request scope is closed."),
-                close(Exit.interrupt()),
-              )),
-            ),
-            { uninterruptible: false },
-          )
-          yield* Scope.addFinalizer(scope, Effect.sync(() => backstop.interruptUnsafe()))
+          yield* lifecycle.armBackstop(lifetime)
           return new Response(readable, { status: streamed.status, headers: withDefaults(headers, { ...PRIVATE, ...HTML }) })
         })),
         Match.exhaustive,

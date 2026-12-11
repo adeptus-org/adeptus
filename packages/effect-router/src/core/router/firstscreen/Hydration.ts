@@ -13,7 +13,7 @@ import { branchOf, queryAt, queryTags } from "../reads/Queries"
 import type { Hydrate } from "./Shipped"
 import type { Found } from "../screen/State"
 import { EngineConfig } from "../Config"
-import { SessionNow } from "../session/Identity"
+import { Lifetimes } from "../session/Generations"
 import { ShippedAnswers } from "./Shipped"
 
 // What a server's render shipped for the first screen: each entry its layouts and
@@ -24,7 +24,7 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>)
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
   const { routes, initialUrl } = yield* EngineConfig
-  const { identity } = yield* SessionNow
+  const { identity } = yield* Lifetimes
   const { accept, acceptFailure, decide, first, reserve, arrive, releaseReserved } = yield* ShippedAnswers
 
   /** A resource of a level whose data was shipped: adopted too, if it came fresh with it. */

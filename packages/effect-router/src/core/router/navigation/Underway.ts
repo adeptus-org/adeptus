@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Match as Matching, MutableRef } from "effect"
 import { NavigationId } from "../../Ids"
-import type { Decision } from "../../../navigation/Navigation"
+import type { Decision } from "../../Navigation"
 
 // Navigations in the order they started, and those still under way: from their
 // decision until they are drawn, abandoned or given up. The router's own count; the

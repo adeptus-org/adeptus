@@ -14,8 +14,10 @@ export const owned = <A, E>(owner: Scope.Scope, task: Effect.Effect<A, E>) =>
 
 /** The router's generations, each a scope under the router's own: the current one
  * ready at once, and a new one made for each change of session. */
-export const make = Effect.fnUntraced(function*() {
+export const make = Effect.fnUntraced(function*(initialIdentity = "") {
   const scope = yield* Scope.Scope
+  /** Whose data the router draws now: the app's session, as the router last followed it. */
+  const identity = MutableRef.make(initialIdentity)
   const newGeneration: Effect.Effect<Generation> = Effect.gen(function*() {
     return {
       scope: yield* Scope.fork(scope, "parallel"),
@@ -26,7 +28,7 @@ export const make = Effect.fnUntraced(function*() {
   const generations = MutableRef.make(yield* newGeneration)
   const generation = () => MutableRef.get(generations)
   yield* Deferred.succeed(generation().ready, undefined)
-  return { generations, generation, newGeneration }
+  return { identity, generations, generation, newGeneration }
 })
 
 export type Generations = Effect.Success<ReturnType<typeof make>>
@@ -34,4 +36,4 @@ export type Generations = Effect.Success<ReturnType<typeof make>>
 /** The router's generations: the work of the session on display, and a new one for the next. */
 export class Lifetimes extends Context.Service<Lifetimes, Generations>()("effect-router/router/Lifetimes") {}
 
-export const layer = Layer.effect(Lifetimes, make())
+export const layer = (initialIdentity = "") => Layer.effect(Lifetimes, make(initialIdentity))

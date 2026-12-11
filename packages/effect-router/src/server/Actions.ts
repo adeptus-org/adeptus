@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Data, Effect, Match, Option, Predicate, Record as Rec, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Effect, Match, Option, Predicate, Record as Rec, Result, Schema } from "effect"
 import type { Context, Scope } from "effect"
 import { InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType } from "../core/route/FormAction"
@@ -59,17 +59,6 @@ function ownedBy<Rt extends AnyRoute>(at: GuardedAddress, route: Rt): at is Guar
 const problem = (message: string, status: number) => new Response(message, {
   status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "private, no-store" },
 })
-
-/** A submission answered before its action gives an answer of its own: the response it ends with. */
-class Answered extends Data.TaggedError("Answered")<{ readonly response: Response }> {}
-const answered = (response: Response) => new Answered({ response })
-const refuse = (message: string, status: number) => answered(problem(message, status))
-/** Goes on when `ok`; otherwise the submission ends with `answer`. */
-const require = (ok: boolean, answer: () => Answered): Effect.Effect<void, Answered> =>
-  Bool.match(ok, { onTrue: () => Effect.void, onFalse: () => Effect.fail(answer()) })
-/** The response a submission ends with, answered early or not. */
-const settled = <R>(submission: Effect.Effect<Response, Answered, R>): Effect.Effect<Response, never, R> =>
-  Effect.catchTag(submission, "Answered", ({ response }) => Effect.succeed(response))
 const json = (tag: "Success" | "Failure", value: unknown, status: number) =>
   new Response(JSON.stringify({ _tag: tag, value }), {
     status, headers: { "content-type": actionMediaType, "cache-control": "private, no-store", vary: "Accept, Cookie" },
@@ -102,21 +91,19 @@ export const bind = <Rt extends AnyRoute, I extends Schema.Codec<unknown, Action
 ): Binding<Exclude<R, GivesOf<Rt>>> => {
   const form = { [contractOf]: definition[contractOf], input: definition.input, success: definition.success, error: definition.error }
   return new Binding(route, intent, form,
-    (at: GuardedAddress, enhanced: boolean) => settled(Effect.gen(function*() {
-      const owned = yield* Effect.fromOption(
-        Option.liftPredicate(at, (candidate) => ownedBy(candidate, route)),
-        () => refuse("Form bound to a different route", 500),
-      )
-      const values = formFields(owned.formData)
+    Effect.fnUntraced(function*(at: GuardedAddress, enhanced: boolean) {
+      if (!ownedBy(at, route)) return problem("Form bound to a different route", 500)
+      const values = formFields(at.formData)
       const fields = options.fields ?? []
-      const input = yield* Schema.decodeUnknownEffect(form.input, { errors: "all" })(values).pipe(
-        Effect.mapError((failure) => answered(Bool.match(enhanced, {
+      const decoded = yield* Effect.result(Schema.decodeUnknownEffect(form.input, { errors: "all" })(values))
+      if (Result.isFailure(decoded)) {
+        return Bool.match(enhanced, {
           onTrue: () => problem("Invalid form fields", 422),
-          onFalse: () => invalid(owned.request, intent, values, fields, validationIssues(failure.issue).flatMap((issue) => issue.path.slice(0, 1))),
-        }))),
-      )
-      const { match: { params, search }, request, formData } = owned
-      const context: Context.Context<GivesOf<Rt>> = owned.context
+          onFalse: () => invalid(at.request, intent, values, fields, validationIssues(decoded.failure.issue).flatMap((issue) => issue.path.slice(0, 1))),
+        })
+      }
+      const { match: { params, search }, request, formData } = at
+      const context: Context.Context<GivesOf<Rt>> = at.context
       // The action's own error, as the response a refused submission gets.
       const refusal = (error: E["Type"]): Effect.Effect<Response> => {
         const status = options.errorStatus?.(error) ?? 422
@@ -127,14 +114,13 @@ export const bind = <Rt extends AnyRoute, I extends Schema.Codec<unknown, Action
           Match.orElse(() => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(error).pipe(Effect.orDie), (value) => json("Failure", value, status))),
         )
       }
-      const success = yield* Effect.provide(run({ params, search, request, formData, input }), context).pipe(
-        Effect.catch((error) => Effect.flatMap(refusal(error), (response) => Effect.fail(answered(response)))),
-      )
+      const outcome = yield* Effect.result(Effect.provide(run({ params, search, request, formData, input: decoded.success }), context))
+      if (Result.isFailure(outcome)) return yield* refusal(outcome.failure)
       return yield* Bool.match(enhanced, {
-        onTrue: () => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(success).pipe(Effect.orDie), (value) => json("Success", value, 200)),
+        onTrue: () => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(outcome.success).pipe(Effect.orDie), (value) => json("Success", value, 200)),
         onFalse: () => Effect.succeed(redirect(options.redirect ?? request.url, request)),
       })
-    })))
+    }))
 }
 
 /** Native forms carry Origin. A same-origin Fetch Metadata header or Referer also works for hosts that omit it. */
@@ -164,17 +150,26 @@ export const handler = <Routes extends AnyRoute, Services, Reads, R>(tree: Route
     actions.set(binding.intent, binding)
     registered.set(binding.route, actions)
   }
-  const dispatch = (request: Request) => settled(Effect.gen(function*() {
-    yield* require(request.method === "POST", () => answered(new Response(null, { status: 405, headers: { allow: "POST" } })))
-    yield* require(sameOrigin(request), () => refuse("Cross-origin submission refused", 403))
+  const dispatch = Effect.fn("ServerActions.dispatch")(function*(request: Request) {
+    if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } })
+    if (!sameOrigin(request)) return problem("Cross-origin submission refused", 403)
     const url = new URL(request.url)
-    const { layouts, page } = yield* Effect.fromOption(yield* addressChain(rootsOf(tree), url), () => refuse("Unknown route", 404))
-    const decoded = yield* Effect.fromOption(Option.liftPredicate(page, isDecoded), () => refuse("Invalid address", 400))
-    const formData = yield* Effect.tryPromise({ try: () => request.formData(), catch: () => refuse("Invalid form data", 400) })
-    const intent = yield* Effect.fromOption(intentOf(formData), () => refuse("Missing action", 400))
-    const branch = [...layouts, decoded]
-    const at = yield* Effect.fromOption(Arr.findLast(branch, (entry) => Object.hasOwn(entry.route.actionsOf, intent)), () => refuse("Unknown action", 404))
-    const binding = yield* Effect.fromOption(Option.fromNullishOr(registered.get(at.route.descriptor)?.get(intent)), () => refuse("Unknown action", 404))
+    const chain = yield* addressChain(rootsOf(tree), url)
+    if (Option.isNone(chain)) return problem("Unknown route", 404)
+    const { layouts, page } = chain.value
+    if (!isDecoded(page)) return problem("Invalid address", 400)
+    const body = yield* Effect.result(Effect.tryPromise({ try: () => request.formData(), catch: () => undefined }))
+    if (Result.isFailure(body)) return problem("Invalid form data", 400)
+    const formData = body.success
+    const intentOpt = intentOf(formData)
+    if (Option.isNone(intentOpt)) return problem("Missing action", 400)
+    const intent = intentOpt.value
+    const branch = [...layouts, page]
+    const found = Arr.findLast(branch, (entry) => Object.hasOwn(entry.route.actionsOf, intent))
+    if (Option.isNone(found)) return problem("Unknown action", 404)
+    const at = found.value
+    const binding = registered.get(at.route.descriptor)?.get(intent)
+    if (binding === undefined) return problem("Unknown action", 404)
     const context = yield* Effect.context<GuardServicesOf<Routes> | R | Scope.Scope | Ports>()
     // A layout action inherits the same guards and services as its enhanced submission.
     const guarded = yield* runGuards(branch.slice(0, branch.indexOf(at) + 1), url, context)
@@ -187,7 +182,7 @@ export const handler = <Routes extends AnyRoute, Services, Reads, R>(tree: Route
       })),
       Open: ({ context }) => binding[execute]({ match: at, context, formData, request }, enhanced),
     })
-  })).pipe(Effect.withSpan("ServerActions.dispatch"))
+  })
   return (request: Request) => runRequest(request, dispatch(request)).pipe(
     Effect.provideService(CurrentTree, Option.some(tree)),
     Effect.catchCause(cause => Bool.match(Cause.hasInterruptsOnly(cause), {

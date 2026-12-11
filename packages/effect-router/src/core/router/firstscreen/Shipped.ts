@@ -1,6 +1,5 @@
 import { Boolean as Bool, Clock, Context, Deferred, Effect, Layer, Match as Matching, Option, Schema } from "effect"
 import type { Stream } from "effect"
-import { orSettle, settled, settleWhen } from "../../effect/Settled"
 import { LoadDefect, LoadFailed } from "../../errors"
 import type { RouteId } from "../../Ids"
 import type { Metadata } from "../../query/Query"
@@ -90,27 +89,25 @@ export const make = Effect.fnUntraced(function*() {
     const at = Math.min(now, Option.getOrElse(received.receivedAt, () => now))
     const usable = () => current() && remainingAt(received.entry.lifetime, at, clock.currentTimeMillisUnsafe()).usableFor !== 0
     type Taken = { readonly value: unknown; readonly kept: boolean; readonly at: number }
-    const nothing = () => Effect.succeed(Option.none<Taken>())
     /** Still at the version it had, and its answer still usable. */
     const unchanged = Effect.map(store.version(key), (now) => usable() && now === version)
-    return yield* settled(Effect.gen(function*() {
-      const one = yield* orSettle(yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw), nothing)
-      yield* settleWhen(!(yield* unchanged), nothing)
-      yield* settleWhen(!(yield* claimSnapshot(store, key, asked.source.definition.success)) || !usable(), nothing)
-      const put = yield* store.adopt(key, one, {
-        lifetime: received.entry.lifetime,
-        receivedAt: at,
-        schema: asked.source.definition.success,
-        tags: queryTags(asked),
-        ifVersion: version,
-        builtFrom: received.entry.builtFrom,
-      })
-      // Not taken, and nothing written since: the cache keeps nothing. The value is
-      // still the render's answer, as it came.
-      // Its lifetime counts from when the page received it.
-      const taken = put ? usable() : yield* unchanged
-      return Option.some<Taken>({ value: one, kept: put, at }).pipe(Option.filter(() => taken))
-    }))
+    const one = yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw)
+    if (Option.isNone(one)) return Option.none<Taken>()
+    if (!(yield* unchanged)) return Option.none<Taken>()
+    if (!(yield* claimSnapshot(store, key, asked.source.definition.success)) || !usable()) return Option.none<Taken>()
+    const put = yield* store.adopt(key, one.value, {
+      lifetime: received.entry.lifetime,
+      receivedAt: at,
+      schema: asked.source.definition.success,
+      tags: queryTags(asked),
+      ifVersion: version,
+      builtFrom: received.entry.builtFrom,
+    })
+    // Not taken, and nothing written since: the cache keeps nothing. The value is
+    // still the render's answer, as it came.
+    // Its lifetime counts from when the page received it.
+    const taken = put ? usable() : yield* unchanged
+    return Option.some<Taken>({ value: one.value, kept: put, at }).pipe(Option.filter(() => taken))
   })
   /** An entry of the first screen: put in the cache, or, by a cache that keeps nothing,
    * taken as the render's one answer for the first decision, as its `no-store` data is. */

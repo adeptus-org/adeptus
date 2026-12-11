@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option } from "effect"
-import { Navigation } from "../../../navigation/Navigation"
+import { Navigation } from "../../Navigation"
 import { dataKeyOf } from "../reads/Addresses"
 import { keepShown, reportBackground } from "../Background"
 import * as RefreshReads from "./RefreshReads"

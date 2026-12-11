@@ -1,8 +1,8 @@
 import { Boolean as Bool, Context, Effect, Layer, Option } from "effect"
 import { DrawingNavigation } from "../DrawingNavigation"
 import type { Drawing } from "../DrawingNavigation"
-import { isCommit } from "../Navigation"
-import type { Decision, Redirect } from "../Navigation"
+import { isCommit } from "../../core/Navigation"
+import type { Decision, Redirect } from "../../core/Navigation"
 import { HistoryRunner } from "./Inputs"
 import { ScrollPositions } from "./Scroll"
 

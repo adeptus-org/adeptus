@@ -1,18 +1,16 @@
 import { Context, Effect, Layer } from "effect"
 import { NavigationAborted } from "../../errors"
-import { Navigation } from "../../../navigation/Navigation"
-import type { RouterInfo } from "../../../navigation/Navigation"
+import { Navigation } from "../../Navigation"
+import type { RouterInfo } from "../../Navigation"
 import { address } from "../reads/Addresses"
 import type { Committed } from "../screen/State"
-import { HistoryWork } from "./HistoryWork"
 import { NavigationOperations } from "./Operations"
 
 // What the router asks the history to move to: a navigation it will decide, or a
 // fragment of the screen on display, which it never decides.
 
 export const make = Effect.fnUntraced(function*() {
-  const { fork } = yield* HistoryWork
-  const { abortAttempt } = yield* NavigationOperations
+  const { fork, abortAttempt } = yield* NavigationOperations
   const backend = yield* Navigation
 
   /** Starts a navigation the history hands back to be decided. One it aborts is told. */

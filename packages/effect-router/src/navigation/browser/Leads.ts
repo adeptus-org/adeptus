@@ -1,6 +1,6 @@
 import { Option } from "effect"
-import { changesFragment } from "../Navigation"
-import type { NavigationHandler, NavigationRequest, Redirect } from "../Navigation"
+import { changesFragment } from "../../core/Navigation"
+import type { NavigationHandler, NavigationRequest, Redirect } from "../../core/Navigation"
 
 // A redirect, as a history that holds the navigation carries it out: the navigation it
 // holds goes on to where the redirect leads, instead of being cancelled and made anew.
