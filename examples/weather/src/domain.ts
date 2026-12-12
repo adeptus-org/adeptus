@@ -1,8 +1,13 @@
 import { Schema } from "effect"
 
-export type TempUnit = "C" | "F"
+export const TempUnit = Schema.Literals(["C", "F"])
+export type TempUnit = typeof TempUnit.Type
 
-export type Atmosphere = "clear-day" | "clear-night" | "cloudy" | "rain" | "storm" | "snow" | "fog"
+export const Atmosphere = Schema.Literals(["clear-day", "clear-night", "cloudy", "rain", "storm", "snow", "fog"])
+export type Atmosphere = typeof Atmosphere.Type
+
+export const ForecastTab = Schema.Literals(["hourly", "daily", "air"])
+export type ForecastTab = typeof ForecastTab.Type
 
 export interface CityMeta {
   readonly slug: string

@@ -29,6 +29,11 @@ export type TabSummary = typeof TabSummary.Type
 /** Live inspection snapshot of a mounted `Page.component` ancestor of the picked element. */
 export const PickedComponentInfo = Schema.Struct({
   handleId: Schema.String,
+  identity: Schema.optionalKey(Schema.Struct({
+    kind: Schema.Literals(["key", "position"]),
+    value: Schema.String,
+    local: Schema.Boolean,
+  })),
   uses: Schema.Array(Schema.String),
   props: Schema.Unknown,
   originalProps: Schema.optionalKey(Schema.Unknown),

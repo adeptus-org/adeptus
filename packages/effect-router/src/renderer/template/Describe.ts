@@ -16,7 +16,8 @@ import { InvalidTemplate } from "./errors"
 import { AttributeName, heardBy, TagName } from "./Description"
 import type { Described, Description, ElementDescription, TextDescription } from "./Description"
 import { componentRegions, liveNodes, pageResources, Region } from "./Nodes"
-import type { Attributes, TemplateElement, TemplateNode } from "./Nodes"
+import { definitionOf, identify, matchingParent, positionOf, resolveRoot, type Position, type Prior } from "./Identity"
+import type { Attributes, TemplateNode, TemplateRoot } from "./Nodes"
 import { componentDescriptionMeta, componentTemplateMeta, regionDescriptionMeta, templateDescriptionMeta, templateTemplateMeta } from "./Inspect"
 import type { RegionOverrideMode } from "../../core/inspector/Inspector"
 
@@ -42,6 +43,8 @@ const sameState = (a: State, b: State): boolean => a === b || (a._tag === b._tag
  * that render (what its regions' ids begin with), and the branches it may keep. */
 export interface Writing {
   readonly inspecting?: boolean
+  /** An HTML-only write never reconciles a prior mount. */
+  readonly server?: boolean
   readonly render: Option.Option<RenderId>
   readonly prefix: string
   readonly cache: Option.Option<BranchCache>
@@ -116,24 +119,42 @@ const refusedIn: { readonly [W in Exclude<Within, "page">]: InvalidTemplate["rea
   component: "RegionInComponent",
 }
 
-export const describe = (root: TemplateElement<unknown, unknown>, writing: Writing): Result.Result<Described, InvalidTemplate> => {
+export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing, previous?: Prior, index: Position = 0): Result.Result<Described, InvalidTemplate> => {
   const occurrences = MutableHashMap.empty<string, number>()
   const regions: Array<RegionWriter<InvalidTemplate>> = []
   const used = new Set<RegionId>()
   const regionIds = new Map<Region<unknown, unknown>, RegionId>()
   const preservedForLive = writing.preservedRegions ?? regionIds
 
-  const visitAll = (nodes: ReadonlyArray<TemplateNode<unknown, unknown>>, within: Within): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
-    Result.map(Result.all(nodes.map((node) => visit(node, within))), (each) => joined(each.flat()))
+  const visitAll = (
+    nodes: ReadonlyArray<TemplateNode<unknown, unknown>>, within: Within, parent?: Prior, prefix?: Position,
+  ): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
+    Result.flatMap(Result.all(nodes.map((node, i) =>
+      visit(node, within, parent, prefix === undefined ? i : prefix + "." + i))), (each) => {
+        const children = each.flat()
+        let keys: Set<string> | undefined
+        for (const child of children) {
+          const key = child._tag === "Element" ? child.attributes["data-router-key"] : undefined
+          if (key === undefined) continue
+          keys ??= new Set<string>()
+          if (keys.has(key)) return Result.fail(invalid("DuplicateKey", key))
+          keys.add(key)
+        }
+        return Result.succeed(joined(children))
+      })
 
-  const element = (node: TemplateElement<unknown, unknown>, within: Within): Result.Result<ElementDescription, InvalidTemplate> => {
+  const element = (
+    source: TemplateRoot<unknown, unknown>, within: Within, prior: Prior | undefined, slot: Position,
+  ): Result.Result<ElementDescription, InvalidTemplate> => {
+    const { node, definition, key, position, owner } = resolveRoot(source, slot, prior)
+    const before = matchingParent(prior, node, position)
     const live = Option.fromNullishOr(liveNodes.get(node))
     const cmpMeta = Bool.match(writing.inspecting === true, {
       onTrue: () => Option.fromNullishOr(componentTemplateMeta.get(node)),
       onFalse: () => Option.none(),
     })
     const tplMeta = Bool.match(writing.inspecting === true, {
-      onTrue: () => Option.fromNullishOr(templateTemplateMeta.get(node)),
+      onTrue: () => Option.fromNullishOr(templateTemplateMeta.get(source)),
       onFalse: () => Option.none(),
     })
     // What a component that follows refs draws is the component's, wherever it is.
@@ -142,7 +163,7 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
       onFalse: (): Within => within,
     })
     return Result.flatMap(
-      Result.all({ tag: decodeTag(node.tag), attributes: attributesOf(node.attrs), children: visitAll(node.children, inside) }),
+      Result.all({ tag: decodeTag(node.tag), attributes: attributesOf(node.attrs), children: visitAll(node.children, inside, before) }),
       ({ tag, attributes, children }) =>
         Result.tap(
           Result.liftPredicate(
@@ -157,8 +178,8 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
               // while preserving any page-projected `ui.stream` regions untouched.
               live: Option.getOrUndefined(Option.map(live, (component) => ({
                 follows: component.follows,
-                again: () => Result.map(
-                  describe(component.again(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }),
+                again: (prior?: Prior) => Result.map(
+                  describe(component.again(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }, prior, slot),
                   (described) => described.node,
                 ),
               }))),
@@ -167,6 +188,7 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
             () => invalid("VoidChildren", tag),
           ),
           (described) => {
+            if (!writing.server) identify(described, { definition, host: node[definitionOf], key, position, token: owner })
             Option.match(cmpMeta, {
               onNone: () => {},
               onSome: (meta) => {
@@ -180,8 +202,8 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
                   resetProps: meta.resetProps,
                   getFollows: meta.getFollows,
                   setFollow: meta.setFollow,
-                  again: () => Result.map(
-                    describe(meta.drawAgain(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }),
+                  again: (prior?: Prior) => Result.map(
+                    describe(meta.drawAgain(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }, prior, slot),
                     (next) => next.node,
                   ),
                 })
@@ -199,8 +221,8 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
                   resetData: meta.resetData,
                   getParams: meta.getParams,
                   getSearch: meta.getSearch,
-                  again: () => Result.map(
-                    describe(meta.drawAgain(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }),
+                  again: (prior?: Prior) => Result.map(
+                    describe(meta.drawAgain(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }, prior, slot),
                     (next) => next.node,
                   ),
                 })
@@ -211,7 +233,7 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
     )
   }
 
-  const region = (node: Region<unknown, unknown>): Result.Result<ElementDescription, InvalidTemplate> => {
+  const region = (node: Region<unknown, unknown>, parent: Prior | undefined, slot: Position): Result.Result<ElementDescription, InvalidTemplate> => {
     const name = node.name
     if (!node.belongsTo(pageResources.get(root))) return Result.fail(invalid("UnknownResource", name))
     const state = node.state
@@ -220,7 +242,10 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
     const id = RegionId.make([...Option.toArray(Option.liftPredicate(writing.prefix, (prefix) => prefix !== "")), `r${occurrence}-${encodeURIComponent(name)}`].join("/"))
     used.add(id)
     regionIds.set(node, id)
-    const branch = (child: TemplateNode<unknown, unknown>) => visitAll([child], "region")
+    const place = positionOf(node.attrs.key, slot)
+    const old = parent?.child(place)
+    const before = old?.node.attributes["data-router-region"] === id ? old : undefined
+    const branch = (child: TemplateNode<unknown, unknown>) => visitAll([child], "region", before)
     regions.push({ name, id, html: (next) => Effect.flatMap(node.patch(next), (child) =>
       Effect.fromResult(Result.map(branch(child), (children) => children.map((desc) => htmlOf(desc)).join("")))) })
     const kept = Option.filter(
@@ -236,10 +261,11 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
       }),
     })
     return Result.flatMap(
-      element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, ...regionAttributes(writing.render, id, state._tag) }, children: [] }, "region"),
+      element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, ...regionAttributes(writing.render, id, state._tag) }, children: [] }, "region", undefined, slot),
       (wrapper) =>
         Result.map(children, (drawn) => {
           const described: ElementDescription = { ...wrapper, children: drawn }
+          if (!writing.server) identify(described, { position: place })
           if (writing.inspecting === true) {
             regionDescriptionMeta.set(described, {
               regionId: id,
@@ -289,21 +315,22 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
     )
   }
 
-  const preservedRegion = (node: Region<unknown, unknown>, id: RegionId): Result.Result<ElementDescription, InvalidTemplate> =>
+  const preservedRegion = (node: Region<unknown, unknown>, id: RegionId, slot: Position): Result.Result<ElementDescription, InvalidTemplate> =>
     Result.map(
-      element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, "data-router-region": id }, children: [] }, "region"),
+      element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, "data-router-region": id }, children: [] }, "region", undefined, slot),
       (wrapper) => ({ ...wrapper, children: [], preserveChildren: true }),
     )
 
-  const visit = (node: TemplateNode<unknown, unknown>, within: Within): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
+  const visit = (node: TemplateNode<unknown, unknown>, within: Within, parent: Prior | undefined, slot: Position): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
     Match.valueTags(node, {
       Text: (text) => Result.succeed([{ _tag: "Text" as const, text: text.text }]),
-      Fragment: (fragment) => visitAll(fragment.children, within),
-      Element: (el) => Result.map(element(el, within), (described) => [described]),
+      Fragment: (fragment) => visitAll(fragment.children, within, parent, slot),
+      Element: (el) => Result.map(element(el, within, parent?.child(positionOf(el.attrs.key, slot)), slot), (described) => [described]),
+      Component: (component) => Result.map(element(component, within, parent?.child(positionOf(component.key, slot)), slot), (described) => [described]),
       Region: (inner) => {
         const preservedId = writing.preservedRegions?.get(inner)
         if (preservedId !== undefined) {
-          return Result.map(preservedRegion(inner, preservedId), (described) => [described])
+          return Result.map(preservedRegion(inner, preservedId, slot), (described) => [described])
         }
         if (within === "region") {
           return Result.fail(invalid(refusedIn.region, inner.name))
@@ -311,11 +338,11 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
         if (within === "component" && componentRegions.has(inner)) {
           return Result.fail(invalid(refusedIn.component, inner.name))
         }
-        return Result.map(region(inner), (described) => [described])
+        return Result.map(region(inner, parent, slot), (described) => [described])
       },
     })
 
-  return Result.map(element(root, "page"), (node) => {
+  return Result.map(element(root, "page", previous, index), (node) => {
     // A region no longer drawn takes its kept branch with it.
     for (const cache of Option.toArray(writing.cache)) {
       for (const id of Array.from(MutableHashMap.keys(cache)).filter((one) => !used.has(one))) MutableHashMap.remove(cache, id)

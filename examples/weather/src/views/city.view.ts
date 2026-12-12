@@ -1,6 +1,6 @@
 import { Accordion, SegmentedControl, Slider, Tabs, Tooltip, type TooltipHandle } from "effect-router-ui"
 import type { Child } from "effect-router/renderer/template"
-import { Effect } from "effect"
+import { Option } from "effect"
 import { Navigator, Page } from "effect-router/web"
 import { atmosphereCanvasRef } from "../canvas/atmosphere"
 import { tempCurveRef } from "../canvas/curve"
@@ -13,10 +13,12 @@ import {
   type Atmosphere,
   type CityWeather,
   type DailyPoint,
+  type ForecastTab,
   type HourlyPoint,
 } from "../domain"
-import { city, cityLayout, overview, type ForecastTab } from "../routes"
-import { CityStudioUi, WeatherPrefs, type AtmosphereOverride } from "../services"
+import { city, cityLayout, overview } from "../routes"
+import { CityControls } from "../controls"
+import { CityStudio, WeatherPrefs, type AtmosphereOverride } from "../services"
 import { weatherGlyph } from "./icons"
 import { linkPendingRef } from "./link-pending"
 
@@ -28,6 +30,7 @@ const ATMOSPHERE_OPTIONS: ReadonlyArray<{ readonly value: AtmosphereOverride; re
   { value: "clear-day", label: "Sol" },
   { value: "clear-night", label: "Noche" },
   { value: "fog", label: "Niebla" },
+  { value: "cloudy", label: "Nubes" },
 ]
 
 const atmosphereLabel = (mode: Atmosphere): string => {
@@ -45,29 +48,29 @@ const atmosphereLabel = (mode: Atmosphere): string => {
 const AtmosphereSimulatorBar = Page.component(
   {
     name: "AtmosphereSimulatorBar",
-    uses: { studio: CityStudioUi },
-    follows: ({ studio }) => ({ tick: studio.atmosphereControl.tick, override: studio.atmosphereOverride }),
+    uses: { studio: CityStudio, controls: CityControls },
+    follows: ({ studio }) => ({ override: studio.atmosphereOverride }),
   },
-  (_props: {}, { studio }, ui) =>
-    SegmentedControl.Root(
+  (_props: {}, { controls: { atmosphereControl } }, ui, { override }) =>
+    atmosphereControl.render({ value: override }, () => SegmentedControl.Root(
       ui,
-      studio.atmosphereControl,
+      atmosphereControl,
       { attrs: { class: "sim-control", "aria-label": "Simulador de atmósfera" } },
-      SegmentedControl.Indicator(ui, studio.atmosphereControl, { attrs: { class: "sim-indicator" } }),
+      SegmentedControl.Indicator(ui, atmosphereControl, { attrs: { class: "sim-indicator" } }),
       ...ATMOSPHERE_OPTIONS.map((opt) =>
         SegmentedControl.Item(
           ui,
-          studio.atmosphereControl,
+          atmosphereControl,
           { slotProps: { value: opt.value }, attrs: { class: "sim-item" } },
           opt.label,
         )),
-    ),
+    )),
 )
 
 const AtmosphericStage = Page.component(
   {
     name: "AtmosphericStage",
-    uses: { studio: CityStudioUi, prefs: WeatherPrefs },
+    uses: { studio: CityStudio, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({
       hour: studio.selectedHour,
       override: studio.atmosphereOverride,
@@ -215,10 +218,10 @@ const AtmosphericStage = Page.component(
 const HourScrubber = Page.component(
   {
     name: "HourScrubber",
-    uses: { studio: CityStudioUi, prefs: WeatherPrefs },
-    follows: ({ studio, prefs }) => ({ tick: studio.scrubber.tick, hour: studio.selectedHour, unit: prefs.unit }),
+    uses: { studio: CityStudio, controls: CityControls, prefs: WeatherPrefs },
+    follows: ({ studio, prefs }) => ({ hour: studio.selectedHour, unit: prefs.unit }),
   },
-  (props: { readonly hourly: ReadonlyArray<HourlyPoint> }, { studio }, ui, { hour, unit }) => {
+  (props: { readonly hourly: ReadonlyArray<HourlyPoint> }, { studio, controls: { scrubber } }, ui, { hour, unit }) => {
     const active = props.hourly[hour] ?? props.hourly[0]
     const temps = props.hourly.map((h) => convertTemp(h.tempC, unit))
 
@@ -246,26 +249,27 @@ const HourScrubber = Page.component(
         "aria-hidden": "true",
         ref: tempCurveRef({ temps, activeIndex: hour }),
       }),
-      Slider.Root(
-        ui,
-        studio.scrubber,
-        { attrs: { class: "ui-slider" } },
-        Slider.Control(
+      scrubber.render({ value: hour }, () =>
+        Slider.Root(
           ui,
-          studio.scrubber,
-          { attrs: { class: "ui-slider-control" } },
-          Slider.Track(
+          scrubber,
+          { attrs: { class: "ui-slider" } },
+          Slider.Control(
             ui,
-            studio.scrubber,
-            { attrs: { class: "ui-slider-track" } },
-            Slider.Indicator(ui, studio.scrubber, { attrs: { class: "ui-slider-indicator" } }),
-            Slider.Thumb(ui, studio.scrubber, {
-              ariaLabel: "Seleccionar hora del pronóstico",
-              attrs: { class: "ui-slider-thumb" },
-            }),
+            scrubber,
+            { attrs: { class: "ui-slider-control" } },
+            Slider.Track(
+              ui,
+              scrubber,
+              { attrs: { class: "ui-slider-track" } },
+              Slider.Indicator(ui, scrubber, { attrs: { class: "ui-slider-indicator" } }),
+              Slider.Thumb(ui, scrubber, {
+                ariaLabel: "Seleccionar hora del pronóstico",
+                attrs: { class: "ui-slider-thumb" },
+              }),
+            ),
           ),
-        ),
-      ),
+        )),
       ui.el(
         "div",
         { class: "scrubber-ticks" },
@@ -289,7 +293,7 @@ const HourScrubber = Page.component(
 const HourlyTimeline = Page.component(
   {
     name: "HourlyTimeline",
-    uses: { studio: CityStudioUi, prefs: WeatherPrefs },
+    uses: { studio: CityStudio, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({ hour: studio.selectedHour, unit: prefs.unit }),
   },
   (props: { readonly hourly: ReadonlyArray<HourlyPoint> }, { studio }, ui, { hour, unit }) => {
@@ -330,17 +334,17 @@ const HourlyTimeline = Page.component(
 const DailyAccordion = Page.component(
   {
     name: "DailyAccordion",
-    uses: { studio: CityStudioUi, prefs: WeatherPrefs },
-    follows: ({ studio, prefs }) => ({ tick: studio.accordion.tick, unit: prefs.unit }),
+    uses: { controls: CityControls, prefs: WeatherPrefs },
+    follows: ({ controls, prefs }) => ({ tick: controls.accordion.tick, unit: prefs.unit }),
   },
-  (props: { readonly days: ReadonlyArray<DailyPoint> }, { studio }, ui, { unit }) => {
+  (props: { readonly days: ReadonlyArray<DailyPoint> }, { controls }, ui, { unit }) => {
     const minAll = Math.min(...props.days.map((d) => d.minC))
     const maxAll = Math.max(...props.days.map((d) => d.maxC))
     const span = Math.max(1, maxAll - minAll)
 
     return Accordion.Root(
       ui,
-      studio.accordion,
+      controls.accordion,
       { attrs: { class: "ui-accordion" } },
       ...props.days.map((day, idx) => {
         const value = `day-${idx}`
@@ -350,15 +354,15 @@ const DailyAccordion = Page.component(
 
         return Accordion.Item(
           ui,
-          studio.accordion,
+          controls.accordion,
           { slotProps: { value }, attrs: { class: "acc-item" } },
           Accordion.Header(
             ui,
-            studio.accordion,
+            controls.accordion,
             { slotProps: { value }, attrs: { class: "acc-header" } },
             Accordion.Trigger(
               ui,
-              studio.accordion,
+              controls.accordion,
               { slotProps: { value }, attrs: { class: "acc-trigger" } },
               ui.el(
                 "span",
@@ -391,7 +395,7 @@ const DailyAccordion = Page.component(
           ),
           Accordion.Panel(
             ui,
-            studio.accordion,
+            controls.accordion,
             { slotProps: { value }, attrs: { class: "acc-panel" } },
             ui.el(
               "div",
@@ -425,15 +429,15 @@ const tooltipBadge = (
 const AirQualityPanel = Page.component(
   {
     name: "AirQualityPanel",
-    uses: { studio: CityStudioUi, prefs: WeatherPrefs },
-    follows: ({ studio, prefs }) => ({
-      aqiTick: studio.aqiTooltip.tick,
-      uvTick: studio.uvTooltip.tick,
-      windTick: studio.windTooltip.tick,
+    uses: { controls: CityControls, prefs: WeatherPrefs },
+    follows: ({ controls, prefs }) => ({
+      aqiTick: controls.aqiTooltip.tick,
+      uvTick: controls.uvTooltip.tick,
+      windTick: controls.windTooltip.tick,
       unit: prefs.unit,
     }),
   },
-  (props: { readonly air: AirQuality; readonly windKmh: number }, { studio }, ui, { unit }) =>
+  (props: { readonly air: AirQuality; readonly windKmh: number }, { controls }, ui, { unit }) =>
     ui.el(
       "div",
       { class: "air-grid" },
@@ -446,7 +450,7 @@ const AirQualityPanel = Page.component(
           ui.el("span", { class: "air-label" }, "Índice de Calidad del Aire (US AQI)"),
           tooltipBadge(
             ui,
-            studio.aqiTooltip,
+            controls.aqiTooltip,
             "Qué es el US AQI",
             "Escala de 0 a 500 que mide partículas finas y ozono. Por debajo de 50 se considera aire excelente.",
           ),
@@ -476,7 +480,7 @@ const AirQualityPanel = Page.component(
           ui.el("span", { class: "air-label" }, "Radiación UV"),
           tooltipBadge(
             ui,
-            studio.uvTooltip,
+            controls.uvTooltip,
             "Sobre el índice UV",
             "Valores de 0–2 son bajos; 3–5 moderados; 6+ requieren protección solar y gafas.",
           ),
@@ -493,7 +497,7 @@ const AirQualityPanel = Page.component(
           ui.el("span", { class: "air-label" }, "Partículas y Ozono"),
           tooltipBadge(
             ui,
-            studio.windTooltip,
+            controls.windTooltip,
             "Partículas en suspensión",
             "PM2.5 son partículas menores a 2.5 micrómetros; el viento actual ayuda a dispersarlas.",
           ),
@@ -511,77 +515,66 @@ const AirQualityPanel = Page.component(
 )
 
 const ForecastTabsBar = Page.component(
-  {
-    name: "ForecastTabsBar",
-    uses: { studio: CityStudioUi, nav: Navigator },
-    follows: ({ studio }) => ({ tick: studio.tabs.tick }),
-  },
-  (
-    props: {
-      readonly activeTab: ForecastTab
-      readonly tabHrefs: Record<ForecastTab, string>
-    },
-    { studio, nav },
-    ui,
-  ) => {
-    const goTab = (tab: ForecastTab) => (props.activeTab === tab ? Effect.void : nav.go(props.tabHrefs[tab]))
-    return Tabs.List(
+  { name: "ForecastTabsBar", uses: { controls: CityControls } },
+  (_props: {}, { controls: { tabs } }, ui) =>
+    Tabs.List(
       ui,
-      studio.tabs,
+      tabs,
       { attrs: { class: "ui-tabs-list", "aria-label": "Secciones del pronóstico" } },
-      Tabs.Indicator(ui, studio.tabs, { attrs: { class: "ui-tabs-indicator" } }),
-      Tabs.Tab(ui, studio.tabs, { slotProps: { value: "hourly" }, attrs: { class: "ui-tab", on: { click: () => goTab("hourly") } } }, "Por hora (24h)"),
-      Tabs.Tab(ui, studio.tabs, { slotProps: { value: "daily" }, attrs: { class: "ui-tab", on: { click: () => goTab("daily") } } }, "Próximos 7 días"),
-      Tabs.Tab(ui, studio.tabs, { slotProps: { value: "air" }, attrs: { class: "ui-tab", on: { click: () => goTab("air") } } }, "Atmósfera y aire"),
-    )
-  },
+      Tabs.Indicator(ui, tabs, { attrs: { class: "ui-tabs-indicator" } }),
+      Tabs.Tab(ui, tabs, { slotProps: { value: "hourly" }, attrs: { class: "ui-tab" } }, "Por hora (24h)"),
+      Tabs.Tab(ui, tabs, { slotProps: { value: "daily" }, attrs: { class: "ui-tab" } }, "Próximos 7 días"),
+      Tabs.Tab(ui, tabs, { slotProps: { value: "air" }, attrs: { class: "ui-tab" } }, "Atmósfera y aire"),
+    ),
 )
 
 const ActiveTabContainer = Page.component(
   {
     name: "ActiveTabContainer",
-    uses: { studio: CityStudioUi },
-    follows: ({ studio }) => ({ tick: studio.tabs.tick }),
+    uses: { controls: CityControls, nav: Navigator },
+    follows: ({ controls }) => ({ tick: controls.tabs.tick }),
   },
   (
     props: {
       readonly weather: CityWeather
       readonly activeTab: ForecastTab
       readonly tabHrefs: Record<ForecastTab, string>
-      readonly daily: Child<CityStudioUi | WeatherPrefs, never>
-      readonly air: Child<CityStudioUi | WeatherPrefs, never>
+      readonly daily: Child<CityControls | WeatherPrefs, never>
+      readonly air: Child<CityControls | WeatherPrefs, never>
     },
-    { studio },
+    { controls: { tabs, runNavigation }, nav },
     ui,
-  ) => {
-    if (studio.tabs.instance.api.getValue() !== props.activeTab) {
-      studio.tabs.instance.api.setValue(props.activeTab)
-    }
-    return Tabs.Root(
+  ) =>
+    tabs.render({
+      value: props.activeTab,
+      onValueChange: next => Option.match(Option.fromNullOr(next), {
+        onNone: () => undefined,
+        onSome: tab => runNavigation(nav.go(props.tabHrefs[tab])),
+      }),
+    }, () => Tabs.Root(
       ui,
-      studio.tabs,
+      tabs,
       { attrs: { class: "tabs-shell", "data-active-tab": props.activeTab } },
-      ForecastTabsBar(ui, { activeTab: props.activeTab, tabHrefs: props.tabHrefs }),
+      ForecastTabsBar(ui, {}),
       Tabs.Panel(
         ui,
-        studio.tabs,
+        tabs,
         { slotProps: { value: "hourly" }, attrs: { class: "ui-tab-panel" } },
         HourlyTimeline(ui, { hourly: props.weather.hourly }),
       ),
       Tabs.Panel(
         ui,
-        studio.tabs,
+        tabs,
         { slotProps: { value: "daily" }, attrs: { class: "ui-tab-panel" } },
         props.daily,
       ),
       Tabs.Panel(
         ui,
-        studio.tabs,
+        tabs,
         { slotProps: { value: "air" }, attrs: { class: "ui-tab-panel" } },
         props.air,
       ),
-    )
-  },
+    )),
 )
 
 const skeletonPanel = (ui: Page.TemplateUI, label: string) =>

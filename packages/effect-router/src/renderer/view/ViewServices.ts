@@ -30,9 +30,9 @@ export type HeldBy<Ref> = Ref extends SubscriptionRef.SubscriptionRef<infer A> ?
 export type Now<F> = { readonly [K in keyof F]: HeldBy<F[K]> }
 
 /** What each of a component's refs holds now, under its name. */
-export const heldNow = <F extends Follows<F>>(refs: F): Now<F> => {
+export const heldNow = <F extends Follows<F>>(refs: F | undefined): Now<F> => {
   const now: { [K in keyof F]?: HeldBy<F[K]> } = {}
-  for (const name of Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)) {
+  if (refs) for (const name of Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)) {
     now[name] = SubscriptionRef.getUnsafe<HeldBy<F[typeof name]>>(refs[name])
   }
   // Every name of the refs was given its value just above.
@@ -41,7 +41,7 @@ export const heldNow = <F extends Follows<F>>(refs: F): Now<F> => {
 
 /** Named services of this view's level. Record.map preserves keys, but gives
  * them one common value type instead of each service's own shape. */
-export const resolveUses = <U extends Uses>(uses: U, services: Context.Context<never>): Resolved<U> =>
-  Record.map(uses, (key) =>
+export const resolveUses = <U extends Uses>(uses: U | undefined, services: Context.Context<never>): Resolved<U> =>
+  Record.map(uses ?? {}, (key) =>
     Option.getOrThrowWith(Context.getOption(services, key), () => new ServiceNotProvided({ service: key.key })),
   ) as Resolved<U>

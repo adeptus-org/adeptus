@@ -9,6 +9,7 @@ export class InvalidTemplate extends Schema.TaggedError<InvalidTemplate>()("Inva
     "UnsupportedTag",
     /** An attribute's name HTML does not have, or an event handler as an attribute. */
     "InvalidAttribute",
+    "DuplicateKey",
     /** An element that never has children, given some. */
     "VoidChildren",
     /** A resource's region inside another's: the late HTML of the outer one would drop it. */

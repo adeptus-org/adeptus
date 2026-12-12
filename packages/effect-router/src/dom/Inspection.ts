@@ -7,6 +7,8 @@ export interface ComponentHandle {
   readonly id: string
   readonly element: Element
   readonly name?: string | undefined
+  /** Slot or explicit key within this component's parent. */
+  readonly identity?: { readonly kind: "key" | "position"; readonly value: string; readonly local: boolean }
   readonly uses: ReadonlyArray<string>
   readonly getProps: () => unknown
   readonly getOriginalProps: () => unknown
@@ -100,7 +102,7 @@ const handles = <Fields extends object, E extends Element = Element>(prefix: str
     byNode.delete(element)
   }
   return {
-    register(element: E, fields: Fields): Handle {
+    register: (element: E, fields: Fields): Handle => {
       const id = byNode.get(element)?.id ?? `${prefix}-${crypto.randomUUID()}`
       const handle = { ...fields, id, element }
       byNode.set(element, handle)

@@ -96,6 +96,7 @@ export const resolveElement = (
     }
     return {
       handleId: cmp.id,
+      ...(cmp.identity && { identity: cmp.identity }),
       uses: [...cmp.uses],
       props: sanitizeValue(cmp.getProps()),
       originalProps: sanitizeValue(cmp.getOriginalProps()),

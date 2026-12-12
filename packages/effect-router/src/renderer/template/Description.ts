@@ -5,6 +5,7 @@
  */
 import { Equal, Option, Predicate, Schema } from "effect"
 import type { Effect, Result, Scope } from "effect"
+import type { Prior } from "./Identity"
 import type { InvalidTemplate } from "./errors"
 import type { ViewTools } from "../../dom/DomView"
 import type { RegionWriter } from "../view/ViewRenderer"
@@ -39,6 +40,8 @@ export interface RefBinding<in E extends Element = AnyElement, out C = never> {
   readonly definition: object
   /** Explicit capture values: compared shallowly field-by-field with `Equal.equals`. */
   readonly capture: unknown
+  /** Called after each successful placement, including updates that keep the same ref scope. */
+  readonly commit?: (element: E) => void
   /** Runs inside the element's `Scope` with the level's services. */
   readonly run: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, Scope.Scope | C>
   /** Phantom type for browser-only services required by this ref. */
@@ -125,7 +128,7 @@ export type Following = (tools: ViewTools, changed: () => void, until: AbortSign
  */
 export interface Live {
   readonly follows: ReadonlyArray<Following>
-  readonly again: () => Result.Result<ElementDescription, InvalidTemplate>
+  readonly again: (prior?: Prior) => Result.Result<ElementDescription, InvalidTemplate>
 }
 
 // What goes on the wire -------------------------------------------------------------

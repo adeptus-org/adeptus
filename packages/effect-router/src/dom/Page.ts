@@ -8,7 +8,7 @@ export { DocumentHead, ForeignViews, head, HeadAttr, HeadTag, InvalidPages, lazy
 export type { HeadPage, HeadSpec, Lazy } from "../screen/page/Page"
 export { component, ref, screen, ServiceNotProvided, template, uiIn as ui } from "../renderer/template/Template"
 export { paramsOf } from "../renderer/view/View"
-export type { RefBinding, TemplateNode, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, TemplateView, Attributes as TemplateAttributes } from "../renderer/template/Template"
+export type { RefBinding, TemplateNode, TemplateRoot, LocalState, TemplateElement, TemplatePage, TemplateScreen, TemplateUI, TemplateView, Attributes as TemplateAttributes } from "../renderer/template/Template"
 
 // A page, a view or a table of pages typed by hand says its components and refs use no service:
 // one whose components or refs do is typed by what `Page.template` returns, which says which.

@@ -1,12 +1,13 @@
 /**
- * What a template is written with: elements, regions (a resource's place), text and
- * fragments, as plain values. The template (`Template`) builds them; the describer
+ * A template holds elements, deferred components, regions, text and fragments
+ * as plain values. The template (`Template`) builds them and the describer
  * (`Describe`) reads them.
  */
 import { Match, Predicate } from "effect"
 import type { Effect } from "effect"
 import type { ResourceState } from "../../core/route/Route"
 import type { AnyElement, RefTarget, ElementEvents, ElementRef, Following } from "./Description"
+import type { ComponentRoot, Owner } from "./Identity"
 import type { InvalidTemplate } from "./errors"
 
 type State = ResourceState<unknown, unknown>
@@ -46,7 +47,7 @@ export type ClientNeedsOf<C> = C extends unknown
   ? "~clientNeeds" extends keyof C ? C extends { readonly "~clientNeeds"?: () => infer CN } ? CN : never : never
   : never
 
-export interface TemplateElement<out N = never, out C = never> extends Needing<N, C> {
+export interface TemplateElement<out N = never, out C = never> extends Needing<N, C>, ComponentRoot {
   readonly _tag: "Element"
   readonly tag: string
   /** XML namespace for SVG elements (`ui.svg`); omitted for HTML elements (`ui.el`). */
@@ -87,7 +88,17 @@ export interface Fragment<out N = never, out C = never> extends Needing<N, C> {
   readonly children: ReadonlyArray<TemplateNode<unknown, unknown>>
 }
 
-export type TemplateNode<N = never, C = never> = TemplateElement<N, C> | Region<N, C> | Text | Fragment<N, C>
+/** A local model is resolved only once the caller's position is known. This
+ * node is consumed before HTML/DOM description and never adds a wrapper. */
+export interface Component<out N = never, out C = never> extends Needing<N, C> {
+  readonly _tag: "Component"
+  readonly definition: object
+  readonly key?: string | number
+  readonly draw: (token: Owner) => TemplateElement<N, C>
+}
+
+export type TemplateRoot<N = never, C = never> = TemplateElement<N, C> | Component<N, C>
+export type TemplateNode<N = never, C = never> = TemplateRoot<N, C> | Region<N, C> | Text | Fragment<N, C>
 
 /** What a template takes as a child: a node, or text (a number is its text). */
 export type Child<N = never, C = never> = TemplateNode<N, C> | string | number
@@ -104,12 +115,12 @@ export const nodeOf = <N = never, C = never>(child: Child<N, C>): TemplateNode<N
  * drawn again with what they hold by then (which says the same of itself). */
 export interface LiveNode {
   readonly follows: ReadonlyArray<Following>
-  readonly again: () => TemplateElement<unknown, unknown>
+  readonly again: () => TemplateRoot<unknown, unknown>
 }
 export const liveNodes = new WeakMap<TemplateElement<unknown, unknown>, LiveNode>()
 
 /** The resources of each page a template was made for: what its regions may name. */
-export const pageResources = new WeakMap<TemplateElement<unknown, unknown>, ReadonlySet<object>>()
+export const pageResources = new WeakMap<TemplateRoot<unknown, unknown>, ReadonlySet<object>>()
 
 /** Regions created inside a `Page.component` that follows refs (rejected as `RegionInComponent`,
  * while page-created regions projected into the component via props/children are preserved). */

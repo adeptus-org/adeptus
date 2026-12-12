@@ -1,9 +1,9 @@
 import { tabsIndicator } from "@ui-sdk/core/renderer"
 import { tabs, type TabsOptions } from "@ui-sdk/core/tabs"
 import { Effect } from "effect"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
-export type TabsHandle = PrimitiveHandle<typeof tabs>
+export type TabsHandle<T extends string = string> = PrimitiveHandle<typeof tabs, T>
 
 const parts = createParts(tabs, {
   root: "div",
@@ -15,7 +15,7 @@ const parts = createParts(tabs, {
 
 export const Tabs = {
   primitive: tabs,
-  make: <T extends string = string>(options?: TabsOptions<T>) =>
+  make: <T extends string = string>(options?: PrimitiveInit<TabsOptions<T>>) =>
     Effect.tap(makePrimitive<typeof tabs, T>(tabs, options), (handle) =>
       Effect.sync(() => {
         handle.instance.use(tabsIndicator)

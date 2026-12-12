@@ -1,5 +1,7 @@
+import { MutableRef, Option } from "effect"
 import type { Effect, Result } from "effect"
-import type { TemplateElement } from "./Nodes"
+import type { Prior } from "./Identity"
+import type { TemplateElement, TemplateRoot } from "./Nodes"
 import type { Description, ElementDescription } from "./Description"
 import type { InvalidTemplate } from "./errors"
 import type { RegionOverrideMode } from "../../core/inspector/Inspector"
@@ -15,7 +17,7 @@ export interface ComponentTemplateMeta {
   readonly resetProps: () => void
   readonly getFollows: () => Readonly<Record<string, unknown>>
   readonly setFollow: (name: string, next: unknown) => Effect.Effect<void>
-  readonly drawAgain: () => TemplateElement<unknown, unknown>
+  readonly drawAgain: () => TemplateRoot<unknown, unknown>
 }
 
 /** Described metadata carried onto `ElementDescription` for `TemplateDom`. */
@@ -29,7 +31,7 @@ export interface ComponentDescriptionMeta {
   readonly resetProps: () => void
   readonly getFollows: () => Readonly<Record<string, unknown>>
   readonly setFollow: (name: string, next: unknown) => Effect.Effect<void>
-  readonly again: () => Result.Result<ElementDescription, InvalidTemplate>
+  readonly again: (prior?: Prior) => Result.Result<ElementDescription, InvalidTemplate>
 }
 
 /** Described metadata carried onto a `ui.stream` region wrapper `ElementDescription`. */
@@ -53,7 +55,7 @@ export interface TemplateTemplateMeta {
   readonly resetData: () => void
   readonly getParams: () => unknown
   readonly getSearch: () => unknown
-  readonly drawAgain: () => TemplateElement<unknown, unknown>
+  readonly drawAgain: () => TemplateRoot<unknown, unknown>
 }
 
 /** Described metadata carried onto a `Page.template` root `ElementDescription`. */
@@ -66,12 +68,26 @@ export interface TemplateDescriptionMeta {
   readonly resetData: () => void
   readonly getParams: () => unknown
   readonly getSearch: () => unknown
-  readonly again: () => Result.Result<ElementDescription, InvalidTemplate>
+  readonly again: (prior?: Prior) => Result.Result<ElementDescription, InvalidTemplate>
 }
 
 // WeakMaps linking template nodes -> descriptions -> mounted DOM elements
 export const componentTemplateMeta = new WeakMap<TemplateElement<unknown, unknown>, ComponentTemplateMeta>()
 export const componentDescriptionMeta = new WeakMap<ElementDescription, ComponentDescriptionMeta>()
-export const templateTemplateMeta = new WeakMap<TemplateElement<unknown, unknown>, TemplateTemplateMeta>()
+export const templateTemplateMeta = new WeakMap<TemplateRoot<unknown, unknown>, TemplateTemplateMeta>()
 export const templateDescriptionMeta = new WeakMap<ElementDescription, TemplateDescriptionMeta>()
 export const regionDescriptionMeta = new WeakMap<ElementDescription, RegionDescriptionMeta>()
+
+/** DevTools may temporarily override props and page data. These values have
+ * no shared runtime schema. Keep the untyped edit at this inspection boundary,
+ * separate from the original typed input so a reset always recovers it. */
+export const inspectedValue = <A>(original: A) => {
+  const override = MutableRef.make(Option.none<A>())
+  return {
+    current: () => Option.getOrElse(MutableRef.get(override), () => original),
+    original: () => original,
+    active: () => Option.isSome(MutableRef.get(override)),
+    set: (next: unknown) => MutableRef.set(override, Option.some(next as A)),
+    reset: () => MutableRef.set(override, Option.none()),
+  }
+}

@@ -393,6 +393,7 @@ const renderElementBody = (
 ): TemplateElement<never, never> => {
   const ancestors = info.ancestors ?? []
   const selected = ancestors.find((a) => a.id === selectedAncestorId) ?? ancestors.at(-1)
+  const component = Option.fromUndefinedOr((selected ?? info).component)
   // A component or stream inherits its nearest route's source. An outer
   // layout's component must never point at the inner page's cache entry.
   const source = Option.match(Option.fromUndefinedOr(selected), {
@@ -500,6 +501,27 @@ const renderElementBody = (
         ),
       )
     }),
+    ui.option(Option.flatMapNullishOr(component, (cmp) => cmp.identity), ({ kind, value, local }) =>
+      ui.el(
+        "div",
+        { class: "xray-sec" },
+        ui.el(
+          "div",
+          { class: "xray-sec-head" },
+          ui.el("span", { class: "xray-sec-title" }, "Mount identity"),
+          ui.el("span", { class: "xray-sec-sub" }, Bool.match(local, {
+            onTrue: () => "Local state", onFalse: () => "No local state",
+          })),
+        ),
+        ui.el("div", { class: "kv-v" }, Match.value(kind).pipe(
+          Match.when("key", () => `Explicit key ${JSON.stringify(value)}`),
+          Match.when("position", () => `Logical position ${value}`),
+          Match.exhaustive,
+        )),
+        ui.when(local && kind === "position", () =>
+          ui.el("p", { class: "measurement-scope", style: "margin:0" },
+            "If items can move, give each a stable key so its state moves with it.")),
+      )),
     // 4. Render state belongs to the selected screen and its own stream regions.
     ui.when(Option.isSome(screen) || nodeRegions.length > 0, () =>
       ui.el(
@@ -543,7 +565,7 @@ const renderElementBody = (
         () => store.controls.resetTemplateData?.(tpl.handleId),
       )),
     // 6. PROPS / FOLLOWS (for selected Component)
-    ui.option(Option.fromUndefinedOr(selected?.component), (cmp) =>
+    ui.option(component, (cmp) =>
       ui.fragment(
         renderDataTable(
           ui, "Props", cmp.props, cmp.originalProps,

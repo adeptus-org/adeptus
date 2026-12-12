@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { Effect, Option } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import { type Inspector, type Journal, NavigationId, RouteId } from "effect-router"
 import { Inspect } from "effect-router/renderer/template"
+import { ChannelMessage } from "../src/ChannelProtocol"
 import * as Picker from "../src/Picker"
 import * as XrayOverlay from "../src/XrayOverlay"
 
@@ -23,6 +24,28 @@ const events: ReadonlyArray<Journal.RouterEvent> = [
 ]
 
 describe("DevTools browser adapters", () => {
+  it("preserves the selected component and each ancestor's own identity across the pop-out channel", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const inspection = yield* Inspect.scopedInspection
+      const root = document.createElement("main")
+      const button = document.createElement("button")
+      root.append(button)
+      const fields = {
+        uses: [], getProps: () => ({}), getOriginalProps: () => ({}), hasPropOverride: () => false,
+        setProps: vi.fn(), resetProps: vi.fn(), getFollows: () => ({}), setFollow: () => Effect.void, redraw: vi.fn(),
+      }
+      const layout = { kind: "position", value: "0", local: false } as const
+      const counter = { kind: "key", value: "quito", local: true } as const
+      inspection.registerComponent(root, { ...fields, name: "Layout", identity: layout })
+      inspection.registerComponent(button, { ...fields, name: "Counter", identity: counter })
+      const info = Picker.resolveElement(root, button, snapshot, events, inspection)
+      const message = Schema.decodeUnknownSync(ChannelMessage)({ _tag: "ElementPicked", tabId: "app", info })
+      expect(message).toMatchObject({ info: {
+        component: { identity: counter },
+        ancestors: [{ component: { identity: layout } }, { component: { identity: counter } }],
+      } })
+    }))))
+
   it("resolves the selected page and its ancestors through public inspection handles", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const inspection = yield* Inspect.scopedInspection

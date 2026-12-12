@@ -1,5 +1,5 @@
 import { switchPrimitive, type SwitchOptions } from "@ui-sdk/core/switch"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type SwitchHandle = PrimitiveHandle<typeof switchPrimitive>
 
@@ -10,7 +10,7 @@ const parts = createParts(switchPrimitive, {
 
 export const Switch = {
   primitive: switchPrimitive,
-  make: (options?: SwitchOptions) => makePrimitive(switchPrimitive, options),
+  make: (options?: PrimitiveInit<SwitchOptions>) => makePrimitive(switchPrimitive, options),
   ...parts,
 } as const
 

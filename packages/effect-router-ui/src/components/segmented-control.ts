@@ -1,7 +1,7 @@
 import { segmentedControl, type SegmentedControlOptions } from "@ui-sdk/core/segmented-control"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
-export type SegmentedControlHandle = PrimitiveHandle<typeof segmentedControl>
+export type SegmentedControlHandle<T extends string = string> = PrimitiveHandle<typeof segmentedControl, T>
 
 const parts = createParts(segmentedControl, {
   root: "div",
@@ -11,7 +11,7 @@ const parts = createParts(segmentedControl, {
 
 export const SegmentedControl = {
   primitive: segmentedControl,
-  make: <T extends string = string>(options?: SegmentedControlOptions<T>) =>
+  make: <T extends string = string>(options?: PrimitiveInit<SegmentedControlOptions<T>>) =>
     makePrimitive<typeof segmentedControl, T>(segmentedControl, options),
   ...parts,
 } as const

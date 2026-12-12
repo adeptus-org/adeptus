@@ -1,0 +1,145 @@
+// @vitest-environment happy-dom
+import { Context, Effect, Option, SubscriptionRef } from "effect"
+import { Route, Router } from "effect-router"
+import { Navigation } from "effect-router/advanced"
+import type { TemplateElement } from "effect-router/renderer/template"
+import { Page, WebRouter, start } from "effect-router/web"
+import { expect, it, vi } from "vitest"
+import { SegmentedControl, Switch, resolvePart } from "../src/index"
+
+const home = Route.define({ id: "home", load: () => Effect.void })
+class Site extends Router.Service<Site>()("test/ui/Controlled", Route.tree([{ path: "/", route: home }])) {}
+type Unit = "C" | "F"
+
+const mount = Effect.fnUntraced(function*(draw: (ui: Page.TemplateUI) => TemplateElement) {
+  const app = WebRouter.define({
+    router: Site,
+    pages: { home: { views: { ready: Page.template(home, (_, ui) => draw(ui)) } } },
+  })
+  const root = document.createElement("main")
+  document.body.append(root)
+  yield* Effect.addFinalizer(() => Effect.sync(() => root.remove()))
+  yield* Effect.acquireRelease(
+    Effect.promise(() => start(app, { root, navigation: Navigation.layerMemory("https://app.test/") })),
+    running => Effect.promise(() => running.dispose()),
+  )
+  return root
+})
+
+it("keeps two selectors on one ref, retaining the same focused item without echoing external updates", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const unit = yield* SubscriptionRef.make<Unit>("C")
+    const onValueChange = vi.fn((value: Unit | null) => {
+      for (const next of Option.toArray(Option.fromNullOr(value))) Effect.runSync(SubscriptionRef.set(unit, next))
+    })
+    const controls = yield* Effect.forEach(["header", "dialog"], id =>
+      SegmentedControl.make<Unit>({ id, value: "C", onValueChange }))
+    const Selectors = Page.component(
+      { uses: {}, follows: () => ({ unit }) },
+      (_props: {}, _services, ui, now) =>
+        ui.el("section", {}, ...controls.map(control =>
+          control.render({ value: now.unit }, () =>
+            SegmentedControl.Root(ui, control, {},
+              SegmentedControl.Item(ui, control, { slotProps: { value: "C" } }, "C"),
+              SegmentedControl.Item(ui, control, { slotProps: { value: "F" } }, "F"))))),
+    )
+    const commits = controls.map(control => vi.spyOn(control.instance, "setOptions"))
+    const root = yield* mount(ui => Selectors(ui, {}))
+
+    const selected = () => Array.from(root.querySelectorAll('[aria-checked="true"]'), el => el.textContent)
+    yield* Effect.promise(() => expect.poll(selected).toEqual(["C", "C"]))
+    for (const commit of commits) commit.mockClear()
+    const first = root.querySelector("button")!
+    first.focus()
+    yield* SubscriptionRef.set(unit, "F")
+    yield* Effect.promise(() => expect.poll(selected).toEqual(["F", "F"]))
+    expect(root.querySelector("button")).toBe(first)
+    expect(document.activeElement).toBe(first)
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(controls.map(c => c.instance.api.getValue())).toEqual(["F", "F"])
+    for (const commit of commits) expect(commit).toHaveBeenCalledTimes(1)
+
+    first.click()
+    yield* Effect.promise(() => expect.poll(selected).toEqual(["C", "C"]))
+    expect(yield* SubscriptionRef.get(unit)).toBe("C")
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+  }))))
+
+it("keeps the previous options after a failed draw and delivers new callbacks without a second draw", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const ui = Page.ui(Context.empty())
+    const initial = vi.fn()
+    const next = vi.fn()
+    const toggle = yield* Switch.make({ checked: true, onCheckedChange: initial })
+    const before = resolvePart(toggle, "root").part
+    expect(() => toggle.render({ checked: false }, () => { throw new Error("failed") })).toThrow("failed")
+    expect(toggle.instance.api.getChecked()).toBe(true)
+
+    const skipped = toggle.render({ checked: false, onCheckedChange: next }, () => Switch.Root(ui, toggle))
+    expect(skipped.attrs["aria-checked"]).toBe("false")
+    expect(toggle.instance.api.getChecked()).toBe(true)
+
+    const commit = vi.fn()
+    const bind = Page.ref<HTMLButtonElement>()(() => Effect.void)
+    const checked = yield* SubscriptionRef.make(true)
+    const Controlled = Page.component(
+      { uses: {}, follows: () => ({ checked }) },
+      (_props: {}, _services, ui, now) => toggle.render({ checked: now.checked, onCheckedChange: next },
+        () => Switch.Root(ui, toggle, { attrs: { ref: { ...bind(), commit } } })),
+    )
+    const root = yield* mount(draw => Controlled(draw, {}))
+    yield* Effect.promise(() => expect.poll(() => before.el).toBeDefined())
+    const mountedTick = yield* SubscriptionRef.get(toggle.tick)
+    commit.mockClear()
+    yield* SubscriptionRef.set(checked, false)
+    yield* Effect.promise(() => expect.poll(() => toggle.instance.api.getChecked()).toBe(false))
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(commit).toHaveBeenCalledWith(root.querySelector("button"))
+    expect(yield* SubscriptionRef.get(toggle.tick)).toBe(mountedTick)
+    expect(resolvePart(toggle, "root").part).toBe(before)
+    expect(next).not.toHaveBeenCalled()
+    toggle.instance.api.setChecked(true)
+    expect(initial).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(toggle.instance.api.getChecked()).toBe(false)
+  }))))
+
+it("publishes an internal write once regardless of part count and stops after disposal", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const toggle = yield* Switch.make({ defaultChecked: false })
+    resolvePart(toggle, "root")
+    resolvePart(toggle, "thumb")
+    toggle.instance.api.setChecked(true)
+    expect(yield* SubscriptionRef.get(toggle.tick)).toBe(1)
+    toggle.destroy()
+    toggle.instance.api.setChecked(false)
+    expect(yield* SubscriptionRef.get(toggle.tick)).toBe(1)
+  }))))
+
+it("drops a removed option while retaining its mounted siblings and their controller", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const visible = yield* SubscriptionRef.make(true)
+    const control = yield* SegmentedControl.make<Unit>({ value: "C" })
+    const Selector = Page.component(
+      { uses: {}, follows: () => ({ visible }) },
+      (_props: {}, _services, ui, now) => control.render({ value: "C" }, () =>
+        SegmentedControl.Root(ui, control, {},
+          SegmentedControl.Item(ui, control, { slotProps: { value: "C" } }, "C"),
+          ui.when(now.visible, () =>
+            SegmentedControl.Item(ui, control, { slotProps: { value: "F" } }, "F")))),
+    )
+    const root = yield* mount(ui => Selector(ui, {}))
+    const count = () => root.querySelectorAll("button").length
+    const item = (value: Unit) => resolvePart(control, "item", { value }).part
+    yield* Effect.promise(() => expect.poll(count).toBe(2))
+    const first = item("C")
+    const removed = item("F")
+    expect(removed.el).toBeDefined()
+    yield* SubscriptionRef.set(visible, false)
+    yield* Effect.promise(() => expect.poll(() => removed.el).toBeUndefined())
+    expect(count()).toBe(1)
+    yield* SubscriptionRef.set(visible, true)
+    yield* Effect.promise(() => expect.poll(count).toBe(2))
+    expect(item("F")).not.toBe(removed)
+    expect(item("C")).toBe(first)
+  }))))

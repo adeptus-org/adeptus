@@ -226,6 +226,7 @@ it("drops stale handles when a template reuses a former component and ref's DOM 
   try {
     const handles = inspection.inspectElement(root, root)
     const component = Option.getOrThrow(handles.component)
+    expect(component.identity).toEqual({ kind: "position", value: "0", local: false })
     const ref = Option.getOrThrow(handles.ref)
     const template = Option.getOrThrow(handles.template)
     component.redraw()

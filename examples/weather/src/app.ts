@@ -1,5 +1,5 @@
 import { Motion, Page, WebRouter } from "effect-router/web"
-import { city, cityLayout, overview, shell, WeatherRouter } from "./routes"
+import { city, overview, shell, WeatherRouter } from "./routes"
 import { cityLayoutView, cityView } from "./views/city.view"
 import { overviewView } from "./views/overview.view"
 import { errorView, loadingView, notFoundView } from "./views/screens"
