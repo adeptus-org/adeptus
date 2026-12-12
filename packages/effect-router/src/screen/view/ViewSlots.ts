@@ -1,6 +1,7 @@
-import { Effect, Match, MutableRef, Option, Predicate } from "effect"
+import { Clock, Effect, Match, MutableRef, Option, Predicate } from "effect"
 import type { RouteId } from "../../core/Ids"
 import { ViewUnavailable } from "../../core/errors"
+import { ModuleLoadedHook } from "../../core/journal/Writer"
 import { viewOf } from "../../renderer/view/View"
 import type { Draw, View } from "../../renderer/view/View"
 import type { Lazy, Slot, ViewInput } from "./View"
@@ -47,11 +48,21 @@ const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props> | Draw<Props>
   const importing = Effect.acquireUseRelease(
     acquire,
     ({ promise }) =>
-      Effect.tryPromise({ try: () => promise, catch: unavailable }).pipe(
-        Effect.filterOrFail(isViewLike, (view) => new ViewUnavailable({ routeId, reason: `the module gave ${typeof view}, not a view` })),
-        Effect.map((given) => viewOf<Props>(given)),
-        Effect.tap((view) => Effect.sync(() => MutableRef.set(loaded, Option.some(view)))),
-      ),
+      Effect.gen(function*() {
+        const started = yield* Clock.currentTimeMillis
+        const given = yield* Effect.tryPromise({ try: () => promise, catch: unavailable }).pipe(
+          Effect.filterOrFail(isViewLike, (view) => new ViewUnavailable({ routeId, reason: `the module gave ${typeof view}, not a view` })),
+        )
+        const view = viewOf<Props>(given)
+        const firstLoad = Option.isNone(MutableRef.get(loaded))
+        MutableRef.set(loaded, Option.some(view))
+        if (firstLoad) {
+          const now = yield* Clock.currentTimeMillis
+          const recordLoaded = yield* ModuleLoadedHook
+          yield* recordLoaded(routeId, Math.max(0, now - started))
+        }
+        return view
+      }),
     () =>
       Effect.sync(() => {
         // An import itself cannot be aborted. Once nobody waits for it, no fiber

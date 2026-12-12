@@ -5,6 +5,9 @@ import { CitySlug } from "./domain"
 import { CityStudioUi, WeatherPrefs } from "./services"
 
 const cityParams = Schema.Struct({ slug: CitySlug })
+export const ForecastTab = Schema.Literals(["hourly", "daily", "air"])
+export type ForecastTab = typeof ForecastTab.Type
+const citySearch = Schema.Struct({ tab: Schema.optionalKey(ForecastTab) })
 
 export const shell = Route.define({
   id: "weather-shell",
@@ -27,6 +30,7 @@ export const cityLayout = Route.define({
 export const city = Route.define({
   id: "weather-city",
   params: cityParams,
+  search: citySearch,
   load: ({ params }) => Route.query(CityWeatherQuery, params),
   resources: ({ params }) => ({
     extended: Route.query(ExtendedForecastQuery, params),

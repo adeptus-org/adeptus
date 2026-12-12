@@ -2,6 +2,7 @@ import { Boolean as Bool, Clock, Context, Deferred, Effect, Layer, Match as Matc
 import type { Stream } from "effect"
 import { LoadDefect, LoadFailed } from "../../errors"
 import type { RouteId } from "../../Ids"
+import { JournalWriter } from "../../journal/Writer"
 import type { Metadata } from "../../query/Query"
 import { sameQueryContract, sameQueryData } from "../../query/RouteQuery"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
@@ -49,6 +50,7 @@ export interface Hydrate {
 export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const clock = yield* Clock.Clock
+  const journal = yield* Effect.serviceOption(JournalWriter)
   // Decided ------------------------------------------------------------------
 
   // What was decided of each key a render shipped: the first to ask decides (put it,
@@ -91,7 +93,13 @@ export const make = Effect.fnUntraced(function*() {
     type Taken = { readonly value: unknown; readonly kept: boolean; readonly at: number }
     /** Still at the version it had, and its answer still usable. */
     const unchanged = Effect.map(store.version(key), (now) => usable() && now === version)
+    const decodeStart = clock.currentTimeMillisUnsafe()
     const one = yield* decoded(Schema.toCodecJson(asked.source.definition.success), raw)
+    const decodeMillis = Math.max(0, clock.currentTimeMillisUnsafe() - decodeStart)
+    yield* Option.match(journal, {
+      onNone: () => Effect.void,
+      onSome: (writer) => writer.write({ _tag: "RenderPhaseRecorded", phase: "decode", label: key, millis: decodeMillis }),
+    })
     if (Option.isNone(one)) return Option.none<Taken>()
     if (!(yield* unchanged)) return Option.none<Taken>()
     if (!(yield* claimSnapshot(store, key, asked.source.definition.success)) || !usable()) return Option.none<Taken>()
@@ -211,7 +219,14 @@ export const make = Effect.fnUntraced(function*() {
       Defect: () => Effect.succeed(Reservations.missing),
     })
 
-  return { accept, acceptFailure, decide, first, ...Reservations.make(store, taken) }
+  return {
+    accept, acceptFailure, decide, first,
+    ...Reservations.make(store, taken, (info) =>
+      Option.match(journal, {
+        onNone: () => Effect.void,
+        onSome: (writer) => writer.write({ _tag: "LateEntrySettled", ...info }),
+      })),
+  }
 })
 
 export type Shipped = Effect.Success<ReturnType<typeof make>>

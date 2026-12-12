@@ -130,7 +130,6 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
       ResourceReads.layer,
       PendingChanges.layer,
       Operations.layer,
-      JournalWriter.layer,
       Config.layer({
         routes,
         initialUrl,
@@ -141,6 +140,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
         onScreenReads: Option.fromUndefinedOr(options.onScreenReads),
       }),
     )),
+    Layer.provideMerge(JournalWriter.layer),
     Layer.provideMerge(Branches.registryLayer),
   ))
   const { identity } = Context.get(engine, Generations.Lifetimes)

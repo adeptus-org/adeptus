@@ -1,6 +1,6 @@
 import { Clock, Context, Effect, FiberHandle, FiberSet, Layer, MutableRef, Option, Schema, Semaphore, Stream } from "effect"
 import { Inspector, Journal, Replay } from "effect-router"
-import { Bridge, Changes, Channel, Picker } from "effect-router/devtools"
+import { Bridge, Changes, Channel, Picker, XrayOverlay } from "effect-router/devtools"
 import { Inspect } from "effect-router/renderer/template"
 import { Dom } from "effect-router/web"
 import * as Panel from "./Panel"
@@ -91,6 +91,18 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     let lastPickedElement: Element | null = null
     let lastPickedInfo: Inspector.PickedElementInfo | null = null
     const pickerHandle = yield* FiberHandle.make<never>()
+    const xrayHandle = yield* FiberHandle.make<never>()
+    const stopXray = () => {
+      void run(FiberHandle.clear(xrayHandle))
+    }
+    const startXray = () => {
+      void run(
+        FiberHandle.run(
+          xrayHandle,
+          Effect.scoped(Effect.andThen(XrayOverlay.start({ document, onClose: stopXray }), Effect.never)),
+        ),
+      )
+    }
 
     const pushPicked = (info: Inspector.PickedElementInfo) => {
       lastPickedInfo = info
@@ -271,6 +283,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
         : undefined,
       dockBack: () => { if (appTab) void run(appTab.dockBack) },
       togglePick: (active) => { if (active) startPick(); else stopPick() },
+      toggleXray: (active) => { if (active) startXray(); else stopXray() },
       setComponentProps,
       resetComponentProps,
       setComponentFollow,

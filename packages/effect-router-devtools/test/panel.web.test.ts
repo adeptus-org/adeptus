@@ -47,7 +47,7 @@ describe("effect-router-devtools (effect-router-ui powered)", () => {
       expect(shadow.querySelectorAll("[role='tab']").length).toBeGreaterThanOrEqual(5)
       expect(shadow.querySelectorAll("[role='radiogroup']").length).toBeGreaterThanOrEqual(2)
       expect(shadow.querySelectorAll("[role='toolbar']").length).toBeGreaterThanOrEqual(2)
-      expect(shadow.querySelector("[role='slider']")).not.toBeNull()
+      expect(shadow.querySelector(".nav-minimap")).not.toBeNull()
       const svg = shadow.querySelector("svg")
       expect(svg).not.toBeNull()
       expect(svg?.namespaceURI).toBe("http://www.w3.org/2000/svg")
@@ -105,6 +105,23 @@ describe("effect-router-devtools (effect-router-ui powered)", () => {
       expect(shadow.textContent).toContain("hidden")
       expect(shadow.textContent).toContain("Data · project.edit")
       expect(shadow.querySelector("[role='switch']")).not.toBeNull()
+
+      // Verify Effect Cause explorer renders typed Fail vs Die cleanly in Event pane
+      panel.setPicked?.(null)
+      panel.event({
+        _tag: "LoaderEnded",
+        seq: 3,
+        at: 1120,
+        route: "project.edit" as never,
+        key: "query:demo/Project:{\"id\":\"42\"}",
+        outcome: "failure",
+        millis: 120,
+        cause: [{ kind: "fail", tag: "ProjectNotFound", message: "Project 42 does not exist" }],
+      })
+      yield* Effect.promise(() => new Promise((r) => setTimeout(r, 30)))
+      expect(shadow.textContent).toContain("EFFECT CAUSE")
+      expect(shadow.textContent).toContain("Typed Fail (E)")
+      expect(shadow.textContent).toContain("ProjectNotFound")
     })))
   })
 })

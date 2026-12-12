@@ -1,5 +1,6 @@
-import { Array as Arr, Boolean as Bool, Effect, FiberSet, Layer, Option, Predicate, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Option, Predicate, Schema } from "effect"
 import * as Renderer from "../core/Renderer"
+import { RenderPhaseHook } from "../core/journal/Writer"
 import { detached } from "../core/effect/services"
 import type { AnyRoute } from "../core/route/Route"
 import { layoutsOf } from "../core/router/screen/State"
@@ -115,7 +116,8 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
     }
 
     const move = ({ flight, motions, scope }: Movement, apply: Effect.Effect<void>) =>
-      Effect.suspend(() => {
+      Effect.gen(function*() {
+        const started = yield* Clock.currentTimeMillis
         for (const motion of motions) install(document, motion)
         // A layout that stays: only the page inside it moves (its outlet carries the
         // name router-outlet, which the motions animate); the layout stands still.
@@ -137,7 +139,10 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         transition.finished.catch(() => undefined).finally(() => {
           delete root.dataset.routerScope
         })
-        return Effect.promise(() => transition.updateCallbackDone)
+        yield* Effect.promise(() => transition.updateCallbackDone)
+        const now = yield* Clock.currentTimeMillis
+        const recordPhase = yield* RenderPhaseHook
+        yield* recordPhase("view-transition", scope, Math.max(0, now - started))
       })
 
     const show = Effect.fn("Transitions.show")(function*(change: Renderer.Change, apply: Effect.Effect<void>) {

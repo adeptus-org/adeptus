@@ -1,6 +1,7 @@
-import { Array as Arr, Boolean as Bool, Deferred, Effect, Match, MutableRef, Option, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Deferred, Effect, Match, MutableRef, Option, Schema } from "effect"
 import { LoadError, LoadFailed } from "../../errors"
 import type { RouteId } from "../../Ids"
+import type { LateEntryOutcome } from "../../journal/Event"
 import { tagOf, type Metadata } from "../../query/Query"
 import { sameQueryContract, sameQueryData, type AnyRouteQuery } from "../../query/RouteQuery"
 import type { ShippedEntry } from "../../ServerPayload"
@@ -33,16 +34,37 @@ interface Reservation {
   readonly arrived: Deferred.Deferred<Option.Option<Received>>
   readonly expire: (keys: ReadonlyArray<string>) => Effect.Effect<boolean>
   readonly cancel: Effect.Effect<void>
+  readonly settle: (outcome: LateEntryOutcome) => Effect.Effect<void>
   readonly read: (asked: AnyRouteQuery) => Effect.Effect<LateDecision>
+}
+
+export interface LateSettledInfo {
+  readonly key: string
+  readonly query: string
+  readonly outcome: LateEntryOutcome
+  readonly millis: number
 }
 
 export const make = (
   store: Pick<StoreShape, "version" | "expire">,
   take: (key: string, asked: AnyRouteQuery, received: Received, version: string, current: () => boolean) => Effect.Effect<LateDecision>,
+  onSettled: (info: LateSettledInfo) => Effect.Effect<void> = () => Effect.void,
 ) => {
   const reserved = new Map<string, Reservation>()
   const reserve = Effect.fnUntraced(function*(key: string, query: string) {
     const version = yield* store.version(key)
+    const reservedAt = yield* Clock.currentTimeMillis
+    const settled = MutableRef.make(false)
+    const settle = (outcome: LateEntryOutcome): Effect.Effect<void> =>
+      Effect.suspend(() =>
+        Bool.match(MutableRef.get(settled), {
+          onTrue: () => Effect.void,
+          onFalse: () => {
+            MutableRef.set(settled, true)
+            return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+              onSettled({ key, query, outcome, millis: Math.max(0, now - reservedAt) }))
+          },
+        }))
     const arrived = yield* Deferred.make<Option.Option<Received>>()
     const canceled = yield* Deferred.make<LateDecision>()
     const requested = yield* Deferred.make<Effect.Effect<LateDecision>>()
@@ -55,14 +77,19 @@ export const make = (
     const current = () => reserved.get(key) === reservation
     /** Takes the reservation off the table, while it is still the one there. */
     const release = () => Bool.match(current(), { onTrue: () => reserved.delete(key), onFalse: () => false })
-    const cancel = (result: LateDecision) => Effect.suspend(() => {
+    const cancel = (result: LateDecision, outcome: LateEntryOutcome) => Effect.suspend(() => {
       release()
-      return Effect.asVoid(Effect.andThen(Deferred.succeed(canceled, result), Deferred.succeed(arrived, Option.none())))
+      return Effect.asVoid(
+        Effect.andThen(
+          Effect.andThen(Deferred.succeed(canceled, result), Deferred.succeed(arrived, Option.none())),
+          settle(outcome),
+        ),
+      )
     })
     // A tag or dependency first identified after its expiry was absent from the
     // original batch. Reissue the expiry once, now under the binding's own key.
     const expireBinding = Effect.suspend(() => Bool.match(current(), {
-      onTrue: () => Effect.as(Effect.andThen(cancel(expiredRead), store.expire([key])), expiredRead),
+      onTrue: () => Effect.as(Effect.andThen(cancel(expiredRead, "expired"), store.expire([key])), expiredRead),
       onFalse: () => Effect.succeed(expiredRead),
     }))
     const decision = yield* Effect.cached(Effect.suspend(() => {
@@ -77,11 +104,11 @@ export const make = (
       return more.some((name) => expired.has(name))
     }
     const reservation: Reservation = {
-      query, arrived, cancel: cancel(missing),
+      query, arrived, settle, cancel: cancel(missing, "released"),
       expire: (keys) => Effect.suspend(() => {
         for (const name of keys) expired.add(name)
         return Bool.match(keys.some((name) => names.has(name)), {
-          onTrue: () => Effect.as(cancel(expiredRead), true),
+          onTrue: () => Effect.as(cancel(expiredRead, "expired"), true),
           onFalse: () => Effect.succeed(false),
         })
       }),
@@ -118,13 +145,22 @@ export const make = (
   const arrive = (key: string, received: Received) => Effect.suspend(() =>
     Option.match(reservationOf(key, received.entry.query), {
       onNone: () => Effect.void,
-      onSome: (reservation) => Effect.asVoid(Deferred.succeed(reservation.arrived, Option.some(received))),
+      onSome: (reservation) =>
+        Effect.flatMap(Deferred.succeed(reservation.arrived, Option.some(received)), (accepted) =>
+          Bool.match(accepted, { onTrue: () => reservation.settle("arrived"), onFalse: () => Effect.void })),
     }))
   // End-of-stream releases only entries that never arrived. Received entries
   // may still have a live decoder or a reader about to mount.
   const releaseReserved = Effect.suspend(() =>
-    Effect.forEach(reserved, ([key, reservation]) => Effect.map(Deferred.succeed(reservation.arrived, Option.none()), (released) =>
-      released && reserved.get(key) === reservation && reserved.delete(key)), { discard: true }))
+    Effect.forEach(reserved, ([key, reservation]) =>
+      Effect.flatMap(Deferred.succeed(reservation.arrived, Option.none()), (released) =>
+        Bool.match(released, {
+          onFalse: () => Effect.void,
+          onTrue: () => {
+            if (reserved.get(key) === reservation) reserved.delete(key)
+            return reservation.settle("released")
+          },
+        })), { discard: true }))
   const releaseExpired = (keys: ReadonlyArray<string>) =>
     Effect.map(Effect.forEach(reserved, ([key, reservation]) =>
       Effect.map(reservation.expire(keys), (hit) => Option.liftPredicate(key, () => hit))), Arr.getSomes)

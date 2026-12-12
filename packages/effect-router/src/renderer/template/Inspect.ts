@@ -172,6 +172,57 @@ const refsById = new Map<string, RefHandle>()
 const regionsById = new Map<string, RegionHandle>()
 const screensById = new Map<string, ScreenHandle>()
 
+interface RedrawTracker {
+  total: number
+  lastAt: number
+  recent: Array<number>
+}
+const redrawTrackers = new WeakMap<Element, RedrawTracker>()
+
+/** Records a live redraw for a mounted `Page.component` element (dev-only). */
+export const recordComponentRedraw = (element: Element): void => {
+  const now = Date.now()
+  const existing = redrawTrackers.get(element)
+  if (existing) {
+    existing.total += 1
+    existing.lastAt = now
+    existing.recent.push(now)
+    const cutoff = now - 1000
+    while (existing.recent.length > 0 && existing.recent[0]! < cutoff) existing.recent.shift()
+    return
+  }
+  redrawTrackers.set(element, { total: 1, lastAt: now, recent: [now] })
+}
+
+export interface RedrawStats {
+  readonly total: number
+  readonly perSecond: number
+  readonly lastAt: number
+}
+
+export const getComponentRedrawStats = (element: Element): RedrawStats => {
+  const tracker = redrawTrackers.get(element)
+  if (!tracker) return { total: 0, perSecond: 0, lastAt: 0 }
+  const cutoff = Date.now() - 1000
+  while (tracker.recent.length > 0 && tracker.recent[0]! < cutoff) tracker.recent.shift()
+  return { total: tracker.total, perSecond: tracker.recent.length, lastAt: tracker.lastAt }
+}
+
+export const resetAllRedrawStats = (): void => {
+  for (const cmp of componentsById.values()) {
+    redrawTrackers.delete(cmp.element)
+  }
+}
+
+export const listMountedTemplates = (): ReadonlyArray<TemplateHandle> =>
+  Array.from(templatesById.values()).filter((h) => h.element.isConnected)
+
+export const listMountedComponents = (): ReadonlyArray<ComponentHandle> =>
+  Array.from(componentsById.values()).filter((h) => h.element.isConnected)
+
+export const listMountedRegions = (): ReadonlyArray<RegionHandle> =>
+  Array.from(regionsById.values()).filter((h) => h.element.isConnected)
+
 const makeId = (prefix: string): string => `${prefix}-${nextHandleId++}`
 
 export const registerComponent = (element: HTMLElement, handle: Omit<ComponentHandle, "id" | "element">): ComponentHandle => {

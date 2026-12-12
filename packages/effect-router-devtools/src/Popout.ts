@@ -137,23 +137,36 @@ export const mountPopout = (
     })
   })
 
+const paintDarkShell = (doc: Document, title: string) => {
+  doc.title = title
+  doc.documentElement.style.cssText = "margin:0;padding:0;height:100%;background:#0E0F12;color-scheme:dark;overflow:hidden;"
+  doc.body.style.cssText = "margin:0;padding:0;height:100%;background:#0E0F12;color:#E8E9ED;overflow:hidden;"
+}
+
 export const openPopoutWindow = (
   openerDocument: Document,
   options: Omit<PopoutOptions, "onClose"> = {},
 ): Window | null => {
   const opener = openerDocument.defaultView
   if (!opener) return null
+  const title = `Router devtools · ${openerDocument.title || "effect-router"}`
   if (options.url) {
     const target = new URL(options.url, openerDocument.location.href)
     if (options.channelName) target.searchParams.set("channel", options.channelName)
     if (options.initialTabId) target.searchParams.set("tab", options.initialTabId)
-    return opener.open(target.href, "effect-router-devtools", "width=1280,height=820,resizable=yes")
+    const popup = opener.open("", "effect-router-devtools", "width=1280,height=820,resizable=yes")
+    if (!popup) return null
+    try {
+      paintDarkShell(popup.document, title)
+    } catch {
+      // Cross-origin fallback if an existing window cannot be styled before navigating
+    }
+    popup.location.replace(target.href)
+    return popup
   }
   const popup = opener.open("", "effect-router-devtools", "width=1280,height=820,resizable=yes")
   if (!popup) return null
-  popup.document.title = `Router devtools · ${openerDocument.title || "effect-router"}`
-  popup.document.body.style.margin = "0"
-  popup.document.body.style.background = "#0E0F12"
+  paintDarkShell(popup.document, title)
   popup.document.body.replaceChildren()
 
   const fiber = Effect.runFork(

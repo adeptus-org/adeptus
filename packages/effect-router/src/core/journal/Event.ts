@@ -60,6 +60,18 @@ export const LoaderStarted = Schema.TaggedStruct("LoaderStarted", {
   key: Schema.String,
 })
 
+/** Structured summary of an Effect `Cause` reason (typed failure, unexpected defect, or fiber interruption). */
+export const CauseEntryKind = Schema.Literals(["fail", "die", "interrupt"])
+export type CauseEntryKind = typeof CauseEntryKind.Type
+
+export const CauseEntry = Schema.Struct({
+  kind: CauseEntryKind,
+  tag: Schema.optionalKey(Schema.String),
+  message: Schema.String,
+  stack: Schema.optionalKey(Schema.String),
+})
+export type CauseEntry = typeof CauseEntry.Type
+
 export const LoaderEnded = Schema.TaggedStruct("LoaderEnded", {
   ...told,
   route: RouteId,
@@ -71,6 +83,8 @@ export const LoaderEnded = Schema.TaggedStruct("LoaderEnded", {
   data: Schema.optionalKey(Schema.Json),
   /** What it failed with, if that was JSON. */
   error: Schema.optionalKey(Schema.Json),
+  /** Structured Effect `Cause` summary when outcome is not `success`. */
+  cause: Schema.optionalKey(Schema.Array(CauseEntry)),
 })
 
 /** What an action's run is: pending, saved, failed, or forgotten (interrupted before it saved). */
@@ -87,6 +101,8 @@ export const ActionRun = Schema.TaggedStruct("ActionRun", {
   status: RunStatus,
   /** The form's text fields, as it was sent: what a replay sends again. Told as it starts. */
   fields: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** Structured Effect `Cause` summary when `status === "error"`. */
+  cause: Schema.optionalKey(Schema.Array(CauseEntry)),
 })
 
 /** Keys the store made old together: by name (`explicit`) or through what they were built from. */
@@ -148,6 +164,38 @@ export const ScopeChanged = Schema.TaggedStruct("ScopeChanged", {
   ...told,
   route: RouteId,
   action: ScopeAction,
+  millis: Schema.optionalKey(Schema.Number),
+  services: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+
+/** How a server-shipped pending resource settled on the client. */
+export const LateEntryOutcome = Schema.Literals(["arrived", "released", "expired"])
+export type LateEntryOutcome = typeof LateEntryOutcome.Type
+
+export const LateEntrySettled = Schema.TaggedStruct("LateEntrySettled", {
+  ...told,
+  key: Schema.String,
+  query: Schema.String,
+  outcome: LateEntryOutcome,
+  millis: Schema.Number,
+})
+
+/** A lazy view module finished importing for a route before screen commit. */
+export const ModuleLoaded = Schema.TaggedStruct("ModuleLoaded", {
+  ...told,
+  route: RouteId,
+  millis: Schema.Number,
+})
+
+/** Sub-phase between data readiness and DOM paint: schema decode, template describe, DOM patch, or ViewTransition. */
+export const RenderPhase = Schema.Literals(["decode", "template", "dom-patch", "view-transition"])
+export type RenderPhase = typeof RenderPhase.Type
+
+export const RenderPhaseRecorded = Schema.TaggedStruct("RenderPhaseRecorded", {
+  ...told,
+  phase: RenderPhase,
+  label: Schema.String,
+  millis: Schema.Number,
 })
 
 export const RouterEvent = Schema.Union([
@@ -162,6 +210,9 @@ export const RouterEvent = Schema.Union([
   OptimisticUpdated,
   HydrationDecided,
   ScopeChanged,
+  LateEntrySettled,
+  ModuleLoaded,
+  RenderPhaseRecorded,
 ])
 export type RouterEvent = typeof RouterEvent.Type
 
