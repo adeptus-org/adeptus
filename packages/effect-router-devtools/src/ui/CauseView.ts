@@ -1,6 +1,7 @@
-import { Boolean as Bool, Match, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Filter, Match, Option } from "effect"
 import type { Journal } from "effect-router"
 import type { TemplateElement, TemplateUI } from "effect-router/renderer/template"
+import type { TimelineEntry } from "../Store"
 import { svgIcon } from "./Icons"
 
 const kindMeta = Match.type<Journal.CauseEntryKind>().pipe(
@@ -16,24 +17,18 @@ export interface CauseViewActions {
   readonly onFailNext?: ((reason: string) => void) | undefined
 }
 
-/** Extracts `cause` entries from a raw journal event if present. */
-export const causeOf = (raw: unknown): ReadonlyArray<Journal.CauseEntry> => {
-  if (typeof raw !== "object" || raw === null || !("cause" in raw)) return []
-  const value = (raw as { readonly cause?: unknown }).cause
-  return Array.isArray(value) ? (value as ReadonlyArray<Journal.CauseEntry>) : []
-}
+/** Only loaders and action runs carry a structured cause. */
+export const causeOf = Match.type<TimelineEntry["raw"]>().pipe(
+  Match.whenOr({ _tag: "LoaderEnded" }, { _tag: "ActionRun" }, (event) => event.cause ?? []),
+  Match.orElse(() => []),
+)
+
+const frameworkFrame = Filter.fromPredicate((line: string) =>
+  line.includes("node_modules/") || line.includes("/packages/effect-router/"))
 
 const splitStackFrames = (stack: string) => {
   const lines = stack.split("\n").slice(1).map((l) => l.trim()).filter((l) => l.length > 0)
-  const app: Array<string> = []
-  const framework: Array<string> = []
-  for (const line of lines) {
-    if (line.includes("node_modules/") || line.includes("/packages/effect-router/")) {
-      framework.push(line)
-    } else {
-      app.push(line)
-    }
-  }
+  const [framework, app] = Arr.partition(lines, frameworkFrame)
   return { app, framework }
 }
 
@@ -121,10 +116,7 @@ export const causeView = (
           type: "button",
           on: {
             click: () => {
-              const text = JSON.stringify(entries, null, 2)
-              if (typeof navigator !== "undefined" && navigator.clipboard) {
-                void navigator.clipboard.writeText(text)
-              }
+              void globalThis.navigator?.clipboard?.writeText(JSON.stringify(entries, null, 2))
             },
           },
         },

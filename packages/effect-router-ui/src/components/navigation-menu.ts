@@ -17,7 +17,7 @@ const navigationMenuParts = createParts(navigationMenu, {
 
 export const NavigationMenu = {
   primitive: navigationMenu,
-  make: (options?: NavigationMenuOptions) => makePrimitive(navigationMenu, options as never),
+  make: (options?: NavigationMenuOptions) => makePrimitive(navigationMenu, options),
   ...navigationMenuParts,
 } as const
 

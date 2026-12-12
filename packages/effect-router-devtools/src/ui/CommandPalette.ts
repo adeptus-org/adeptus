@@ -1,215 +1,232 @@
-import { Effect, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Iterable, pipe } from "effect"
 import { Inspector } from "effect-router"
 import { Page } from "effect-router/web"
-import { DevtoolsStore } from "../Store"
+import { Command, Dialog } from "effect-router-ui"
+import { DevtoolsStore, type DevtoolsStoreShape, type NetworkProfile, type TimelineEntry } from "../Store"
 import { svgIcon } from "./Icons"
 import type { IconName } from "./Icons"
 
 interface PaletteCommand {
   readonly id: string
-  readonly section: "CACHE" | "LAB" | "GO TO" | "LAYOUT"
   readonly icon: IconName
   readonly title: string
   readonly meta: string
   readonly run: () => Effect.Effect<void>
 }
 
-/** `Cmd+K` / `Ctrl+K` Command Palette (Screen 22). */
-export const CommandPalette = Page.component(
+const networkPresets = [
+  { id: "slow-3g", icon: "clock", turnOn: "Slow 3G: +800ms to every loader", turnOff: "Disable Slow 3G" },
+  { id: "fast-3g", icon: "clock", turnOn: "Fast 3G: +150ms to every loader", turnOff: "Disable Fast 3G" },
+  { id: "offline", icon: "bolt", turnOn: "Offline: fail every loader", turnOff: "Go back online" },
+] as const
+
+const labCommands = (
+  store: DevtoolsStoreShape,
+  profile: NetworkProfile,
+  count: number,
+): Array<PaletteCommand> => [
+  ...networkPresets.map(({ id, icon, turnOn, turnOff }) => ({
+    id: `net-${id}`, icon, meta: "preset",
+    ...Bool.match(profile === id, {
+      onTrue: () => ({ title: turnOff, run: () => store.setNetworkProfile("off") }),
+      onFalse: () => ({ title: turnOn, run: () => store.setNetworkProfile(id) }),
+    }),
+  })),
+  {
+    id: "clear-chaos",
+    icon: "lab",
+    title: "Clear all chaos rules",
+    meta: `${count} active`,
+    run: () => Effect.andThen(store.setNetworkProfile("off"), Effect.sync(() => store.controls.clearChaosRules?.())),
+  },
+]
+
+const cacheCommands = (
+  { controls }: DevtoolsStoreShape,
+  cache: ReadonlyArray<Inspector.CacheEntryInfo>,
+): Array<PaletteCommand> => {
+  const stale = cache.filter((entry) => entry.stale)
+  const bulk = Arr.match(stale, {
+    onEmpty: () => [],
+    onNonEmpty: (entries): Array<PaletteCommand> => [{
+      id: "inv-all-stale",
+      icon: "refresh",
+      title: "Invalidate all stale entries",
+      meta: `${entries.length} keys`,
+      run: () => Effect.sync(() => {
+        for (const entry of entries) controls.invalidate(entry.key)
+      }),
+    }],
+  })
+  return [
+    ...bulk,
+    ...cache.slice(0, 6).map((entry): PaletteCommand => ({
+      id: `inv-${entry.key}`,
+      icon: "refresh",
+      title: `Invalidate ${Inspector.parseReadableKey(entry.key).name}`,
+      meta: Bool.match(entry.stale, {
+        onTrue: () => "stale",
+        onFalse: () => `fresh ${Inspector.formatMs(entry.freshLeftMillis)}`,
+      }),
+      run: () => Effect.sync(() => controls.invalidate(entry.key)),
+    })),
+  ]
+}
+
+// Read backwards, stopping as soon as four distinct local states are available.
+const recentCommands = (store: DevtoolsStoreShape, entries: ReadonlyArray<TimelineEntry>): Array<PaletteCommand> => {
+  const seen = new Set<number>()
+  return pipe(
+    entries.keys(),
+    Iterable.map((i) => entries[entries.length - i - 1]),
+    Iterable.flatMap(({ journalSeq, row }) => Arr.fromNullishOr(journalSeq).map((seq) => ({ seq, row }))),
+    Iterable.filter(({ seq }) => !seen.has(seq)),
+    Iterable.take(4),
+    (recent) => Array.from(recent, ({ seq, row }) => {
+      seen.add(seq)
+      return {
+        id: `ev-${seq}`, icon: "history", title: `#${seq} · ${row.title}`, meta: "travel",
+        run: () => store.travelTo(seq),
+      }
+    }),
+  )
+}
+
+/** The command list only subscribes to the journal while the dialog is present. */
+const PaletteContents = Page.component(
   {
     uses: { store: DevtoolsStore },
     follows: ({ store }) => ({
-      open: store.paletteOpen,
+      tick: store.paletteCommands.tick,
       query: store.paletteQuery,
       snapshot: store.snapshot,
       entries: store.entries,
       networkProfile: store.networkProfile,
     }),
   },
-  (_props: {}, { store }, ui, { open, query, snapshot, entries, networkProfile }) => {
-    if (!open) return ui.el("div", { style: "display:none" })
-
-    const close = () =>
-      Effect.andThen(
-        SubscriptionRef.set(store.paletteOpen, false),
-        SubscriptionRef.set(store.paletteQuery, ""),
-      )
-
-    const cmds: Array<PaletteCommand> = []
-
-    // Cache actions
-    if (snapshot) {
-      const stale = snapshot.cache.filter((c) => c.stale)
-      if (stale.length > 0) {
-        cmds.push({
-          id: "inv-all-stale",
-          section: "CACHE",
-          icon: "refresh",
-          title: "Invalidate all stale entries",
-          meta: `${stale.length} keys`,
-          run: () =>
-            Effect.sync(() => {
-              for (const c of stale) store.controls.invalidate(c.key)
-            }),
-        })
-      }
-      for (const c of snapshot.cache.slice(0, 6)) {
-        const rk = Inspector.parseReadableKey(c.key)
-        cmds.push({
-          id: `inv-${c.key}`,
-          section: "CACHE",
-          icon: "refresh",
-          title: `Invalidate ${rk.name}`,
-          meta: c.stale ? "stale" : `fresh ${Inspector.formatMs(c.freshLeftMillis)}`,
-          run: () => Effect.sync(() => store.controls.invalidate(c.key)),
-        })
-      }
-    }
-
-    // Lab / Network profiles
-    cmds.push(
-      {
-        id: "net-slow-3g",
-        section: "LAB",
-        icon: "clock",
-        title: networkProfile === "slow-3g" ? "Disable Slow 3G" : "Slow 3G: +800ms to every loader",
-        meta: "preset",
-        run: () => store.setNetworkProfile(networkProfile === "slow-3g" ? "off" : "slow-3g"),
-      },
-      {
-        id: "net-fast-3g",
-        section: "LAB",
-        icon: "clock",
-        title: networkProfile === "fast-3g" ? "Disable Fast 3G" : "Fast 3G: +150ms to every loader",
-        meta: "preset",
-        run: () => store.setNetworkProfile(networkProfile === "fast-3g" ? "off" : "fast-3g"),
-      },
-      {
-        id: "net-offline",
-        section: "LAB",
-        icon: "bolt",
-        title: networkProfile === "offline" ? "Go back online" : "Offline: fail every loader",
-        meta: "preset",
-        run: () => store.setNetworkProfile(networkProfile === "offline" ? "off" : "offline"),
-      },
-      {
-        id: "clear-chaos",
-        section: "LAB",
-        icon: "lab",
-        title: "Clear all chaos rules",
-        meta: `${snapshot?.rules.length ?? 0} active`,
-        run: () =>
-          Effect.andThen(
-            store.setNetworkProfile("off"),
-            Effect.sync(() => store.controls.clearChaosRules?.()),
-          ),
-      },
-    )
-
-    // Go to routes & recent events
-    for (const r of (snapshot?.routes ?? []).filter((r) => !r.path.includes(":")).slice(0, 6)) {
-      cmds.push({
-        id: `route-${r.id}`,
-        section: "GO TO",
+  (_props: {}, { store }, ui, { query, snapshot, entries, networkProfile }) => {
+    const commands = store.paletteCommands
+    const routes = (snapshot?.routes ?? [])
+      .filter((route) => !route.path.includes(":"))
+      .slice(0, 6)
+      .map((route): PaletteCommand => ({
+        id: `route-${route.id}`,
         icon: "navigate",
-        title: r.path,
-        meta: `route · ${r.id}`,
-        run: () => Effect.sync(() => store.controls.navigate?.(r.path)),
-      })
+        title: route.path,
+        meta: `route · ${route.id}`,
+        run: () => Effect.sync(() => store.controls.navigate?.(route.path)),
+      }))
+    const instances: PaletteCommand = {
+      id: "open-instances",
+      icon: "instances",
+      title: "Inspect mounted instances",
+      meta: "routes · scopes · components · streams",
+      run: () => Effect.sync(() => store.mainTabs.instance.api.setValue("instances")),
     }
-    for (const ev of entries.filter((e) => e.journalSeq !== undefined).slice(-4).reverse()) {
-      cmds.push({
-        id: `ev-${ev.journalSeq}`,
-        section: "GO TO",
-        icon: "history",
-        title: `#${ev.journalSeq} · ${ev.row.title}`,
-        meta: "travel",
-        run: () => store.travelTo(ev.journalSeq),
-      })
-    }
-
-    // Layout / preferences
-    cmds.push({
+    const reset: PaletteCommand = {
       id: "reset-layout",
-      section: "LAYOUT",
       icon: "refresh",
       title: "Reset DevTools layout & preferences",
       meta: "localStorage",
       run: () => store.resetLayout(),
-    })
+    }
+    const grouped = [
+      { section: "CACHE", items: cacheCommands(store, snapshot?.cache ?? []) },
+      { section: "LAB", items: labCommands(store, networkProfile, snapshot?.rules.length ?? 0) },
+      { section: "GO TO", items: [instances, ...routes, ...recentCommands(store, entries)] },
+      { section: "LAYOUT", items: [reset] },
+    ].filter((group) => group.items.length > 0)
 
-    const needle = query.trim().toLowerCase()
-    const filtered = needle.length === 0
-      ? cmds
-      : cmds.filter((c) => `${c.section} ${c.title} ${c.meta}`.toLowerCase().includes(needle))
-
-    const grouped = (["CACHE", "LAB", "GO TO", "LAYOUT"] as const)
-      .map((section) => ({ section, items: filtered.filter((c) => c.section === section) }))
-      .filter((g) => g.items.length > 0)
-
-    return ui.el(
-      "div",
-      {
-        class: "palette-backdrop",
-        on: {
-          click: (e) => (e.target === e.currentTarget ? close() : Effect.void),
-        },
-      },
+    return Command.Root(
+      ui,
+      commands,
+      { attrs: { class: "palette-commands" } },
       ui.el(
         "div",
-        { class: "palette-panel", role: "dialog", "aria-label": "DevTools command palette" },
-        ui.el(
-          "div",
-          { class: "palette-input-row" },
-          svgIcon(ui, "search", 14),
-          ui.el("input", {
+        { class: "palette-input-row" },
+        svgIcon(ui, "search", 14),
+        Command.Input(ui, commands, {
+          attrs: {
             class: "palette-input",
+            "aria-label": "Search commands",
             placeholder: "Type a command, route, or cache key…",
-            value: query,
-            autofocus: true,
-            on: {
-              input: (e) => SubscriptionRef.set(store.paletteQuery, (e.currentTarget as HTMLInputElement).value),
-              keydown: (e) => {
-                if (e.key === "Escape") return close()
-                if (e.key === "Enter" && filtered[0]) {
-                  e.preventDefault()
-                  return Effect.andThen(filtered[0].run(), close())
-                }
-                return Effect.void
-              },
-            },
-          }),
-          ui.el("span", { class: "kbd-chip" }, "esc"),
-        ),
-        ui.el(
-          "div",
-          { class: "palette-list" },
-          ui.when(grouped.length === 0, () =>
-            ui.el("div", { class: "empty" }, `No commands matching "${query}".`)),
-          ...grouped.map((g) =>
-            ui.fragment(
-              ui.el("div", { class: "palette-sec" }, g.section),
-              ...g.items.map((cmd, idx) =>
-                ui.el(
-                  "button",
-                  {
-                    class: idx === 0 && g === grouped[0] ? "palette-item active" : "palette-item",
-                    type: "button",
-                    on: { click: () => Effect.andThen(cmd.run(), close()) },
+          },
+        }),
+        Dialog.Close(ui, store.paletteDialog, {
+          attrs: { class: "kbd-chip", "aria-label": "Close command palette" },
+        }, "esc"),
+      ),
+      Command.List(
+        ui,
+        commands,
+        { attrs: { class: "palette-list", "aria-label": "DevTools commands" } },
+        ...grouped.map(({ section, items }) =>
+          Command.Group(
+            ui,
+            commands,
+            { slotProps: { id: section } },
+            Command.GroupLabel(ui, commands, {
+              slotProps: { id: section, group: section },
+              attrs: { class: "palette-sec" },
+            }, section),
+            ...items.map((cmd) =>
+              Command.Item(
+                ui,
+                commands,
+                {
+                  slotProps: {
+                    value: cmd.id,
+                    group: section,
+                    label: cmd.title,
+                    keywords: [section, cmd.meta, cmd.id],
+                    onSelect: () => {
+                      store.paletteDialog.instance.api.close()
+                      Effect.runSync(cmd.run())
+                    },
                   },
-                  ui.el("span", { class: "palette-ico" }, svgIcon(ui, cmd.icon, 13)),
-                  ui.el("span", { class: "palette-title" }, cmd.title),
-                  ui.el("span", { class: "palette-meta" }, cmd.meta),
-                )),
-            )),
-        ),
-        ui.el(
-          "div",
-          { class: "palette-foot" },
-          ui.el("span", {}, "↵ run first match"),
-          ui.el("span", {}, "esc close"),
-          ui.el("span", { style: "margin-left:auto" }, "⌘K toggle"),
-        ),
+                  attrs: { class: "palette-item" },
+                },
+                ui.el("span", { class: "palette-ico" }, svgIcon(ui, cmd.icon, 13)),
+                ui.el("span", { class: "palette-title" }, cmd.title),
+                ui.el("span", { class: "palette-meta" }, cmd.meta),
+              )),
+          )),
+      ),
+      Command.Empty(ui, commands, { attrs: { class: "palette-empty empty" } }, `No commands matching "${query}".`),
+      ui.el(
+        "div",
+        { class: "palette-foot" },
+        ui.el("span", {}, "↑↓ choose"),
+        ui.el("span", {}, "↵ run"),
+        ui.el("span", {}, Bool.match(query.length > 0, { onTrue: () => "esc clear", onFalse: () => "esc close" })),
+        ui.el("span", { style: "margin-left:auto" }, "⌘K toggle"),
+      ),
+    )
+  },
+)
+
+export const CommandPalette = Page.component(
+  {
+    uses: { store: DevtoolsStore },
+    follows: ({ store }) => ({
+      dialog: store.paletteDialog.tick,
+      open: store.paletteOpen,
+    }),
+  },
+  (_props: {}, { store }, ui, { open }) => {
+    const dialog = store.paletteDialog
+    return ui.el(
+      "div",
+      { class: "palette-host" },
+      Dialog.Backdrop(ui, dialog, { attrs: { class: "palette-backdrop" } }),
+      Dialog.Content(
+        ui,
+        dialog,
+        {
+          slotProps: { initialFocus: ".palette-input" },
+          attrs: { class: "palette-panel", "aria-label": "DevTools command palette" },
+        },
+        ui.when(open, () => PaletteContents(ui, {})),
       ),
     )
   },

@@ -1,3 +1,4 @@
+import { argumentCodec } from "./Arguments"
 import { Boolean as Bool, Context, Duration, Effect, Fiber, FiberSet, Layer, Match, Option, Predicate, Ref, Schema, Tracer } from "effect"
 import { Scope } from "effect"
 import { entryKey, keyOf, tagOf } from "./Key"
@@ -42,11 +43,6 @@ export type { Endpoint } from "./QueryEndpoint"
  * A route reads one with `load: ({ params }) => Route.query(ProjectById, { id: params.id })`;
  * any other code with `ProjectById.get({ id })`, and makes it old with `invalidate`.
  */
-
-/** An `args` option that is a schema, not a record of fields: told apart at run time. */
-const isCodec = (args: NoServices | Readonly<Record<PropertyKey, NoServices>>): args is NoServices => Schema.isSchema(args)
-
-
 
 /** A stored fetch continues its reader's trace; a direct, untraced invocation starts its own. */
 const inFetchSpan = <A, E, R>(job: Effect.Effect<A, E, R>) =>
@@ -159,7 +155,7 @@ export const checkedFailure = <E>(definition: { readonly name: string; readonly 
   )
 
 /** The options every query takes, besides how it fetches. */
-interface Options<Args, Success, Error> {
+interface Options<Args, Success extends NoServices, Error> {
   readonly args?: Args
   readonly success: Success
   readonly error?: Error
@@ -180,12 +176,7 @@ const definitionOf = <Args extends NoServices | Readonly<Record<PropertyKey, NoS
   name: string,
   options: Options<Args, Success, Error>,
 ): Definition<ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
-  // Schemas that need no services, as the overload's constraint says: read as codecs.
-  const args: NoServices = Match.value<NoServices | Readonly<Record<PropertyKey, NoServices>> | undefined>(options.args).pipe(
-    Match.when(Match.undefined, (): NoServices => Schema.Struct({})),
-    Match.when(isCodec, (codec): NoServices => codec),
-    Match.orElse((fields): NoServices => Schema.Struct<Readonly<Record<PropertyKey, NoServices>>>(fields)),
-  )
+  const args = argumentCodec(options.args)
   // A time of its own makes it a source that is not HTTP, unless it says otherwise.
   const staleTime = Option.fromNullishOr(options.staleTime)
   const tags = options.tags ?? (() => [])

@@ -4,23 +4,22 @@ import type { ResourceState } from "../../core/route/Route"
 import { RendererFamily, viewFamily } from "./View"
 import type { DescribedView, DomView, ElementOf, NodeOf, ServerProps, ServerViewInput, ServerViewTarget, View, ViewTools } from "./View"
 import type { RegionId } from "../Markers"
-import type { InvalidTemplate } from "../template/errors"
 
 export { ServerViewInput, ServerViewTarget } from "./View"
 export type { ServerViewField } from "./View"
 
 /** An opt-in HTML fragment for a named resource of this route, written when its state
  * arrives. Its id is unique within the render. */
-export interface RegionWriter {
+export interface RegionWriter<E = ViewRenderFailed> {
   readonly name: string
   readonly id: RegionId
-  readonly html: (state: ResourceState<unknown, unknown>) => Effect.Effect<string, ViewRenderError>
+  readonly html: (state: ResourceState<unknown, unknown>) => Effect.Effect<string, E>
 }
 
 /** A view written by a server's render, and its regions that stream. */
-export interface RenderedView {
+export interface RenderedView<E = ViewRenderFailed> {
   readonly html: string
-  readonly regions: ReadonlyArray<RegionWriter>
+  readonly regions: ReadonlyArray<RegionWriter<E>>
 }
 
 /** A renderer could not write a view: what it failed with, kept as its cause. */
@@ -28,8 +27,8 @@ export class ViewRenderFailed extends Schema.TaggedError<ViewRenderFailed>()("Vi
   cause: Schema.Defect(),
 }) {}
 
-/** What writing a view can fail with: a template that breaks a rule, or a renderer's own failure. */
-export type ViewRenderError = InvalidTemplate | ViewRenderFailed
+/** A renderer keeps the specific reason for failure in the cause. */
+export type ViewRenderError = ViewRenderFailed
 
 export { ViewNotRendered } from "./ViewNotRendered"
 

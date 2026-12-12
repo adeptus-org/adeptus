@@ -1,18 +1,18 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, FiberSet, Layer, Option, Result, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, FiberSet, Layer, Option, Result, Schema } from "effect"
 import * as Query from "../../query/Query"
-import { fromPorts } from "../../store/Store"
+import { fromPorts, remainingAt } from "../../store/Store"
 import { EngineConfig } from "../Config"
 import { ScreenState } from "../screen/Screens"
 import { KeyReads } from "./Loads"
 import { ScreenResources } from "../resources/Resources"
+import * as RefreshReads from "../resources/RefreshReads"
 import { ShippedAnswers } from "../firstscreen/Shipped"
-import { LevelAvailability } from "./Availability"
 import { inputsOfRead } from "../../cache/CacheContract"
 import type { CacheRead } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
 import { keepShown } from "../Background"
 import { asLoadError } from "../screen/Failures"
-import { queryAt } from "./Queries"
+import { contractAt, queryAt } from "./Queries"
 import type { LevelRead } from "./Shapes"
 import { loadedAgain } from "../screen/Parts"
 import type { Started } from "../resources/Resources"
@@ -52,7 +52,8 @@ export const make = Effect.fnUntraced(function*() {
   const { read } = yield* KeyReads
   const { startResources, bindResources, acceptRead, shownOver } = yield* ScreenResources
   const { first: shippedFirst } = yield* ShippedAnswers
-  const { fromRender } = yield* LevelAvailability
+  const clock = yield* Clock.Clock
+  const newRefresh = yield* RefreshReads.make
 
   const peekInStore: Query.PlaceholderPeek = (otherQuery, otherArgs) => {
     const otherKey = Query.keyOf(otherQuery.definition, otherArgs)
@@ -85,6 +86,9 @@ export const make = Effect.fnUntraced(function*() {
   const loadChain = Effect.fn("Router.loadChain")(function*(branch: BranchRead) {
     const { layouts, found, url, first, keys, pageForce, layoutForce } = branch
     const pageKey = dataKeyOf(found, url)
+    // A level and any resource using the same aged SSR answer share its
+    // revalidation, including when no client cache retains the result.
+    const revalidations = new Map<string, RefreshReads.RefreshRead>()
     /** One level's read, with its resources started as soon as its data is here.
      * On the first screen, what a server's render shipped stands for it: its data as
      * fresh, and its failure for every level that reads it (a layout and its page
@@ -93,15 +97,20 @@ export const make = Effect.fnUntraced(function*() {
       const key = dataKeyOf(at, url)
       // The server's own answer: what it drew this screen with, even on a reload of
       // the document (a new document, a new render). A form posted is not it.
-      const asked = first ? queryAt(at, url) : Option.none()
-      const shipped = Option.flatMap(asked, (query) => Option.map(shippedFirst.onceOf(key, query), ({ value, storable, lifetime, at }) => ({ value, storable, lifetime, told: at, schema: query.source.definition.success })))
+      const asked = first ? contractAt(at, url) : Option.none()
+      const shipped = Option.flatMap(asked, (query) => Option.map(shippedFirst.onceOf(key, query), (answer) =>
+        ({ ...answer, schema: query.source.definition.success })))
       return Effect.result(
         Option.match(Option.flatMap(asked, (query) => shippedFirst.failureOf(key, query, at.route.id)), {
           onSome: (failure) => Effect.fail(failure),
           onNone: () =>
             Option.match(Option.filter(shipped, () => Option.isNone(formData)), {
-              onSome: ({ value, storable, lifetime, told, schema }) => store.claim(key, schema.ast, schema).pipe(
-                Effect.as<CacheRead>({ data: value, source: "network", keep: false, storable, lifetime, at: told, builtFrom: [] }),
+              onSome: ({ value, storable, lifetime, at: told, schema, staleOnArrival }) => store.claim(key, schema.ast, schema).pipe(
+                Effect.as<CacheRead>({
+                  data: value, keep: false, storable, lifetime, at: told, builtFrom: [],
+                  source: storable && !staleOnArrival && remainingAt(lifetime, told, clock.currentTimeMillisUnsafe()).freshFor === 0
+                    ? "stale-cache" : "network",
+                }),
                 Effect.catchCause(asLoadError(at.route.id)),
               ),
               onNone: () =>
@@ -120,7 +129,8 @@ export const make = Effect.fnUntraced(function*() {
         }),
       ).pipe(
         Effect.map(Result.map((answer): CacheRead =>
-          Bool.match(answer.source === "stale-cache" && fromRender(at, url, first), {
+          Bool.match(answer.source === "stale-cache" && Option.exists(asked, (query) =>
+            shippedFirst.answersFirstRead(key, query, answer.data)), {
             onTrue: () => ({ ...answer, source: "cache" as const }),
             onFalse: () => answer,
           })
@@ -129,6 +139,10 @@ export const make = Effect.fnUntraced(function*() {
           onFailure: () => Effect.void,
           onSuccess: (answer) => {
             branch.received(key)
+            if (answer.source === "stale-cache" && !revalidations.has(key) &&
+              (Option.isSome(shipped) || Option.exists(asked, (query) => shippedFirst.wasShipped(key, query)))) {
+              revalidations.set(key, newRefresh())
+            }
             return startResources(at, url, answer.data, early)
           },
         })),
@@ -149,8 +163,11 @@ export const make = Effect.fnUntraced(function*() {
       }
       // Loaded again behind it when stale; the cache's change reaches the layout.
       const again = Bool.match(loadedAgain[answer.source], {
-        onTrue: () => [keepShown(Effect.flatMap(read(layout, url, Option.none(), true),
-          (answer) => acceptRead(layout, url, Option.none(), answer)))],
+        onTrue: () => {
+          const job = read(layout, url, Option.none(), true)
+          return [keepShown(Effect.flatMap(revalidations.get(key)?.read(key, job) ?? job,
+            (answer) => acceptRead(layout, url, Option.none(), answer)))]
+        },
         onFalse: () => [],
       })
       return { screen, jobs: [...loads, ...again] }
@@ -158,6 +175,7 @@ export const make = Effect.fnUntraced(function*() {
 
     const early: Started = {
       loads: new Map(),
+      revalidations,
       keys, received: branch.received,
       kept: Option.match(branch.restored, { onNone: () => new Map(), onSome: (restored) => restored.resources }),
     }

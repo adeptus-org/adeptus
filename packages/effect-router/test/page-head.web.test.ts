@@ -7,7 +7,9 @@ import { Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
 import * as Caches from "../src/cache"
 import { ServerRouter } from "../src/server"
-import { Page, WebRouter } from "../src/web"
+import { RouterInspector, type RouterPainter } from "../src/core/inspector/Inspector"
+import { ownDocumentHead } from "../src/dom/outlet/HeadOwnership"
+import { Page, start, WebRouter } from "../src/web"
 import { testCache } from "./support/defaults"
 import { headless } from "./support/headless"
 import { routerOf } from "./support/router"
@@ -112,12 +114,15 @@ it("composes layout and page head into SSR HTML with escaping and deduplication"
   // Page title replaced the shell's fallback <title>
   expect(html).toContain(`<title>Item lamp — Supply</title>`)
   expect(html).not.toContain(`<title>Fallback</title>`)
+  const doc = new DOMParser().parseFromString(html, "text/html")
+  const render = doc.querySelector("[data-router-render]")?.getAttribute("data-router-render")
+  expect(render).toBeTruthy()
   // Page description overrides layout description; layout's application-name is kept
-  expect(html).toContain(`<meta name="description" content="Summary for lamp" data-router-head="">`)
+  expect(html).toContain(`<meta name="description" content="Summary for lamp" data-router-head="${render}">`)
   expect(html).not.toContain(`Default store description`)
-  expect(html).toContain(`<meta name="application-name" content="Supply" data-router-head="">`)
+  expect(html).toContain(`<meta name="application-name" content="Supply" data-router-head="${render}">`)
   // Canonical link overridden by page
-  expect(html).toContain(`<link rel="canonical" href="https://app.test/p/lamp" data-router-head="">`)
+  expect(html).toContain(`<link rel="canonical" href="https://app.test/p/lamp" data-router-head="${render}">`)
   expect(html).not.toContain(`href="https://app.test/"`)
 
   // HTML escaping in title
@@ -183,3 +188,120 @@ it("updates title, meta, htmlAttributes on navigation and reacts to followed ser
     expect(document.head.querySelectorAll("[data-router-head]").length).toBe(0)
     root.remove()
   })))
+
+it.each([true, false])("shares a document by mount order and releases only the closing outlet (first closes first: %s)", async (firstCloses) => {
+  document.title = "Shell"
+  document.documentElement.setAttribute("data-page", "original")
+  const mount = (path: string) => Effect.runPromise(built(WebRouter.layer(site, { root: document.createElement("main") }).pipe(
+    Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test" + path) })),
+    Layer.provide(headless),
+  )))
+  const first = await mount("/p/a")
+  const a = Context.get(first.context, site.router)
+  await Effect.runPromise(a.firstScreen)
+  const second = await mount("/p/b")
+  const b = Context.get(second.context, site.router)
+  try {
+    await Effect.runPromise(b.firstScreen)
+    const secondMeta = document.head.querySelector('meta[content="Summary for b"]')
+    expect(secondMeta).toBeTruthy()
+    await Effect.runPromise(a.navigate("/"))
+    expect(document.title).toBe("Item b — Supply")
+    expect(document.documentElement.getAttribute("data-page")).toBe("product")
+    expect(document.head.querySelector('meta[content="Summary for b"]')).toBe(secondMeta)
+    expect(document.head.querySelectorAll("link[data-router-head]")).toHaveLength(2)
+    await Effect.runPromise(firstCloses ? first.close : second.close)
+    expect(document.title).toBe(firstCloses ? "Item b — Supply" : "Supply")
+    expect(document.documentElement.getAttribute("data-page")).toBe(firstCloses ? "product" : "original")
+    expect(document.head.querySelector("link[data-router-head]")?.getAttribute("href")).toBe(firstCloses ? "https://app.test/p/b" : "https://app.test/")
+    expect(document.head.querySelectorAll("link[data-router-head]")).toHaveLength(1)
+  } finally {
+    await Effect.runPromise(first.close)
+    await Effect.runPromise(second.close)
+  }
+  expect(document.title).toBe("Shell")
+  expect(document.documentElement.getAttribute("data-page")).toBe("original")
+  document.documentElement.removeAttribute("data-page")
+  expect(document.head.querySelectorAll("[data-router-head]")).toHaveLength(0)
+})
+
+it("adopts server-owned tags once without claiming another mount's live tags", () => {
+  const server = document.createElement("meta")
+  server.setAttribute("data-router-head", "first")
+  server.name = "SSR"
+  const unrelated = document.createElement("meta")
+  unrelated.setAttribute("data-router-head", "second")
+  document.head.append(server, unrelated)
+  const other = ownDocumentHead(document)
+  other.apply({ meta: [{ name: "another" }] })
+  const mount = ownDocumentHead(document, "first")
+  mount.apply({ meta: [{ name: "adopted" }] })
+  expect(document.head.querySelector('meta[name="adopted"]')).toBe(server)
+  mount.clear()
+  expect(server.isConnected).toBe(false)
+  expect(unrelated.isConnected).toBe(true)
+  unrelated.remove()
+  expect(document.head.querySelector('meta[name="another"]')).toBeTruthy()
+  other.clear()
+})
+
+it("time travel neither evaluates a head nor owns any of the live document's metadata", async () => {
+  const root = document.createElement("main")
+  document.body.append(root)
+  let calls = 0
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/", route: home }]),
+    pages: { home: {
+      views: { ready: Page.template(home, (_, ui) => ui.el("div", {}, "Ready")) },
+      head: Page.head(home, () => ({ title: String(++calls), meta: [{ name: "live" }] })),
+    } },
+  })
+  const painters: Array<RouterPainter> = []
+  const inspector = Layer.succeed(RouterInspector, {
+    enabled: true, attach: () => Effect.void, attachPainter: (painter) => Effect.sync(() => { painters.push(painter) }),
+  })
+  const mounted = await Effect.runPromise(built(WebRouter.layer(app, { root }).pipe(
+    Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") })),
+    Layer.provide(Layer.merge(headless, inspector)),
+  )))
+  try {
+    await Effect.runPromise(Context.get(mounted.context, app.router).firstScreen)
+    const live = document.head.querySelector('meta[name="live"]')
+    const count = calls
+    await Effect.runPromise(Effect.scoped(Effect.andThen(painters[0]!.paint(Number.MAX_SAFE_INTEGER), Effect.sync(() => {
+      expect(document.querySelector("[data-effect-router-past]")?.textContent).toBe("Ready")
+      expect(document.head.querySelectorAll('meta[name="live"]')).toHaveLength(1)
+    }))))
+    expect(calls).toBe(count)
+    expect(document.head.querySelector('meta[name="live"]')).toBe(live)
+    expect(document.title).toBe(String(count))
+  } finally {
+    await Effect.runPromise(mounted.close)
+    root.remove()
+  }
+})
+
+it("hydrates the server's head nodes in place and releases them on unmount", async () => {
+  const url = "https://app.test/p/lamp"
+  const handle = served(ServerRouter.handler(site, { cache: testCache }), DocumentShell.layer(
+    '<html><head><title>Shell</title></head><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>',
+  ))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url)), headless))
+  const page = new DOMParser().parseFromString(await response.text(), "text/html")
+  document.head.innerHTML = page.head.innerHTML
+  document.body.innerHTML = page.body.innerHTML
+  const before = document.head.querySelector('link[rel="canonical"]')
+  expect(before).toBeTruthy()
+  const running = await start(site, { root: "#host", hydrate: true, navigation: Navigation.layerMemory(url) })
+  try {
+    await Effect.runPromise(running.router.firstScreen)
+    expect(document.head.querySelectorAll('link[rel="canonical"]')).toHaveLength(1)
+    expect(document.head.querySelector('link[rel="canonical"]')).toBe(before)
+    await running.navigate("/")
+    expect(before?.getAttribute("href")).toBe("https://app.test/")
+  } finally {
+    await running.dispose()
+    document.body.replaceChildren()
+  }
+  expect(before?.isConnected).toBe(false)
+})

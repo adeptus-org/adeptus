@@ -36,7 +36,7 @@ const wrap = (open: string, tag: string, content: string): string =>
 export const htmlOf = (node: Description, slots: Slots = noSlots): string => write(node, slots).html
 
 /** A server view must contain a reachable marker for each child it was given. */
-export const writeView = (described: Described, target: ServerViewTarget): Result.Result<RenderedView, InvalidTemplate> => {
+export const writeView = (described: Described, target: ServerViewTarget): Result.Result<RenderedView<InvalidTemplate>, InvalidTemplate> => {
   const root = { ...described.node, attributes: { ...described.node.attributes, ...rootAttributes(target) } }
   const { html, remaining } = write(root, target.slots)
   return remaining.size === 0

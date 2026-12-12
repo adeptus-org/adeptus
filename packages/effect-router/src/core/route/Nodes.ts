@@ -1,4 +1,5 @@
-import { Array as Arr } from "effect"
+import { Array as Arr, Result } from "effect"
+import { InvalidRoutes } from "../errors"
 import type { MountedRoute } from "./Shapes"
 
 // Walks over the mounted routes of a tree: all of them, and what they share.
@@ -27,3 +28,11 @@ export function flatten(routes: ReadonlyArray<MountedRoute>): ReadonlyArray<Moun
 /** A public screen and a view table discriminate their routes by these ids. */
 export const sharedRouteIds = (nodes: ReadonlyArray<MountedRoute>): ReadonlyArray<string> =>
   Object.values(Arr.groupBy(nodes, (node) => node.id)).filter((same) => same.length > 1).map((same) => same[0].id)
+
+/** A screen selects its owner by id, a form by intent on its branch. All entry
+ * points must agree on both before they can run a route's code. */
+export const validateRoutes = (routes: ReadonlyArray<MountedRoute>): Result.Result<void, InvalidRoutes> => {
+  const intents = sharedIntents(routes)
+  const shared = sharedRouteIds(flatten(routes))
+  return intents.length || shared.length ? Result.fail(new InvalidRoutes({ intents, shared })) : Result.succeed(undefined)
+}

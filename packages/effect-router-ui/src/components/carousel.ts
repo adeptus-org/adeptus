@@ -17,7 +17,7 @@ const carouselParts = createParts(carousel, {
 
 export const Carousel = {
   primitive: carousel,
-  make: (options?: CarouselOptions) => makePrimitive(carousel, options as never),
+  make: (options?: CarouselOptions) => makePrimitive(carousel, options),
   ...carouselParts,
 } as const
 

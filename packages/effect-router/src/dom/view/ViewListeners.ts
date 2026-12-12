@@ -1,5 +1,4 @@
-import { Boolean as Bool, Equal, MutableRef, Option, Result } from "effect"
-import { constVoid } from "effect/Function"
+import { Equal, MutableRef, Option, Result } from "effect"
 import type { AnyRoute } from "../../core/route/Route"
 import type { RouterState } from "../../core/router/screen/State"
 import type { PageInfo } from "../../renderer/view/View"
@@ -14,7 +13,7 @@ type PageListener = (page: PageInfo) => void
 /** Something of the router's state a view follows (a link, an action, what an element
  * sent): told now, and again only when what it says changed. */
 export interface Watch<Rt extends AnyRoute> {
-  readonly tell: (state: RouterState<Rt>) => void
+  readonly tell: (state: RouterState<Rt>) => boolean
 }
 
 /** What a watch reads in a state: what it says, and what tells one saying from another. */
@@ -32,13 +31,10 @@ export const watching = <Rt extends AnyRoute, Said>(
   return {
     tell: (state) => {
       const next = read(state)
-      Bool.match(Option.exists(MutableRef.get(last), (key) => Equal.equals(key, next.key)), {
-        onTrue: constVoid,
-        onFalse: () => {
-          MutableRef.set(last, Option.some(next.key))
-          listener(next.said)
-        },
-      })
+      if (Option.exists(MutableRef.get(last), (key) => Equal.equals(key, next.key))) return false
+      MutableRef.set(last, Option.some(next.key))
+      listener(next.said)
+      return true
     },
   }
 }

@@ -1,0 +1,49 @@
+import { Boolean as Bool, Clock, Context, Effect, Option, Tracer } from "effect"
+import type { NavigationId } from "../Ids"
+import type { RouterPhase } from "../journal/Event"
+import { currentOperation } from "../journal/Operations"
+import { RouterJournal } from "../journal/Journal"
+import { disabled, type Timing } from "./RouterTiming"
+import { resourceTiming } from "./ResourceTiming"
+
+const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
+  const timed = <A, E, R>(
+    work: Effect.Effect<A, E, R>, phase: RouterPhase, navigation?: NavigationId, label?: string,
+    queued?: { readonly phase: RouterPhase; readonly at: bigint },
+  ) => Effect.withFiber((fiber) => {
+    const span = Option.getOrUndefined(Context.getOption(fiber.context, Tracer.ParentSpan))
+    const record = (part: RouterPhase, from: bigint) => {
+      const elapsed = clock.monotonicTimeNanosUnsafe() - from
+      journal.record({
+        _tag: "RouterPhaseRecorded", phase: part, seq: 0, at: clock.currentTimeMillisUnsafe(),
+        millis: Math.max(0, Math.round(Number(elapsed) / 100_000) / 10),
+        fiberId: fiber.id,
+        ...currentOperation(fiber),
+        ...(span && { traceId: span.traceId, spanId: span.spanId }),
+        ...(navigation !== undefined && { navigation }),
+        ...(label !== undefined && { label }),
+      })
+    }
+    Option.map(Option.fromUndefinedOr(queued), ({ phase, at }) => record(phase, at))
+    const start = clock.monotonicTimeNanosUnsafe()
+    return Effect.ensuring(work, Effect.sync(() => record(phase, start)))
+  }).pipe(Effect.withSpan(`Router.${phase}`, {
+    attributes: {
+      ...(navigation !== undefined && { "router.navigation": navigation }),
+      ...(label !== undefined && { "router.label": label }),
+    },
+  }, { captureStackTrace: false }))
+  return {
+    measure: timed,
+    resources: resourceTiming(clock, journal),
+    scheduled: (work, queue, phase, navigation, label) =>
+      timed(work, phase, navigation, label, { phase: queue, at: clock.monotonicTimeNanosUnsafe() }),
+  }
+}
+
+/** Inspector measurements use their own clock intervals, never a pair of
+ * adjacent journal entries. Synthetic events leave replay and stateAt intact. */
+export const measurements = Effect.flatMap(RouterJournal, (journal) => Bool.match(journal.enabled, {
+  onFalse: () => Effect.succeed(disabled),
+  onTrue: () => Effect.map(Clock.Clock, (clock) => make(journal, clock)),
+}))

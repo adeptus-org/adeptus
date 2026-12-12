@@ -1,15 +1,15 @@
 import { Array as Arr, Clock, Effect, Match as Matching, MutableRef, Option, Schema, Scope, Stream } from "effect"
 import * as Query from "../../query/Query"
-import { matchChain } from "../../route/Route"
+import type { Chain } from "../../route/Route"
 import { isRouteQuery } from "../../query/RouteQuery"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../../ServerPayload"
 import { SessionIdentity } from "../../Session"
-import { fromPorts, spent } from "../../store/Store"
+import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { dataKeyOf } from "../reads/Addresses"
 import { claimSnapshot, decoded } from "../history/Entry"
-import { branchOf, queryAt, queryTags } from "../reads/Queries"
+import { branchOf, contractAt, queryTags, type DataContract } from "../reads/Queries"
 import type { Hydrate } from "./Shipped"
 import type { Found } from "../screen/State"
 import { EngineConfig } from "../Config"
@@ -19,11 +19,11 @@ import { ShippedAnswers } from "./Shipped"
 // What a server's render shipped for the first screen: each entry its layouts and
 // page read, decoded with its own query, goes in the store as the network's answer.
 // One of another key, query or shape is left out, and loaded as it would be.
-export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>) {
+export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>, chain: Option.Option<Chain>) {
   const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
-  const { routes, initialUrl } = yield* EngineConfig
+  const { initialUrl } = yield* EngineConfig
   const { identity } = yield* Lifetimes
   const { accept, acceptFailure, decide, first, reserve, arrive, releaseReserved } = yield* ShippedAnswers
 
@@ -57,7 +57,7 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>)
    * session is the render's: a write made meanwhile (the app's, or another session's
    * store) is newer, and the level reads that instead.
    */
-  const onceValue = (shipped: Hydrate, key: string, asked: AnyRouteQuery, datum: InitialDatum) =>
+  const onceValue = (shipped: Hydrate, key: string, asked: DataContract, datum: InitialDatum) =>
     decide(
       key, asked, "once",
       Effect.gen(function*() {
@@ -69,9 +69,9 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>)
         for (const one of Option.toArray(value)) {
           if (!(yield* mine) || (yield* store.version(key)) !== version) return Option.none()
           const claimed = yield* claimSnapshot(store, key, asked.source.definition.success)
-          const revoked = claimed && (yield* mine) && (yield* store.revoke(key, version, { ...datum.observes, tags: queryTags(asked) }))
+          const revoked = claimed && (yield* mine) && (yield* store.revoke(key, version, { ...datum.observes, tags: queryTags(asked, one) }))
           if (revoked && (yield* mine)) {
-            first.once(key, asked, one, datum.storable === true, datum.lifetime ?? spent, at)
+            first.once(key, asked, one, datum.storable === true, datum, at)
             return Option.some(one)
           }
         }
@@ -84,13 +84,13 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>)
     const { entries } = shipped
     const receivedAt = Option.fromUndefinedOr(shipped.receivedAt)
     const key = dataKeyOf(at, initialUrl)
-    const cached = Option.flatMap(queryAt(at, initialUrl), (asked) =>
+    const cached = Option.flatMap(contractAt(at, initialUrl), (asked) =>
       Option.map(
         Arr.findFirst(entries, (entry) => entry.key === key && entry.query === asked.source.definition.name),
         (entry) => ({ asked, entry }),
       ))
     // Read by a layout and its page alike: decided once.
-    const once = Option.flatMap(queryAt(at, initialUrl), (asked) =>
+    const once = Option.flatMap(contractAt(at, initialUrl), (asked) =>
       Option.map(
         Arr.findFirst(shipped.initialData ?? [], (datum) => datum.key === key && datum.query === asked.source.definition.name),
         (datum) => ({ asked, datum }),
@@ -119,7 +119,6 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>)
           Success: ({ value }) =>
             Effect.gen(function*() {
               for (const one of Option.toArray(yield* accept(key, asked, { entry, receivedAt }, value))) {
-                first.shipped(key, asked, one)
                 yield* adoptResourcesOf(entries, receivedAt, at, one)
               }
             }),
@@ -128,12 +127,11 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>)
   }
 
   const adoptFirst = (shipped: Hydrate) =>
-    Effect.flatMap(matchChain(routes, initialUrl), (chain) =>
-      Effect.forEach(
-        Option.getOrElse(Option.flatMap(chain, branchOf), (): ReadonlyArray<Found> => []),
-        (at) => adoptLevel(shipped, at),
-        { discard: true },
-      ))
+    Effect.forEach(
+      Option.getOrElse(Option.flatMap(chain, branchOf), (): ReadonlyArray<Found> => []),
+      (at) => adoptLevel(shipped, at),
+      { discard: true },
+    )
 
   /** What the server is still loading for the first screen: reserved, and each taken
    * as it arrives in the same response, from its render and its session only. */

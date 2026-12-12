@@ -1,4 +1,6 @@
 import { Boolean as Bool, Effect, Fiber, Result, Scope } from "effect"
+import type { NavigationId } from "../../Ids"
+import type { Timing } from "../../inspector/RouterTiming"
 import type { ViewUnavailable } from "../../errors"
 import type { CacheRead } from "../../store/Store"
 import type { ChainLoaded } from "../reads/BranchReads"
@@ -60,8 +62,17 @@ export const drawable = (found: Found, chain: ChainLoaded, views: Effect.Effect<
 
 /** Asks for the ready views of a screen. They load beside the data in the router's
  * scope, so what a navigation no longer waits for goes on loading for a retry. */
-export const ready = (prepare: Drawing["prepare"], scope: Scope.Scope, found: Found, layouts: ReadonlyArray<Found>): Effect.Effect<Views> =>
-  Effect.all({
-    page: Effect.forkIn(Effect.result(prepare({ routeIds: [found.route.id], state: "ready" })), scope),
-    layouts: Effect.forkIn(Effect.result(prepare({ routeIds: layouts.map((layout) => layout.route.id), state: "ready" })), scope),
-  })
+export const ready = Effect.fnUntraced(function*(
+  prepare: Drawing["prepare"], scope: Scope.Scope, found: Found, layouts: ReadonlyArray<Found>,
+  timing: Timing, navigation: NavigationId,
+): Effect.fn.Return<Views> {
+  const page = yield* Effect.forkIn(timing.scheduled(
+    Effect.result(prepare({ routeIds: [found.route.id], state: "ready" })),
+    "views-queue", "views-prepare", navigation, "page",
+  ), scope)
+  const levels = yield* Effect.forkIn(timing.scheduled(
+    Effect.result(prepare({ routeIds: layouts.map((layout) => layout.route.id), state: "ready" })),
+    "views-queue", "views-prepare", navigation, "layouts",
+  ), scope)
+  return { page, layouts: levels }
+})

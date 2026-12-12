@@ -25,7 +25,7 @@ it.each([true, false])("only subtracts services guaranteed by every possible par
   })
   const entries = [{ path: "/", layout: restricted ? authorized : localized, index: leaf }] as const
   expectTypeOf<ServicesIn<typeof entries>>().toEqualTypeOf<Permission>()
-  expectTypeOf<ReadServicesIn<typeof entries>>().toEqualTypeOf<Permission>()
+  expectTypeOf<ReadServicesIn<typeof entries>>().toBeNever()
   const tree = Route.tree(entries)
   return Effect.runPromise(Effect.gen(function*() {
     const router = yield* Router.make({ routes: tree })
@@ -88,7 +88,7 @@ it("retains possible index and child requirements and omits fiber-local guard ou
   type Children = { path: string; layout: typeof layout; children?: ReadonlyArray<{ path: string; route: typeof leaf }> }
   expectTypeOf<GivesOf<typeof layout>>().toBeNever()
   expectTypeOf<ServicesIn<ReadonlyArray<Index>>>().toEqualTypeOf<Permission | Tracer.ParentSpan>()
-  expectTypeOf<ReadServicesIn<ReadonlyArray<Children>>>().toEqualTypeOf<Permission | Tracer.ParentSpan>()
+  expectTypeOf<ReadServicesIn<ReadonlyArray<Children>>>().toEqualTypeOf<Tracer.ParentSpan>()
 })
 
 const guard = Route.guard(Effect.gen(function*() {
@@ -107,18 +107,20 @@ const editable = Route.define({
 })
 
 export function rejectedContracts(foreign: ActionsOf<typeof editable>["save"]) {
-  Route.define({
+  const raw = {
     id: "raw",
     load: () => Effect.succeed(0),
-    // @ts-expect-error Only an action constructed with its input decoder can be dispatched.
     actions: () => ({ save: { run: ({ input }: { input: number }) => Effect.succeed(input.toFixed()) } }),
-  })
-  Route.define({
+  }
+  // @ts-expect-error Only an action constructed with its input decoder can be dispatched.
+  Route.define(raw)
+  const borrowed = {
     id: "foreign",
     load: () => Effect.succeed(0),
-    // @ts-expect-error The save action needs a decoded id that this route cannot provide.
     actions: () => ({ save: foreign }),
-  })
+  }
+  // @ts-expect-error The save action needs a decoded id that this route cannot provide.
+  Route.define(borrowed)
   const routes = Route.tree([{ path: "/", route: home }])
   // @ts-expect-error Only the server's internal constructor can use prepared branch contexts.
   Router.make({ routes, initialGuards: new Map() })

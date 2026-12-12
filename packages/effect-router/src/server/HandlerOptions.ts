@@ -38,7 +38,7 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * reads for the rest of it. One that fails to be built answers the request with a
    * 500; what else it needs, the handler needs. */
   readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
-  /** Development-only: ship this request's server `RouterJournal` events in the SSR
-   * payload so browser devtools can render a unified Server → Hydration → Client timeline. */
+  /** Include server event timing, routes and outcomes in the devtools timeline.
+   * Loader values, errors, stack traces and private keys stay out of the journal sent to the browser. */
   readonly includeJournal?: boolean
 }

@@ -8,3 +8,5 @@ dist
 .vp/
 /*.tgz
 .qa-market-*/
+/packages/effect-router/mutants.out/
+/packages/effect-router/mutants.out-rest/

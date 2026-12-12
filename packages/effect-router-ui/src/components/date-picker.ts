@@ -27,7 +27,7 @@ const datePickerParts = createParts(datePicker, {
 
 export const DatePicker = {
   primitive: datePicker,
-  make: (options?: DatePickerOptions) => makePrimitive(datePicker, options as never),
+  make: (options?: DatePickerOptions) => makePrimitive(datePicker, options),
   ...datePickerParts,
 } as const
 

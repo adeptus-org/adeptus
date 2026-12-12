@@ -11,7 +11,7 @@ const collapsibleParts = createParts(collapsible, {
 
 export const Collapsible = {
   primitive: collapsible,
-  make: (options?: CollapsibleOptions) => makePrimitive(collapsible, options as never),
+  make: (options?: CollapsibleOptions) => makePrimitive(collapsible, options),
   ...collapsibleParts,
 } as const
 

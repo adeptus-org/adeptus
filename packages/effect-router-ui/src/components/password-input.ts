@@ -11,7 +11,7 @@ const passwordInputParts = createParts(passwordInput, {
 
 export const PasswordInput = {
   primitive: passwordInput,
-  make: (options?: PasswordInputOptions) => makePrimitive(passwordInput, options as never),
+  make: (options?: PasswordInputOptions) => makePrimitive(passwordInput, options),
   ...passwordInputParts,
 } as const
 

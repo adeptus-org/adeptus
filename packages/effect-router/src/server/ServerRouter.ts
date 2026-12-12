@@ -18,7 +18,7 @@ import * as RequestLifecycle from "./RequestLifecycle"
 import { DocumentShell } from "./document/Shell"
 import type { ViewRenderer } from "../dom/DomView"
 import type { HandlerOptions } from "./HandlerOptions"
-import { ServerActions } from "./Actions"
+import { dispatcher, type ActionNeeds, type Binding } from "./Actions"
 
 export { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
 export { PAYLOAD_ID } from "../screen/Transport"
@@ -71,9 +71,10 @@ const headed = (response: Response, headers: Headers) => {
  * runs here. The response's body holds the request's scope: when it ends, is
  * cancelled, or the request is aborted, every load still under way is interrupted.
  *
- * A screen whose data is not all a query's (the client could not draw it without the
- * network), or whose views cannot run on the server, is left to the client: the
- * template goes with the payload alone.
+ * Each level must have a public contract, either a query, an omitted loader,
+ * or an Effect loader with `ssr: true` and `dataSchema`. Every field encoded by
+ * that schema or its optional `errorSchema` can reach the browser. A missing
+ * contract leaves the whole branch for the client to load.
  *
  * A level whose answer said `no-store` (nobody may keep it) still goes with the screen
  * drawn from it, once (`ServerPayload.initialData`): the browser decides that first
@@ -90,52 +91,33 @@ const headed = (response: Response, headers: Headers) => {
  * use them: the request's own history and store, and its scope. Never the caller's. */
 type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope
 
+type Bindings = ReadonlyArray<Binding<unknown>>
+type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> =
+  Omit<HandlerOptions<Routes, CE, CR>, "actions"> & { readonly actions?: B }
 
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE = never, CR = never, AR = never>(
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE = never, CR = never, const B extends Bindings = readonly []>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR, AR> & {
+  options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & {
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | AR | SessionIdentity | ViewRenderer, Out | Built> | Exclude<In, Built> | Exclude<CR, Loads> | DocumentShell>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, CE = never, CR = never, AR = never>(
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | ActionNeeds<Routes, B[number]> | SessionIdentity | ViewRenderer | DocumentShell, Out | Built> | Exclude<In, Built> | Exclude<CR, Loads>>
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, CE = never, CR = never, const B extends Bindings = readonly []>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR, AR>,
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | AR, Built> | SessionIdentity | Exclude<CR, Loads> | DocumentShell | ViewRenderer>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR, AR>(
+  options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B>,
+): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | ActionNeeds<Routes, B[number]>, Built> | SessionIdentity | Exclude<CR, Loads> | DocumentShell | ViewRenderer>
+export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR, B extends Bindings>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: HandlerOptions<Routes | AsLayout<Layouts>, CE, CR, AR> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
+  options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
   // What this handler has said once of the queries that hold a `Schema.Redacted`.
   const told = MutableHashSet.empty<string>()
-  const actionHandler = options.actions !== undefined && options.actions.length > 0
-    ? ServerActions.handler(app.tree, options.actions)
-    : undefined
+  // Validate the tree once, before even a document-only request can run guards.
+  const dispatch = dispatcher(app.tree, options.actions ?? [])
+  const actionHandler = options.actions?.length ? dispatch : undefined
   return Effect.fnUntraced(function*(request: Request) {
-    if (actionHandler !== undefined && request.method !== "GET" && request.method !== "HEAD") {
-      const actionScope = yield* Scope.make()
-      return yield* Effect.ensuring(
-        Effect.gen(function*() {
-          const memo = yield* Layer.makeMemoMap
-          const cache = Store.ports(options.cache ?? CacheNone)
-          const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(cache)))
-          const local = yield* Layer.buildWithMemoMap(privateLayers, memo, actionScope)
-          const runAction = actionHandler(request)
-          return yield* Option.match(Option.fromNullishOr(options.requestLayer), {
-            onNone: () => Effect.provide(runAction, local),
-            onSome: (layer) => Effect.flatMap(
-              Layer.buildWithMemoMap(layer(request), memo, actionScope).pipe(Effect.provide(local)),
-              (services) => Effect.provide(runAction, Context.merge(services, local)),
-            ),
-          })
-        }).pipe(
-          Effect.provideService(Scope.Scope, actionScope),
-          Effect.provideService(CurrentRequest, Option.some(request)),
-        ),
-        Scope.close(actionScope, Exit.void),
-      )
-    }
-    const nonce = nonceFor(options.scriptNonce, request)
+    const action = request.method === "GET" || request.method === "HEAD" ? undefined : actionHandler
+    const nonce = action === undefined ? nonceFor(options.scriptNonce, request) : undefined
     const lifecycle = yield* RequestLifecycle.make
     const { scope, routerScope, drain, close } = lifecycle
     const privateRead = MutableRef.make(false)
@@ -151,7 +133,10 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
       const store = Context.get(local, Loads)
       lifecycle.setEndLoads(store.interruptLoads)
-      const reply = respond(app, options, request, routerScope, told, nonce)
+      const reply = Effect.gen(function*() {
+        if (action !== undefined) return { _tag: "Action" as const, response: yield* action(request) }
+        return yield* respond(app, options, request, routerScope, told, nonce)
+      })
       return yield* Option.match(Option.fromNullishOr(options.requestLayer), {
         onNone: () => Effect.provide(reply, local),
         onSome: (layer) => Effect.flatMap(
@@ -184,6 +169,9 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Effect.exit(Fiber.interrupt(preparation)),
         Effect.exit(drain),
       ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll))))
+      // An action has its own HTTP contract. It shares the entire acquisition
+      // and cancellation path, but never the document headers or stream.
+      if (reply._tag === "Action") return yield* Effect.as(close(Exit.void), reply.response)
       const said = new Headers(options.headers?.(request, nonce))
       if (nonce !== undefined && !said.has("content-security-policy")) {
         said.set("content-security-policy", `script-src 'nonce-${nonce}'`)

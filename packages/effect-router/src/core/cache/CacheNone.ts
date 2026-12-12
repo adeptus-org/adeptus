@@ -2,6 +2,7 @@ import { Clock, Effect, MutableRef, Option, PubSub, Schedule } from "effect"
 import type { Scope } from "effect"
 import type { CacheShape } from "./CachePort"
 import { generation, IDLE_MILLIS } from "./CacheNoneSession"
+import { carryOperation } from "../journal/Operations"
 import type { ExpiryBatch } from "./CacheContract"
 
 /**
@@ -35,7 +36,7 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = Effect.gen(fu
   const current = () => MutableRef.get(state)
   const expire = (names: ReadonlyArray<string>) => Effect.suspend(() => {
     const { hits, keys } = current().expire(names)
-    return Effect.as(PubSub.publish(batches, { keys, cause: "explicit" }), hits)
+    return Effect.as(PubSub.publish(batches, carryOperation<ExpiryBatch>({ keys, cause: "explicit" })), hits)
   })
 
   yield* Effect.forkScoped(Effect.schedule(Effect.sync(() => current().forget(true)), Schedule.spaced(IDLE_MILLIS)))

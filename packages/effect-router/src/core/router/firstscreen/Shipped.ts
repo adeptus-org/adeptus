@@ -7,9 +7,9 @@ import type { Metadata } from "../../query/Query"
 import { sameQueryContract, sameQueryData } from "../../query/RouteQuery"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../../ServerPayload"
-import { fromPorts, remainingAt, type Lifetime } from "../../store/Store"
+import { fromPorts, remainingAt, spent, type Lifetime } from "../../store/Store"
 import { claimSnapshot, decoded } from "../history/Entry"
-import { queryTags } from "../reads/Queries"
+import { queryTags, type DataContract } from "../reads/Queries"
 import type { LoadErrorData } from "../screen/State"
 import * as Reservations from "./ShippedReservations"
 import type { LateDecision, Received } from "./ShippedReservations"
@@ -60,7 +60,7 @@ export const make = Effect.fnUntraced(function*() {
   // Only the initial payload uses this table. Each late reservation owns its own decision.
   type Kind = "held" | "once" | "failure"
   const decisions = new Map<string, { readonly query: Metadata; readonly kind: Kind; readonly result: Deferred.Deferred<Option.Option<unknown>> }>()
-  const decide = (key: string, asked: AnyRouteQuery, kind: Kind, decision: Effect.Effect<Option.Option<unknown>>) =>
+  const decide = (key: string, asked: DataContract, kind: Kind, decision: Effect.Effect<Option.Option<unknown>>) =>
     Effect.suspend(() => {
       const query = asked.source.definition
       const matches = Matching.value(kind).pipe(Matching.when("failure", () => sameQueryContract), Matching.orElse(() => sameQueryData))
@@ -86,7 +86,7 @@ export const make = Effect.fnUntraced(function*() {
    * the version it had before the answer was decoded (or reserved): a write made
    * meanwhile is newer, and stays. The value when it was put; only then is what it
    * was built from told to the store. */
-  const acceptAt = Effect.fnUntraced(function*(key: string, asked: AnyRouteQuery, received: Received, raw: unknown, version: string, current = () => true) {
+  const acceptAt = Effect.fnUntraced(function*(key: string, asked: DataContract, received: Received, raw: unknown, version: string, current = () => true) {
     const now = clock.currentTimeMillisUnsafe()
     const at = Math.min(now, Option.getOrElse(received.receivedAt, () => now))
     const usable = () => current() && remainingAt(received.entry.lifetime, at, clock.currentTimeMillisUnsafe()).usableFor !== 0
@@ -106,8 +106,10 @@ export const make = Effect.fnUntraced(function*() {
     const put = yield* store.adopt(key, one.value, {
       lifetime: received.entry.lifetime,
       receivedAt: at,
-      schema: asked.source.definition.success,
-      tags: queryTags(asked),
+      // claimSnapshot already validated the memory contract. Passing a schema
+      // to adopt also enables durable storage, which only queries opt into.
+      ...("loaderTags" in asked ? {} : { schema: asked.source.definition.success }),
+      tags: queryTags(asked, one.value),
       ifVersion: version,
       builtFrom: received.entry.builtFrom,
     })
@@ -119,32 +121,33 @@ export const make = Effect.fnUntraced(function*() {
   })
   /** An entry of the first screen: put in the cache, or, by a cache that keeps nothing,
    * taken as the render's one answer for the first decision, as its `no-store` data is. */
-  const accept = (key: string, asked: AnyRouteQuery, received: Received, raw: unknown) =>
+  const accept = (key: string, asked: DataContract, received: Received, raw: unknown) =>
     decide(key, asked, "held", Effect.flatMap(store.version(key), (version) =>
       Effect.map(acceptAt(key, asked, received, raw, version), Option.map((taken) => {
         Bool.match(taken.kept, {
-          onTrue: () => undefined,
-          onFalse: () => first.once(key, asked, taken.value, true, received.entry.lifetime, taken.at),
+          onTrue: () => first.shipped(key, asked, taken.value, received.entry, taken.at),
+          onFalse: () => first.once(key, asked, taken.value, true, received.entry, taken.at),
         })
         return taken.value
       }))))
 
   // The first screen ---------------------------------------------------------
 
+  type TimedAnswer = { readonly value: unknown; readonly lifetime: Lifetime; readonly at: number; readonly staleOnArrival: boolean }
   type FirstAnswer =
-    | { readonly _tag: "Held"; readonly value: unknown; readonly version: string }
-    | { readonly _tag: "Once"; readonly value: unknown; readonly storable: boolean; readonly lifetime: Lifetime; readonly at: number }
+    | TimedAnswer & { readonly _tag: "Held"; readonly version: string }
+    | TimedAnswer & { readonly _tag: "Once"; readonly storable: boolean }
     | { readonly _tag: "Failure"; readonly forRoute: (routeId: RouteId) => LoadErrorData }
   const answers = new Map<string, { readonly query: Metadata; readonly answer: FirstAnswer }>()
   /** The first screen's answer of `key`, for a reader of its data (of its error
    * contract, for a failure). */
-  const answerFor = (key: string, asked: AnyRouteQuery): Option.Option<FirstAnswer> =>
+  const answerFor = (key: string, asked: DataContract): Option.Option<FirstAnswer> =>
     Option.map(Option.filter(Option.fromUndefinedOr(answers.get(key)), (entry) =>
       Matching.value(entry.answer).pipe(
         Matching.tag("Failure", () => sameQueryContract),
         Matching.orElse(() => sameQueryData),
       )(entry.query, asked.source.definition)), (entry) => entry.answer)
-  const acceptFailure = (key: string, asked: AnyRouteQuery, raw: unknown) =>
+  const acceptFailure = (key: string, asked: DataContract, raw: unknown) =>
     decide(key, asked, "failure", Effect.gen(function*() {
       const version = yield* store.version(key)
       const decodedError = yield* decoded(Schema.toCodecJson(asked.source.definition.error), raw)
@@ -157,31 +160,43 @@ export const make = Effect.fnUntraced(function*() {
       }
       return error
     }))
+  const current = (key: string, answer: Extract<FirstAnswer, { _tag: "Held" }>) =>
+    Option.exists(store.snapshot(key, answer.value), (stamp) => stamp.version === answer.version)
   const first = {
-    shipped: (key: string, asked: AnyRouteQuery, value: unknown) => {
+    shipped: (key: string, asked: DataContract, value: unknown, entry: ShippedEntry, at: number) => {
       for (const stamp of Option.toArray(Option.filter(store.snapshot(key, value), () => !answers.has(key)))) {
-        answers.set(key, { query: asked.source.definition, answer: { _tag: "Held", value, version: stamp.version } })
+        answers.set(key, { query: asked.source.definition, answer: {
+          _tag: "Held", value, version: stamp.version, lifetime: entry.lifetime, at, staleOnArrival: Reservations.staleByDesign(entry),
+        } })
       }
     },
-    defect: (key: string, asked: AnyRouteQuery) => {
+    defect: (key: string, asked: DataContract) => {
       // The first answer stays: a defect told after it changes nothing.
       answers.set(key, answers.get(key) ?? { query: asked.source.definition, answer: { _tag: "Failure", forRoute: LoadDefect.fromServer } })
     },
-    once: (key: string, asked: AnyRouteQuery, value: unknown, storable: boolean, lifetime: Lifetime, at: number) => {
-      answers.set(key, { query: asked.source.definition, answer: { _tag: "Once", value, storable, lifetime, at } })
+    once: (key: string, asked: DataContract, value: unknown, storable: boolean, timing: Pick<InitialDatum, "lifetime" | "becameStale">, at: number) => {
+      answers.set(key, { query: asked.source.definition, answer: {
+        _tag: "Once", value, storable, lifetime: timing.lifetime ?? spent, at, staleOnArrival: Reservations.staleByDesign(timing),
+      } })
     },
     /** The render's own answer, while its committed version still supplies the read. */
-    wasShipped: (key: string, asked: AnyRouteQuery) => {
-      return Option.exists(answerFor(key, asked), (answer) => answer._tag === "Held" &&
-        Option.exists(store.snapshot(key, answer.value), (stamp) => stamp.version === answer.version))
+    wasShipped: (key: string, asked: DataContract) => {
+      return Option.exists(answerFor(key, asked), (answer) => answer._tag === "Held" && current(key, answer))
     },
-    failureOf: (key: string, asked: AnyRouteQuery, routeId: RouteId): Option.Option<LoadErrorData> => {
+    /** Judge the current render's answer by the same clock that received it.
+     * An answer stale by design also serves this first decision once. */
+    answersFirstRead: (key: string, asked: DataContract, value: unknown) =>
+      Option.exists(answerFor(key, asked), (answer) => answer._tag !== "Failure" &&
+        Object.is(value, answer.value) &&
+        (answer.staleOnArrival || remainingAt(answer.lifetime, answer.at, clock.currentTimeMillisUnsafe()).freshFor > 0) &&
+        (answer._tag === "Once" ? answer.storable : current(key, answer))),
+    failureOf: (key: string, asked: DataContract, routeId: RouteId): Option.Option<LoadErrorData> => {
       return Option.flatMap(answerFor(key, asked), (answer) => Matching.value(answer).pipe(
         Matching.tag("Failure", ({ forRoute }) => Option.some(forRoute(routeId))),
         Matching.orElse(() => Option.none()),
       ))
     },
-    onceOf: (key: string, asked: AnyRouteQuery) => {
+    onceOf: (key: string, asked: DataContract) => {
       return Option.filter(
         Option.flatMap(answerFor(key, asked), (answer) => Matching.value(answer).pipe(
           Matching.tag("Once", (once) => Option.some(once)),
@@ -205,8 +220,8 @@ export const make = Effect.fnUntraced(function*() {
         Effect.map(acceptAt(key, asked, received, value, version, current), Option.match({
           onNone: () => Reservations.missing,
           onSome: (taken): LateDecision => Bool.match(taken.kept, {
-            onTrue: () => Reservations.adopted,
-            onFalse: () => ({ _tag: "Delivered", value: taken.value, lifetime: received.entry.lifetime, at: taken.at }),
+            onTrue: () => ({ _tag: "Adopted", ...Reservations.firstRead(received.entry) }),
+            onFalse: () => ({ _tag: "Delivered", value: taken.value, lifetime: received.entry.lifetime, at: taken.at, ...Reservations.firstRead(received.entry) }),
           }),
         })),
       Failure: ({ error }) =>

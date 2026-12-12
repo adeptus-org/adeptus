@@ -11,4 +11,5 @@ export { AttributeName, component, Description, describe, ref, renderTemplate, s
 export type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, Resolved, TemplateElement, TemplateNode, TemplatePage, TemplateScreen, TemplateUI, TemplateView, Uses, UsesOf } from "./Template"
 export { htmlOf } from "./TemplateHtml"
 export { mountDescription } from "./TemplateDom"
-export * as Inspect from "./Inspect"
+export * as Inspect from "../../dom/TemplateInspection"
+export * as ScreenOverrides from "../../dom/outlet/ScreenOverrides"

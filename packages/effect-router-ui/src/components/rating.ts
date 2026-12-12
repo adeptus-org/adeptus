@@ -12,7 +12,7 @@ const ratingParts = createParts(rating, {
 
 export const Rating = {
   primitive: rating,
-  make: (options?: RatingOptions) => makePrimitive(rating, options as never),
+  make: (options?: RatingOptions) => makePrimitive(rating, options),
   ...ratingParts,
 } as const
 

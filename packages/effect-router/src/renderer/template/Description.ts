@@ -40,13 +40,13 @@ export interface RefBinding<in E extends Element = AnyElement, out C = never> {
   /** Explicit capture values: compared shallowly field-by-field with `Equal.equals`. */
   readonly capture: unknown
   /** Runs inside the element's `Scope` with the level's services. */
-  readonly run: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, Scope.Scope>
+  readonly run: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, Scope.Scope | C>
   /** Phantom type for browser-only services required by this ref. */
   readonly "~clientNeeds"?: () => C
 }
 
 /** A bound element ref as the DOM mounter hears it. */
-export type Ref = RefBinding<AnyElement, unknown>
+export type Ref = RefBinding<RefTarget, unknown>
 
 export const isRefBinding = (value: unknown): value is Ref =>
   Predicate.isTagged(value, "RefBinding") && Predicate.hasProperty(value, "run") && Predicate.isFunction(value.run)
@@ -81,10 +81,11 @@ export type Handler = ElementHandler<Event>
 export type Events = Readonly<Record<string, Handler>>
 
 // What a template's author writes, typed by the element it is written on. The DOM
-// mounter hears every element as an `HTMLElement` and every event as an `Event`: these
+// mounter hears every element as an `Element` and every event as an `Event`: these
 // say the kind `el("dialog", …)` makes, and the event `click` brings.
 
-/** Any element a template makes. */
+/** The mounter handles HTML and SVG nodes. Unqualified refs retain the HTML default. */
+export type RefTarget = Element
 export type AnyElement = HTMLElement
 
 /** A ref of an element of its own kind: `el("dialog", { ref: dialogRef() })` hands it
@@ -103,14 +104,12 @@ export type ElementEvents =
   & { readonly [custom: `${string}-${string}`]: ElementHandler<Event> }
 
 /**
- * A node's ref and listeners as the mounter hears them: every element an
- * `HTMLElement`, every event an `Event`. The two widenings of the template family, both
- * here: the mounter makes each element from the very tag its ref was typed by
- * (`createElement(tag)`), and the DOM hands each listener the event its name says, so
- * what the author's types said still holds when they are called.
+ * Widen the checked ref and event map once at the DOM boundary. The mounter
+ * creates each ref's element by its checked tag and namespace. An event handler
+ * only receives the event of the key under which the browser registered it.
  */
 export const heardBy = (attrs: { readonly ref?: ElementRef<never, unknown> | undefined; readonly on?: ElementEvents | undefined }): Pick<ElementDescription, "ref" | "on"> => ({
-  ref: Option.map(Option.fromNullishOr(attrs.ref), (ref) => ref as Ref),
+  ref: Option.filter(Option.fromNullishOr(attrs.ref), isRefBinding),
   on: (attrs.on ?? {}) as Events,
 })
 
@@ -177,6 +176,6 @@ export const Description: Schema.Schema<Description> = Schema.Union([
 /** One description and what streams into it. */
 export interface Described {
   readonly node: ElementDescription
-  readonly regions: ReadonlyArray<RegionWriter>
+  readonly regions: ReadonlyArray<RegionWriter<InvalidTemplate>>
 }
 

@@ -17,8 +17,8 @@ import { AttributeName, heardBy, TagName } from "./Description"
 import type { Described, Description, ElementDescription, TextDescription } from "./Description"
 import { componentRegions, liveNodes, pageResources, Region } from "./Nodes"
 import type { Attributes, TemplateElement, TemplateNode } from "./Nodes"
-import { componentDescriptionMeta, componentTemplateMeta, isInspectionEnabled, regionDescriptionMeta, templateDescriptionMeta, templateTemplateMeta } from "./Inspect"
-import type { RegionOverrideMode } from "./Inspect"
+import { componentDescriptionMeta, componentTemplateMeta, regionDescriptionMeta, templateDescriptionMeta, templateTemplateMeta } from "./Inspect"
+import type { RegionOverrideMode } from "../../core/inspector/Inspector"
 
 type State = ResourceState<unknown, unknown>
 
@@ -41,6 +41,7 @@ const sameState = (a: State, b: State): boolean => a === b || (a._tag === b._tag
 /** Where a description is written for: the render that adopts it, its scope within
  * that render (what its regions' ids begin with), and the branches it may keep. */
 export interface Writing {
+  readonly inspecting?: boolean
   readonly render: Option.Option<RenderId>
   readonly prefix: string
   readonly cache: Option.Option<BranchCache>
@@ -117,7 +118,7 @@ const refusedIn: { readonly [W in Exclude<Within, "page">]: InvalidTemplate["rea
 
 export const describe = (root: TemplateElement<unknown, unknown>, writing: Writing): Result.Result<Described, InvalidTemplate> => {
   const occurrences = MutableHashMap.empty<string, number>()
-  const regions: Array<RegionWriter> = []
+  const regions: Array<RegionWriter<InvalidTemplate>> = []
   const used = new Set<RegionId>()
   const regionIds = new Map<Region<unknown, unknown>, RegionId>()
   const preservedForLive = writing.preservedRegions ?? regionIds
@@ -127,11 +128,11 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
 
   const element = (node: TemplateElement<unknown, unknown>, within: Within): Result.Result<ElementDescription, InvalidTemplate> => {
     const live = Option.fromNullishOr(liveNodes.get(node))
-    const cmpMeta = Bool.match(isInspectionEnabled(), {
+    const cmpMeta = Bool.match(writing.inspecting === true, {
       onTrue: () => Option.fromNullishOr(componentTemplateMeta.get(node)),
       onFalse: () => Option.none(),
     })
-    const tplMeta = Bool.match(isInspectionEnabled(), {
+    const tplMeta = Bool.match(writing.inspecting === true, {
       onTrue: () => Option.fromNullishOr(templateTemplateMeta.get(node)),
       onFalse: () => Option.none(),
     })
@@ -170,6 +171,7 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
               onNone: () => {},
               onSome: (meta) => {
                 componentDescriptionMeta.set(described, {
+                  name: meta.name,
                   uses: meta.uses,
                   getProps: meta.getProps,
                   getOriginalProps: meta.getOriginalProps,
@@ -238,7 +240,7 @@ export const describe = (root: TemplateElement<unknown, unknown>, writing: Writi
       (wrapper) =>
         Result.map(children, (drawn) => {
           const described: ElementDescription = { ...wrapper, children: drawn }
-          if (isInspectionEnabled()) {
+          if (writing.inspecting === true) {
             regionDescriptionMeta.set(described, {
               regionId: id,
               name,

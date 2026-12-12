@@ -2,9 +2,10 @@ import { Schema } from "effect"
 import { FormAction, Query, Route, Router } from "effect-router"
 import { Page, WebRouter } from "effect-router/web"
 
+const profileTag = Query.tag("profile")
 const Profile = Schema.Struct({ name: Schema.String })
 export class MyProfile extends Query.Service<MyProfile>()("pilot/MyProfile", {
-  success: Profile, error: Schema.String, staleTime: "1 minute", tags: () => ["profile"],
+  success: Profile, error: Schema.String, staleTime: "1 minute", tags: () => [profileTag],
 }) {}
 
 export const profileRead = Query.endpoint(MyProfile, { path: "/data/my-profile", onTransportError: () => "Profile unavailable" })
@@ -15,7 +16,7 @@ export const rename = FormAction.define({
 export const profile = Route.define({
   id: "profile", load: () => Route.query(MyProfile, {}),
   actions: ({ action }) => ({ rename: action({
-    ...rename, optimistic: ({ input }) => ({ name: input.name }), invalidates: () => ["profile"],
+    ...rename, optimistic: ({ input }) => ({ name: input.name }), invalidates: () => [profileTag],
   }) }),
 })
 export const tree = Route.tree([{ path: "/account", route: profile }])

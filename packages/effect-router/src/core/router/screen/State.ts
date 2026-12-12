@@ -263,6 +263,8 @@ export const RouterState = Schema.Struct({
   actions: Schema.Record(Schema.String, ActionRun),
   runs: Schema.Array(ActionRun),
   screen: Screen,
+  /** The navigation that owns the displayed screen, retained through late resource updates. */
+  navigation: Schema.optionalKey(NavigationId),
   pending: Schema.NullOr(Pending),
   linkFailure: Schema.NullOr(LinkFailure),
   origin: Schema.NullOr(Origin),

@@ -44,6 +44,7 @@ const atmosphereLabel = (mode: Atmosphere): string => {
 
 const AtmosphereSimulatorBar = Page.component(
   {
+    name: "AtmosphereSimulatorBar",
     uses: { studio: CityStudioUi },
     follows: ({ studio }) => ({ tick: studio.atmosphereControl.tick, override: studio.atmosphereOverride }),
   },
@@ -65,6 +66,7 @@ const AtmosphereSimulatorBar = Page.component(
 
 const AtmosphericStage = Page.component(
   {
+    name: "AtmosphericStage",
     uses: { studio: CityStudioUi, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({
       hour: studio.selectedHour,
@@ -212,6 +214,7 @@ const AtmosphericStage = Page.component(
 
 const HourScrubber = Page.component(
   {
+    name: "HourScrubber",
     uses: { studio: CityStudioUi, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({ tick: studio.scrubber.tick, hour: studio.selectedHour, unit: prefs.unit }),
   },
@@ -285,6 +288,7 @@ const HourScrubber = Page.component(
 
 const HourlyTimeline = Page.component(
   {
+    name: "HourlyTimeline",
     uses: { studio: CityStudioUi, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({ hour: studio.selectedHour, unit: prefs.unit }),
   },
@@ -325,6 +329,7 @@ const HourlyTimeline = Page.component(
 
 const DailyAccordion = Page.component(
   {
+    name: "DailyAccordion",
     uses: { studio: CityStudioUi, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({ tick: studio.accordion.tick, unit: prefs.unit }),
   },
@@ -419,6 +424,7 @@ const tooltipBadge = (
 
 const AirQualityPanel = Page.component(
   {
+    name: "AirQualityPanel",
     uses: { studio: CityStudioUi, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({
       aqiTick: studio.aqiTooltip.tick,
@@ -506,6 +512,7 @@ const AirQualityPanel = Page.component(
 
 const ForecastTabsBar = Page.component(
   {
+    name: "ForecastTabsBar",
     uses: { studio: CityStudioUi, nav: Navigator },
     follows: ({ studio }) => ({ tick: studio.tabs.tick }),
   },
@@ -532,6 +539,7 @@ const ForecastTabsBar = Page.component(
 
 const ActiveTabContainer = Page.component(
   {
+    name: "ActiveTabContainer",
     uses: { studio: CityStudioUi },
     follows: ({ studio }) => ({ tick: studio.tabs.tick }),
   },

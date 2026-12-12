@@ -531,12 +531,9 @@ Route.define({
     notAQuery: action({ run: () => Effect.void, invalidates: () => [readsNothing] }),
   }),
 })
-Route.define({
-  id: "plain-string-tag",
-  load: () => Effect.void,
-  // @ts-expect-error Plain strings are rejected in `tags`: use `Query.tag(...)` instead.
-  tags: () => ["items"],
-})
+const untypedTags = { id: "plain-string-tag", load: () => Effect.void, tags: () => ["items"] }
+// @ts-expect-error Plain strings are rejected in `tags`. Use `Query.tag(...)` instead.
+Route.define(untypedTags)
 Query.define("types/plain-string-tag", {
   success: Schema.String,
   // @ts-expect-error Plain strings are rejected in `tags`: use `Query.tag(...)` instead.

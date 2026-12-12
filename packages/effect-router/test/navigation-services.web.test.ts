@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Navigator and RouterStatus are built-in services provided by WebRouter and ServerRouter
 // to every template component, head, and ref without requiring user Layers.
-import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { FormAction, Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
@@ -25,8 +25,6 @@ const platformAt = (href: string) =>
     WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory(href) }),
     headless,
   )
-
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 15))
 
 it("Navigator navigates from declarative event handlers without Page.ref or extra Layers", async () => {
   const root = document.createElement("div")
@@ -70,16 +68,14 @@ it("Navigator navigates from declarative event handlers without Page.ref or extr
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
   )
   try {
-    await tick()
     const router = Context.get(mounted.context, app.router)
+    await Effect.runPromise(router.firstScreen)
     root.querySelector<HTMLButtonElement>("[data-go-about]")!.click()
-    await tick()
-    expect(router.snapshot().screen.href).toBe("/about")
+    await expect.poll(() => router.snapshot().screen.href).toBe("/about")
     expect(root.querySelector<HTMLButtonElement>("[data-go-back]")?.dataset.prev).toBe("/")
 
     root.querySelector<HTMLButtonElement>("[data-go-back]")!.click()
-    await tick()
-    expect(router.snapshot().screen.href).toBe("/")
+    await expect.poll(() => router.snapshot().screen.href).toBe("/")
   } finally {
     await Effect.runPromise(mounted.close)
   }
@@ -139,18 +135,17 @@ it("RouterStatus.page and RouterStatus.link update components reactively", async
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
   )
   try {
-    await tick()
     const router = Context.get(mounted.context, app.router)
+    await Effect.runPromise(router.firstScreen)
     expect(root.querySelector("nav")?.getAttribute("data-current-href")).toBe("/")
     expect(root.querySelector("[data-slow-link]")?.getAttribute("aria-busy")).toBeNull()
 
     const navFiber = Effect.runFork(router.navigate("/slow"))
-    await tick()
-    expect(root.querySelector("[data-slow-link]")?.getAttribute("aria-busy")).toBe("true")
+    await expect.poll(() => root.querySelector("[data-slow-link]")?.getAttribute("aria-busy")).toBe("true")
     expect(root.querySelector("[data-slow-link]")?.textContent).toBe("Loading slow…")
 
     await Effect.runPromise(Deferred.succeed(gate, "Loaded"))
-    await Effect.runPromise(Effect.ignore(Effect.flatMap(Effect.sync(() => navFiber), (f) => Effect.promise(() => new Promise((r) => setTimeout(r, 20))))))
+    await Effect.runPromise(Fiber.join(navFiber))
     expect(root.querySelector("nav")?.getAttribute("data-current-href")).toBe("/slow")
     expect(root.querySelector("[data-slow-link]")?.getAttribute("aria-busy")).toBeNull()
     expect(root.querySelector("[data-slow-link]")?.textContent).toBe("Slow")
@@ -209,19 +204,18 @@ it("RouterStatus.action tracks form submission Pending and Succeeded declarative
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
   )
   try {
-    await tick()
     const router = Context.get(mounted.context, app.router)
+    await Effect.runPromise(router.firstScreen)
     expect(root.querySelector("[data-save-status]")?.textContent).toBe("Idle")
     const data = new FormData()
     data.set("intent", "save")
     data.set("name", "Cap")
-    Effect.runFork(router.submit("/", data))
-    await tick()
-    expect(root.querySelector("[data-save-status]")?.textContent).toBe("Pending")
+    const submission = Effect.runFork(router.submit("/", data))
+    await expect.poll(() => root.querySelector("[data-save-status]")?.textContent).toBe("Pending")
     expect(root.querySelector<HTMLButtonElement>("[data-save-btn]")?.disabled).toBe(true)
 
     await Effect.runPromise(Deferred.succeed(gate, "Saved"))
-    await tick()
+    await Effect.runPromise(Fiber.join(submission))
     expect(root.querySelector("[data-save-status]")?.textContent).toBe("Succeeded")
     expect(root.querySelector<HTMLButtonElement>("[data-save-btn]")?.disabled).toBe(false)
   } finally {

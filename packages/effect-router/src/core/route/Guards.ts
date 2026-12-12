@@ -23,8 +23,8 @@ export const CurrentTree = Context.Reference<Option.Option<RouteTree>>("effect-r
  * Leads elsewhere instead of opening the route: a click ends at the address with no
  * entry of the guarded address in the history; Back or a reload replace it; a
  * server answers 302. A load that is an Effect of its own leads elsewhere the same way,
- * by failing with it once it has read the datum that says so; a server runs no such
- * load, so that one is followed in the browser. The address is a string, or a route of the app with its params
+ * by failing with it once it has read the datum that says so. An SSR loader
+ * returns a 302 without running the target route. The address is a string, or a route of the app with its params
  * and `{ search }`, typed by it: `Route.redirect(login, { search: { next } })`, its
  * address where the router's tree mounts it. A route the tree does not mount, or
  * params its schema will not encode, are a bug of the app's: a defect.

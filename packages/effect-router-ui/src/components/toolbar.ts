@@ -14,7 +14,7 @@ const toolbarParts = createParts(toolbar, {
 
 export const Toolbar = {
   primitive: toolbar,
-  make: (options?: ToolbarOptions) => makePrimitive(toolbar, options as never),
+  make: (options?: ToolbarOptions) => makePrimitive(toolbar, options),
   ...toolbarParts,
 } as const
 

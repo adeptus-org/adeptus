@@ -22,7 +22,7 @@ const selectParts = createParts(select, {
 
 export const Select = {
   primitive: select,
-  make: (options?: SelectOptions) => makePrimitive(select, options as never),
+  make: (options?: SelectOptions) => makePrimitive(select, options),
   ...selectParts,
 } as const
 

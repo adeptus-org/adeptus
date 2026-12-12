@@ -17,7 +17,7 @@ const paginationParts = createParts(pagination, {
 
 export const Pagination = {
   primitive: pagination,
-  make: (options?: PaginationOptions) => makePrimitive(pagination, options as never),
+  make: (options?: PaginationOptions) => makePrimitive(pagination, options),
   ...paginationParts,
 } as const
 

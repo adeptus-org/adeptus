@@ -16,7 +16,7 @@ const menuParts = createParts(menu, {
 
 export const Menu = {
   primitive: menu,
-  make: (options?: MenuOptions) => makePrimitive(menu, options as never),
+  make: (options?: MenuOptions) => makePrimitive(menu, options),
   ...menuParts,
 } as const
 

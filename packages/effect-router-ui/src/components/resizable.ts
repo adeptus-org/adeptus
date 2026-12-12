@@ -11,7 +11,7 @@ const resizableParts = createParts(resizable, {
 
 export const Resizable = {
   primitive: resizable,
-  make: (options?: ResizableOptions) => makePrimitive(resizable, options as never),
+  make: (options?: ResizableOptions) => makePrimitive(resizable, options),
   ...resizableParts,
 } as const
 

@@ -1,8 +1,16 @@
-import { Clock, Context, Effect, FiberHandle, FiberSet, Layer, MutableRef, Option, Schema, Semaphore, Stream } from "effect"
+import { Boolean as Bool, Clock, Context, Effect, FiberHandle, FiberSet, Layer, MutableRef, Option, Predicate, Semaphore, Stream, String as Str } from "effect"
+import { constVoid } from "effect/Function"
 import { Inspector, Journal, Replay } from "effect-router"
-import { Bridge, Changes, Channel, Picker, XrayOverlay } from "effect-router/devtools"
-import { Inspect } from "effect-router/renderer/template"
+import * as ChannelProtocol from "./ChannelProtocol"
+import { Inspect, ScreenOverrides } from "effect-router/renderer/template"
 import { Dom } from "effect-router/web"
+import * as Bridge from "./Bridge"
+import * as Changes from "./Changes"
+import * as Channel from "./Channel"
+import * as Picker from "./Picker"
+import * as WebMcp from "./WebMcp"
+import * as XrayOverlay from "./XrayOverlay"
+import { captureInstances, instanceElement } from "./CaptureInstances"
 import * as Panel from "./Panel"
 import { openPopoutWindow } from "./Popout"
 
@@ -10,6 +18,8 @@ export interface DevtoolsOptions extends Panel.PanelOptions {
   readonly root?: string | undefined
   readonly also?: Journal.RouterJournal | undefined
   readonly bridge?: Bridge.ViteHotLike | undefined
+  /** Expose read-only, redacted trace queries to browser agents for this layer's lifetime. */
+  readonly webMcp?: boolean | undefined
   readonly channel?: string | false | undefined
 }
 
@@ -21,22 +31,23 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
   Layer.effectContext(Effect.gen(function*() {
     const { document } = yield* Dom
     const view = document.defaultView
-    yield* Effect.acquireRelease(Effect.sync(Inspect.enableInspection), (release) => Effect.sync(release))
+    const inspection = yield* Inspect.scopedInspection
     const run = yield* FiberSet.makeRuntime<never>()
     const chaos = yield* Inspector.makeChaos
 
-    const tabId = (() => {
+    const now = yield* Clock.currentTimeMillis
+    const createTabId = () => `tab-${now}-${Math.random().toString(36).slice(2, 6)}`
+    const sessionTabId = Option.liftThrowable(() => {
       const storageKey = "effect-router:devtools:tabId"
-      try {
-        const existing = view?.sessionStorage?.getItem(storageKey)
-        if (existing) return existing
-        const created = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-        view?.sessionStorage?.setItem(storageKey, created)
+      const storage = view?.sessionStorage
+      const saved = Option.fromNullishOr(storage?.getItem(storageKey))
+      return Option.getOrElse(Option.filter(saved, Str.isNonEmpty), () => {
+        const created = createTabId()
+        storage?.setItem(storageKey, created)
         return created
-      } catch {
-        return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-      }
-    })()
+      })
+    })
+    const tabId = Option.getOrElse(sessionTabId(), createTabId)
 
     const attached = MutableRef.make(Option.none<Inspector.RouterHandle>())
     const ask = (use: (handle: Inspector.RouterHandle) => Effect.Effect<void>) =>
@@ -64,24 +75,21 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       })
     }
 
-    const kept = yield* Journal.make({ size: options.size ?? 5_000 })
-    const encodeRecording = Schema.encodeEffect(Schema.toCodecJson(Replay.Recording))
+    const retention = { size: options.size ?? 5_000 }
+    const kept = yield* Bool.match(options.webMcp === true, {
+      onTrue: () => WebMcp.makeJournal(document, retention),
+      onFalse: () => Journal.make(retention),
+    })
     const buildRecording = Effect.gen(function*() {
       const events = yield* kept.events
       const first = events.find((event) => event._tag === "NavigationStarted")
-      const start = first?._tag === "NavigationStarted" ? first.href : document.location.pathname
+      const start = first?.href ?? document.location.pathname
       return { start, events } satisfies Replay.Recording
     })
-    const recording = (use: (json: string) => void) =>
-      void run(Effect.gen(function*() {
-        const rec = yield* buildRecording
-        const encoded = yield* Effect.orDie(encodeRecording(rec))
-        use(JSON.stringify(encoded, null, 2))
-      }))
     const vitestTest = (use: (code: string) => void) =>
       void run(Effect.map(buildRecording, (rec) => use(Replay.toVitest(rec))))
 
-    const channelName = options.channel === false ? undefined : (options.channel ?? Inspector.DEFAULT_CHANNEL_NAME)
+    const channel = Option.liftPredicate(options.channel ?? ChannelProtocol.DEFAULT_CHANNEL_NAME, Predicate.isString)
     let appTab: Effect.Success<ReturnType<typeof Channel.attachAppTab>> | undefined
     let failureCount = 0
     let eventCount = 0
@@ -89,55 +97,67 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const latestEvents: Array<Journal.RouterEvent> = []
     let lastPickedRoot: Element | null = null
     let lastPickedElement: Element | null = null
-    let lastPickedInfo: Inspector.PickedElementInfo | null = null
+    let lastPickedInfo: ChannelProtocol.PickedElementInfo | null = null
     const pickerHandle = yield* FiberHandle.make<never>()
     const xrayHandle = yield* FiberHandle.make<never>()
-    const stopXray = () => {
-      void run(FiberHandle.clear(xrayHandle))
+    // A page-side Escape, pick or overlay close must reach both panels.
+    // Read the live handles instead of maintaining another pair of flags.
+    const inspectionTools = Effect.gen(function*() {
+      return {
+        picking: Option.isSome(yield* FiberHandle.get(pickerHandle)),
+        xray: Option.isSome(yield* FiberHandle.get(xrayHandle)),
+      }
+    })
+    const changeTool = (operation: Effect.Effect<unknown>) => {
+      void run(Effect.gen(function*() {
+        yield* operation
+        panel.setInspectionTools?.(yield* inspectionTools)
+        yield* (appTab?.announce ?? Effect.void)
+      }))
     }
+    const stopXray = () => changeTool(FiberHandle.clear(xrayHandle))
     const startXray = () => {
-      void run(
+      changeTool(
         FiberHandle.run(
           xrayHandle,
-          Effect.scoped(Effect.andThen(XrayOverlay.start({ document, onClose: stopXray }), Effect.never)),
+          Effect.scoped(Effect.andThen(XrayOverlay.start({ document, inspection, onClose: stopXray }), Effect.never)),
         ),
       )
     }
 
-    const pushPicked = (info: Inspector.PickedElementInfo) => {
+    const pushPicked = (info: ChannelProtocol.PickedElementInfo, focusId?: string) => {
       lastPickedInfo = info
-      panel.setPicked?.(info)
-      if (appTab) void run(appTab.sendPicked(info))
+      const selection = { ...info, ...(focusId !== undefined && { focusId }) }
+      panel.setPicked?.(selection)
+      for (const tab of Option.toArray(Option.fromUndefinedOr(appTab))) void run(tab.sendPicked(selection))
     }
 
+    const inside = (root: Element, element: Element | null | undefined) =>
+      Option.filter(Option.fromNullishOr(element), candidate => root.contains(candidate))
+    const resolve = (root: Element, element: Element) =>
+      Option.fromNullishOr(Picker.resolveElement(root, element, latestSnap, latestEvents, inspection))
     const emitPickedRefresh = (fallbackElement?: Element) => {
-      const rootEl = lastPickedRoot
-      if (!rootEl) return
-      const target = lastPickedElement && rootEl.contains(lastPickedElement)
-        ? lastPickedElement
-        : fallbackElement && rootEl.contains(fallbackElement)
-        ? fallbackElement
-        : null
-      if (!target) return
-      const refreshed = Picker.resolveElement(rootEl, target, latestSnap, latestEvents)
-      if (!refreshed) return
-      pushPicked(refreshed)
+      const refreshed = Option.flatMap(Option.fromNullOr(lastPickedRoot), root => {
+        const target = Option.orElse(inside(root, lastPickedElement), () => inside(root, fallbackElement))
+        return Option.flatMap(target, element => resolve(root, element))
+      })
+      Option.match(refreshed, { onSome: pushPicked, onNone: constVoid })
     }
 
     const setComponentProps = (handleId: string, nextProps: unknown) => {
-      Option.match(Inspect.getComponentById(handleId), {
+      Option.match(inspection.getComponentById(handleId), {
         onNone: () => {},
         onSome: (cmp) => { cmp.setProps(nextProps); cmp.redraw(); emitPickedRefresh() },
       })
     }
     const resetComponentProps = (handleId: string) => {
-      Option.match(Inspect.getComponentById(handleId), {
+      Option.match(inspection.getComponentById(handleId), {
         onNone: () => {},
         onSome: (cmp) => { cmp.resetProps(); cmp.redraw(); emitPickedRefresh() },
       })
     }
     const setComponentFollow = (handleId: string, name: string, value: unknown) => {
-      Option.match(Inspect.getComponentById(handleId), {
+      Option.match(inspection.getComponentById(handleId), {
         onNone: () => {},
         onSome: (cmp) => {
           void run(Effect.andThen(cmp.setFollow(name, value), Effect.andThen(Effect.yieldNow, Effect.sync(emitPickedRefresh))))
@@ -145,31 +165,31 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       })
     }
     const remountRef = (handleId: string) => {
-      Option.match(Inspect.getRefById(handleId), {
+      Option.match(inspection.getRefById(handleId), {
         onNone: () => {},
         onSome: (r) => { r.remount(); emitPickedRefresh() },
       })
     }
     const overrideRegionState = (handleId: string, mode: Inspect.RegionOverrideMode) => {
-      Option.match(Inspect.getRegionById(handleId), {
+      Option.match(inspection.getRegionById(handleId), {
         onNone: () => {},
         onSome: (reg) => { reg.setOverride(mode); emitPickedRefresh(reg.element) },
       })
     }
     const setTemplateData = (handleId: string, nextData: unknown) => {
-      Option.match(Inspect.getTemplateById(handleId), {
+      Option.match(inspection.getTemplateById(handleId), {
         onNone: () => {},
         onSome: (tpl) => { tpl.setData(nextData); tpl.redraw(); emitPickedRefresh() },
       })
     }
     const resetTemplateData = (handleId: string) => {
-      Option.match(Inspect.getTemplateById(handleId), {
+      Option.match(inspection.getTemplateById(handleId), {
         onNone: () => {},
         onSome: (tpl) => { tpl.resetData(); tpl.redraw(); emitPickedRefresh() },
       })
     }
     const overrideScreenState = (handleId: string, mode: Inspect.RegionOverrideMode) => {
-      Option.match(Inspect.getScreenById(handleId), {
+      Option.match(inspection.getScreenById(handleId), {
         onNone: () => {},
         onSome: (scr) => {
           scr.setOverride(mode)
@@ -179,39 +199,45 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
             realScreen: scr.getRealScreen(),
             override: scr.getOverride(),
           }
-          if (mode !== "live") {
-            if (lastPickedInfo) pushPicked({ ...lastPickedInfo, screen: updatedScreen })
-            return
-          }
-          const rootEl = lastPickedRoot
-          if (!rootEl) return
-          const routeId = scr.getRouteId()
-          const fallbackTarget = lastPickedElement && rootEl.contains(lastPickedElement) ? lastPickedElement : rootEl
-          const reanchored = routeId !== null
-            ? Option.match(Inspect.findTemplateByRouteId(routeId), {
-              onNone: () => fallbackTarget,
-              onSome: (tpl) => { lastPickedElement = tpl.element; return tpl.element },
+          const previous = () => Option.map(Option.fromNullOr(lastPickedInfo), info => ({ ...info, screen: updatedScreen }))
+          const live = () => Option.flatMap(Option.fromNullOr(lastPickedRoot), root => {
+            const template = Option.flatMap(Option.fromNullOr(updatedScreen.routeId),
+              routeId => inspection.findTemplateByRouteId(routeId, root))
+            const target = Option.match(template, {
+              onNone: () => Option.getOrElse(inside(root, lastPickedElement), () => root),
+              onSome: tpl => {
+                lastPickedElement = tpl.element
+                return tpl.element
+              },
             })
-            : fallbackTarget
-          const refreshed = Picker.resolveElement(rootEl, reanchored, latestSnap, latestEvents)
-          if (refreshed) pushPicked(refreshed)
-          else if (lastPickedInfo) pushPicked({ ...lastPickedInfo, screen: updatedScreen })
+            return Option.orElse(resolve(root, target), previous)
+          })
+          const refreshed = Bool.match(mode === "live", { onTrue: live, onFalse: previous })
+          Option.match(refreshed, { onSome: pushPicked, onNone: constVoid })
         },
       })
     }
 
-    const stopPick = () => {
-      panel.setPicking?.(false)
-      void run(FiberHandle.clear(pickerHandle))
-    }
-    const startPick = () => {
-      const targetRoot = Option.match(
+    const stopPick = () => changeTool(FiberHandle.clear(pickerHandle))
+    const inspectionRoot = () =>
+      Option.match(
         Option.flatMap(Option.fromUndefinedOr(options.root), (sel) => Option.fromNullOr(document.querySelector(sel))),
         { onNone: () => document.body, onSome: (el) => el },
       )
-      panel.setPicking?.(true)
+    const revealInstance = (id: string) => {
+      const root = inspectionRoot()
+      for (const element of Option.toArray(instanceElement(inspection, id))) {
+        for (const info of Option.toArray(resolve(root, element))) {
+          lastPickedRoot = root
+          lastPickedElement = element
+          pushPicked(info, id)
+        }
+      }
+    }
+    const startPick = () => {
+      const targetRoot = inspectionRoot()
       refreshSnapshot()
-      void run(
+      changeTool(
         FiberHandle.run(
           pickerHandle,
           Effect.scoped(
@@ -219,13 +245,14 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
               Picker.start({
                 document,
                 root: targetRoot,
+                inspection,
                 getSnapshot: () => latestSnap,
                 getEvents: () => latestEvents,
                 onPick: (info, element) => {
                   lastPickedRoot = targetRoot
                   lastPickedElement = element
-                  pushPicked(info)
-                  void run(FiberHandle.clear(pickerHandle))
+                  pushPicked(info, info.ancestors?.at(-1)?.id)
+                  stopPick()
                 },
                 onCancel: stopPick,
               }),
@@ -236,23 +263,39 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       )
     }
 
-    const refreshSnapshot = () =>
-      ask((handle) =>
-        handle.inspect === undefined
-          ? Effect.void
-          : Effect.flatMap(handle.inspect, (snap) =>
-            Effect.andThen(
-              Effect.sync(() => { latestSnap = snap; panel.snapshot(snap) }),
-              appTab ? appTab.sendSnapshot(snap) : Effect.void,
-            )))
+    // One inspection per mutation. Commands from the pop-out already send their
+    // result back over the channel, so mirror only to the dock and Vite there.
+    const mirrorSnapshot = (snap: Inspector.RouterInspectionSnapshot) => {
+      latestSnap = snap
+      panel.snapshot(snap)
+      bridge?.sendSnapshot(snap)
+    }
+    const refresh = (handle: Inspector.RouterHandle): Effect.Effect<void> =>
+      Option.match(Option.fromUndefinedOr(handle.inspect), {
+        onNone: () => Effect.void,
+        onSome: inspect => Effect.flatMap(inspect, snap => {
+          mirrorSnapshot(snap)
+          return appTab?.sendSnapshot(snap) ?? Effect.void
+        }),
+      })
+    const getInstances = Effect.gen(function*() {
+      const snapshot = yield* Option.match(MutableRef.get(attached), {
+        onNone: () => Effect.succeed(null),
+        onSome: handle => handle.inspect ?? Effect.succeed(null),
+      })
+      latestSnap = snapshot
+      return captureInstances(inspection, snapshot, yield* kept.events, yield* Clock.currentTimeMillis)
+    })
+    const refreshSnapshot = () => ask(refresh)
+    const update = (change: Effect.Effect<unknown>) =>
+      ask((handle) => Effect.andThen(change, refresh(handle)))
 
     const panel = yield* Panel.mount(document, {
-      invalidate: (key) => ask((handle) => Effect.andThen(handle.invalidate([key]), handle.inspect ? Effect.map(handle.inspect, panel.snapshot) : Effect.void)),
-      simulateInvalidate: (key) =>
-        ask((handle) =>
-          handle.simulateInvalidate === undefined
-            ? Effect.void
-            : Effect.map(handle.simulateInvalidate([key]), panel.impacted)),
+      invalidate: (key) => ask((handle) => Effect.andThen(handle.invalidate([key]), refresh(handle))),
+      simulateInvalidate: key => ask(handle => Option.match(Option.fromUndefinedOr(handle.simulateInvalidate?.([key])), {
+        onNone: () => Effect.void,
+        onSome: simulation => Effect.map(simulation, panel.impacted),
+      })),
       navigate: (href) => ask((handle) => handle.navigate(href)),
       back: () => ask((handle) => handle.back ?? Effect.void),
       forward: () => ask((handle) => handle.forward ?? Effect.void),
@@ -264,26 +307,27 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           onNone: () => [],
           onSome: (handle) => handle.diffAt?.(fromSeq, toSeq) ?? [],
         }),
-      recording,
       vitestTest,
       refreshSnapshot,
-      setChaosRule: (rule) => ask(() => Effect.andThen(chaos.setRule(rule), Effect.sync(refreshSnapshot))),
-      removeChaosRule: (id) => ask(() => Effect.andThen(chaos.removeRule(id), Effect.sync(refreshSnapshot))),
-      clearChaosRules: () => ask(() => Effect.andThen(chaos.clearRules, Effect.sync(refreshSnapshot))),
-      releaseHeld: (id) => ask(() => Effect.andThen(chaos.release(id), Effect.sync(refreshSnapshot))),
-      releaseAllHeld: () => ask(() => Effect.andThen(chaos.releaseAll, Effect.sync(refreshSnapshot))),
-      popout: channelName !== undefined
-        ? () => {
-          openPopoutWindow(document, {
-            channelName,
-            initialTabId: tabId,
-            ...(options.bridge !== undefined ? { url: "/__effect_router/devtools/popout" } : {}),
-          })
-        }
-        : undefined,
-      dockBack: () => { if (appTab) void run(appTab.dockBack) },
-      togglePick: (active) => { if (active) startPick(); else stopPick() },
-      toggleXray: (active) => { if (active) startXray(); else stopXray() },
+      requestInstances: () => void run(Effect.map(getInstances, snapshot => panel.setInstances?.(snapshot))),
+      revealInstance,
+      setChaosRule: (rule) => update(chaos.setRule(rule)),
+      removeChaosRule: (id) => update(chaos.removeRule(id)),
+      clearChaosRules: () => update(chaos.clearRules),
+      releaseHeld: (id) => update(chaos.release(id)),
+      releaseAllHeld: () => update(chaos.releaseAll),
+      popout: Option.getOrUndefined(Option.map(channel, channelName => () => {
+        openPopoutWindow(document, {
+          channelName,
+          initialTabId: tabId,
+          url: Option.getOrUndefined(Option.as(Option.fromUndefinedOr(options.bridge), "/__effect_router/devtools/popout")),
+        })
+      })),
+      dockBack: () => {
+        for (const tab of Option.toArray(Option.fromUndefinedOr(appTab))) void run(tab.dockBack)
+      },
+      togglePick: active => Bool.match(active, { onTrue: startPick, onFalse: stopPick }),
+      toggleXray: active => Bool.match(active, { onTrue: startXray, onFalse: stopXray }),
       setComponentProps,
       resetComponentProps,
       setComponentFollow,
@@ -294,10 +338,10 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       overrideScreenState,
     }, options)
 
-    if (channelName !== undefined) {
+    for (const channelName of Option.toArray(channel)) {
       const portOpt = yield* Channel.openBroadcast(channelName, view ?? undefined)
-      if (Option.isSome(portOpt)) {
-        const getSummary = (): Effect.Effect<Inspector.TabSummary> =>
+      for (const port of Option.toArray(portOpt)) {
+        const getSummary = (): Effect.Effect<ChannelProtocol.TabSummary> =>
           Effect.gen(function*() {
             const now = yield* Clock.currentTimeMillis
             const held = yield* chaos.held
@@ -306,22 +350,27 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
               title: document.title || "Router",
               href: (document.location?.pathname ?? "/") + (document.location?.search ?? ""),
               origin: document.location?.origin ?? "",
-              focused: typeof document.hasFocus === "function" ? document.hasFocus() : true,
+              focused: document.hasFocus?.() ?? true,
               failures: failureCount,
               heldCount: held.length,
               eventCount,
               lastSeen: now,
+              inspectionTools: yield* inspectionTools,
             }
           })
-        appTab = yield* Channel.attachAppTab(portOpt.value, {
+        const tab = yield* Channel.attachAppTab(port, {
           tabId,
           getSummary,
           getEvents: () => kept.events,
+          getInstances,
+          revealInstance,
           getHandle: () => MutableRef.get(attached),
           travel,
           resume,
           startPick,
           stopPick,
+          startXray,
+          stopXray,
           setComponentProps,
           resetComponentProps,
           setComponentFollow,
@@ -330,66 +379,74 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           setTemplateData,
           resetTemplateData,
           overrideScreenState,
+          onCommandSnapshot: mirrorSnapshot,
           onClaimedChange: (claimed) => panel.setClaimed?.(claimed),
         })
-        if (view) {
+        appTab = tab
+        for (const window of Option.toArray(Option.fromNullOr(view))) {
           yield* Effect.acquireRelease(
             Effect.sync(() => {
-              const onFocus = () => { if (appTab) void run(appTab.announce) }
-              const onBlur = () => { if (appTab) void run(appTab.announce) }
-              const onHide = () => { void run(portOpt.value.send({ _tag: "Bye", tabId })) }
-              view.addEventListener("focus", onFocus)
-              view.addEventListener("blur", onBlur)
-              view.addEventListener("pagehide", onHide)
-              return { onFocus, onBlur, onHide }
+              const announce = () => { void run(tab.announce) }
+              const onHide = () => { void run(port.send({ _tag: "Bye", tabId })) }
+              window.addEventListener("focus", announce)
+              window.addEventListener("blur", announce)
+              window.addEventListener("pagehide", onHide)
+              return { announce, onHide }
             }),
-            ({ onFocus, onBlur, onHide }) =>
+            ({ announce, onHide }) =>
               Effect.sync(() => {
-                view.removeEventListener("focus", onFocus)
-                view.removeEventListener("blur", onBlur)
-                view.removeEventListener("pagehide", onHide)
+                window.removeEventListener("focus", announce)
+                window.removeEventListener("blur", announce)
+                window.removeEventListener("pagehide", onHide)
               }),
           )
         }
       }
     }
 
-    const bridge = options.bridge !== undefined
-      ? yield* Effect.acquireRelease(
-        Effect.sync(() => Bridge.attach(options.bridge!, ask, { travel, resume })),
-        (b) => Effect.sync(() => b.dispose()),
-      )
-      : undefined
+    const bridge = yield* Option.match(Option.fromUndefinedOr(options.bridge), {
+      onNone: () => Effect.succeed(undefined),
+      onSome: hot => Effect.acquireRelease(
+        Effect.sync(() => Bridge.attach(hot, ask, { travel, resume }, inspection, { tabId, refresh })),
+        connection => Effect.sync(() => connection.dispose()),
+      ),
+    })
 
-    yield* Effect.forkScoped(Stream.runForEach(kept.stream, (event) =>
-      Effect.gen(function*() {
-        eventCount++
-        latestEvents.push(event)
-        if (latestEvents.length > 5_000) latestEvents.splice(0, latestEvents.length - 5_000)
-        if ((event._tag === "NavigationEnded" && event.outcome === "failed") ||
-          (event._tag === "LoaderEnded" && event.outcome === "failure") ||
-          (event._tag === "ActionRun" && event.status === "error")) {
-          failureCount++
-        }
-        panel.event(event)
-        bridge?.sendEvent(event)
-        if (appTab) {
-          yield* appTab.sendEvent(event)
-          if (event._tag === "NavigationEnded") yield* appTab.announce
-        }
-      })))
+    const publishToTab = Option.match(Option.fromUndefinedOr(appTab), {
+      onNone: () => () => Effect.void,
+      onSome: tab => (event: Journal.RouterEvent) => Effect.andThen(
+        tab.sendEvent(event),
+        Effect.when(tab.announce, Effect.succeed(event._tag === "NavigationEnded")),
+      ),
+    })
+    yield* Effect.forkScoped(Stream.runForEach(kept.stream, event => {
+      eventCount++
+      latestEvents.push(event)
+      Bool.match(latestEvents.length > 5_000, { onTrue: () => latestEvents.shift(), onFalse: constVoid })
+      failureCount += Number(
+        (event._tag === "NavigationEnded" && event.outcome === "failed") ||
+        (event._tag === "LoaderEnded" && event.outcome === "failure") ||
+        (event._tag === "ActionRun" && event.status === "error"),
+      )
+      panel.event(event)
+      bridge?.sendEvent(event)
+      Bool.match(bridge !== undefined && (event._tag === "NavigationEnded" || event._tag === "LoaderEnded" || event._tag === "ActionRun"), {
+        onTrue: refreshSnapshot, onFalse: constVoid,
+      })
+      return publishToTab(event)
+    }))
 
     const root = Option.flatMap(Option.fromUndefinedOr(options.root), (selector) => Option.fromNullOr(document.querySelector(selector)))
     yield* Effect.forEach(Option.toArray(root), (element) => Changes.watch(element, panel.changed))
     const journal = Journal.fanout(kept, ...Option.toArray(Option.fromUndefinedOr(options.also)))
     const inspector: Inspector.RouterInspector = {
       enabled: true,
+      measurements: Inspector.measurements,
       attach: (handle) =>
         Effect.acquireRelease(
           Effect.sync(() => {
             MutableRef.set(attached, Option.some(handle))
             refreshSnapshot()
-            bridge?.pushSnapshot()
           }),
           () => Effect.sync(() => MutableRef.update(attached, Option.filter((held) => held !== handle))),
         ),
@@ -400,6 +457,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
         ),
     }
     return Context.make(Journal.RouterJournal, journal).pipe(
+      Context.merge(ScreenOverrides.context(inspection)),
       Context.add(Inspector.RouterInspector, inspector),
       Context.add(Inspector.RouterChaos, chaos),
     )

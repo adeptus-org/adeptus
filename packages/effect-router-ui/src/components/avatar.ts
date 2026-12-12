@@ -11,7 +11,7 @@ const avatarParts = createParts(avatar, {
 
 export const Avatar = {
   primitive: avatar,
-  make: (options?: AvatarOptions) => makePrimitive(avatar, options as never),
+  make: (options?: AvatarOptions) => makePrimitive(avatar, options),
   ...avatarParts,
 } as const
 

@@ -21,7 +21,7 @@ const commandParts = createParts(command, {
 
 export const Command = {
   primitive: command,
-  make: (options?: CommandOptions) => makePrimitive(command, options as never),
+  make: (options?: CommandOptions) => makePrimitive(command, options),
   ...commandParts,
 } as const
 

@@ -13,7 +13,7 @@ const fieldParts = createParts(field, {
 
 export const Field = {
   primitive: field,
-  make: (options?: FieldOptions) => makePrimitive(field, options as never),
+  make: (options?: FieldOptions) => makePrimitive(field, options),
   ...fieldParts,
 } as const
 
@@ -25,7 +25,7 @@ const fieldGroupParts = createParts(fieldGroup, {
 
 export const FieldGroup = {
   primitive: fieldGroup,
-  make: (options?: Parameters<typeof fieldGroup>[0]) => makePrimitive(fieldGroup, options as never),
+  make: (options?: Parameters<typeof fieldGroup>[0]) => makePrimitive(fieldGroup, options),
   ...fieldGroupParts,
 } as const
 
@@ -39,7 +39,7 @@ const fieldSetParts = createParts(fieldSet, {
 
 export const FieldSet = {
   primitive: fieldSet,
-  make: (options?: FieldSetOptions) => makePrimitive(fieldSet, options as never),
+  make: (options?: FieldSetOptions) => makePrimitive(fieldSet, options),
   ...fieldSetParts,
 } as const
 

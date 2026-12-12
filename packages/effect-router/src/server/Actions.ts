@@ -3,16 +3,16 @@ import type { Context, Scope } from "effect"
 import { InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType } from "../core/route/FormAction"
 import type { Definition } from "../core/route/FormAction"
+import { validateRoutes } from "../core/route/Nodes"
 import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, runGuards } from "../core/route/Route"
-import { intentOf } from "../core/router/actions/Actions"
-import type { ActionFields, AnyRoute, DecodedMatch, FormContract, GivesOf, GuardServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
-import { runRequest } from "./Request"
+import { intentOf } from "../core/route/Actions"
+import type { ActionFields, AnyRoute, DecodedMatch, FormContract, FormFields, GivenAt, GivesOf, GuardServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
+import { runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
 import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
-type Fields = Readonly<Record<string, string>>
 interface GuardedAddress {
   readonly match: DecodedMatch
   readonly context: Context.Context<never>
@@ -31,12 +31,12 @@ const execute = Symbol("effect-router/server/dispatchForm")
 
 type Submit<R> = (at: GuardedAddress, enhanced: boolean) => Effect.Effect<Response, never, R>
 
-class Binding<R> {
+class Binding<R, Owner extends AnyRoute = AnyRoute> {
   readonly #submit: Submit<R>
   readonly #validCodecs: boolean
   readonly contract: object
   static isBinding(value: unknown): boolean { return Predicate.isObject(value) && #submit in value }
-  constructor(readonly route: AnyRoute, readonly intent: string, form: FormContract & { readonly [contractOf]: FormContract }, submit: Submit<R>) {
+  constructor(readonly route: Owner, readonly intent: string, form: FormContract & { readonly [contractOf]: FormContract }, submit: Submit<R>) {
     this.#submit = submit
     this.contract = form[contractOf]
     this.#validCodecs = formContractOf(form) !== undefined
@@ -46,6 +46,19 @@ class Binding<R> {
   [execute](at: GuardedAddress, enhanced: boolean) { return this.#submit(at, enhanced) }
 }
 export type { Binding }
+
+/** Each binding runs after the guards of its own branch. For a widened tree
+ * without placement information, keep the conservative set of guard inputs. */
+type BranchGuards<Routes, Id, At = Extract<Routes, { readonly id: Id }>> =
+  [At] extends [never] ? GuardServicesOf<Routes>
+    : "~branchGuards" extends keyof At ? At extends { readonly "~branchGuards"?: () => infer Needs } ? Needs : never
+    : GuardServicesOf<Routes>
+
+/** Distribute over bindings before subtracting services. A layout above one
+ * binding cannot satisfy the requirements of an action on another branch. */
+export type ActionNeeds<Routes, B> = B extends Binding<infer R, infer Owner>
+  ? BranchGuards<Routes, Owner["id"]> | Exclude<R, GivenAt<Routes, Owner["id"]>>
+  : never
 
 // Only dispatch builds this value, from one decoded match after its own guards passed.
 // The descriptor witnesses the types of both fields and the services guaranteed on this branch.
@@ -73,7 +86,7 @@ function redirect(to: string, request: Request) {
 }
 
 /** A retryable native form. Only app-declared fields are shown; error text never echoes submitted secrets. */
-function invalid(request: Request, intent: string, values: Fields, names: ReadonlyArray<string>, issues: ReadonlyArray<PropertyKey>) {
+function invalid(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, issues: ReadonlyArray<PropertyKey>) {
   const url = new URL(request.url)
   const fields = names.map(name => {
     const invalid = issues.includes(name)
@@ -88,7 +101,7 @@ export const bind = <Rt extends AnyRoute, I extends Schema.Codec<unknown, Action
   run: (at: { readonly params: ParamsOf<Rt>; readonly search: SearchOf<Rt>; readonly request: Request;
     readonly formData: FormData; readonly input: I["Type"] }) => Effect.Effect<A["Type"], E["Type"], R>,
   options: Options<E["Type"]> = {},
-): Binding<Exclude<R, GivesOf<Rt>>> => {
+): Binding<Exclude<R, GivesOf<Rt>>, Rt> => {
   const form = { [contractOf]: definition[contractOf], input: definition.input, success: definition.success, error: definition.error }
   return new Binding(route, intent, form,
     Effect.fnUntraced(function*(at: GuardedAddress, enhanced: boolean) {
@@ -137,8 +150,13 @@ function sameOrigin(request: Request) {
   )
 }
 
-/** Creates a dispatcher for this app's explicit server bindings, independent of its read-only HTML handler. */
-export const handler = <Routes extends AnyRoute, Services, Reads, R>(tree: RouteTree<Routes, Services, Reads>, bindings: ReadonlyArray<Binding<R>>) => {
+/** The caller owns the store and scope. Registration checks the exact descriptor
+ * before its placed guards can supply the services counted by ActionNeeds. */
+export function dispatcher<Routes extends AnyRoute, Services, Reads, const B extends ReadonlyArray<Binding<unknown>>>(
+  tree: RouteTree<Routes, Services, Reads>, bindings: B,
+): (request: Request) => Effect.Effect<Response, never, ActionNeeds<Routes, B[number]> | Scope.Scope | Ports>
+export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: RouteTree<Routes, Services, Reads>, bindings: ReadonlyArray<Binding<R>>) {
+  Result.getOrThrow(validateRoutes(rootsOf(tree)))
   const registered = new Map<AnyRoute, Map<string, Binding<R>>>()
   for (const binding of bindings) {
     if (!Binding.isBinding(binding)) throw new InvalidDeclaration({ api: "ServerActions.handler", reason: "not-a-binding", subject: String(Reflect.get(Object(binding), "intent")) })
@@ -183,12 +201,18 @@ export const handler = <Routes extends AnyRoute, Services, Reads, R>(tree: Route
       Open: ({ context }) => binding[execute]({ match: at, context, formData, request }, enhanced),
     })
   })
+  return (request: Request) => Effect.provideService(dispatch(request), CurrentTree, Option.some(tree))
+}
+
+/** Standalone form handler. Only this entry point needs a fresh default store.
+ * The integrated handler supplies its request's configured store instead. */
+export const handler = <Routes extends AnyRoute, Services, Reads, const B extends ReadonlyArray<Binding<unknown>>>(
+  tree: RouteTree<Routes, Services, Reads>, bindings: B,
+) => {
+  const dispatch = dispatcher(tree, bindings)
   return (request: Request) => runRequest(request, dispatch(request)).pipe(
-    Effect.provideService(CurrentTree, Option.some(tree)),
-    Effect.catchCause(cause => Bool.match(Cause.hasInterruptsOnly(cause), {
-      onTrue: () => Effect.interrupt,
-      onFalse: () => Effect.as(Effect.logError("Form submission failed", cause), problem("Form submission failed", 500)),
-    })),
+    Effect.catchCause(unlessInterrupted(cause =>
+      Effect.as(Effect.logError("Form submission failed", cause), problem("Form submission failed", 500)))),
   )
 }
 

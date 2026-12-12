@@ -1,12 +1,18 @@
-import { Boolean as Bool, Effect, SubscriptionRef } from "effect"
+import { eventActions } from "./EventActions"
+import { Array as Arr, Boolean as Bool, Effect, Match, Option, Predicate, String as Str } from "effect"
+import { constVoid } from "effect/Function"
 import { Inspector } from "effect-router"
+import type * as ChannelProtocol from "../ChannelProtocol"
 import type { Child, TemplateElement, TemplateUI } from "effect-router/renderer/template"
 import { Page } from "effect-router/web"
-import { ScrollArea, Tabs, Tree } from "effect-router-ui"
+import { ScrollArea, SegmentedControl, Tabs, Tree } from "effect-router-ui"
 import { DevtoolsStore } from "../Store"
+import { measurementFields, measurementScope } from "../Measurements"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
 import { jsonTreeView } from "./JsonTree"
-import { causeOf, causeView } from "./CauseView"
+import { drawDetail } from "./DrawDetail"
+import { causeOf, causeView, type CauseViewActions } from "./CauseView"
+import { isInput } from "./DomTargets"
 import { svgIcon } from "./Icons"
 
 const KIND_COLOR: Record<string, string> = {
@@ -19,91 +25,133 @@ const KIND_COLOR: Record<string, string> = {
   hydration: "var(--k-ssr)",
   dom: "var(--k-dom)",
   scope: "var(--text-3)",
+  router: "var(--k-router)",
 }
 
-/** Syncs the sliding `.thumb` CSS custom properties (`--thumb-x`, `--thumb-w`) on `.rs-seg`. */
-const syncThumbRef = Page.ref<HTMLDivElement, string>()((el) =>
-  Effect.sync(() => {
-    const active = el.querySelector<HTMLButtonElement>("button[aria-checked='true']")
-    if (!active) return
-    el.style.setProperty("--thumb-x", `${active.offsetLeft}px`)
-    el.style.setProperty("--thumb-w", `${active.offsetWidth}px`)
-  }),
-)
+const renderModes = {
+  live: "Live",
+  loading: "Loading",
+  error: "Error",
+} satisfies Record<ChannelProtocol.PickedRegionInfo["override"], string>
 
-const renderEventDetailBody = (
+const renderStateControl = (
   ui: TemplateUI,
   store: DevtoolsStoreShape,
-  entry: TimelineEntry,
-  wide: boolean,
-): TemplateElement<never, never> => {
-  const rawObj = (entry.raw && typeof entry.raw === "object" ? entry.raw : {}) as Record<string, unknown>
-  const eventTag = typeof rawObj._tag === "string" ? rawObj._tag : entry.row.tag
-  const pairs: ReadonlyArray<readonly [string, string]> = [
-    ["event", eventTag],
-    ...(entry.key ? [["key", entry.key] as const] : []),
-    ...(entry.route ? [["route", entry.route] as const] : []),
-    ...(entry.row.millis !== undefined ? [["took", `${entry.row.millis}ms`] as const] : []),
-    ...(entry.causedBySeq ? [["cause", `after #${entry.causedBySeq}`] as const] : []),
-  ]
-  const causeEntries = causeOf(entry.raw)
-  const diffs = wide && entry.journalSeq !== undefined && store.controls.diffAt
-    ? store.controls.diffAt(Math.max(0, entry.journalSeq - 1), entry.journalSeq)
-    : []
+  key: string,
+  label: string,
+) => ui.option(Option.fromUndefinedOr(store.renderStateControls.get(key)), (handle) => {
+  // Each row follows only its own handle, even when multiple regions coexist.
+  const RenderState = Page.component(
+    { uses: {}, follows: () => ({ tick: handle.tick }) },
+    (_props: {}, _services, view) => {
+      const current = handle.instance.api.getValue() ?? "live"
+      return SegmentedControl.Root(
+        view,
+        handle,
+        { attrs: { class: "rs-seg", "aria-label": label, "data-state": current } },
+        SegmentedControl.Indicator(view, handle, { attrs: { class: "thumb" } }),
+        ...Object.entries(renderModes).map(([mode, title]) =>
+          SegmentedControl.Item(view, handle, {
+            slotProps: { value: mode },
+            attrs: { class: Bool.match(current === mode, { onTrue: () => `on-${mode}`, onFalse: () => "" }) },
+          }, title)),
+      )
+    },
+  )
+  return RenderState(ui, {})
+})
 
-  return ui.el(
-    "div",
-    { class: Bool.match(wide, { onTrue: () => "sec", onFalse: () => "ev-detail" }) },
+const causeActions = ({ controls }: DevtoolsStoreShape, key: string | undefined): CauseViewActions =>
+  Option.match(Option.fromUndefinedOr(key), {
+    onNone: () => ({}),
+    onSome: (key) => ({
+      key,
+      onRetry: () => controls.invalidate(key),
+      onFailNext: Option.fromUndefinedOr(controls.setChaosRule).pipe(
+        Option.map((setRule) => (reason: string) => setRule({
+          id: `fail-${key}`, target: "loader", match: key, fail: reason, enabled: true,
+        })),
+        Option.getOrUndefined,
+      ),
+    }),
+  })
+
+const eventSummary = (ui: TemplateUI, entry: TimelineEntry, wide: boolean) => {
+  const raw = Option.liftPredicate(entry.raw, (raw) => "_tag" in raw)
+  const event = Option.getOrUndefined(raw)
+  const pairs: ReadonlyArray<readonly [string, string]> = [
+    ["event", event?._tag ?? entry.row.tag],
+    ...Arr.fromNullishOr(entry.key).filter(Str.isNonEmpty).map((value) => ["key", value] as const),
+    ...Arr.fromNullishOr(entry.route).filter(Str.isNonEmpty).map((value) => ["route", value] as const),
+    ...Arr.fromNullishOr(entry.row.millis).map((ms) => ["took", `${ms}ms`] as const),
+    ...Option.toArray(raw).flatMap(measurementFields),
+    ...Arr.fromNullishOr(entry.causedBySeq).filter(Predicate.isTruthy).map((seq) => ["cause", `after #${seq}`] as const),
+  ]
+  return ui.fragment(
     ui.when(wide, () =>
       ui.el(
         "div",
         { class: "sec-head" },
         ui.el("span", { class: "ev-stripe", style: `background:${KIND_COLOR[entry.row.kind] ?? "var(--accent)"}` }),
         ui.el("span", { class: "cache-key" }, entry.row.title),
-        ui.el(
-          "span",
-          { class: Bool.match(entry.row.tone === "bad", { onTrue: () => "tag-pill bad", onFalse: () => "tag-pill good" }) },
-          entry.row.tag,
-        ),
+        ui.el("span", { class: `tag-pill ${entry.row.tone}` }, entry.row.tag),
       )),
+    ui.option(Option.flatMapNullishOr(raw, measurementScope), (scope) => ui.el("p", { class: "measurement-scope" }, scope)),
     ui.el(
       "div",
       { class: "kv-grid" },
       ...pairs.flatMap(([k, v]) => [ui.el("span", { class: "kv-k" }, k), ui.el("span", { class: "kv-v" }, v)]),
     ),
-    ui.when(causeEntries.length > 0, () =>
-      causeView(ui, causeEntries, {
-        key: entry.key,
-        onRetry: entry.key !== undefined ? () => store.controls.invalidate(entry.key!) : undefined,
-        onFailNext: entry.key !== undefined && store.controls.setChaosRule !== undefined
-          ? (reason) => store.controls.setChaosRule?.({
-            id: `fail-${entry.key}`,
-            target: "loader",
-            match: entry.key!,
-            fail: reason,
-            enabled: true,
-          })
-          : undefined,
-      })),
-    ui.when(diffs.length > 0, () =>
-      ui.el(
-        "div",
-        { style: "margin-bottom:10px" },
-        ui.el("div", { class: "dep-col-title" }, `STATE AT #${entry.journalSeq} vs #${Math.max(0, (entry.journalSeq ?? 1) - 1)}`),
-        ...diffs.map((d) =>
-          ui.el(
-            "div",
-            { class: "diff-line", style: "padding:3px 0" },
-            ui.el("span", { class: "diff-path" }, d.path),
-            ui.el("span", { class: "diff-val-old" }, d.before === undefined ? "∅" : JSON.stringify(d.before)),
-            ui.el("span", {}, "→"),
-            ui.el("span", { class: "diff-val-new" }, d.after === undefined ? "∅" : JSON.stringify(d.after)),
-          )),
-      )),
+  )
+}
+
+const stateDiff = (ui: TemplateUI, store: DevtoolsStoreShape, seq: number) => {
+  const previous = Math.max(0, seq - 1)
+  const diffs = store.controls.diffAt?.(previous, seq) ?? []
+  return ui.when(diffs.length > 0, () =>
+    ui.el(
+      "div",
+      { style: "margin-bottom:10px" },
+      ui.el("div", { class: "dep-col-title" }, `STATE AT #${seq} vs #${previous}`),
+      ...diffs.map((d) =>
+        ui.el(
+          "div",
+          { class: "diff-line", style: "padding:3px 0" },
+          ui.el("span", { class: "diff-path" }, d.path),
+          ui.el("span", { class: "diff-val-old" }, JSON.stringify(d.before) ?? "∅"),
+          ui.el("span", {}, "→"),
+          ui.el("span", { class: "diff-val-new" }, JSON.stringify(d.after) ?? "∅"),
+        )),
+    ))
+}
+
+const renderEventDetailBody = (
+  ui: TemplateUI,
+  store: DevtoolsStoreShape,
+  entry: TimelineEntry,
+  wide: boolean,
+  entries: ReadonlyArray<TimelineEntry>,
+): TemplateElement<never, never> => {
+  const base = Bool.match(wide, { onTrue: () => "sec", onFalse: () => "ev-detail" })
+  const detail = Match.value(entry.raw).pipe(
+    Match.when({ _tag: "RenderPhaseRecorded", phase: "dom-patch" }, (event) => ({
+      className: `${base} draw-detail`, summary: drawDetail(ui, event), collapseLong: true,
+    })),
+    Match.orElse(() => ({ className: base, summary: eventSummary(ui, entry, wide), collapseLong: false })),
+  )
+  const causeEntries = causeOf(entry.raw)
+  const seq = Option.filter(Option.fromUndefinedOr(entry.journalSeq), () => store.controls.runId === undefined)
+  return ui.el(
+    "div",
+    { class: detail.className },
+    detail.summary,
+    eventActions(ui, store, entry, entries),
+    ui.when(causeEntries.length > 0, () => causeView(ui, causeEntries, causeActions(store, entry.key))),
+    ui.option(Option.filter(seq, () => wide), (n) => stateDiff(ui, store, n)),
     ui.el(
       "div",
       { class: "ev-actions", style: "margin-top:8px" },
-      ui.when(entry.journalSeq !== undefined, () =>
+      ui.option(seq, (n) =>
         ui.el(
           "button",
           {
@@ -112,13 +160,13 @@ const renderEventDetailBody = (
             on: {
               click: (e) => {
                 e.stopPropagation()
-                return store.travelTo(entry.journalSeq)
+                return store.travelTo(n)
               },
             },
           },
-          Bool.match(wide, { onTrue: () => `Travel to #${entry.journalSeq}`, onFalse: () => "Travel here" }),
+          Bool.match(wide, { onTrue: () => `Travel to #${n}`, onFalse: () => "Travel here" }),
         )),
-      ui.when(entry.key !== undefined, () =>
+      ui.option(Option.filter(Option.fromUndefinedOr(entry.key), () => store.controls.runId === undefined), (key) =>
         ui.el(
           "button",
           {
@@ -127,211 +175,235 @@ const renderEventDetailBody = (
             on: {
               click: (e) => {
                 e.stopPropagation()
-                if (entry.key) store.controls.invalidate(entry.key)
+                return Effect.when(Effect.sync(() => store.controls.invalidate(key)), Effect.succeed(Str.isNonEmpty(key)))
               },
             },
           },
           "Invalidate",
         )),
     ),
-    jsonTreeView(ui, entry.raw, "Event payload"),
+    jsonTreeView(ui, entry.raw, "Event payload", detail.collapseLong),
+  )
+}
+
+const blurOnEnter = Match.type<KeyboardEvent>().pipe(
+  Match.when({ key: "Enter", currentTarget: isInput }, (event) => {
+    event.preventDefault()
+    event.currentTarget.blur()
+  }),
+  Match.orElse(constVoid),
+)
+
+const parseJson = Option.liftThrowable((text: string): unknown => JSON.parse(text))
+
+const fieldEditor = (ui: TemplateUI, key: string, value: unknown, commit: (next: unknown) => void) => {
+  const onBlur = (read: (text: string) => Option.Option<unknown>) => (event: FocusEvent) =>
+    Option.liftPredicate(event.currentTarget, isInput).pipe(
+      Option.flatMap((input) => read(input.value)),
+      Option.match({ onNone: constVoid, onSome: commit }),
+    )
+
+  const label = (type: string) => Bool.match(key === "id", { onTrue: () => "key", onFalse: () => type })
+  return Match.value(value).pipe(
+    Match.when(Match.boolean, (checked) => ({
+      type: "boolean",
+      control: ui.el(
+        "button",
+        {
+          class: "ui-switch",
+          type: "button",
+          role: "switch",
+          "aria-checked": String(checked),
+          "data-state": Bool.match(checked, { onTrue: () => "checked", onFalse: () => "unchecked" }),
+          on: { click: () => commit(!checked) },
+        },
+        ui.el("span", { "data-slot": "thumb" }),
+      ),
+    })),
+    Match.when(Match.string, (text) => Match.value(text).pipe(
+      Match.when(Str.startsWith("[Function"), () => ({ type: "fn", control: ui.el("span", { class: "prop-ro" }, text) })),
+      Match.orElse(() => ({
+        type: label(Bool.match(text.length > 40, { onTrue: () => "text", onFalse: () => "string" })),
+        control: ui.el("input", {
+          class: "prop-in", type: "text", value: text,
+          on: { keydown: blurOnEnter, blur: onBlur((raw) => Option.liftPredicate(raw, (next) => next !== text)) },
+        }),
+      })),
+    )),
+    Match.when(Match.number, (n) => ({
+      type: label("number"),
+      control: ui.el("input", {
+        class: "prop-in num", type: "number", value: String(n),
+        on: {
+          keydown: blurOnEnter,
+          blur: onBlur((raw) => Option.liftPredicate(Number(raw), (next) => !Number.isNaN(next) && next !== n)),
+        },
+      }),
+    })),
+    Match.orElse((data) => ({
+      type: label(Match.value(data).pipe(
+        Match.when(Arr.isArray, () => "array"),
+        Match.when(null, () => "null"),
+        Match.orElse(() => "json"),
+      )),
+      control: ui.el("input", {
+        class: "prop-in", value: JSON.stringify(data),
+        on: { keydown: blurOnEnter, blur: onBlur(parseJson) },
+      }),
+    })),
   )
 }
 
 const renderDataTable = (
   ui: TemplateUI,
   title: string,
-  obj: Record<string, unknown>,
-  origObj: Record<string, unknown> | null,
-  onCommitField: (key: string, nextVal: unknown) => void,
+  value: unknown,
+  original: unknown,
+  onCommitField: (key: string, nextVal: unknown, current: Record<string, unknown>) => void,
   onResetAll?: () => void,
-): Child<never, never> => {
-  const entriesList = Object.entries(obj)
-  if (entriesList.length === 0) return ui.text("")
-  const editedCount = entriesList.filter(([k, v]) => origObj !== null && JSON.stringify(origObj[k]) !== JSON.stringify(v)).length
-
-  return ui.el(
-    "div",
-    { class: "xray-sec" },
+): Child<never, never> => ui.option(Option.liftPredicate(value, Predicate.isObject), (obj) => {
+  const base = Option.liftPredicate(original, Predicate.isObject)
+  const rows = Object.entries(obj).map(([key, field]) => ({
+    key,
+    field,
+    edited: Option.filter(base, (prior) => JSON.stringify(prior[key]) !== JSON.stringify(field)),
+  }))
+  const editedCount = rows.filter((row) => Option.isSome(row.edited)).length
+  return ui.when(rows.length > 0, () =>
     ui.el(
       "div",
-      { class: "xray-sec-head" },
-      ui.el("span", { class: "xray-sec-title" }, title),
-      ui.when(editedCount > 0 && onResetAll !== undefined, () =>
-        ui.fragment(
-          ui.el("span", { class: "xray-sec-sub", style: "color:var(--warn)" }, `● ${editedCount} edited`),
-          ui.el(
-            "button",
-            {
-              class: "btn-ghost",
-              type: "button",
-              style: "padding:2px 7px",
-              on: { click: () => onResetAll?.() },
-            },
-            "Reset",
-          ),
-        )),
-    ),
-    ui.el(
-      "div",
-      { class: "data-table" },
-      ...entriesList.map(([k, v]) => {
-        const isEdited = origObj !== null && JSON.stringify(origObj[k]) !== JSON.stringify(v)
-        const typeLabel: string =
-          typeof v === "boolean"
-            ? "boolean"
-            : typeof v === "string" && v.startsWith("[Function")
-            ? "fn"
-            : k === "id"
-            ? "key"
-            : typeof v === "string" && v.length > 40
-            ? "text"
-            : typeof v === "string" || typeof v === "number"
-            ? typeof v
-            : Array.isArray(v)
-            ? "array"
-            : v === null
-            ? "null"
-            : "json"
-
-        const valueControl: Child<never, never> =
-          typeof v === "boolean"
-            ? ui.el(
+      { class: "xray-sec" },
+      ui.el(
+        "div",
+        { class: "xray-sec-head" },
+        ui.el("span", { class: "xray-sec-title" }, title),
+        ui.when(editedCount > 0 && onResetAll !== undefined, () =>
+          ui.fragment(
+            ui.el("span", { class: "xray-sec-sub", style: "color:var(--warn)" }, `● ${editedCount} edited`),
+            ui.el(
               "button",
-              {
-                class: "ui-switch",
-                type: "button",
-                role: "switch",
-                "aria-checked": v ? "true" : "false",
-                "data-state": v ? "checked" : "unchecked",
-                on: { click: () => onCommitField(k, !v) },
-              },
-              ui.el("span", { "data-slot": "thumb" }),
-            )
-            : typeof v === "string" && v.startsWith("[Function")
-            ? ui.el("span", { class: "prop-ro" }, v)
-            : typeof v === "string" || typeof v === "number"
-            ? ui.el("input", {
-              class: typeof v === "number" ? "prop-in num" : "prop-in",
-              type: typeof v === "number" ? "number" : "text",
-              value: String(v),
-              on: {
-                keydown: (e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault()
-                    ;(e.currentTarget as HTMLInputElement).blur()
-                  }
-                },
-                blur: (e) => {
-                  const input = e.currentTarget as HTMLInputElement
-                  const next = typeof v === "number" ? Number(input.value) : input.value
-                  if (typeof v === "number" && Number.isNaN(next)) return
-                  if (next !== v) onCommitField(k, next)
-                },
-              },
-            })
-            : ui.el("input", {
-              class: "prop-in",
-              value: JSON.stringify(v),
-              on: {
-                keydown: (e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault()
-                    ;(e.currentTarget as HTMLInputElement).blur()
-                  }
-                },
-                blur: (e) => {
-                  const input = e.currentTarget as HTMLInputElement
-                  try {
-                    const parsed: unknown = JSON.parse(input.value)
-                    onCommitField(k, parsed)
-                  } catch {
-                    // ignore invalid JSON
-                  }
-                },
-              },
-            })
+              { class: "btn-ghost", type: "button", style: "padding:2px 7px", on: { click: () => onResetAll?.() } },
+              "Reset",
+            ),
+          )),
+      ),
+      ui.el(
+        "div",
+        { class: "data-table" },
+        ...rows.map(({ key, field, edited }) => {
+          const commit = (next: unknown) => onCommitField(key, next, obj)
+          const editor = fieldEditor(ui, key, field, commit)
+          const isEdited = Option.isSome(edited)
+          return ui.el(
+            "div",
+            { class: Bool.match(isEdited, { onTrue: () => "data-row edited", onFalse: () => "data-row" }) },
+            ui.el(
+              "span",
+              { class: "data-k" },
+              ui.when(isEdited, () => ui.el("span", { class: "ed-dot" })),
+              key,
+            ),
+            editor.control,
+            ui.el(
+              "span",
+              { class: "data-type" },
+              editor.type,
+              ui.option(edited, (prior) =>
+                ui.el(
+                  "button",
+                  {
+                    class: "data-undo",
+                    type: "button",
+                    title: `Revert ${key}`,
+                    on: { click: () => commit(prior[key]) },
+                  },
+                  "↶",
+                )),
+            ),
+          )
+        }),
+      ),
+    ))
+})
 
-        return ui.el(
-          "div",
-          { class: isEdited ? "data-row edited" : "data-row" },
-          ui.el(
-            "span",
-            { class: "data-k" },
-            ui.when(isEdited, () => ui.el("span", { class: "ed-dot" })),
-            k,
-          ),
-          valueControl,
-          ui.el(
-            "span",
-            { class: "data-type" },
-            typeLabel,
-            ui.when(isEdited && origObj !== null, () =>
-              ui.el(
-                "button",
-                {
-                  class: "data-undo",
-                  type: "button",
-                  title: `Revert ${k}`,
-                  on: { click: () => { if (origObj) onCommitField(k, origObj[k]) } },
-                },
-                "↶",
-              )),
-          ),
-        )
+const renderTone = (
+  override: ChannelProtocol.PickedRegionInfo["override"],
+  live: ChannelProtocol.PickedRegionInfo["realState"] = "Ready",
+) => Match.value(override).pipe(
+  Match.when("error", () => "bad"),
+  Match.when("loading", () => "warn"),
+  Match.when("live", () => ({ Failed: "bad", Loading: "warn", Ready: "good" })[live]),
+  Match.exhaustive,
+)
+
+const chaosControls = (
+  ui: TemplateUI,
+  { controls }: DevtoolsStoreShape,
+  source: ChannelProtocol.PickedLevelSource,
+  rules: ReadonlyArray<Inspector.ChaosRule>,
+) => {
+  const applicable = rules.filter((rule) => rule.enabled !== false && rule.target === "loader" &&
+    (rule.match === source.routeId || rule.match === source.key))
+  const actions = [
+    {
+      name: "hold", icon: "pause", label: "Hold", preset: { hold: true },
+      active: Arr.findFirst(applicable, (rule) => rule.hold === true),
+      armed: () => ({ class: "btn-warn", label: "✓ Hold" }),
+    },
+    {
+      name: "delay", icon: "clock", label: "+1.5s", preset: { delayMillis: 1500 },
+      active: Arr.findFirst(applicable, (rule) => (rule.delayMillis ?? 0) > 0),
+      armed: (rule: Inspector.ChaosRule) => ({
+        class: "btn-ghost", style: "border-color:var(--accent);color:var(--accent)", label: `✓ +${rule.delayMillis}ms`,
       }),
-    ),
-  )
+    },
+    {
+      name: "fail", icon: "bolt", label: "Fail", preset: { fail: "xray-fault" },
+      active: Arr.findFirst(applicable, (rule) => rule.fail !== undefined),
+      armed: () => ({ class: "btn-danger", label: "✓ Fail" }),
+    },
+  ] as const
+
+  return {
+    armed: actions.some((action) => Option.isSome(action.active)),
+    buttons: ui.option(Option.fromUndefinedOr(controls.setChaosRule), (setRule) =>
+      ui.fragment(...actions.map((action) => {
+        const { label, click, ...attrs } = Option.match(action.active, {
+          onSome: (rule) => ({ ...action.armed(rule), click: () => controls.removeChaosRule?.(rule.id) }),
+          onNone: () => ({
+            class: "btn-ghost",
+            label: action.label,
+            click: () => setRule({
+              id: `${action.name}-${source.key}`, target: "loader", match: source.key, enabled: true, ...action.preset,
+            }),
+          }),
+        })
+        return ui.el("button", { ...attrs, type: "button", on: { click } }, svgIcon(ui, action.icon, 12), label)
+      }))),
+  }
 }
 
 const renderElementBody = (
   ui: TemplateUI,
   store: DevtoolsStoreShape,
-  info: Inspector.PickedElementInfo,
+  info: ChannelProtocol.PickedElementInfo,
   selectedAncestorId: string | undefined,
   snapshot: Inspector.RouterInspectionSnapshot | null,
   inPane: boolean,
 ): TemplateElement<never, never> => {
   const ancestors = info.ancestors ?? []
   const selected = ancestors.find((a) => a.id === selectedAncestorId) ?? ancestors.at(-1)
-  const src = selected?.source ?? (ancestors.length === 0 ? info : undefined)
-  const showScreenRow = Boolean(selected?.ownsScreen && info.screen)
-  const nodeRegions = selected ? selected.regions : (info.regions ?? (info.region ? [info.region] : []))
-
-  const makeSeg = (
-    current: "live" | "loading" | "error",
-    onSelect: (mode: "live" | "loading" | "error") => void,
-  ): TemplateElement<never, never> => {
-    const opts: ReadonlyArray<readonly ["live" | "loading" | "error", string]> = [
-      ["live", "Live"],
-      ["loading", "Loading"],
-      ["error", "Error"],
-    ]
-    return ui.el(
-      "div",
-      { class: "rs-seg", role: "radiogroup", "data-state": current, ref: syncThumbRef(current) },
-      ui.el("span", { class: "thumb", "aria-hidden": "true" }),
-      ...opts.map(([mode, label]) =>
-        ui.el(
-          "button",
-          {
-            type: "button",
-            role: "radio",
-            "aria-checked": current === mode ? "true" : "false",
-            class: current === mode ? `on-${mode}` : "",
-            on: { click: () => onSelect(mode) },
-          },
-          label,
-        )),
-    )
-  }
-
-  const rulesForRoute = src
-    ? (snapshot?.rules ?? []).filter((r) => r.enabled !== false && r.target === "loader" && (r.match === src.routeId || r.match === src.key))
-    : []
-  const activeHold = rulesForRoute.find((r) => r.hold === true)
-  const activeDelay = rulesForRoute.find((r) => (r.delayMillis ?? 0) > 0)
-  const activeFail = rulesForRoute.find((r) => r.fail !== undefined)
+  // A component or stream inherits its nearest route's source. An outer
+  // layout's component must never point at the inner page's cache entry.
+  const source = Option.match(Option.fromUndefinedOr(selected), {
+    onNone: () => Option.some(info),
+    onSome: (ancestor) => Arr.findLast(
+      ancestors.slice(0, ancestors.indexOf(ancestor) + 1),
+      node => Option.fromUndefinedOr(node.source),
+    ),
+  })
+  const screen = Option.filter(Option.fromUndefinedOr(info.screen), () => selected?.ownsScreen === true)
+  const nodeRegions = selected?.regions ?? info.regions ?? Arr.fromNullishOr(info.region)
 
   return ui.el(
     "div",
@@ -366,11 +438,10 @@ const renderElementBody = (
             ui,
             store.ancestorTree,
             {
-              slotProps: { id: anc.id, level: depth + 1 },
+              slotProps: { value: anc.id, parent: ancestors[depth - 1]?.id },
               attrs: {
-                class: selected?.id === anc.id ? "anc-row on" : "anc-row",
+                class: Bool.match(selected?.id === anc.id, { onTrue: () => "anc-row on", onFalse: () => "anc-row" }),
                 style: `padding-left:${8 + depth * 14}px`,
-                on: { click: () => SubscriptionRef.set(store.selectedAncestorId, anc.id) },
               },
             },
             ui.when(depth > 0, () => ui.el("span", { class: "anc-branch" }, "└")),
@@ -380,10 +451,9 @@ const renderElementBody = (
           )),
       )),
     // 3. SOURCE
-    ui.when(src !== undefined, () => {
-      const s = src!
+    ui.option(source, (s) => {
       const rk = Inspector.parseReadableKey(s.key)
-      const shortSvcs = s.serviceKeys.map((k) => (k.includes("/") ? k.slice(k.lastIndexOf("/") + 1) : k))
+      const shortSvcs = s.serviceKeys.map((k) => k.slice(k.lastIndexOf("/") + 1))
       return ui.el(
         "div",
         { class: "xray-sec" },
@@ -391,9 +461,11 @@ const renderElementBody = (
           "div",
           { class: "xray-sec-head" },
           ui.el("span", { class: "xray-sec-title" }, "Source"),
+          ui.el("span", { class: "xray-sec-sub" }, s.routeId),
           ui.when(s.stale === true, () => ui.el("span", { class: "span-chip warn" }, "● stale")),
           ui.when(s.stale === false, () =>
-            ui.el("span", { class: "span-chip good" }, `● fresh${s.freshLeftMillis !== undefined ? ` ${Inspector.formatMs(s.freshLeftMillis)}` : ""}`)),
+            ui.el("span", { class: "span-chip good" }, "● fresh",
+              ui.option(Option.fromUndefinedOr(s.freshLeftMillis), (ms) => ui.text(` ${Inspector.formatMs(ms)}`)))),
         ),
         ui.el(
           "div",
@@ -405,13 +477,14 @@ const renderElementBody = (
             ui.el("span", { class: "kv-v" }, rk.name),
             ...rk.chips.map((c) => ui.el("span", { class: "span-chip" }, c)),
           ),
-          ui.when(s.lastLoadMillis !== undefined, () =>
+          ui.option(Option.fromUndefinedOr(s.lastLoadMillis), (ms) =>
             ui.fragment(
               ui.el("span", { class: "kv-k" }, "loaded"),
               ui.el(
                 "span",
                 { class: "kv-v" },
-                `${s.lastLoadMillis}ms ${s.lastLoadOrigin === "server" ? "on the server" : "on the client"}${s.lastLoadSeq !== undefined ? ` · #${s.lastLoadSeq}` : ""}`,
+                `${ms}ms on the ${s.lastLoadOrigin ?? "client"}`,
+                ui.option(Option.fromUndefinedOr(s.lastLoadSeq), (seq) => ui.text(` · #${seq}`)),
               ),
             )),
           ui.when(shortSvcs.length > 0, () =>
@@ -427,8 +500,8 @@ const renderElementBody = (
         ),
       )
     }),
-    // 4. RENDER STATE (strictly conditional: only if active page screen OR node owns ui.stream regions)
-    ui.when(showScreenRow || nodeRegions.length > 0, () =>
+    // 4. Render state belongs to the selected screen and its own stream regions.
+    ui.when(Option.isSome(screen) || nodeRegions.length > 0, () =>
       ui.el(
         "div",
         { class: "xray-sec" },
@@ -438,25 +511,19 @@ const renderElementBody = (
           ui.el("span", { class: "xray-sec-title" }, "Render state"),
           ui.el("span", { class: "xray-sec-sub" }, "forces the view, not the data"),
         ),
-        ui.when(showScreenRow && info.screen !== undefined, () => {
-          const scr = info.screen!
-          const dotTone = scr.override === "error" ? "bad" : scr.override === "loading" ? "warn" : "good"
+        ui.option(screen, (scr) => {
+          const dotTone = renderTone(scr.override)
           return ui.el(
             "div",
             { class: "rs-row" },
             ui.el("span", { class: `rs-dot ${dotTone}` }),
             ui.el("span", { class: "rs-name" }, "view"),
             ui.el("span", { class: "anc-kind" }, "whole level"),
-            makeSeg(scr.override, (mode) => store.controls.overrideScreenState?.(scr.handleId, mode)),
+            renderStateControl(ui, store, `screen:${scr.handleId}`, "Screen render state"),
           )
         }),
         ...nodeRegions.map((reg) => {
-          const dotTone =
-            reg.override === "error" || (reg.override === "live" && reg.realState === "Failed")
-              ? "bad"
-              : reg.override === "loading" || (reg.override === "live" && reg.realState === "Loading")
-              ? "warn"
-              : "good"
+          const dotTone = renderTone(reg.override, reg.realState)
           return ui.el(
             "div",
             { class: "rs-row" },
@@ -464,63 +531,36 @@ const renderElementBody = (
             ui.el("span", { class: "rs-name" }, reg.name),
             ui.when(reg.hidden === true, () =>
               ui.el("span", { class: "anc-kind", title: "Hidden in the DOM (e.g. inactive tab or display: none)" }, "hidden")),
-            makeSeg(reg.override, (mode) => store.controls.overrideRegionState?.(reg.handleId, mode)),
+            renderStateControl(ui, store, `region:${reg.handleId}`, `${reg.name} render state`),
           )
         }),
       )),
     // 5. DATA (for selected Template)
-    ui.when(selected?.template !== undefined, () => {
-      const tpl = selected!.template!
-      const dataObj = typeof tpl.data === "object" && tpl.data !== null && !Array.isArray(tpl.data)
-        ? (tpl.data as Record<string, unknown>)
-        : null
-      const origObj = typeof tpl.originalData === "object" && tpl.originalData !== null && !Array.isArray(tpl.originalData)
-        ? (tpl.originalData as Record<string, unknown>)
-        : null
-      if (!dataObj) return ui.text("")
-      return renderDataTable(
-        ui,
-        `Data · ${tpl.routeId}`,
-        dataObj,
-        origObj,
-        (k, nextVal) => store.controls.setTemplateData?.(tpl.handleId, { ...dataObj, [k]: nextVal }),
+    ui.option(Option.fromUndefinedOr(selected?.template), (tpl) =>
+      renderDataTable(
+        ui, `Data · ${tpl.routeId}`, tpl.data, tpl.originalData,
+        (key, next, data) => store.controls.setTemplateData?.(tpl.handleId, { ...data, [key]: next }),
         () => store.controls.resetTemplateData?.(tpl.handleId),
-      )
-    }),
+      )),
     // 6. PROPS / FOLLOWS (for selected Component)
-    ui.when(selected?.component !== undefined, () => {
-      const cmp = selected!.component!
-      const propsObj = typeof cmp.props === "object" && cmp.props !== null && !Array.isArray(cmp.props)
-        ? (cmp.props as Record<string, unknown>)
-        : null
-      const origProps = typeof cmp.originalProps === "object" && cmp.originalProps !== null && !Array.isArray(cmp.originalProps)
-        ? (cmp.originalProps as Record<string, unknown>)
-        : null
-      return ui.fragment(
-        propsObj && Object.keys(propsObj).length > 0
-          ? renderDataTable(
-            ui,
-            "Props",
-            propsObj,
-            origProps,
-            (k, nextVal) => store.controls.setComponentProps?.(cmp.handleId, { ...propsObj, [k]: nextVal }),
-            () => store.controls.resetComponentProps?.(cmp.handleId),
-          )
-          : ui.text(""),
-        Object.keys(cmp.follows).length > 0
-          ? renderDataTable(
-            ui,
-            "Refs · SubscriptionRef",
-            cmp.follows,
-            null,
-            (k, nextVal) => store.controls.setComponentFollow?.(cmp.handleId, k, nextVal),
-          )
-          : ui.text(""),
-      )
-    }),
+    ui.option(Option.fromUndefinedOr(selected?.component), (cmp) =>
+      ui.fragment(
+        renderDataTable(
+          ui, "Props", cmp.props, cmp.originalProps,
+          (key, next, props) => store.controls.setComponentProps?.(cmp.handleId, { ...props, [key]: next }),
+          () => store.controls.resetComponentProps?.(cmp.handleId),
+        ),
+        renderDataTable(
+          ui, "Refs · SubscriptionRef", cmp.follows, null,
+          (key, next) => store.controls.setComponentFollow?.(cmp.handleId, key, next),
+        ),
+      )),
     // 7. ELEMENT REF
-    ui.when(info.ref !== undefined, () => {
-      const refInfo = info.ref!
+    ui.option(Option.fromUndefinedOr(info.ref), (refInfo) => {
+      const status = Bool.match(refInfo.active, {
+        onTrue: () => ({ cls: "span-chip good", label: "Scope active" }),
+        onFalse: () => ({ cls: "span-chip bad", label: "disposed" }),
+      })
       return ui.el(
         "div",
         { class: "xray-sec" },
@@ -528,7 +568,7 @@ const renderElementBody = (
           "div",
           { class: "xray-sec-head" },
           ui.el("span", { class: "xray-sec-title" }, "Element ref"),
-          ui.el("span", { class: refInfo.active ? "span-chip good" : "span-chip bad" }, refInfo.active ? "Scope active" : "disposed"),
+          ui.el("span", { class: status.cls }, status.label),
           ui.el(
             "button",
             {
@@ -545,8 +585,8 @@ const renderElementBody = (
       )
     }),
     // 8. Footer Action Bar
-    ui.when(src !== undefined, () => {
-      const s = src!
+    ui.option(source, (s) => {
+      const chaos = chaosControls(ui, store, s, snapshot?.rules ?? [])
       return ui.fragment(
         ui.el(
           "div",
@@ -557,56 +597,8 @@ const renderElementBody = (
             svgIcon(ui, "refresh", 12),
             "Invalidate",
           ),
-          ui.when(store.controls.setChaosRule !== undefined, () =>
-            ui.fragment(
-              ui.el(
-                "button",
-                {
-                  class: activeHold ? "btn-warn" : "btn-ghost",
-                  type: "button",
-                  on: {
-                    click: () => {
-                      if (activeHold) store.controls.removeChaosRule?.(activeHold.id)
-                      else store.controls.setChaosRule?.({ id: `hold-${s.key}`, target: "loader", match: s.key, hold: true, enabled: true })
-                    },
-                  },
-                },
-                svgIcon(ui, "pause", 12),
-                activeHold ? "✓ Hold" : "Hold",
-              ),
-              ui.el(
-                "button",
-                {
-                  class: "btn-ghost",
-                  type: "button",
-                  style: activeDelay ? "border-color:var(--accent);color:var(--accent)" : "",
-                  on: {
-                    click: () => {
-                      if (activeDelay) store.controls.removeChaosRule?.(activeDelay.id)
-                      else store.controls.setChaosRule?.({ id: `delay-${s.key}`, target: "loader", match: s.key, delayMillis: 1500, enabled: true })
-                    },
-                  },
-                },
-                svgIcon(ui, "clock", 12),
-                activeDelay ? `✓ +${activeDelay.delayMillis}ms` : "+1.5s",
-              ),
-              ui.el(
-                "button",
-                {
-                  class: activeFail ? "btn-danger" : "btn-ghost",
-                  type: "button",
-                  on: {
-                    click: () => {
-                      if (activeFail) store.controls.removeChaosRule?.(activeFail.id)
-                      else store.controls.setChaosRule?.({ id: `fail-${s.key}`, target: "loader", match: s.key, fail: "xray-fault", enabled: true })
-                    },
-                  },
-                },
-                svgIcon(ui, "bolt", 12),
-                activeFail ? "✓ Fail" : "Fail",
-              ),
-            )),
-          ui.when(s.lastLoadSeq !== undefined, () =>
+          chaos.buttons,
+          ui.when(s.lastLoadOrigin !== "server" && (s.lastLoadSeq ?? 0) > 0, () =>
             ui.el(
               "button",
               {
@@ -619,7 +611,7 @@ const renderElementBody = (
               `#${s.lastLoadSeq}`,
             )),
         ),
-        ui.when(Boolean(activeHold || activeDelay || activeFail), () =>
+        ui.when(chaos.armed, () =>
           ui.el(
             "div",
             { class: "impact-note", style: "display:flex;align-items:center;gap:8px;margin-bottom:0" },
@@ -640,134 +632,130 @@ const renderElementBody = (
   )
 }
 
+// Journal bursts update only the event label while the user edits an element.
+export const InspectedEvent = Page.component(
+  {
+    uses: { store: DevtoolsStore },
+    follows: ({ store }) => ({ selectedEntry: store.selectedEntry, entries: store.entries }),
+  },
+  ({ label }: { label?: boolean }, { store }, ui, { selectedEntry, entries }) => {
+    const target = selectedEntry ?? entries.at(-1)
+    return Bool.match(label === true, {
+      onTrue: () => ui.el("span", {}, Option.match(Option.fromUndefinedOr(target?.journalSeq), {
+        onNone: () => "Event", onSome: (seq) => `Event #${seq}`,
+      })),
+      onFalse: () => Option.match(Option.fromUndefinedOr(target), {
+        onSome: (entry) => renderEventDetailBody(ui, store, entry, true, entries),
+        onNone: () => ui.el("div", { class: "empty" }, "Select an event to inspect timing, state diff, and data."),
+      }),
+    })
+  },
+)
+
 /** Right Inspector Pane in Pop-out mode: uses `effect-router-ui` `Tabs` for `Element | Event #N`. */
 export const RightInspectorPane = Page.component(
   {
     uses: { store: DevtoolsStore },
     follows: ({ store }) => ({
       picked: store.picked,
-      selectedAncestorId: store.selectedAncestorId,
-      selectedEntry: store.selectedEntry,
-      entries: store.entries,
-      snapshot: store.snapshot,
       tabTick: store.inspectorTabs.tick,
     }),
   },
-  (_props: {}, { store }, ui, { picked, selectedAncestorId, selectedEntry, entries, snapshot }) => {
-    const target = selectedEntry ?? entries.at(-1)
-    if (!picked) {
-      return ui.el(
-        "aside",
-        { class: "detail-col" },
-        target
-          ? renderEventDetailBody(ui, store, target, true)
-          : ui.el("div", { class: "empty" }, "Select an event to inspect timing, state diff, and data."),
-      )
-    }
+  (_props: {}, { store }, ui, { picked }) => {
     const activeTab = store.inspectorTabs.instance.api.getValue() ?? "element"
-    const evLabel = target?.journalSeq !== undefined ? `Event #${target.journalSeq}` : "Event"
+    const tabs = [
+      { value: "element", icon: "target", title: () => "Element", content: () => InspectedElement(ui, { inPane: true }) },
+      { value: "event", icon: "code", title: () => InspectedEvent(ui, { label: true }), content: () => InspectedEvent(ui, {}) },
+    ] as const
     return ui.el(
       "aside",
       { class: "detail-col" },
-      Tabs.Root(
-        ui,
-        store.inspectorTabs,
-        { attrs: { class: "ui-tabs-root docked" } },
-        Tabs.List(
-          ui,
-          store.inspectorTabs,
-          { attrs: { class: "ui-tabs-list-insp", "aria-label": "Inspector view" } },
-          Tabs.Tab(
+      Option.match(Option.fromNullishOr(picked), {
+        onNone: () => InspectedEvent(ui, {}),
+        onSome: () =>
+          Tabs.Root(
             ui,
             store.inspectorTabs,
-            { slotProps: { value: "element" }, attrs: { class: activeTab === "element" ? "insp-tab on" : "insp-tab" } },
-            svgIcon(ui, "target", 13),
-            "Element",
-          ),
-          Tabs.Tab(
-            ui,
-            store.inspectorTabs,
-            { slotProps: { value: "event" }, attrs: { class: activeTab === "event" ? "insp-tab on" : "insp-tab" } },
-            svgIcon(ui, "code", 13),
-            evLabel,
-          ),
-          Tabs.Indicator(ui, store.inspectorTabs, { attrs: { class: "tab-ink" } }),
-          ui.el(
-            "button",
-            {
-              class: "icon-btn",
-              type: "button",
-              style: "margin-left:auto",
-              title: "Close Element inspector",
-              on: { click: () => store.setPicked(null) },
-            },
-            svgIcon(ui, "close", 13),
-          ),
-        ),
-        Tabs.Panel(
-          ui,
-          store.inspectorTabs,
-          { slotProps: { value: "element" }, attrs: { class: "ui-tab-panel col" } },
-          ScrollArea.Root(
-            ui,
-            store.inspectorScroll,
-            { attrs: { class: "ui-scroll-root" } },
-            ScrollArea.Viewport(
-              ui,
-              store.inspectorScroll,
-              { attrs: { class: "ui-scroll-viewport" } },
-              ScrollArea.Content(
+            { attrs: { class: "ui-tabs-root inspector" } },
+            ui.el(
+              "div",
+              { class: "ui-tabs-list-insp" },
+              Tabs.List(
                 ui,
-                store.inspectorScroll,
-                {},
-                renderElementBody(ui, store, picked, selectedAncestorId, snapshot, true),
+                store.inspectorTabs,
+                { attrs: { class: "insp-tabs", "aria-label": "Inspector view" } },
+                ...tabs.map(({ value, icon, title }) =>
+                  Tabs.Tab(
+                    ui,
+                    store.inspectorTabs,
+                    {
+                      slotProps: { value },
+                      attrs: { class: Bool.match(activeTab === value, { onTrue: () => "insp-tab on", onFalse: () => "insp-tab" }) },
+                    },
+                    svgIcon(ui, icon, 13),
+                    title(),
+                  )),
+                Tabs.Indicator(ui, store.inspectorTabs, { attrs: { class: "tab-ink" } }),
+              ),
+              ui.el(
+                "button",
+                {
+                  class: "icon-btn",
+                  type: "button",
+                  style: "margin-left:auto",
+                  title: "Close Element inspector",
+                  on: { click: () => store.setPicked(null) },
+                },
+                svgIcon(ui, "close", 13),
               ),
             ),
-          ),
-        ),
-        Tabs.Panel(
-          ui,
-          store.inspectorTabs,
-          { slotProps: { value: "event" }, attrs: { class: "ui-tab-panel col" } },
-          ScrollArea.Root(
-            ui,
-            store.inspectorScroll,
-            { attrs: { class: "ui-scroll-root" } },
-            ScrollArea.Viewport(
-              ui,
-              store.inspectorScroll,
-              { attrs: { class: "ui-scroll-viewport" } },
-              ScrollArea.Content(
+            ...tabs.map(({ value, content }) =>
+              Tabs.Panel(
                 ui,
-                store.inspectorScroll,
-                {},
-                target
-                  ? renderEventDetailBody(ui, store, target, true)
-                  : ui.el("div", { class: "empty" }, "Select an event to inspect timing, state diff, and data."),
-              ),
-            ),
+                store.inspectorTabs,
+                { slotProps: { value }, attrs: { class: "ui-tab-panel col" } },
+                ui.when(activeTab === value, () =>
+                  ScrollArea.Root(
+                    ui,
+                    store.inspectorScroll,
+                    { attrs: { class: "ui-scroll-root" } },
+                    ScrollArea.Viewport(
+                      ui,
+                      store.inspectorScroll,
+                      { attrs: { class: "ui-scroll-viewport" } },
+                      ScrollArea.Content(
+                        ui,
+                        store.inspectorScroll,
+                        {},
+                        content(),
+                      ),
+                    ),
+                  )),
+              )),
           ),
-        ),
-      ),
+      }),
     )
   },
 )
 
-/** Compact inline X-Ray card for Docked mode. */
-export const DockedElementCard = Page.component(
+const InspectedElement = Page.component(
   {
     uses: { store: DevtoolsStore },
     follows: ({ store }) => ({
       picked: store.picked,
       selectedAncestorId: store.selectedAncestorId,
+      tree: store.ancestorTree.tick,
       snapshot: store.snapshot,
     }),
   },
-  (_props: {}, { store }, ui, { picked, selectedAncestorId, snapshot }) => {
-    if (!picked) return ui.el("div", { style: "display:none" })
-    return renderElementBody(ui, store, picked, selectedAncestorId, snapshot, false)
-  },
+  ({ inPane }: { inPane: boolean }, { store }, ui, { picked, selectedAncestorId, snapshot }) =>
+    Option.match(Option.fromNullishOr(picked), {
+      onNone: () => ui.el("div", { style: "display:none" }),
+      onSome: (info) => renderElementBody(ui, store, info, selectedAncestorId, snapshot, inPane),
+    }),
 )
 
-export const inlineEventDetail = (ui: TemplateUI, store: DevtoolsStoreShape, entry: TimelineEntry) =>
-  renderEventDetailBody(ui, store, entry, false)
+export const DockedElementCard = (ui: TemplateUI, _props: {}) => InspectedElement(ui, { inPane: false })
+
+export const inlineEventDetail = (ui: TemplateUI, store: DevtoolsStoreShape, entry: TimelineEntry, entries: ReadonlyArray<TimelineEntry>) =>
+  renderEventDetailBody(ui, store, entry, false, entries)

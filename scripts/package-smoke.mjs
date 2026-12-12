@@ -6,7 +6,7 @@ import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { demos, runPackagedDemo } from "./packaged-demo.mjs"
+import { examples, runPackagedDemo } from "./packaged-demo.mjs"
 
 const require = createRequire(import.meta.url)
 const framework = fileURLToPath(new URL("../packages/effect-router/", import.meta.url))
@@ -21,12 +21,17 @@ function node(cwd, ...args) {
   execFileSync(process.execPath, args, { cwd, stdio: "inherit" })
 }
 
+async function pack(directory, destination) {
+  await mkdir(destination)
+  node(directory, vp, "pm", "pack", "--pack-destination", destination)
+  const tarballs = (await readdir(destination)).filter(name => name.endsWith(".tgz"))
+  assert.equal(tarballs.length, 1, `Expected one archive from ${directory}`)
+  return tarballs[0]
+}
+
 try {
-  await mkdir(consumer)
-  node(framework, vp, "pm", "pack", "--pack-destination", consumer)
-  const tarballs = (await readdir(consumer)).filter(name => name.endsWith(".tgz"))
-  assert.equal(tarballs.length, 1)
-  const dependencies = { effect: manifest.devDependencies.effect, [manifest.name]: "file:./" + tarballs[0] }
+  const tarball = await pack(framework, consumer)
+  const dependencies = { effect: manifest.devDependencies.effect, [manifest.name]: "file:./" + tarball }
   const project = { name: "consumer-test", private: true, type: "module", packageManager: workspace.packageManager, dependencies }
   const install = async () => {
     await writeFile(join(consumer, "package.json"), JSON.stringify(project))
@@ -37,9 +42,15 @@ try {
   const installed = join(consumer, "node_modules", manifest.name)
   assert.ok(!existsSync(join(installed, "src")), "the package is built JavaScript and declarations")
   const dist = join(installed, "dist")
-  const chunks = (await readdir(dist)).filter(name => name.endsWith(".js"))
+  assert.ok(!("./devtools" in manifest.exports), "the DevTools panel only ships in effect-router-devtools")
+  assert.ok(!existsSync(join(dist, "devtools.js")), "no retired DevTools entry ships in effect-router")
+  const chunks = (await readdir(dist, { recursive: true })).filter(name => name.endsWith(".js"))
   const sources = await Promise.all(chunks.map(name => readFile(join(dist, name), "utf8")))
   assert.ok(sources.some(source => /from\s*["']effect(?:["']|\/)/u.test(source)), "the generated JavaScript imports Effect")
+  const panelMarkers = ["data-effect-router-devtools", "data-effect-router-picker", "effect-router:devtools", "effect-router:event", "PopoutClaim"]
+  for (const marker of panelMarkers) {
+    assert.ok(sources.every(source => !source.includes(marker)), `the framework excludes the DevTools implementation (${marker})`)
+  }
   const fromFramework = createRequire(join(installed, "package.json"))
   const fromApp = createRequire(join(consumer, "package.json"))
   assert.equal(fromFramework.resolve("effect/package.json"), fromApp.resolve("effect/package.json"))
@@ -88,8 +99,17 @@ try {
   node(consumer, "--test", "pilot/pilot.test.ts")
   node(consumer, "adapter.ts")
   console.log("Tarball verified in an external application, with and without the Vite adapter.")
-  for (const name of demos) {
-    await runPackagedDemo(name, join(consumer, tarballs[0]), ["build"])
+  // Build in peer order, once per QA run. The standalone router consumer above
+  // must still work without either of these optional packages.
+  const siblings = {}
+  for (const name of ["effect-router-ui", "effect-router-devtools"]) {
+    const destination = join(sandbox, name)
+    const archive = await pack(join(dirname(framework), name), destination)
+    siblings[name] = join(destination, archive)
+  }
+  const playwright = require("playwright/package.json").version
+  for (const name of examples) {
+    await runPackagedDemo(name, join(consumer, tarball), ["build"], { siblings, playwright })
   }
 } finally {
   await rm(sandbox, { recursive: true, force: true })

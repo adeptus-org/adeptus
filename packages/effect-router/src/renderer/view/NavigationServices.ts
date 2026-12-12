@@ -47,7 +47,7 @@ export interface RouterStatusShape {
 
 const idleAction: ActionStatus = { _tag: "Idle" }
 const idleLink: LinkStatus = { _tag: "Idle" }
-const emptyPage: PageInfo = { href: "/", routeId: undefined, params: {} }
+const emptyPage: PageInfo = { href: "/", routeId: null, params: {} }
 
 export const staticRouterStatus = (page: PageInfo = emptyPage): RouterStatusShape => {
   const actionRef = Effect.runSync(SubscriptionRef.make<ActionStatus>(idleAction))

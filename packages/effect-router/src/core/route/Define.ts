@@ -17,10 +17,12 @@ import * as Queries from "./Queries"
 import type { ParamsSchema, SearchSchema } from "./Schemas"
 import { routeResources, runLoader } from "./Shapes"
 import type { DefinedRoute, MountedRoute } from "./Shapes"
-import type { ErasedSpec, LoadContext, Provided, Resources, Steps, WithParams, WithoutParams } from "./Spec"
+import type { ErasedSpec, LoadContext, Provided, Resources, SourceKind, Steps, WithParams, WithoutParams } from "./Spec"
 
 // A route's declaration made a descriptor: what an address loads and how, with no
 // address of its own, and what it becomes mounted at a path of a tree.
+
+type NoLoad<T> = Omit<T, "load" | "dataSchema" | "key" | "tags" | "freshness" | "staleTime" | "ssr" | "errorSchema"> & { readonly load?: undefined }
 
 const DEFAULT_STALE = Duration.seconds(30)
 
@@ -58,9 +60,10 @@ export function define<
   const SS extends SearchSchema | undefined = undefined,
   const G extends Guards = [],
   const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
+  Kind extends SourceKind = undefined,
 >(
-  spec: WithParams<S, Id, Data, E, R, Res, Acts, SS, G, P>,
-): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, Steps<G, P>, Provided<P>>
+  spec: WithParams<S, Id, Data, E, R, Res, Acts, SS, G, P, Kind>,
+): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, Steps<G, P>, Provided<P>, Kind extends true | "RouteQuery" ? true : false>
 export function define<
   const Id extends string,
   Data,
@@ -71,35 +74,37 @@ export function define<
   const SS extends SearchSchema | undefined = undefined,
   const G extends Guards = [],
   const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
+  Kind extends SourceKind = undefined,
 >(
-  spec: WithoutParams<Id, Data, E, R, Res, Acts, SS, G, P>,
-): DefinedRoute<undefined, Id, Data, E, R, Res, Acts, SS, Steps<G, P>, Provided<P>>
+  spec: WithoutParams<Id, Data, E, R, Res, Acts, SS, G, P, Kind>,
+): DefinedRoute<undefined, Id, Data, E, R, Res, Acts, SS, Steps<G, P>, Provided<P>, Kind extends true | "RouteQuery" ? true : false>
 export function define<
   const S extends ParamsSchema,
   const Id extends string,
+  Data extends null = null,
   Res extends Resources = {},
   Acts extends Actions = {},
   const SS extends SearchSchema | undefined = undefined,
   const G extends Guards = [],
   const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
 >(
-  spec: Omit<WithParams<S, Id, null, never, never, Res, Acts, SS, G, P>, "load"> & { readonly load?: undefined },
-): DefinedRoute<S, Id, null, never, never, Res, Acts, SS, Steps<G, P>, Provided<P>>
+  spec: NoLoad<WithParams<S, Id, Data, never, never, Res, Acts, SS, G, P, undefined>>,
+): DefinedRoute<S, Id, Data, never, never, Res, Acts, SS, Steps<G, P>, Provided<P>>
 export function define<
   const Id extends string,
+  Data extends null = null,
   Res extends Resources = {},
   Acts extends Actions = {},
   const SS extends SearchSchema | undefined = undefined,
   const G extends Guards = [],
   const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
 >(
-  spec: Omit<WithoutParams<Id, null, never, never, Res, Acts, SS, G, P>, "load"> & { readonly load?: undefined },
-): DefinedRoute<undefined, Id, null, never, never, Res, Acts, SS, Steps<G, P>, Provided<P>>
+  spec: NoLoad<WithoutParams<Id, Data, never, never, Res, Acts, SS, G, P, undefined>>,
+): DefinedRoute<undefined, Id, Data, never, never, Res, Acts, SS, Steps<G, P>, Provided<P>>
 export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: ErasedSpec["load"] }): unknown {
   const spec: ErasedSpec = { ...options, load: options.load ?? emptyLoad }
   // What the route leaves unsaid, said once.
   const paramsSchema = Option.fromNullishOr(spec.params)
-  const searchSchema = Option.fromNullishOr(spec.search)
   // A mutable guard object may be reused by the caller. Keep the run function
   // whose input and output were counted when this descriptor was declared.
   // What it provides runs after its guards, as the last steps of its branch: built in
@@ -119,7 +124,7 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
   const atAddress = Keys.addressKey(spec.id)
 
   /** The route at a path of a tree, with the routes under it. */
-  const mount = (path: string, role: MountRole, children: ReadonlyArray<MountedRoute>): MountedRoute => {
+  const mount = (path: string, role: MountRole, children: ReadonlyArray<MountedRoute>, search: ReadonlyArray<SearchSchema>): MountedRoute => {
     // Without a key: the address the route itself matched. A layout matches only its
     // prefix, so its pages, and their queries, never change what it is.
     const ownSegments = Bool.match(path === "/", { onTrue: () => 1, onFalse: () => path.split("/").length })
@@ -129,6 +134,9 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
       id: spec.id,
       descriptor: route,
       dataSchema: spec.dataSchema,
+      transport: spec.ssr && spec.dataSchema
+        ? { success: spec.dataSchema, error: spec.errorSchema ?? Schema.Never }
+        : undefined,
       [dataKeyOfMatch]: keys.matchedKey,
       path,
       params: spec.params,
@@ -149,7 +157,7 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
       children,
       guards,
       [runLoader]: loading.loader,
-      ...encoder(path, paramsSchema, searchSchema),
+      ...encoder(path, paramsSchema, search),
     }
   }
 

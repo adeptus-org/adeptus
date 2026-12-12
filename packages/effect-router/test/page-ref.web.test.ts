@@ -2,7 +2,7 @@
 // Module-level `Page.ref`: stable identity across redraws when capture is equal,
 // scoped Effect cleanup when capture changes or element unmounts, and browser-only
 // service requirements (`ClientNeeds`) never asked of `ServerRouter.handler`.
-import { Context, Effect, Exit, Layer, Schema, Scope } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
@@ -121,3 +121,52 @@ it("browser-only services yielded in Page.ref are provided on the client and nev
   await expect.poll(() => copied).toEqual(["hello"])
   await Effect.runPromise(mounted.close)
 })
+
+it("waits for async ref finalizers across rapid capture changes and when disposing the outlet", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const log: Array<string> = []
+    const releaseA = yield* Deferred.make<void>()
+    const releaseC = yield* Deferred.make<void>()
+    const closing = yield* Deferred.make<void>()
+    const data = Query.define("test/page-ref/finalizers", {
+      success: Schema.String, staleTime: "1 hour", fetch: () => Effect.succeed("a"),
+    })
+    const route = Route.define({ id: "item", load: () => Route.query(data, {}) })
+    const track = Page.ref<HTMLElement, string>()((_el, id) => Effect.gen(function*() {
+      log.push("mount:" + id)
+      yield* Effect.addFinalizer(() => Effect.gen(function*() {
+        log.push("closing:" + id)
+        if (id === "a") yield* Deferred.await(releaseA)
+        if (id === "c") {
+          yield* Deferred.succeed(closing, undefined)
+          yield* Deferred.await(releaseC)
+        }
+        log.push("closed:" + id)
+      }))
+    }))
+    const root = document.createElement("main")
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", route }]),
+      pages: { item: { views: { ready: Page.template(route, ({ data }, ui) => ui.el("section", { ref: track(data) }, data)) } } },
+    })
+    const mounted = yield* built(WebRouter.layer(app, { root }).pipe(
+      Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") })),
+      Layer.provide(headless),
+    ))
+    const router = Context.get(mounted.context, app.router)
+    yield* router.firstScreen
+    const key = route.cacheKey({ params: {}, url: new URL("https://app.test/") })
+    yield* router.store.update(key, () => "b")
+    yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("b"))
+    yield* router.store.update(key, () => "c")
+    yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("c"))
+    expect(log).toEqual(["mount:a", "closing:a"])
+    yield* Deferred.succeed(releaseA, undefined)
+    yield* Effect.promise(() => expect.poll(() => log).toEqual(["mount:a", "closing:a", "closed:a", "mount:c"]))
+    const dispose = yield* Effect.forkChild(mounted.close)
+    yield* Deferred.await(closing)
+    expect(dispose.pollUnsafe()).toBeUndefined()
+    yield* Deferred.succeed(releaseC, undefined)
+    yield* Fiber.join(dispose)
+    expect(log.slice(-2)).toEqual(["closing:c", "closed:c"])
+  })))

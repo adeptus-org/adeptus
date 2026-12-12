@@ -1,18 +1,23 @@
 import { Schema } from "effect"
-import { NavigationId, RouteId, RunId } from "../Ids"
+import { NavigationId, RouteId, RunId, ScreenId } from "../Ids"
 import { NavigationKind } from "../Navigation"
 
 /**
  * What the router tells a journal, one event at a time: each is a Schema, so a sink can
  * encode it to send it elsewhere (a devtools panel, a file) and decode it back.
  *
- * Every event carries `seq`, numbered by the router that wrote it from 1 up, and `at`,
+ * Every event carries `seq`, numbered by the router that wrote it from 1 up (zero
+ * for inspection samples that do not advance the router's history), and `at`,
  * the time of its `Clock` in milliseconds: a test clock gives a journal that reads the
  * same on every run.
  */
 const told = {
   seq: Schema.Int,
   at: Schema.Number,
+  /** Opaque writer-local operation shared by its observations, including seq:0
+   * samples. Parent operations are explicit links, independent of tracing. */
+  operationId: Schema.optionalKey(Schema.String),
+  parentIds: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The span it happened in, if any: where a trace shows it. */
   traceId: Schema.optionalKey(Schema.String),
   spanId: Schema.optionalKey(Schema.String),
@@ -72,12 +77,22 @@ export const CauseEntry = Schema.Struct({
 })
 export type CauseEntry = typeof CauseEntry.Type
 
+export const SimulatedWait = Schema.Struct({
+  ruleId: Schema.String,
+  kind: Schema.Literals(["delay", "hold"]),
+  millis: Schema.Number,
+})
+export type SimulatedWait = typeof SimulatedWait.Type
+
 export const LoaderEnded = Schema.TaggedStruct("LoaderEnded", {
   ...told,
   route: RouteId,
   key: Schema.String,
   outcome: Outcome,
   millis: Schema.Number,
+  /** Observed portion of millis spent waiting on injected delays or holds. */
+  simulatedMillis: Schema.optionalKey(Schema.Number),
+  simulatedWaits: Schema.optionalKey(Schema.Array(SimulatedWait)),
   /** What it answered, encoded to JSON by the route's schema (or as it was, if it was
    * JSON already): what a replay answers with. Absent if it could not be encoded. */
   data: Schema.optionalKey(Schema.Json),
@@ -191,11 +206,55 @@ export const ModuleLoaded = Schema.TaggedStruct("ModuleLoaded", {
 export const RenderPhase = Schema.Literals(["decode", "template", "dom-patch", "view-transition"])
 export type RenderPhase = typeof RenderPhase.Type
 
+export const RouterPhase = Schema.Literals([
+  "ssr-seed", "first-screen-check", "resources-start",
+  "views-queue", "views-prepare", "screen-prepare", "screen-publish", "screen-sync",
+  "session-queue", "session-sync", "inspector-attach", "hydration-check",
+])
+export type RouterPhase = typeof RouterPhase.Type
+
+/** Wall time ending at `at`. Concurrent fibers can overlap, including while suspended. */
+const sample = {
+  ...told,
+  navigation: Schema.optionalKey(NavigationId),
+  fiberId: Schema.optionalKey(Schema.Int),
+  millis: Schema.Number,
+}
+
+export const RouterPhaseRecorded = Schema.TaggedStruct("RouterPhaseRecorded", {
+  ...sample,
+  phase: RouterPhase,
+  label: Schema.optionalKey(Schema.String),
+})
+
+/** A resource's source is distinct from a level loader. No serialized keys or answers. */
+export const ResourceReadRecorded = Schema.TaggedStruct("ResourceReadRecorded", {
+  ...sample,
+  route: RouteId,
+  resource: Schema.String,
+  query: Schema.String,
+  source: Schema.Literals(["network", "cache", "stale-cache", "storage", "history", "stream", "ssr", "shared"]),
+  outcome: Outcome,
+  forced: Schema.optionalKey(Schema.Boolean),
+  storable: Schema.optionalKey(Schema.Boolean),
+  stale: Schema.optionalKey(Schema.Boolean),
+})
+
 export const RenderPhaseRecorded = Schema.TaggedStruct("RenderPhaseRecorded", {
   ...told,
   phase: RenderPhase,
   label: Schema.String,
   millis: Schema.Number,
+  /** Outlet work is classified at draw time. Older journals only timed the pass. */
+  plan: Schema.optionalKey(Schema.Literals(["mount", "adopt", "update", "watch", "keep"])),
+  screenId: Schema.optionalKey(ScreenId),
+  navigation: Schema.optionalKey(NavigationId),
+  /** Absent for renderers without counters. Zero is a measured result. */
+  patches: Schema.optionalKey(Schema.Int),
+  mutations: Schema.optionalKey(Schema.Int),
+  listenerChanges: Schema.optionalKey(Schema.Int),
+  refChanges: Schema.optionalKey(Schema.Int),
+  cause: Schema.optionalKey(Schema.String),
 })
 
 export const RouterEvent = Schema.Union([
@@ -212,6 +271,8 @@ export const RouterEvent = Schema.Union([
   ScopeChanged,
   LateEntrySettled,
   ModuleLoaded,
+  RouterPhaseRecorded,
+  ResourceReadRecorded,
   RenderPhaseRecorded,
 ])
 export type RouterEvent = typeof RouterEvent.Type

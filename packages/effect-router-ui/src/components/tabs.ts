@@ -16,7 +16,7 @@ const parts = createParts(tabs, {
 export const Tabs = {
   primitive: tabs,
   make: <T extends string = string>(options?: TabsOptions<T>) =>
-    Effect.tap(makePrimitive(tabs, options as TabsOptions), (handle) =>
+    Effect.tap(makePrimitive<typeof tabs, T>(tabs, options), (handle) =>
       Effect.sync(() => {
         handle.instance.use(tabsIndicator)
       })),

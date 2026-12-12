@@ -9,7 +9,7 @@ const buttonParts = createParts(button, {
 
 export const Button = {
   primitive: button,
-  make: (options?: ButtonOptions) => makePrimitive(button, options as never),
+  make: (options?: ButtonOptions) => makePrimitive(button, options),
   ...buttonParts,
 } as const
 

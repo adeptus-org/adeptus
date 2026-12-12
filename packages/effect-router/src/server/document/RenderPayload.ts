@@ -3,14 +3,15 @@ import { RenderId } from "../../renderer/Markers"
 import { inScript } from "../../renderer/Html"
 import { queryNameOfKey } from "../../core/query/Key"
 import type { DecodedMatch } from "../../core/route/Route"
-import type { AnyRouteQuery } from "../../core/query/RouteQuery"
+import type { DataContract } from "../../core/router/reads/Queries"
 import type { LevelRead } from "../../core/router/reads/Shapes"
 import { LateEntry, ServerPayload } from "../../core/ServerPayload"
 import { shorterLifetime } from "../../core/query/Timing"
-import type { PreparedDatum, PreparedEntry } from "./PayloadTiming"
+import { timingAt, type PreparedDatum, type PreparedEntry } from "./PayloadTiming"
 import type { ShippedEntry } from "../../core/ServerPayload"
 import * as Store from "../../core/store/Store"
 import { holdsRedacted } from "../../core/redacted"
+import { withPublicJournal } from "./PublicJournal"
 
 /** Where each render's id comes from: a random UUID unless a test says otherwise. */
 export const RenderIds = Context.Reference<{ readonly next: Effect.Effect<RenderId> }>("effect-router/server/RenderIds", {
@@ -19,16 +20,16 @@ export const RenderIds = Context.Reference<{ readonly next: Effect.Effect<Render
 
 /** The payload's JSON, safe in a `<script>`. */
 export const serializePayload = (payload: ServerPayload): string =>
-  inScript(JSON.stringify(Schema.encodeSync(ServerPayload)(payload)))
+  inScript(JSON.stringify(Schema.encodeSync(ServerPayload)(withPublicJournal(payload))))
 
 /** A late entry's JSON, as safe in a `<script>` as the payload's. */
 export const serializeLate = (entry: LateEntry): string =>
   inScript(JSON.stringify(Schema.encodeSync(LateEntry)(entry)))
 
-/** A level whose data is a query's entry: the only kind the server loads and ships. */
+/** A matched level with a public payload contract. */
 export interface Queried {
   readonly at: DecodedMatch
-  readonly query: AnyRouteQuery
+  readonly query: DataContract
 }
 
 /** No time left: an entry that says what happened, and is never drawn as fresh. */
@@ -36,13 +37,13 @@ export const SPENT: Store.Lifetime = Store.spent
 
 /** Whether a query's schemas hold a `Schema.Redacted`: one that does never leaves the
  * server, and the client loads it. */
-export const secret = (query: AnyRouteQuery) => {
+export const secret = (query: DataContract) => {
   const { args, error, success } = query.source.definition
   return [args, success, error].some(holdsRedacted)
 }
 
 /** Says once, for each handler, which queries hold a `Schema.Redacted`. */
-export const tellRedacted = (said: MutableHashSet.MutableHashSet<string>, queries: ReadonlyArray<AnyRouteQuery>) => Effect.suspend(() => {
+export const tellRedacted = (said: MutableHashSet.MutableHashSet<string>, queries: ReadonlyArray<DataContract>) => Effect.suspend(() => {
   const news = Arr.dedupe(queries.map((query) => query.source.definition.name)).filter((name) => !MutableHashSet.has(said, name))
   news.forEach((name) => MutableHashSet.add(said, name))
   return Effect.forEach(news, (name) =>
@@ -50,22 +51,22 @@ export const tellRedacted = (said: MutableHashSet.MutableHashSet<string>, querie
 })
 
 /** A query's value encoded with its JSON codec (`success`). None if it does not encode. */
-const encodedSuccess = (query: AnyRouteQuery, data: unknown): Effect.Effect<Option.Option<unknown>> =>
+const encodedSuccess = (query: DataContract, data: unknown): Effect.Effect<Option.Option<unknown>> =>
   Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(data))
 
 /** A query's value as the entry's result, encoded with its JSON codec. None if it does not encode. */
-const successOf = (query: AnyRouteQuery, data: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
+const successOf = (query: DataContract, data: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
   Effect.map(encodedSuccess(query, data), Option.map((value): ShippedEntry["result"] => ({ _tag: "Success", value })))
 
 /** An error a query declares, as the entry's result, encoded with its `error`. None if it does not encode. */
-export const failureOf = (query: AnyRouteQuery, error: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
+export const failureOf = (query: DataContract, error: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
   Effect.option(Effect.map(
     Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.error))(error),
     (encoded): ShippedEntry["result"] => ({ _tag: "Failure", error: encoded }),
   ))
 
 export const entryOf = (
-  key: string, query: AnyRouteQuery, lifetime: Store.Lifetime, result: ShippedEntry["result"], builtFrom: ReadonlyArray<string>,
+  key: string, query: DataContract, lifetime: Store.Lifetime, result: ShippedEntry["result"], builtFrom: ReadonlyArray<string>,
 ): ShippedEntry => ({
   key,
   query: query.source.definition.name,
@@ -78,7 +79,7 @@ type EncodedRead = { readonly entry: PreparedEntry; readonly data: unknown }
 
 /** Prepare the encoded value now and keep the read's timing until the document is emitted. */
 export const shipped = (
-  key: string, query: AnyRouteQuery, answer: Pick<Store.CacheRead, "data" | "lifetime" | "at" | "builtFrom">,
+  key: string, query: DataContract, answer: Pick<Store.CacheRead, "data" | "lifetime" | "at" | "builtFrom">,
 ): Effect.Effect<Option.Option<EncodedRead>> =>
   Effect.map(successOf(query, answer.data), Option.map((result) => ({
     entry: { ...entryOf(key, query, answer.lifetime, result, answer.builtFrom), at: answer.at },
@@ -88,7 +89,7 @@ export const shipped = (
 /** A shared key can represent several levels only when they all drew the same revision. */
 export const branchEntry = (reads: ReadonlyArray<LevelRead>) => {
   const byKey = Map.groupBy(reads, (read) => read.key)
-  return ({ key, query }: { readonly key: string; readonly query: AnyRouteQuery }) => {
+  return ({ key, query }: { readonly key: string; readonly query: DataContract }) => {
     const levels = byKey.get(key) ?? []
     const [first] = levels
     if (!first || !levels.every((level) => level.keep && level.version === first.version && Object.is(level.data, first.data))) {
@@ -116,8 +117,10 @@ export const onceAnswers = Effect.fnUntraced(function*(
         const datum = { key: first.key, query: level.query.source.definition.name, value }
         const inputs = Arr.dedupe(readers.flatMap((read) => read.inputs ?? []))
         if (!readers.every((read) => read.storable)) return { datum, inputs }
-        const lifetime = readers.map((read) => Store.remainingAt(read.lifetime, read.at, now)).reduce(shorterLifetime)
-        return { datum: { ...datum, storable: true, lifetime, at: now }, inputs }
+        const timings = readers.map((read) => timingAt(read.lifetime, read.at, now))
+        const lifetime = timings.map((one) => one.lifetime).reduce(shorterLifetime)
+        const aged = timings.some((one) => one.becameStale)
+        return { datum: { ...datum, storable: true, lifetime, at: now, ...(aged && { becameStale: true as const }) }, inputs }
       }))
   }))
 

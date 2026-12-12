@@ -11,13 +11,11 @@ const vp = join(dirname(require.resolve("vite-plus/package.json")), "bin/vp")
 const workspace = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"))
 const excluded = new Set(["node_modules", "dist", ".vp", ".vite", ".vite-temp", ".wrangler", ".cloudflare", ".DS_Store"])
 export const demos = ["docs", "playground", "market", "supply"]
+export const examples = [...demos, "weather"]
 
-/** Install the selected archive as an external consumer, then run the example's own scripts. */
-export async function runPackagedDemo(name, tarball, scripts) {
-  assert.ok(demos.includes(name), `Unknown demo: ${name}`)
-  assert.ok(tarball.endsWith(".tgz"), "Expected a local .tgz package")
-  const archive = await readFile(tarball)
-  const integrity = "sha512-" + createHash("sha512").update(archive).digest("base64")
+/** Install the selected archives as an external consumer, then run the example's own scripts. */
+export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, playwright } = {}) {
+  assert.ok(examples.includes(name), `Unknown example: ${name}`)
   const directory = await mkdtemp(join(tmpdir(), `effect-router-${name}-`))
   try {
     await cp(new URL(`../examples/${name}/`, import.meta.url), directory, {
@@ -28,26 +26,51 @@ export async function runPackagedDemo(name, tarball, scripts) {
     const project = JSON.parse(await readFile(pkgPath, "utf8"))
     assert.ok(project.dependencies["effect-router"], `${name} must declare effect-router`)
     for (const script of scripts) assert.ok(project.scripts[script], `${name} has no ${script} script`)
-    project.dependencies["effect-router"] = "file:framework.tgz"
+    // Test the same browser tooling as the workspace. A fresh install of a
+    // moving range may resolve Playwright ahead of its matching core package.
+    if (playwright && project.devDependencies?.playwright === workspace.devDependencies.playwright) {
+      project.devDependencies.playwright = playwright
+    }
+    const archives = new Map()
+    for (const [dependency, path] of Object.entries({ ...siblings, "effect-router": tarball })) {
+      if (!Object.hasOwn(project.dependencies, dependency)) continue
+      assert.ok(path.endsWith(".tgz"), `Expected a local .tgz package for ${dependency}`)
+      const archive = await readFile(path)
+      const filename = dependency === "effect-router" ? "framework.tgz" : `${dependency}.tgz`
+      project.dependencies[dependency] = "file:" + filename
+      archives.set(dependency, "sha512-" + createHash("sha512").update(archive).digest("base64"))
+      await writeFile(join(directory, filename), archive)
+    }
     project.packageManager ??= workspace.packageManager
     // cf uses the workspace manifest to find the Vite plugin for nested Workers.
     const prefix = `examples/${name}/`
     const nested = workspace.workspaces.filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length))
     if (nested.length) project.workspaces = [...new Set([...(project.workspaces ?? []), ...nested])]
-    await writeFile(join(directory, "framework.tgz"), archive)
     await writeFile(pkgPath, JSON.stringify(project))
 
     const run = (...args) => execFileSync(process.execPath, args, { cwd: directory, stdio: "inherit" })
     run(vp, "install", "--prefer-offline", "--no-frozen-lockfile")
-    const installed = join(directory, "node_modules/effect-router")
-    const manifest = JSON.parse(await readFile(join(installed, "package.json"), "utf8"))
     const lock = JSON.parse(await readFile(join(directory, "package-lock.json"), "utf8"))
-    const locked = lock.packages["node_modules/effect-router"]
-    assert.equal(manifest.name, "effect-router", "The archive must contain effect-router")
-    assert.ok((await lstat(installed)).isDirectory(), "Expected an installed package directory")
-    assert.equal(locked.resolved, project.dependencies["effect-router"])
-    assert.equal(locked.integrity, integrity, "Installed archive does not match the selected tarball")
-    console.log(`${name} installed ${manifest.name}@${manifest.version} (${integrity})`)
+    const peers = new Set()
+    for (const [dependency, integrity] of archives) {
+      const key = `node_modules/${dependency}`
+      const installed = join(directory, key)
+      const manifest = JSON.parse(await readFile(join(installed, "package.json"), "utf8"))
+      const locked = lock.packages[key]
+      assert.equal(manifest.name, dependency, `The archive must contain ${dependency}`)
+      assert.ok((await lstat(installed)).isDirectory(), "Expected an installed package directory")
+      assert.equal(locked.resolved, project.dependencies[dependency])
+      assert.equal(locked.integrity, integrity, `Installed ${dependency} does not match the selected tarball`)
+      for (const peer of Object.keys(manifest.peerDependencies ?? {})) {
+        if (manifest.peerDependenciesMeta?.[peer]?.optional) continue
+        assert.ok(lock.packages[`node_modules/${peer}`], `${dependency} needs the app's ${peer}`)
+        assert.ok(!lock.packages[`${key}/node_modules/${peer}`], `${dependency} must share the app's ${peer}`)
+        peers.add(peer)
+      }
+      console.log(`${name} installed ${manifest.name}@${manifest.version} (${integrity})`)
+    }
+    // Have the package manager check version ranges on the installed peer edges.
+    if (archives.size > 1) run(vp, "pm", "ls", "--depth", "1", "--", ...peers)
     for (const script of scripts) run(join(directory, "node_modules/vite-plus/bin/vp"), "run", script)
   } finally {
     await rm(directory, { recursive: true, force: true })

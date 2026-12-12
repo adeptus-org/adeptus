@@ -56,13 +56,12 @@ const drawing = served(ServerRouter.handler(WebRouter.define({ router: routerOf(
 // The server draws it, and runs no action: nothing is asked for the action's writes.
 export const readsOnly: Effect.Effect<Response> = drawing(new Request("https://ssr.test/"))
 
-// A service a load reads is still the caller's to give.
+// The server never executes a client-only loader.
 const reading = Route.define({ id: "reading", load: () => Effect.map(Reader, (reader) => reader) })
 const readingHandler = served(ServerRouter.handler(
   WebRouter.define({ router: routerOf([{ path: "/", route: reading }]), pages: { reading: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } }),
   { cache: testCache }), DocumentShell.layerDom({ template: "<html><body><main id=view></main></body></html>", parse: (html) => parseHTML(html) }))
-// @ts-expect-error Reader is read by the load.
-export const loadNeeds: Effect.Effect<Response> = readingHandler(new Request("https://ssr.test/"))
+export const loadNeeds: Effect.Effect<Response> = readingHandler(new Request("https://ssr.test/")).pipe(Effect.provide(headless))
 
 it("draws a route whose action needs a service only the browser has, without it", async () => {
   const response = await Effect.runPromise(readsOnly)

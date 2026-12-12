@@ -4,9 +4,9 @@
 // One that holds none stays, as before.
 import { Context, Effect, Exit, Layer, Schema, Scope, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
-import { Route, Session } from "../src"
+import { Query, Route, Session } from "../src"
 import { Navigation } from "../src/advanced"
-import { WebRouter } from "../src/web"
+import { Page, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import * as Caches from "../src/cache"
 import { drawsNothing, headless } from "./support/headless"
@@ -87,3 +87,43 @@ it("another session: the level is built again, and the layout is drawn again wit
     expect(released).toEqual([1])
     yield* mounted.close
   })))
+
+it("a new page guard scope replaces the view even when the data query stays the same", async () => {
+  const released: Array<number> = []
+  let serial = 0
+  const data = Query.define("test/provides-identity/item", { success: Schema.Null, fetch: () => Effect.succeed(null) })
+  const item = Route.define({
+    id: "item",
+    search: tab,
+    guards: [Route.guard(Effect.gen(function*() {
+      const drawer = yield* Effect.acquireRelease(
+        Effect.sync(() => ({ id: ++serial })),
+        ({ id }) => Effect.sync(() => { released.push(id) }),
+      )
+      return Context.make(Drawer, drawer)
+    }))],
+    load: () => Route.query(data, {}),
+  })
+  const contents = Page.component({ uses: { drawer: Drawer } }, (_props, { drawer }, ui) =>
+    ui.el("span", {}, String(drawer.id)))
+  const site = WebRouter.define({
+    router: routerOf([{ path: "/", route: item }]),
+    pages: { item: { views: { ready: Page.template(item, (_, ui) => contents(ui, {})) } } },
+  })
+  const root = document.createElement("main")
+  const mounted = await Effect.runPromise(built(WebRouter.layer(site, { root }).pipe(
+    Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/?tab=a") })),
+    Layer.provide(headless),
+  )))
+  try {
+    const router = Context.get(mounted.context, site.router)
+    await Effect.runPromise(router.firstScreen)
+    expect(root.textContent).toBe("1")
+    await Effect.runPromise(router.navigate("/?tab=b"))
+    expect(root.textContent).toBe("2")
+    expect(released).toEqual([1])
+  } finally {
+    await Effect.runPromise(mounted.close)
+  }
+  expect(released).toEqual([1, 2])
+})

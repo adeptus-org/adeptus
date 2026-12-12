@@ -1,0 +1,74 @@
+# Effect Router DevTools
+
+This package owns the docked inspector, pop-out, picker, redraw overlay, browser channel, Vite bridge, MCP tools and headless sender. The router exposes the journal, inspection hooks, replay and trace analysis. Applications can omit the DevTools layer and plugin independently.
+
+## Migrate the application
+
+Install `effect-router-devtools` and `effect-router-ui` alongside `effect-router` and `effect`. Replace the removed `effect-router/devtools` entry with `effect-router-devtools`. Transport schemas are available through `BridgeProtocol` and `ChannelProtocol` from this package. The framework keeps `Inspector.RegionOverrideMode` for the renderer.
+
+```ts
+import { Devtools } from "effect-router-devtools"
+import { start } from "effect-router/web"
+
+const mounted = start(app, {
+  root: "#view",
+  devtools: import.meta.env.DEV
+    ? Devtools.layer({ root: "#view", bridge: import.meta.hot })
+    : undefined,
+})
+```
+
+Remove the old `routerPlugin({ devtools })` option. Import `devtoolsBridge`, `attachDevtoolsBridge` and `createBridgeStore` from `effect-router-devtools/vite`. Install the bridge before the SSR handler for the pop-out, command endpoints and MCP.
+
+```ts
+import { defineConfig } from "vite-plus"
+import { routerPlugin } from "effect-router/vite"
+import { devtoolsBridge } from "effect-router-devtools/vite"
+
+export default defineConfig({ plugins: [devtoolsBridge(), routerPlugin()] })
+```
+
+Restart a running Vite process after changing its plugin graph. Keep it on a trusted development host. The Vite API exposes the live journal and can navigate a tab, run simulations and invalidate data.
+
+## Inspect a recording
+
+- Select a span or event to highlight its causal chain. Select a step for its payload. The small operation labels show parents on the left and their child on the right. Multiple parents can contribute to one refresh.
+- **Isolate chain** follows recorded links in both directions within a single origin and recording. It also works for samples with `seq: 0`. A submission starts with the pending `ActionRun`. Legacy recordings and adapters that discard links can leave steps unconnected.
+- Choose a tag, phase, key or scalar event field in the inspector. **Hide** removes matching rows from view. **Mute** excludes future matches from this panel's recording and trace download. **Isolate** shows just the matches. Remove a rule above the timeline to stop applying it. Search also accepts `field=value`.
+- Muting leaves the router journal, MCP reads, time travel and Vitest replay intact. A fresh history request reads the upstream journal again. A filtered recording can omit one end of a span.
+- **Instances** captures mounted routes, guard scopes, templates, components and streams when opened, when changing tabs and on **Refresh**. Branch counts aggregate the latest recorded load for each active route and key, and current stream states. Search reveals matching descendants and their ancestors.
+
+## MCP and WebMCP
+
+Call `list_tabs` on `/__effect_router/mcp` and supply a `tabId` if several tabs are attached. From `get_trace`, take an event's `operationId` and `origin` (default `client`) to call `get_chain`. An operation may have several observations. Use the returned cursor to page a trace, including unnumbered events.
+
+Enable `Devtools.layer({ webMcp: true })` to register four document-scoped read-only tools in supporting browsers. These are `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report`. Closing the layer releases registrations. Unsupported browsers keep the ordinary journal. The weather example accepts `VITE_ROUTER_WEBMCP=true` at development server startup.
+
+## Capture SSR and Vitest
+
+Set a private server-side token and opt into `devtoolsBridge({ headless: { token } })`. The weather example reads `ROUTER_DEVTOOLS_TOKEN`. Use the same token in the Node producer. Keep it out of client environment variables and URLs.
+
+```ts
+import { Effect } from "effect"
+import * as Headless from "effect-router-devtools/headless"
+
+const options = {
+  url: "http://localhost:5173",
+  token,
+  runId: "weather-ssr",
+  origin: "server" as const,
+  onError: (error: Headless.DeliveryError) => console.warn(error.message, error.dropped),
+}
+console.log(Headless.popoutUrl(options))
+await Effect.runPromise(program.pipe(Effect.provide(Headless.layer(options))))
+```
+
+Supply the layer around the Effect that creates the router. The SSR handler observes the ambient journal even when the HTML carries no journal. Use a distinct run ID per concurrent producer. Names accept up to 96 letters, digits, underscores and hyphens. A new writer replaces a previous run of the same name. Use `GET /__effect_router/devtools/runs` to list runs or open `/__effect_router/devtools/popout?run=weather-ssr`.
+
+Event production only queues events. Delivery is best effort, every 250 ms by default, with a final drain at scope close. Scope closure can wait for delivery, with a two-second timeout per request. The sender retains up to 512 pending events. The bridge retains up to 16 runs with 2,000 events each by default. The viewer reports dropped events and eviction.
+
+WebMCP and headless runs omit form data, loader values, errors, private URLs and stacks. They replace cache keys and operation IDs with local aliases. Route, resource, query and intent names remain visible. Anyone with access to the dev server can read the reduced runs. The bearer token authorizes ingestion only.
+
+## Verify from the workspace
+
+Run `vp run qa:devtools` for Chromium or `ENGINE=webkit vp run qa:devtools` for WebKit. With Chrome installed, `WEBMCP=1 vp run qa:devtools` also exercises native tool discovery and execution in a temporary browser with experimental web platform features enabled. These checks use the weather demo's fallback data and real per-city endpoints.

@@ -61,6 +61,10 @@ export const shownAs = (held: Option.Option<{ readonly data: unknown }>): Resour
     onSome: (held): ResourceShown => ({ _tag: "Ready", value: held.data }),
   })
 
+/** The reader and the store can deliver the same answer in either order. */
+export const showsReady = (shown: ResourceShown | undefined, value: unknown) =>
+  shown?._tag === "Ready" && Object.is(shown.value, value)
+
 /** Whether memory holds something of a key that is not past its time. */
 export const isFresh = (held: Option.Option<{ readonly stale: boolean }>) => Option.exists(held, (held) => !held.stale)
 

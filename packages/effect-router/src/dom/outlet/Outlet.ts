@@ -1,11 +1,10 @@
-import { Array as Arr, Boolean as Bool, Cause, Clock, Context, Duration, Effect, FiberSet, Match, MutableRef, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Duration, Effect, FiberSet, MutableRef, Option, Result } from "effect"
 import type { Scope } from "effect"
 import { RouterJournal } from "../../core/journal/Journal"
 import type { ServerPayload } from "../../core/ServerPayload"
-import { RouteId, ScreenId } from "../../core/Ids"
-import { LoadDefect } from "../../core/errors"
-import { isInspectionEnabled, registerScreen, unregisterScreen } from "../../renderer/template/Inspect"
-import type { RegionOverrideMode } from "../../renderer/template/Inspect"
+import type { RouteId } from "../../core/Ids"
+import { recording, type Work } from "./OutletRecording"
+import { ScreenInspection } from "./ScreenInspection"
 import { rootsOf } from "../../core/route/Route"
 import type { AnyRoute, AsLayout, ErrorOf } from "../../core/route/Route"
 import type { Views } from "../DomView"
@@ -24,6 +23,7 @@ import type { LayoutScreen, RouterState } from "../../core/router/screen/State"
 import { detached } from "../../core/effect/services"
 import { viewScope, withChildSlot } from "../../renderer/Markers"
 import type { ViewKind } from "../../renderer/Markers"
+import { withDefaults } from "../FallbackRenderer"
 import { ViewRenderer } from "../DomView"
 import { Dom } from "../Dom"
 import { isFocusable } from "../../renderer/Nodes"
@@ -34,12 +34,15 @@ import type { Mark } from "./OutletMarks"
 import { nothing, viewsOn } from "./OutletScreen"
 import type { Applied, Frame, LayoutDrawn, Level, OnScreen, Stopped } from "./OutletScreen"
 import { contentOf, FramePlan, plan, Plan, told } from "./OutletPlan"
-import type { Content } from "./OutletPlan"
+import type { Content, ScreenData } from "./OutletPlan"
 import type { Fallbacks } from "../DomView"
 
 /** How the outlet draws: the app's own views for what a route does not draw itself
  * (`Fallbacks`), and what it does around a screen. */
 export interface OutletOptions<E = unknown> extends Fallbacks<E> {
+  /** The render whose metadata belongs to this outlet, even if its view did
+   * not render. A detached preview opts out of document metadata entirely. */
+  readonly head?: false | Pick<ServerPayload, "render"> | undefined
   /** The initial screen whose matching layout, frame and page may adopt the document. */
   readonly adopt?: Pick<ServerPayload, "routeId" | "href" | "render" | "screen">
   /** After a new page is drawn: to set the title, for instance. */
@@ -77,7 +80,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     type Rt = R | AsLayout<L>
     const lookup = yield* lookupFor(router.tree, views)
     const dom = yield* Dom
-    const renderer = yield* ViewRenderer
+    const renderer = withDefaults(yield* ViewRenderer)
     // What the app left unsaid, said once: nothing to do after a screen, 100 ms.
     const onScreen = options.onScreen ?? (() => undefined)
     const pendingAfter = Duration.fromInputUnsafe(options.pendingAfter ?? 100)
@@ -358,13 +361,13 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
         },
       })
 
-    const draw = (state: RouterState<Rt>) => {
-      const screen = state.screen
+    const draw = (state: RouterState<Rt>, screen: ScreenData<ErrorOf<Rt>> = state.screen): Work => {
       const on = MutableRef.get(shown)
       MutableRef.update(adopting, Option.filter((initial) =>
         screen._tag === initial.screen && screen.routeId === initial.routeId &&
         screen.href.split("#")[0] === initial.href.split("#")[0]
       ))
+      const priorRoot = Option.isSome(MutableRef.get(adopting)) ? outlet.firstElementChild : null
       const planned = plan<ErrorOf<Rt>>(on, screen, lookup, options, renderer)
       const applied = Result.flatMap(updateViews(on, planned, screen), updated => apply(updated, screen, planned))
       MutableRef.set(adopting, Option.none())
@@ -372,103 +375,40 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       MutableRef.set(shown, Result.match(applied, { onSuccess: (next) => next, onFailure: (stopped) => stopped.shown }))
       // The router fails the commit with what a view threw: thrown as it was.
       const next = Result.getOrThrowWith(applied, (stopped) => stopped.error)
+      let notified = false
       for (const { own } of viewsOn(next)) {
-        for (const watch of own.watches) watch.tell(state)
+        for (const watch of own.watches) if (watch.tell(state)) notified = true
       }
+      if (planned._tag === "Mount") return priorRoot && outlet.firstElementChild === priorRoot ? "adopt" : "mount"
+      if (planned.frame._tag === "Mount" || Option.isSome(planned.tell) ||
+        next.levels.some((level, index) => level !== on.levels[index])) return "update"
+      return notified ? "watch" : "keep"
     }
 
     const marks = yield* Marks.make(router, { pendingAfter, run })
-    const documentHead = makeDocumentHead({ document: dom.document, base: dom.base, lookup, servicesOf, run })
-    let latestState: RouterState<Rt> = router.snapshot()
-    let screenOverride: RegionOverrideMode = "live"
-    let syntheticScreenSeq = 900_000
-
-    const applyScreenOverride = (mode: RegionOverrideMode) => {
-      screenOverride = mode
-      const baseScreen = latestState.screen
-      const nextScreen = Match.value(mode).pipe(
-        Match.when("live", () => baseScreen),
-        Match.when("loading", () => {
-          if (baseScreen._tag !== "Ready" && baseScreen._tag !== "Failed" && baseScreen._tag !== "Loading") return baseScreen
-          syntheticScreenSeq += 1
-          return {
-            _tag: "Loading" as const,
-            screenId: ScreenId.make(syntheticScreenSeq),
-            href: baseScreen.href,
-            routeId: baseScreen.routeId,
-            params: baseScreen.params,
-            search: baseScreen.search,
-          }
-        }),
-        Match.when("error", () => {
-          if (baseScreen._tag !== "Ready" && baseScreen._tag !== "Failed" && baseScreen._tag !== "Loading") return baseScreen
-          syntheticScreenSeq += 1
-          const layouts = baseScreen._tag === "Ready" || baseScreen._tag === "Failed" ? baseScreen.layouts : []
-          return {
-            _tag: "Failed" as const,
-            screenId: ScreenId.make(syntheticScreenSeq),
-            href: baseScreen.href,
-            routeId: baseScreen.routeId,
-            params: baseScreen.params,
-            search: baseScreen.search,
-            error: new LoadDefect({
-              routeId: RouteId.make(String(baseScreen.routeId)),
-              cause: Cause.die("Simulated error from DevTools"),
-            }),
-            layouts,
-          }
-        }),
-        Match.exhaustive,
-      )
-      const nextState = Object.assign(
-        Object.create(Object.getPrototypeOf(latestState)),
-        latestState,
-        { screen: nextScreen },
-      ) as RouterState<Rt>
-      draw(nextState)
-    }
-
-    if (isInspectionEnabled()) {
-      registerScreen(outlet, {
-        getRouteId: () => latestState.screen.routeId === null ? null : String(latestState.screen.routeId),
-        getRealScreen: () => latestState.screen._tag,
-        getOverride: () => screenOverride,
-        setOverride: applyScreenOverride,
-      })
-    }
+    const documentHead = options.head === false ? undefined : makeDocumentHead({
+      document: dom.document, render: options.head?.render ?? options.adopt?.render, base: dom.base, lookup, servicesOf, run,
+    })
+    const inspector = yield* ScreenInspection
+    const inspection = inspector?.attach<ErrorOf<Rt>>(outlet, () => router.snapshot().screen,
+      (preview) => draw(router.snapshot(), preview))
 
     const journal = yield* RouterJournal
     const clock = yield* Clock.Clock
-    const nowPerf = () => (typeof performance !== "undefined" ? performance.now() : clock.currentTimeMillisUnsafe())
+    const record = journal.enabled ? recording(outlet, journal, clock, inspection) : undefined
     const follow = (state: RouterState<Rt>) => {
-      latestState = state
-      screenOverride = "live"
-      const t0 = Bool.match(journal.enabled, { onTrue: nowPerf, onFalse: () => 0 })
-      draw(state)
-      Bool.match(journal.enabled, {
-        onFalse: () => undefined,
-        onTrue: () => {
-          const millis = Math.max(0, Math.round((nowPerf() - t0) * 10) / 10)
-          journal.record({
-            _tag: "RenderPhaseRecorded",
-            seq: 0,
-            at: clock.currentTimeMillisUnsafe(),
-            phase: "dom-patch",
-            label: state.screen.routeId ?? state.screen.href,
-            millis,
-            origin: "client",
-          })
-        },
-      })
+      inspection?.reset()
+      if (record) record(state, draw)
+      else draw(state)
       builtin.sync(state)
-      documentHead.sync(state.screen)
+      documentHead?.sync(state.screen)
       marks.follow(state)
     }
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        unregisterScreen(outlet)
+        inspection?.dispose()
         end(viewsOn(MutableRef.get(shown)))
-        documentHead.clear()
+        documentHead?.clear()
         marks.clear()
         // Unmounted: what it drew goes with it.
         outlet.replaceChildren()

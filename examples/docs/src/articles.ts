@@ -435,7 +435,7 @@ export function handleRequest(request: Request) {
       {
         id: "make-data-serializable",
         title: "Give the first page a query",
-        body: "For a server-rendered ready screen, each matched level needs a query-backed loader and views that can render on the server. To adapt the quick start, add `Query` to the `effect-router` import and `Schema` to the `effect` import, then replace the home route with the definition below. The success schema describes the data sent to the browser, including fields the view does not display.",
+        body: "Each matched level needs server-compatible views and a public data contract. A query supplies the contract, and a route without a loader already has one. To adapt the quick start, add `Query` to the `effect-router` import and `Schema` to the `effect` import, then replace the home route with the definition below. The success schema describes the data sent to the browser, including fields the view does not display.",
         file: "app.ts",
         code: `const Greeting = Query.define("hello/Greeting", {
   args: {},
@@ -446,6 +446,18 @@ export function handleRequest(request: Request) {
 const home = Route.define({
   id: "home",
   load: () => Route.query(Greeting, {}),
+})`,
+      },
+      {
+        id: "public-effect-loader",
+        title: "Render an Effect loader",
+        body: "You can also keep a plain Effect loader. Set `ssr: true` and declare `dataSchema` to send the encoded result to the browser. Use `errorSchema` for public failures. A data schema alone allows cache sharing without opting into SSR. A redacted codec or a missing contract at any level leaves the whole branch for the browser to load. Guards still run on the server, and a redirect from a guard or server loader returns HTTP 302.",
+        file: "app.ts",
+        code: `const home = Route.define({
+  id: "home",
+  ssr: true,
+  dataSchema: Schema.String,
+  load: () => Effect.succeed("Hello, router!"),
 })`,
       },
       {

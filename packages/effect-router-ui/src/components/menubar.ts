@@ -9,7 +9,7 @@ const menubarParts = createParts(menubar, {
 
 export const Menubar = {
   primitive: menubar,
-  make: (options?: MenubarOptions) => makePrimitive(menubar, options as never),
+  make: (options?: MenubarOptions) => makePrimitive(menubar, options),
   ...menubarParts,
 } as const
 

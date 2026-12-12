@@ -16,8 +16,8 @@ import { NavigationOperations } from "./Operations"
 export const MAX_REDIRECTS = 5
 
 export const make = Effect.fnUntraced(function*() {
-  const { claims } = yield* EngineConfig
-  /** Where a guard led the document's first screen instead, if one did. */
+  const { claims, initialGuards } = yield* EngineConfig
+  /** Where a guard or loader led the document's first screen instead, if one did. */
   const firstRedirect = MutableRef.make(Option.none<string>())
   const moves = yield* HistoryMoves
   const underway = yield* NavigationsUnderway
@@ -28,7 +28,10 @@ export const make = Effect.fnUntraced(function*() {
   const follow = (request: NavigationRequest, id: NavigationId, redirects: number, to: URL): Effect.Effect<Decision> =>
     Effect.gen(function*() {
       const first = request.initial === true
-      MutableRef.update(firstRedirect, (before) => Option.orElse(Option.liftPredicate(address(to), () => first), () => before))
+      // SSR returns Location. A second navigation would run a different branch
+      // with the first request's services and transport permissions.
+      const server = first && Option.isSome(initialGuards)
+      if (first) MutableRef.set(firstRedirect, Option.some(server ? to.href : address(to)))
       // The navigation that asked is told once, when the redirect's is drawn.
       yield* redirect(request.info, address(to), redirects)
       // A link (the URL has not moved) goes on to the target, leaving no entry of the
@@ -55,7 +58,7 @@ export const make = Effect.fnUntraced(function*() {
         info,
         // Not inside the decision: the history starts the redirect's own decision,
         // which would otherwise stop this one.
-        again: Effect.andThen(Effect.yieldNow, redirecting).pipe(Effect.onError((cause) => breakOperation(info, cause)), Effect.ignoreCause),
+        again: server ? Effect.void : Effect.andThen(Effect.yieldNow, redirecting).pipe(Effect.onError((cause) => breakOperation(info, cause)), Effect.ignoreCause),
       }
     })
   return { follow, firstRedirect }

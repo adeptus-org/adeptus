@@ -41,6 +41,7 @@
     "demo:stream": "vp -C examples/market run demo:stream",
     "dev:supply": "vp -C examples/supply run dev",
     "dev:weather": "vp -C examples/weather run dev",
+    "qa:devtools": "node scripts/review/devtools.mjs",
     "build:supply": "vp -C examples/supply run typecheck && vp -C examples/supply run build",
     "start:supply": "vp -C examples/supply run start",
     "qa:supply": "vp -C examples/supply run test",

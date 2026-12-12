@@ -1,5 +1,6 @@
 import { Boolean as Bool, Cause, Context, Effect, Fiber, FiberSet, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
 import type { NavigationId, ScreenId } from "../../Ids"
+import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
 import type { RedirectLoop, ViewUnavailable } from "../../errors"
 import type { Redirect } from "../../route/Guards"
@@ -69,6 +70,7 @@ export const make = Effect.fnUntraced(function*() {
   const { settle } = yield* NavigationOperations
   const { readyScreen, revalidate } = yield* ScreenResources
   const { fromRender } = yield* LevelAvailability
+  const timing = yield* RouterTiming.make
   const scope = yield* Scope.Scope
   // The newest navigation that has marked its pending and origin: which one may mark
   // them, apart from which one drew the screen (`shown`).
@@ -108,7 +110,7 @@ export const make = Effect.fnUntraced(function*() {
       const shownNow = loading(url, found)
       // Nothing is waited for: what the renderer does not have yet, it draws as it can.
       yield* Effect.forkIn(Effect.ignore(prepare({ routeIds: [found.route.id], state: "loading" })), scope)
-      const views = yield* ScreenViews.ready(prepare, scope, found, to.layouts)
+      const views = yield* ScreenViews.ready(prepare, scope, found, to.layouts, timing, to.id)
       const stillLoading = () => now().screen.screenId === shownNow.screenId
       const arrive = Effect.gen(function*() {
         const chain = yield* load(false)
@@ -133,7 +135,7 @@ export const make = Effect.fnUntraced(function*() {
               }),
             onSuccess: (answer) =>
               Effect.gen(function*() {
-                const ready = yield* readyScreen(found, url, {
+                const ready = yield* timing.measure(readyScreen(found, url, {
                   data: answer.data,
                   layouts: chain.held,
                   storable: answer.storable,
@@ -141,10 +143,13 @@ export const make = Effect.fnUntraced(function*() {
                   at: answer.at,
                   screenId: nextScreen(),
                   early: chain.early,
-                })
+                }), "screen-prepare", to.id, found.route.id)
                 yield* tellReads(to, ready.screen.screenId, chain, Option.some(answer))
                 // The loading view goes, and the focus it held with it: the renderer moves it to the page.
-                const published = yield* show("arrived", () => ({ screen: ready.screen, source: answer.source }), stillLoading)
+                const published = yield* timing.measure(
+                  show("arrived", () => ({ screen: ready.screen, source: answer.source }), stillLoading),
+                  "screen-publish", to.id, found.route.id,
+                )
                 yield* Effect.when(
                   Effect.andThen(chain.startLayouts, Effect.andThen(ready.start, to.expiries.catchExpired)),
                   Effect.sync(() => published && now().screen.screenId === ready.screen.screenId),
@@ -208,7 +213,7 @@ export const make = Effect.fnUntraced(function*() {
       yield* markPending(to)
       // Start the data read before an immediately rejected import can cancel its waiter.
       const loadingData = yield* Effect.forkChild(load(force), { startImmediately: true })
-      const views = yield* ScreenViews.ready(prepare, scope, to.found, to.layouts)
+      const views = yield* ScreenViews.ready(prepare, scope, to.found, to.layouts, timing, to.id)
       // A navigation that can still be held cannot commit without its views: if they
       // fail first, it fails at its origin then, without waiting for its data, whose
       // load goes on into the store. Whichever fails first is the one told.
@@ -267,11 +272,13 @@ export const make = Effect.fnUntraced(function*() {
       // display is updated in place, as a change to its data would be. It keeps its
       // id, so a renderer draws nothing anew, moves no focus and keeps the scroll.
       const inPlace = Option.filter(pageOf(now().screen), (shownNow) =>
-        !reloads && shownNow.routeId === route.id &&
+        // A page guard acquires a new branch scope even when its query key
+        // stays the same. The old view cannot retain that scope's services.
+        !reloads && route.guards.length === 0 && shownNow.routeId === route.id &&
         shownNow.key === pageKey && pathOf(shownNow.href) !== pathOf(href) &&
         new URL(shownNow.href, url).pathname === url.pathname &&
         sameLayouts(shownNow.layouts, chain.held))
-      const ready = yield* readyScreen(found, url, {
+      const ready = yield* timing.measure(readyScreen(found, url, {
         data: answer.data,
         layouts: chain.held,
         storable: answer.storable,
@@ -279,7 +286,7 @@ export const make = Effect.fnUntraced(function*() {
         at: answer.at,
         screenId: Option.match(inPlace, { onNone: nextScreen, onSome: (shownNow) => shownNow.screenId }),
         early: chain.early,
-      })
+      }), "screen-prepare", to.id, found.route.id)
       yield* tellReads(to, ready.screen.screenId, chain, Option.some(answer))
       const provisional = isPlaceholderAnswer(answer)
       const onPlaceholderFailure = provisional
@@ -294,12 +301,15 @@ export const make = Effect.fnUntraced(function*() {
             )
         : undefined
       const behind = Bool.match(again, {
-        onTrue: () => revalidate(found, url, ready.screen.screenId, onPlaceholderFailure),
+        onTrue: () => revalidate(found, url, ready.screen.screenId, onPlaceholderFailure, chain.early.revalidations.get(pageKey)),
         onFalse: () => Effect.void,
       })
       return to.commit(
         { screen: ready.screen, source },
-        Effect.andThen(chain.startLayouts, Effect.andThen(ready.start, Effect.andThen(behind, to.expiries.catchExpired))),
+        timing.measure(
+          Effect.andThen(chain.startLayouts, Effect.andThen(ready.start, Effect.andThen(behind, to.expiries.catchExpired))),
+          "resources-start", to.id,
+        ),
         Option.isSome(inPlace),
       )
     })

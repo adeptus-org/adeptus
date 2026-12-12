@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Option, Result, SubscriptionRef } from "effect"
 import { describe, expect, it } from "vitest"
+import { Route } from "../src"
 import * as Template from "../src/renderer/template/Template"
 import { mountDescription } from "../src/renderer/template/TemplateDom"
-import { enableInspection, inspectElement, isInspectionEnabled } from "../src/renderer/template/Inspect"
+import { Inspection, inspectionIn, makeInspection, scopedInspection } from "../src/dom/Inspection"
 import { pageResources, Region } from "../src/renderer/template/Nodes"
 import type { ViewTools } from "../src/dom/DomView"
 import type { ResourceState } from "../src/core/route/Route"
@@ -20,29 +21,34 @@ const makeTools = (services: Context.Context<never>, signal: AbortSignal): ViewT
   run: (eff) => {
     void Effect.runPromise(eff)
   },
-  reload: () => {},
+  url: new URL("http://localhost/"),
+  linkState: () => {},
+  actionState: () => {},
+  submitState: () => {},
+  onPage: () => {},
+  beforePage: () => {},
+  follow: () => {},
   retryResource: () => {},
   navigate: () => {},
   back: () => {},
   forward: () => {},
-  urlAt: () => new URL("http://localhost/"),
-  link: () => "/",
-  store: {} as ViewTools["store"],
+  urlAt: () => Option.some(new URL("http://localhost/")),
+  href: () => "/",
+  store: { update: () => {}, invalidate: () => {} },
 })
 
 describe("devtools live component, ref, and region inspection", () => {
   it("inspects and live-edits component props, SubscriptionRefs, Page.ref remount, and ui.stream suspend/error", async () => {
-    expect(isInspectionEnabled()).toBe(false)
-    const release = enableInspection()
-    expect(isInspectionEnabled()).toBe(true)
+    const inspection = makeInspection()
+    expect(inspectionIn(Context.empty())).toBeUndefined()
 
     try {
       const countRef = await Effect.runPromise(SubscriptionRef.make(3))
-      const services = Context.make(Counter, { count: countRef }) as unknown as Context.Context<never>
+      const services = Context.make(Counter, { count: countRef }).pipe(Context.add(Inspection, inspection))
       const ui = Template.uiIn(services)
 
       let refMounts = 0
-      const focusRef = Template.ref<HTMLDivElement, { readonly label: string }>()((_el, _capture) =>
+      const focusRef = Template.ref<HTMLElement, { readonly label: string }>()((_el, _capture) =>
         Effect.sync(() => {
           refMounts += 1
         }),
@@ -50,6 +56,7 @@ describe("devtools live component, ref, and region inspection", () => {
 
       const Badge = Template.component(
         {
+          name: "Badge",
           uses: { counter: Counter },
           follows: ({ counter }) => ({ count: counter.count }),
         },
@@ -80,7 +87,7 @@ describe("devtools live component, ref, and region inspection", () => {
       pageResources.set(rootTemplate, new Set([resourceSource]))
 
       const described = Result.getOrThrow(
-        Template.describe(rootTemplate, { render: Option.none(), prefix: "t", cache: Option.none() }),
+        Template.describe(rootTemplate, { inspecting: true, render: Option.none(), prefix: "t", cache: Option.none() }),
       )
 
       const controller = new AbortController()
@@ -94,11 +101,12 @@ describe("devtools live component, ref, and region inspection", () => {
 
       // 1. Inspect the inner <h2> — finds ancestor Component + Ref
       const h2 = rootEl.querySelector("h2")!
-      const inspCmp = inspectElement(rootEl, h2)
+      const inspCmp = inspection.inspectElement(rootEl, h2)
       expect(Option.isSome(inspCmp.component)).toBe(true)
       expect(Option.isSome(inspCmp.ref)).toBe(true)
 
       const cmp = Option.getOrThrow(inspCmp.component)
+      expect(cmp.name).toBe("Badge")
       expect(cmp.uses).toEqual(["counter"])
       expect(cmp.getProps()).toEqual({ title: "Atlas", highlighted: false })
       expect(cmp.getFollows()).toEqual({ count: 3 })
@@ -131,7 +139,7 @@ describe("devtools live component, ref, and region inspection", () => {
 
       // 3. Inspect stream region -> Suspend (Loading) -> Force Error -> Restore live
       const readyP = rootEl.querySelector(".ready")!
-      const inspReg = inspectElement(rootEl, readyP)
+      const inspReg = inspection.inspectElement(rootEl, readyP)
       expect(Option.isSome(inspReg.region)).toBe(true)
       const reg = Option.getOrThrow(inspReg.region)
       expect(reg.name).toBe("owner")
@@ -156,8 +164,93 @@ describe("devtools live component, ref, and region inspection", () => {
       controller.abort()
       rootEl.remove()
     } finally {
-      release()
-      expect(isInspectionEnabled()).toBe(false)
+      inspection.dispose()
+      expect(inspection.listMountedComponents()).toEqual([])
     }
   })
+})
+
+it("isolates nested inspectors sharing the same route id and cleans only the closed scope", async () => {
+  const outer = document.createElement("main")
+  const inner = document.createElement("article")
+  outer.append(inner)
+  document.body.append(outer)
+  const fields = {
+    routeId: "home",
+    getData: () => null, getOriginalData: () => null, hasDataOverride: () => false,
+    setData: () => {}, resetData: () => {}, getParams: () => ({}), getSearch: () => ({}), redraw: () => {},
+  }
+  try {
+    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const host = yield* scopedInspection
+      const a = host.registerTemplate(outer, fields)
+      const guest = yield* Effect.scoped(Effect.gen(function*() {
+        const child = yield* scopedInspection
+        const b = child.registerTemplate(inner, fields)
+        expect(Option.getOrThrow(child.findTemplateByRouteId("home"))).toBe(b)
+        expect(Option.getOrThrow(host.findTemplateByRouteId("home"))).toBe(a)
+        expect(Option.getOrThrow(host.inspectElement(outer, inner).template)).toBe(a)
+        expect(Option.isNone(child.getTemplateById(a.id))).toBe(true)
+        expect(Option.isNone(host.getTemplateById(b.id))).toBe(true)
+        return child
+      }))
+      expect(guest.listMountedTemplates()).toEqual([])
+      expect(host.listMountedTemplates()).toEqual([a])
+    })))
+  } finally {
+    outer.remove()
+  }
+})
+
+it("drops stale handles when a template reuses a former component and ref's DOM node", async () => {
+  const inspection = makeInspection()
+  const controller = new AbortController()
+  const count = await Effect.runPromise(SubscriptionRef.make(1))
+  const services = Context.make(Counter, { count }).pipe(Context.add(Inspection, inspection))
+  const tools = makeTools(services, controller.signal)
+  const mounts: Array<AbortSignal> = []
+  const track = Template.ref<HTMLElement>()((_el, _tools, signal) => Effect.sync(() => { mounts.push(signal) }))
+  const Badge = Template.component(
+    { uses: { counter: Counter }, follows: ({ counter }) => ({ count: counter.count }) },
+    (_props, _services, ui, now) => ui.el("section", { ref: track() }, String(now.count)),
+  )
+  const route = Route.define({ id: "counter", load: () => Effect.succeed(true) })
+  const view = Template.template(route, ({ data }, ui) => data ? Badge(ui, {}) : ui.el("section", {}, "plain"))
+  const describe = (data: boolean) => Result.getOrThrow(Template.describe(view.describe({
+    data, params: {}, resources: {}, search: {}, url: tools.url, href: tools.href, services,
+    under: { href: "/", routeId: route.id, params: {} }, dataKey: route.cacheKey({ params: {}, url: tools.url }),
+  }), { inspecting: true, render: Option.none(), prefix: "test", cache: Option.none() })).node
+  const mounted = mountDescription(tools, Option.none(), describe(true))
+  document.body.append(mounted.root)
+  const root = document.body.lastElementChild!
+  try {
+    const handles = inspection.inspectElement(root, root)
+    const component = Option.getOrThrow(handles.component)
+    const ref = Option.getOrThrow(handles.ref)
+    const template = Option.getOrThrow(handles.template)
+    component.redraw()
+    expect(Option.getOrThrow(inspection.inspectElement(root, root).template).id).toBe(template.id)
+    mounted.update(describe(false), true)
+    expect(document.body.lastElementChild).toBe(root)
+    expect(mounts[0]?.aborted).toBe(true)
+    expect(inspection.inspectElement(root, root)).toMatchObject({ component: Option.none(), ref: Option.none() })
+    expect(inspection.getComponentById(component.id)).toEqual(Option.none())
+    expect(inspection.getRefById(ref.id)).toEqual(Option.none())
+    expect(inspection.getComponentRedrawStats(root).total).toBe(0)
+    component.redraw()
+    await Effect.runPromise(component.setFollow("count", 42))
+    ref.remount()
+    expect(SubscriptionRef.getUnsafe(count)).toBe(1)
+    expect(root.textContent).toBe("plain")
+    expect(mounts).toHaveLength(1)
+    mounted.update(describe(true), true)
+    expect(mounts).toHaveLength(2)
+    expect(ref.isActive()).toBe(false)
+    ref.remount()
+    expect(mounts).toHaveLength(2)
+  } finally {
+    controller.abort()
+    root.remove()
+    inspection.dispose()
+  }
 })

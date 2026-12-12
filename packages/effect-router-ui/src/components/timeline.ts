@@ -15,7 +15,7 @@ const timelineParts = createParts(timeline, {
 
 export const Timeline = {
   primitive: timeline,
-  make: (options?: TimelineOptions) => makePrimitive(timeline, options as never),
+  make: (options?: TimelineOptions) => makePrimitive(timeline, options),
   ...timelineParts,
 } as const
 

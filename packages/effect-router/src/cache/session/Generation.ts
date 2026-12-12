@@ -17,6 +17,7 @@ import * as Mutations from "./Mutations"
 import * as Durable from "../Persistence"
 import { entryOf, touchedAt, withReads } from "./State"
 import * as Writes from "./Writes"
+import { transferOperation } from "../../core/journal/Operations"
 import { SessionInputs } from "./Inputs"
 
 // One session's cache, put together: its entries in memory (`Entries`) and what forgets
@@ -86,7 +87,7 @@ export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, 
       const at = now()
       return Option.map(
         Option.filter(held, (held) => at < held.usableUntil),
-        (held) => ({ data: held.data, stale: at >= held.freshUntil, lifetime: remaining(held, at) }),
+        (held) => transferOperation(held, { data: held.data, stale: at >= held.freshUntil, lifetime: remaining(held, at) }),
       )
     },
     knows: (name) => peekEntry(name).known,

@@ -1,4 +1,5 @@
-import { Array as Arr, Boolean as Bool, Effect, Exit, Match, MutableRef, Option, Predicate, Result, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, type Context, Effect, Fiber, Match, MutableRef, Option, Predicate, Result } from "effect"
+import { aborted } from "../../core/effect/signals"
 import { constVoid } from "effect/Function"
 import type { ViewTools } from "../../dom/DomView"
 import { whenPlaced, withLifetime } from "../view/View"
@@ -8,19 +9,9 @@ import { isElement } from "../Nodes"
 import { sameRef } from "./Description"
 import type { Description, ElementDescription, Handler, Live, Ref, TextDescription } from "./Description"
 import { liveElements } from "./LiveElements"
-import {
-  componentDescriptionMeta,
-  isInspectionEnabled,
-  recordComponentRedraw,
-  regionDescriptionMeta,
-  registerComponent,
-  registerRef,
-  registerRegion,
-  registerTemplate,
-  templateDescriptionMeta,
-  unregisterElement,
-} from "./Inspect"
-import type { RegionOverrideMode } from "./Inspect"
+import { inspectionIn } from "../../dom/Inspection"
+import { componentDescriptionMeta, regionDescriptionMeta, templateDescriptionMeta } from "./Inspect"
+import type { RegionOverrideMode } from "../../core/inspector/Inspector"
 
 /**
  * Mounts a template's description over the DOM: the server's HTML for it, adopted as
@@ -34,8 +25,8 @@ import type { RegionOverrideMode } from "./Inspect"
  */
 
 const SVG_NS = "http://www.w3.org/2000/svg"
-const elementOf = (node: Option.Option<Node>): Option.Option<HTMLElement> =>
-  Option.filter(node, (one): one is HTMLElement => isElement(one))
+const elementOf = (node: Option.Option<Node>): Option.Option<Element> =>
+  Option.filter(node, isElement)
 
 const isText = (node: Node): node is Text => node.nodeType === 3
 
@@ -43,7 +34,7 @@ const isText = (node: Node): node is Text => node.nodeType === 3
 const onlyIf = (holds: boolean, act: () => void): void => Bool.match(holds, { onTrue: act, onFalse: constVoid })
 /** What a handler returned, when it is an Effect to run. */
 const runs = (said: ReturnType<Handler>): said is Effect.Effect<unknown> => Effect.isEffect(said)
-const isInput = (element: HTMLElement): element is HTMLInputElement => element.localName === "input"
+const isInput = (element: Element): element is HTMLInputElement => element.localName === "input" && element.namespaceURI !== SVG_NS
 
 /** The attributes that name an element to the router: such an element is only ever
  * reused for the same name, never for an ordinary sibling of the same tag. */
@@ -78,18 +69,20 @@ export interface Mounted {
 
 /** A template's DOM: adopted from `existing`, or made, and kept up to date. */
 export function mountDescription(props: ViewTools & SlotOwner, existing: Option.Option<Element>, initial: ElementDescription): Mounted {
+  const inspection = inspectionIn(props.services)
   const { document, signal } = props
   const render = attribute(existing, "data-router-render")
   const slot = props[childSlot]
   /** The element the outlet puts its child in: the first that carries the slot's mark. */
-  const owner = MutableRef.make(Option.none<HTMLElement>())
+  const owner = MutableRef.make(Option.none<Element>())
   const previous = new WeakMap<Node, Description>()
-  const bindings = new Map<HTMLElement, { readonly lifetime: AbortController; readonly scope: Scope.Closeable }>()
+  const bindings = new Map<Element, AbortController>()
+  const refFibers = new WeakMap<Element, Fiber.Fiber<unknown, unknown>>()
   const queued: Array<() => void> = []
   /** Regions the server still owns: their HTML may arrive before their data. */
   const pending = new Set<Element>()
   const knownChildren = new WeakMap<Element, ReadonlyArray<Node>>()
-  const regionOverrides = new Map<HTMLElement, RegionOverrideMode>()
+  const regionOverrides = new Map<Element, RegionOverrideMode>()
 
   /** A handler as the DOM hears it: what it returns, if an Effect, is run for as long
    * as the view is on screen. The same listener for the same handler, so a handler
@@ -105,9 +98,17 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     })
 
   /** Draws a component again by itself: its own element, and what is under it. */
-  const drawAgain = (element: HTMLElement, live: Live) => {
-    if (isInspectionEnabled()) recordComponentRedraw(element)
-    const updated = reconcile(Option.some(element), Result.getOrThrow(live.again()))
+  const drawAgain = (element: Element, live: Live) => {
+    inspection?.recordComponentRedraw(element)
+    const next = Result.getOrThrow(live.again())
+    // A component can also be the template's root. A local redraw replaces
+    // only the component description, preserving its enclosing template.
+    if (inspection && !templateDescriptionMeta.has(next)) {
+      const prior = Option.getOrUndefined(previousElement(element))
+      const template = prior && templateDescriptionMeta.get(prior)
+      if (template) templateDescriptionMeta.set(next, template)
+    }
+    const updated = reconcile(Option.some(element), next)
     // Another element altogether (its tag changed): it takes the place of the one before.
     onlyIf(updated !== element, () => {
       const parent = Option.fromNullishOr(element.parentElement)
@@ -118,7 +119,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     })
   }
   /** The components of this template that follow refs: each drawn again by itself. */
-  const live = liveElements<HTMLElement>({
+  const live = liveElements<Element>({
     within: (outer, inner) => outer.contains(inner),
     follow: (component, changed, until) => { for (const follow of component.follows) follow(props, changed, until) },
     draw: drawAgain,
@@ -129,26 +130,27 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   const previousElement = (element: Node): Option.Option<ElementDescription> =>
     Option.filter(Option.fromNullishOr(previous.get(element)), (old): old is ElementDescription => old._tag === "Element")
 
-  const releaseBinding = (element: HTMLElement) => {
+  const releaseBinding = (element: Element) => {
     const active = bindings.get(element)
     if (active === undefined) return
     bindings.delete(element)
-    active.lifetime.abort()
-    // Run Scope.close directly so finalizers still execute when dispose() runs after
-    // the view's own AbortSignal has already aborted (which would skip props.run).
-    Effect.runFork(Scope.close(active.scope, Exit.void))
+    inspection?.recordRefChange()
+    active.abort()
   }
 
   const retire = (node: Node): void => {
     for (const element of Option.toArray(elementOf(Option.some(node)))) {
       for (const child of knownChildren.get(element) ?? []) retire(child)
       for (const old of Option.toArray(previousElement(element))) {
-        for (const [event, handler] of Object.entries(old.on)) element.removeEventListener(event, listenerOf(handler))
+        for (const [event, handler] of Object.entries(old.on)) {
+          element.removeEventListener(event, listenerOf(handler))
+          inspection?.recordListenerChange()
+        }
       }
       releaseBinding(element)
       live.follow(element, Option.none())
       regionOverrides.delete(element)
-      unregisterElement(element)
+      inspection?.unregisterElement(element)
       previous.delete(element)
       knownChildren.delete(element)
       onlyIf(pending.delete(element), () => element.removeAttribute("data-router-render"))
@@ -163,22 +165,18 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   }
 
   /** The element to reconcile: the one there, if it is the same kind and namespace. */
-  const elementFor = (at: Option.Option<Node>, next: ElementDescription): HTMLElement => {
+  const elementFor = (at: Option.Option<Node>, next: ElementDescription): Element => {
     const candidate = elementOf(at)
     const same = (name: string) => Option.getOrNull(attribute(candidate, name)) === Option.getOrNull(said(next, name))
     const sameControl = !controls.has(next.tag) || ["name", "type", "form"].every(same)
     const sameNs = (el: Element) => (next.ns === "svg") === (el.namespaceURI === SVG_NS)
     return Option.getOrElse(
       Option.filter(candidate, (element) => element.localName === next.tag && sameNs(element) && sameControl && same("data-router-region")),
-      () =>
-        Bool.match(next.ns === "svg", {
-          onTrue: () => document.createElementNS(SVG_NS, next.tag) as unknown as HTMLElement,
-          onFalse: () => document.createElement(next.tag),
-        }),
+      () => next.ns === "svg" ? document.createElementNS(SVG_NS, next.tag) : document.createElement(next.tag),
     )
   }
 
-  const element = (at: Option.Option<Node>, next: ElementDescription): HTMLElement => {
+  const element = (at: Option.Option<Node>, next: ElementDescription): Element => {
     const element = elementFor(at, next)
     if (next.preserveChildren === true) return element
     const old = previousElement(element)
@@ -195,7 +193,8 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
 
   /** Brings `element` to `next`: its attributes, what the user typed, its children,
    * its ref and its listeners. */
-  const patch = (element: HTMLElement, old: Option.Option<ElementDescription>, next: ElementDescription, state: Option.Option<string>, loading: boolean): HTMLElement => {
+  const patch = (element: Element, old: Option.Option<ElementDescription>, next: ElementDescription, state: Option.Option<string>, loading: boolean): Element => {
+    inspection?.recordPatch()
     onlyIf(Option.isSome(state) && !loading, () => {
       pending.delete(element)
       element.removeAttribute("data-router-render")
@@ -232,13 +231,24 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     // it is described again.
     onlyIf(next.live !== undefined || live.has(element), () => live.follow(element, Option.fromNullishOr(next.live)))
     const oldOn = Option.match(old, { onNone: () => ({}), onSome: (was) => was.on })
-    for (const [name, handler] of Object.entries(oldOn).filter(([event, was]) => was !== next.on[event])) element.removeEventListener(name, listenerOf(handler))
-    for (const [name, handler] of Object.entries(next.on).filter(([event, now]) => now !== Reflect.get(oldOn, event))) element.addEventListener(name, listenerOf(handler))
-    if (isInspectionEnabled()) {
+    for (const [name, handler] of Object.entries(oldOn)) {
+      if (handler === next.on[name]) continue
+      element.removeEventListener(name, listenerOf(handler))
+      inspection?.recordListenerChange()
+    }
+    for (const [name, handler] of Object.entries(next.on)) {
+      if (handler === Reflect.get(oldOn, name)) continue
+      element.addEventListener(name, listenerOf(handler))
+      inspection?.recordListenerChange()
+    }
+    if (inspection) {
       Option.match(Option.fromUndefinedOr(componentDescriptionMeta.get(next)), {
-        onNone: () => {},
+        onNone: () => inspection.unregisterComponent(element),
         onSome: (meta) => {
-          registerComponent(element, {
+          const current = () => Option.exists(previousElement(element),
+            (description) => componentDescriptionMeta.get(description)?.getProps === meta.getProps)
+          inspection.registerComponent(element, {
+            name: meta.name,
             uses: meta.uses,
             getProps: meta.getProps,
             getOriginalProps: meta.getOriginalProps,
@@ -246,8 +256,9 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
             setProps: meta.setProps,
             resetProps: meta.resetProps,
             getFollows: meta.getFollows,
-            setFollow: meta.setFollow,
+            setFollow: (name, value) => current() ? meta.setFollow(name, value) : Effect.void,
             redraw: () => {
+              if (!current()) return
               drawAgain(element, { follows: [], again: meta.again })
               flush()
             },
@@ -255,9 +266,9 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
         },
       })
       Option.match(Option.fromUndefinedOr(templateDescriptionMeta.get(next)), {
-        onNone: () => {},
+        onNone: () => inspection.unregisterTemplate(element),
         onSome: (meta) => {
-          registerTemplate(element, {
+          inspection.registerTemplate(element, {
             routeId: meta.routeId,
             getData: meta.getData,
             getOriginalData: meta.getOriginalData,
@@ -267,6 +278,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
             getParams: meta.getParams,
             getSearch: meta.getSearch,
             redraw: () => {
+              if (!Option.exists(previousElement(element), (description) => templateDescriptionMeta.get(description)?.getData === meta.getData)) return
               drawAgain(element, { follows: [], again: meta.again })
               flush()
             },
@@ -274,13 +286,15 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
         },
       })
       Option.match(next.ref, {
-        onNone: () => {},
+        onNone: () => inspection.unregisterRef(element),
         onSome: (bound) => {
-          registerRef(element, {
+          const isActive = (): boolean => bindings.has(element) && Option.isSome(inspection.getRefById(handle.id)) &&
+            Option.exists(previousElement(element), (description) => sameRef(next.ref, description.ref))
+          const handle = inspection.registerRef(element, {
             capture: bound.capture,
-            isActive: () => bindings.has(element),
+            isActive,
             remount: () => {
-              releaseBinding(element)
+              if (!isActive()) return
               bindRef(element, Option.none(), Option.some(bound))
               flush()
             },
@@ -288,9 +302,13 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
         },
       })
       Option.match(Option.fromUndefinedOr(regionDescriptionMeta.get(next)), {
-        onNone: () => {},
+        onNone: () => {
+          inspection.unregisterRegion(element)
+          regionOverrides.delete(element)
+        },
         onSome: (meta) => {
           const applyMode = (mode: RegionOverrideMode) => {
+            if (!Option.exists(previousElement(element), (description) => regionDescriptionMeta.get(description) === meta)) return
             Bool.match(mode === "live", {
               onTrue: () => { regionOverrides.delete(element) },
               onFalse: () => { regionOverrides.set(element, mode) },
@@ -305,7 +323,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
               },
             })
           }
-          registerRegion(element, {
+          inspection.registerRegion(element, {
             regionId: meta.regionId,
             name: meta.name,
             getRealState: () => meta.realState,
@@ -323,23 +341,39 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   }
 
   /** A ref whose definition or capture changed ends the one before and mounts once placed. */
-  const bindRef = (element: HTMLElement, was: Option.Option<Ref>, next: Option.Option<Ref>) => {
+  const bindRef = (element: Element, was: Option.Option<Ref>, next: Option.Option<Ref>) => {
     onlyIf(!sameRef(was, next), () => {
       releaseBinding(element)
       for (const ref of Option.toArray(next)) {
         const lifetime = new AbortController()
-        const scope = Scope.makeUnsafe()
-        bindings.set(element, { lifetime, scope })
+        bindings.set(element, lifetime)
+        // Count binding changes in the synchronous draw, even if this ref
+        // must wait for an older scope's asynchronous release before running.
+        inspection?.recordRefChange()
         queued.push(() => onlyIf(!lifetime.signal.aborted, () => {
           const tools = Option.match(Option.fromNullishOr(props[withLifetime]), {
             onNone: () => props,
             onSome: (scoped) => scoped(lifetime.signal),
           })
-          const job = ref.run(element, tools, lifetime.signal).pipe(
-            Effect.provide(props.services),
-            Effect.provideService(Scope.Scope, scope),
-          )
-          tools.run(job)
+          // The outlet supervises this whole fiber, including asynchronous releases.
+          // A quick A -> B -> C must still wait for A if B ends before mounting.
+          tools.run(Effect.gen(function*() {
+            const before = refFibers.get(element)
+            const fiber = yield* Effect.fiber
+            refFibers.set(element, fiber)
+            fiber.addObserver(() => {
+              if (refFibers.get(element) === fiber) refFibers.delete(element)
+            })
+            if (before !== undefined) yield* Effect.uninterruptible(Fiber.await(before))
+            if (lifetime.signal.aborted) return
+            // ClientNeeds is checked by WebRouter for this level before the
+            // description erases its specific ref and the level's context.
+            const services = props.services as Context.Context<unknown>
+            yield* Effect.scoped(Effect.andThen(
+              Effect.provide(ref.run(element, tools, lifetime.signal), services),
+              aborted(lifetime.signal),
+            ))
+          }))
         }))
       }
     })
@@ -353,7 +387,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
 
   /** Puts the wanted children in place, reusing keyed ones wherever they are and the
    * rest where they stand; what is left over goes. */
-  function placeChildren(parent: HTMLElement, wanted: ReadonlyArray<Description>) {
+  function placeChildren(parent: Element, wanted: ReadonlyArray<Description>) {
     // If the server patched this region while the client was running, release the detached fallback.
     for (const node of (knownChildren.get(parent) ?? []).filter((one) => one.parentNode !== parent)) retire(node)
     // A view can have several matching outlet marks. Adopt those nodes in document

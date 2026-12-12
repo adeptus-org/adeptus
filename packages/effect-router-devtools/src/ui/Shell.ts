@@ -1,74 +1,154 @@
-import { Boolean as Bool, Effect, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Match, Option, String as Str, SubscriptionRef } from "effect"
+import { exportJournal } from "./ExportJournal"
 import { Page } from "effect-router/web"
-import { Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "effect-router-ui"
+import { Dialog, Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "effect-router-ui"
 import { analyzeSession } from "../Advisor"
 import { DevtoolsStore } from "../Store"
-import type { TabId } from "../Store"
+import type { NetworkProfile, TabId } from "../Store"
+import { InstancesTab } from "./Instances"
+import { inspectionTools } from "./InspectionTools"
 import { CommandPalette } from "./CommandPalette"
+import { htmlElement, isInput } from "./DomTargets"
 import { RightInspectorPane } from "./ElementInspector"
 import { svgIcon } from "./Icons"
 import type { IconName } from "./Icons"
 import { AgentTab, CacheTab, LabTab, RoutesTab } from "./SecondaryTabs"
-import { ScrubberBar, TimelineView } from "./TimelineView"
+import { ScrubberBar } from "./ScrubberBar"
+import { TimelineView } from "./TimelineView"
 
 const MAIN_TABS: ReadonlyArray<{ readonly id: TabId; readonly label: string; readonly icon: IconName }> = [
   { id: "timeline", label: "Timeline", icon: "timeline" },
   { id: "cache", label: "Cache", icon: "cache" },
   { id: "lab", label: "Lab", icon: "lab" },
   { id: "routes", label: "Routes", icon: "routes" },
+  { id: "instances", label: "Instances", icon: "instances" },
   { id: "agent", label: "Agent", icon: "agent" },
 ]
+
+const networkBadge: Record<NetworkProfile, string> = {
+  off: "",
+  "fast-3g": "3G",
+  "slow-3g": "3G",
+  offline: "OFFLINE",
+}
+
+const findingCount = (count: number, label: string) =>
+  Bool.match(count === 1, { onTrue: () => `1 ${label}`, onFalse: () => `${count} ${label}s` })
+
+const originHost = Option.liftThrowable((origin: string) => new URL(origin).host)
+
+// Keep journal updates out of the header controls, especially a URL being edited.
+const AdvisorButton = Page.component(
+  {
+    uses: { store: DevtoolsStore },
+    follows: ({ store }) => ({
+      rawEvents: store.rawEvents,
+      snapshot: store.snapshot,
+      advisorOpen: store.advisorOpen,
+      dismissedFindings: store.dismissedFindings,
+    }),
+  },
+  (_props: {}, { store }, ui, { rawEvents, snapshot, advisorOpen, dismissedFindings }) => {
+    const findings = analyzeSession(rawEvents, snapshot).filter((f) => !dismissedFindings.has(f.id))
+    const problems = findings.filter((f) => f.severity === "problem").length
+    const suggestions = findings.length - problems
+    const { tone, text } = Match.value({ problems, suggestions }).pipe(
+      Match.when({ problems: 0, suggestions: 0 }, () => ({ tone: "good", text: "All clear" })),
+      Match.when({ problems: 0 }, () => ({ tone: "warn", text: findingCount(suggestions, "suggestion") })),
+      Match.orElse(() => ({
+        tone: "bad",
+        text: [findingCount(problems, "problem"), suggestions].filter(Boolean).join(" · "),
+      })),
+    )
+    return ui.el(
+      "button",
+      {
+        class: ["adv-pill", tone, advisorOpen && "open"].filter(Boolean).join(" "),
+        type: "button",
+        title: "Toggle Advisor diagnostics",
+        "aria-pressed": String(advisorOpen),
+        on: {
+          click: () => {
+            store.mainTabs.instance.api.setValue("timeline")
+            return SubscriptionRef.update(store.advisorOpen, (v) => !v)
+          },
+        },
+      },
+      text,
+    )
+  },
+)
+
+const PaletteTrigger = Page.component(
+  {
+    uses: { store: DevtoolsStore },
+    follows: ({ store }) => ({ dialog: store.paletteDialog.tick }),
+  },
+  (_props: {}, { store }, ui) =>
+    Dialog.Trigger(
+      ui,
+      store.paletteDialog,
+      {
+        attrs: {
+          class: "icon-btn kbd-btn",
+          title: "Command palette (⌘K)",
+          "aria-label": "Open command palette",
+          "aria-keyshortcuts": "Control+k Meta+k",
+        },
+      },
+      "⌘K",
+    ),
+)
+
+const RecordingButton = Page.component(
+  {
+    uses: { store: DevtoolsStore },
+    follows: ({ store }) => ({ entries: store.entries, paused: store.paused }),
+  },
+  (_props: {}, { store }, ui, { entries, paused }) => {
+    const popout = store.mode === "popout"
+    const label = Match.value({ paused, popout }).pipe(
+      Match.when({ paused: true }, () => "Paused ·"),
+      Match.when({ popout: true }, () => "Recording ·"),
+      Match.orElse(() => "●"),
+    )
+    return ui.el(
+      "button",
+      {
+        class: Bool.match(paused, { onTrue: () => "rec-pill paused", onFalse: () => "rec-pill" }),
+        type: "button",
+        on: { click: () => SubscriptionRef.update(store.paused, (v) => !v) },
+      },
+      ui.when(popout, () => ui.el("span", { class: "rec-dot", "aria-hidden": "true" })),
+      `${label} ${entries.length}`,
+    )
+  },
+)
 
 /** Top chrome bar in Pop-out mode (tab switcher with `Switch`, URL bar, Picker, Recording, Dock back). */
 const PopoutTopBar = Page.component(
   {
     uses: { store: DevtoolsStore },
     follows: ({ store }) => ({
-      entries: store.entries,
-      rawEvents: store.rawEvents,
       snapshot: store.snapshot,
-      paused: store.paused,
       popoutTabs: store.popoutTabs,
       networkProfile: store.networkProfile,
-      advisorOpen: store.advisorOpen,
-      dismissedFindings: store.dismissedFindings,
+      toolbarTick: store.topToolbar.tick,
       popoverTick: store.tabPopover.tick,
       followTick: store.followSwitch.tick,
     }),
   },
-  (_props: {}, { store }, ui, { entries, rawEvents, snapshot, paused, popoutTabs, networkProfile, advisorOpen, dismissedFindings }) => {
-    const findings = analyzeSession(rawEvents, snapshot).filter((f) => !dismissedFindings.has(f.id))
-    const problems = findings.filter((f) => f.severity === "problem").length
-    const suggestions = findings.length - problems
-    const advisorCls = problems > 0 ? "adv-pill bad" : suggestions > 0 ? "adv-pill warn" : "adv-pill good"
-    const advisorText = problems > 0
-      ? `${problems} problem${problems > 1 ? "s" : ""}${suggestions > 0 ? ` · ${suggestions}` : ""}`
-      : suggestions > 0
-      ? `${suggestions} suggestion${suggestions > 1 ? "s" : ""}`
-      : "All clear"
-    const activeTabInfo = popoutTabs.tabs.find((t) => t.tabId === popoutTabs.selectedTabId)
+  (_props: {}, { store }, ui, { snapshot, popoutTabs, networkProfile }) => {
+    const selected = popoutTabs.tabs.findIndex((t) => t.tabId === popoutTabs.selectedTabId)
+    const activeTabInfo = popoutTabs.tabs[selected]
     const tabTitle = activeTabInfo?.title ?? "Waiting for app tab…"
-    const tabOrigin = (() => {
-      if (!activeTabInfo?.origin) return ""
-      try { return new URL(activeTabInfo.origin).host } catch { return activeTabInfo.origin }
-    })()
-    const tabCountTxt = popoutTabs.tabs.length > 0
-      ? `tab ${Math.max(1, popoutTabs.tabs.findIndex((t) => t.tabId === popoutTabs.selectedTabId) + 1)} of ${popoutTabs.tabs.length}`
-      : "no tabs"
+    const origin = activeTabInfo?.origin ?? ""
+    const tabOrigin = Option.getOrElse(originHost(origin), () => origin)
+    const tabCountTxt = Arr.match(popoutTabs.tabs, {
+      onEmpty: () => "no tabs",
+      onNonEmpty: (tabs) => `tab ${Math.max(1, selected + 1)} of ${tabs.length}`,
+    })
     const currentHref = snapshot?.href ?? activeTabInfo?.href ?? "/"
-
-    const exportJson = (ev: MouseEvent) => {
-      const doc = (ev.currentTarget as HTMLElement).ownerDocument
-      store.controls.recording((json) => {
-        const blob = new Blob([json], { type: "application/json" })
-        const url = URL.createObjectURL(blob)
-        const a = doc.createElement("a")
-        a.href = url
-        a.download = `effect-router-trace-${Date.now()}.json`
-        a.click()
-        URL.revokeObjectURL(url)
-      })
-    }
 
     return ui.el(
       "header",
@@ -82,7 +162,9 @@ const PopoutTopBar = Page.component(
           ui,
           store.tabPopover,
           { attrs: { class: "tab-picker-btn" } },
-          ui.el("span", { class: popoutTabs.connected ? "dot-live" : "dot-lost" }),
+          ui.el("span", {
+            class: Bool.match(popoutTabs.connected, { onTrue: () => "dot-live", onFalse: () => "dot-lost" }),
+          }),
           ui.el("span", { class: "tp-title" }, tabTitle),
           ui.when(tabOrigin.length > 0, () => ui.el("span", { class: "meta-txt" }, tabOrigin)),
           ui.el("span", { class: "meta-txt" }, `· ${tabCountTxt}`),
@@ -94,11 +176,11 @@ const PopoutTopBar = Page.component(
           { attrs: { class: "tab-menu" } },
           ...popoutTabs.tabs.map((t) => {
             const isSel = t.tabId === popoutTabs.selectedTabId
-            const statusText = t.focused ? "live" : "idle"
+            const statusText = Bool.match(t.focused, { onTrue: () => "live", onFalse: () => "idle" })
             return ui.el(
               "button",
               {
-                class: isSel ? "tab-menu-item active" : "tab-menu-item",
+                class: Bool.match(isSel, { onTrue: () => "tab-menu-item active", onFalse: () => "tab-menu-item" }),
                 type: "button",
                 on: {
                   click: () => {
@@ -107,7 +189,7 @@ const PopoutTopBar = Page.component(
                   },
                 },
               },
-              ui.el("span", { class: t.focused ? "dot-live" : "dot-idle" }),
+              ui.el("span", { class: `dot-${statusText}` }),
               ui.el(
                 "div",
                 { class: "tm-info" },
@@ -131,7 +213,7 @@ const PopoutTopBar = Page.component(
             Switch.Root(
               ui,
               store.followSwitch,
-              { attrs: { class: "ui-switch", style: "margin-left:auto" } },
+              { attrs: { class: "ui-switch", "aria-label": "Follow the focused tab", style: "margin-left:auto" } },
               Switch.Thumb(ui, store.followSwitch),
             ),
           ),
@@ -141,9 +223,33 @@ const PopoutTopBar = Page.component(
         ui,
         store.topToolbar,
         { attrs: { class: "head-actions", "aria-label": "Navigation actions" } },
-        Toolbar.Button(ui, store.topToolbar, { attrs: { class: "icon-btn", title: "Back", on: { click: () => store.controls.back?.() } } }, svgIcon(ui, "back", 14)),
-        Toolbar.Button(ui, store.topToolbar, { attrs: { class: "icon-btn", title: "Forward", on: { click: () => store.controls.forward?.() } } }, svgIcon(ui, "forward", 14)),
-        Toolbar.Button(ui, store.topToolbar, { attrs: { class: "icon-btn", title: "Reload", on: { click: () => store.controls.reload() } } }, svgIcon(ui, "refresh", 14)),
+        Toolbar.Button(
+          ui,
+          store.topToolbar,
+          {
+            slotProps: { id: "back" },
+            attrs: { class: "icon-btn", title: "Back", on: { click: () => store.controls.back?.() } },
+          },
+          svgIcon(ui, "back", 14),
+        ),
+        Toolbar.Button(
+          ui,
+          store.topToolbar,
+          {
+            slotProps: { id: "forward" },
+            attrs: { class: "icon-btn", title: "Forward", on: { click: () => store.controls.forward?.() } },
+          },
+          svgIcon(ui, "forward", 14),
+        ),
+        Toolbar.Button(
+          ui,
+          store.topToolbar,
+          {
+            slotProps: { id: "reload" },
+            attrs: { class: "icon-btn", title: "Reload", on: { click: () => store.controls.reload() } },
+          },
+          svgIcon(ui, "refresh", 14),
+        ),
       ),
       ui.el(
         "div",
@@ -151,27 +257,22 @@ const PopoutTopBar = Page.component(
         ui.el("span", { class: "url-icon" }, svgIcon(ui, "navigate", 13)),
         ui.el("input", {
           value: currentHref,
+          "aria-label": "Application URL",
           placeholder: "/path to navigate…",
           on: {
             keydown: (e) => {
-              if (e.key !== "Enter") return
-              const val = (e.currentTarget as HTMLInputElement).value.trim()
-              if (val) store.controls.navigate?.(val)
+              const destination = Option.liftPredicate(e.currentTarget, isInput).pipe(
+                Option.filter(() => e.key === "Enter"),
+                Option.map((input) => input.value.trim()),
+                Option.filter(Str.isNonEmpty),
+              )
+              for (const href of Option.toArray(destination)) store.controls.navigate?.(href)
             },
           },
         }),
         ui.el("span", { class: "hint" }, "↵ navigate the app"),
       ),
-      ui.el(
-        "button",
-        {
-          class: advisorOpen ? `${advisorCls} open` : advisorCls,
-          type: "button",
-          title: "Toggle Advisor diagnostics",
-          on: { click: () => SubscriptionRef.update(store.advisorOpen, (v) => !v) },
-        },
-        advisorText,
-      ),
+      AdvisorButton(ui, {}),
       ui.when(networkProfile !== "off", () =>
         ui.el(
           "button",
@@ -179,37 +280,28 @@ const PopoutTopBar = Page.component(
             class: "pill-warn net-badge",
             type: "button",
             title: "Active network profile — click to open Lab",
-            on: { click: () => { store.mainTabs.instance.api.setValue("lab") } },
+            on: {
+              click: () => {
+                store.mainTabs.instance.api.setValue("lab")
+              },
+            },
           },
-          networkProfile === "offline" ? "OFFLINE" : "3G",
-        )),
-      ui.el(
-        "button",
-        {
-          class: "icon-btn kbd-btn",
-          type: "button",
-          title: "Command palette (⌘K)",
-          on: { click: () => SubscriptionRef.set(store.paletteOpen, true) },
-        },
-        "⌘K",
+          networkBadge[networkProfile],
+        ),
       ),
-      ui.el(
-        "button",
-        {
-          class: paused ? "rec-pill paused" : "rec-pill",
-          type: "button",
-          on: { click: () => SubscriptionRef.update(store.paused, (v) => !v) },
-        },
-        ui.el("span", { class: "rec-dot", "aria-hidden": "true" }),
-        paused ? `Paused · ${entries.length}` : `Recording · ${entries.length}`,
-      ),
+      PaletteTrigger(ui, {}),
+      RecordingButton(ui, {}),
       ui.el(
         "button",
         {
           class: "icon-btn",
           type: "button",
           title: "Open Chaos Lab",
-          on: { click: () => { store.mainTabs.instance.api.setValue("lab") } },
+          on: {
+            click: () => {
+              store.mainTabs.instance.api.setValue("lab")
+            },
+          },
         },
         svgIcon(ui, "lab", 14),
       ),
@@ -219,7 +311,7 @@ const PopoutTopBar = Page.component(
           class: "icon-btn",
           type: "button",
           title: "Export trace JSON",
-          on: { click: (ev) => exportJson(ev) },
+          on: { click: (ev) => exportJournal(store,ev.currentTarget) },
         },
         svgIcon(ui, "download", 14),
       ),
@@ -242,46 +334,19 @@ const DockedHeader = Page.component(
   {
     uses: { store: DevtoolsStore },
     follows: ({ store }) => ({
-      entries: store.entries,
-      rawEvents: store.rawEvents,
-      snapshot: store.snapshot,
-      paused: store.paused,
       picking: store.picking,
       xrayActive: store.xrayActive,
+      toolbarTick: store.topToolbar.tick,
       networkProfile: store.networkProfile,
-      advisorOpen: store.advisorOpen,
-      dismissedFindings: store.dismissedFindings,
     }),
   },
-  (_props: {}, { store }, ui, { entries, rawEvents, snapshot, paused, picking, xrayActive, networkProfile, advisorOpen, dismissedFindings }) => {
-    const findings = analyzeSession(rawEvents, snapshot).filter((f) => !dismissedFindings.has(f.id))
-    const problems = findings.filter((f) => f.severity === "problem").length
-    const suggestions = findings.length - problems
-    const advisorCls = problems > 0 ? "adv-pill bad" : suggestions > 0 ? "adv-pill warn" : "adv-pill good"
-    const advisorText = problems > 0
-      ? `${problems} problem${problems > 1 ? "s" : ""}`
-      : suggestions > 0
-      ? `${suggestions} suggestion${suggestions > 1 ? "s" : ""}`
-      : "All clear"
+  (_props: {}, { store }, ui, { picking, xrayActive, networkProfile }) => {
     return ui.el(
       "header",
       { class: "head" },
       ui.el("span", { class: "brand-icon" }, svgIcon(ui, "routes", 14)),
-      ui.el(
-        "div",
-        { class: "title-wrap" },
-        ui.el("span", { class: "title" }, "Router devtools"),
-      ),
-      ui.el(
-        "button",
-        {
-          class: advisorOpen ? `${advisorCls} open` : advisorCls,
-          type: "button",
-          title: "Toggle Advisor diagnostics",
-          on: { click: () => SubscriptionRef.update(store.advisorOpen, (v) => !v) },
-        },
-        advisorText,
-      ),
+      ui.el("div", { class: "title-wrap" }, ui.el("span", { class: "title" }, "Router devtools")),
+      AdvisorButton(ui, {}),
       ui.when(networkProfile !== "off", () =>
         ui.el(
           "button",
@@ -289,78 +354,28 @@ const DockedHeader = Page.component(
             class: "pill-warn net-badge",
             type: "button",
             title: "Active network profile — click to open Lab",
-            on: { click: () => { store.mainTabs.instance.api.setValue("lab") } },
+            on: {
+              click: () => {
+                store.mainTabs.instance.api.setValue("lab")
+              },
+            },
           },
-          networkProfile === "offline" ? "OFFLINE" : "3G",
-        )),
-      ui.el(
-        "button",
-        {
-          class: "icon-btn kbd-btn",
-          type: "button",
-          title: "Command palette (⌘K)",
-          on: { click: () => SubscriptionRef.set(store.paletteOpen, true) },
-        },
-        "⌘K",
+          networkBadge[networkProfile],
+        ),
       ),
-      ui.el(
-        "button",
-        {
-          class: paused ? "rec-pill paused" : "rec-pill",
-          type: "button",
-          on: { click: () => SubscriptionRef.update(store.paused, (v) => !v) },
-        },
-        paused ? `Paused · ${entries.length}` : `● ${entries.length}`,
-      ),
+      PaletteTrigger(ui, {}),
+      RecordingButton(ui, {}),
       Toolbar.Root(
         ui,
         store.topToolbar,
         { attrs: { class: "head-actions", "aria-label": "DevTools actions" } },
-        ui.when(store.controls.togglePick !== undefined, () =>
-          Toolbar.Button(
-            ui,
-            store.topToolbar,
-            {
-              attrs: {
-                class: picking ? "icon-btn on" : "icon-btn",
-                title: picking ? "Cancel element picker" : "Pick element on page",
-                on: {
-                  click: () =>
-                    Effect.gen(function*() {
-                      const next = !(yield* SubscriptionRef.get(store.picking))
-                      yield* SubscriptionRef.set(store.picking, next)
-                      store.controls.togglePick?.(next)
-                    }),
-                },
-              },
-            },
-            svgIcon(ui, "target", 14),
-          )),
-        ui.when(store.controls.toggleXray !== undefined, () =>
-          Toolbar.Button(
-            ui,
-            store.topToolbar,
-            {
-              attrs: {
-                class: xrayActive ? "icon-btn on" : "icon-btn",
-                title: xrayActive ? "Hide In-App X-Ray Overlay" : "Show In-App X-Ray & Redraw Heatmap",
-                on: {
-                  click: () =>
-                    Effect.gen(function*() {
-                      const next = !(yield* SubscriptionRef.get(store.xrayActive))
-                      yield* SubscriptionRef.set(store.xrayActive, next)
-                      store.controls.toggleXray?.(next)
-                    }),
-                },
-              },
-            },
-            svgIcon(ui, "layers", 14),
-          )),
+        inspectionTools(ui, store, picking, xrayActive),
         ui.when(store.controls.popout !== undefined, () =>
           Toolbar.Button(
             ui,
             store.topToolbar,
             {
+              slotProps: { id: "popout" },
               attrs: {
                 class: "icon-btn",
                 title: "Pop out to separate window",
@@ -368,11 +383,13 @@ const DockedHeader = Page.component(
               },
             },
             svgIcon(ui, "popout", 14),
-          )),
+          ),
+        ),
         Toolbar.Button(
           ui,
           store.topToolbar,
           {
+            slotProps: { id: "close" },
             attrs: {
               class: "icon-btn",
               title: "Close drawer",
@@ -386,198 +403,166 @@ const DockedHeader = Page.component(
   },
 )
 
-/** Main workspace body powered by `effect-router-ui` `Tabs`. */
-const WorkspaceTabs = Page.component(
+const workspaceClasses = {
+  popout: { wrap: "ui-tabs-list-rail", list: "rail-tabs", tab: "rail-btn", badge: "rail-badge" },
+  docked: { wrap: "dock-tabs", list: "ui-tabs-list-dock", tab: "tab", badge: "cnt warn" },
+}
+
+const WorkspaceBar = Page.component(
   {
     uses: { store: DevtoolsStore },
     follows: ({ store }) => ({
+      mainTabTick: store.mainTabs.tick,
       snapshot: store.snapshot,
       picking: store.picking,
-      tabTick: store.mainTabs.tick,
+      xrayActive: store.xrayActive,
     }),
   },
-  (_props: {}, { store }, ui, { snapshot, picking }) => {
+  (_props: {}, { store }, ui, { snapshot, picking, xrayActive }) => {
     const isPopout = store.mode === "popout"
-    const activeTab = (store.mainTabs.instance.api.getValue() ?? "timeline") as TabId
+    const activeTab = store.mainTabs.instance.api.getValue() ?? "timeline"
+    const classes = workspaceClasses[store.mode]
     const labCount = (snapshot?.rules.length ?? 0) + (snapshot?.held.length ?? 0)
 
-    return Tabs.Root(
-      ui,
-      store.mainTabs,
-      { attrs: { class: Bool.match(isPopout, { onTrue: () => "ui-tabs-root", onFalse: () => "ui-tabs-root docked" }) } },
+    return ui.el(
+      "div",
+      { class: classes.wrap },
       Tabs.List(
         ui,
         store.mainTabs,
         {
           attrs: {
-            class: Bool.match(isPopout, { onTrue: () => "ui-tabs-list-rail", onFalse: () => "ui-tabs-list-dock" }),
+            class: classes.list,
             "aria-label": "DevTools sections",
           },
         },
         ...MAIN_TABS.map((t) => {
-          const badge = t.id === "lab" ? labCount : 0
           return Tabs.Tab(
             ui,
             store.mainTabs,
             {
               slotProps: { value: t.id },
               attrs: {
-                class: Bool.match(isPopout, {
-                  onTrue: () => (activeTab === t.id ? "rail-btn on" : "rail-btn"),
-                  onFalse: () => (activeTab === t.id ? "tab on" : "tab"),
+                class: Bool.match(activeTab === t.id, {
+                  onTrue: () => `${classes.tab} on`,
+                  onFalse: () => classes.tab,
                 }),
               },
             },
-            ui.when(isPopout, () => svgIcon(ui, t.icon, 16)),
+            ui.when(isPopout, () => svgIcon(ui, t.icon, 19)),
             ui.el("span", {}, t.label),
-            ui.when(badge > 0, () => ui.el("span", { class: isPopout ? "rail-badge" : "cnt warn" }, String(badge))),
+            ui.when(t.id === "lab" && labCount > 0, () => ui.el("span", { class: classes.badge }, String(labCount))),
           )
         }),
-        ui.when(isPopout && store.controls.togglePick !== undefined, () =>
-          ui.fragment(
-            ui.el("div", { class: "rail-sep", "aria-hidden": "true" }),
-            ui.el(
-              "button",
-              {
-                class: picking ? "rail-btn pick-on" : "rail-btn",
-                type: "button",
-                title: picking ? "Cancel element picker" : "Pick element in app tab",
-                on: {
-                  click: () =>
-                    Effect.gen(function*() {
-                      const next = !(yield* SubscriptionRef.get(store.picking))
-                      yield* SubscriptionRef.set(store.picking, next)
-                      store.controls.togglePick?.(next)
-                    }),
-                },
-              },
-              svgIcon(ui, "target", 16),
-              ui.el("span", {}, "Pick"),
-            ),
-          )),
         ui.when(!isPopout, () => Tabs.Indicator(ui, store.mainTabs, { attrs: { class: "tab-ink" } })),
       ),
+      ui.when(isPopout, () => inspectionTools(ui, store, picking, xrayActive)),
+    )
+  },
+)
+
+/** Inactive tabs keep their ARIA targets, but no content or subscriptions. */
+const WorkspaceTabs = Page.component(
+  {
+    uses: { store: DevtoolsStore },
+    follows: ({ store }) => ({ tabTick: store.mainTabs.tick }),
+  },
+  (_props: {}, { store }, ui) => {
+    const isPopout = store.mode === "popout"
+    const activeTab = store.mainTabs.instance.api.getValue() ?? "timeline"
+    return Tabs.Root(
+      ui,
+      store.mainTabs,
+      {
+        attrs: { class: Bool.match(isPopout, { onTrue: () => "ui-tabs-root", onFalse: () => "ui-tabs-root docked" }) },
+      },
+      WorkspaceBar(ui, {}),
       Tabs.Panel(
         ui,
         store.mainTabs,
         { slotProps: { value: "timeline" }, attrs: { class: "ui-tab-panel" } },
-        Bool.match(isPopout, {
-          onTrue: () =>
-            Resizable.Root(
-              ui,
-              store.splitPane,
-              { attrs: { class: "ui-split" } },
-              Resizable.Panel(
+        ui.when(activeTab === "timeline", () =>
+          Bool.match(isPopout, {
+            onTrue: () =>
+              Resizable.Root(
                 ui,
                 store.splitPane,
-                { slotProps: { id: "timeline", defaultSize: 68, minSize: 40 }, attrs: { class: "ui-split-panel" } },
-                TimelineView(ui, {}),
-              ),
-              Resizable.Handle(
-                ui,
-                store.splitPane,
-                {
+                { attrs: { class: "ui-split" } },
+                Resizable.Panel(
+                  ui,
+                  store.splitPane,
+                  { slotProps: { id: "timeline", defaultSize: 75, minSize: 40 }, attrs: { class: "ui-split-panel" } },
+                  TimelineView(ui, {}),
+                ),
+                Resizable.Handle(ui, store.splitPane, {
                   slotProps: { id: "split-handle" },
                   attrs: {
                     class: "ui-split-handle",
                     title: "Drag to resize inspector",
-                    on: {
-                      pointerdown: (e) => {
-                        if (e.button !== 0) return
-                        e.preventDefault()
-                        const handleEl = e.currentTarget as HTMLElement
-                        const splitEl = handleEl.parentElement
-                        if (!splitEl) return
-                        const sheet = handleEl.closest(".sheet")
-                        const win = handleEl.ownerDocument.defaultView ?? window
-                        const leftPanel = handleEl.previousElementSibling as HTMLElement | null
-                        const rightPanel = handleEl.nextElementSibling as HTMLElement | null
-                        handleEl.setAttribute("data-dragging", "")
-                        sheet?.classList.add("scrubbing")
-                        const onMove = (ev: PointerEvent) => {
-                          const rect = splitEl.getBoundingClientRect()
-                          if (rect.width <= 0) return
-                          const raw = ((ev.clientX - rect.left) / rect.width) * 100
-                          const leftPct = Math.min(82, Math.max(30, raw))
-                          const rightPct = 100 - leftPct
-                          leftPanel?.style.setProperty("--resizable-panel-size", `${leftPct}%`)
-                          rightPanel?.style.setProperty("--resizable-panel-size", `${rightPct}%`)
-                          store.splitPane.instance.api.setLayout([leftPct, rightPct])
-                        }
-                        const onUp = () => {
-                          handleEl.removeAttribute("data-dragging")
-                          sheet?.classList.remove("scrubbing")
-                          win.removeEventListener("pointermove", onMove)
-                          win.removeEventListener("pointerup", onUp)
-                          win.removeEventListener("pointercancel", onUp)
-                        }
-                        win.addEventListener("pointermove", onMove)
-                        win.addEventListener("pointerup", onUp)
-                        win.addEventListener("pointercancel", onUp)
-                      },
-                    },
+                    "aria-label": "Resize inspector",
                   },
-                },
+                }),
+                Resizable.Panel(
+                  ui,
+                  store.splitPane,
+                  { slotProps: { id: "inspector", defaultSize: 25, minSize: 22 }, attrs: { class: "ui-split-panel" } },
+                  RightInspectorPane(ui, {}),
+                ),
               ),
-              Resizable.Panel(
-                ui,
-                store.splitPane,
-                { slotProps: { id: "inspector", defaultSize: 32, minSize: 22 }, attrs: { class: "ui-split-panel" } },
-                RightInspectorPane(ui, {}),
-              ),
-            ),
-          onFalse: () => TimelineView(ui, {}),
-        }),
+            onFalse: () => TimelineView(ui, {}),
+          }),
+        ),
       ),
       Tabs.Panel(
         ui,
         store.mainTabs,
         { slotProps: { value: "cache" }, attrs: { class: "ui-tab-panel col", style: "overflow:auto" } },
-        CacheTab(ui, {}),
+        ui.when(activeTab === "cache", () => CacheTab(ui, {})),
       ),
       Tabs.Panel(
         ui,
         store.mainTabs,
         { slotProps: { value: "lab" }, attrs: { class: "ui-tab-panel col", style: "overflow:auto" } },
-        LabTab(ui, {}),
+        ui.when(activeTab === "lab", () => LabTab(ui, {})),
       ),
       Tabs.Panel(
         ui,
         store.mainTabs,
         { slotProps: { value: "routes" }, attrs: { class: "ui-tab-panel col", style: "overflow:auto" } },
-        RoutesTab(ui, {}),
+        ui.when(activeTab === "routes", () => RoutesTab(ui, {})),
+      ),
+      Tabs.Panel(
+        ui,
+        store.mainTabs,
+        { slotProps: { value: "instances" }, attrs: { class: "ui-tab-panel col", style: "overflow:auto" } },
+        ui.when(activeTab === "instances", () => InstancesTab(ui, {})),
       ),
       Tabs.Panel(
         ui,
         store.mainTabs,
         { slotProps: { value: "agent" }, attrs: { class: "ui-tab-panel col", style: "overflow:auto" } },
-        AgentTab(ui, {}),
+        ui.when(activeTab === "agent", () => AgentTab(ui, {})),
       ),
     )
   },
 )
 
-/** Root DevTools shell: launcher pill (docked closed), "In another tab" pill (claimed), or full sheet. */
-export const DevtoolsShell = Page.component(
+const Launcher = Page.component(
   {
     uses: { store: DevtoolsStore },
     follows: ({ store }) => ({
-      open: store.open,
-      claimed: store.claimed,
       entries: store.entries,
       snapshot: store.snapshot,
       travelling: store.travelling,
       networkProfile: store.networkProfile,
-      prefs: store.prefs,
     }),
   },
-  (_props: {}, { store }, ui, { open, claimed, entries, snapshot, travelling, networkProfile, prefs }) => {
-    const isPopout = store.mode === "popout"
+  ({ claimed }: { claimed: boolean }, { store }, ui, { entries, snapshot, travelling, networkProfile }) => {
     const heldCount = snapshot?.held.length ?? 0
     const failCount = entries.filter((e) => e.row.tone === "bad").length
 
     const frozenOverlay = () =>
-      ui.when(!isPopout && travelling !== undefined && (!open || claimed), () =>
+      ui.when(travelling !== undefined, () =>
         ui.fragment(
           ui.el("div", { class: "frozen-frame", "aria-hidden": "true" }),
           ui.el(
@@ -596,107 +581,124 @@ export const DevtoolsShell = Page.component(
               "Back to live",
             ),
           ),
-        ))
+        ),
+      )
 
-    if (!isPopout && claimed) {
-      return ui.el(
-        "div",
-        { class: "launcher-wrap" },
-        frozenOverlay(),
-        ui.el(
-          "button",
-          {
-            class: "launcher",
-            type: "button",
-            title: "DevTools is open in another tab — click to dock back",
-            on: { click: () => store.controls.dockBack?.() },
-          },
-          ui.el("span", { class: "brand-badge" }, svgIcon(ui, "routes", 13)),
-          ui.el("span", { class: "launcher-label" }, "In another tab"),
-          ui.when(heldCount > 0, () =>
-            ui.el("span", { class: "pill-warn" }, svgIcon(ui, "pause", 10), String(heldCount))),
-          ui.when(travelling !== undefined, () =>
-            ui.el("span", { class: "pill-warn" }, svgIcon(ui, "history", 10), `#${travelling}`)),
-          ui.el("span", { class: "dock-btn", "aria-hidden": "true" }, svgIcon(ui, "dock", 12)),
-        ),
-      )
-    }
-    if (!isPopout && !open) {
-      return ui.el(
-        "div",
-        { class: "launcher-wrap" },
-        frozenOverlay(),
-        ui.el(
-          "button",
-          {
-            class: "launcher",
-            type: "button",
-            title: "Open Router DevTools",
-            on: { click: () => SubscriptionRef.set(store.open, true) },
-          },
-          ui.el("span", { class: "brand-badge" }, svgIcon(ui, "routes", 13)),
-          ui.el("span", { class: "count" }, `${entries.length}`),
-          ui.when(failCount > 0, () =>
-            ui.el("span", { class: "pill-bad" }, svgIcon(ui, "close", 10), String(failCount))),
-          ui.when(heldCount > 0, () =>
-            ui.el("span", { class: "pill-warn" }, svgIcon(ui, "pause", 10), `${heldCount} held`)),
-          ui.when(networkProfile !== "off", () =>
-            ui.el("span", { class: "pill-warn" }, networkProfile === "offline" ? "OFFLINE" : "3G")),
-          ui.when(travelling !== undefined, () =>
-            ui.el("span", { class: "pill-warn" }, svgIcon(ui, "history", 10), `#${travelling}`)),
-        ),
-      )
-    }
+    const action = Bool.match(claimed, {
+      onTrue: () => ({
+        title: "DevTools is open in another tab — click to dock back",
+        click: () => store.controls.dockBack?.(),
+        label: () => ui.el("span", { class: "launcher-label" }, "In another tab"),
+        held: String(heldCount),
+      }),
+      onFalse: () => ({
+        title: "Open Router DevTools",
+        click: () => SubscriptionRef.set(store.open, true),
+        label: () => ui.el("span", { class: "count" }, String(entries.length)),
+        held: `${heldCount} held`,
+      }),
+    })
     return ui.el(
       "div",
-      {
-        class: Bool.match(isPopout, { onTrue: () => "sheet popout open", onFalse: () => "sheet open" }),
-        style: !isPopout && prefs.dockHeight ? `--dock-h:${prefs.dockHeight}px` : undefined,
-      },
-      ui.when(!isPopout, () =>
-        ui.el("div", {
-          class: "dock-resize-handle",
-          role: "separator",
-          "aria-orientation": "horizontal",
-          "aria-label": "Resize DevTools drawer height",
-          title: "Drag to resize height",
-          on: {
-            pointerdown: (e) => {
-              if (e.button !== 0) return
-              e.preventDefault()
-              const handleEl = e.currentTarget as HTMLElement
-              const sheet = handleEl.closest(".sheet") as HTMLElement | null
-              if (!sheet) return
-              const win = handleEl.ownerDocument.defaultView ?? window
-              let lastH = prefs.dockHeight ?? 420
-              handleEl.setAttribute("data-dragging", "")
-              sheet.classList.add("scrubbing")
-              const onMove = (ev: PointerEvent) => {
-                const maxH = Math.round(win.innerHeight * 0.88)
-                lastH = Math.min(maxH, Math.max(180, Math.round(win.innerHeight - ev.clientY)))
-                sheet.style.setProperty("--dock-h", `${lastH}px`)
-              }
-              const onUp = () => {
-                handleEl.removeAttribute("data-dragging")
-                sheet.classList.remove("scrubbing")
-                Effect.runSync(store.savePref({ dockHeight: lastH }))
-                win.removeEventListener("pointermove", onMove)
-                win.removeEventListener("pointerup", onUp)
-                win.removeEventListener("pointercancel", onUp)
-              }
-              win.addEventListener("pointermove", onMove)
-              win.addEventListener("pointerup", onUp)
-              win.addEventListener("pointercancel", onUp)
-            },
-          },
-        })),
-      Bool.match(isPopout, {
-        onTrue: () => PopoutTopBar(ui, {}),
-        onFalse: () => DockedHeader(ui, {}),
-      }),
-      WorkspaceTabs(ui, {}),
-      ui.when(isPopout, () => ScrubberBar(ui, {})),
-      CommandPalette(ui, {}),
+      { class: "launcher-wrap" },
+      frozenOverlay(),
+      ui.el(
+        "button",
+        { class: "launcher", type: "button", title: action.title, on: { click: action.click } },
+        ui.el("span", { class: "brand-badge" }, svgIcon(ui, "routes", 13)),
+        action.label(),
+        ui.when(!claimed && failCount > 0, () =>
+          ui.el("span", { class: "pill-bad" }, svgIcon(ui, "close", 10), String(failCount)),
+        ),
+        ui.when(heldCount > 0, () => ui.el("span", { class: "pill-warn" }, svgIcon(ui, "pause", 10), action.held)),
+        ui.when(!claimed && networkProfile !== "off", () =>
+          ui.el("span", { class: "pill-warn" }, networkBadge[networkProfile]),
+        ),
+        ui.when(travelling !== undefined, () =>
+          ui.el("span", { class: "pill-warn" }, svgIcon(ui, "history", 10), `#${travelling}`),
+        ),
+        ui.when(claimed, () => ui.el("span", { class: "dock-btn", "aria-hidden": "true" }, svgIcon(ui, "dock", 12))),
+      ),
     )
+  },
+)
+
+/** Root DevTools shell: launcher pill (docked closed), "In another tab" pill (claimed), or full sheet. */
+export const DevtoolsShell = Page.component(
+  {
+    uses: { store: DevtoolsStore },
+    follows: ({ store }) => ({
+      open: store.open,
+      claimed: store.claimed,
+      prefs: store.prefs,
+    }),
+  },
+  (_props: {}, { store }, ui, { open, claimed, prefs }) => {
+    const isPopout = store.mode === "popout"
+    const sheetView = () =>
+      ui.el(
+        "div",
+        {
+          class: Bool.match(isPopout, { onTrue: () => "sheet popout open", onFalse: () => "sheet open" }),
+          style: Option.fromUndefinedOr(prefs.dockHeight).pipe(
+            Option.filter((height) => !isPopout && height !== 0),
+            Option.map((height) => `--dock-h:${height}px`),
+            Option.getOrUndefined,
+          ),
+        },
+        ui.when(!isPopout, () =>
+          ui.el("div", {
+            class: "dock-resize-handle",
+            role: "separator",
+            "aria-orientation": "horizontal",
+            "aria-label": "Resize DevTools drawer height",
+            title: "Drag to resize height",
+            on: {
+              pointerdown: (e) => {
+                const target = Option.gen(function* () {
+                  yield* Option.liftPredicate(e.button, (button) => button === 0)
+                  e.preventDefault()
+                  const handleEl = yield* Option.fromUndefinedOr(htmlElement(e.currentTarget))
+                  const sheet = yield* Option.fromUndefinedOr(htmlElement(handleEl.closest(".sheet")))
+                  return { handleEl, sheet }
+                })
+                for (const { handleEl, sheet } of Option.toArray(target)) {
+                  const win = handleEl.ownerDocument.defaultView ?? window
+                  let lastH = Math.round(sheet.getBoundingClientRect().height)
+                  handleEl.setAttribute("data-dragging", "")
+                  sheet.classList.add("scrubbing")
+                  const onMove = (ev: PointerEvent) => {
+                    const maxH = Math.round(win.innerHeight * 0.88)
+                    lastH = Math.min(maxH, Math.max(180, Math.round(win.innerHeight - ev.clientY)))
+                    sheet.style.setProperty("--dock-h", `${lastH}px`)
+                  }
+                  const onUp = () => {
+                    handleEl.removeAttribute("data-dragging")
+                    sheet.classList.remove("scrubbing")
+                    Effect.runSync(store.savePref({ dockHeight: lastH }))
+                    win.removeEventListener("pointermove", onMove)
+                    win.removeEventListener("pointerup", onUp)
+                    win.removeEventListener("pointercancel", onUp)
+                  }
+                  win.addEventListener("pointermove", onMove)
+                  win.addEventListener("pointerup", onUp)
+                  win.addEventListener("pointercancel", onUp)
+                }
+              },
+            },
+          }),
+        ),
+        Bool.match(isPopout, {
+          onTrue: () => PopoutTopBar(ui, {}),
+          onFalse: () => DockedHeader(ui, {}),
+        }),
+        WorkspaceTabs(ui, {}),
+        ui.when(isPopout, () => ScrubberBar(ui, {})),
+        CommandPalette(ui, {}),
+      )
+    return Bool.match(!isPopout && (claimed || !open), {
+      onTrue: () => ui.el("div", {}, Launcher(ui, { claimed })),
+      onFalse: sheetView,
+    })
   },
 )

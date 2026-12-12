@@ -2,7 +2,7 @@ import { Array as Arr, Clock, Context, Effect, Exit, Fiber, Match, MutableHashSe
 import type { RouteId, ScreenId } from "../../core/Ids"
 import * as Query from "../../core/query/Query"
 import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../../core/route/Route"
-import type { AnyRoute, AsLayout, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
+import type { AnyRoute, AsLayout, Chain, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
 import { boundResource, queryOfResource } from "../../core/query/RouteQuery"
 import { makeInitial } from "../../core/router/Router"
 import type { LevelRead } from "../../core/router/reads/Shapes"
@@ -15,12 +15,14 @@ import type { Cache } from "../../core/cache/CachePort"
 import type { Loads } from "../../core/loads/Loads"
 import { LoadDefect, RouteNotFound } from "../../core/errors"
 import type { InvalidRoutes, LoadError } from "../../core/errors"
+import { contractAt } from "../../core/router/reads/Queries"
 import { viewKeys } from "../../core/router/reads/Addresses"
 import { resourceAnswer } from "../../core/router/screen/Failures"
 import { Screen } from "../../core/router/screen/State"
 import type { FailedScreen, ReadyScreen } from "../../core/router/screen/State"
 import { appServices } from "../../core/effect/services"
 import type { Navigation } from "../../core/Navigation"
+import { withDefaults } from "../../dom/FallbackRenderer"
 import { ViewRenderer } from "../../dom/DomView"
 import { tableOf } from "../../dom/Definition"
 import type { Definition } from "../../dom/Definition"
@@ -52,12 +54,12 @@ import { Beyond, nothingMore, refusalStatus, sameKey, statusOf } from "./ScreenO
  * The page for a request, run in the request's scope, with its history and its store.
  * One decision a step, each ending the reply or handing on to the next: no route has
  * the address (404); its address does not decode (400); a guard leads elsewhere (302)
- * or refuses (403, 500); its data is not all a query's (the client loads it); and
+ * or refuses (403, 500); a level lacks a public contract (the client loads it); and
  * otherwise the screen is loaded and drawn here.
  */
 export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: Omit<HandlerOptions<Routes | AsLayout<Layouts>>, "cache">,
+  options: Omit<HandlerOptions<Routes | AsLayout<Layouts>>, "cache" | "actions">,
   request: Request,
   routerScope: Scope.Scope,
   told: MutableHashSet.MutableHashSet<string>,
@@ -77,10 +79,11 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const template = yield* DocumentShell
     const shell = nonce === undefined ? template : Shell.withNonce(template, nonce)
     const fallbacks = defaults.fallbacksOf(app.screens)
-    const renderer = yield* ViewRenderer
+    const renderer = withDefaults(yield* ViewRenderer)
+    const noPage = pageInfoOf({ href: url.pathname + url.search, routeId: null })
     const initialBuiltins = Context.merge(
       Context.make(Navigator, inertNavigator),
-      Context.make(RouterStatus, staticRouterStatus({ href: url.pathname + url.search, routeId: undefined, params: {} })),
+      Context.make(RouterStatus, staticRouterStatus(noPage)),
     )
     // The app's services, as the router keeps them: what a view of no level is drawn with.
     const tools: Pick<ViewTools, "url" | "href" | "services"> = {
@@ -91,7 +94,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const builtinsFor = (screen: AppScreen) => {
       const page = screen._tag === "Ready"
         ? pageInfoOf({ routeId: screen.routeId, href: url.pathname + url.search, params: screen.params })
-        : { href: url.pathname + url.search, routeId: undefined, params: {} }
+        : noPage
       return Context.merge(
         Context.make(Navigator, inertNavigator),
         Context.make(RouterStatus, staticRouterStatus(page)),
@@ -157,14 +160,16 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Parsed: (parsed) => Effect.map(parsed.parse, (dom) => complete(Shell.writeParsed(dom, serializePayload(payload), false, nonce), status, Option.none())),
       })
     }
-    // Asking a route which query its data is runs nothing.
+    // A query or an Effect loader with an explicit public contract.
     const queriedAt = (at: DecodedMatch): Option.Option<Queried> =>
-      Option.map(at.route.queryOf(at.params, url, at.search), (query) => ({ at, query }))
+      Option.map(contractAt(at, url), (query) => ({ at, query }))
     const keyAt = ({ at }: Queried) => at.route.keyOf(at.params, url, at.search)
 
     // The branch's guards, before the first byte and before anything loads: a redirect
     // is a 302; a refusal goes to the client, which shows it (403, or 500 for a defect).
-    const guarded = Effect.fnUntraced(function*(page: DecodedMatch, branch: ReadonlyArray<DecodedMatch>) {
+    type DecodedChain = Pick<Chain, "layouts"> & { readonly page: DecodedMatch }
+    const guarded = Effect.fnUntraced(function*(chain: DecodedChain) {
+      const branch = [...chain.layouts, chain.page]
       // Without this fiber's Scope and span, as the router keeps them: a load they are
       // provided to runs in its own scope, under its own span.
       // Its tree too: what a guard's redirect to a route finds its address in.
@@ -175,32 +180,34 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Match.tag("Redirect", ({ href }) =>
           Effect.succeed(done(new Response(null, { status: 302, headers: { location: new URL(href, url).href } })))),
         Match.tag("Refused", ({ at, cause }) => clientOnly(refusalStatus(cause), "Failed", at.id, Option.none())),
-        Match.tag("Open", () => queried(page, branch, given)),
+        Match.tag("Open", () => queried(chain, branch, given)),
         Match.exhaustive,
       )
     })
 
-    // Decided from the routes before anything loads: a screen whose data is not all a
-    // query's could not be drawn by the client without the network, so the server
-    // loads none of it (a load here would be paid and thrown away), and the client
-    // loads it once. One whose schema holds a `Schema.Redacted` never leaves the
-    // server either: the client draws that screen and loads it.
+    // A missing public contract or a redacted schema defers the entire branch
+    // to the client before any loader runs, so no work is paid for twice.
     const queried = Effect.fnUntraced(function*(
-      page: DecodedMatch, branch: ReadonlyArray<DecodedMatch>, given: ReadonlyMap<MountedRoute, Context.Context<never>>,
+      chain: DecodedChain, branch: ReadonlyArray<DecodedMatch>, given: ReadonlyMap<MountedRoute, Context.Context<never>>,
     ) {
+      const { page } = chain
       const queries = branch.map(queriedAt)
+      const blocked = branch.filter((_, index) => Option.isNone(queries[index]))
+      if (blocked.length > 0) {
+        yield* Effect.logDebug("SSR deferred to the client. These routes lack a public data contract.", blocked.map(at => at.route.id))
+      }
       const secrets = Arr.getSomes(queries).filter(({ query }) => secret(query))
       yield* tellRedacted(told, secrets.map(({ query }) => query))
       return yield* Option.match(Option.filter(Option.all(queries), () => secrets.length === 0), {
         onNone: () => clientOnly(200, "Loading", page.route.id, Option.some({ _tag: "Loading", routeId: page.route.id, params: page.params, search: page.search })),
-        onSome: (levels) => rendered(levels, given),
+        onSome: (levels) => rendered(chain, levels, given),
       })
     })
 
-    // Every route of the screen reads a query: loaded here, and drawn whether it is
+    // Every route of the screen has a public contract: loaded here, and drawn whether it is
     // Ready or Failed (its error view, with the status the app says).
     const rendered = Effect.fnUntraced(function*(
-      branch: ReadonlyArray<Queried>, given: ReadonlyMap<MountedRoute, Context.Context<never>>,
+      chain: DecodedChain, branch: ReadonlyArray<Queried>, given: ReadonlyMap<MountedRoute, Context.Context<never>>,
     ) {
       // Draws at once, once the views' code is here: a lazy view loads before the commit.
       const drawing: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
@@ -225,13 +232,15 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         resources: false,
         onResourceStarted: (key, answer) => started.set(key, answer),
         onScreenReads: (screenId, reads) => readsOf.set(screenId, reads),
-      }, given).pipe(
+      }, given, chain).pipe(
         Effect.provideService(Renderer.Renderer, drawing),
         // Acquire the router's subscriptions in the render scope.
         Effect.provideService(Scope.Scope, routerScope),
         Effect.provideService(Journal.RouterJournal, journalService),
       )
       yield* router.firstScreen
+      const location = router.redirected()
+      if (location !== null) return done(new Response(null, { status: 302, headers: { location } }))
       const state = router.snapshot()
       const screen = state.screen
       const defect = Option.flatMap(Option.liftPredicate(screen, Screen.isAnyOf(["Failed"])), (failed) =>
@@ -356,7 +365,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const initialData = yield* onceAnswers(screenReads, branch, payload)
       const serverEvents = yield* Option.match(serverJournal, {
         onNone: () => Effect.succeed(undefined),
-        onSome: (kept) => Effect.map(kept.events, (events) => events.map((event) => ({ ...event, origin: "server" as const }))),
+        onSome: (kept) => kept.events,
       })
       const payloadFor = (rendered: boolean) => Effect.map(Clock.currentTimeMillis, (now) => {
         const entries = payload.entries.map((entry) => entryAt(entry, now))
@@ -388,7 +397,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
               html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
               payload: yield* payloadFor(Option.isSome(drawn)),
               tail: Shell.tailOf(late.length > 0, regions.length > 0),
-              head,
+              render, head,
             }, nonce),
           }
         }),
@@ -402,7 +411,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           // client draws that screen instead.
           const draw = (into: HTMLElement) =>
             Effect.scoped(Effect.map(
-              Outlet.mount(router, into, views, fallbacks),
+              Outlet.mount(router, into, views, { ...fallbacks, head: false }),
               () => into.innerHTML,
             )).pipe(Effect.provide(Dom.layer({ document: dom.document, base: () => url })))
           const html = yield* Option.match(Option.filter(root, () => Option.isSome(drawable)), {
@@ -418,7 +427,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           for (const into of Option.toArray(root)) into.innerHTML = Option.getOrElse(html, () => "")
           return {
             regions: Arr.empty<RouteRegion>(),
-            parts: Shell.writeParsed(dom, yield* payloadFor(Option.isSome(html)), late.length > 0, nonce, head),
+            parts: Shell.writeParsed(dom, yield* payloadFor(Option.isSome(html)), late.length > 0, nonce, head, render),
           }
         }),
       })
@@ -442,7 +451,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // Its address is decoded, which runs no loader, for its status.
       onSome: ({ page, layouts }) =>
         Match.valueTags(page, {
-          Decoded: (decoded) => guarded(decoded, [...layouts, decoded]),
+          Decoded: (decoded) => guarded({ layouts, page: decoded }),
           Invalid: (invalid) => clientOnly(400, "Invalid", invalid.route.id, Option.some({ _tag: "Invalid", routeId: invalid.route.id, error: invalid.error })),
         }),
     })

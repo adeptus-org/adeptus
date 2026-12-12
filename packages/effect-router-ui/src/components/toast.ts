@@ -1,4 +1,4 @@
-import { toastRegion, type ToastOptions } from "@ui-sdk/core/toast"
+import { toastRegion, type ToastRegionOptions as ToastOptions } from "@ui-sdk/core/toast"
 import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
 
 export type ToastHandle = PrimitiveHandle<typeof toastRegion>
@@ -15,7 +15,7 @@ const toastRegionParts = createParts(toastRegion, {
 
 export const Toast = {
   primitive: toastRegion,
-  make: (options?: ToastOptions) => makePrimitive(toastRegion, options as never),
+  make: (options?: ToastOptions) => makePrimitive(toastRegion, options),
   ...toastRegionParts,
 } as const
 

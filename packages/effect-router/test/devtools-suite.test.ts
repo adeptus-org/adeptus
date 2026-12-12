@@ -1,15 +1,12 @@
 // Tests for the upgraded devtools architecture: enriched journal events, Chaos &
 // Concurrency Lab, deep inspection snapshots (cache graph, optimistic overlays, scopes),
-// Vitest regression codegen, replay outline diff, and Vite dev bridge.
+// Vitest regression codegen, and replay outline diff.
 import { Context, Effect, Fiber, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Inspector, Journal, Query, Replay, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
-import { Bridge } from "../src/devtools"
-import { BRIDGE_EVENTS } from "../src/core/inspector/BridgeProtocol"
-import { createBridgeStore } from "../src/vite"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
@@ -140,6 +137,45 @@ describe("devtools architecture suite", () => {
     }
   })
 
+  it("records elapsed Chaos waits by route and key even after the rules are cleared", async () => {
+    const app = makeApp()
+    const journal = Effect.runSync(Journal.make())
+    const chaos = Effect.runSync(Inspector.makeChaos)
+    await runApp(app, journal, Inspector.noop, chaos, (router) =>
+      Effect.gen(function*() {
+        const key = yield* Query.entryKey(app.DerivedQuery.definition, {})
+        yield* chaos.setRule({ id: "by-route", target: "loader", match: "dashboard", delayMillis: 30 })
+        yield* chaos.setRule({ id: "by-key", target: "loader", match: key, delayMillis: 20 })
+        yield* chaos.setRule({ id: "disabled", target: "loader", match: "*", delayMillis: 80, enabled: false })
+        const navigation = yield* Effect.forkScoped(router.navigate("/dashboard"))
+        yield* Effect.sleep("15 millis")
+        yield* chaos.clearRules
+        yield* Fiber.join(navigation)
+        yield* router.navigate("/login")
+      }))
+    const events = Effect.runSync(journal.events).filter((e) => e._tag === "LoaderEnded")
+    const delayed = events.find((e) => e.route === "dashboard")
+    expect(delayed?.simulatedMillis).toBe(50)
+    expect(delayed?.simulatedWaits).toEqual([
+      { ruleId: "by-route", kind: "delay", millis: 30 },
+      { ruleId: "by-key", kind: "delay", millis: 20 },
+    ])
+    expect(delayed?.millis).toBeGreaterThanOrEqual(60)
+    expect(events.find((e) => e.route === "login")?.simulatedMillis).toBeUndefined()
+    expect(Schema.decodeUnknownSync(Journal.RouterEvent)(delayed)).toEqual(delayed)
+  })
+
+  it("shows measured patch work and submillisecond durations in the trace", () => {
+    const event = Schema.decodeUnknownSync(Journal.RouterEvent)({
+      _tag: "RenderPhaseRecorded", phase: "dom-patch", seq: 0, at: 121,
+      label: "dashboard", plan: "update", screenId: 1, navigation: 2, patches: 251, mutations: 0, millis: 0.3,
+    })
+    const trace = Inspector.collapseSpans([event, event])
+    expect(trace.spans[0]?.chips.map((chip) => chip.text)).toEqual(["dom-patch", "update", "251 elements visited", "0 mutation records"])
+    expect(trace.spans[0]?.barLabel).toBe("0.3ms")
+    expect(trace.spans[0]?.id).not.toBe(trace.spans[1]?.id)
+  })
+
   it("Chaos Lab freezes a loader in flight, exposes live inspection snapshot, and releases on demand", async () => {
     const app = makeApp()
     const journal = Effect.runSync(Journal.make())
@@ -171,6 +207,9 @@ describe("devtools architecture suite", () => {
         const released = yield* chaos.release(held[0]!.id)
         expect(released).toBe(true)
         yield* Fiber.join(navFiber)
+        const dashboard = (yield* journal.events).find((e) => e._tag === "LoaderEnded" && e.route === "dashboard")
+        expect(dashboard?._tag === "LoaderEnded" && dashboard.simulatedMillis).toBeGreaterThan(0)
+        expect(dashboard).toMatchObject({ simulatedWaits: [{ ruleId: "hold-dash", kind: "hold" }] })
 
         // Inspect cache graph & route branch after commit — AND verify full Schema JSON roundtrip!
         const snap = yield* handle!.inspect!
@@ -263,57 +302,6 @@ describe("devtools architecture suite", () => {
     const formatted = Replay.formatOutlineDiff(diff)
     expect(formatted).toContain("- loader counter counter success")
     expect(formatted).toContain("+ loader counter counter failure")
-  })
-
-  it("Vite dev bridge forwards events, snapshots, and remote commands cleanly", async () => {
-    const store = createBridgeStore({ maxEvents: 100 })
-    const listeners = new Map<string, (data: unknown) => void>()
-    const hot: Bridge.ViteHotLike = {
-      send: (event, data) => {
-        if (event === BRIDGE_EVENTS.event) store.pushEvent(data)
-        if (event === BRIDGE_EVENTS.snapshot) store.setSnapshot(data)
-      },
-      on: (event, cb) => { listeners.set(event, cb) },
-      off: (event) => { listeners.delete(event) },
-    }
-
-    const invalidated: Array<ReadonlyArray<string>> = []
-    const chaos = Effect.runSync(Inspector.makeChaos)
-    const handle: Inspector.RouterHandle = {
-      invalidate: (keys) => Effect.sync(() => { invalidated.push(keys) }),
-      navigate: () => Effect.void,
-      reload: Effect.void,
-      chaos,
-      inspect: Effect.succeed({
-        href: "/dashboard",
-        screen: "Ready",
-        levels: [],
-        cache: [],
-        optimistic: [],
-        held: [],
-        rules: [],
-      }),
-    }
-
-    const bridge = Bridge.attach(hot, (use) => { Effect.runSync(use(handle)) })
-    bridge.sendEvent({ _tag: "NavigationStarted", seq: 1, at: 50, navigation: 1 as never, href: "/dashboard", kind: "push", by: "user" })
-    bridge.pushSnapshot()
-
-    expect(store.getEvents()).toHaveLength(1)
-    expect(store.getSnapshot()?.href).toBe("/dashboard")
-    expect(store.getRecording().start).toBe("/dashboard")
-
-    // Simulate CLI/agent sending a remote command over Vite WS
-    listeners.get(BRIDGE_EVENTS.command)?.({ _tag: "Invalidate", keys: ["base"] })
-    expect(invalidated).toEqual([["base"]])
-
-    listeners.get(BRIDGE_EVENTS.command)?.({
-      _tag: "SetChaosRule",
-      rule: { id: "r1", target: "loader", match: "dashboard", delayMillis: 500 },
-    })
-    expect(Effect.runSync(chaos.rules)).toHaveLength(1)
-
-    bridge.dispose()
   })
 
   it("diagnoses bottlenecks, post-commit skeleton loads, and builds a real measured SSR -> Client waterfall", () => {

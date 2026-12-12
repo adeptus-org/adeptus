@@ -15,7 +15,7 @@ const alertDialogParts = createParts(alertDialog, {
 
 export const AlertDialog = {
   primitive: alertDialog,
-  make: (options?: AlertDialogOptions) => makePrimitive(alertDialog, options as never),
+  make: (options?: AlertDialogOptions) => makePrimitive(alertDialog, options),
   ...alertDialogParts,
 } as const
 

@@ -1,4 +1,4 @@
-import { Option } from "effect"
+import { Option, Schema } from "effect"
 import * as Query from "../../query/Query"
 import { isDecoded } from "../../route/Route"
 import type { Chain } from "../../route/Route"
@@ -10,8 +10,28 @@ import type { Found } from "../screen/State"
 // kept with, and the levels of a chain that load. Pure: no service, no store.
 
 /** What a query's entry answers to besides its key: the query, and its own tags. */
-export const queryTags = (asked: AnyRouteQuery): ReadonlyArray<string> =>
-  [Query.tagOf(asked.source.definition.name), ...asked.tags()]
+export const queryTags = (asked: DataContract, value?: unknown): ReadonlyArray<string> =>
+  "loaderTags" in asked ? asked.loaderTags(value) : [Query.tagOf(asked.source.definition.name), ...asked.tags()]
+
+/** Serialization requires a codec and tags, never a fetcher. A plain load keeps
+ * its own key and freshness even when it can travel with the document. */
+export type DataContract = Pick<AnyRouteQuery, "source"> & (
+  | Pick<AnyRouteQuery, "tags">
+  | { readonly loaderTags: (data: unknown) => ReadonlyArray<string> }
+)
+
+export const contractAt = (found: Found, url: URL): Option.Option<DataContract> => {
+  const { route, params, search } = found
+  const { transport } = route
+  if (!transport) return queryAt(found, url)
+  return Option.some({
+    source: { definition: {
+      name: `router/loader/${route.id}`, args: Schema.Never, ...transport,
+      staleMillis: route.staleMillis, freshness: route.freshness, whenStale: "draw",
+    } },
+    loaderTags: data => route.tagsOf(params, data, search),
+  })
+}
 
 /** The query an address of a route reads, if the route reads one. */
 export const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)

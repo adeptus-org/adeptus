@@ -41,6 +41,8 @@ export interface MountedRoute {
   readonly id: RouteId
   /** The route it mounts. */
   readonly dataSchema?: Codec
+  /** The public wire contract of an opted-in Effect loader. */
+  readonly transport?: { readonly success: Codec; readonly error: Codec }
   readonly [dataKeyOfMatch]: (name: string, params: Values, url: URL, search: Values) => CacheKey<unknown>
   readonly descriptor: AnyRoute
   /** Its whole path, the layouts' above it included. */
@@ -85,6 +87,7 @@ export interface DefinedRoute<
   SS extends SearchSchema | undefined = undefined,
   G extends Guards = [],
   P extends ReadonlyArray<Layer.Any> = [],
+  Server extends boolean = true,
 > extends AnyRoute {
   readonly id: Id
   readonly params: S
@@ -118,10 +121,11 @@ export interface DefinedRoute<
     readonly services:
       | Exclude<R | ResourceServices<Res> | ActionServices<Acts>, GuardsGive<G> | Cache | Loads | Scope.Scope>
       | Exclude<GuardsNeed<G>, Cache | Loads | Scope.Scope>
-    /** What reading it needs, its guards, loads and resources, without what only its
-     * actions use: what a server that draws it, and runs no action, asks for. */
+    /** Whether the descriptor has a public transport contract. */
+    readonly server: Server
+    /** All guards, plus loads and resources for server-renderable routes. */
     readonly reads:
-      | Exclude<R | ResourceServices<Res>, GuardsGive<G> | Cache | Loads | Scope.Scope>
+      | Exclude<Server extends true ? R | ResourceServices<Res> : never, GuardsGive<G> | Cache | Loads | Scope.Scope>
       | Exclude<GuardsNeed<G>, Cache | Loads | Scope.Scope>
     /** What its guards give the routes under it. */
     readonly gives: GuardsGive<G>

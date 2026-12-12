@@ -1,5 +1,6 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Option, Ref, Result } from "effect"
 import type { NavigationId } from "../../Ids"
+import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
 import type { Commit, NavigationRequest } from "../../Navigation"
 import type { Match } from "../../route/Route"
@@ -29,6 +30,7 @@ export const make = Effect.fnUntraced(function*() {
   const runs = yield* ActionRuns
   const { draw } = yield* ScreenDrawing
   const journal = yield* JournalWriter
+  const timing = yield* RouterTiming.make
   const releasing = release(publishWith)
 
   /** `page` is the route the address leads to, if it leads to one, and `branch` the
@@ -41,18 +43,22 @@ export const make = Effect.fnUntraced(function*() {
       abortAttempt(request.info, href),
     )
 
-    /** Drawn: the guarded levels it shows are mounted, and whoever asked is told. */
+    /** Drawn: mount the guarded levels and catch up changes before announcing the commit. */
+    const syncScreen = Effect.fnUntraced(function*(patch: Partial<State>) {
+      const depth = branch.findIndex((at) => at.route.id === patch.screen?.routeId)
+      const visible = Arr.findLast(branch.slice(0, depth + 1), isGuarded)
+      yield* mountBranches(Option.match(visible, { onNone: () => [], onSome: branchesOf }), id)
+      // What was written to the screen's keys while the navigation waited for the
+      // rest of it (a slower layout, its views) was told to no screen: it reaches
+      // this one now, as any later change would.
+      // The changes still pending over them too.
+      yield* following.catchUp(now().screen)
+      yield* optimism.catchUp
+    })
+
     const settled = (patch: Partial<State>, after: Effect.Effect<unknown>) =>
       Effect.gen(function*() {
-        const depth = branch.findIndex((at) => at.route.id === patch.screen?.routeId)
-        const visible = Arr.findLast(branch.slice(0, depth + 1), isGuarded)
-        yield* mountBranches(Option.match(visible, { onNone: () => [], onSome: branchesOf }), id)
-        // What was written to the screen's keys while the navigation waited for the
-        // rest of it (a slower layout, its views) was told to no screen: it reaches
-        // this one now, as any later change would.
-        // The changes still pending over them too.
-        yield* following.catchUp(now().screen)
-        yield* optimism.catchUp
+        yield* timing.measure(syncScreen(patch), "screen-sync", id)
         yield* journal.write({ _tag: "NavigationEnded", navigation: id, outcome: "committed", screen: now().screen._tag })
         yield* settle(request.info, Result.succeed({ _tag: "Committed", href }))
         yield* after
@@ -65,15 +71,16 @@ export const make = Effect.fnUntraced(function*() {
             origin: { ...origin, phase: "committing" as const },
           }))
         )
-        const drawn = yield* draw(() => ({
+        const drawn = yield* timing.measure(draw(() => ({
           linkFailure: null,
           source: "network",
           runs: runs.keepPendingRuns(),
           ...patch,
+          navigation: id,
           pending: others(now().pending, id),
           // Drawn: it settled. A newer one under way stays.
           origin: others(now().origin, id),
-        }), request, id)
+        }), request, id), "screen-publish", id)
         // Not drawn: a newer navigation took the screen while this one was being drawn.
         yield* Bool.match(drawn, { onTrue: () => settled(patch, after), onFalse: () => superseded })
       })

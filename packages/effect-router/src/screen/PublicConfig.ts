@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Option, Schema } from "effect"
+import type { NoServices } from "../core/query/Types"
 import type { ServerPayload } from "../core/ServerPayload"
 
 /**
@@ -24,29 +25,29 @@ export class InvalidPublicConfig extends Schema.TaggedError<InvalidPublicConfig>
 export interface EncodedPublicConfig {
   readonly _tag: "EncodedPublicConfig"
   readonly key: string
-  readonly value: unknown
+  readonly value: Schema.Json
 }
 
 /** One or more encoded config entries handed to `ServerRouter.handler`. */
 export type ConfigInput = EncodedPublicConfig | ReadonlyArray<EncodedPublicConfig>
 
 /** A schema whose encoding and decoding require no services (JSON-serializable config). */
-export type ConfigSchema = Schema.Codec<any, any, never, never>
+export type ConfigSchema = NoServices
 
 /** The class returned by `PublicConfig.Service<Self>()(id, schema)`. */
 export type ConfigServiceClass<Self, Id extends string, S extends ConfigSchema> =
-  Context.ServiceClass<Self, Id, Schema.Schema.Type<S>> & {
+  Context.ServiceClass<Self, Id, S["Type"]> & {
     readonly schema: S
     /** Encodes a config value synchronously for `ServerRouter.handler({ config })`. */
-    readonly encode: (value: Schema.Schema.Type<S>) => EncodedPublicConfig
+    readonly encode: (value: S["Type"]) => EncodedPublicConfig
     /** Encodes a config value as an Effect. */
-    readonly encodeEffect: (value: Schema.Schema.Type<S>) => Effect.Effect<EncodedPublicConfig, Schema.SchemaError>
+    readonly encodeEffect: (value: S["Type"]) => Effect.Effect<EncodedPublicConfig, Schema.SchemaError>
     /** Decodes an unknown wire value using this config's `Schema`. */
-    readonly decode: (raw: unknown) => Effect.Effect<Schema.Schema.Type<S>, InvalidPublicConfig>
+    readonly decode: (raw: unknown) => Effect.Effect<S["Type"], InvalidPublicConfig>
     /** Extracts and decodes this config from a `ServerPayload`. */
-    readonly fromPayload: (payload: Pick<ServerPayload, "config">) => Effect.Effect<Schema.Schema.Type<S>, InvalidPublicConfig>
+    readonly fromPayload: (payload: Pick<ServerPayload, "config">) => Effect.Effect<S["Type"], InvalidPublicConfig>
     /** Provides a value directly (useful in tests or non-SSR environments). */
-    readonly layer: (value: Schema.Schema.Type<S>) => Layer.Layer<Self>
+    readonly layer: (value: S["Type"]) => Layer.Layer<Self>
   }
 
 /**
@@ -64,12 +65,13 @@ export const Service = <Self>() =>
   id: Id,
   schema: S,
 ): ConfigServiceClass<Self, Id, S> => {
-  const Base = Context.Service<Self, Schema.Schema.Type<S>>()(id)
-  const encodeSync = Schema.encodeSync(schema)
-  const encodeEff = Schema.encodeEffect(schema)
-  const decodeUnknown = Schema.decodeUnknownEffect(schema)
+  const Base = Context.Service<Self, S["Type"]>()(id)
+  const wire = Schema.toCodecJson(schema)
+  const encodeSync = Schema.encodeSync(wire)
+  const encodeEff = Schema.encodeEffect(wire)
+  const decodeUnknown = Schema.decodeUnknownEffect(wire)
 
-  const decode = (raw: unknown): Effect.Effect<Schema.Schema.Type<S>, InvalidPublicConfig> =>
+  const decode = (raw: unknown): Effect.Effect<S["Type"], InvalidPublicConfig> =>
     decodeUnknown(raw).pipe(
       Effect.mapError((error) => new InvalidPublicConfig({
         key: id,
@@ -78,7 +80,7 @@ export const Service = <Self>() =>
       })),
     )
 
-  const fromPayload = (payload: Pick<ServerPayload, "config">): Effect.Effect<Schema.Schema.Type<S>, InvalidPublicConfig> =>
+  const fromPayload = (payload: Pick<ServerPayload, "config">): Effect.Effect<S["Type"], InvalidPublicConfig> =>
     Option.match(
       Option.flatMap(Option.fromNullishOr(payload.config), (bag) =>
         Object.hasOwn(bag, id) ? Option.some(bag[id]) : Option.none()),
@@ -90,23 +92,21 @@ export const Service = <Self>() =>
 
   return class extends Base {
     static readonly schema = schema
-    static readonly encode = (value: Schema.Schema.Type<S>): EncodedPublicConfig =>
+    static readonly encode = (value: S["Type"]): EncodedPublicConfig =>
       Object.freeze({ _tag: "EncodedPublicConfig", key: id, value: encodeSync(value) })
-    static readonly encodeEffect = (value: Schema.Schema.Type<S>): Effect.Effect<EncodedPublicConfig, Schema.SchemaError> =>
+    static readonly encodeEffect = (value: S["Type"]): Effect.Effect<EncodedPublicConfig, Schema.SchemaError> =>
       Effect.map(encodeEff(value), (encoded): EncodedPublicConfig =>
         Object.freeze({ _tag: "EncodedPublicConfig", key: id, value: encoded }))
     static readonly decode = decode
     static readonly fromPayload = fromPayload
-    static readonly layer = (value: Schema.Schema.Type<S>): Layer.Layer<Self> => Layer.succeed(Base, value)
+    static readonly layer = (value: S["Type"]): Layer.Layer<Self> => Layer.succeed(Base, value)
   }
 }
 
 /** Normalizes one or more `EncodedPublicConfig` entries into a plain record for `ServerPayload.config`. */
-export const collectConfig = (input: ConfigInput | undefined): Readonly<Record<string, unknown>> | undefined => {
+export const collectConfig = (input: ConfigInput | undefined): Readonly<Record<string, Schema.Json>> | undefined => {
   if (input === undefined) return undefined
   const entries = Array.isArray(input) ? input : [input]
   if (entries.length === 0) return undefined
-  const bag: Record<string, unknown> = {}
-  for (const entry of entries) bag[entry.key] = entry.value
-  return bag
+  return Object.fromEntries(entries.map(({ key, value }) => [key, value]))
 }

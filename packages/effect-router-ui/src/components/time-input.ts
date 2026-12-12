@@ -11,7 +11,7 @@ const timeInputParts = createParts(timeInput, {
 
 export const TimeInput = {
   primitive: timeInput,
-  make: (options?: TimeInputOptions) => makePrimitive(timeInput, options as never),
+  make: (options?: TimeInputOptions) => makePrimitive(timeInput, options),
   ...timeInputParts,
 } as const
 

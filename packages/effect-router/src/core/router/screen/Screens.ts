@@ -1,6 +1,8 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, FiberSet, Iterable, Layer, Match as Matching, MutableRef, Option, Ref, Result, Scope, SubscriptionRef } from "effect"
 import { match } from "../../route/Route"
-import type { MountedRoute } from "../../route/Route"
+import type { Chain, MountedRoute } from "../../route/Route"
+import { RouterJournal } from "../../journal/Journal"
+import { carryOperation } from "../../journal/Operations"
 import { freezeState } from "./Freeze"
 import { ScreenNames } from "./ScreenNames"
 import type { FailedNavigationState, ScreenData, State } from "./State"
@@ -11,10 +13,16 @@ export type Changed<A> = readonly [said: A, patch: Option.Option<Partial<State>>
 
 /** The router's state and who draws it: the one SubscriptionRef it is kept in, and the
  * drawers called synchronously on each change. */
-export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRoute>, initialUrl: URL) {
+export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRoute>, initialUrl: URL, prepared?: Option.Option<Chain>) {
   // Called synchronously on each change: a renderer that draws inside the commit
   // must find the screen drawn when it returns, which a Stream's subscriber, a
   // fiber, cannot do.
+  // A different fiber can win the race to draw this publication. Keep the
+  // operation on the exact frozen state it produced, independent of the drawer.
+  const publishState = Bool.match((yield* RouterJournal).enabled, {
+    onTrue: () => (next: State, previous: State) => carryOperation(freezeState(next, previous)),
+    onFalse: () => freezeState,
+  })
   const drawers = new Map<(state: State) => void, boolean>()
   const scope = yield* Scope.Scope
   /** Background work behind the screen on display: interrupted when another screen takes its place. */
@@ -36,7 +44,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   // The router's state: one SubscriptionRef, the only place it is kept.
   const ref = yield* SubscriptionRef.make(freezeState({
     // The screen a document starts on, before anything of it is loaded.
-    screen: Option.match(yield* match(routes, initialUrl), {
+    screen: Option.match(prepared ? Option.map(prepared, chain => chain.page) : yield* match(routes, initialUrl), {
       onNone: () => notFound(initialUrl),
       onSome: (found) => Matching.valueTags(found, {
         Decoded: (found): ScreenData => loading(initialUrl, found),
@@ -91,7 +99,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
         Option.filter(next, (next) => next.screen.screenId !== state.screen.screenId),
         () => MutableRef.getAndSet(owner, screenOwner()),
       )
-      return [[said, Option.isSome(next), retired] as const, Option.map(next, (publication) => freezeState(publication, state))] as const
+      return [[said, Option.isSome(next), retired] as const, Option.map(next, (publication) => publishState(publication, state))] as const
     })
     // What was run for the screen before ends with it, told at once (its interruption
     // is started here, not awaited); only its owner is closed. One updated in place
@@ -133,4 +141,4 @@ export type Screens = Effect.Success<ReturnType<typeof make>>
  * `Router.make` builds it, nothing outside the package provides it. */
 export class ScreenState extends Context.Service<ScreenState, Screens>()("effect-router/router/ScreenState") {}
 
-export const layer = (routes: ReadonlyArray<MountedRoute>, initialUrl: URL) => Layer.effect(ScreenState, make(routes, initialUrl))
+export const layer = (routes: ReadonlyArray<MountedRoute>, initialUrl: URL, prepared?: Option.Option<Chain>) => Layer.effect(ScreenState, make(routes, initialUrl, prepared))

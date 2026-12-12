@@ -19,7 +19,7 @@ const calendarParts = createParts(calendar, {
 
 export const Calendar = {
   primitive: calendar,
-  make: (options?: CalendarOptions) => makePrimitive(calendar, options as never),
+  make: (options?: CalendarOptions) => makePrimitive(calendar, options),
   ...calendarParts,
 } as const
 

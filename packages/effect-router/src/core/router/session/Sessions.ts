@@ -1,5 +1,7 @@
 import { Deferred, Effect, Exit, FiberSet, MutableRef, Queue, Scope, Stream } from "effect"
 import { SessionIdentity } from "../../Session"
+import type { NavigationId } from "../../Ids"
+import type { Timing } from "../../inspector/RouterTiming"
 import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { reportBackground, reportDrawFailure } from "../Background"
@@ -15,7 +17,7 @@ import { ScreenNames } from "../screen/ScreenNames"
 
 /** Follows the app's session: another one ends the work of the one before at once and
  * decides the screen again for the new one. */
-export const make = Effect.fnUntraced(function*() {
+export const make = Effect.fnUntraced(function*(timing: Timing, firstId: NavigationId) {
   const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
@@ -92,7 +94,8 @@ export const make = Effect.fnUntraced(function*() {
   const caughtUp = yield* Deferred.make<void>()
   yield* Effect.forkIn(
     detached(Effect.andThen(
-      Effect.flatMap(session.current, reconcile).pipe(Effect.ensuring(Deferred.succeed(caughtUp, undefined))),
+      timing.scheduled(Effect.flatMap(session.current, reconcile), "session-queue", "session-sync", firstId)
+        .pipe(Effect.ensuring(Deferred.succeed(caughtUp, undefined))),
       Effect.forever(Effect.flatMap(Queue.take(heard), reconcile)),
     ).pipe(Effect.catchCause(reportBackground("The session's identity is no longer followed")))),
     scope,

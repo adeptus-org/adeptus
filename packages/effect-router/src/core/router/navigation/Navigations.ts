@@ -2,7 +2,7 @@ import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Layer, Match a
 import type { NavigationId } from "../../Ids"
 import { Navigation } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
-import { matchChain } from "../../route/Route"
+import { matchChain, type Chain } from "../../route/Route"
 import { pathOf } from "../reads/Addresses"
 import { EngineConfig } from "../Config"
 import * as Arrivals from "./Arrivals"
@@ -127,21 +127,23 @@ export const make = Effect.fnUntraced(function*() {
   const askedBy = (request: NavigationRequest): NavigationBy =>
     request.initial === true ? "initial" : request.info.redirects !== undefined ? "redirect" : "user"
 
-  const decideAs = (request: NavigationRequest, id: NavigationId, by: NavigationBy = askedBy(request)): Effect.Effect<Decision> => {
+  const decideAs = (request: NavigationRequest, id: NavigationId, by: NavigationBy = askedBy(request), initial?: Option.Option<Chain>): Effect.Effect<Decision> => {
     // Each navigation is a span, deciding and then drawing: what a trace shows of it,
     // with what the router tells of it as its events.
     const attributes = { "router.navigation": id, "router.href": address(request.url), "router.kind": request.kind, "router.by": by }
-    return decideIn(request, id, by, attributes).pipe(Effect.withSpan("Router.decide", { attributes }))
+    return decideIn(request, id, by, attributes, initial).pipe(Effect.withSpan("Router.decide", { attributes }), journal.operations.start)
   }
 
-  const decideIn = (request: NavigationRequest, id: NavigationId, by: NavigationBy, attributes: Record<string, unknown>): Effect.Effect<Decision> =>
+  const decideIn = (request: NavigationRequest, id: NavigationId, by: NavigationBy, attributes: Record<string, unknown>, initial?: Option.Option<Chain>): Effect.Effect<Decision> =>
     Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
       yield* journal.write({ _tag: "NavigationStarted", navigation: id, href: address(request.url), kind: request.kind, by })
       const owner = generation()
       const attempt = yield* Scope.fork(owner.scope, "sequential")
       const decision = yield* restore(owned(owner.scope,
-        Effect.andThen(Deferred.await(owner.ready), decideAttempt(request, id, attempt)),
+        Effect.andThen(Deferred.await(owner.ready), decideAttempt(request, id, attempt, initial)),
       )).pipe(Effect.onError((cause) => Effect.andThen(stopped(id)(Exit.failCause(cause)), Scope.close(attempt, Exit.failCause(cause)))))
+      // The history can run these callbacks later, on another fiber.
+      const resume = journal.operations.resume(journal.operations.current())
       /** A decision that draws nothing of its own: its attempt ends here. */
       const undrawn = (decided: Decision): Effect.Effect<Decision> =>
         Effect.as(Effect.andThen(ended(id, "cancelled"), Scope.close(attempt, Exit.interrupt())), decided)
@@ -153,14 +155,14 @@ export const make = Effect.fnUntraced(function*() {
             ...commit,
             render: owned(owner.scope, commit.render).pipe(
               Effect.onExit((exit) => Effect.andThen(stopped(id)(exit), Scope.close(attempt, exit))),
-              Effect.withSpan("Router.render", { attributes }),
+              Effect.withSpan("Router.render", { attributes }), resume,
             ),
             // The browser never committed it: the URL may be left without its screen.
             abandon: commit.abandon.pipe(
               Effect.ensuring(ended(id, "abandoned")),
               Effect.ensuring(resyncLater),
               Effect.ensuring(Scope.close(attempt, Exit.interrupt())),
-              Effect.withSpan("Router.abandon", { attributes }),
+              Effect.withSpan("Router.abandon", { attributes }), resume,
             ),
           }),
       })
@@ -168,9 +170,9 @@ export const make = Effect.fnUntraced(function*() {
 
   /** An address no route matches draws Not Found; one whose params do not decode, its
    * route's error view; any other is a destination to decide. */
-  const decideAttempt = Effect.fn("Router.decideAttempt")(function*(request: NavigationRequest, id: NavigationId, attempt: Scope.Scope): Effect.fn.Return<Decision> {
+  const decideAttempt = Effect.fn("Router.decideAttempt")(function*(request: NavigationRequest, id: NavigationId, attempt: Scope.Scope, initial?: Option.Option<Chain>): Effect.fn.Return<Decision> {
     const { url } = request
-    return yield* Option.match(yield* matchChain(routes, url), {
+    return yield* Option.match(initial ?? (yield* matchChain(routes, url)), {
       onNone: () => Effect.sync((): Decision => commits(request, id, Option.none(), [])({ screen: notFound(url) }, Effect.void, false)),
       onSome: (chain) =>
         Matching.valueTags(chain.page, {
