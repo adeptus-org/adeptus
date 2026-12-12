@@ -23,6 +23,12 @@ export type IconName =
   | "next"
   | "last"
   | "code"
+  | "chevrons"
+  | "check"
+  | "navigate"
+  | "download"
+  | "unplug"
+  | "layers"
 
 const PATHS: Record<IconName, ReadonlyArray<string>> = {
   target: ["M12 2v4", "M12 18v4", "M2 12h4", "M18 12h4", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"],
@@ -47,6 +53,12 @@ const PATHS: Record<IconName, ReadonlyArray<string>> = {
   next: ["M9 18l6-6-6-6"],
   last: ["M18 5v14", "M6 5l9 7-9 7V5z"],
   code: ["M16 18l6-6-6-6", "M8 6l-6 6 6 6"],
+  chevrons: ["M7 15l5 5 5-5", "M7 9l5-5 5 5"],
+  check: ["M20 6 9 17l-5-5"],
+  navigate: ["M3 11l19-9-9 19-2-8-8-2z"],
+  download: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"],
+  unplug: ["M19 5l-3 3", "M2 22l3-3", "M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z", "M7.5 13.5 10 11", "M10.5 16.5 13 14", "M12 6l6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"],
+  layers: ["M12 2 2 7l10 5 10-5-10-5z", "M2 17l10 5 10-5", "M2 12l10 5 10-5"],
 }
 
 /** Crisp SVG icon rendered natively via `ui.svg` (`createElementNS` + SSR HTML). */

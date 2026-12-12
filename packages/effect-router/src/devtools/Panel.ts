@@ -1655,10 +1655,10 @@ export const mount = (document: Document, controls: Controls, options: PanelOpti
           action: (run) => actionStarts.get(run),
         })
         if (row.tone === "bad") failures++
-        const key = event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "OptimisticUpdated"
+        const key = event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "OptimisticUpdated" || event._tag === "LateEntrySettled"
           ? event.key
           : undefined
-        const route = event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "ActionRun" || event._tag === "GuardEvaluated" || event._tag === "ScopeChanged"
+        const route = event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "ActionRun" || event._tag === "GuardEvaluated" || event._tag === "ScopeChanged" || event._tag === "ModuleLoaded"
           ? event.route
           : undefined
         const groupHeader = event._tag === "NavigationStarted"

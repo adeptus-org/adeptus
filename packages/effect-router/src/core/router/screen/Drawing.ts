@@ -4,6 +4,8 @@ import type { ViewUnavailable } from "../../errors"
 import type { NavigationRequest } from "../../Navigation"
 import { Renderer } from "../../Renderer"
 import type { Cause as ShowCause, Target } from "../../Renderer"
+import { JournalWriter, ModuleLoadedHook, RenderPhaseHook } from "../../journal/Writer"
+import type { RenderPhase } from "../../journal/Event"
 import type { State } from "./State"
 import { ScreenState } from "./Screens"
 
@@ -13,6 +15,11 @@ import { ScreenState } from "./Screens"
 export const make = Effect.fnUntraced(function*() {
   const { now, publishWith, screenFibers, shown } = yield* ScreenState
   const renderer = yield* Renderer
+  const journal = yield* JournalWriter
+  const onModuleLoaded = (route: Target["routeIds"][number], millis: number) =>
+    journal.write({ _tag: "ModuleLoaded", route, millis })
+  const onRenderPhase = (phase: RenderPhase, label: string, millis: number) =>
+    journal.write({ _tag: "RenderPhaseRecorded", phase, label, millis })
 
   /** What the renderer needs to draw a screen, got ready before it is committed. No
    * route (a page with no layouts), nothing to ask. */
@@ -20,6 +27,7 @@ export const make = Effect.fnUntraced(function*() {
     Bool.match(Arr.isReadonlyArrayNonEmpty(target.routeIds), {
       onTrue: () =>
         Effect.suspend(() => renderer.prepare(target)).pipe(
+          Effect.provideService(ModuleLoadedHook, onModuleLoaded),
           Effect.withSpan("Router.prepare", { attributes: { routeIds: target.routeIds.join(" "), state: target.state } }),
         ),
       onFalse: () => Effect.void,
@@ -47,7 +55,7 @@ export const make = Effect.fnUntraced(function*() {
           },
         )
       ),
-    )
+    ).pipe(Effect.provideService(RenderPhaseHook, onRenderPhase))
     return MutableRef.get(published)
   })
 

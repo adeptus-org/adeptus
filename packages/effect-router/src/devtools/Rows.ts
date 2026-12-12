@@ -108,13 +108,48 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       tone: e.adopted ? "good" : "bad",
       origin: e.origin,
     }),
-    ScopeChanged: (e): Row => ({
-      kind: "scope",
-      tag: "scope",
+    ScopeChanged: (e): Row => {
+      const base = e.action === "opened" ? "route scope acquired" : e.action === "reused" ? "layout scope kept" : "route scope closed"
+      const svc = e.services && e.services.length > 0 ? ` · provides ${e.services.join(", ")}` : ""
+      return {
+        kind: "scope",
+        tag: "scope",
+        title: e.route,
+        badge: e.action,
+        detail: `${base}${svc}`,
+        tone: e.action === "opened" ? "good" : "muted",
+        millis: e.millis,
+        origin: e.origin,
+      }
+    },
+    LateEntrySettled: (e): Row => ({
+      kind: "hydration",
+      tag: "stream",
+      title: e.query,
+      badge: e.outcome,
+      detail: e.key,
+      tone: e.outcome === "arrived" ? "good" : e.outcome === "expired" ? "muted" : "bad",
+      millis: e.millis,
+      origin: e.origin,
+    }),
+    ModuleLoaded: (e): Row => ({
+      kind: "load",
+      tag: "module",
       title: e.route,
-      badge: e.action,
-      detail: e.action === "opened" ? "route scope acquired" : e.action === "reused" ? "layout scope kept" : "route scope closed",
-      tone: e.action === "opened" ? "good" : "muted",
+      badge: "module",
+      detail: "lazy view module",
+      tone: "neutral",
+      millis: e.millis,
+      origin: e.origin,
+    }),
+    RenderPhaseRecorded: (e): Row => ({
+      kind: "dom",
+      tag: e.phase,
+      title: e.label,
+      badge: e.phase,
+      detail: `${e.millis}ms`,
+      tone: "neutral",
+      millis: e.millis,
       origin: e.origin,
     }),
   })

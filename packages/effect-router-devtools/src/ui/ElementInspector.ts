@@ -6,6 +6,7 @@ import { ScrollArea, Tabs, Tree } from "effect-router-ui"
 import { DevtoolsStore } from "../Store"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
 import { jsonTreeView } from "./JsonTree"
+import { causeOf, causeView } from "./CauseView"
 import { svgIcon } from "./Icons"
 
 const KIND_COLOR: Record<string, string> = {
@@ -45,6 +46,7 @@ const renderEventDetailBody = (
     ...(entry.row.millis !== undefined ? [["took", `${entry.row.millis}ms`] as const] : []),
     ...(entry.causedBySeq ? [["cause", `after #${entry.causedBySeq}`] as const] : []),
   ]
+  const causeEntries = causeOf(entry.raw)
   const diffs = wide && entry.journalSeq !== undefined && store.controls.diffAt
     ? store.controls.diffAt(Math.max(0, entry.journalSeq - 1), entry.journalSeq)
     : []
@@ -69,6 +71,20 @@ const renderEventDetailBody = (
       { class: "kv-grid" },
       ...pairs.flatMap(([k, v]) => [ui.el("span", { class: "kv-k" }, k), ui.el("span", { class: "kv-v" }, v)]),
     ),
+    ui.when(causeEntries.length > 0, () =>
+      causeView(ui, causeEntries, {
+        key: entry.key,
+        onRetry: entry.key !== undefined ? () => store.controls.invalidate(entry.key!) : undefined,
+        onFailNext: entry.key !== undefined && store.controls.setChaosRule !== undefined
+          ? (reason) => store.controls.setChaosRule?.({
+            id: `fail-${entry.key}`,
+            target: "loader",
+            match: entry.key!,
+            fail: reason,
+            enabled: true,
+          })
+          : undefined,
+      })),
     ui.when(diffs.length > 0, () =>
       ui.el(
         "div",

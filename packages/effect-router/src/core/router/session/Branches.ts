@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, MutableRef, Option, RcMap, Ref, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Equal, Exit, Layer, MutableRef, Option, RcMap, Ref, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
 import { runGuards } from "../../route/Route"
 import type { GuardedRoute } from "../../route/Route"
@@ -83,21 +83,18 @@ export const make = Effect.fnUntraced(function*<Services>(
     /** A guarded level's own scope, held by this attempt, under its parents'. Reused
      * only under the same parent services: two concurrent attempts for a fresh match
      * get independent scopes. */
+    const newlyOpened = new Set<GuardedRoute>()
     const guardedUnder = (at: Found, parents: ReadonlyArray<Scope.Closeable>): Effect.Effect<ReadonlyArray<Scope.Closeable>> =>
       Effect.gen(function*() {
         const own = yield* Option.match(shownGuard(at, parents), {
           onNone: () =>
             Effect.gen(function*() {
               const created = yield* Scope.make()
+              newlyOpened.add(at)
               yield* Scope.addFinalizer(created, journal.write({ _tag: "ScopeChanged", route: at.route.id, action: "closed" }))
-              yield* journal.write({ _tag: "ScopeChanged", route: at.route.id, action: "opened" })
               return created
             }),
-          onSome: (shown) =>
-            Effect.andThen(
-              journal.write({ _tag: "ScopeChanged", route: at.route.id, action: "reused" }),
-              Effect.sync(() => reuse(at, shown.context, shown.scope)),
-            ),
+          onSome: (shown) => Effect.sync(() => reuse(at, shown.context, shown.scope)),
         })
         yield* RcMap.get(branchRegistry, own).pipe(Scope.provide(attempt))
         return [...parents, own]
@@ -116,13 +113,31 @@ export const make = Effect.fnUntraced(function*<Services>(
       })
     yield* Effect.reduce(branch, (): ReadonlyArray<Scope.Closeable> => [], (parents, at) =>
       Effect.tap(scopesOf(at, parents), (parents) => Effect.sync(() => branches.set(at, parents))))
+    const guardsStart = yield* Clock.currentTimeMillis
     const outcome = yield* runGuards(branch, url, services, (at) => reused.get(at),
       (at, context) => guarded.set(at, context),
       (at) => branchesOf(at).at(-1),
     ).pipe(Scope.provide(attempt))
+    const guardsMillis = Math.max(0, (yield* Clock.currentTimeMillis) - guardsStart)
     const href = address(url)
     const guardedLevels = branch.filter((at) => at.route.guards.length > 0)
     if (guardedLevels.length > 0) {
+      let prevKeys = new Set<string>(Array.from(services.mapUnsafe.keys()))
+      for (const at of guardedLevels) {
+        const levelCtx = guarded.get(at)
+        const added = levelCtx !== undefined
+          ? Array.from(levelCtx.mapUnsafe.keys()).filter((k) => !prevKeys.has(k))
+          : []
+        if (levelCtx !== undefined) prevKeys = new Set<string>(Array.from(levelCtx.mapUnsafe.keys()))
+        const action = Bool.match(newlyOpened.has(at), { onTrue: () => "opened" as const, onFalse: () => "reused" as const })
+        yield* journal.write({
+          _tag: "ScopeChanged",
+          route: at.route.id,
+          action,
+          ...(action === "opened" ? { millis: guardsMillis } : {}),
+          ...(added.length > 0 ? { services: added } : {}),
+        })
+      }
       if (outcome._tag === "Open") {
         for (const at of guardedLevels) {
           yield* journal.write({ _tag: "GuardEvaluated", route: at.route.id, href, outcome: reused.has(at) ? "reused" : "allow" })

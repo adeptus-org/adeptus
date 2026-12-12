@@ -492,19 +492,87 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
         })
       },
       ScopeChanged: (ev) => {
+        const dur = ev.millis ?? 0
+        const svcChips = (ev.services ?? []).slice(0, 3).map((s) => {
+          const short = s.includes("/") ? s.slice(s.lastIndexOf("/") + 1) : s
+          return { text: short }
+        })
         spans.push({
           id: `scope-${ev.seq}`,
           kind: "scope",
-          shape: "diamond",
+          shape: dur >= 1 ? "bar" : "diamond",
           label: ev.route,
-          chips: [{ text: "scope" }, { text: ev.action }],
+          chips: [{ text: "scope" }, { text: ev.action }, ...svcChips],
           indented: false,
-          startMs: relMs,
-          durationMs: 0,
-          barLabel: `+${formatMs(relMs)}`,
+          startMs: Math.max(0, relMs - dur),
+          durationMs: dur,
+          barLabel: dur >= 1 ? formatMs(dur) : `+${formatMs(relMs)}`,
           tone: Bool.match(ev.action === "opened", { onTrue: (): Tone => "good", onFalse: (): Tone => "muted" }),
           origin: ev.origin,
           route: ev.route,
+          seq: ev.seq,
+          raw: [ev],
+          isBottleneck: false,
+        })
+      },
+      LateEntrySettled: (ev) => {
+        const parsed = parseReadableKey(ev.key)
+        const tone: Tone = ev.outcome === "arrived" ? "good" : ev.outcome === "expired" ? "muted" : "bad"
+        const chipTone: "good" | "warn" | "bad" = ev.outcome === "arrived" ? "good" : ev.outcome === "expired" ? "warn" : "bad"
+        const startMs = Math.max(0, relMs - ev.millis)
+        spans.push({
+          id: `late-${ev.seq}`,
+          kind: "hydration",
+          shape: "bar",
+          label: parsed.name || ev.query,
+          chips: [{ text: "stream" }, ...parsed.chips.map((text) => ({ text })), { text: ev.outcome, tone: chipTone }],
+          indented: false,
+          startMs,
+          durationMs: ev.millis,
+          barLabel: ev.millis > 0 ? formatMs(ev.millis) : `+${formatMs(relMs)}`,
+          tone,
+          origin: ev.origin,
+          key: ev.key,
+          seq: ev.seq,
+          raw: [ev],
+          isBottleneck: false,
+        })
+      },
+      ModuleLoaded: (ev) => {
+        const startMs = Math.max(0, relMs - ev.millis)
+        spans.push({
+          id: `mod-${ev.seq}`,
+          kind: "load",
+          shape: "bar",
+          label: ev.route,
+          chips: [{ text: "module" }],
+          indented: false,
+          startMs,
+          durationMs: ev.millis,
+          barLabel: formatMs(ev.millis),
+          tone: "neutral",
+          origin: ev.origin,
+          route: ev.route,
+          seq: ev.seq,
+          raw: [ev],
+          isBottleneck: false,
+        })
+      },
+      RenderPhaseRecorded: (ev) => {
+        const parsed = parseReadableKey(ev.label)
+        const startMs = Math.max(0, relMs - ev.millis)
+        spans.push({
+          id: `phase-${ev.seq}-${ev.phase}-${ev.at}`,
+          kind: "dom",
+          shape: ev.millis >= 1 ? "bar" : "diamond",
+          label: parsed.name || ev.label,
+          chips: [{ text: ev.phase }],
+          indented: false,
+          startMs,
+          durationMs: ev.millis,
+          barLabel: ev.millis >= 1 ? formatMs(ev.millis) : `+${formatMs(relMs)}`,
+          tone: "neutral",
+          origin: ev.origin,
           seq: ev.seq,
           raw: [ev],
           isBottleneck: false,

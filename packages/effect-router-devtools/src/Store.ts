@@ -1,4 +1,4 @@
-import { Context, Effect, SubscriptionRef } from "effect"
+import { Clock, Context, Effect, Schedule, SubscriptionRef } from "effect"
 import type { Scope } from "effect"
 import type { Inspector, Journal } from "effect-router"
 import { Rows } from "effect-router/devtools"
@@ -33,6 +33,36 @@ export type TabId = "timeline" | "cache" | "lab" | "routes" | "agent"
 export type InspectorTabId = "element" | "event"
 export type TraceViewMode = "spans" | "events"
 export type ScaleMode = "fit" | "shared"
+export type NetworkProfile = "off" | "fast-3g" | "slow-3g" | "offline"
+
+export interface DevtoolsPrefs {
+  readonly traceView?: TraceViewMode
+  readonly scaleMode?: ScaleMode
+  readonly dockHeight?: number
+  readonly inspectorPct?: number
+  readonly followFocused?: boolean
+}
+
+const PREFS_KEY = "effect-router:devtools"
+
+const readPrefs = (doc: Document): DevtoolsPrefs => {
+  try {
+    const raw = doc.defaultView?.localStorage?.getItem(PREFS_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    return typeof parsed === "object" && parsed !== null ? (parsed as DevtoolsPrefs) : {}
+  } catch {
+    return {}
+  }
+}
+
+const writePrefs = (doc: Document, next: DevtoolsPrefs) => {
+  try {
+    doc.defaultView?.localStorage?.setItem(PREFS_KEY, JSON.stringify(next))
+  } catch {
+    // ignore storage errors in private mode / sandboxed tests
+  }
+}
 
 export interface TimelineEntry {
   readonly seq: string
@@ -82,6 +112,7 @@ export interface DevtoolsControls {
   readonly selectTab?: ((tabId: string) => void) | undefined
   readonly setFollowFocused?: ((follow: boolean) => void) | undefined
   readonly togglePick?: ((active: boolean) => void) | undefined
+  readonly toggleXray?: ((active: boolean) => void) | undefined
   readonly setComponentProps?: ((handleId: string, props: unknown) => void) | undefined
   readonly resetComponentProps?: ((handleId: string) => void) | undefined
   readonly setComponentFollow?: ((handleId: string, name: string, value: unknown) => void) | undefined
@@ -101,10 +132,14 @@ export interface DevtoolsStoreShape {
   readonly entries: SubscriptionRef.SubscriptionRef<ReadonlyArray<TimelineEntry>>
   readonly rawEvents: SubscriptionRef.SubscriptionRef<ReadonlyArray<Journal.RouterEvent>>
   readonly snapshot: SubscriptionRef.SubscriptionRef<Inspector.RouterInspectionSnapshot | null>
+  readonly snapshotAt: SubscriptionRef.SubscriptionRef<number>
+  readonly now: SubscriptionRef.SubscriptionRef<number>
   readonly impactedKeys: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
   readonly picked: SubscriptionRef.SubscriptionRef<Inspector.PickedElementInfo | null>
   readonly selectedAncestorId: SubscriptionRef.SubscriptionRef<string | undefined>
   readonly picking: SubscriptionRef.SubscriptionRef<boolean>
+  readonly xrayActive: SubscriptionRef.SubscriptionRef<boolean>
+  readonly replayInfo: SubscriptionRef.SubscriptionRef<{ readonly filename: string; readonly createdAt: string; readonly count: number } | undefined>
   readonly selectedEntry: SubscriptionRef.SubscriptionRef<TimelineEntry | undefined>
   readonly travelling: SubscriptionRef.SubscriptionRef<number | undefined>
   readonly paused: SubscriptionRef.SubscriptionRef<boolean>
@@ -113,6 +148,18 @@ export interface DevtoolsStoreShape {
   readonly collapsedGroups: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
   readonly popoutTabs: SubscriptionRef.SubscriptionRef<PopoutTabsState>
   readonly followFocused: SubscriptionRef.SubscriptionRef<boolean>
+  readonly paletteOpen: SubscriptionRef.SubscriptionRef<boolean>
+  readonly paletteQuery: SubscriptionRef.SubscriptionRef<string>
+  readonly comparePair: SubscriptionRef.SubscriptionRef<readonly [string, string] | undefined>
+  readonly advisorOpen: SubscriptionRef.SubscriptionRef<boolean>
+  readonly dismissedFindings: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
+  readonly previewRouteId: SubscriptionRef.SubscriptionRef<string | undefined>
+  readonly networkProfile: SubscriptionRef.SubscriptionRef<NetworkProfile>
+  readonly prefs: SubscriptionRef.SubscriptionRef<DevtoolsPrefs>
+  readonly setNetworkProfile: (profile: NetworkProfile) => Effect.Effect<void>
+  readonly savePref: (patch: DevtoolsPrefs) => Effect.Effect<void>
+  readonly resetLayout: () => Effect.Effect<void>
+  readonly toggleCompareGroup: (groupId: string) => Effect.Effect<void>
   // effect-router-ui headless primitive handles (scoped to DevTools lifetime)
   readonly mainTabs: TabsHandle
   readonly inspectorTabs: TabsHandle
@@ -178,10 +225,21 @@ export const makeStore = (options: {
     const entries = yield* SubscriptionRef.make<ReadonlyArray<TimelineEntry>>([])
     const rawEvents = yield* SubscriptionRef.make<ReadonlyArray<Journal.RouterEvent>>([])
     const snapshot = yield* SubscriptionRef.make<Inspector.RouterInspectionSnapshot | null>(null)
+    const initialNow = yield* Clock.currentTimeMillis
+    const snapshotAt = yield* SubscriptionRef.make<number>(initialNow)
+    const now = yield* SubscriptionRef.make<number>(initialNow)
+    yield* Effect.forkScoped(
+      Effect.repeat(
+        Effect.flatMap(Clock.currentTimeMillis, (t) => SubscriptionRef.set(now, t)),
+        Schedule.spaced("1 second"),
+      ),
+    )
     const impactedKeys = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
     const picked = yield* SubscriptionRef.make<Inspector.PickedElementInfo | null>(null)
     const selectedAncestorId = yield* SubscriptionRef.make<string | undefined>(undefined)
     const picking = yield* SubscriptionRef.make(false)
+    const xrayActive = yield* SubscriptionRef.make(false)
+    const replayInfo = yield* SubscriptionRef.make<{ readonly filename: string; readonly createdAt: string; readonly count: number } | undefined>(undefined)
     const selectedEntry = yield* SubscriptionRef.make<TimelineEntry | undefined>(undefined)
     const travelling = yield* SubscriptionRef.make<number | undefined>(undefined)
     const paused = yield* SubscriptionRef.make(false)
@@ -194,7 +252,58 @@ export const makeStore = (options: {
       connected: true,
       lastSeen: undefined,
     })
-    const followFocused = yield* SubscriptionRef.make(false)
+    const initialPrefs = readPrefs(options.document)
+    const prefs = yield* SubscriptionRef.make<DevtoolsPrefs>(initialPrefs)
+    const followFocused = yield* SubscriptionRef.make(initialPrefs.followFocused ?? false)
+    const paletteOpen = yield* SubscriptionRef.make(false)
+    const paletteQuery = yield* SubscriptionRef.make("")
+    const comparePair = yield* SubscriptionRef.make<readonly [string, string] | undefined>(undefined)
+    const advisorOpen = yield* SubscriptionRef.make(false)
+    const dismissedFindings = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
+    const previewRouteId = yield* SubscriptionRef.make<string | undefined>(undefined)
+    const networkProfile = yield* SubscriptionRef.make<NetworkProfile>("off")
+
+    const savePref = (patch: DevtoolsPrefs): Effect.Effect<void> =>
+      SubscriptionRef.update(prefs, (prev) => {
+        const next = { ...prev, ...patch }
+        writePrefs(options.document, next)
+        return next
+      })
+
+    const resetLayout = (): Effect.Effect<void> =>
+      Effect.gen(function*() {
+        yield* SubscriptionRef.set(prefs, {})
+        writePrefs(options.document, {})
+        traceView.instance.api.setValue("spans")
+        scaleMode.instance.api.setValue("fit")
+      })
+
+    const setNetworkProfile = (profile: NetworkProfile): Effect.Effect<void> =>
+      Effect.gen(function*() {
+        yield* SubscriptionRef.set(networkProfile, profile)
+        if (profile === "off") {
+          options.controls.removeChaosRule?.("profile-network")
+          return
+        }
+        if (profile === "fast-3g") {
+          options.controls.setChaosRule?.({ id: "profile-network", target: "loader", match: "*", delayMillis: 150, enabled: true })
+          return
+        }
+        if (profile === "slow-3g") {
+          options.controls.setChaosRule?.({ id: "profile-network", target: "loader", match: "*", delayMillis: 800, enabled: true })
+          return
+        }
+        options.controls.setChaosRule?.({ id: "profile-network", target: "loader", match: "*", fail: "Offline (DevTools network profile)", enabled: true })
+      })
+
+    const toggleCompareGroup = (groupId: string): Effect.Effect<void> =>
+      SubscriptionRef.update(comparePair, (prev) => {
+        if (!prev) return [groupId, groupId] as const
+        if (prev[0] === groupId && prev[1] === groupId) return undefined
+        if (prev[0] === prev[1]) return [prev[0], groupId] as const
+        if (prev[0] === groupId || prev[1] === groupId) return undefined
+        return [prev[1], groupId] as const
+      })
 
     // Scoped effect-router-ui headless primitive handles
     const mainTabs = yield* Tabs.make<TabId>({
@@ -204,12 +313,23 @@ export const makeStore = (options: {
       },
     })
     const inspectorTabs = yield* Tabs.make<InspectorTabId>({ defaultValue: "event" })
-    const traceView = yield* SegmentedControl.make<TraceViewMode>({ defaultValue: "spans" })
-    const scaleMode = yield* SegmentedControl.make<ScaleMode>({ defaultValue: "fit" })
+    const traceView = yield* SegmentedControl.make<TraceViewMode>({
+      defaultValue: initialPrefs.traceView ?? "spans",
+      onValueChange: (v) => {
+        if (v === "spans" || v === "events") Effect.runSync(savePref({ traceView: v }))
+      },
+    })
+    const scaleMode = yield* SegmentedControl.make<ScaleMode>({
+      defaultValue: initialPrefs.scaleMode ?? "fit",
+      onValueChange: (v) => {
+        if (v === "fit" || v === "shared") Effect.runSync(savePref({ scaleMode: v }))
+      },
+    })
     const followSwitch = yield* Switch.make({
-      defaultChecked: false,
+      defaultChecked: initialPrefs.followFocused ?? false,
       onCheckedChange: (checked) => {
         Effect.runSync(SubscriptionRef.set(followFocused, checked))
+        Effect.runSync(savePref({ followFocused: checked }))
         options.controls.setFollowFocused?.(checked)
       },
     })
@@ -266,13 +386,13 @@ export const makeStore = (options: {
         action: (run) => actionStarts.get(run),
       })
       const key =
-        event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "OptimisticUpdated"
+        event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "OptimisticUpdated" || event._tag === "LateEntrySettled"
           ? event.key
           : event._tag === "KeysExpired"
           ? event.keys[0]
           : undefined
       const route =
-        event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "GuardEvaluated" || event._tag === "ScopeChanged" || event._tag === "ActionRun"
+        event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "GuardEvaluated" || event._tag === "ScopeChanged" || event._tag === "ActionRun" || event._tag === "ModuleLoaded"
           ? event.route
           : undefined
       const groupHeader =
@@ -287,7 +407,9 @@ export const makeStore = (options: {
           ? { verb: "SUBMIT", href: event.href, by: "user" }
           : undefined
       return {
-        seq: String(event.seq),
+        // `seq: 0` marks an event written outside the router's own numbering (e.g. the
+        // web shell's `HydrationDecided`): it has no state to travel to, so it gets no number.
+        seq: event.seq > 0 ? String(event.seq) : "·",
         at: event.at,
         row,
         raw: event,
@@ -400,10 +522,14 @@ export const makeStore = (options: {
       entries,
       rawEvents,
       snapshot,
+      snapshotAt,
+      now,
       impactedKeys,
       picked,
       selectedAncestorId,
       picking,
+      xrayActive,
+      replayInfo,
       selectedEntry,
       travelling,
       paused,
@@ -412,6 +538,18 @@ export const makeStore = (options: {
       collapsedGroups,
       popoutTabs,
       followFocused,
+      paletteOpen,
+      paletteQuery,
+      comparePair,
+      advisorOpen,
+      dismissedFindings,
+      previewRouteId,
+      networkProfile,
+      prefs,
+      setNetworkProfile,
+      savePref,
+      resetLayout,
+      toggleCompareGroup,
       mainTabs,
       inspectorTabs,
       traceView,

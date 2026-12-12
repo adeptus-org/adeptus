@@ -11,6 +11,7 @@ import { liveElements } from "./LiveElements"
 import {
   componentDescriptionMeta,
   isInspectionEnabled,
+  recordComponentRedraw,
   regionDescriptionMeta,
   registerComponent,
   registerRef,
@@ -105,6 +106,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
 
   /** Draws a component again by itself: its own element, and what is under it. */
   const drawAgain = (element: HTMLElement, live: Live) => {
+    if (isInspectionEnabled()) recordComponentRedraw(element)
     const updated = reconcile(Option.some(element), Result.getOrThrow(live.again()))
     // Another element altogether (its tag changed): it takes the place of the one before.
     onlyIf(updated !== element, () => {

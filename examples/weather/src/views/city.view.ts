@@ -1,6 +1,7 @@
 import { Accordion, SegmentedControl, Slider, Tabs, Tooltip, type TooltipHandle } from "effect-router-ui"
 import type { Child } from "effect-router/renderer/template"
-import { Page } from "effect-router/web"
+import { Effect } from "effect"
+import { Navigator, Page } from "effect-router/web"
 import { atmosphereCanvasRef } from "../canvas/atmosphere"
 import { tempCurveRef } from "../canvas/curve"
 import {
@@ -14,7 +15,7 @@ import {
   type DailyPoint,
   type HourlyPoint,
 } from "../domain"
-import { city, cityLayout, overview } from "../routes"
+import { city, cityLayout, overview, type ForecastTab } from "../routes"
 import { CityStudioUi, WeatherPrefs, type AtmosphereOverride } from "../services"
 import { weatherGlyph } from "./icons"
 import { linkPendingRef } from "./link-pending"
@@ -505,19 +506,28 @@ const AirQualityPanel = Page.component(
 
 const ForecastTabsBar = Page.component(
   {
-    uses: { studio: CityStudioUi },
+    uses: { studio: CityStudioUi, nav: Navigator },
     follows: ({ studio }) => ({ tick: studio.tabs.tick }),
   },
-  (_props: {}, { studio }, ui) =>
-    Tabs.List(
+  (
+    props: {
+      readonly activeTab: ForecastTab
+      readonly tabHrefs: Record<ForecastTab, string>
+    },
+    { studio, nav },
+    ui,
+  ) => {
+    const goTab = (tab: ForecastTab) => (props.activeTab === tab ? Effect.void : nav.go(props.tabHrefs[tab]))
+    return Tabs.List(
       ui,
       studio.tabs,
       { attrs: { class: "ui-tabs-list", "aria-label": "Secciones del pronóstico" } },
       Tabs.Indicator(ui, studio.tabs, { attrs: { class: "ui-tabs-indicator" } }),
-      Tabs.Tab(ui, studio.tabs, { slotProps: { value: "hourly" }, attrs: { class: "ui-tab" } }, "Por hora (24h)"),
-      Tabs.Tab(ui, studio.tabs, { slotProps: { value: "daily" }, attrs: { class: "ui-tab" } }, "Próximos 7 días"),
-      Tabs.Tab(ui, studio.tabs, { slotProps: { value: "air" }, attrs: { class: "ui-tab" } }, "Atmósfera y aire"),
-    ),
+      Tabs.Tab(ui, studio.tabs, { slotProps: { value: "hourly" }, attrs: { class: "ui-tab", on: { click: () => goTab("hourly") } } }, "Por hora (24h)"),
+      Tabs.Tab(ui, studio.tabs, { slotProps: { value: "daily" }, attrs: { class: "ui-tab", on: { click: () => goTab("daily") } } }, "Próximos 7 días"),
+      Tabs.Tab(ui, studio.tabs, { slotProps: { value: "air" }, attrs: { class: "ui-tab", on: { click: () => goTab("air") } } }, "Atmósfera y aire"),
+    )
+  },
 )
 
 const ActiveTabContainer = Page.component(
@@ -528,18 +538,22 @@ const ActiveTabContainer = Page.component(
   (
     props: {
       readonly weather: CityWeather
+      readonly activeTab: ForecastTab
+      readonly tabHrefs: Record<ForecastTab, string>
       readonly daily: Child<CityStudioUi | WeatherPrefs, never>
       readonly air: Child<CityStudioUi | WeatherPrefs, never>
     },
     { studio },
     ui,
   ) => {
-    const active = studio.tabs.instance.api.getValue()
+    if (studio.tabs.instance.api.getValue() !== props.activeTab) {
+      studio.tabs.instance.api.setValue(props.activeTab)
+    }
     return Tabs.Root(
       ui,
       studio.tabs,
-      { attrs: { class: "tabs-shell", "data-active-tab": active ?? "hourly" } },
-      ForecastTabsBar(ui, {}),
+      { attrs: { class: "tabs-shell", "data-active-tab": props.activeTab } },
+      ForecastTabsBar(ui, { activeTab: props.activeTab, tabHrefs: props.tabHrefs }),
       Tabs.Panel(
         ui,
         studio.tabs,
@@ -574,8 +588,14 @@ const skeletonPanel = (ui: Page.TemplateUI, label: string) =>
 export const cityLayoutView = Page.template(cityLayout, (_page, ui) =>
   ui.el("div", { class: "city-layout", "data-router-outlet": "" }))
 
-export const cityView = Page.template(city, (page, ui) =>
-  ui.el(
+export const cityView = Page.template(city, (page, ui) => {
+  const activeTab: ForecastTab = page.search.tab ?? "hourly"
+  const tabHrefs: Record<ForecastTab, string> = {
+    hourly: page.href(city, page.params),
+    daily: page.href(city, page.params, { search: { tab: "daily" } }),
+    air: page.href(city, page.params, { search: { tab: "air" } }),
+  }
+  return ui.el(
     "article",
     { class: "city-page", "data-testid": "weather-city" },
     AtmosphericStage(ui, {
@@ -588,6 +608,8 @@ export const cityView = Page.template(city, (page, ui) =>
       { class: "forecast-board" },
       ActiveTabContainer(ui, {
         weather: page.data,
+        activeTab,
+        tabHrefs,
         daily: ui.stream(page.resources.extended, {
           loading: () => skeletonPanel(ui, "Cargando pronóstico de 7 días…"),
           ready: (extended) => DailyAccordion(ui, { days: extended.days }),
@@ -600,4 +622,5 @@ export const cityView = Page.template(city, (page, ui) =>
         }),
       }),
     ),
-  ))
+  )
+})

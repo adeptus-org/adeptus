@@ -1,5 +1,6 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Duration, Effect, FiberSet, Match, MutableRef, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Clock, Context, Duration, Effect, FiberSet, Match, MutableRef, Option, Result } from "effect"
 import type { Scope } from "effect"
+import { RouterJournal } from "../../core/journal/Journal"
 import type { ServerPayload } from "../../core/ServerPayload"
 import { RouteId, ScreenId } from "../../core/Ids"
 import { LoadDefect } from "../../core/errors"
@@ -436,10 +437,29 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       })
     }
 
+    const journal = yield* RouterJournal
+    const clock = yield* Clock.Clock
+    const nowPerf = () => (typeof performance !== "undefined" ? performance.now() : clock.currentTimeMillisUnsafe())
     const follow = (state: RouterState<Rt>) => {
       latestState = state
       screenOverride = "live"
+      const t0 = Bool.match(journal.enabled, { onTrue: nowPerf, onFalse: () => 0 })
       draw(state)
+      Bool.match(journal.enabled, {
+        onFalse: () => undefined,
+        onTrue: () => {
+          const millis = Math.max(0, Math.round((nowPerf() - t0) * 10) / 10)
+          journal.record({
+            _tag: "RenderPhaseRecorded",
+            seq: 0,
+            at: clock.currentTimeMillisUnsafe(),
+            phase: "dom-patch",
+            label: state.screen.routeId ?? state.screen.href,
+            millis,
+            origin: "client",
+          })
+        },
+      })
       builtin.sync(state)
       documentHead.sync(state.screen)
       marks.follow(state)

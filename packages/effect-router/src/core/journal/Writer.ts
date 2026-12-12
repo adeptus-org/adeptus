@@ -3,7 +3,8 @@ import type { Tracer } from "effect"
 import type { RouteId } from "../Ids"
 import type { Codec } from "../cache/CacheContract"
 import * as Json from "./Json"
-import type { EventBody, Outcome, RouterEvent } from "./Event"
+import { summarizeCause } from "./CauseSummary"
+import type { EventBody, Outcome, RenderPhase, RouterEvent } from "./Event"
 import { RouterJournal } from "./Journal"
 
 /**
@@ -20,6 +21,18 @@ export class JournalWriter extends Context.Service<JournalWriter, {
    * answered as JSON (by `codec`, the route's schema, if it has one). */
   readonly loader: (route: RouteId, key: string, codec: Option.Option<Codec>) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }>()("effect-router/journal/JournalWriter") {}
+
+/** Ambient hook provided by `ScreenDrawing.prepare` so lazy view slots can record `ModuleLoaded` without requiring `JournalWriter` in their type. */
+export const ModuleLoadedHook = Context.Reference<(route: RouteId, millis: number) => Effect.Effect<void>>(
+  "effect-router/journal/ModuleLoadedHook",
+  { defaultValue: () => () => Effect.void },
+)
+
+/** Ambient hook provided by `ScreenDrawing.show` so render/transition layers can record `RenderPhaseRecorded` without coupling to `JournalWriter`. */
+export const RenderPhaseHook = Context.Reference<(phase: RenderPhase, label: string, millis: number) => Effect.Effect<void>>(
+  "effect-router/journal/RenderPhaseHook",
+  { defaultValue: () => () => Effect.void },
+)
 
 /** What an exit says of how its work ended. */
 export const outcomeOf = <A, E>(exit: Exit.Exit<A, E>): Outcome =>
@@ -56,11 +69,17 @@ const make = (journal: RouterJournal) =>
         onTrue: () =>
           Exit.match(exit, {
             onSuccess: (value) => Option.match(Json.encode(codec, value), { onNone: () => ({}), onSome: (data) => ({ data }) }),
-            onFailure: (cause) =>
-              Option.match(Option.flatMap(Cause.findErrorOption(cause), (error) => Json.encode(Option.none(), error)), {
-                onNone: () => ({}),
-                onSome: (error) => ({ error }),
-              }),
+            onFailure: (cause) => {
+              const summarized = summarizeCause(cause)
+              const errField = Option.match(
+                Option.flatMap(Cause.findErrorOption(cause), (error) => Json.encode(Option.none(), error)),
+                { onNone: () => ({}), onSome: (error) => ({ error }) },
+              )
+              return Bool.match(summarized.length > 0, {
+                onTrue: () => ({ ...errField, cause: summarized }),
+                onFalse: () => errField,
+              })
+            },
           }),
       })
     return JournalWriter.of({

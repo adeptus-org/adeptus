@@ -66,4 +66,7 @@ export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<strin
       OptimisticUpdated: (e) => `optimistic ${e.key} ${e.phase} depth=${e.depth}`,
       HydrationDecided: (e) => `hydration ${e.href} ${e.adopted ? "adopted" : "rejected"} ${e.reason}`,
       ScopeChanged: (e) => `scope ${e.route} ${e.action}`,
+      LateEntrySettled: (e) => `late ${e.key} ${e.outcome}`,
+      ModuleLoaded: (e) => `module ${e.route}`,
+      RenderPhaseRecorded: (e) => `phase ${e.phase} ${e.label}`,
     }))

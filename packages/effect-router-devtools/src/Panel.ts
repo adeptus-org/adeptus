@@ -95,10 +95,24 @@ export const mount = (
         container.append(mounted.root)
 
         const onKeyDown = (e: KeyboardEvent) => {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+            e.preventDefault()
+            void run(SubscriptionRef.update(store.paletteOpen, (open) => !open))
+            return
+          }
           const target = e.target as HTMLElement | null
-          if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return
+          if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+            if (e.key === "Escape") {
+              void run(SubscriptionRef.set(store.paletteOpen, false))
+            }
+            return
+          }
           if (e.key === "Escape") {
-            void run(store.travelTo(undefined))
+            if (SubscriptionRef.getUnsafe(store.paletteOpen)) {
+              void run(SubscriptionRef.set(store.paletteOpen, false))
+            } else {
+              void run(store.travelTo(undefined))
+            }
           } else if (e.key === "ArrowLeft" && (e.altKey || mode === "popout")) {
             void run(store.stepTravel(-1))
           } else if (e.key === "ArrowRight" && (e.altKey || mode === "popout")) {
@@ -119,7 +133,13 @@ export const mount = (
     return {
       event: (event) => void run(store.ingestEvent(event)),
       changed: (elements) => void run(store.recordDomChange(elements)),
-      snapshot: (snap) => void run(SubscriptionRef.set(store.snapshot, snap)),
+      snapshot: (snap) =>
+        void run(
+          Effect.andThen(
+            SubscriptionRef.set(store.snapshot, snap),
+            SubscriptionRef.set(store.snapshotAt, Date.now()),
+          ),
+        ),
       impacted: (keys) => void run(SubscriptionRef.set(store.impactedKeys, new Set(keys))),
       replaceEvents: (events) => void run(store.replaceEvents(events)),
       setClaimed: (claimed) => void run(SubscriptionRef.set(store.claimed, claimed)),
