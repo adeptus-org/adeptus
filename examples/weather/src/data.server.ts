@@ -1,4 +1,6 @@
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Option, Schema } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientResponse, type UrlParams } from "effect/http"
+import { withFetchOptions } from "effect-router/http"
 import {
   AirQuality,
   aqiCategory,
@@ -14,30 +16,26 @@ import {
 } from "./domain"
 import { AirQualityQuery, CitiesOverview, CityWeatherQuery, ExtendedForecastQuery } from "./data"
 
-const FETCH_TIMEOUT_MS = 3500
+const forecastUrl = "https://api.open-meteo.com/v1/forecast"
+const airQualityUrl = "https://air-quality-api.open-meteo.com/v1/air-quality"
+const coordinates = (city: CityMeta) => ({ latitude: city.lat, longitude: city.lon, timezone: city.timezone })
 
-const fetchJson = (url: string) =>
-  Effect.tryPromise({
-    try: async (signal) => {
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
-      const onAbort = () => controller.abort()
-      signal.addEventListener("abort", onAbort, { once: true })
-      try {
-        const res = await fetch(url, { signal: controller.signal, headers: { accept: "application/json" } })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return (await res.json()) as unknown
-      } finally {
-        clearTimeout(timer)
-        signal.removeEventListener("abort", onAbort)
-      }
-    },
-    catch: (cause) =>
-      new WeatherError({
-        kind: "upstream",
-        message: cause instanceof Error ? cause.message : "No se pudo consultar el servicio meteorológico",
-      }),
-  })
+const openMeteo = Effect.fn("OpenMeteo.get")(
+  function*<A>(url: string, urlParams: UrlParams.Input, schema: Schema.Codec<A, unknown>) {
+    const client = HttpClient.withScope(yield* HttpClient.HttpClient)
+    return yield* client.get(url, { urlParams, acceptJson: true }).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
+      Effect.mapError((cause) => new WeatherError({ kind: "upstream", message: cause.message })),
+    )
+  },
+  Effect.scoped,
+  Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+  Effect.timeoutOrElse({
+    duration: "3500 millis",
+    orElse: () => Effect.fail(new WeatherError({ kind: "timeout", message: "Open-Meteo tardó demasiado en responder." })),
+  }),
+)
 
 const OpenMeteoForecast = Schema.Struct({
   current: Schema.Struct({
@@ -178,20 +176,13 @@ const fallbackAir = (city: CityMeta): AirQuality => {
   }
 }
 
-const readCityWeather = Effect.fn("weather.readCity")(function*(city: CityMeta): Effect.fn.Return<CityWeather, WeatherError> {
-  const params = new URLSearchParams({
-    latitude: String(city.lat),
-    longitude: String(city.lon),
-    timezone: city.timezone,
-    forecast_hours: "24",
+const readCityWeather = Effect.fn("weather.readCity")(function*(city: CityMeta) {
+  return yield* openMeteo(forecastUrl, {
+    ...coordinates(city),
+    forecast_hours: 24,
     current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day",
     hourly: "temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m,relative_humidity_2m,uv_index,weather_code,is_day",
-  })
-  const live = yield* fetchJson(`https://api.open-meteo.com/v1/forecast?${params}`).pipe(
-    Effect.flatMap((raw) =>
-      Schema.decodeUnknownEffect(OpenMeteoForecast)(raw).pipe(
-        Effect.mapError((issue) => new WeatherError({ kind: "upstream", message: issue.message })),
-      )),
+  }, OpenMeteoForecast).pipe(
     Effect.map((data): CityWeather => {
       const count = Math.min(24, data.hourly.time.length)
       const hourly: Array<HourlyPoint> = Array.from({ length: count }, (_, i) => ({
@@ -236,22 +227,14 @@ const readCityWeather = Effect.fn("weather.readCity")(function*(city: CityMeta):
     }),
     Effect.catch(() => Effect.succeed(fallbackCityWeather(city))),
   )
-  return live
 })
 
-const readExtended = Effect.fn("weather.readExtended")(function*(city: CityMeta): Effect.fn.Return<ExtendedForecast, WeatherError> {
-  const params = new URLSearchParams({
-    latitude: String(city.lat),
-    longitude: String(city.lon),
-    timezone: city.timezone,
-    forecast_days: "7",
+const readExtended = Effect.fn("weather.readExtended")(function*(city: CityMeta) {
+  return yield* openMeteo(forecastUrl, {
+    ...coordinates(city),
+    forecast_days: 7,
     daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset",
-  })
-  return yield* fetchJson(`https://api.open-meteo.com/v1/forecast?${params}`).pipe(
-    Effect.flatMap((raw) =>
-      Schema.decodeUnknownEffect(OpenMeteoDaily)(raw).pipe(
-        Effect.mapError((issue) => new WeatherError({ kind: "upstream", message: issue.message })),
-      )),
+  }, OpenMeteoDaily).pipe(
     Effect.map((data): ExtendedForecast => ({
       slug: city.slug,
       days: data.daily.time.map((iso, i): DailyPoint => {
@@ -275,18 +258,11 @@ const readExtended = Effect.fn("weather.readExtended")(function*(city: CityMeta)
   )
 })
 
-const readAir = Effect.fn("weather.readAir")(function*(city: CityMeta): Effect.fn.Return<AirQuality, WeatherError> {
-  const params = new URLSearchParams({
-    latitude: String(city.lat),
-    longitude: String(city.lon),
-    timezone: city.timezone,
+const readAir = Effect.fn("weather.readAir")(function*(city: CityMeta) {
+  return yield* openMeteo(airQualityUrl, {
+    ...coordinates(city),
     current: "us_aqi,pm2_5,pm10,ozone,uv_index",
-  })
-  return yield* fetchJson(`https://air-quality-api.open-meteo.com/v1/air-quality?${params}`).pipe(
-    Effect.flatMap((raw) =>
-      Schema.decodeUnknownEffect(OpenMeteoAir)(raw).pipe(
-        Effect.mapError((issue) => new WeatherError({ kind: "upstream", message: issue.message })),
-      )),
+  }, OpenMeteoAir).pipe(
     Effect.map((data): AirQuality => {
       const usAqi = Math.round(data.current.us_aqi ?? 32)
       const { category, advice } = aqiCategory(usAqi)
@@ -305,8 +281,8 @@ const readAir = Effect.fn("weather.readAir")(function*(city: CityMeta): Effect.f
   )
 })
 
-const readOverview = Effect.fn("weather.readOverview")(function*(): Effect.fn.Return<ReadonlyArray<CitySummary>, WeatherError> {
-  const results = yield* Effect.forEach(
+const readOverview = Effect.fn("weather.readOverview")(function*() {
+  return yield* Effect.forEach(
     CITIES,
     (city) =>
       readCityWeather(city).pipe(
@@ -326,19 +302,16 @@ const readOverview = Effect.fn("weather.readOverview")(function*(): Effect.fn.Re
       ),
     { concurrency: 4 },
   )
-  return results
 })
 
-const requireCity = (slug: string) => {
-  const city = cityBySlug(slug)
-  return city
-    ? Effect.succeed(city)
-    : Effect.fail(new WeatherError({ kind: "not-found", message: `No encontramos la ciudad "${slug}".` }))
-}
+const requireCity = (slug: string) => Option.match(Option.fromUndefinedOr(cityBySlug(slug)), {
+  onSome: Effect.succeed,
+  onNone: () => Effect.fail(new WeatherError({ kind: "not-found", message: `No encontramos la ciudad "${slug}".` })),
+})
 
 export const weatherReads = Layer.mergeAll(
-  CitiesOverview.toLayer(() => readOverview()),
-  CityWeatherQuery.toLayer(({ slug }) => Effect.flatMap(requireCity(slug), readCityWeather)),
-  ExtendedForecastQuery.toLayer(({ slug }) => Effect.flatMap(requireCity(slug), readExtended)),
-  AirQualityQuery.toLayer(({ slug }) => Effect.flatMap(requireCity(slug), readAir)),
-)
+  CitiesOverview.toLayer((_, ctx) => withFetchOptions(ctx, readOverview())),
+  CityWeatherQuery.toLayer(({ slug }, ctx) => withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readCityWeather))),
+  ExtendedForecastQuery.toLayer(({ slug }, ctx) => withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readExtended))),
+  AirQualityQuery.toLayer(({ slug }, ctx) => withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readAir))),
+).pipe(Layer.provide(FetchHttpClient.layer))

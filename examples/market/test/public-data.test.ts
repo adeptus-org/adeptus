@@ -1,5 +1,6 @@
 // Transport boundaries that ordinary successful public requests cannot exercise.
 import { Effect, Fiber, Layer, Stream } from "effect"
+import { FetchHttpClient, type HttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { MarketDetail, MarketFeed, MarketList, MarketTrades } from "../src/data"
@@ -10,8 +11,9 @@ import * as Cache from "effect-router/cache"
 
 afterEach(() => vi.unstubAllGlobals())
 const id = "BTC-USD"
-const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store | Store.Ports | MarketDetail | MarketList | MarketTrades>) =>
-  Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))))))
+const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store | Store.Ports | MarketDetail | MarketList | MarketTrades | HttpClient.HttpClient>) =>
+  Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(FetchHttpClient.layer),
+    Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))))))
 
 describe("REST público", () => {
   it("proyecta la lista sin inventar símbolos ausentes y respeta el orden de la selección", async () => {
@@ -37,7 +39,7 @@ describe("REST público", () => {
   })
 
   it("rechaza una cotización no numérica y una hora ilegible", async () => {
-    vi.stubGlobal("fetch", async (url: string) => Response.json(url.endsWith("/stats")
+    vi.stubGlobal("fetch", async (url: URL) => Response.json(url.pathname.endsWith("/stats")
       ? { ...stats, low: "n/a" } : [{ ...trade(3), time: "n/a" }]))
     expect(await inStore(Effect.flip(StatsByMarket.get({ id })))).toMatchObject({ kind: "invalid-data" })
     expect(await inStore(Effect.flip(MarketTrades.get({ id })))).toMatchObject({ kind: "invalid-data" })
@@ -50,17 +52,40 @@ describe("REST público", () => {
 
   it.each([["default", undefined], ["no-cache", "no-cache"]] as const)("aplica la política %s al fetch del proveedor y comunica su respuesta al router", async (cache, expected) => {
     const response = Response.json(marketIds.map(product), { headers: { "cache-control": "public, max-age=5" } })
-    const fetch = vi.fn(async () => response)
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => response)
     vi.stubGlobal("fetch", fetch)
     const respond = vi.fn()
     const options = { signal: new AbortController().signal, cache, respond }
-    const list = await Effect.runPromise(fetchList({}, options))
+    const list = await Effect.runPromise(fetchList({}, options).pipe(Effect.provide(FetchHttpClient.layer)))
     expect(list.map((m) => m.id)).toEqual(marketIds)
-    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/products$/), expect.objectContaining({
-      cache: expected, credentials: "omit", signal: expect.any(AbortSignal),
+    expect(fetch).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/products" }), expect.objectContaining({
+      credentials: "omit", signal: expect.any(AbortSignal),
       headers: { "user-agent": "EffectRouter-Market/0.1" },
     }))
-    expect(respond).toHaveBeenCalledWith(response)
+    expect(fetch.mock.calls[0][1]?.cache).toBe(expected)
+    expect(respond).toHaveBeenCalledWith(response.headers)
+  })
+
+  it("aborta el transporte al cancelar la query mientras llega el cuerpo", async () => {
+    const entered = Promise.withResolvers<AbortSignal>()
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const signal = init.signal!
+      return new Response(new ReadableStream({
+        pull(controller) {
+          signal.addEventListener("abort", () => controller.error(signal.reason), { once: true })
+          entered.resolve(signal)
+        },
+      }, { highWaterMark: 0 }))
+    })
+    const controller = new AbortController()
+    const respond = vi.fn()
+    const read = Effect.runPromise(Effect.flip(fetchList({}, { signal: controller.signal, cache: "default", respond }))
+      .pipe(Effect.provide(FetchHttpClient.layer)))
+    const transport = await entered.promise
+    controller.abort()
+    expect(transport.aborted).toBe(true)
+    expect(await read).toMatchObject({ kind: "network" })
+    expect(respond).not.toHaveBeenCalled()
   })
 
   it("interrumpe una lectura pendiente al agotar el plazo", async () => {

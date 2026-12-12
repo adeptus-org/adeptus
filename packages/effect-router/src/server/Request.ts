@@ -1,4 +1,4 @@
-import { Boolean as Bool, Cause, Context, Effect, Fiber, Option } from "effect"
+import { Boolean as Bool, Cause, Context, Effect, Fiber, identity, Option } from "effect"
 import { aborted } from "../core/effect/signals"
 import { Loads } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
@@ -11,20 +11,31 @@ export { aborted }
 /** Runs a complete data or action response with a private cache that keeps nothing,
  * and loads of its own. A reader can lend its services to a load's fiber. Interrupt
  * both before the request Layers close. */
-export const runRequest = <A, E, R>(request: Request, work: Effect.Effect<A, E, R>) =>
+export const withRequest = <A, E, R>(
+  request: Request,
+  work: Effect.Effect<A, E, R>,
+  awaitResult: (result: Effect.Effect<A, E>) => Effect.Effect<A, E> = identity,
+) =>
   Effect.uninterruptibleMask(restore => Effect.gen(function*() {
-    if (request.signal.aborted) return yield* Effect.interrupt
     const loads = yield* Loads
     // Register cleanup before an interruption can reach the parent of this fiber.
     const operation = yield* Effect.forkChild(restore(Effect.scoped(work)))
-    const disconnect = Effect.andThen(aborted(request.signal), Effect.interrupt)
-    return yield* restore(Effect.raceFirst(Fiber.join(operation), disconnect)).pipe(
+    return yield* restore(awaitResult(Fiber.join(operation))).pipe(
       Effect.onInterrupt(() => Effect.all([Fiber.interrupt(operation), loads.interruptLoads], { concurrency: "unbounded", discard: true })),
     )
   })).pipe(
     Effect.provide(Store.none, { local: true }),
     Effect.provideService(CurrentRequest, Option.some(request)),
   )
+
+/** A standalone Web handler owns its disconnect listener. HttpRouter supplies
+ * this interruption itself, including the client's abort annotation. */
+export const runRequest = <A, E, R>(request: Request, work: Effect.Effect<A, E, R>) =>
+  Effect.suspend(() => Bool.match(request.signal.aborted, {
+    onTrue: () => Effect.interrupt,
+    onFalse: () => withRequest(request, work, result =>
+      Effect.raceFirst(result, Effect.andThen(aborted(request.signal), Effect.interrupt))),
+  }))
 
 /** An interruption stays one: only what else went wrong is `otherwise`'s. */
 export const unlessInterrupted = <A, E, R>(otherwise: (cause: Cause.Cause<unknown>) => Effect.Effect<A, E, R>) =>

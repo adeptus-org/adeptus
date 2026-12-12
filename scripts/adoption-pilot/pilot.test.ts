@@ -16,7 +16,8 @@ test("a packaged consumer can read, rename and switch accounts", { timeout: 10_0
   const bob = { id: "bob", name: "Roberto", canEdit: false, internalNote: "private to finance" }
   const first = "sid=" + randomUUID(), second = "sid=" + randomUUID()
   const sessions = new Map<string, Account>([[first, alice], [second, bob]])
-  const serve = accountServer(req => sessions.get(req.headers.get("cookie") ?? ""))
+  const { handler: serve, dispose } = accountServer(req => sessions.get(req.headers.get("cookie") ?? ""))
+  t.after(dispose)
   let cookie = first
   const url = new URL("/account", origin)
   const submit = (name: string) => serve(new Request(url, { method: "POST", headers: { cookie, origin },

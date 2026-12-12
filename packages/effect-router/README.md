@@ -44,13 +44,35 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 | `effect-router` | Route definitions, typed router services, queries and sessions |
 | `effect-router/web` | Page definitions, browser mounting, hydration and transitions |
 | `effect-router/web/advanced` | The outlet, views and services for building a web adapter |
-| `effect-router/server` | HTTP handlers for server rendering, queries and actions, plus the document shell and hydration payload |
+| `effect-router/server` | Server rendering, actions, the document shell and hydration payload |
+| `effect-router/server/http` | `queryRoute` registers a query on Effect's HttpRouter. `mount` connects a Web handler to a path prefix |
+| `effect-router/http` | `fromHttpApi` adapts a generated client call to a query. `withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
 | `effect-router/advanced` | The `Cache` and `Loads` ports, the store over them, HTTP freshness policies, navigation and renderer services |
 | `effect-router/cache` | Caches that keep what the router reads: `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
 | `effect-router/navigation` | Browser and in-memory navigation implementations |
 | `effect-router/renderer` | The view renderer contract for implementing a renderer |
 | `effect-router/renderer/template` | Template primitives and the default template renderer |
-| `effect-router/vite` | A Vite development server that handles server-rendered routes |
+| `effect-router/vite` | Vite dev, preview and Node middleware hosts for HTTP routes and documents |
+
+## Use Effect HTTP
+
+Keep the data source in a `Query.Service`. A page and its server render both use `Route.query`. For a same-origin read, share a `Query.endpoint` between the browser and server. The browser uses `MyQuery.toLayer(endpoint.fetch)`. The server exposes only the queries registered on its HTTP router.
+
+```ts
+import { HttpRouter } from "effect/http"
+import { mount, queryRoute } from "effect-router/server/http"
+import { endpoint } from "./catalog"
+import { reads } from "./catalog.server"
+
+const routes = queryRoute(endpoint).pipe(HttpRouter.provideRequest(reads))
+export const { handleRequest, dispose } = mount("/_data", HttpRouter.toWebHandler(routes))
+```
+
+Export these beside `render` in the server entry. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
+
+When an API already exists, call `fromHttpApi(ctx, client.catalog.get({ params, responseMode: "decoded-and-response" }))` in the query fetcher. Map client failures to the query error schema. Use `freshness: "http"` to follow standard cache headers. A download can use a regular link to an `HttpRouter` or `HttpApiBuilder` endpoint.
+
+`routerPlugin()` reserves `/api` and `/_data` before static assets, including paths ending in `.pdf` or `.json`. Set `apiPrefixes` to replace that list. Set `ssr: false` to serve documents through the Vite SPA fallback. The plugin retires services after their last response completes on reload or shutdown. Other hosts should call `dispose()` when shutting down.
 
 ## Inspect a mounted router
 

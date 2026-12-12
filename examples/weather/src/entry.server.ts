@@ -1,33 +1,29 @@
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Match } from "effect"
+import { HttpRouter } from "effect/http"
 import { Session } from "effect-router"
 import * as Cache from "effect-router/cache"
 import * as Templates from "effect-router/renderer/template"
-import { DocumentShell, queryHandler, ServerRouter } from "effect-router/server"
+import { DocumentShell, ServerRouter } from "effect-router/server"
+import { mount, queryRoute } from "effect-router/server/http"
 import { app } from "./app"
 import { airEndpoint, citiesEndpoint, cityEndpoint, extendedEndpoint } from "./data"
 import { weatherReads } from "./data.server"
 import type { WeatherError } from "./domain"
 
-const status = (error: WeatherError) =>
-  error.kind === "not-found" ? 404 : error.kind === "timeout" ? 504 : 502
+const status = ({ kind }: WeatherError) => Match.value(kind).pipe(
+  Match.when("not-found", () => 404),
+  Match.when("timeout", () => 504),
+  Match.when("upstream", () => 502),
+  Match.exhaustive,
+)
+const reads = Layer.mergeAll(
+  queryRoute(citiesEndpoint, { status }),
+  queryRoute(cityEndpoint, { status }),
+  queryRoute(extendedEndpoint, { status }),
+  queryRoute(airEndpoint, { status }),
+).pipe(HttpRouter.provideRequest(weatherReads))
 
-type ReadHandler = (request: Request) => Effect.Effect<Response, never, Layer.Success<typeof weatherReads>>
-
-const endpoints = new Map<string, ReadHandler>([
-  [citiesEndpoint.path, queryHandler(citiesEndpoint, { status })],
-  [cityEndpoint.path, queryHandler(cityEndpoint, { status })],
-  [extendedEndpoint.path, queryHandler(extendedEndpoint, { status })],
-  [airEndpoint.path, queryHandler(airEndpoint, { status })],
-])
-
-export function handleRequest(request: Request): Promise<Response> | undefined {
-  const url = new URL(request.url)
-  const handler = endpoints.get(url.pathname)
-  if (handler) {
-    return Effect.runPromise(handler(request).pipe(Effect.provide(weatherReads)), { signal: request.signal })
-  }
-  return undefined
-}
+export const { handleRequest, dispose } = mount("/_data", HttpRouter.toWebHandler(reads, { disableLogger: true }))
 
 export function render(request: Request, template: string): Promise<Response> {
   const handle = ServerRouter.handler(app, {

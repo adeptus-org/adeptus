@@ -25,6 +25,14 @@
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
     },
+    "./server/http": {
+      "types": "./dist/server-http.d.ts",
+      "import": "./dist/server-http.js"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "import": "./dist/http.js"
+    },
     "./navigation": {
       "types": "./dist/navigation.d.ts",
       "import": "./dist/navigation.js"

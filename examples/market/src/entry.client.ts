@@ -1,3 +1,4 @@
+import * as Cache from "effect-router/cache"
 import { NavigationUnsupported, start } from "effect-router/web"
 import { marketClient } from "./data"
 import { app } from "./app"
@@ -5,6 +6,7 @@ import { app } from "./app"
 const mounted = start(app, {
   root: "#view",
   hydrate: true,
+  cache: Cache.memory,
   provide: marketClient,
   onScreen(view) {
     const title = view.querySelector("h1")?.textContent

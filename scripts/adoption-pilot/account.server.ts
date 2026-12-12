@@ -1,6 +1,8 @@
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Match, Option } from "effect"
+import { HttpRouter } from "effect/http"
 import { Session } from "effect-router"
-import { DocumentShell, queryHandler, ServerActions, ServerRouter } from "effect-router/server"
+import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server"
+import { queryRoute } from "effect-router/server/http"
 import * as Templates from "effect-router/renderer/template"
 import { app, MyProfile, profile, profileRead, rename, tree } from "./account.ts"
 
@@ -12,7 +14,6 @@ export interface Account {
 }
 class Principal extends Context.Service<Principal, Account>()("pilot/Principal") {}
 
-const read = queryHandler(profileRead)
 const write = ServerActions.handler(tree, [
   ServerActions.bind(profile, "rename", rename, ({ input }) => Effect.gen(function*() {
     const account = yield* Principal
@@ -26,16 +27,21 @@ const shell = Layer.orDie(DocumentShell.layer('<!doctype html><html><body><div i
 
 /** The host resolves verified credentials to its own account on every request. */
 export function accountServer(authenticate: (request: Request) => Account | undefined) {
-  return async (request: Request): Promise<Response> => {
-    const account = authenticate(request)
-    if (!account) return new Response("Sign in", { status: 401, headers: { "cache-control": "private, no-store" } })
-    const services = Layer.mergeAll(Session.fixed(account.id), Layer.succeed(Principal, account),
-      MyProfile.toLayer(() => Effect.succeed({ name: account.name })), shell, Templates.layer)
-    const path = new URL(request.url).pathname
-    if (path === profileRead.path) return Effect.runPromise(read(request).pipe(Effect.provide(services)))
-    if (path !== "/account") return new Response(null, { status: 404 })
-    if (request.method === "POST") return Effect.runPromise(write(request).pipe(Effect.provide(services)))
-    if (request.method === "GET") return Effect.runPromise(document(request).pipe(Effect.provide(services)))
-    return new Response(null, { status: 405, headers: { allow: "GET, POST" } })
-  }
+  const reads = HttpRouter.toWebHandler(queryRoute(profileRead), { disableLogger: true })
+  const handler = async (request: Request): Promise<Response> =>
+    Option.match(Option.fromUndefinedOr(authenticate(request)), {
+      onNone: () => new Response("Sign in", { status: 401, headers: { "cache-control": "private, no-store" } }),
+      onSome: (account) => {
+        const profile = Context.make(MyProfile, () => Effect.succeed({ name: account.name }))
+        const services = Layer.mergeAll(Session.fixed(account.id), Layer.succeed(Principal, account),
+          Layer.succeedContext(profile), shell, Templates.layer)
+        return Match.value({ path: new URL(request.url).pathname, method: request.method }).pipe(
+          Match.when({ path: "/account", method: "POST" }, () => Effect.runPromise(write(request).pipe(Effect.provide(services)))),
+          Match.when({ path: "/account", method: "GET" }, () => Effect.runPromise(document(request).pipe(Effect.provide(services)))),
+          Match.when({ path: "/account" }, () => new Response(null, { status: 405, headers: { allow: "GET, POST" } })),
+          Match.orElse(() => reads.handler(request, profile)),
+        )
+      },
+    })
+  return { handler, dispose: reads.dispose }
 }

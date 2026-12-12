@@ -1,8 +1,10 @@
-import { Deferred, Effect, Option, Schema } from "effect"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { Deferred, Effect, Layer, Match, Option, Schema } from "effect"
+import { HttpRouter, HttpServerResponse } from "effect/http"
+import { afterEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from "vitest"
 import { Query } from "../src"
 import { Store } from "../src/advanced"
-import { CurrentRequest, queryHandler } from "../src/server"
+import { CurrentRequest } from "../src/server"
+import { queryRoute } from "../src/server/http"
 import { lifetimeOf } from "./support/lifetime"
 import { layerMemory } from "./support/defaults"
 
@@ -13,28 +15,54 @@ class Detail extends Query.Service<Detail>()("transport/detail", {
   staleTime: "1 minute", tags: ({ id }) => [statsTag({ id })],
 }) {}
 const remote = Query.endpoint(Detail, { path: "/data/detail", onTransportError: () => "transport unavailable" })
-const handle = queryHandler(remote, { status: () => 403 })
+const serveDetail = (impl: Layer.Layer<Detail>) => {
+  const routes = Layer.merge(
+    queryRoute(remote, { status: () => 403 }),
+    HttpRouter.add("GET", "/health", HttpServerResponse.text("ready")),
+  )
+  const app = HttpRouter.toWebHandler(routes.pipe(HttpRouter.provideRequest(impl)), { disableLogger: true })
+  onTestFinished(app.dispose)
+  return app.handler
+}
 const request = (id: string, init?: RequestInit) =>
   new Request("https://app.test/data/detail?" + new URLSearchParams({ args: JSON.stringify({ id }) }), init)
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe("query endpoints", () => {
+  it("keeps only the application's services in the HTTP request requirements", () => {
+    const route = queryRoute(remote)
+    expectTypeOf<Layer.Services<typeof route>>().toEqualTypeOf<HttpRouter.HttpRouter | HttpRouter.Request<"Requires", Detail>>()
+    const provided = route.pipe(HttpRouter.provideRequest(Detail.toLayer(() => Effect.succeed("ok"))))
+    expectTypeOf<Layer.Services<typeof provided>>().toEqualTypeOf<HttpRouter.HttpRouter>()
+  })
+
   it("decodes args, reads the request's services and validates the encoded representation independently for each session", async () => {
     const impl = Detail.toLayer(({ id }) => Effect.gen(function*() {
       const req = Option.getOrThrow(yield* CurrentRequest)
       const user = req.headers.get("cookie")
-      if (!user) return yield* Effect.fail("sign in")
-      return user + "/" + id
+      return yield* Option.match(Option.fromNullOr(user), {
+        onNone: () => Effect.fail("sign in"),
+        onSome: name => Effect.succeed(name + "/" + id),
+      })
     }))
-    const serve = (req: Request) => Effect.runPromise(handle(req).pipe(Effect.provide(impl)))
+    const serve = serveDetail(impl)
+    expect(await (await serve(new Request("https://app.test/health"))).text()).toBe("ready")
     const a = await serve(request("7", { headers: { cookie: "alice" } }))
     expect(await a.json()).toBe("alice/7")
-    const etag = a.headers.get("etag")!
+    expect(a.headers.get("vary")).toBe("Cookie, Authorization")
+    expect(a.headers.get("cache-control")).toBe("private, no-cache")
+    const etag = Option.getOrThrow(Option.fromNullOr(a.headers.get("etag")))
     expect(etag).toMatch(/^"[a-f0-9]{64}"$/)
-    const same = await serve(request("7", { headers: { cookie: "alice", "if-none-match": etag } }))
+    const same = await serve(request("7", { headers: { cookie: "alice", "if-none-match": '"other", W/' + etag } }))
     expect(same.status).toBe(304)
     expect(await same.text()).toBe("")
+    expect(same.headers.get("etag")).toBe(etag)
+    expect(same.headers.get("x-router-lifetime")).toBeTruthy()
+    const head = await serve(request("7", { method: "HEAD", headers: { cookie: "alice" } }))
+    expect(head.status).toBe(200)
+    expect(head.headers.get("etag")).toBe(etag)
+    expect(head.body).toBeNull()
     const b = await serve(request("7", { headers: { cookie: "bob", "if-none-match": etag } }))
     expect(b.status).toBe(200)
     expect(await b.json()).toBe("bob/7")
@@ -43,7 +71,11 @@ describe("query endpoints", () => {
     expect(await refused.json()).toBe("sign in")
     expect(refused.headers.get("cache-control")).toContain("no-store")
     expect((await serve(request("wrong"))).status).toBe(400)
-    expect((await serve(request("7", { method: "POST" }))).status).toBe(405)
+    expect((await serve(new Request("https://app.test/data/detail"))).status).toBe(400)
+    expect((await serve(new Request(request("7").url + "&args=1"))).status).toBe(400)
+    const post = await serve(request("7", { method: "POST" }))
+    expect(post.status).toBe(405)
+    expect(post.headers.get("allow")).toBe("GET, HEAD")
     expect((await serve(new Request("https://app.test/unexposed"))).status).toBe(404)
   })
 
@@ -58,10 +90,11 @@ describe("query endpoints", () => {
       }),
     })
     const impl = Detail.toLayer(() => stats.get({}).pipe(Effect.catchTag("InvalidQueryArgs", Effect.die)))
+    const serve = serveDetail(impl)
     let last: Response | undefined
     vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
       const req = new Request(new URL(input, "https://app.test"), init)
-      last = await Effect.runPromise(handle(req).pipe(Effect.provide(impl)))
+      last = await serve(req)
       return last
     })
     await Effect.runPromise(Effect.gen(function*() {
@@ -83,6 +116,35 @@ describe("query endpoints", () => {
     }).pipe(Effect.provide(Detail.toLayer(remote.fetch)), Effect.provide(layerMemory)))
   })
 
+  it("isolates concurrent readers of the same key even when one disconnects", async () => {
+    const started = Effect.runSync(Deferred.make<void>())
+    const serve = serveDetail(Detail.toLayer(() => Effect.gen(function*() {
+      const current = Option.getOrThrow(yield* CurrentRequest)
+      return yield* Match.value(current.headers.get("cookie")).pipe(
+        Match.when("alice", () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never)),
+        Match.orElse(user => Effect.succeed(user ?? "anonymous")),
+      )
+    })))
+    const controller = new AbortController()
+    const alice = serve(request("7", { signal: controller.signal, headers: { cookie: "alice" } }))
+    await Effect.runPromise(Deferred.await(started))
+    try {
+      const bob = await serve(request("7", { headers: { cookie: "bob" } }))
+      expect(await bob.json()).toBe("bob")
+    } finally {
+      controller.abort()
+    }
+    expect((await alice).status).toBe(499)
+  })
+
+  it("skips a request that was already aborted", async () => {
+    const read = vi.fn(() => Effect.succeed("ok"))
+    const serve = serveDetail(Detail.toLayer(read))
+    const response = await serve(request("7", { signal: AbortSignal.abort() }))
+    expect(response.status).toBe(499)
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it("keeps a typed failure and interrupts request-owned work when the connection closes", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(Response.json("denied", { status: 403 })))
     await expect(Effect.runPromise(Effect.flip(Detail.get({ id: 2 })).pipe(
@@ -94,15 +156,17 @@ describe("query endpoints", () => {
       Effect.ensuring(Effect.sync(() => { released = true })),
     ))
     const controller = new AbortController()
-    const run = Effect.runPromiseExit(handle(request("7", { signal: controller.signal })).pipe(Effect.provide(pending)))
+    const run = serveDetail(pending)(request("7", { signal: controller.signal }))
     await Effect.runPromise(Deferred.await(started))
     controller.abort()
-    expect((await run)._tag).toBe("Failure")
+    expect((await run).status).toBe(499)
     expect(released).toBe(true)
   })
 
-  it("refuses a remote path outside the application and a Redacted codec", () => {
-    expect(() => Query.endpoint(Detail, { path: "//other.test/data", onTransportError: () => "failed" })).toThrow()
+  it("accepts only static same-origin paths and refuses a Redacted codec", () => {
+    for (const path of ["//other.test/data", "/data/:id", "/data/*"] as const) {
+      expect(() => Query.endpoint(Detail, { path, onTransportError: () => "failed" })).toThrow()
+    }
     class Token extends Query.Service<Token>()("private/token", {
       success: Schema.Redacted(Schema.String), error: Schema.String,
     }) {}

@@ -9,6 +9,8 @@ export default defineConfig({
       web: "src/web/index.ts",
       "web-advanced": "src/web/advanced.ts",
       server: "src/server/index.ts",
+      "server-http": "src/server/http/index.ts",
+      http: "src/http/index.ts",
       navigation: "src/navigation/public.ts",
       advanced: "src/advanced.ts",
       cache: "src/cache/index.ts",

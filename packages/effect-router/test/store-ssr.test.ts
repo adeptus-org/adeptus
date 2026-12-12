@@ -1,8 +1,10 @@
 import { Cause, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
-import { expect, it } from "vitest"
+import { HttpRouter } from "effect/http"
+import { expect, it, onTestFinished } from "vitest"
 import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
-import { queryHandler, ServerPayload, ServerRouter, type LateEntry } from "../src/server"
+import { ServerPayload, ServerRouter, type LateEntry } from "../src/server"
+import { queryRoute } from "../src/server/http"
 import { Page, WebRouter } from "../src/web"
 import { memoryCache, testCache } from "./support/defaults"
 import { payloadText } from "./support/html"
@@ -139,7 +141,9 @@ it("an endpoint keeps no-store over an explicit staleTime", async () => {
   }))
   const url = new URL("https://app.test/count")
   url.searchParams.set("args", "{}")
-  const response = await Effect.runPromise(queryHandler(endpoint)(new Request(url)).pipe(Effect.provide(impl)))
+  const app = HttpRouter.toWebHandler(queryRoute(endpoint).pipe(HttpRouter.provideRequest(impl)), { disableLogger: true })
+  onTestFinished(app.dispose)
+  const response = await app.handler(new Request(url))
   expect(response.status).toBe(200)
   expect({ control: response.headers.get("cache-control"), etag: response.headers.has("etag") })
     .toEqual({ control: "private, no-store", etag: false })

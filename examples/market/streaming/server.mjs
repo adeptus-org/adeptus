@@ -4,7 +4,6 @@ import { createServer } from "node:http"
 import { fileURLToPath } from "node:url"
 import { build, createServer as createVite } from "vite"
 import { requestOf, send } from "effect-router/vite"
-import { marketFixturePlugin } from "./fixture-plugin.mjs"
 
 const route = "/public-demo/item/BTC-USD"
 // A fresh run needs a document request even after Market's client router has mounted.
@@ -37,9 +36,9 @@ export async function startMarketServer(port = 0) {
     configFile: false,
     appType: "custom",
     server: { middlewareMode: true, hmr: false, ws: false },
-    plugins: [marketFixturePlugin],
     logLevel: "error",
   })
+  const endpoints = await vite.ssrLoadModule("/streaming/router.ts").catch(async error => { await vite.close(); throw error })
   const runs = new Map()
   const server = createServer(async (incoming, outgoing) => {
     const origin = `http://127.0.0.1:${server.address().port}`
@@ -61,8 +60,7 @@ export async function startMarketServer(port = 0) {
     if (path.startsWith("/public-demo/_data/") || (incoming.method === "POST" && path === route)) {
       const request = requestOf(incoming, outgoing, url)
       try {
-        const { handleRequest } = await vite.ssrLoadModule("/src/entry.server.ts")
-        const response = await handleRequest(request) ?? new Response(null, { status: 404 })
+        const response = await endpoints.handleRequest(request) ?? new Response(null, { status: 404 })
         await send(response, outgoing, request.signal)
       } catch (error) {
         if (!request.signal.aborted) { console.error(error); outgoing.end() }
@@ -79,7 +77,6 @@ export async function startMarketServer(port = 0) {
     runs.set(id, run)
     const request = requestOf(incoming, outgoing, url)
     try {
-      const { renderMarket } = await vite.ssrLoadModule("/streaming/router.ts")
       const template = (await readFile(shell, "utf8"))
         .replaceAll("__RUN_ID__", id)
         .replaceAll("__CLIENT_LABEL__", mixed ? "Effect UI" : "Page.template")
@@ -87,7 +84,7 @@ export async function startMarketServer(port = 0) {
         .replaceAll("__REPEAT_URL__", mixed ? effectUiRestart : restart)
         .replaceAll("__COMPARE_URL__", mixed ? restart : effectUiRestart)
         .replaceAll("__COMPARE_LABEL__", mixed ? "Comparar con Page.template" : "Comparar con Effect UI")
-      const response = await renderMarket(request, () => {
+      const response = await endpoints.renderMarket(request, () => {
         if (++run.reads !== 1) throw new Error("El servidor inició dos lecturas de operaciones")
         return gate.promise
       }, template)
@@ -106,13 +103,14 @@ export async function startMarketServer(port = 0) {
   await new Promise((resolve, reject) => {
     server.once("error", reject)
     server.listen(port, "127.0.0.1", resolve)
-  }).catch(async error => { await vite.close(); throw error })
+  }).catch(async error => { await Promise.all([endpoints.dispose(), vite.close()]); throw error })
   return {
     origin: new URL(`http://127.0.0.1:${server.address().port}`),
     async close() {
       const closed = new Promise(resolve => server.close(resolve))
       server.closeAllConnections()
-      await Promise.all([closed, vite.close()])
+      await closed
+      await Promise.all([endpoints.dispose(), vite.close()])
     },
   }
 }

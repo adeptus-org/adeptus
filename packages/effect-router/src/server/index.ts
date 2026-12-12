@@ -8,7 +8,6 @@ export { CurrentRequest, handler, InitialDatum, LateEntry, PAYLOAD_ID, RenderIds
 export type { HandlerOptions } from "./ServerRouter"
 export { DocumentParts, DocumentShell, InvalidShell } from "./document/Shell"
 export type { ServerDom, Shell } from "./document/Shell"
-export { queryHandler } from "./QueryHandler"
 
 export { ServerActions } from "./Actions"
 export { InvalidPublicConfig, Service as publicConfigService } from "../screen/PublicConfig"

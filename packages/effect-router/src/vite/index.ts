@@ -1,100 +1,37 @@
 import { readFile } from "node:fs/promises"
-import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http"
+import { createServer as createHttpServer } from "node:http"
 import { resolve } from "node:path"
-import { Readable } from "node:stream"
-import { pipeline } from "node:stream/promises"
 import { pathToFileURL } from "node:url"
-import { createServer, type Plugin, type PluginOption } from "vite"
+import { createServer, type Connect, type Plugin, type PluginOption } from "vite"
+import { dispatch, respond, targetFor, type DispatchOptions } from "./Dispatch"
+import { entryHost } from "./EntryHost"
+import { requestOf, send } from "./Node"
 
-/** A document request with a signal scoped to the client's connection. */
-export const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL): Request => {
-  const headers = new Headers()
-  for (const [name, value] of Object.entries(incoming.headers)) {
-    if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value)
-  }
-  const controller = new AbortController()
-  if (outgoing.destroyed) controller.abort()
-  else outgoing.once("close", () => {
-    if (!outgoing.writableFinished) controller.abort()
-  })
-  const method = incoming.method ?? "GET"
-  const body = method === "GET" || method === "HEAD" ? undefined : Readable.toWeb(incoming)
-  if (body && !(body instanceof ReadableStream)) throw new TypeError("Expected a Web request stream")
-  const init = {
-    method, headers, signal: controller.signal,
-    ...(body ? { body, duplex: "half" } : {}),
-  }
-  return new Request(url, init)
-}
+export { dispatch, type DispatchOptions, type ServerEntry } from "./Dispatch"
+export { requestOf, send } from "./Node"
 
-/** Send the renderer's response with backpressure and abort its stream on disconnect. */
-export async function send(response: Response, outgoing: ServerResponse, signal: AbortSignal): Promise<void> {
-  // A client can leave while a slow endpoint is still producing its response.
-  // Release the body without starting a pipeline on a closed socket.
-  if (signal.aborted || outgoing.destroyed) {
-    await response.body?.cancel()
-    return
-  }
-  outgoing.statusCode = response.status
-  response.headers.forEach((value, name) => {
-    if (name !== "set-cookie") outgoing.setHeader(name, value)
-  })
-  const cookies = response.headers.getSetCookie()
-  if (cookies.length) outgoing.setHeader("set-cookie", cookies)
-  if (outgoing.req.method === "HEAD" || !response.body) {
-    await response.body?.cancel()
-    outgoing.end()
-    return
-  }
-  await pipeline(response.body, outgoing, { signal })
-}
-
-export interface SsrOptions {
+export interface SsrOptions extends DispatchOptions {
   /** The Vite project containing index.html and src/entry.server.ts. */
   readonly root: string
   readonly port: number
 }
 
-/** Server entry shared by local development and production Node hosts. */
-export interface ServerEntry {
-  readonly render: (request: Request, template: string) => Response | Promise<Response>
-  readonly handleRequest?: (request: Request, template: () => Promise<string>) =>
-    Response | undefined | Promise<Response | undefined>
-}
-
-/** The dynamic module boundary is shared by dev, preview and middleware mode. */
-const isServerEntry = (value: unknown): value is ServerEntry =>
-  typeof value === "object" && value !== null && "render" in value && typeof value.render === "function"
-  && (!("handleRequest" in value) || value.handleRequest === undefined || typeof value.handleRequest === "function")
-
-const serverModule = (value: unknown): ServerEntry => {
-  if (!isServerEntry(value)) throw new TypeError("A server entry must export render and may export a handleRequest function")
-  return value
-}
-
-/** Dispatch application endpoints first. Load the HTML shell only if the response needs it. */
-export async function dispatch(request: Request, entry: ServerEntry, template: () => Promise<string>): Promise<Response> {
-  const handled = await entry.handleRequest?.(request, template)
-  if (handled) return handled
-  if ((request.method !== "GET" && request.method !== "HEAD") ||
-    !/text\/html|\*\/\*/i.test(request.headers.get("accept") ?? "*/*")) {
-    return new Response(null, { status: 404 })
-  }
-  return entry.render(request, await template())
-}
-
 /** Serve Vite middleware and render document navigations using the project's server entry. */
-export async function startSsr({ root, port }: SsrOptions): Promise<{ port: number; close: () => Promise<void> }> {
+export async function startSsr(options: SsrOptions): Promise<{ port: number; close: () => Promise<void> }> {
+  const { root, port } = options
+  const host = entryHost((): Promise<unknown> => vite.ssrLoadModule("/src/entry.server.ts"), console.error)
+  const template = async (url: URL): Promise<string> =>
+    vite.transformIndexHtml(url.pathname + url.search, await readFile(resolve(root, "index.html"), "utf8"))
   const server = createHttpServer((incoming, outgoing) => {
-    vite.middlewares(incoming, outgoing, async () => {
+    vite.middlewares(incoming, outgoing, async (error?: unknown) => {
       try {
+        if (error !== undefined) throw error
         const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? `localhost:${port}`}`)
         const request = requestOf(incoming, outgoing, url)
-        const template = async () => vite.transformIndexHtml(url.pathname, await readFile(resolve(root, "index.html"), "utf8"))
-        const entry = serverModule(await vite.ssrLoadModule("/src/entry.server.ts"))
-        if (request.signal.aborted) return
-        const response = await dispatch(request, entry, template)
-        await send(response, outgoing, request.signal)
+        await host.use(async entry => {
+          if (request.signal.aborted) return
+          await send(await dispatch(request, entry, () => template(url), options), outgoing, request.signal)
+        })
       } catch (error) {
         if (outgoing.destroyed) return
         if (error instanceof Error) vite.ssrFixStacktrace(error)
@@ -104,7 +41,17 @@ export async function startSsr({ root, port }: SsrOptions): Promise<{ port: numb
       }
     })
   })
-  const vite = await createServer({ root, server: { middlewareMode: true, ws: { server } }, appType: "custom", logLevel: "error" })
+  const vite = await createServer({
+    root, server: { middlewareMode: true, ws: { server } }, appType: "custom", logLevel: "error",
+    // Keep project middleware first, then endpoints, then Vite's static files.
+    plugins: [{
+      name: "router-http-endpoints",
+      enforce: "post",
+      configureServer(server) {
+        server.middlewares.use(middleware({ ...options, ssr: false }, host, template))
+      },
+    }],
+  })
   try {
     await new Promise<void>((listen, reject) => {
       server.once("error", reject)
@@ -120,7 +67,7 @@ export async function startSsr({ root, port }: SsrOptions): Promise<{ port: numb
   const close = () => Promise.all([
     new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())),
     vite.close(),
-  ]).then(() => undefined)
+  ]).then(() => undefined).finally(host.close)
   const address = server.address()
   if (!address || typeof address === "string") {
     await close()
@@ -129,7 +76,7 @@ export async function startSsr({ root, port }: SsrOptions): Promise<{ port: numb
   return { port: address.port, close }
 }
 
-export interface RouterPluginOptions {
+export interface RouterPluginOptions extends DispatchOptions {
   /** Module path to the SSR server entry in development (default: `"/src/entry.server.ts"`). */
   readonly serverEntry?: string
   /** Relative path to the built SSR entry in `vite preview` (default: `"dist/server/entry.server.js"`). */
@@ -138,75 +85,53 @@ export interface RouterPluginOptions {
   readonly previewTemplate?: string
   /** Relative path to the dev HTML shell (default: `"index.html"`). */
   readonly template?: string
-  /** Optional filter for requests the plugin should dispatch to `entry.server.ts`. */
-  readonly shouldHandle?: (url: URL, method: string, accept: string) => boolean
+  /** Set false to keep Vite's SPA documents while serving APIs and form submissions. */
+  readonly ssr?: boolean
 }
 
-const isInternalAsset = (pathname: string): boolean =>
-  pathname.startsWith("/@") ||
-  pathname.startsWith("/src/") ||
-  pathname.startsWith("/assets/") ||
-  pathname.startsWith("/node_modules/") ||
-  /\.[a-z0-9]+$/i.test(pathname)
+const middleware = (
+  options: RouterPluginOptions,
+  host: ReturnType<typeof entryHost>,
+  template: (url: URL) => Promise<string>,
+): Connect.NextHandleFunction => async (incoming, outgoing, next) => {
+  try {
+    const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? "localhost"}`)
+    const target = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options)
+    if (target === "pass" || (target === "document" && options.ssr === false)) return next()
+    const request = requestOf(incoming, outgoing, url)
+    await host.use(async entry => {
+      if (request.signal.aborted) return
+      const response = await respond(request, entry, () => template(url), target)
+      await send(response, outgoing, request.signal)
+    })
+  } catch (error) {
+    if (!outgoing.destroyed) next(error)
+  }
+}
 
-/**
- * Vite plugin for SSR and data endpoints in both `vite dev` and `vite preview`.
- */
+/** Vite plugin for SSR and HTTP endpoints in both `vite dev` and `vite preview`. */
 export function routerPlugin(options: RouterPluginOptions = {}): Array<PluginOption> {
-  const serverEntry = options.serverEntry ?? "/src/entry.server.ts"
-  const previewServerEntry = options.previewServerEntry ?? "dist/server/entry.server.js"
-  const previewTemplate = options.previewTemplate ?? "dist/client/index.html"
-  const devTemplate = options.template ?? "index.html"
-  const shouldHandle = options.shouldHandle ?? ((url, method, accept) => {
-    if (isInternalAsset(url.pathname)) return false
-    if (url.pathname.startsWith("/_data/")) return true
-    if (method !== "GET" && method !== "HEAD") return true
-    return /text\/html|\*\/\*/i.test(accept)
-  })
+  let dev: ReturnType<typeof entryHost> | undefined
+  let preview: ReturnType<typeof entryHost> | undefined
 
   const ssrPlugin: Plugin = {
     name: "router-ssr",
     configureServer(server) {
       if (server.config.server.middlewareMode) return
-      const root = server.config.root
-      server.middlewares.use(async (incoming, outgoing, next) => {
-        const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? "localhost"}`)
-        const method = incoming.method ?? "GET"
-        const accept = incoming.headers.accept ?? ""
-        if (!shouldHandle(url, method, accept)) return next()
-        try {
-          const entry = serverModule(await server.ssrLoadModule(serverEntry))
-          const request = requestOf(incoming, outgoing, url)
-          const template = async () =>
-            server.transformIndexHtml(url.pathname + url.search, await readFile(resolve(root, devTemplate), "utf8"))
-          const handled = await entry.handleRequest?.(request, template)
-          if (handled) {
-            await send(handled, outgoing, request.signal)
-            return
-          }
-          if ((method !== "GET" && method !== "HEAD") || !/text\/html/i.test(accept)) return next()
-          const response = await entry.render(request, await template())
-          await send(response, outgoing, request.signal)
-        } catch (error) {
-          if (!outgoing.destroyed) next(error)
-        }
-      })
+      const path = resolve(server.config.root, options.template ?? "index.html")
+      dev = entryHost(() => server.ssrLoadModule(options.serverEntry ?? "/src/entry.server.ts"), error => server.config.logger.error(String(error)))
+      server.middlewares.use(middleware(options, dev, async url =>
+        server.transformIndexHtml(url.pathname + url.search, await readFile(path, "utf8"))))
     },
+    closeServer: () => dev?.close(),
     configurePreviewServer(server) {
-      const root = server.config.root
-      const entryPromise = import(pathToFileURL(resolve(root, previewServerEntry)).href).then(serverModule)
-      const template = () => readFile(resolve(root, previewTemplate), "utf8")
-      server.middlewares.use(async (incoming, outgoing, next) => {
-        const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? "localhost"}`)
-        if (url.pathname.startsWith("/assets/")) return next()
-        try {
-          const request = requestOf(incoming, outgoing, url)
-          await send(await dispatch(request, await entryPromise, template), outgoing, request.signal)
-        } catch (error) {
-          if (!outgoing.destroyed) next(error)
-        }
-      })
+      const { root, logger } = server.config
+      const path = resolve(root, options.previewTemplate ?? "dist/client/index.html")
+      const entry = pathToFileURL(resolve(root, options.previewServerEntry ?? "dist/server/entry.server.js")).href
+      preview = entryHost(() => import(entry), error => logger.error(String(error)))
+      server.middlewares.use(middleware(options, preview, () => readFile(path, "utf8")))
     },
+    closePreviewServer: () => preview?.close(),
   }
 
   return [ssrPlugin]
