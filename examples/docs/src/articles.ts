@@ -307,21 +307,33 @@ export const detailClient = MarketDetail.toLayer(marketDetailEndpoint.fetch)`,
         title: "Serve the query from the application",
         body: "Market supplies its Coinbase-backed `marketReads` layer to both the HTTP endpoint and its SSR renderer. Initial rendering reads the service directly. Later browser reads use the endpoint through the layer passed to `start`. This excerpt serves the detail endpoint. The full app also dispatches list and trades requests. Each request gets its own query store.",
         file: "examples/market/src/entry.server.ts · detail endpoint",
-        code: `import { Effect } from "effect"
-import { queryHandler } from "effect-router/server"
+        code: `import { HttpRouter } from "effect/http"
+import { mount, queryRoute } from "effect-router/server/http"
 import { marketDetailEndpoint } from "./data"
 import { marketReads } from "./data.server"
 
-const readDetail = queryHandler(marketDetailEndpoint, {
-  status: (error) => error.status ?? (error.kind === "timeout" ? 504 : 502),
-})
+const reads = queryRoute(marketDetailEndpoint, {
+  status: (error) => error.status ?? 502,
+}).pipe(HttpRouter.provideRequest(marketReads))
 
-export function handleRequest(request: Request) {
-  if (new URL(request.url).pathname !== marketDetailEndpoint.path) return undefined
-  return Effect.runPromise(readDetail(request).pipe(Effect.provide(marketReads)), {
-    signal: request.signal,
-  })
-}`,
+export const { handleRequest, dispose } = mount(
+  "/public-demo/_data",
+  HttpRouter.toWebHandler(reads),
+)`,
+      },
+      {
+        id: "generated-client",
+        title: "Read from an existing HttpApi",
+        body: "If you have a generated client, pass its decoded value and response to `fromHttpApi`. The query owns the cache. Set `freshness` to `http` to follow Cache-Control and Age. A no-store response always prevents reuse. Map transport errors to the query’s declared error schema. Use a normal link for a downloadable file.",
+        file: "Browser layer for an existing API",
+        code: `import { Effect } from "effect"
+import { fromHttpApi } from "effect-router/http"
+
+const detailClient = MarketDetail.toLayer((params, ctx) =>
+  fromHttpApi(ctx, client.markets.detail({
+    params, responseMode: "decoded-and-response",
+  })).pipe(Effect.mapError(toMarketError)),
+)`,
       },
     ],
   },
@@ -547,10 +559,11 @@ import type { DataOf, ParamsOf, SearchOf } from "effect-router"`,
       {
         id: "http-contracts",
         title: "Query endpoints and server actions",
-        body: "Use `Query.endpoint` to give one query a same-origin path and a browser fetcher. `queryHandler(endpoint)` serves that GET using the query implementation you provide. For writes, `FormAction.define` shares input, success, and error schemas. `ServerActions.bind` pairs the contract with a route, intent, and writer. `ServerActions.handler(tree, bindings)` dispatches POST requests to those writers. The browser transport reports connection and response-format failures as `FormRequestError`.",
+        body: "Use `Query.endpoint` to give one query a same-origin path and a browser fetcher. `queryRoute(endpoint)` registers it on Effect’s HttpRouter. Export `handleRequest` and `dispose` from `mount` beside your server render function. For writes, `FormAction.define` shares input, success, and error schemas. `ServerActions.bind` pairs the contract with a route, intent, and writer. `ServerActions.handler(tree, bindings)` dispatches POST requests to those writers. The browser transport reports connection and response-format failures as `FormRequestError`.",
         file: "HTTP contract imports",
         code: `import { FormAction, FormRequestError, Query } from "effect-router"
-import { queryHandler, ServerActions } from "effect-router/server"`,
+import { ServerActions } from "effect-router/server"
+import { mount, queryRoute } from "effect-router/server/http"`,
       },
       {
         id: "renderers",

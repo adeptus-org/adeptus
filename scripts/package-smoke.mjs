@@ -47,6 +47,7 @@ try {
   const chunks = (await readdir(dist, { recursive: true })).filter(name => name.endsWith(".js"))
   const sources = await Promise.all(chunks.map(name => readFile(join(dist, name), "utf8")))
   assert.ok(sources.some(source => /from\s*["']effect(?:["']|\/)/u.test(source)), "the generated JavaScript imports Effect")
+  assert.ok(sources.every(source => !/["']effect\/ui(?:["']|\/)/u.test(source)), "the router operates independently of Effect UI")
   const panelMarkers = ["data-effect-router-devtools", "data-effect-router-picker", "effect-router:devtools", "effect-router:event", "PopoutClaim"]
   for (const marker of panelMarkers) {
     assert.ok(sources.every(source => !source.includes(marker)), `the framework excludes the DevTools implementation (${marker})`)

@@ -3,12 +3,11 @@
 import { createServer } from "node:http"
 import { once } from "node:events"
 import { spawn } from "node:child_process"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { resolve, join } from "node:path"
-import { pathToFileURL } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
 import { build, preview } from "vite"
-import { dispatch, requestOf, send } from "effect-router/vite"
+import { routerPlugin } from "effect-router/vite"
 import { wireResponse } from "../../examples/market/test/support/coinbase.ts"
 
 const loopback = "127.0.0.1"
@@ -83,25 +82,13 @@ export async function effectSite(upstream) {
       build: { ssr: join(root, "src/entry.server.ts"), outDir: dist, emptyOutDir: true,
         rolldownOptions: { output: { entryFileNames: "render.mjs" } } },
     })
-    const template = await readFile(join(client, "index.html"), "utf8")
-    const entry = await import(pathToFileURL(join(dist, "render.mjs")).href)
     host = await preview({
       configFile: false, build: { outDir: client }, logLevel: "warn", preview: { host: loopback, port: 0 },
-      plugins: [{
-        name: "market-ssr",
-        configurePreviewServer(server) {
-          server.middlewares.use(async (req, res, next) => {
-            const url = new URL(req.url, "http://" + req.headers.host)
-            if (!/^\/public-demo(?:\/|$)/.test(url.pathname)) return next()
-            try {
-              const request = requestOf(req, res, url)
-              await send(await dispatch(request, entry, async () => template), res, request.signal)
-            } catch (err) {
-              if (!res.destroyed) next(err)
-            }
-          })
-        },
-      }],
+      plugins: [routerPlugin({
+        apiPrefixes: ["/public-demo/_data"],
+        previewTemplate: join(client, "index.html"),
+        previewServerEntry: join(dist, "render.mjs"),
+      })],
     })
     return { origin: host.resolvedUrls.local[0].replace(/\/$/, ""), close: async () => { await host.close(); await rm(out, { recursive: true, force: true }) } }
   } catch (err) {

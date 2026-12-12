@@ -85,6 +85,7 @@ inBrowsers((current) => {
     const state = (testid, tag) => page.waitForFunction(([id, expected]) =>
       document.querySelector(`[data-testid="${id}"]`)?.dataset.state === expected, [testid, tag])
     try {
+      await state("action-feedback", "Idle")
       await page.getByRole("button", { name: "Actualizar cotización" }).click({ noWaitAfter: true })
       await state("action-feedback", "Pending")
       release.resolve()
@@ -92,8 +93,9 @@ inBrowsers((current) => {
       unavailable = false
       failRefresh = false
       await page.evaluate(() => document.querySelector('[data-testid="retry-action"]').click())
-      await state("action-feedback", "Idle")
+      await state("action-feedback", "Succeeded")
       await state("trades", "Ready")
+      assert.equal(await page.getByTestId("retry-action").isHidden(), true)
       assert.equal(await page.evaluate(() => navigation.entries().length), history)
       assert.equal(new URL(page.url()).pathname, detail)
       assert.ok(calls.filter((path) => path.endsWith("/stats")).length >= 3)
