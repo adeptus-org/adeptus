@@ -13,7 +13,7 @@ const progressParts = createParts(progress, {
 
 export const Progress = {
   primitive: progress,
-  make: (options?: ProgressOptions) => makePrimitive(progress, options as never),
+  make: (options?: ProgressOptions) => makePrimitive(progress, options),
   ...progressParts,
 } as const
 

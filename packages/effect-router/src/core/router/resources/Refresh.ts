@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Option } from "effect"
+import type { Batch } from "../../journal/Operations"
 import { Navigation } from "../../Navigation"
 import { dataKeyOf } from "../reads/Addresses"
 import { keepShown, reportBackground } from "../Background"
@@ -12,6 +13,13 @@ import { KeyReads } from "../reads/Loads"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { ScreenResources } from "./Resources"
 import { PendingChanges } from "../actions/PendingChanges"
+
+interface RefreshOptions {
+  readonly keys?: ReadonlySet<string>
+  readonly force: boolean
+  readonly except?: ReadonlySet<string>
+  readonly batch?: Batch | undefined
+}
 
 /** What is on screen, loaded again behind what it shows. */
 export const make = Effect.fnUntraced(function*() {
@@ -27,9 +35,9 @@ export const make = Effect.fnUntraced(function*() {
    * page and its layouts show what the server now has, even where nothing named it.
    * Given `keys`, only theirs; `force`, past what HTTP caches hold (what was made old
    * on purpose): the whole screen is always loaded so. */
-  const refreshScreen = Effect.fn("Router.refreshScreen")(function*(keys?: ReadonlySet<string>, force = false, except?: ReadonlySet<string>) {
+  const refreshScreen = Effect.fn("Router.refreshScreen")(function*({ keys, force, except, batch }: RefreshOptions) {
     const forced = keys === undefined || force
-    const once = newRefresh()
+    const once = newRefresh(batch)
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
     const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
@@ -53,17 +61,22 @@ export const make = Effect.fnUntraced(function*() {
                 "screenId" in part ? Option.some(part.screenId) : Option.none(), answer), { discard: true }), { discard: true }),
             persistData(at, url, screen.screenId, dataKeyOf(at, url), answer))),
           keepShown,
+          once.during(key),
         ),
       { concurrency: "unbounded", discard: true },
     )
-    if (now().screen.screenId === screen.screenId) yield* refreshResources((key) => includes(key) && once.current(key), forced, once)
+    yield* Effect.when(refreshResources((key) => includes(key) && once.current(key), forced, once),
+      Effect.sync(() => now().screen.screenId === screen.screenId))
   })
   /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
-  const refreshBehind = (keys?: ReadonlySet<string>, force?: boolean, except?: ReadonlySet<string>) => refreshScreen(keys, force, except).pipe(Effect.scoped, Effect.catchCause(reportBackground("The screen could not be loaded again")))
+  const refreshBehind = (options: RefreshOptions) => refreshScreen(options).pipe(
+    Effect.scoped,
+    Effect.catchCause(reportBackground("The screen could not be loaded again")),
+  )
   return { refreshBehind }
 })
 
 /** Loading again what is on screen, behind it: after a change, a save or a session. */
-export class Refreshing extends Context.Service<Refreshing, { readonly refreshBehind: (keys?: ReadonlySet<string>, force?: boolean, expired?: ReadonlySet<string>) => Effect.Effect<void> }>()("effect-router/router/Refreshing") {}
+export class Refreshing extends Context.Service<Refreshing, Effect.Success<ReturnType<typeof make>>>()("effect-router/router/Refreshing") {}
 
 export const layer = Layer.effect(Refreshing, make())

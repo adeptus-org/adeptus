@@ -1,6 +1,6 @@
 # Effect Router
 
-Effect Router is a TypeScript router for Effect applications. Define routes and their data loaders once, render the first screen on the server, and hydrate its data in the browser. The application and the router share one installation of Effect.
+Effect Router is a full-stack TypeScript framework for Effect applications. Define routes and their data loaders once, render the first screen on the server, and hydrate its data in the browser. The application and the router share one installation of Effect.
 
 The [documentation site](../../examples/docs/) is itself an Effect Router application. From the repository root, run `npm ci` and `npm run dev:docs` to serve the guides locally.
 
@@ -9,11 +9,11 @@ The [documentation site](../../examples/docs/) is itself an Effect Router applic
 The route loads a string. The route tree assigns it a URL, and the page template renders the loaded value as a heading.
 
 ```ts
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { Route, Router } from "effect-router"
 import { Page, WebRouter } from "effect-router/web"
 
-const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
+const home = Route.define({ id: "home", ssr: true, dataSchema: Schema.String, load: () => Effect.succeed("Home") })
 const tree = Route.tree([{ path: "/", route: home }])
 class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}
 
@@ -28,6 +28,14 @@ export const app = WebRouter.define({
   },
 })
 ```
+
+## Server rendering and hydration
+
+A route that returns `Route.query(...)` already has a public data contract. For a plain Effect loader, set `ssr: true` and supply `dataSchema` to render on the server and reuse its answer in the browser. Add `errorSchema` to hydrate declared failures. **Any field these schemas encode can reach the browser.** A loader with only `dataSchema` can still share a cache key without publishing its data.
+
+Guards run first. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302 without running the destination.
+
+For nested routes, `tree.href` checks the combined search fields of the layouts and the page. Reuse the same field codec when two levels declare the same name. Use `Route.redirect(tree.href(...))` when a redirect needs the parent layout's search fields.
 
 ## Package entry points
 
@@ -44,6 +52,24 @@ export const app = WebRouter.define({
 | `effect-router/renderer/template` | Template primitives and the default template renderer |
 | `effect-router/vite` | A Vite development server that handles server-rendered routes |
 
+## Inspect a mounted router
+
+Install `effect-router-devtools` and its peer `effect-router-ui` for the browser panel. Import `Devtools` from `effect-router-devtools`. The old `effect-router/devtools` entry point has been removed. Integrations that previously imported transport schemas through `Inspector` can use `BridgeProtocol` and `ChannelProtocol` from `effect-router-devtools`. Each mount can use its own layer, even when two routers share route IDs. Closing a panel scope releases its inspection handles.
+
+Add `devtoolsBridge()` from `effect-router-devtools/vite` before `routerPlugin()` in Vite. The router plugin only installs SSR and data endpoints. Use `Devtools.layer({ root: "#view", bridge: import.meta.hot })` in development. The Agent tab shows the MCP endpoint. Call `list_tabs` first and pass the returned `tabId` to target a session. A single connected tab is selected automatically. A write returning `dispatched` has been sent. Check `get_snapshot` or the corresponding journal event for its outcome.
+
+In a browser with WebMCP support, enable `Devtools.layer({ webMcp: true })` to offer `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report` directly in that document. These read-only tools query the retained journal on demand. They hide URLs, replace cache keys with session-local aliases and omit event payloads and error details. Route and query names remain visible. Closing the layer removes the tools. Registration is off by default.
+
+Use the `cursor` from `get_trace` for the next read of that tab. This includes browser measurements with `seq: 0` and separates delivery order from the router's time travel sequence. A truncated page indicates that the buffer rotated or was cleared. `get_bottleneck` measures the latest completed navigation through commit. Later resources remain in the trace.
+
+The timeline marks the logical commit, the decision to adopt server HTML and the completed DOM adoption separately. Router phases use Effect spans and fiber IDs. A queue interval runs from scheduling a fiber until it starts executing. It can overlap other work and does not identify what occupied the browser thread. `get_trace` returns `trace.gaps` for complete navigation windows, including the first adoption. It counts concurrent intervals once and leaves time between visits out. `get_bottleneck` reports the longest router phase separately from loads and actions.
+
+Resource reads identify history, SSR, stream, cache, storage, shared work and the query producer. A `network` event measures one call to the query fetcher, which may use the browser cache or a custom transport. A streamed answer can be followed by a memory read of the adopted value. Resource timing samples omit arguments and return values.
+
+An outlet event records the draw plan and the state changes that triggered it. The wire field `patches` counts template elements visited. Mutation records, listener changes and ref changes have separate counters. Zero mutation records can still involve work. A kept view can receive a state notification without a template update. Give a `Page.component` an optional `name` to identify it in the picker and redraw overlay. Time travel displays an inert DOM snapshot of a published state. It does not rerun component effects or reproduce canvas pixels, media playback or custom element behavior.
+
+If you integrate a custom inspector, replace global `Inspect.enableInspection()` calls with `yield* Inspect.scopedInspection` from `effect-router/renderer/template`. Provide `ScreenOverrides.context(session)` from `effect-router/renderer/template` to the mounted application and read handles through the returned session. Outside an Effect scope, pair `Inspect.makeInspection()` with `session.dispose()`.
+
 ## Choose a cache
 
 By default a router keeps nothing: every read loads, one load per key is shared, and an action's invalidations reload what the screen shows. To keep what is read, compose a Layer from `effect-router/cache`. The core entry points never import it.
@@ -59,6 +85,10 @@ const handle = ServerRouter.handler(app, { cache: Cache.memory })
 ```
 
 `start(app, { cache })` takes the same option. On the server the cache is built anew for each request.
+
+On reload, history can supply a placeholder until a resource arrives in the HTML or stream. A fresh server answer satisfies that read. Its age includes time spent rendering and waiting for hydration. A resource shipped with `no-cache` or `staleTime: 0` answers the initial request once and stays stale for the next visit. Within a finite stale-while-revalidate window the router can display the value while refreshing it. A `no-store` response cannot be retained in cache or history.
+
+Freshness controls reuse on reads. It does not poll the server. Invalidate affected keys after writes, or call `router.retryResource(key)` for an explicit refresh. Both can supersede a pending server answer without waiting for the stream to close.
 
 ## Build and install the package
 

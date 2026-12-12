@@ -19,7 +19,7 @@ const waterfallParts = createParts(waterfall, {
 
 export const Waterfall = {
   primitive: waterfall,
-  make: (options?: WaterfallOptions) => makePrimitive(waterfall, options as never),
+  make: (options?: WaterfallOptions) => makePrimitive(waterfall, options),
   ...waterfallParts,
 } as const
 

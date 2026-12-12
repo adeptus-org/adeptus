@@ -1,5 +1,6 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, MutableRef, PubSub, Ref } from "effect"
 import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
+import { carryOperation } from "../../core/journal/Operations"
 import type { ExpiryBatch } from "../../core/cache/CacheContract"
 import { SessionEntries } from "./Entries"
 import { SessionInputs } from "./Inputs"
@@ -52,7 +53,7 @@ export const make = Effect.gen(function*() {
       // What was asked for too, held or not: what was built from it must hear. In one
       // batch: who follows them hears what one expiry made old together.
       const affectedKeys = [...new Set([...hit, ...keys])]
-      yield* whileOpen(PubSub.publish(batches, { keys: affectedKeys, cause }))
+      yield* whileOpen(PubSub.publish(batches, carryOperation({ keys: affectedKeys, cause })))
       return hit
     }))
   })

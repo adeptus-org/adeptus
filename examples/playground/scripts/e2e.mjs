@@ -398,10 +398,15 @@ async function httpFreshness(type) {
 async function checkHttpFreshness(type, page) {
   const stats = async () => (await page.request.get(BASE + "/api/stats")).json()
   const source = () => page.evaluate(() => document.querySelector("#source").textContent)
+  // Warm the application before the timed window. A cold WebKit load used to
+  // push the second request into the feed's next five-second revision.
+  await page.goto(BASE + "/")
+  await settled(page, "Proyectos")
   // Start right after the endpoint's content changes (every 5 seconds).
   await new Promise((resolve) => setTimeout(resolve, 5000 - (Date.now() % 5000) + 50))
   await page.goto(BASE + "/activity")
   await until(page, () => document.querySelectorAll(".activity-list li").length === 3)
+  const staleAt = Date.now() + 3150
   const first = await stats()
   console.log(`${type.name()}, frescura por headers HTTP`)
   await press(page, ".brand")
@@ -411,7 +416,7 @@ async function checkHttpFreshness(type, page) {
   check("dentro de max-age: del cache, sin pedir nada", (await source()) === "cache" && (await stats()).full === first.full, await source())
   await press(page, ".brand")
   await settled(page, "Proyectos")
-  await page.waitForTimeout(2700)
+  await page.waitForTimeout(Math.max(0, staleAt - Date.now()))
   await press(page, "a[href='/activity']")
   await page.waitForTimeout(100)
   check("vencido pero dentro de stale-while-revalidate: se pinta al instante", (await source()).includes("revalidando"), await source())

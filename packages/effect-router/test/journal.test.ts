@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Inspector, Journal, Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
+import { carryOperation, operations } from "../src/core/journal/Operations"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
@@ -83,6 +84,73 @@ describe("the router's journal", () => {
     expect(events.find((event) => event._tag === "KeysExpired")).toMatchObject({ cause: "explicit", keys: expect.arrayContaining(["counter"]) })
     // After the run, the screen's loader is called again for what it made old.
     expect(loads.length).toBe(2)
+    const action = events.find((event) => event._tag === "ActionRun")!
+    const expired = events.find((event) => event._tag === "KeysExpired")!
+    expect(action.operationId).toEqual(expect.any(String))
+    expect(expired.parentIds).toEqual([action.operationId])
+    expect(loads[1]?.parentIds).toEqual([expired.operationId])
+    const chain = Journal.causalChain(events, loads[1]!)
+    expect(chain).toEqual(Journal.causalChain(events, action))
+    expect(chain).toContain(expired)
+    expect(chain.filter((event) => event._tag === "ActionRun")).toHaveLength(2)
+    expect(chain.filter((event) => event._tag === "LoaderStarted")).toHaveLength(1)
+    expect(chain).not.toContain(loads[0])
+    expect(Journal.causalChain(events, navigation!)).toContain(loads[0])
+    expect(ended?.operationId).toEqual(navigation?.operationId)
+  })
+
+  it("follows explicit edges through clipped, cyclic and mixed-origin histories without using seq or time", () => {
+    const sample = { _tag: "RenderPhaseRecorded", phase: "dom-patch", seq: 0, at: 0, label: "x", millis: 1 } as const
+    const first = { ...sample, operationId: "a", parentIds: ["clipped"] }
+    const second = { ...sample, operationId: "b", parentIds: ["clipped", "c"] }
+    const third = { ...sample, operationId: "c", parentIds: ["b"] }
+    const server = { ...first, origin: "server" } as const
+    const events = [sample, first, { ...sample }, server, second, third]
+    expect(Journal.causalChain(events, first)).toEqual([first, second, third])
+    expect(Journal.causalChain(events, third)).toEqual([first, second, third])
+    expect(Journal.causalChain(events, server)).toEqual([server])
+    expect(Journal.causalChain(events, sample)).toEqual([sample])
+  })
+
+  it("keeps independent saves of the same key on separate chains", async () => {
+    const journal = Effect.runSync(Journal.make())
+    await run(journal, (router) => Effect.gen(function*() {
+      yield* router.navigate("/counter")
+      yield* router.submit("/counter", bump())
+      yield* Effect.sleep("5 millis")
+      yield* router.submit("/counter", bump())
+      yield* Effect.sleep("100 millis")
+    }))
+    const events = eventsOf(journal)
+    const saves = events.filter(e => e._tag === "ActionRun" && e.status === "pending")
+    expect(saves).toHaveLength(2)
+    for (const save of saves) {
+      const chain = Journal.causalChain(events, save)
+      expect(chain.filter(e => e._tag === "ActionRun" && e.status === "pending")).toEqual([save])
+      expect(chain.filter(e => e._tag === "KeysExpired")).toHaveLength(1)
+    }
+  })
+
+  it("tracks fan-in per key, with complete isolation between writers and no context wrappers when disabled", () => {
+    const writer = operations(true)
+    const other = operations(true)
+    const message = Effect.runSync(writer.start(Effect.sync(() => carryOperation({}))))
+    const a = writer.expiration(message)!
+    const b = writer.expiration({})!
+    expect(a.parentIds).toHaveLength(1)
+    expect(other.expiration(message)?.parentIds).toEqual([])
+    const during = writer.refresh([{ keys: ["a", "both"], operation: a }, { keys: ["b", "both"], operation: b }])
+    const read = (key: string) => Effect.runSync(during(key)(Effect.sync(writer.current)))
+    expect(read("a")?.parentIds).toEqual([a.operationId])
+    expect(read("b")?.parentIds).toEqual([b.operationId])
+    expect(read("both")?.parentIds).toEqual([a.operationId, b.operationId])
+    expect(read("a")).toBe(read("a"))
+    const disabled = operations(false)
+    const work = Effect.succeed(1)
+    expect(disabled.start(work)).toBe(work)
+    expect(disabled.load("a")(work)).toBe(work)
+    expect(disabled.refresh()("a")(work)).toBe(work)
+    expect(disabled.expiration(message)).toBeUndefined()
   })
 
   it("every event encodes to JSON and decodes back", async () => {

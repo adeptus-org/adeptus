@@ -8,6 +8,7 @@ import { linkPendingRef } from "./link-pending"
 
 const OverviewStage = Page.component(
   {
+    name: "OverviewStage",
     uses: { prefs: WeatherPrefs },
     follows: ({ prefs }) => ({ unit: prefs.unit, cinema: prefs.cinema }),
   },

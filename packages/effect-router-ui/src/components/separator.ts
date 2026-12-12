@@ -9,7 +9,7 @@ const separatorParts = createParts(separator, {
 
 export const Separator = {
   primitive: separator,
-  make: (options?: SeparatorOptions) => makePrimitive(separator, options as never),
+  make: (options?: SeparatorOptions) => makePrimitive(separator, options),
   ...separatorParts,
 } as const
 

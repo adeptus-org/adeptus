@@ -131,3 +131,12 @@ it("fails with typed InvalidPublicConfig when missing or invalid against its Sch
     }
   }
 })
+
+it("round-trips public configuration through JSON, including bigint and null", async () => {
+  class Limits extends PublicConfig.Service<Limits>()("test/limits", Schema.BigInt) {}
+  class Optional extends PublicConfig.Service<Optional>()("test/optional", Schema.NullOr(Schema.String)) {}
+  const { value } = await Effect.runPromise(Limits.encodeEffect(9007199254740993n))
+  expect(value).toBe("9007199254740993")
+  expect(await Effect.runPromise(Limits.fromPayload({ config: { [Limits.key]: value } }))).toBe(9007199254740993n)
+  expect(await Effect.runPromise(Optional.fromPayload({ config: { [Optional.key]: Optional.encode(null).value } }))).toBeNull()
+})

@@ -4,21 +4,28 @@ import type { RouteId } from "../../Ids"
 import type { LateEntryOutcome } from "../../journal/Event"
 import { tagOf, type Metadata } from "../../query/Query"
 import { sameQueryContract, sameQueryData, type AnyRouteQuery } from "../../query/RouteQuery"
-import type { ShippedEntry } from "../../ServerPayload"
+import type { InitialDatum, ShippedEntry } from "../../ServerPayload"
 import { Lifetime, type StoreShape } from "../../store/Store"
 import { queryTags } from "../reads/Queries"
 
 /** What the server's pending resource supplied to its mounted binding. */
 export const Arrival = Schema.Union([
   Schema.TaggedStruct("Missing", {}),
-  Schema.TaggedStruct("Adopted", {}),
+  // A no-cache response already answered this request. Its next read
+  // revalidates even when the screen was restored from history.
+  Schema.TaggedStruct("Adopted", { staleOnArrival: Schema.optionalKey(Schema.Literal(true)) }),
   Schema.TaggedStruct("Expired", {}),
-  Schema.TaggedStruct("Delivered", { value: Schema.Unknown, lifetime: Lifetime, at: Schema.Number }),
+  Schema.TaggedStruct("Delivered", { value: Schema.Unknown, lifetime: Lifetime, at: Schema.Number, staleOnArrival: Schema.optionalKey(Schema.Literal(true)) }),
   Schema.TaggedStruct("Failed", { error: LoadError }),
 ]).pipe(Schema.toTaggedUnion("_tag"))
 export type Arrival = typeof Arrival.Type
 export const missing = { _tag: "Missing" } as const
-export const adopted = { _tag: "Adopted" } as const
+/** no-cache and staleTime: 0 supply an answer for this read but no freshness
+ * for the next. A finite stale-while-revalidate window still needs a read. */
+export const staleByDesign = ({ lifetime, becameStale }: Pick<InitialDatum, "lifetime" | "becameStale">) =>
+  !becameStale && lifetime?.freshFor === 0 && lifetime.usableFor === null
+export const firstRead = (entry: ShippedEntry): { readonly staleOnArrival?: true } =>
+  staleByDesign(entry) ? { staleOnArrival: true } : {}
 const expiredRead = { _tag: "Expired" } as const
 
 export interface Received {
@@ -165,8 +172,14 @@ export const make = (
     Effect.map(Effect.forEach(reserved, ([key, reservation]) =>
       Effect.map(reservation.expire(keys), (hit) => Option.liftPredicate(key, () => hit))), Arr.getSomes)
   const endReservations = Effect.suspend(() => Effect.forEach(reserved.values(), (reservation) => reservation.cancel, { discard: true }))
-  const awaitShipped = Effect.fn("Router.awaitShipped")(function*(key: string, asked: AnyRouteQuery, routeId: RouteId): Effect.fn.Return<Arrival> {
+  const awaitShipped = Effect.fn("Router.awaitShipped")(function*(key: string, asked: AnyRouteQuery, routeId: RouteId, force = false): Effect.fn.Return<Arrival> {
     const reservation = reservationOf(key, asked.source.definition.name)
+    // Only the mounted binding's reservation is superseded. Previous readers
+    // receive Expired and leave the forced read to the shared refresh.
+    if (force && Option.isSome(reservation)) {
+      yield* reservation.value.expire([key])
+      return missing
+    }
     const result = yield* Option.match(reservation, { onNone: () => Effect.succeed<LateDecision>(missing), onSome: (found) => found.read(asked) })
     // The query's decoded error becomes the reading route's own.
     return Match.value(result).pipe(

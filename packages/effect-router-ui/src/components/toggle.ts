@@ -10,7 +10,7 @@ const toggleParts = createParts(toggle, {
 
 export const Toggle = {
   primitive: toggle,
-  make: (options?: ToggleOptions) => makePrimitive(toggle, options as never),
+  make: (options?: ToggleOptions) => makePrimitive(toggle, options),
   ...toggleParts,
 } as const
 
@@ -22,7 +22,7 @@ const toggleGroupParts = createParts(toggleGroup, {
 
 export const ToggleGroup = {
   primitive: toggleGroup,
-  make: (options?: ToggleGroupOptions) => makePrimitive(toggleGroup, options as never),
+  make: (options?: ToggleGroupOptions) => makePrimitive(toggleGroup, options),
   ...toggleGroupParts,
 } as const
 

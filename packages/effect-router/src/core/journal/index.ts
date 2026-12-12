@@ -4,3 +4,4 @@
  */
 export * from "./Journal"
 export * from "./Event"
+export { causalChain } from "./CausalChain"

@@ -1,20 +1,22 @@
 import { Option } from "effect"
 import { InvalidDeclaration } from "../errors"
 import type { AnyRoute, MountedRoute as MountedNode } from "./Shapes"
+import type { SearchSchema } from "./Schemas"
 
 export type MountRole = "Page" | "Layout"
+type Mount = (path: string, role: MountRole, children: ReadonlyArray<MountedNode>, search: ReadonlyArray<SearchSchema>) => MountedNode
 
 /** The mount always executes the closure created with this descriptor's loaders and schemas. */
 export class RouteDescriptor {
-  readonly #mount: (path: string, role: MountRole, children: ReadonlyArray<MountedNode>) => MountedNode
+  readonly #mount: Mount
 
-  constructor(mount: (path: string, role: MountRole, children: ReadonlyArray<MountedNode>) => MountedNode) {
+  constructor(mount: Mount) {
     this.#mount = mount
   }
 
-  static mountAt(route: RouteDescriptor, path: string, role: MountRole, children: ReadonlyArray<MountedNode>): MountedNode {
+  static mountAt(route: RouteDescriptor, path: string, role: MountRole, children: ReadonlyArray<MountedNode>, search: ReadonlyArray<SearchSchema>): MountedNode {
     if (!(#mount in route)) throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-route", subject: String(Reflect.get(Object(route), "id")) })
-    return Object.freeze(route.#mount(path, role, Object.freeze(children)))
+    return Object.freeze(route.#mount(path, role, Object.freeze(children), search))
   }
 }
 

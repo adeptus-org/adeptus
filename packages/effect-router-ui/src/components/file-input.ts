@@ -15,7 +15,7 @@ const fileInputParts = createParts(fileInput, {
 
 export const FileInput = {
   primitive: fileInput,
-  make: (options?: FileInputOptions) => makePrimitive(fileInput, options as never),
+  make: (options?: FileInputOptions) => makePrimitive(fileInput, options),
   ...fileInputParts,
 } as const
 

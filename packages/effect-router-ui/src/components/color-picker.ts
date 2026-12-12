@@ -21,7 +21,7 @@ const colorPickerParts = createParts(colorPicker, {
 
 export const ColorPicker = {
   primitive: colorPicker,
-  make: (options?: ColorPickerOptions) => makePrimitive(colorPicker, options as never),
+  make: (options?: ColorPickerOptions) => makePrimitive(colorPicker, options),
   ...colorPickerParts,
 } as const
 

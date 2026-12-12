@@ -18,7 +18,7 @@ const drawerParts = createParts(drawer, {
 
 export const Drawer = {
   primitive: drawer,
-  make: (options?: DrawerOptions) => makePrimitive(drawer, options as never),
+  make: (options?: DrawerOptions) => makePrimitive(drawer, options),
   ...drawerParts,
 } as const
 

@@ -2,6 +2,11 @@ import { Context, Effect, Schema } from "effect"
 import type { Scope } from "effect"
 import { ChaosRule, HeldCall } from "./Chaos"
 import type { ChaosController } from "./Chaos"
+import type { Timing } from "./RouterTiming"
+
+/** Preview modes shared by the template renderer and custom inspectors. */
+export const RegionOverrideMode = Schema.Literals(["live", "loading", "error"])
+export type RegionOverrideMode = typeof RegionOverrideMode.Type
 
 /** Snapshot of one entry in the router's cache, with its dependency graph edges. */
 export const CacheEntryInfo = Schema.Struct({
@@ -106,6 +111,8 @@ export interface RouterPainter {
 
 export interface RouterInspector {
   readonly enabled: boolean
+  /** The optional DevTools layer supplies the clocks and recording adapters. */
+  readonly measurements?: Effect.Effect<Timing>
   /** Takes a router's handle until the scope closes. */
   readonly attach: (handle: RouterHandle) => Effect.Effect<void, never, Scope.Scope>
   /** Takes what draws a router's past screens until the scope closes. */

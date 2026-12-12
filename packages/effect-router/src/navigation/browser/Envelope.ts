@@ -27,9 +27,12 @@ export const wrapInfo = (info: RouterInfo, commit?: string): InfoEnvelope =>
 export const sourceKey = (event: NavigateEvent): Option.Option<string> =>
   Option.fromNullishOr(event.sourceElement?.getAttribute("data-router-link"))
 
+const hasAttributeReader = (value: unknown): value is Pick<Element, "getAttribute"> =>
+  Predicate.isObject(value) && typeof value.getAttribute === "function"
+
 const formOf = (element: Element): Pick<Element, "getAttribute"> | null => {
-  if ("form" in element && Predicate.isObject(element.form) && "getAttribute" in element.form) {
-    return element.form as Pick<Element, "getAttribute">
+  if ("form" in element && hasAttributeReader(element.form)) {
+    return element.form
   }
   return typeof element.closest === "function" ? element.closest("form") : null
 }

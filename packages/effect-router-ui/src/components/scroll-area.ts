@@ -15,7 +15,7 @@ const scrollAreaParts = createParts(scrollArea, {
 
 export const ScrollArea = {
   primitive: scrollArea,
-  make: (options?: ScrollAreaOptions) => makePrimitive(scrollArea, options as never),
+  make: (options?: ScrollAreaOptions) => makePrimitive(scrollArea, options),
   ...scrollAreaParts,
 } as const
 

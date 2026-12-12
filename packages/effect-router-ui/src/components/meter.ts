@@ -13,7 +13,7 @@ const meterParts = createParts(meter, {
 
 export const Meter = {
   primitive: meter,
-  make: (options?: MeterOptions) => makePrimitive(meter, options as never),
+  make: (options?: MeterOptions) => makePrimitive(meter, options),
   ...meterParts,
 } as const
 

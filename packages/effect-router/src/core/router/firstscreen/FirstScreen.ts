@@ -1,12 +1,11 @@
 import { Boolean as Bool, Deferred, Effect, Option, Scope } from "effect"
 import { Navigation } from "../../Navigation"
 import type { NavigationId } from "../../Ids"
-import { isDecoded, matchChain } from "../../route/Route"
+import type { Timing } from "../../inspector/RouterTiming"
+import { isDecoded, type Chain } from "../../route/Route"
 import { detached } from "../../effect/services"
 import { dataKeyOf } from "../reads/Addresses"
-import { branchOf } from "../reads/Queries"
 import { rendering } from "../navigation/Navigations"
-import type { Found } from "../screen/State"
 import { EngineConfig } from "../Config"
 import { RouterNavigations } from "../navigation/Navigations"
 import { EntryHistory } from "../history/EntryRetention"
@@ -17,10 +16,12 @@ import { LevelAvailability } from "../reads/Availability"
 export const make = Effect.fnUntraced(function*(
   /** Numbered before the history was listened to: whatever came after it is newer. */
   firstId: NavigationId,
+  chain: Option.Option<Chain>,
+  timing: Timing,
 ) {
   const backend = yield* Navigation
   const scope = yield* Scope.Scope
-  const { routes, initialUrl } = yield* EngineConfig
+  const { initialUrl } = yield* EngineConfig
   const { decideAs, ownRequest } = yield* RouterNavigations
   const { fromEntry } = yield* EntryHistory
   const { first: shippedFirst } = yield* ShippedAnswers
@@ -35,7 +36,7 @@ export const make = Effect.fnUntraced(function*(
   yield* Effect.addFinalizer(() => Effect.andThen(Effect.sync(shippedFirst.end), Deferred.interrupt(firstDrawn)))
 
   const request = { ...ownRequest(backend.activation()), url: initialUrl, initial: true }
-  const first = decideAs(request, firstId).pipe(
+  const first = decideAs(request, firstId, "initial", chain).pipe(
     Effect.flatMap(rendering),
     // The server's no-store answers were for this decision alone: they go however it ends.
     Effect.onExit((exit) => Effect.andThen(Effect.sync(shippedFirst.end), Deferred.done(firstDrawn, exit))),
@@ -46,27 +47,27 @@ export const make = Effect.fnUntraced(function*(
   // drawn without the network, so it is waited for; one with any level still to load
   // is not, and the router is handed over at once.
   const { atHand, held } = yield* LevelAvailability
-  const kept = yield* Effect.flatMap(matchChain(routes, initialUrl), (chain) =>
-    Option.match(Option.filter(Option.map(chain, (chain) => chain.page), isDecoded), {
-      onNone: () => Effect.succeed(false),
-      onSome: (page) =>
-        Effect.gen(function*() {
-          const layouts = Option.getOrElse(Option.map(Option.flatMap(chain, branchOf), (branch) => branch.slice(0, -1)), (): ReadonlyArray<Found> => [])
-          // The page: also what its history entry kept of it, which a page that
-          // persists draws through a reload.
-          const restored = yield* fromEntry(page, initialUrl, backend.currentState())
-          const inEntry = Option.isSome(restored)
-          const keeps = page.route.persists && (inEntry || (yield* held(page, initialUrl)))
-          const activation = { reloads: request.kind === "reload", keeps, first: true }
-          // A layout under the page's own key is drawn from the entry too.
-          const levels = yield* Effect.forEach(layouts, (at) =>
-            Bool.match(Option.exists(restored, (restored) => restored.key === dataKeyOf(at, initialUrl)), {
-              onTrue: () => Effect.succeed(true),
-              onFalse: () => atHand(at, initialUrl, activation),
-            }))
-          return (inEntry || (yield* atHand(page, initialUrl, activation))) && levels.every((ready) => ready)
-        }),
-    }))
+  const decoded = Option.flatMap(chain, ({ layouts, page }) =>
+    Option.map(Option.liftPredicate(page, isDecoded), (page) => ({ layouts, page })))
+  const kept = yield* timing.measure(Option.match(decoded, {
+    onNone: () => Effect.succeed(false),
+    onSome: ({ layouts, page }) =>
+      Effect.gen(function*() {
+        // The page: also what its history entry kept of it, which a page that
+        // persists draws through a reload.
+        const restored = yield* fromEntry(page, initialUrl, backend.currentState())
+        const inEntry = Option.isSome(restored)
+        const keeps = page.route.persists && (inEntry || (yield* held(page, initialUrl)))
+        const activation = { reloads: request.kind === "reload", keeps, first: true }
+        // A layout under the page's own key is drawn from the entry too.
+        const levels = yield* Effect.forEach(layouts, (at) =>
+          Bool.match(Option.exists(restored, (restored) => restored.key === dataKeyOf(at, initialUrl)), {
+            onTrue: () => Effect.succeed(true),
+            onFalse: () => atHand(at, initialUrl, activation),
+          }))
+        return (inEntry || (yield* atHand(page, initialUrl, activation))) && levels.every((ready) => ready)
+      }),
+  }), "first-screen-check", firstId)
   yield* Bool.match(kept, {
     onTrue: () => first,
     // Not waited for: it outlives the span the router is made under.

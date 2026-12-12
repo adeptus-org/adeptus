@@ -25,7 +25,7 @@ const autocompleteParts = createParts(autocomplete, {
 
 export const Autocomplete = {
   primitive: autocomplete,
-  make: (options?: AutocompleteOptions) => makePrimitive(autocomplete, options as never),
+  make: (options?: AutocompleteOptions) => makePrimitive(autocomplete, options),
   ...autocompleteParts,
 } as const
 

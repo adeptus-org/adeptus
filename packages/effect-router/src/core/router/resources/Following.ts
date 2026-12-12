@@ -2,11 +2,13 @@ import { Context, Effect, FiberSet, Layer, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import type { ScreenId } from "../../Ids"
+import { operationOf } from "../../journal/Operations"
+import { JournalWriter } from "../../journal/Writer"
 import { fromPorts } from "../../store/Store"
 import { boundResource } from "../../query/RouteQuery"
 import { detached } from "../../effect/services"
 import { reportDrawFailure } from "../Background"
-import { hasLayouts, pageOf } from "../screen/Parts"
+import { hasLayouts, pageOf, showsReady } from "../screen/Parts"
 import type { BindingUpdate } from "./ResourceBindings"
 import type { Changed } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
@@ -26,6 +28,7 @@ export const make = Effect.fnUntraced(function*() {
   const { planBindings, startJobs } = yield* ScreenResources
   const { arrived, shownOver } = yield* PendingChanges
   const backend = yield* Navigation
+  const { operations } = yield* JournalWriter
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
   // A key written anywhere (a load, a revalidation, a change the app made) reaches
@@ -38,7 +41,7 @@ export const make = Effect.fnUntraced(function*() {
     const owner = mounted.get(part.params)
     const arrived = Array.from(owner?.resources ?? [])
       .filter(([name, entry]) =>
-        Option.isNone(entry.keyError) && entry.key === key && !Option.exists(Option.fromUndefinedOr(part.resources[name]), (shown) => shown._tag === "Ready" && shown.value === raw))
+        Option.isNone(entry.keyError) && entry.key === key && !showsReady(part.resources[name], raw))
       .map(([name, read]) => [name, boundResource(read.asked, { _tag: "Ready", value: raw })] as const)
     const resources = arrived.length ? { ...part.resources, ...Object.fromEntries(arrived) } : part.resources
     const plan = plans.get(part.params)
@@ -76,7 +79,7 @@ export const make = Effect.fnUntraced(function*() {
           ...Option.match(page, { onNone: () => screen, onSome: ({ part }) => part }),
           layouts: layouts.map(({ layout, change }) => Option.match(change, { onNone: () => layout, onSome: ({ part }) => part })),
         } })]
-      }, startJobs)
+      }, startJobs).pipe(operations.resume(operationOf(held)))
     }
   }, Effect.scoped)
   // An asynchronous argument encoder for one key must not block subsequent writes

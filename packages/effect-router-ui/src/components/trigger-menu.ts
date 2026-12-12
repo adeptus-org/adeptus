@@ -19,7 +19,7 @@ const triggerMenuParts = createParts(triggerMenu, {
 
 export const TriggerMenu = {
   primitive: triggerMenu,
-  make: (options?: TriggerMenuOptions) => makePrimitive(triggerMenu, options as never),
+  make: (options?: TriggerMenuOptions) => makePrimitive(triggerMenu, options),
   ...triggerMenuParts,
 } as const
 

@@ -17,7 +17,7 @@ const imageCropperParts = createParts(imageCropper, {
 
 export const ImageCropper = {
   primitive: imageCropper,
-  make: (options?: ImageCropperOptions) => makePrimitive(imageCropper, options as never),
+  make: (options?: ImageCropperOptions) => makePrimitive(imageCropper, options),
   ...imageCropperParts,
 } as const
 

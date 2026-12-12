@@ -1,4 +1,5 @@
 import { Context, Effect, Equal, Option, SubscriptionRef } from "effect"
+import type { RunId } from "../../core/Ids"
 import type { ActionStatus, AnyRoute, LinkStatus } from "../../core/route/Route"
 import { actionKeyOf } from "../../core/router/reads/Addresses"
 import type { Router } from "../../core/router/Router"
@@ -17,7 +18,7 @@ const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState
 
 interface ActionEntry {
   readonly ref: SubscriptionRef.SubscriptionRef<ActionStatus>
-  lastRunId: string | null
+  lastRunId: RunId | null
   lastStatus: ActionStatus
 }
 

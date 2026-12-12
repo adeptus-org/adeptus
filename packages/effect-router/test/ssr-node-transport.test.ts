@@ -2,7 +2,7 @@ import { request, type IncomingMessage, type Server, type ServerResponse, type R
 import type { AddressInfo } from "node:net"
 import { setImmediate } from "node:timers/promises"
 import { afterEach, expect, it, vi } from "vitest"
-import { startSsr } from "../src/vite/index"
+import { send, startSsr } from "../src/vite/index"
 import type { ServerEntry } from "../src/vite/index"
 
 // Exercise real sockets and pipeline with an in-memory template and renderer.
@@ -137,4 +137,21 @@ it("passes the native form body through the server entry without rendering the d
   for await (const chunk of response) json += chunk
   expect(JSON.parse(json)).toEqual(["café", "pan"])
   expect(render).not.toHaveBeenCalled()
+})
+
+
+it("releases a late response without writing to a disconnected client", async () => {
+  const cancel = vi.fn()
+  let socket: ServerResponse | undefined
+  const response = await open(async () => {
+    if (!socket) throw new Error("Missing socket")
+    await send(new Response(new ReadableStream({ cancel }), { status: 201 }), socket, AbortSignal.abort())
+    expect(socket.headersSent).toBe(false)
+    expect(socket.statusCode).toBe(200)
+    return new Response("still open")
+  }, (outgoing) => { socket = outgoing })
+  response.resume()
+  await fixture.handled.promise
+  expect(cancel).toHaveBeenCalledTimes(1)
+  expect(fixture.errors).toEqual([])
 })

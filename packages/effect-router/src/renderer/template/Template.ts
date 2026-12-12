@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Effect, Match, MutableRef, Option, Record, Result, Schema, Stream, SubscriptionRef } from "effect"
+import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema, Stream, SubscriptionRef } from "effect"
 import type { Scope } from "effect"
 import { heldAfter } from "../../core/effect/refs"
 import { aborted } from "../../core/effect/signals"
@@ -9,12 +9,17 @@ import { LoadFailed } from "../../core/errors"
 import type { DescribedView, ServerProps } from "../view/View"
 import type { ReadyProps, ViewTools } from "../../dom/DomView"
 import { RendererFamily, viewFamily } from "../view/View"
+import { heldNow, resolveUses } from "../view/ViewServices"
+import type { Follows, HeldBy, Now, Resolved, Uses, UsesOf } from "../view/ViewServices"
+export { ServiceNotProvided } from "../view/ViewServices"
+export type { Follows, Now, Resolved, Uses, UsesOf } from "../view/ViewServices"
 import { writeView } from "./TemplateHtml"
 import type { ViewScope } from "../Markers"
 import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import { InvalidTemplate } from "./errors"
 import { componentRegions, liveNodes, nodeOf, pageResources, Region } from "./Nodes"
-import { componentTemplateMeta, isInspectionEnabled, templateTemplateMeta } from "./Inspect"
+import { inspectionIn } from "../../dom/Inspection"
+import { componentTemplateMeta, templateTemplateMeta } from "./Inspect"
 import type { Attributes, Child, ClientNeedsOf, Fragment, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
 export { nodeOf, Region } from "./Nodes"
 export type { Attr, Attributes, Child, ClientNeedsOf, Fragment, Needing, NeedsOf, TemplateElement, TemplateNode, Text } from "./Nodes"
@@ -23,7 +28,7 @@ export { describe } from "./Describe"
 export type { BranchCache, Writing } from "./Describe"
 export { AttributeName, Description, TagName } from "./Description"
 export type { AnyElement, Described, ElementDescription, Events, Ref, RefBinding, TextDescription } from "./Description"
-import type { AnyElement, Following, RefBinding } from "./Description"
+import type { AnyElement, Following, RefBinding, RefTarget } from "./Description"
 
 
 /**
@@ -175,73 +180,38 @@ export const uiIn = (services: Context.Context<never>): TemplateUI => Object.fre
  * `WebRouter.layer` requires them (minus what layouts above the route provide), while
  * `ServerRouter.handler` never asks for them because refs never run during SSR.
  */
-export function ref<E extends AnyElement = AnyElement>(): <R = never>(
+export function ref<E extends RefTarget = AnyElement>(): <R = never>(
   mount: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>,
 ) => () => RefBinding<E, Exclude<R, Scope.Scope>>
-export function ref<E extends AnyElement, Capture>(): <R = never>(
+export function ref<E extends RefTarget, Capture>(): <R = never>(
   mount: (element: E, capture: Capture, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>,
 ) => (capture: Capture) => RefBinding<E, Exclude<R, Scope.Scope>>
-export function ref<E extends AnyElement = AnyElement, Capture = void>() {
+export function ref<E extends RefTarget, Args extends [] | [unknown]>() {
   const definition = Object.freeze({})
   return <R = never>(
-    mount:
-      | ((element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>)
-      | ((element: E, capture: Capture, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>),
-  ) =>
-    function(capture?: Capture): RefBinding<E, Exclude<R, Scope.Scope>> {
-      const hasCapture = arguments.length > 0
-      return Object.freeze({
-        _tag: "RefBinding",
-        definition,
-        capture,
-        run: (element: E, tools: ViewTools, signal: AbortSignal) =>
-          (hasCapture
-            ? (mount as (element: E, capture: Capture, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>)(element, capture as Capture, tools, signal)
-            : (mount as (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>)(element, tools, signal)
-          ) as Effect.Effect<unknown, never, Scope.Scope>,
-      })
-    }
+    mount: (element: E, ...args: [...Args, ViewTools, AbortSignal]) => Effect.Effect<unknown, never, R>,
+  ) => (...args: Args): RefBinding<E, R> => Object.freeze({
+    _tag: "RefBinding",
+    definition,
+    capture: args[0],
+    run: (element: E, tools: ViewTools, signal: AbortSignal) => mount(element, ...args, tools, signal),
+  })
 }
 
 // Components -------------------------------------------------------------------------
 
-/** A component asked, as it was drawn, for a service no layout above its page, nor the
- * app, provides. The types refuse it (`WebRouter.define`): thrown only by a view whose
- * needs its type no longer says, or drawn with a `ui` of another level. */
-export class ServiceNotProvided extends Schema.TaggedError<ServiceNotProvided>()("ServiceNotProvided", {
-  /** The service's key. */
-  service: Schema.String,
-}) {
-  override get message() {
-    return `A component uses ${this.service}, which no layout above its page provides, nor the app.`
+/** DevTools may temporarily override props and page data. These values have
+ * no shared runtime schema. Keep the untyped edit at this inspection boundary,
+ * separate from the original typed input so a reset always recovers it. */
+const inspectedValue = <A>(original: A) => {
+  const override = MutableRef.make(Option.none<A>())
+  return {
+    current: () => Option.getOrElse(MutableRef.get(override), () => original),
+    original: () => original,
+    active: () => Option.isSome(MutableRef.get(override)),
+    set: (next: unknown) => MutableRef.set(override, Option.some(next as A)),
+    reset: () => MutableRef.set(override, Option.none()),
   }
-}
-
-/** What a component declares it uses, by the names its draw reads them under. */
-export type Uses = Readonly<Record<string, Context.Key<never, unknown> | Context.Key<unknown, unknown>>>
-
-/** Each declared service as the component's draw is handed it: its value. */
-export type Resolved<U extends Uses> = { readonly [K in keyof U]: Context.Service.Shape<U[K]> }
-
-/** What a component's uses ask of the layouts above its page: each service's identifier. */
-export type UsesOf<U extends Uses> = { readonly [K in keyof U]: Context.Service.Identifier<U[K]> }[keyof U]
-
-/** The refs of its services a component follows, by the names its draw reads their
- * values under. Each is a `SubscriptionRef`, of whatever it holds. */
-export type Follows<F> = { readonly [K in keyof F]: SubscriptionRef.SubscriptionRef<HeldBy<F[K]>> }
-type HeldBy<Ref> = Ref extends SubscriptionRef.SubscriptionRef<infer A> ? A : never
-
-/** What each followed ref holds as the component is drawn. */
-export type Now<F> = { readonly [K in keyof F]: HeldBy<F[K]> }
-
-/** What each of a component's refs holds now, under its name. */
-const heldNow = <F extends Follows<F>>(refs: F): Now<F> => {
-  const now: { [K in keyof F]?: HeldBy<F[K]> } = {}
-  for (const name of Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)) {
-    now[name] = SubscriptionRef.getUnsafe<HeldBy<F[typeof name]>>(refs[name])
-  }
-  // Every name of the refs was given its value just above.
-  return now as Now<F>
 }
 
 /** A ref as an element follows it: told of each value after the one it was drawn
@@ -268,6 +238,7 @@ const following = <A>(ref: SubscriptionRef.SubscriptionRef<A>, drawn: A): Follow
  * It is drawn with the `ui` of the template it is in, given first: nothing says which
  * level it is drawn in but that.
  *
+ * An optional `name` identifies this component in the inspector and redraw overlay.
  * With `follows`, it names the refs of its services whose values it draws, and is
  * handed what each holds. When one changes, the component is drawn again by itself:
  * its own element and what is under it, nothing else of its page. Nothing is followed
@@ -286,45 +257,40 @@ const following = <A>(ref: SubscriptionRef.SubscriptionRef<A>, drawn: A): Follow
  * (`ui.stream`), which a page's own template does.
  */
 export function component<const U extends Uses, F extends Follows<F>, P = {}, N = never, CN = never>(
-  spec: { readonly uses: U; readonly follows: (services: Resolved<U>) => F },
+  spec: { readonly name?: string; readonly uses: U; readonly follows: (services: Resolved<U>) => F },
   draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateElement<N, CN>,
 ): (ui: TemplateUI, props: P) => TemplateElement<N | UsesOf<U>, CN>
 export function component<const U extends Uses, P = {}, N = never, CN = never>(
-  spec: { readonly uses: U },
+  spec: { readonly name?: string; readonly uses: U },
   draw: (props: P, services: Resolved<U>, ui: TemplateUI) => TemplateElement<N, CN>,
 ): (ui: TemplateUI, props: P) => TemplateElement<N | UsesOf<U>, CN>
 export function component<U extends Uses, F extends Follows<F>, P, N, CN>(
-  spec: { readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
-  draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateElement<N, CN>,
+  spec: { readonly name?: string; readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
+  draw: (props: P, services: Resolved<U>, ui: TemplateUI, ...now: ReadonlyArray<Now<F>>) => TemplateElement<N, CN>,
 ) {
   return (ui: TemplateUI, props: P): TemplateElement<N | UsesOf<U>, CN> => {
     const level = ui[levelOf]
-    const resolved = Record.map(spec.uses, (key) =>
-      Option.getOrThrowWith(Context.getOption(level, key), () => new ServiceNotProvided({ service: key.key })))
-    // Record.map keeps every name, but says one type for all: each is its own service's.
-    const services = resolved as Resolved<U>
+    const services = resolveUses(spec.uses, level)
     const followed = Option.map(Option.fromUndefinedOr(spec.follows), (follows) => follows(services))
-    const inspecting = isInspectionEnabled()
-    const propOverride = MutableRef.make(Option.none<P>())
-    const currentProps = (): P => Option.getOrElse(MutableRef.get(propOverride), () => props)
-    const useKeys = Bool.match(inspecting, {
-      onTrue: () => Object.keys(spec.uses),
-      onFalse: () => [] as ReadonlyArray<string>,
-    })
+    const value = inspectionIn(level) ? inspectedValue(props) : undefined
+    const metadata = value && {
+      name: spec.name ?? draw.name,
+      uses: Object.keys(spec.uses),
+      getProps: value.current,
+      getOriginalProps: value.original,
+      hasPropOverride: value.active,
+      setProps: value.set,
+      resetProps: value.reset,
+    }
 
     return Option.match(followed, {
       // Nothing followed: a function of its props and services, drawn with its page.
       onNone: () => {
-        if (!inspecting) return draw(props, services, ui, emptyNow<F>())
+        if (!metadata) return draw(props, services, ui)
         const rooted = (): TemplateElement<N, CN> => {
-          const root = { ...draw(currentProps(), services, ui, emptyNow<F>()) }
+          const root = { ...draw(metadata.getProps(), services, ui) }
           componentTemplateMeta.set(root, {
-            uses: useKeys,
-            getProps: currentProps,
-            getOriginalProps: () => props,
-            hasPropOverride: () => Option.isSome(MutableRef.get(propOverride)),
-            setProps: (next) => MutableRef.set(propOverride, Option.some(next as P)),
-            resetProps: () => MutableRef.set(propOverride, Option.none()),
+            ...metadata,
             getFollows: () => ({}),
             setFollow: () => Effect.void,
             drawAgain: rooted,
@@ -337,35 +303,30 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN>(
         const names = Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)
         // Regions created inside this component's own `draw` are marked so Describe rejects
         // them as `RegionInComponent`, whereas page-created regions projected via props stay valid.
-        const innerUi: TemplateUI = Object.freeze({
+        const innerUi = Object.freeze<TemplateUI>({
           ...ui,
           [levelOf]: level,
-          stream: ((resource, branches, attrs) => {
+          stream: (resource, branches, attrs) => {
             const created = draws.stream(resource, branches, attrs)
             componentRegions.add(created)
             return created
-          }) as typeof draws.stream,
+          },
         })
         // Its root, drawn with what its refs hold now: each drawing says the same of
         // itself, so the element it becomes is drawn again whenever one of them changes.
         const rooted = (): TemplateElement<N, CN> => {
           const now = heldNow(refs)
-          const root = { ...draw(currentProps(), services, innerUi, now) }
+          const root = { ...draw(value ? value.current() : props, services, innerUi, now) }
           liveNodes.set(root, { follows: names.map((name) => following<HeldBy<F[typeof name]>>(refs[name], now[name])), again: rooted })
-          if (inspecting) {
+          if (metadata) {
             componentTemplateMeta.set(root, {
-              uses: useKeys,
-              getProps: currentProps,
-              getOriginalProps: () => props,
-              hasPropOverride: () => Option.isSome(MutableRef.get(propOverride)),
-              setProps: (next) => MutableRef.set(propOverride, Option.some(next as P)),
-              resetProps: () => MutableRef.set(propOverride, Option.none()),
+              ...metadata,
               getFollows: () => heldNow(refs),
-              setFollow: (name, next) =>
-                Option.match(Option.fromUndefinedOr(refs[name as keyof F]), {
-                  onNone: () => Effect.void,
-                  onSome: (ref) => SubscriptionRef.set(ref as SubscriptionRef.SubscriptionRef<unknown>, next),
-                }),
+              setFollow: (name, next) => {
+                const key = names.find(key => key === name)
+                const ref: unknown = key === undefined ? undefined : refs[key]
+                return SubscriptionRef.isSubscriptionRef(ref) ? SubscriptionRef.set(ref, next) : Effect.void
+              },
               drawAgain: rooted,
             })
           }
@@ -376,9 +337,6 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN>(
     })
   }
 }
-/** What a component that follows nothing is handed for it: nothing. */
-const emptyNow = <F>(): Now<F> => Object.freeze({}) as Now<F>
-
 export type TemplateScreen<P extends ViewTools> = ServerProps<P>
 
 // Templates ------------------------------------------------------------------------
@@ -414,12 +372,10 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
   route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateElement<N, CN>,
 ): TemplateView<ReadyProps<R>, N, CN> =>
   templates.view((props: ServerProps<ReadyProps<R>>) => {
-    const inspecting = isInspectionEnabled()
-    const dataOverride = MutableRef.make(Option.none<ReadyProps<R>["data"]>())
-    const currentData = () => Option.getOrElse(MutableRef.get(dataOverride), () => props.data)
+    const data = inspectionIn(props.services) ? inspectedValue(props.data) : undefined
 
     const buildRoot = (): TemplateElement<unknown, unknown> => {
-      const effectiveProps = { ...props, data: currentData() }
+      const effectiveProps = data ? { ...props, data: data.current() } : props
       const { page, issued } = pageOf(route, effectiveProps)
       // The app may return a previously constructed tree. Each draw has its own resource bindings.
       const drawn = draw(page, uiIn(props.services))
@@ -428,14 +384,14 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
       // A page that is one component that follows refs: its root is still that component's.
       for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
       for (const cmp of Option.toArray(Option.fromNullishOr(componentTemplateMeta.get(drawn)))) componentTemplateMeta.set(root, cmp)
-      if (inspecting) {
+      if (data) {
         templateTemplateMeta.set(root, {
           routeId: String(route.id),
-          getData: currentData,
-          getOriginalData: () => props.data,
-          hasDataOverride: () => Option.isSome(MutableRef.get(dataOverride)),
-          setData: (next) => MutableRef.set(dataOverride, Option.some(next as ReadyProps<R>["data"])),
-          resetData: () => MutableRef.set(dataOverride, Option.none()),
+          getData: data.current,
+          getOriginalData: data.original,
+          hasDataOverride: data.active,
+          setData: data.set,
+          resetData: data.reset,
           getParams: () => props.params,
           getSearch: () => props.search,
           drawAgain: buildRoot,
@@ -475,7 +431,7 @@ export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, to
 export const isTemplate = <Props>(view: DescribedView<Props>): view is DescribedView<Props, TemplateElement<unknown, unknown>> => templates.owns(view)
 
 /** Writes a template for a server's render. */
-export const renderTemplate = <Props>(view: DescribedView<Props, TemplateElement<unknown, unknown>>, input: NoInfer<Props>, target: ServerViewTarget): Result.Result<RenderedView, InvalidTemplate> =>
+export const renderTemplate = <Props>(view: DescribedView<Props, TemplateElement<unknown, unknown>>, input: NoInfer<Props>, target: ServerViewTarget): Result.Result<RenderedView<InvalidTemplate>, InvalidTemplate> =>
   Result.flatMap(
     describe(view.describe(input), { render: Option.some(target.render), prefix: target.scope, cache: Option.none() }),
     (described) => writeView(described, target),

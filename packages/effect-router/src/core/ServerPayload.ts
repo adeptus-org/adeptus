@@ -19,6 +19,9 @@ export const ShippedEntry = Schema.Struct({
   /** How much longer it is fresh, and may be drawn at all, from when the server sent
    * it: the response's own timing (an HTTP `max-age`, say), not the query's default. */
   lifetime: Lifetime,
+  /** A positive freshness window ran out during rendering. Without this
+   * marker a zero lifetime with unbounded reuse also describes no-cache. */
+  becameStale: Schema.optionalKey(Schema.Literal(true)),
   /** The entries it was built from (a query whose fetcher `get`s others), so the
    * client's store makes it old when one of them changes there. */
   builtFrom: Schema.optional(Schema.Array(Schema.String)),
@@ -53,6 +56,8 @@ export const InitialDatum = Schema.Struct({
   /** The time it had left as the render sent it, for one its response let be kept:
    * what the page's history entry keeps it for. */
   lifetime: Schema.optionalKey(Lifetime),
+  /** As in ShippedEntry, when a storable answer aged before delivery. */
+  becameStale: Schema.optionalKey(Schema.Literal(true)),
   /** One-screen invalidations. Exact keys already occur elsewhere in this document.
    * For other inputs only the query definition name crosses the wire. */
   observes: Schema.optionalKey(Schema.Struct({
@@ -92,7 +97,7 @@ export const ServerPayload = Schema.Struct({
   initialData: Schema.optionalKey(Schema.Array(InitialDatum)),
   /** Typed public configuration entries encoded on the server (`PublicConfig`) and
    * decoded on the client with the same `Schema`. */
-  config: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  config: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   /** Development-only server journal events carried into the client's devtools timeline. */
   journal: Schema.optionalKey(Schema.Array(RouterEvent)),
 })

@@ -12,6 +12,17 @@ export const formFields = (form: FormData): FormFields => Object.fromEntries(
   Array.from(form).filter((entry): entry is [string, string] => entry[0] !== "intent" && Predicate.isString(entry[1])),
 )
 
+/** The intent a posted form names, if it names one. */
+export const intentOf = (formData: FormData): Option.Option<string> => Option.liftPredicate(formData.get("intent"), Predicate.isString)
+
+/** The form a code-run action posts: its fields and its intent. */
+export const formOf = (intent: string, fields: FormFields): FormData => {
+  const formData = new FormData()
+  for (const [name, value] of Object.entries(fields)) formData.set(name, value)
+  formData.set("intent", intent)
+  return formData
+}
+
 export const contractOf = Symbol("effect-router/FormAction")
 
 /** The shared codecs are also the identity of a native/enhanced form contract. */

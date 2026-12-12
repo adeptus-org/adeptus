@@ -1,7 +1,7 @@
 // Types only: what a component uses is carried through its template to its route's
 // page, and an app whose layouts do not provide it, and that does not either, does not
 // compile where it is mounted. Each way the need could be lost fails closed.
-import { Context, Effect, Layer, SubscriptionRef } from "effect"
+import { Context, Effect, Layer, type Scope, SubscriptionRef } from "effect"
 import { Route } from "../src"
 import type { RoutesOfTree, ServicesOfTree } from "../src"
 import { Page, WebRouter } from "../src/web"
@@ -196,6 +196,14 @@ export const followedNeeds: Is<ReturnType<NonNullable<(typeof followedView)["~ne
 const dialogRef = Page.ref<HTMLDialogElement>()((dialog) => Effect.sync(() => { dialog.showModal() }))
 const inputRef = Page.ref<HTMLInputElement>()((input) => Effect.sync(() => { input.select() }))
 const anyElement = Page.ref()(() => Effect.void)
+const circleRef = Page.ref<SVGCircleElement>()((circle) => Effect.sync(() => circle.r.baseVal.value))
+Page.template(about, (_, ui) => ui.svg("svg", {}, ui.svg("circle", { ref: circleRef() })))
+// @ts-expect-error A circle's radius is unavailable on a path.
+Page.template(about, (_, ui) => ui.svg("path", { ref: circleRef() }))
+// @ts-expect-error An SVG node is not an HTML input.
+Page.template(about, (_, ui) => ui.svg("circle", { ref: inputRef() }))
+// @ts-expect-error An HTML span cannot be passed to an SVG ref.
+Page.template(about, (_, ui) => ui.el("span", { ref: circleRef() }))
 
 Page.template(about, (_page, ui) => ui.el("dialog", {
   // The dialog itself: its own methods are there, with no cast.
@@ -229,6 +237,8 @@ const copyRef = Page.ref<HTMLButtonElement>()(Effect.fnUntraced(function*(button
   const clipboard = yield* Clipboard
   yield* clipboard.copy(button.textContent ?? "")
 }))
+type CopyRequirements = Effect.Services<ReturnType<ReturnType<typeof copyRef>["run"]>>
+export const copyRunNeedsClipboardAndScope: Is<CopyRequirements, Clipboard | Scope.Scope> = true
 const aboutWithCopy = Page.template(about, (_page, ui) => ui.el("button", { ref: copyRef() }, "Copy"))
 const clientOnlyApp = WebRouter.define({
   router: App,

@@ -12,7 +12,7 @@ const parts = createParts(segmentedControl, {
 export const SegmentedControl = {
   primitive: segmentedControl,
   make: <T extends string = string>(options?: SegmentedControlOptions<T>) =>
-    makePrimitive(segmentedControl, options as SegmentedControlOptions),
+    makePrimitive<typeof segmentedControl, T>(segmentedControl, options),
   ...parts,
 } as const
 

@@ -1,6 +1,10 @@
 import { Boolean as Bool, Match, Option, Predicate } from "effect"
 import type { RouterEvent } from "../journal/Event"
-import type { Kind, Tone } from "../../devtools/Rows"
+import { drawDetails, phaseTitle, resourceDetails, resourceKind } from "./Phase"
+import { uncovered, type TraceGap } from "./TraceGaps"
+
+type Kind = "navigation" | "load" | "action" | "cache" | "guard" | "optimistic" | "hydration" | "scope" | "dom" | "router"
+type Tone = "neutral" | "good" | "bad" | "muted"
 
 /** Shortens long UUIDs / hex hashes (`e5696d41-50d9-4ee1-8dfe-44c16eca044d` -> `e569…044d`). */
 export const shortenId = (value: string, head = 4, tail = 4): string =>
@@ -77,6 +81,7 @@ export const parseReadableKey = (rawKey: string): ReadableKey => {
 /** Formats milliseconds into human-readable ruler labels (`0`, `500ms`, `1s`, `1.5s`, `1.69s`). */
 export const formatMs = (ms: number): string => {
   if (ms === 0) return "0"
+  if (ms > 0 && ms < 1) return `${ms.toFixed(1)}ms`
   if (ms < 1000) return `${Math.round(ms)}ms`
   const secs = ms / 1000
   const fixed = Bool.match(Number.isInteger(secs), {
@@ -99,7 +104,9 @@ const NICE_STEPS = [5, 10, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000] 
 
 /** Computes 3–5 clean, rounded ruler ticks for a navigation span (`0 · 500ms · 1s · 1.5s`). */
 export const computeRulerTicks = (totalMs: number): ReadonlyArray<RulerTick> => {
-  const safeTotal = Math.max(10, totalMs)
+  if (totalMs < 10) return (totalMs > 0 ? [0, totalMs / 2, totalMs] : [0])
+    .map(ms => ({ ms, label: formatMs(ms), pct: totalMs > 0 ? 100 * ms / totalMs : 0 }))
+  const safeTotal = totalMs
   const step = NICE_STEPS.find((candidate) => safeTotal / candidate <= 4.5) ?? Math.ceil(safeTotal / 4)
   const ticks: Array<RulerTick> = []
   for (let ms = 0; ms <= safeTotal; ms += step) {
@@ -136,6 +143,7 @@ export interface CriticalStep {
 
 export interface CollapsedTrace {
   readonly totalMs: number
+  readonly gaps: ReadonlyArray<TraceGap>
   readonly commitAtMs?: number | undefined
   readonly spans: ReadonlyArray<TraceSpan>
   readonly criticalPath: ReadonlyArray<CriticalStep>
@@ -150,17 +158,16 @@ export interface CollapsedTrace {
  */
 export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrace => {
   if (events.length === 0) {
-    return { totalMs: 50, spans: [], criticalPath: [] }
+    return { totalMs: 0, spans: [], criticalPath: [], gaps: [] }
   }
   const startAt = events[0]!.at
   const endAt = events.reduce((max, e) => Math.max(max, e.at), startAt)
-  const totalMs = Math.max(20, Math.round(endAt - startAt))
+  const totalMs = Math.max(0, endAt - startAt)
 
   // Index start events so end events can merge into one span
   const actionStarts = new Map<number, Extract<RouterEvent, { readonly _tag: "ActionRun" }>>()
   const actionSpans = new Map<number, TraceSpan>()
   const optStarts = new Map<string, Extract<RouterEvent, { readonly _tag: "OptimisticUpdated" }>>()
-  const loaderStarts = new Map<string, Extract<RouterEvent, { readonly _tag: "LoaderStarted" }>>()
 
   const spans: Array<TraceSpan> = []
   const consumed = new Set<RouterEvent>()
@@ -172,8 +179,6 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
       actionStarts.set(e.run, e)
     } else if (e._tag === "OptimisticUpdated" && e.phase === "apply") {
       optStarts.set(`${e.run}:${e.key}`, e)
-    } else if (e._tag === "LoaderStarted") {
-      loaderStarts.set(`${e.route}:${e.key}`, e)
     }
   }
 
@@ -186,7 +191,7 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
         // Group header already represents NavigationStarted
       },
       NavigationEnded: (ev) => {
-        commitAtMs = relMs
+        if (ev.outcome === "committed") commitAtMs = relMs
         const screenName = Option.getOrElse(Option.fromUndefinedOr(ev.screen), () => ev.outcome)
         spans.push({
           id: `nav-${ev.seq}`,
@@ -213,14 +218,15 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
         if (ev.status === "pending") {
           // Check if a matching terminal ActionRun exists in this group
           const endEv = events.find((other): other is Extract<RouterEvent, { readonly _tag: "ActionRun" }> =>
-            other._tag === "ActionRun" && other.run === ev.run && other.status !== "pending")
+            other._tag === "ActionRun" && (other.origin ?? "client") === (ev.origin ?? "client") &&
+            other.run === ev.run && other.status !== "pending")
           if (endEv) {
             consumed.add(endEv)
-            const dur = Math.max(1, Math.round(endEv.at - ev.at))
+            const dur = Math.max(0, endEv.at - ev.at)
             const span: TraceSpan = {
               id: `act-${ev.run}-${ev.seq}`,
               kind: "action",
-              shape: "bar",
+              shape: dur ? "bar" : "diamond",
               label: ev.intent,
               chips: [{ text: "action" }, { text: `run ${ev.run}` }],
               indented: false,
@@ -264,15 +270,16 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
       OptimisticUpdated: (ev) => {
         if (ev.phase === "apply") {
           const endEv = events.find((other): other is Extract<RouterEvent, { readonly _tag: "OptimisticUpdated" }> =>
-            other._tag === "OptimisticUpdated" && other.run === ev.run && other.key === ev.key && other.phase !== "apply")
+            other._tag === "OptimisticUpdated" && (other.origin ?? "client") === (ev.origin ?? "client") &&
+            other.run === ev.run && other.key === ev.key && other.phase !== "apply")
           const parsed = parseReadableKey(ev.key)
           if (endEv) {
             consumed.add(endEv)
-            const dur = Math.max(1, Math.round(endEv.at - ev.at))
+            const dur = Math.max(0, endEv.at - ev.at)
             spans.push({
               id: `opt-${ev.run}-${ev.seq}`,
               kind: "optimistic",
-              shape: "bar",
+              shape: dur ? "bar" : "diamond",
               label: parsed.name,
               chips: [...parsed.chips.map((c) => ({ text: c })), { text: "optimistic", tone: "opt" }],
               indented: actionSpans.has(ev.run),
@@ -336,17 +343,19 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
       },
       LoaderStarted: (ev) => {
         const endEv = events.find((other): other is Extract<RouterEvent, { readonly _tag: "LoaderEnded" }> =>
-          other._tag === "LoaderEnded" && other.route === ev.route && other.key === ev.key && other.seq > ev.seq && !consumed.has(other))
+          other._tag === "LoaderEnded" && (other.origin ?? "client") === (ev.origin ?? "client") &&
+          other.route === ev.route && other.key === ev.key && other.seq > ev.seq && !consumed.has(other))
         const parsed = parseReadableKey(ev.key)
         if (endEv) {
           consumed.add(endEv)
-          const dur = Math.max(1, Math.round(endEv.millis))
+          const dur = Math.max(0, endEv.millis)
           spans.push({
             id: `load-${ev.seq}`,
             kind: "load",
-            shape: "bar",
+            shape: dur ? "bar" : "diamond",
             label: ev.route,
-            chips: [{ text: "loader" }, { text: parsed.name }],
+            chips: [{ text: "loader" }, { text: parsed.name },
+              ...(endEv.simulatedMillis ? [{ text: `${formatMs(endEv.simulatedMillis)} simulated` }] : [])],
             indented: false,
             startMs: relMs,
             durationMs: dur,
@@ -387,14 +396,15 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
       LoaderEnded: (ev) => {
         // Standalone LoaderEnded (e.g. if LoaderStarted was outside the buffer)
         const parsed = parseReadableKey(ev.key)
-        const dur = Math.max(1, Math.round(ev.millis))
+        const dur = Math.max(0, ev.millis)
         const startMs = Math.max(0, relMs - dur)
         spans.push({
           id: `load-${ev.seq}`,
           kind: "load",
-          shape: "bar",
+          shape: dur ? "bar" : "diamond",
           label: ev.route,
-          chips: [{ text: "loader" }, { text: parsed.name }],
+          chips: [{ text: "loader" }, { text: parsed.name },
+            ...(ev.simulatedMillis ? [{ text: `${formatMs(ev.simulatedMillis)} simulated` }] : [])],
           indented: false,
           startMs,
           durationMs: dur,
@@ -472,7 +482,7 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
           id: `hyd-${ev.seq}`,
           kind: "hydration",
           shape: "diamond",
-          label: "hydration",
+          label: "Hydration decision",
           chips: [
             Bool.match(ev.adopted, {
               onTrue: () => ({ text: "adopted", tone: "good" as const }),
@@ -558,19 +568,44 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
           isBottleneck: false,
         })
       },
+      RouterPhaseRecorded: (ev) => {
+        spans.push({
+          id: `router-${ev.phase}-${spans.length}`,
+          kind: "router", shape: ev.millis > 0 ? "bar" : "diamond", label: phaseTitle[ev.phase],
+          chips: [
+            ...(ev.label ? [{ text: ev.label }] : []),
+            ...(ev.fiberId !== undefined ? [{ text: `fiber #${ev.fiberId}` }] : []),
+          ],
+          indented: false, startMs: Math.max(0, relMs - ev.millis), durationMs: ev.millis,
+          barLabel: formatMs(ev.millis), tone: "neutral", origin: ev.origin,
+          seq: ev.seq, raw: [ev], isBottleneck: false,
+        })
+      },
+      ResourceReadRecorded: (ev) => {
+        spans.push({
+          id: `resource-${ev.resource}-${spans.length}`,
+          kind: resourceKind(ev), shape: ev.millis > 0 ? "bar" : "diamond",
+          label: ev.resource, route: ev.route,
+          chips: ["resource", ...resourceDetails(ev), ev.route].map((text) => ({ text })),
+          indented: false, startMs: Math.max(0, relMs - ev.millis), durationMs: ev.millis,
+          barLabel: ev.millis > 0 ? formatMs(ev.millis) : `+${formatMs(relMs)}`,
+          tone: ev.outcome === "failure" ? "bad" : ev.outcome === "interrupted" ? "muted" : "neutral",
+          origin: ev.origin, seq: ev.seq, raw: [ev], isBottleneck: false,
+        })
+      },
       RenderPhaseRecorded: (ev) => {
         const parsed = parseReadableKey(ev.label)
         const startMs = Math.max(0, relMs - ev.millis)
         spans.push({
-          id: `phase-${ev.seq}-${ev.phase}-${ev.at}`,
+          id: `phase-${ev.seq}-${ev.phase}-${ev.at}-${spans.length}`,
           kind: "dom",
-          shape: ev.millis >= 1 ? "bar" : "diamond",
+          shape: ev.millis > 0 ? "bar" : "diamond",
           label: parsed.name || ev.label,
-          chips: [{ text: ev.phase }],
+          chips: [ev.phase, ...drawDetails(ev)].map((text) => ({ text })),
           indented: false,
           startMs,
           durationMs: ev.millis,
-          barLabel: ev.millis >= 1 ? formatMs(ev.millis) : `+${formatMs(relMs)}`,
+          barLabel: ev.millis === 0 ? "0ms" : formatMs(ev.millis),
           tone: "neutral",
           origin: ev.origin,
           seq: ev.seq,
@@ -593,19 +628,17 @@ export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrac
     const slowest = majorBars.reduce((a, b) =>
       Bool.match(b.durationMs > a.durationMs, { onTrue: () => b, onFalse: () => a }),
     )
-    const pct = Math.min(100, Math.round((slowest.durationMs / totalMs) * 100))
+    const pct = totalMs > 0 ? Math.min(100, Math.round((slowest.durationMs / totalMs) * 100)) : 0
     bottleneck = { label: slowest.label, millis: slowest.durationMs, pct }
     finalSpans = spans.map((s) =>
       Bool.match(s.id === slowest.id, { onTrue: () => ({ ...s, isBottleneck: true }), onFalse: () => s }),
     )
   }
 
-  // If no explicit NavigationEnded occurred (e.g. SUBMIT group), place commit line at the end of the group
-  const resolvedCommitAtMs = Option.getOrElse(Option.fromUndefinedOr(commitAtMs), () => totalMs)
-
   return {
     totalMs,
-    commitAtMs: resolvedCommitAtMs,
+    commitAtMs,
+    gaps: uncovered(events, startAt),
     spans: finalSpans,
     criticalPath,
     bottleneck,

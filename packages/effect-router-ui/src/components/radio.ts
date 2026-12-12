@@ -12,7 +12,7 @@ const radioGroupParts = createParts(radioGroup, {
 
 export const RadioGroup = {
   primitive: radioGroup,
-  make: (options?: RadioGroupOptions) => makePrimitive(radioGroup, options as never),
+  make: (options?: RadioGroupOptions) => makePrimitive(radioGroup, options),
   ...radioGroupParts,
 } as const
 

@@ -5,9 +5,6 @@ import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { pathToFileURL } from "node:url"
 import { createServer, type Plugin, type PluginOption } from "vite"
-import { devtoolsBridge } from "./DevtoolsBridge"
-export { attachDevtoolsBridge, createBridgeStore, devtoolsBridge } from "./DevtoolsBridge"
-export type { BridgeStore, BridgeStoreOptions, DevtoolsBridgeOptions } from "./DevtoolsBridge"
 
 /** A document request with a signal scoped to the client's connection. */
 export const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL): Request => {
@@ -32,6 +29,12 @@ export const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, u
 
 /** Send the renderer's response with backpressure and abort its stream on disconnect. */
 export async function send(response: Response, outgoing: ServerResponse, signal: AbortSignal): Promise<void> {
+  // A client can leave while a slow endpoint is still producing its response.
+  // Release the body without starting a pipeline on a closed socket.
+  if (signal.aborted || outgoing.destroyed) {
+    await response.body?.cancel()
+    return
+  }
   outgoing.statusCode = response.status
   response.headers.forEach((value, name) => {
     if (name !== "set-cookie") outgoing.setHeader(name, value)
@@ -59,6 +62,16 @@ export interface ServerEntry {
     Response | undefined | Promise<Response | undefined>
 }
 
+/** The dynamic module boundary is shared by dev, preview and middleware mode. */
+const isServerEntry = (value: unknown): value is ServerEntry =>
+  typeof value === "object" && value !== null && "render" in value && typeof value.render === "function"
+  && (!("handleRequest" in value) || value.handleRequest === undefined || typeof value.handleRequest === "function")
+
+const serverModule = (value: unknown): ServerEntry => {
+  if (!isServerEntry(value)) throw new TypeError("A server entry must export render and may export a handleRequest function")
+  return value
+}
+
 /** Dispatch application endpoints first. Load the HTML shell only if the response needs it. */
 export async function dispatch(request: Request, entry: ServerEntry, template: () => Promise<string>): Promise<Response> {
   const handled = await entry.handleRequest?.(request, template)
@@ -78,9 +91,9 @@ export async function startSsr({ root, port }: SsrOptions): Promise<{ port: numb
         const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? `localhost:${port}`}`)
         const request = requestOf(incoming, outgoing, url)
         const template = async () => vite.transformIndexHtml(url.pathname, await readFile(resolve(root, "index.html"), "utf8"))
-        const { render, handleRequest } = await vite.ssrLoadModule("/src/entry.server.ts")
+        const entry = serverModule(await vite.ssrLoadModule("/src/entry.server.ts"))
         if (request.signal.aborted) return
-        const response = await dispatch(request, { render, handleRequest }, template)
+        const response = await dispatch(request, entry, template)
         await send(response, outgoing, request.signal)
       } catch (error) {
         if (outgoing.destroyed) return
@@ -125,8 +138,6 @@ export interface RouterPluginOptions {
   readonly previewTemplate?: string
   /** Relative path to the dev HTML shell (default: `"index.html"`). */
   readonly template?: string
-  /** Enable the Devtools Vite bridge in dev mode (default: `true`). */
-  readonly devtools?: boolean
   /** Optional filter for requests the plugin should dispatch to `entry.server.ts`. */
   readonly shouldHandle?: (url: URL, method: string, accept: string) => boolean
 }
@@ -139,8 +150,7 @@ const isInternalAsset = (pathname: string): boolean =>
   /\.[a-z0-9]+$/i.test(pathname)
 
 /**
- * All-in-one Vite plugin for SSR + data endpoints in both `vite dev` and `vite preview`,
- * plus the live Devtools bridge.
+ * Vite plugin for SSR and data endpoints in both `vite dev` and `vite preview`.
  */
 export function routerPlugin(options: RouterPluginOptions = {}): Array<PluginOption> {
   const serverEntry = options.serverEntry ?? "/src/entry.server.ts"
@@ -165,7 +175,7 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<PluginOpt
         const accept = incoming.headers.accept ?? ""
         if (!shouldHandle(url, method, accept)) return next()
         try {
-          const entry = await server.ssrLoadModule(serverEntry) as ServerEntry
+          const entry = serverModule(await server.ssrLoadModule(serverEntry))
           const request = requestOf(incoming, outgoing, url)
           const template = async () =>
             server.transformIndexHtml(url.pathname + url.search, await readFile(resolve(root, devTemplate), "utf8"))
@@ -184,7 +194,7 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<PluginOpt
     },
     configurePreviewServer(server) {
       const root = server.config.root
-      const entryPromise = import(pathToFileURL(resolve(root, previewServerEntry)).href) as Promise<ServerEntry>
+      const entryPromise = import(pathToFileURL(resolve(root, previewServerEntry)).href).then(serverModule)
       const template = () => readFile(resolve(root, previewTemplate), "utf8")
       server.middlewares.use(async (incoming, outgoing, next) => {
         const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? "localhost"}`)
@@ -199,5 +209,5 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<PluginOpt
     },
   }
 
-  return options.devtools === false ? [ssrPlugin] : [devtoolsBridge(), ssrPlugin]
+  return [ssrPlugin]
 }

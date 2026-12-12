@@ -17,7 +17,7 @@ const listboxParts = createParts(listbox, {
 
 export const Listbox = {
   primitive: listbox,
-  make: (options?: ListboxOptions) => makePrimitive(listbox, options as never),
+  make: (options?: ListboxOptions) => makePrimitive(listbox, options),
   ...listboxParts,
 } as const
 

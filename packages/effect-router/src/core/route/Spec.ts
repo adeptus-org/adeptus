@@ -75,34 +75,49 @@ export type Persist = boolean
  * whether an address reads a query's entry before it loads anything, and calls it
  * again to load. The work goes inside the Effect it returns (`Effect.suspend`,
  * `Effect.gen`), never in its body. */
-export type DataSource<Params extends Values, Search extends Values, Data, E, R> =
-  | {
-    readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
-    /** A shared data contract. Routes and external writers sharing this entry use the same schema. */
+export type SourceKind = "RouteQuery" | boolean | undefined
+type EffectSource<Params extends Values, Search extends Values, Data, E, R> = {
+  readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
+  /** What the data is, as a key of the store: the thing it is, not the
+   * address it was loaded at (`project:42`). Routes that give one key share one
+   * value, so a change seen on one is what Back finds on the other. Defaults to
+   * the route's id with the path and the query. Each resource is kept under this
+   * key and its own name. */
+  readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
+  /** Typed tags this data answers to, besides its key, for an action's `invalidates`
+   * (e.g. `Query.tag("projects")`). */
+  readonly tags?: (context: { readonly params: Params; readonly search: Search; readonly data: Data }) => ReadonlyArray<QueryTag>
+  /** How long a loaded result (and each resource) is fresh. A stale one is shown at
+   * once and loaded again behind it. Defaults to 30 seconds. */
+  readonly staleTime?: Duration.Input
+  /** `staleTime` (the default) or `http`: how long the data is fresh, and how long it
+   * may then be drawn while it loads again, are what the response's `Cache-Control`
+   * says (handed to `respond`). A response that says nothing falls back to `staleTime`. */
+  readonly freshness?: FreshnessMode
+}
+
+type DataSource<Params extends Values, Search extends Values, Data, E, R, Kind extends SourceKind> =
+  | EffectSource<Params, Search, Data, E, R> & {
+    /** A shared memory contract. By itself this never makes data public. */
     readonly dataSchema?: Schema.Codec<NoInfer<Data>, unknown>
-    /** What the data is, as a key of the store: the thing it is, not the
-     * address it was loaded at (`project:42`). Routes that give one key share one
-     * value, so a change seen on one is what Back finds on the other. Defaults to
-     * the route's id with the path and the query. Each resource is kept under this
-     * key and its own name. */
-    readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
-    /** Typed tags this data answers to, besides its key, for an action's `invalidates`
-     * (e.g. `Query.tag("projects")`). */
-    readonly tags?: (context: { readonly params: Params; readonly search: Search; readonly data: Data }) => ReadonlyArray<QueryTag>
-    /** How long a loaded result (and each resource) is fresh. A stale one is shown at
-     * once and loaded again behind it. Defaults to 30 seconds. */
-    readonly staleTime?: Duration.Input
-    /** `staleTime` (the default) or `http`: how long the data is fresh, and how long it
-     * may then be drawn while it loads again, are what the response's `Cache-Control`
-     * says (handed to `respond`). A response that says nothing falls back to `staleTime`. */
-    readonly freshness?: FreshnessMode
+    readonly errorSchema?: never
+    readonly ssr?: false
+  }
+  | EffectSource<Params, Search, Data, E, R> & {
+    /** Opt into server rendering and hydration. Every field encoded by dataSchema is public. */
+    readonly ssr: true
+    readonly dataSchema: Schema.Codec<NoInfer<Data>, unknown>
+    /** Only declared failures travel with the HTML. Redirects use HTTP Location. */
+    readonly errorSchema?: Schema.Codec<E, unknown>
   }
   | {
+    readonly errorSchema?: never
+    readonly ssr?: never
     /** The data, read from a query (its entry in the store): `({ params }) => Route.query(ProjectById, { id: params.id })`,
      * a description of which entry an address reads. The router asks it before any
      * load (to key the data, share one fetch, ship it from a server), so it runs
      * nothing: `Route.query` only builds the pair. */
-    readonly load: (context: LoadContext<Params, Search>) => RouteQuery<Data, E, R>
+    readonly load: (context: LoadContext<Params, Search>) => RouteQuery<Data, E, R> & { readonly _tag: Kind }
     readonly dataSchema?: never
     readonly key?: never
     readonly tags?: never
@@ -118,10 +133,12 @@ export type RouteOptions<
   E,
   R,
   Res extends Resources,
-  Acts extends Actions = {},
-  G extends Guards = [],
-  P extends ReadonlyArray<Layer.Any> = [],
-> = DataSource<Params, Search, Data, E, R> & {
+  Acts extends Actions,
+  G extends Guards,
+  P extends ReadonlyArray<Layer.Any>,
+  Kind extends SourceKind,
+> = DataSource<Params, Search, Data, E, R, Kind> & {
+  readonly ssr?: Kind
   readonly id: Id
   /** Run in their order, before anything of the branch loads (its own data, its
    * children's, its resources, an action sent to it): see `Route.guard`. A layout's
@@ -162,9 +179,10 @@ export type WithParams<
   Acts extends Actions,
   SS extends SearchSchema | undefined,
   G extends Guards,
-  P extends ReadonlyArray<Layer.Any> = [],
+  P extends ReadonlyArray<Layer.Any>,
+  Kind extends SourceKind,
 > =
-  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, G, P>
+  & RouteOptions<Id, S["Type"], DecodedSearch<SS>, Data, E, R, Res, Acts, G, P, Kind>
   & {
     /** The params of the address it is mounted at, the layouts' above it included:
      * the app's tree checks that its path names these and no other. */
@@ -182,9 +200,10 @@ export type WithoutParams<
   Acts extends Actions,
   SS extends SearchSchema | undefined,
   G extends Guards,
-  P extends ReadonlyArray<Layer.Any> = [],
+  P extends ReadonlyArray<Layer.Any>,
+  Kind extends SourceKind,
 > =
-  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, G, P>
+  & RouteOptions<Id, {}, DecodedSearch<SS>, Data, E, R, Res, Acts, G, P, Kind>
   & { readonly params?: never; readonly search?: SS }
 
 /** The options of any route, its own types erased: what `define` reads once the
@@ -192,6 +211,8 @@ export type WithoutParams<
  * route's own schemas, which is what they were typed for. */
 export interface ErasedSpec {
   readonly dataSchema?: Codec
+  readonly ssr?: boolean
+  readonly errorSchema?: Codec
   readonly id: RouteId
   readonly params?: ParamsSchema
   readonly search?: SearchSchema

@@ -1,6 +1,7 @@
 import { defineConfig } from "vite-plus"
 import type { ViteDevServer } from "vite"
-import { devtoolsBridge, requestOf, send } from "effect-router/vite"
+import { requestOf, send } from "effect-router/vite"
+import { devtoolsBridge } from "effect-router-devtools/vite"
 import { activityApi } from "./src/playground/backend/activity"
 import { memoryCatalog, projectsApi } from "./src/playground/backend/projects"
 

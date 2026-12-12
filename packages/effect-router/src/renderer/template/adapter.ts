@@ -1,13 +1,15 @@
 import { Boolean as Bool, Effect, Equal, Match, MutableHashMap, MutableRef, Option, Predicate, Result, Schema } from "effect"
 import { constVoid } from "effect/Function"
+import { inspectionIn } from "../../dom/Inspection"
 import type { View } from "../view/View"
 import type { AnyReadyProps, ViewTools } from "../../dom/DomView"
-import type { ServerView, ServerViewInput, ServerViewTarget } from "../view/ViewRenderer"
+import { ViewRenderFailed, type RenderedView, type ServerView, type ServerViewInput, type ServerViewTarget } from "../view/ViewRenderer"
 import type { ViewRendererShape } from "../../dom/DomView"
 import { ViewNotRendered } from "../view/ViewNotRendered"
 import { describe, isTemplate, renderTemplate } from "./Template"
 import { RenderId } from "../Markers"
 import type { BranchCache, TemplateView, Writing } from "./Template"
+import type { InvalidTemplate } from "./errors"
 import { mountDescription } from "./TemplateDom"
 
 /** The scope a server's render marked an adopted root with. */
@@ -34,7 +36,7 @@ const atEdge = <A, E>(result: Result.Result<A, E>): A => Result.getOrThrow(resul
  */
 const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unknown>, props: P, adopt: Option.Option<Element>): Node => {
   const cache: BranchCache = MutableHashMap.empty()
-  const writing: Writing = { render: renderOf(adopt), prefix: scopeOf(adopt), cache: Option.some(cache) }
+  const writing: Writing = { inspecting: inspectionIn(props.services) !== undefined, render: renderOf(adopt), prefix: scopeOf(adopt), cache: Option.some(cache) }
   const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)
   for (const ready of Option.toArray(Option.liftPredicate(props, follows))) {
     /** What the template was last described with, of what changes while it is mounted. */
@@ -64,6 +66,17 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unkno
   return mounted.root
 }
 
+/** Both the initial write and the streamed regions cross the same renderer
+ * boundary. Direct template APIs keep their more specific InvalidTemplate. */
+const failed = (cause: InvalidTemplate) => new ViewRenderFailed({ cause })
+const written = (view: RenderedView<InvalidTemplate>): RenderedView => ({
+  html: view.html,
+  regions: view.regions.map((region) => ({
+    ...region,
+    html: (state) => Effect.mapError(region.html(state), failed),
+  })),
+})
+
 /** The router's own renderer: a `DomView` draws itself, a template is mounted and
  * written here, and a view of another family is the app's renderer's. */
 export const templateRenderer: ViewRendererShape = {
@@ -84,7 +97,9 @@ export const templateRenderer: ViewRendererShape = {
         Option.match(Option.liftPredicate(other, isTemplate), {
           onNone: () => Effect.succeedNone,
           // The router hands each view its own route's input, held here as any route's.
-          onSome: (template) => Effect.asSome(Effect.fromResult(renderTemplate(template, input, target))),
+          onSome: (template) => Effect.fromResult(renderTemplate(template, input, target)).pipe(
+            Effect.mapError(failed), Effect.map(written), Effect.asSome,
+          ),
         }),
     }),
 }

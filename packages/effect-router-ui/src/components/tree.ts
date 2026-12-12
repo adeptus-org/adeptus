@@ -14,7 +14,7 @@ const treeParts = createParts(tree, {
 
 export const Tree = {
   primitive: tree,
-  make: (options?: TreeOptions) => makePrimitive(tree, options as never),
+  make: (options?: TreeOptions) => makePrimitive(tree, options),
   ...treeParts,
 } as const
 

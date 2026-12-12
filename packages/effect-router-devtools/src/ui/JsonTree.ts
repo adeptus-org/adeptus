@@ -1,132 +1,109 @@
-import { Boolean as Bool, Match, Option, Predicate } from "effect"
+import { Array as Arr, Boolean as Bool, DateTime, Match, Option, Predicate, String as Str } from "effect"
 import type { Child, TemplateElement, TemplateUI } from "effect-router/renderer/template"
 
 const parseJson = Option.liftThrowable((raw: string): unknown => JSON.parse(raw))
 
-const formatTimestamp = (ms: number): string => {
-  const d = new Date(ms)
+const formatTimestamp = (stamp: DateTime.Zoned): string => {
+  const { hour, minute, second, millisecond } = DateTime.toParts(stamp)
   const pad = (n: number, len = 2) => String(n).padStart(len, "0")
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
+  return `${pad(hour)}:${pad(minute)}:${pad(second)}.${pad(millisecond, 3)}`
 }
 
-const renderStringValue = (ui: TemplateUI, value: string): Child<never, never> => {
-  if (value.startsWith("query:")) {
+const renderStringValue = Match.fn((_ui: TemplateUI, value: string) => value).pipe(
+  Match.when(Str.startsWith("query:"), (value, ui) => {
     const rest = value.slice("query:".length)
-    const sep = rest.indexOf(":")
-    const name = Bool.match(sep > 0, { onTrue: () => rest.slice(0, sep), onFalse: () => rest })
-    const rawArgs = Bool.match(sep > 0, { onTrue: () => rest.slice(sep + 1), onFalse: () => "" })
-    const parsedArgs = parseJson(rawArgs)
+    const { name, args } = Option.match(Option.liftPredicate(rest.indexOf(":"), (i) => i > 0), {
+      onNone: () => ({ name: rest, args: Option.none() }),
+      onSome: (i) => ({ name: rest.slice(0, i), args: parseJson(rest.slice(i + 1)) }),
+    })
     return ui.el(
       "span",
       { class: "jv-qwrap" },
       ui.el("span", { class: "jv-qbadge" }, "query"),
       ui.el("span", { class: "jv-qname" }, name),
-      Option.match(parsedArgs, {
-        onNone: () => ui.text(""),
-        onSome: (args) => ui.el("span", { class: "jv-qargs" }, JSON.stringify(args)),
-      }),
+      ui.option(args, (data) => ui.el("span", { class: "jv-qargs" }, JSON.stringify(data))),
     )
-  }
-  if (value.startsWith("tag:")) {
-    return ui.el(
+  }),
+  Match.when(Str.startsWith("tag:"), (value, ui) =>
+    ui.el(
       "span",
       { class: "jv-qwrap" },
       ui.el("span", { class: "jv-tbadge" }, "tag"),
       ui.el("span", { class: "jv-qname" }, value.slice("tag:".length)),
-    )
-  }
-  return ui.el("span", { class: "jv-str" }, JSON.stringify(value))
-}
+    )),
+  Match.orElse((value, ui) => ui.el("span", { class: "jv-str" }, JSON.stringify(value))),
+)
 
-const renderNode = (
+const keyPrefix = (ui: TemplateUI, key: string | undefined) =>
+  Arr.fromNullishOr(key).flatMap((name) =>
+    [ui.el("span", { class: "jv-key" }, name), ui.el("span", { class: "jv-punct" }, ": ")])
+
+const row = (ui: TemplateUI, key: string | undefined, ...content: Array<Child<never, never>>) =>
+  ui.el("div", { class: "jv-row" }, ...keyPrefix(ui, key), ...content)
+
+const branch = <A>(
   ui: TemplateUI,
-  value: unknown,
-  keyName: string | undefined,
+  key: string | undefined,
   depth: number,
-): TemplateElement<never, never> => {
-  const keyPrefix = (k: string | undefined): ReadonlyArray<Child<never, never>> =>
-    k !== undefined ? [ui.el("span", { class: "jv-key" }, k), ui.el("span", { class: "jv-punct" }, ": ")] : []
+  items: ReadonlyArray<A>,
+  brackets: string,
+  unit: string,
+  render: (item: A, index: number) => TemplateElement<never, never>,
+) => Arr.match(items, {
+  onEmpty: () => row(ui, key, ui.el("span", { class: "jv-punct" }, brackets)),
+  onNonEmpty: (values) => {
+    const label = Bool.match(values.length === 1, { onTrue: () => unit, onFalse: () => `${unit}s` })
+    return ui.el(
+      "details",
+      { class: "jv-branch", open: depth < 2 },
+      ui.el(
+        "summary",
+        { class: "jv-summary" },
+        ...keyPrefix(ui, key),
+        ui.el("span", { class: "jv-meta" }, `${brackets[0]} ${values.length} ${label} ${brackets[1]}`),
+      ),
+      ui.el("div", { class: "jv-children" }, ...values.slice(0, 60).map(render)),
+    )
+  },
+})
 
-  if (value === null) {
-    return ui.el("div", { class: "jv-row" }, ...keyPrefix(keyName), ui.el("span", { class: "jv-null" }, "null"))
-  }
-  if (Predicate.isBoolean(value)) {
-    return ui.el("div", { class: "jv-row" }, ...keyPrefix(keyName), ui.el("span", { class: "jv-bool" }, String(value)))
-  }
-  if (Predicate.isNumber(value)) {
-    const isTimestamp = (keyName === "at" || keyName === "lastSeen") && value > 1_600_000_000_000
-    return ui.el(
-      "div",
-      { class: "jv-row" },
-      ...keyPrefix(keyName),
-      ui.el("span", { class: "jv-num" }, String(value)),
-      ui.when(isTimestamp, () => ui.el("span", { class: "jv-hint" }, ` // ${formatTimestamp(value)}`)),
-    )
-  }
-  if (Predicate.isString(value)) {
-    return ui.el("div", { class: "jv-row" }, ...keyPrefix(keyName), renderStringValue(ui, value))
-  }
-  if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return ui.el("div", { class: "jv-row" }, ...keyPrefix(keyName), ui.el("span", { class: "jv-punct" }, "[]"))
-    }
-    return ui.el(
-      "details",
-      { class: "jv-branch", open: depth < 2 },
-      ui.el(
-        "summary",
-        { class: "jv-summary" },
-        ...keyPrefix(keyName),
-        ui.el("span", { class: "jv-meta" }, `[ ${value.length} ${value.length === 1 ? "item" : "items"} ]`),
-      ),
-      ui.el(
-        "div",
-        { class: "jv-children" },
-        ...value.slice(0, 60).map((item, idx) => renderNode(ui, item, String(idx), depth + 1)),
-      ),
-    )
-  }
-  if (Predicate.isObject(value)) {
-    const entries = Object.entries(value)
-    if (entries.length === 0) {
-      return ui.el("div", { class: "jv-row" }, ...keyPrefix(keyName), ui.el("span", { class: "jv-punct" }, "{}"))
-    }
-    return ui.el(
-      "details",
-      { class: "jv-branch", open: depth < 2 },
-      ui.el(
-        "summary",
-        { class: "jv-summary" },
-        ...keyPrefix(keyName),
-        ui.el("span", { class: "jv-meta" }, `{ ${entries.length} ${entries.length === 1 ? "key" : "keys"} }`),
-      ),
-      ui.el(
-        "div",
-        { class: "jv-children" },
-        ...entries.slice(0, 60).map(([k, v]) => renderNode(ui, v, k, depth + 1)),
-      ),
-    )
-  }
-  return ui.el(
-    "div",
-    { class: "jv-row" },
-    ...keyPrefix(keyName),
-    ui.el("span", { class: "jv-punct" }, Match.value(value).pipe(Match.orElse((v) => JSON.stringify(v) ?? "undefined"))),
-  )
-}
+type RenderNode = (ui: TemplateUI, key: string | undefined, depth: number, value: unknown) => TemplateElement
+
+const renderNode: RenderNode = Match.fn<Parameters<RenderNode>, unknown>((_ui, _key, _depth, value) => value).pipe(
+  Match.when(null, (_, ui, key) => row(ui, key, ui.el("span", { class: "jv-null" }, "null"))),
+  Match.when(Match.boolean, (v, ui, key) => row(ui, key, ui.el("span", { class: "jv-bool" }, String(v)))),
+  Match.when(Match.number, (v, ui, key) => row(
+    ui, key,
+    ui.el("span", { class: "jv-num" }, String(v)),
+    ui.when((key === "at" || key === "lastSeen") && v > 1_600_000_000_000, () =>
+      ui.option(DateTime.makeZoned(v), (stamp) => ui.el("span", { class: "jv-hint" }, ` // ${formatTimestamp(stamp)}`))),
+  )),
+  Match.when(Match.string, (v, ui, key) => row(ui, key, renderStringValue(ui, v))),
+  Match.when(Arr.isArray, (items, ui, key, depth) =>
+    branch(ui, key, depth, items, "[]", "item", (item, i) => renderNode(ui, String(i), depth + 1, item))),
+  Match.when(Predicate.isObject, (obj, ui, key, depth) =>
+    branch(ui, key, depth, Object.entries(obj), "{}", "key", ([k, value]) => renderNode(ui, k, depth + 1, value))),
+  Match.orElse((v, ui, key) => row(ui, key, ui.el("span", { class: "jv-punct" }, JSON.stringify(v) ?? "undefined"))),
+)
 
 /** Declarative syntax-highlighted JSON tree box built with `TemplateUI`. */
 export const jsonTreeView = (
   ui: TemplateUI,
   value: unknown,
   title = "Event payload",
+  collapseLong = false,
 ): TemplateElement<never, never> => {
   const serialized = JSON.stringify(value, null, 2)
+  const compact = collapseLong && (serialized?.split("\n", 9).length ?? 0) > 8
+  const tags = Bool.match(compact, {
+    onTrue: () => ({ box: "details", bar: "summary" } as const),
+    onFalse: () => ({ box: "div", bar: "div" } as const),
+  })
   return ui.el(
-    "div",
+    tags.box,
     { class: "jv-box" },
     ui.el(
-      "div",
+      tags.bar,
       { class: "jv-bar" },
       ui.el("span", { class: "jv-title" }, title),
       ui.el(
@@ -135,14 +112,16 @@ export const jsonTreeView = (
           class: "jv-btn",
           type: "button",
           on: {
-            click: () => {
-              void navigator.clipboard?.writeText(serialized).catch(() => undefined)
+            click: (event) => {
+              // Copying from a summary must not toggle the payload.
+              event.preventDefault()
+              void globalThis.navigator?.clipboard?.writeText(serialized).catch(() => undefined)
             },
           },
         },
         "Copy",
       ),
     ),
-    ui.el("div", { class: "jv-body" }, renderNode(ui, value, undefined, 0)),
+    ui.el("div", { class: "jv-body" }, renderNode(ui, undefined, 0, value)),
   )
 }

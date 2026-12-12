@@ -9,7 +9,7 @@ const inputParts = createParts(input, {
 
 export const Input = {
   primitive: input,
-  make: (options?: InputOptions) => makePrimitive(input, options as never),
+  make: (options?: InputOptions) => makePrimitive(input, options),
   ...inputParts,
 } as const
 
@@ -22,7 +22,7 @@ const inputGroupParts = createParts(inputGroup, {
 
 export const InputGroup = {
   primitive: inputGroup,
-  make: (options?: InputGroupOptions) => makePrimitive(inputGroup, options as never),
+  make: (options?: InputGroupOptions) => makePrimitive(inputGroup, options),
   ...inputGroupParts,
 } as const
 
@@ -34,7 +34,7 @@ const textareaParts = createParts(textarea, {
 
 export const Textarea = {
   primitive: textarea,
-  make: (options?: TextareaOptions) => makePrimitive(textarea, options as never),
+  make: (options?: TextareaOptions) => makePrimitive(textarea, options),
   ...textareaParts,
 } as const
 

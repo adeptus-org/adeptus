@@ -5,8 +5,9 @@ import { aborted } from "../../core/effect/signals"
 import type { RouteId } from "../../core/Ids"
 import { pageInfoOf } from "../../renderer/view/View"
 import { mergeHeads } from "../../screen/page/Head"
-import type { AnyHeadPage, AnyHeadSpec, DocumentHead } from "../../screen/page/Head"
+import type { AnyHeadPage, AnyHeadSpec } from "../../screen/page/Head"
 import type { DrawnRoute } from "../DomView"
+import { ownDocumentHead } from "./HeadOwnership"
 import type { ScreenShown } from "../view/ViewStatus"
 
 /**
@@ -27,16 +28,14 @@ interface ActiveHead {
 
 export const makeDocumentHead = (options: {
   readonly document: Document
+  readonly render: string | undefined
   readonly base: () => URL
   readonly lookup: (routeId: RouteId) => Option.Option<DrawnRoute>
   readonly servicesOf: (part: { readonly params: object }) => Context.Context<never>
   readonly run: <A>(effect: Effect.Effect<A>) => void
 }): DocumentHeadController => {
   const { document, base, lookup, servicesOf, run } = options
-  const initialTitle = document.title
-  let titleWritten = false
-  // Original values of `<html>` attributes modified by the router (`null` if absent before).
-  const ownedHtmlAttrs = new Map<string, string | null>()
+  const { apply, clear: release } = ownDocumentHead(document, options.render)
   const activeFollow = MutableRef.make<AbortController | undefined>(undefined)
 
   const stopFollowing = () => {
@@ -44,57 +43,6 @@ export const makeDocumentHead = (options: {
     if (current !== undefined) {
       current.abort()
       MutableRef.set(activeFollow, undefined)
-    }
-  }
-
-  const restoreHtmlAttr = (name: string) => {
-    const original = ownedHtmlAttrs.get(name)
-    ownedHtmlAttrs.delete(name)
-    if (original === undefined || original === null) document.documentElement.removeAttribute(name)
-    else document.documentElement.setAttribute(name, original)
-  }
-
-  const apply = (head: DocumentHead) => {
-    // 1. <title>
-    if (head.title !== undefined) {
-      if (document.title !== head.title) document.title = head.title
-      titleWritten = true
-    } else if (titleWritten) {
-      if (document.title !== initialTitle) document.title = initialTitle
-      titleWritten = false
-    }
-
-    // 2. <html ...> attributes
-    const nextAttrs = head.htmlAttributes ?? {}
-    for (const name of [...ownedHtmlAttrs.keys()]) {
-      const value = nextAttrs[name]
-      if (value === undefined || value === false) restoreHtmlAttr(name)
-    }
-    for (const [name, value] of Object.entries(nextAttrs)) {
-      if (value === undefined || value === false) continue
-      if (!ownedHtmlAttrs.has(name)) ownedHtmlAttrs.set(name, document.documentElement.getAttribute(name))
-      const rendered = value === true ? "" : value
-      if (document.documentElement.getAttribute(name) !== rendered) {
-        document.documentElement.setAttribute(name, rendered)
-      }
-    }
-
-    // 3. <meta> and <link> tags owned by the router
-    const headEl = document.head
-    if (headEl) {
-      for (const existing of Array.from(headEl.querySelectorAll("[data-router-head]"))) existing.remove()
-      for (const meta of head.meta ?? []) {
-        const el = document.createElement("meta")
-        for (const [k, v] of Object.entries(meta)) el.setAttribute(k, v)
-        el.setAttribute("data-router-head", "")
-        headEl.append(el)
-      }
-      for (const link of head.links ?? []) {
-        const el = document.createElement("link")
-        for (const [k, v] of Object.entries(link)) el.setAttribute(k, v)
-        el.setAttribute("data-router-head", "")
-        headEl.append(el)
-      }
     }
   }
 
@@ -137,7 +85,7 @@ export const makeDocumentHead = (options: {
       for (const ref of unique) {
         const current = SubscriptionRef.getUnsafe(ref)
         run(Effect.raceFirst(
-          Stream.runForEach(heldAfter(ref, current), () => Effect.sync(() => evaluateActive(active))),
+          Stream.runForEach(heldAfter(ref, current), () => Effect.sync(() => { if (!controller.signal.aborted) evaluateActive(active) })),
           aborted(controller.signal),
         ))
       }
@@ -146,7 +94,7 @@ export const makeDocumentHead = (options: {
 
   const clear = () => {
     stopFollowing()
-    apply({})
+    release()
   }
 
   return { sync, clear }

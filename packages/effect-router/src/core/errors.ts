@@ -179,6 +179,8 @@ export class InvalidTree extends Schema.TaggedError<InvalidTree>()("InvalidTree"
   })),
   /** Routes mounted more than once: a link to one could not say where. */
   repeated: Schema.Array(Schema.String),
+  /** A single query field cannot be encoded by two different codecs on a branch. */
+  search: Schema.optionalKey(Schema.Struct({ field: Schema.String, layout: RouteId, route: RouteId })),
 }) {
   override get message() {
     const said = [
@@ -187,6 +189,7 @@ export class InvalidTree extends Schema.TaggedError<InvalidTree>()("InvalidTree"
         `${routeId} is at ${path}, which names [${pathParams.join(", ")}], and its schema names [${routeParams.join(", ")}]`
       ),
       ...this.repeated.map((routeId) => `${routeId} is mounted more than once`),
+      ...(this.search ? [`${this.search.layout} and ${this.search.route} must share the same search codec for ${this.search.field}`] : []),
     ]
     return `The route tree is not valid: ${said.join("; ")}.`
   }

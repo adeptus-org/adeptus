@@ -138,11 +138,11 @@ export const make = Effect.gen(function*() {
       // kept for no longer than they are (`no-store` in one: by nobody).
       load: (signal) => {
         loaded = true
-        const effect = Bool.match(chaos.enabled, {
-          onFalse: () => recorded(signal),
-          onTrue: () => chaos.intercept("loader", found.route.id, key)(recorded(signal)),
-        })
-        return journal.loader(found.route.id, key, codec)(effect)
+        const effect = recorded(signal)
+        return journal.loader(found.route.id, key, codec)((onWait) => Bool.match(chaos.enabled, {
+          onFalse: () => effect,
+          onTrue: () => chaos.intercept("loader", found.route.id, key, onWait)(effect),
+        }))
       },
       schema: codec,
       failure: Option.getOrUndefined(query),
@@ -160,6 +160,7 @@ export const make = Effect.gen(function*() {
           journal.write({ _tag: "CacheHit", route: found.route.id, key, stale: answer.lifetime.freshFor <= 0 }),
           Effect.sync(() => !loaded),
         )),
+      journal.operations.load(key),
       Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }),
     )
   }

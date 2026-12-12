@@ -1,4 +1,5 @@
-import { Context, Effect, Layer, MutableRef, Option, PubSub } from "effect"
+import { Boolean as Bool, Context, Effect, Layer, MutableRef, Option, PubSub } from "effect"
+import type { Expiration } from "../../journal/Operations"
 import { ExpiriesHeard } from "../resources/ExpiredKeys"
 import type { ExpiredBefore } from "../resources/ExpiredKeys"
 import { Refreshing } from "../resources/Refresh"
@@ -17,11 +18,18 @@ export const make = Effect.fnUntraced(function*() {
   return (branch: ReadonlyArray<Found>) => {
   const received = new Map<string, number>()
   const expired = new Set<string>()
+  let causes: Array<Expiration> | undefined
   const takeIn = (events: ReadonlyArray<ExpiredBefore>) => Effect.sync(() => {
-    for (const { keys, turn, shown } of events) {
+    for (const { keys, turn, shown, operation } of events) {
       for (const key of keys) {
         const showing = branch.some((at) => shown.some((part) => part.params === at.params && part.keys.has(key)))
-        if ((received.get(key) ?? turn) < turn && !showing) expired.add(key)
+        Bool.match((received.get(key) ?? turn) < turn && !showing, {
+          onFalse: () => {},
+          onTrue: () => {
+            expired.add(key)
+            operation && (causes ??= []).push({ keys: [key], operation })
+          },
+        })
       }
     }
   })
@@ -48,12 +56,16 @@ export const make = Effect.fnUntraced(function*() {
   /** Once the destination shows: what was made old meanwhile is loaded again behind it. */
   const catchExpired: Effect.Effect<void> = Effect.andThen(
     Effect.suspend(() => Option.match(MutableRef.get(listening), { onNone: () => Effect.void, onSome: drain })),
-    Effect.suspend(() => {
-      if (!expired.size) return Effect.void
-      const stale = new Set(expired)
-      expired.clear()
-      return Effect.asVoid(Effect.forkIn(refreshBehind(stale, true), generation().scope))
-    }),
+    Effect.suspend(() => Bool.match(expired.size > 0, {
+      onFalse: () => Effect.void,
+      onTrue: () => {
+        const keys = new Set(expired)
+        const batch = causes
+        expired.clear()
+        causes = undefined
+        return Effect.asVoid(Effect.forkIn(refreshBehind({ keys, force: true, batch }), generation().scope))
+      },
+    })),
   )
 
   return { receive, listen, catchExpired }

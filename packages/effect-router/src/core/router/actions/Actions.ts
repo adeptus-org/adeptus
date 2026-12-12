@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Predicate, Record as Rec, Ref, Schema, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Record as Rec, Ref, Schema, Scope } from "effect"
 import { Navigation } from "../../Navigation"
 import { fromPorts } from "../../store/Store"
 import { ActionDefect, ActionFailed, ActionGuardFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
@@ -27,17 +27,6 @@ import { invalidatedName } from "../../query/RouteQuery"
 import type { Loads } from "../../loads/Loads"
 
 // The actions a screen sends: each run through its branch's guards, told as it goes.
-
-/** The intent a posted form names, if it names one. */
-export const intentOf = (formData: FormData): Option.Option<string> => Option.liftPredicate(formData.get("intent"), Predicate.isString)
-
-/** The form a code-run action posts: its fields and its intent. */
-export const formOf = (intent: string, fields: Readonly<Record<string, string>>): FormData => {
-  const formData = new FormData()
-  for (const [name, value] of Object.entries(fields)) formData.set(name, value)
-  formData.set("intent", intent)
-  return formData
-}
 
 interface ActionRuntime<Tree extends AnyRoute> {
   readonly hasAction: (url: URL, intent: string) => boolean
@@ -74,7 +63,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   /** After a save: what a server's render was still sending of the keys it made old is
    * older, and the screen loads again behind what it shows. */
   const refreshBehind = (expired: ReadonlySet<string>) => Effect.suspend(() =>
-    Effect.andThen(shipped.releaseExpired(visibleKeys()), refreshing.refreshBehind(undefined, true, expired)))
+    Effect.andThen(shipped.releaseExpired(visibleKeys()), refreshing.refreshBehind({ force: true, except: expired })))
   const routes = rootsOf(deps.tree)
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()
@@ -287,7 +276,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         Matching.when({ told: true }, () => Effect.failCause(cause)),
         Matching.orElse(() => Effect.andThen(settleChange("takeBack"), fail(new ActionDefect({ intent, cause })))),
       )
-    return yield* sent.pipe(Effect.catchCause(died), Effect.onInterrupt(() => forget))
+    return yield* sent.pipe(Effect.catchCause(died), Effect.onInterrupt(() => forget), journal.operations.start)
   })
 
   const run = <A, E>(url: URL, intent: string, form: FormData, selection: Effect.Effect<Option.Option<Selected<A, E, Services | Scope.Scope>>>, source: unknown) =>

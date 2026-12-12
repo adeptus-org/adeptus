@@ -13,6 +13,6 @@ const otpInputParts = createParts(otpInput, {
 
 export const OtpInput = {
   primitive: otpInput,
-  make: (options?: Parameters<typeof otpInput>[0]) => makePrimitive(otpInput, options as never),
+  make: (options?: Parameters<typeof otpInput>[0]) => makePrimitive(otpInput, options),
   ...otpInputParts,
 } as const

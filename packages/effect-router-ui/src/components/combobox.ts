@@ -21,7 +21,7 @@ const comboboxParts = createParts(combobox, {
 
 export const Combobox = {
   primitive: combobox,
-  make: (options?: ComboboxOptions) => makePrimitive(combobox, options as never),
+  make: (options?: ComboboxOptions) => makePrimitive(combobox, options),
   ...comboboxParts,
 } as const
 

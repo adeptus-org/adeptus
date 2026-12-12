@@ -52,7 +52,7 @@ export const changed = (shown: Content, next: Content): boolean =>
 /** Whether two records hold the same values under the same names. Each read of a level
  * makes its query and its resources' record anew: a layout that stays over another
  * page reads what it had, and is told nothing. */
-const sameEntries = (one: unknown, other: unknown): boolean =>
+export const sameEntries = (one: unknown, other: unknown): boolean =>
   one === other || (Predicate.isObject(one) && Predicate.isObject(other) && sameValues(Object.entries(one), other))
 
 const sameValues = (entries: ReadonlyArray<readonly [string, unknown]>, other: object): boolean =>

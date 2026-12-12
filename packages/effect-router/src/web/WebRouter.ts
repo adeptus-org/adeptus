@@ -13,9 +13,11 @@ import { SessionIdentity } from "../core/Session"
 import type { ServerPayload } from "../core/ServerPayload"
 import { Router } from "../core/router/Router"
 import type { AnyRoute } from "../core/route/Route"
-import { InvalidRoutes, NavigationAborted } from "../core/errors"
+import { InvalidRoutes } from "../core/errors"
 import { RouterInspector } from "../core/inspector/Inspector"
+import * as RouterTiming from "../core/inspector/RouterTiming"
 import { RouterJournal } from "../core/journal/Journal"
+import { operationOf, resumeStartup } from "../core/journal/Operations"
 import * as PastScreen from "./PastScreen"
 import * as defaults from "../dom/defaults"
 import { Dom } from "../dom/Dom"
@@ -242,71 +244,60 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
         Effect.provideService(Renderer.Renderer, renderer),
       )
       // The server's HTML is adopted only if it drew the screen, for this session.
+      const timing = yield* RouterTiming.make
       const adopt = yield* Option.match(Option.filter(payload, (shipped) => shipped.rendered), {
         onNone: () => Effect.succeedNone,
-        onSome: (shipped) => Effect.map(session.current, (current) => Option.filter(Option.some(shipped), (one) => one.identity === current)),
+        onSome: (shipped) => timing.measure(
+          Effect.map(session.current, (current) => Option.filter(Option.some(shipped), (one) => one.identity === current)),
+          "hydration-check",
+        ).pipe(resumeStartup(router)),
       })
-      if (clientJournal.enabled && options.hydrate !== undefined) {
-        const currentUrl = navigation.currentUrl()
-        const href = currentUrl.pathname + currentUrl.search
+      for (const _ of Option.toArray(Option.filter(Option.fromUndefinedOr(options.hydrate), () => clientJournal.enabled))) {
         const at = yield* Clock.currentTimeMillis
-        if (Option.isNone(payload)) {
-          clientJournal.record({ _tag: "HydrationDecided", seq: 0, at, render: "", href, adopted: false, reason: "no-payload", entries: 0, pending: 0, origin: "client" })
-        } else {
-          const shipped = payload.value
-          const adopted = Option.isSome(adopt)
-          const reason = adopted ? "adopted" : !shipped.rendered ? "not-rendered" : "session-mismatch"
-          clientJournal.record({
-            _tag: "HydrationDecided",
-            seq: 0,
-            at,
-            render: shipped.render,
-            href: shipped.href,
-            adopted,
-            reason,
-            entries: shipped.entries.length,
-            pending: shipped.pending.length,
-            origin: "client",
-          })
-        }
+        const sample = { _tag: "HydrationDecided", seq: 0, at, origin: "client", ...operationOf(router) } as const
+        Option.match(payload, {
+          onNone: () => {
+            const currentUrl = navigation.currentUrl()
+            const href = currentUrl.pathname + currentUrl.search
+            clientJournal.record({ ...sample, render: "", href, adopted: false, reason: "no-payload", entries: 0, pending: 0 })
+          },
+          onSome: (shipped) => {
+            const adopted = Option.isSome(adopt)
+            const reason = Match.value({ adopted, rendered: shipped.rendered }).pipe(
+              Match.when({ adopted: true }, () => "adopted" as const),
+              Match.when({ rendered: false }, () => "not-rendered" as const),
+              Match.orElse(() => "session-mismatch" as const),
+            )
+            clientJournal.record({
+              ...sample, render: shipped.render, href: shipped.href, adopted, reason,
+              entries: shipped.entries.length, pending: shipped.pending.length,
+            })
+          },
+        })
       }
       yield* Outlet.mount(router, root, views, {
         adopt: Option.getOrUndefined(adopt),
+        head: Option.getOrUndefined(payload),
         ...defaults.fallbacksOf(app.screens),
         onScreen: options.onScreen,
         pendingAfter: options.pendingAfter,
         // The table was made above, of the app's tree: it cannot be of another.
       }).pipe(Effect.orDie)
-      // A tool that shows past screens (devtools' time travel) gets them drawn by the same
-      // views, from the state as it was, in an inert copy of the root: a router frozen
-      // there, which moves nowhere and loads nothing.
       const inspector = yield* RouterInspector
-      const drawingContext = yield* Effect.context<Dom | ViewRenderer>()
-      yield* Effect.when(inspector.attachPainter({
-        paint: (seq) =>
-          Effect.gen(function*() {
-            const state = Option.getOrElse(router.stateAt(seq), router.snapshot)
-            const copy = yield* PastScreen.beside(root)
-            yield* Outlet.mount({
-              tree: router.tree,
-              store: router.store,
-              link: router.link,
-              snapshot: () => state,
-              subscribe: () => () => undefined,
-              reload: Effect.void,
-              retryResource: () => Effect.void,
-              // A past screen moves nowhere.
-              back: Effect.void,
-              forward: Effect.void,
-              urlAt: () => Option.none(),
-              // A past screen is drawn with the services of its levels while the router
-              // still holds them: one whose level has gone is drawn with none.
-              servicesOf: router.servicesOf,
-              services: router.services,
-              navigate: (href) => Effect.fail(new NavigationAborted({ href })),
-            }, copy, views, defaults.fallbacksOf(app.screens)).pipe(Effect.orDie, Effect.provideContext(drawingContext))
+      if (inspector.enabled) {
+        // Subscribe after the outlet so the captured DOM belongs to the published state.
+        const history = PastScreen.history(root)
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            history.capture(router.snapshot())
+            return router.subscribe(history.capture)
           }),
-      }), Effect.succeed(inspector.enabled))
+          (stop) => Effect.sync(() => { stop(); history.close() }),
+        )
+        yield* inspector.attachPainter({
+          paint: (seq) => history.show(Option.getOrElse(router.stateAt(seq), router.snapshot)),
+        })
+      }
       return router
     }).pipe(Effect.withSpan("WebRouter.build")),
   )

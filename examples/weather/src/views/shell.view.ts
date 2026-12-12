@@ -8,6 +8,7 @@ import { linkPendingRef } from "./link-pending"
 
 const UnitSegmentedControl = Page.component(
   {
+    name: "UnitSegmentedControl",
     uses: { prefs: WeatherPrefs },
     follows: ({ prefs }) => ({ tick: prefs.unitControl.tick, unit: prefs.unit }),
   },
@@ -24,6 +25,7 @@ const UnitSegmentedControl = Page.component(
 
 const CinemaSwitch = Page.component(
   {
+    name: "CinemaSwitch",
     uses: { prefs: WeatherPrefs },
     follows: ({ prefs }) => ({ tick: prefs.cinemaSwitch.tick, cinema: prefs.cinema }),
   },
@@ -43,6 +45,7 @@ const CinemaSwitch = Page.component(
 
 const CitySwitcherDialog = Page.component(
   {
+    name: "CitySwitcherDialog",
     uses: { prefs: WeatherPrefs },
     follows: ({ prefs }) => ({ tick: prefs.cityDialog.tick, unit: prefs.unit }),
   },
@@ -115,6 +118,7 @@ const CitySwitcherDialog = Page.component(
 
 const CinemaShell = Page.component(
   {
+    name: "CinemaShell",
     uses: { prefs: WeatherPrefs },
     follows: ({ prefs }) => ({ cinema: prefs.cinema }),
   },

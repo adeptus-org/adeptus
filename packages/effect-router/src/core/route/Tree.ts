@@ -5,7 +5,8 @@ import { hrefIn, hrefResultIn, linkIn } from "./Links"
 import { MountedTree, RouteDescriptor } from "./Mount"
 import { flatten } from "./Nodes"
 import { paramName } from "./Selection"
-import type { MountedRoute } from "./Shapes"
+import type { AnyRoute, MountedRoute } from "./Shapes"
+import type { SearchSchema } from "./Schemas"
 import type { LayoutsIn, ReadServicesIn, RouteTree, RoutesOf, ServicesIn, TreeEntry, ValidEntries } from "./TreeTypes"
 
 // The app's routes mounted at their paths, checked once: the tree the router matches
@@ -28,13 +29,35 @@ const paramsOfPath = (path: string): ReadonlyArray<string> => Arr.getSomes(path.
 const patternOf = (path: string): string =>
   path.split("/").map((part) => Option.match(paramName(part), { onNone: () => part, onSome: () => ":" })).join("/")
 
-/** Each entry carries its declared role into matching and validation. */
-const mountedIn = (entries: ReadonlyArray<TreeEntry>, prefix: string): ReadonlyArray<MountedRoute> =>
+interface SearchLevel {
+  readonly id: string
+  readonly schema: SearchSchema
+}
+
+/** Search is shared by the whole URL. A repeated name must reuse the field
+ * codec: different transforms can share the same Type and encode differently. */
+const withSearch = (above: ReadonlyArray<SearchLevel>, route: AnyRoute): ReadonlyArray<SearchLevel> => {
+  if (!route.search) return above
+  for (const [field, codec] of Object.entries(route.search.fields)) {
+    const other = above.find(({ schema }) => Object.hasOwn(schema.fields, field) && schema.fields[field].ast !== codec.ast)
+    if (other) throw new InvalidTree({
+      collisions: [], params: [], repeated: [], search: { field, layout: other.id, route: route.id },
+    })
+  }
+  return [...above, { id: route.id, schema: route.search }]
+}
+
+/** Each descriptor keeps its own search schema for matching. Its link encoder
+ * also sees the schemas of the layouts at this particular mount. */
+const mountedIn = (entries: ReadonlyArray<TreeEntry>, prefix: string, above: ReadonlyArray<SearchLevel> = []): ReadonlyArray<MountedRoute> =>
   entries.map((entry) => {
     const path = joined(prefix, entry.path)
-    if ("route" in entry) return RouteDescriptor.mountAt(entry.route, path, "Page", [])
-    const index = entry.index == null ? [] : [RouteDescriptor.mountAt(entry.index, path, "Page", [])]
-    return RouteDescriptor.mountAt(entry.layout, path, "Layout", [...index, ...mountedIn(entry.children ?? [], path)])
+    const page = (route: AnyRoute, layouts: ReadonlyArray<SearchLevel>) =>
+      RouteDescriptor.mountAt(route, path, "Page", [], withSearch(layouts, route).map((level) => level.schema))
+    if ("route" in entry) return page(entry.route, above)
+    const layouts = withSearch(above, entry.layout)
+    const index = entry.index == null ? [] : [page(entry.index, layouts)]
+    return RouteDescriptor.mountAt(entry.layout, path, "Layout", [...index, ...mountedIn(entry.children ?? [], path, layouts)], layouts.map((level) => level.schema))
   })
 
 /** What is wrong with a tree, if anything: two pages that claim the same URLs, a path
@@ -65,6 +88,12 @@ const problemsOf = (placed: ReadonlyArray<MountedRoute>) => {
  * before a param. The router matches with it and links with it, on the client and on
  * a server. Paths at the top are absolute; under a layout, relative to it. Throws
  * `InvalidTree` with what is wrong, also of entries the types could not see.
+ *
+ * The tree's link builders accept one `search` object with the fields of the
+ * route and all its enclosing layouts. A shared field must reuse the same
+ * codec. Each level still reads only its own fields. A descriptor on its own
+ * cannot know its enclosing layouts: use `Route.redirect(routes.href(...))`
+ * when a redirect needs their fields.
  *
  * ```ts
  * const routes = Route.tree([

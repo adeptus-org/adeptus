@@ -1,9 +1,14 @@
-import { Clock, Context, Effect, Schedule, SubscriptionRef } from "effect"
+import { accepts, initialPolicy, type Policy } from "./RecordingPolicy"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Match, Option, Predicate, Schedule, Schema, ScopedRef, String as Str, SubscriptionRef } from "effect"
+import { constUndefined, constVoid } from "effect/Function"
 import type { Scope } from "effect"
 import type { Inspector, Journal } from "effect-router"
-import { Rows } from "effect-router/devtools"
+import type * as ChannelProtocol from "./ChannelProtocol"
+import * as Rows from "./Rows"
 import {
   Accordion,
+  Command,
+  Dialog,
   Popover,
   Resizable,
   ScrollArea,
@@ -17,6 +22,8 @@ import {
 } from "effect-router-ui"
 import type {
   AccordionHandle,
+  CommandHandle,
+  DialogHandle,
   PopoverHandle,
   ResizableHandle,
   ScrollAreaHandle,
@@ -28,47 +35,49 @@ import type {
   ToolbarHandle,
   TreeHandle,
 } from "effect-router-ui"
+import type { InstanceSnapshot } from "./InstanceSnapshot"
+import { makeRenderStateControls } from "./RenderStateControls"
 
-export type TabId = "timeline" | "cache" | "lab" | "routes" | "agent"
+export type TabId = "timeline" | "cache" | "lab" | "routes" | "instances" | "agent"
 export type InspectorTabId = "element" | "event"
-export type TraceViewMode = "spans" | "events"
-export type ScaleMode = "fit" | "shared"
 export type NetworkProfile = "off" | "fast-3g" | "slow-3g" | "offline"
 
-export interface DevtoolsPrefs {
-  readonly traceView?: TraceViewMode
-  readonly scaleMode?: ScaleMode
-  readonly dockHeight?: number
-  readonly inspectorPct?: number
-  readonly followFocused?: boolean
-}
+const TraceView = Schema.Literals(["spans", "events"])
+const Scale = Schema.Literals(["fit", "shared"])
+const DevtoolsPrefs = Schema.Struct({
+  traceView: Schema.optionalKey(TraceView),
+  scaleMode: Schema.optionalKey(Scale),
+  dockHeight: Schema.optionalKey(Schema.Finite),
+  inspectorPct: Schema.optionalKey(Schema.Finite),
+  followFocused: Schema.optionalKey(Schema.Boolean),
+})
+export type DevtoolsPrefs = typeof DevtoolsPrefs.Type
+export type TraceViewMode = NonNullable<DevtoolsPrefs["traceView"]>
+export type ScaleMode = NonNullable<DevtoolsPrefs["scaleMode"]>
 
 const PREFS_KEY = "effect-router:devtools"
+const decodePrefs = Schema.decodeUnknownOption(Schema.fromJsonString(DevtoolsPrefs))
+const traceViewOf = Schema.decodeUnknownOption(TraceView)
+const scaleOf = Schema.decodeUnknownOption(Scale)
 
-const readPrefs = (doc: Document): DevtoolsPrefs => {
-  try {
-    const raw = doc.defaultView?.localStorage?.getItem(PREFS_KEY)
-    if (!raw) return {}
-    const parsed: unknown = JSON.parse(raw)
-    return typeof parsed === "object" && parsed !== null ? (parsed as DevtoolsPrefs) : {}
-  } catch {
-    return {}
-  }
-}
+// Storage may be unavailable in private windows and sandboxed documents.
+const storedPrefs = Option.liftThrowable((doc: Document) => doc.defaultView?.localStorage?.getItem(PREFS_KEY))
+const readPrefs = (doc: Document): DevtoolsPrefs =>
+  Option.getOrElse(Option.flatMap(storedPrefs(doc), decodePrefs), () => ({}))
+const writePrefs = Option.liftThrowable((doc: Document, next: DevtoolsPrefs) =>
+  doc.defaultView?.localStorage?.setItem(PREFS_KEY, JSON.stringify(next)))
 
-const writePrefs = (doc: Document, next: DevtoolsPrefs) => {
-  try {
-    doc.defaultView?.localStorage?.setItem(PREFS_KEY, JSON.stringify(next))
-  } catch {
-    // ignore storage errors in private mode / sandboxed tests
-  }
+const networkRules: Record<Exclude<NetworkProfile, "off">, Pick<Inspector.ChaosRule, "delayMillis" | "fail">> = {
+  "fast-3g": { delayMillis: 150 },
+  "slow-3g": { delayMillis: 800 },
+  offline: { fail: "Offline (DevTools network profile)" },
 }
 
 export interface TimelineEntry {
   readonly seq: string
   readonly at: number
   readonly row: Rows.Row
-  readonly raw: unknown
+  readonly raw: Journal.RouterEvent | ReadonlyArray<string>
   readonly boundary: boolean
   readonly key?: string | undefined
   readonly route?: string | undefined
@@ -83,13 +92,14 @@ export interface TimelineEntry {
 }
 
 export interface PopoutTabsState {
-  readonly tabs: ReadonlyArray<Inspector.TabSummary>
+  readonly tabs: ReadonlyArray<ChannelProtocol.TabSummary>
   readonly selectedTabId: string | undefined
   readonly connected: boolean
   readonly lastSeen: number | undefined
 }
 
 export interface DevtoolsControls {
+  readonly runId?: string
   readonly invalidate: (key: string) => void
   readonly simulateInvalidate?: ((key: string) => void) | undefined
   readonly navigate?: ((href: string) => void) | undefined
@@ -99,8 +109,11 @@ export interface DevtoolsControls {
   readonly travel: (seq: number) => void
   readonly resume: () => void
   readonly diffAt?: ((fromSeq: number, toSeq: number) => ReadonlyArray<Inspector.StateDiffEntry>) | undefined
-  readonly recording: (use: (json: string) => void) => void
+  /** Optional custom serialization for the panel recording. */
+  readonly recording?: (use: (json: string) => void, events: ReadonlyArray<Journal.RouterEvent>) => void
   readonly vitestTest?: ((use: (code: string) => void) => void) | undefined
+  readonly requestInstances?: () => void
+  readonly revealInstance?: (handleId: string) => void
   readonly refreshSnapshot?: (() => void) | undefined
   readonly setChaosRule?: ((rule: Inspector.ChaosRule) => void) | undefined
   readonly removeChaosRule?: ((id: string) => void) | undefined
@@ -132,16 +145,21 @@ export interface DevtoolsStoreShape {
   readonly entries: SubscriptionRef.SubscriptionRef<ReadonlyArray<TimelineEntry>>
   readonly rawEvents: SubscriptionRef.SubscriptionRef<ReadonlyArray<Journal.RouterEvent>>
   readonly snapshot: SubscriptionRef.SubscriptionRef<Inspector.RouterInspectionSnapshot | null>
+  readonly instances: SubscriptionRef.SubscriptionRef<InstanceSnapshot | null>
+  readonly instanceQuery: SubscriptionRef.SubscriptionRef<string>
+  readonly instanceTree: TreeHandle
   readonly snapshotAt: SubscriptionRef.SubscriptionRef<number>
   readonly now: SubscriptionRef.SubscriptionRef<number>
   readonly impactedKeys: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
-  readonly picked: SubscriptionRef.SubscriptionRef<Inspector.PickedElementInfo | null>
+  readonly picked: SubscriptionRef.SubscriptionRef<ChannelProtocol.PickedElementInfo | null>
   readonly selectedAncestorId: SubscriptionRef.SubscriptionRef<string | undefined>
   readonly picking: SubscriptionRef.SubscriptionRef<boolean>
   readonly xrayActive: SubscriptionRef.SubscriptionRef<boolean>
   readonly replayInfo: SubscriptionRef.SubscriptionRef<{ readonly filename: string; readonly createdAt: string; readonly count: number } | undefined>
   readonly selectedEntry: SubscriptionRef.SubscriptionRef<TimelineEntry | undefined>
   readonly travelling: SubscriptionRef.SubscriptionRef<number | undefined>
+  readonly runStatus: SubscriptionRef.SubscriptionRef<string>
+  readonly policy: SubscriptionRef.SubscriptionRef<Policy>
   readonly paused: SubscriptionRef.SubscriptionRef<boolean>
   readonly searchQuery: SubscriptionRef.SubscriptionRef<string>
   readonly shownKinds: SubscriptionRef.SubscriptionRef<ReadonlySet<Rows.Kind>>
@@ -163,6 +181,9 @@ export interface DevtoolsStoreShape {
   // effect-router-ui headless primitive handles (scoped to DevTools lifetime)
   readonly mainTabs: TabsHandle
   readonly inspectorTabs: TabsHandle
+  readonly paletteDialog: DialogHandle
+  readonly paletteCommands: CommandHandle
+  readonly renderStateControls: ReadonlyMap<string, SegmentedControlHandle>
   readonly traceView: SegmentedControlHandle
   readonly scaleMode: SegmentedControlHandle
   readonly followSwitch: SwitchHandle
@@ -179,11 +200,12 @@ export interface DevtoolsStoreShape {
   readonly separator: SeparatorHandle
   // Imperative helpers for feeding events & actions
   readonly ingestEvent: (event: Journal.RouterEvent) => Effect.Effect<void>
+  readonly ingestEvents: (events: ReadonlyArray<Journal.RouterEvent>) => Effect.Effect<void>
   readonly replaceEvents: (events: ReadonlyArray<Journal.RouterEvent>) => Effect.Effect<void>
   readonly recordDomChange: (elements: ReadonlyArray<Element>) => Effect.Effect<void>
   readonly travelTo: (seq: number | undefined) => Effect.Effect<void>
   readonly stepTravel: (delta: number) => Effect.Effect<void>
-  readonly setPicked: (info: Inspector.PickedElementInfo | null) => Effect.Effect<void>
+  readonly setPicked: (info: ChannelProtocol.PickedElementInfo | null) => Effect.Effect<void>
   readonly downloadText: (filename: string, mime: string, text: string) => void
 }
 
@@ -199,6 +221,7 @@ const ALL_KINDS: ReadonlyArray<Rows.Kind> = [
   "hydration",
   "dom",
   "scope",
+  "router",
 ]
 
 const summaryOfElements = (elements: ReadonlyArray<Element>): string => {
@@ -208,9 +231,27 @@ const summaryOfElements = (elements: ReadonlyArray<Element>): string => {
     counts.set(tag, (counts.get(tag) ?? 0) + 1)
   }
   return Array.from(counts.entries())
-    .map(([tag, n]) => (n === 1 ? tag : `${tag}×${n}`))
+    .map(([tag, n]) => Bool.match(n === 1, { onTrue: () => tag, onFalse: () => `${tag}×${n}` }))
     .join(", ")
 }
+
+const selectorPart = (prefix: string, value: string) =>
+  Bool.match(Str.isNonEmpty(value), { onTrue: () => prefix + value, onFalse: () => "" })
+
+const elementPreview = (el: Element): string => {
+  const id = selectorPart("#", el.id?.slice(0, 80) ?? "")
+  const classes = selectorPart(".", (el.getAttribute("class") ?? "").slice(0, 80).trim().replace(/\s+/g, "."))
+  return `${el.localName}${id}${classes}`.slice(0, 160)
+}
+
+const sequences = (list: ReadonlyArray<TimelineEntry>) =>
+  list.map(e => e.journalSeq).filter((seq): seq is number => seq !== undefined && seq > 0)
+
+const keyOfEvent = Match.type<Journal.RouterEvent>().pipe(
+  Match.tag("LoaderStarted", "LoaderEnded", "CacheHit", "OptimisticUpdated", "LateEntrySettled", event => event.key),
+  Match.tag("KeysExpired", event => event.keys[0]),
+  Match.orElse(constUndefined),
+)
 
 export const makeStore = (options: {
   readonly document: Document
@@ -226,6 +267,9 @@ export const makeStore = (options: {
     const rawEvents = yield* SubscriptionRef.make<ReadonlyArray<Journal.RouterEvent>>([])
     const snapshot = yield* SubscriptionRef.make<Inspector.RouterInspectionSnapshot | null>(null)
     const initialNow = yield* Clock.currentTimeMillis
+    const instances = yield* SubscriptionRef.make<InstanceSnapshot | null>(null)
+    const instanceQuery = yield* SubscriptionRef.make("")
+    const instanceTree = yield* Tree.make({ mode: "none" })
     const snapshotAt = yield* SubscriptionRef.make<number>(initialNow)
     const now = yield* SubscriptionRef.make<number>(initialNow)
     yield* Effect.forkScoped(
@@ -235,13 +279,15 @@ export const makeStore = (options: {
       ),
     )
     const impactedKeys = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
-    const picked = yield* SubscriptionRef.make<Inspector.PickedElementInfo | null>(null)
+    const picked = yield* SubscriptionRef.make<ChannelProtocol.PickedElementInfo | null>(null)
     const selectedAncestorId = yield* SubscriptionRef.make<string | undefined>(undefined)
     const picking = yield* SubscriptionRef.make(false)
     const xrayActive = yield* SubscriptionRef.make(false)
     const replayInfo = yield* SubscriptionRef.make<{ readonly filename: string; readonly createdAt: string; readonly count: number } | undefined>(undefined)
     const selectedEntry = yield* SubscriptionRef.make<TimelineEntry | undefined>(undefined)
     const travelling = yield* SubscriptionRef.make<number | undefined>(undefined)
+    const runStatus = yield* SubscriptionRef.make("Connecting…")
+    const policy = yield* SubscriptionRef.make(initialPolicy)
     const paused = yield* SubscriptionRef.make(false)
     const searchQuery = yield* SubscriptionRef.make("")
     const shownKinds = yield* SubscriptionRef.make<ReadonlySet<Rows.Kind>>(new Set(ALL_KINDS))
@@ -278,52 +324,74 @@ export const makeStore = (options: {
         scaleMode.instance.api.setValue("fit")
       })
 
-    const setNetworkProfile = (profile: NetworkProfile): Effect.Effect<void> =>
-      Effect.gen(function*() {
-        yield* SubscriptionRef.set(networkProfile, profile)
-        if (profile === "off") {
-          options.controls.removeChaosRule?.("profile-network")
-          return
-        }
-        if (profile === "fast-3g") {
-          options.controls.setChaosRule?.({ id: "profile-network", target: "loader", match: "*", delayMillis: 150, enabled: true })
-          return
-        }
-        if (profile === "slow-3g") {
-          options.controls.setChaosRule?.({ id: "profile-network", target: "loader", match: "*", delayMillis: 800, enabled: true })
-          return
-        }
-        options.controls.setChaosRule?.({ id: "profile-network", target: "loader", match: "*", fail: "Offline (DevTools network profile)", enabled: true })
-      })
+    const setNetworkProfile = Effect.fnUntraced(function*(profile: NetworkProfile) {
+      yield* SubscriptionRef.set(networkProfile, profile)
+      Match.value(profile).pipe(
+        Match.when("off", () => options.controls.removeChaosRule?.("profile-network")),
+        Match.orElse(active => options.controls.setChaosRule?.({
+          id: "profile-network", target: "loader", match: "*", enabled: true, ...networkRules[active],
+        })),
+      )
+    })
 
     const toggleCompareGroup = (groupId: string): Effect.Effect<void> =>
-      SubscriptionRef.update(comparePair, (prev) => {
-        if (!prev) return [groupId, groupId] as const
-        if (prev[0] === groupId && prev[1] === groupId) return undefined
-        if (prev[0] === prev[1]) return [prev[0], groupId] as const
-        if (prev[0] === groupId || prev[1] === groupId) return undefined
-        return [prev[1], groupId] as const
+      SubscriptionRef.update(comparePair, prev => Bool.match(prev?.includes(groupId) ?? false, {
+        onTrue: constUndefined,
+        onFalse: (): readonly [string, string] => [prev?.[1] ?? groupId, groupId],
+      }))
+
+    const travelTo = Effect.fnUntraced(function*(seq: number | undefined) {
+      yield* SubscriptionRef.set(travelling, seq)
+      Option.match(Option.fromUndefinedOr(seq), {
+        onNone: () => options.controls.resume(),
+        onSome: target => options.controls.travel(target),
       })
+    })
 
     // Scoped effect-router-ui headless primitive handles
     const mainTabs = yield* Tabs.make<TabId>({
       defaultValue: "timeline",
-      onValueChange: (val) => {
-        if (val !== "timeline") options.controls.refreshSnapshot?.()
-      },
+      orientation: Bool.match(options.mode === "popout", {
+        onTrue: (): "vertical" => "vertical",
+        onFalse: (): "horizontal" => "horizontal",
+      }),
+      onValueChange: val => Match.value(val).pipe(
+        Match.when("timeline", constVoid),
+        Match.when("instances", () => options.controls.requestInstances?.()),
+        Match.orElse(() => options.controls.refreshSnapshot?.()),
+      ),
     })
     const inspectorTabs = yield* Tabs.make<InspectorTabId>({ defaultValue: "event" })
+    const makeCommands = Command.make({
+      filter: "contains",
+      onQueryChange: (query) => Effect.runSync(SubscriptionRef.set(paletteQuery, query)),
+    })
+    const commands = yield* ScopedRef.fromAcquire(makeCommands)
+    const paletteDialog = yield* Dialog.make({
+      onOpenChange: (active) => {
+        Effect.runSync(SubscriptionRef.set(paletteOpen, active))
+        Bool.match(active, { onTrue: constVoid, onFalse: () => ScopedRef.getUnsafe(commands).instance.api.setQuery("") })
+      },
+      // Release subscriptions for old cache keys and journal sequence numbers.
+      onOpenChangeComplete: active => Bool.match(active, {
+        onTrue: constVoid,
+        onFalse: () => Effect.runSync(ScopedRef.set(commands, makeCommands)),
+      }),
+    })
+    const renderStates = yield* makeRenderStateControls(options.controls)
     const traceView = yield* SegmentedControl.make<TraceViewMode>({
       defaultValue: initialPrefs.traceView ?? "spans",
-      onValueChange: (v) => {
-        if (v === "spans" || v === "events") Effect.runSync(savePref({ traceView: v }))
-      },
+      onValueChange: value => Option.match(traceViewOf(value), {
+        onNone: constVoid,
+        onSome: traceView => Effect.runSync(savePref({ traceView })),
+      }),
     })
     const scaleMode = yield* SegmentedControl.make<ScaleMode>({
       defaultValue: initialPrefs.scaleMode ?? "fit",
-      onValueChange: (v) => {
-        if (v === "fit" || v === "shared") Effect.runSync(savePref({ scaleMode: v }))
-      },
+      onValueChange: value => Option.match(scaleOf(value), {
+        onNone: constVoid,
+        onSome: scaleMode => Effect.runSync(savePref({ scaleMode })),
+      }),
     })
     const followSwitch = yield* Switch.make({
       defaultChecked: initialPrefs.followFocused ?? false,
@@ -342,166 +410,168 @@ export const makeStore = (options: {
       max: 100,
       step: 1,
       defaultValue: 100,
-      onValueChange: (val) => {
-        const list = SubscriptionRef.getUnsafe(entries)
-        const seqs = list.map((e) => e.journalSeq).filter((s): s is number => s !== undefined && s > 0)
-        if (seqs.length === 0) return
-        const idx = Math.min(seqs.length - 1, Math.max(0, Math.round((val / 100) * (seqs.length - 1))))
-        const targetSeq = seqs[idx]
-        if (idx === seqs.length - 1) {
-          Effect.runSync(SubscriptionRef.set(travelling, undefined))
-          options.controls.resume()
-        } else if (targetSeq !== undefined) {
-          Effect.runSync(SubscriptionRef.set(travelling, targetSeq))
-          options.controls.travel(targetSeq)
-        }
-      },
+      onValueChange: val => Arr.match(sequences(SubscriptionRef.getUnsafe(entries)), {
+        onEmpty: constVoid,
+        onNonEmpty: seqs => {
+          const last = seqs.length - 1
+          const index = Math.min(last, Math.max(0, Math.round((val / 100) * last)))
+          for (const seq of Option.toArray(Arr.get(seqs, index))) {
+            Effect.runSync(travelTo(Bool.match(index === last, { onTrue: constUndefined, onFalse: () => seq })))
+          }
+        },
+      }),
     })
     const timelineScroll = yield* ScrollArea.make()
     const inspectorScroll = yield* ScrollArea.make()
     const cacheAccordion = yield* Accordion.make({ multiple: true })
     const ancestorTree = yield* Tree.make({
       mode: "single",
-      onValueChange: (val) => {
-        if (typeof val === "string") {
-          Effect.runSync(SubscriptionRef.set(selectedAncestorId, val))
-        }
-      },
+      onValueChange: value => Effect.runSync(SubscriptionRef.set(
+        selectedAncestorId, Option.getOrUndefined(Option.liftPredicate(value, Predicate.isString)),
+      )),
     })
     const routeTree = yield* Tree.make({ mode: "single" })
     const separator = yield* Separator.make({ orientation: "horizontal" })
 
-    const navigations = new Map<number, number>()
-    const actionStarts = new Map<number, number>()
-    let lastAt = 0
-    let lastJournalSeq = 0
-
+    const navigations = new Map<string, number>()
+    const actionStarts = new Map<string, number>()
+    const owner = (event: Journal.RouterEvent, id: number) => `${event.origin ?? "client"}:${id}`
+    const groupOf = Match.type<Journal.RouterEvent>().pipe(
+      Match.tag("NavigationStarted", event => {
+        navigations.set(owner(event, event.navigation), event.at)
+        const verb = Match.value(event.by).pipe(
+          Match.when("initial", () => "INITIAL"),
+          Match.when("redirect", () => "REDIRECT"),
+          Match.orElse(() => event.kind.toUpperCase()),
+        )
+        return { verb, href: event.href, by: event.by, navId: event.navigation }
+      }),
+      Match.when({ _tag: "ActionRun", status: "pending" }, event => {
+        actionStarts.set(owner(event, event.run), event.at)
+        return { verb: "SUBMIT", href: event.href, by: "user" }
+      }),
+      Match.orElse(constUndefined),
+    )
+    // rowOf asks for a start only when it consumes the matching end.
+    const takeStart = (starts: Map<string, number>, key: string) => {
+      const at = starts.get(key)
+      starts.delete(key)
+      return at
+    }
     const toTimelineEntry = (event: Journal.RouterEvent): TimelineEntry => {
-      lastAt = event.at
-      if (event.seq > lastJournalSeq) lastJournalSeq = event.seq
-      if (event._tag === "NavigationStarted") navigations.set(event.navigation, event.at)
-      if (event._tag === "ActionRun" && event.status === "pending") actionStarts.set(event.run, event.at)
+      const groupHeader = groupOf(event)
       const row = Rows.rowOf(event, {
-        navigation: (id) => navigations.get(id),
-        action: (run) => actionStarts.get(run),
+        navigation: id => takeStart(navigations, owner(event, id)),
+        action: run => takeStart(actionStarts, owner(event, run)),
       })
-      const key =
-        event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "OptimisticUpdated" || event._tag === "LateEntrySettled"
-          ? event.key
-          : event._tag === "KeysExpired"
-          ? event.keys[0]
-          : undefined
-      const route =
-        event._tag === "LoaderStarted" || event._tag === "LoaderEnded" || event._tag === "CacheHit" || event._tag === "GuardEvaluated" || event._tag === "ScopeChanged" || event._tag === "ActionRun" || event._tag === "ModuleLoaded"
-          ? event.route
-          : undefined
-      const groupHeader =
-        event._tag === "NavigationStarted"
-          ? {
-            verb: event.kind === "traverse" ? "TRAVERSE" : event.by === "initial" ? "INITIAL" : event.by === "redirect" ? "REDIRECT" : "PUSH",
-            href: event.href,
-            by: event.by,
-            navId: event.navigation,
-          }
-          : event._tag === "ActionRun" && event.status === "pending"
-          ? { verb: "SUBMIT", href: event.href, by: "user" }
-          : undefined
+      const numbered = Option.liftPredicate(event.seq, seq => seq > 0)
       return {
-        // `seq: 0` marks an event written outside the router's own numbering (e.g. the
-        // web shell's `HydrationDecided`): it has no state to travel to, so it gets no number.
-        seq: event.seq > 0 ? String(event.seq) : "·",
+        // A seq of zero marks an event outside the router's own numbering.
+        seq: Option.match(numbered, { onNone: () => "·", onSome: String }),
         at: event.at,
         row,
         raw: event,
         boundary: groupHeader !== undefined,
-        key,
-        route,
-        journalSeq: event.seq > 0 ? event.seq : undefined,
+        key: keyOfEvent(event),
+        route: Option.getOrUndefined(Option.map(Option.liftPredicate(event, e => "route" in e), e => e.route)),
+        // Server and client sequences both start at 1. Only the local router owns travel.
+        journalSeq: Option.getOrUndefined(Option.filter(numbered, () => event.origin !== "server")),
         groupHeader,
       }
     }
 
-    const ingestEvent = (event: Journal.RouterEvent): Effect.Effect<void> =>
-      Effect.gen(function*() {
-        const isPaused = yield* SubscriptionRef.get(paused)
-        if (isPaused) return
-        const entry = toTimelineEntry(event)
-        yield* SubscriptionRef.update(rawEvents, (prev) => {
-          const next = [...prev, event]
-          return next.length > options.size ? next.slice(next.length - options.size) : next
-        })
-        yield* SubscriptionRef.update(entries, (prev) => {
-          const next = [...prev, entry]
-          return next.length > options.size ? next.slice(next.length - options.size) : next
-        })
+    const size = Math.max(0, Math.trunc(options.size))
+    const append = <A>(prev: ReadonlyArray<A>, batch: ReadonlyArray<A>): ReadonlyArray<A> => {
+      const start = Math.max(0, prev.length + batch.length - size)
+      return Bool.match(start === 0, {
+        onTrue: () => prev.concat(batch),
+        onFalse: () => {
+          const next = prev.slice(start)
+          for (let i = Math.max(0, batch.length - size); i < batch.length; i++) next.push(batch[i])
+          return next
+        },
       })
+    }
+    const whenRecording = (publish: Effect.Effect<void>) =>
+      Effect.asVoid(Effect.when(publish, Effect.map(SubscriptionRef.get(paused), Bool.not)))
+    const publishEvents = Effect.fnUntraced(function*(batch: Arr.NonEmptyReadonlyArray<Journal.RouterEvent>) {
+      const current = yield* SubscriptionRef.get(policy)
+      const events = batch.filter(event => accepts(current, event))
+      const rows = events.map(toTimelineEntry)
+      yield* Effect.when(Effect.andThen(
+        SubscriptionRef.update(rawEvents, prev => append(prev, events)),
+        SubscriptionRef.update(entries, prev => append(prev, rows)),
+      ), Effect.succeed(rows.length > 0))
+    }, whenRecording)
+    const ingestEvents = (batch: ReadonlyArray<Journal.RouterEvent>) =>
+      Arr.match(batch, { onEmpty: () => Effect.void, onNonEmpty: publishEvents })
+
+    const ingestEvent = (event: Journal.RouterEvent) => ingestEvents([event])
 
     const replaceEvents = (list: ReadonlyArray<Journal.RouterEvent>): Effect.Effect<void> =>
       Effect.gen(function*() {
         navigations.clear()
         actionStarts.clear()
-        lastAt = 0
-        lastJournalSeq = 0
-        const built = list.map(toTimelineEntry)
-        yield* SubscriptionRef.set(rawEvents, [...list])
+        // A replacement is a different recording. Never follow an operation
+        // with the same id into a different tab.
+        const current = yield* SubscriptionRef.get(policy)
+        yield* SubscriptionRef.set(policy, { ...current, chain: undefined })
+        const retained = append([], list.filter(event => accepts(current, event)))
+        const built = retained.map(toTimelineEntry)
+        yield* SubscriptionRef.set(rawEvents, retained)
         yield* SubscriptionRef.set(entries, built)
         yield* SubscriptionRef.set(selectedEntry, undefined)
       })
 
-    const recordDomChange = (elements: ReadonlyArray<Element>): Effect.Effect<void> =>
-      Effect.gen(function*() {
-        const present = elements.filter((el) => el.isConnected)
-        if (present.length === 0) return
-        const isPaused = yield* SubscriptionRef.get(paused)
-        if (isPaused) return
-        const entry: TimelineEntry = {
-          seq: "·",
-          at: lastAt,
-          row: { kind: "dom", tag: "dom", title: "dom", detail: summaryOfElements(present), tone: "neutral" },
-          raw: present.map((el) => el.outerHTML.slice(0, 160)),
-          boundary: false,
-          causedBySeq: lastJournalSeq,
-        }
-        yield* SubscriptionRef.update(entries, (prev) => {
-          const next = [...prev, entry]
-          return next.length > options.size ? next.slice(next.length - options.size) : next
-        })
-      })
+    const publishDomChange = Effect.fnUntraced(function*(present: Arr.NonEmptyReadonlyArray<Element>) {
+      // MutationObserver reports changes from the app as well as the router.
+      // The last journal sequence is not evidence that it caused this mutation.
+      const entry: TimelineEntry = {
+        seq: "·",
+        at: yield* Clock.currentTimeMillis,
+        row: { kind: "dom", tag: "dom", title: "dom", detail: summaryOfElements(present), tone: "neutral" },
+        raw: present.slice(0, 12).map(elementPreview),
+        boundary: false,
+      }
+      yield* SubscriptionRef.update(entries, prev => append(prev, [entry]))
+    })
+    const recordDomChange = Effect.fnUntraced(function*(elements: ReadonlyArray<Element>) {
+      const present = elements.filter(el => el.isConnected)
+      yield* Arr.match(present, { onEmpty: () => Effect.void, onNonEmpty: publishDomChange })
+    }, whenRecording)
 
-    const travelTo = (seq: number | undefined): Effect.Effect<void> =>
-      Effect.gen(function*() {
-        yield* SubscriptionRef.set(travelling, seq)
-        if (seq === undefined) options.controls.resume()
-        else options.controls.travel(seq)
+    const stepTravel = Effect.fnUntraced(function*(delta: number) {
+      const seqs = sequences(yield* SubscriptionRef.get(entries))
+      yield* Arr.match(seqs, {
+        onEmpty: () => Effect.void,
+        onNonEmpty: seqs => Effect.flatMap(SubscriptionRef.get(travelling), current => {
+          const last = seqs.length - 1
+          const idx = Option.match(Option.fromUndefinedOr(current), { onNone: () => last, onSome: seq => seqs.indexOf(seq) })
+          return travelTo(seqs[Math.max(0, Math.min(last, idx + delta))])
+        }),
       })
+    })
 
-    const stepTravel = (delta: number): Effect.Effect<void> =>
-      Effect.gen(function*() {
-        const list = yield* SubscriptionRef.get(entries)
-        const seqs = list.map((e) => e.journalSeq).filter((s): s is number => s !== undefined && s > 0)
-        if (seqs.length === 0) return
-        const current = yield* SubscriptionRef.get(travelling)
-        const idx = current === undefined ? seqs.length - 1 : seqs.indexOf(current)
-        const nextIdx = Math.max(0, Math.min(seqs.length - 1, idx + delta))
-        yield* travelTo(seqs[nextIdx])
-      })
-
-    const setPicked = (info: Inspector.PickedElementInfo | null): Effect.Effect<void> =>
-      Effect.gen(function*() {
-        const prevSel = yield* SubscriptionRef.get(selectedAncestorId)
-        yield* SubscriptionRef.set(picked, info)
-        yield* SubscriptionRef.set(picking, false)
-        if (info !== null) {
-          const ancs = info.ancestors ?? []
-          const nextSel = ancs.some((a) => a.id === prevSel) ? prevSel : ancs.at(-1)?.id
-          yield* SubscriptionRef.set(selectedAncestorId, nextSel)
+    const setPicked = Effect.fnUntraced(function*(info: ChannelProtocol.PickedElementInfo | null) {
+      const prevSel = yield* SubscriptionRef.get(selectedAncestorId)
+      yield* renderStates.update(info)
+      yield* SubscriptionRef.set(picked, info)
+      yield* SubscriptionRef.set(picking, false)
+      Option.match(Option.fromNullOr(info), {
+        onSome: picked => {
+          const ancestors = picked.ancestors ?? []
+          const preferred = picked.focusId ?? prevSel
+          const nextSel = ancestors.find(a => a.id === preferred)?.id ?? ancestors.at(-1)?.id
+          ancestorTree.instance.api.setValue(nextSel ?? null)
           mainTabs.instance.api.setValue("timeline")
           inspectorTabs.instance.api.setValue("element")
-        } else {
-          yield* SubscriptionRef.set(selectedAncestorId, undefined)
+        },
+        onNone: () => {
+          ancestorTree.instance.api.setValue(null)
           inspectorTabs.instance.api.setValue("event")
-        }
+        },
       })
+    })
 
     const downloadText = (filename: string, mime: string, text: string) => {
       const view = options.document.defaultView
@@ -522,6 +592,9 @@ export const makeStore = (options: {
       entries,
       rawEvents,
       snapshot,
+      instances,
+      instanceQuery,
+      instanceTree,
       snapshotAt,
       now,
       impactedKeys,
@@ -532,6 +605,8 @@ export const makeStore = (options: {
       replayInfo,
       selectedEntry,
       travelling,
+      runStatus,
+      policy,
       paused,
       searchQuery,
       shownKinds,
@@ -552,6 +627,9 @@ export const makeStore = (options: {
       toggleCompareGroup,
       mainTabs,
       inspectorTabs,
+      paletteDialog,
+      get paletteCommands() { return ScopedRef.getUnsafe(commands) },
+      renderStateControls: renderStates.handles,
       traceView,
       scaleMode,
       followSwitch,
@@ -567,6 +645,7 @@ export const makeStore = (options: {
       routeTree,
       separator,
       ingestEvent,
+      ingestEvents,
       replaceEvents,
       recordDomChange,
       travelTo,

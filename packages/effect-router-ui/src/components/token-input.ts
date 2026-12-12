@@ -13,7 +13,7 @@ const tokenInputParts = createParts(tokenInput, {
 
 export const TokenInput = {
   primitive: tokenInput,
-  make: (options?: TokenInputOptions) => makePrimitive(tokenInput, options as never),
+  make: (options?: TokenInputOptions) => makePrimitive(tokenInput, options),
   ...tokenInputParts,
 } as const
 

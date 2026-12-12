@@ -11,6 +11,43 @@ class Label extends Query.Service<Label>()("regression/label", {
   args: { id: Schema.String }, success: Schema.String, freshness: "http",
 }) {}
 
+it("publishes one Ready per shared binding even if its store and loader both deliver it", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const gate = yield* Deferred.make<void>()
+    let value = "first"
+    let reads = 0
+    const note = Query.define("regression/deliver-once", {
+      success: Schema.String, staleTime: "1 minute",
+      fetch: () => Effect.andThen(Deferred.await(gate), Effect.sync(() => { reads++; return value })),
+    })
+    const page = Route.define({
+      id: "page", load: () => Effect.void,
+      resources: () => ({ one: Route.query(note, {}), two: Route.query(note, {}) }),
+    })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
+    yield* router.firstScreen
+    const observed = { one: new Set<object>(), two: new Set<object>() }
+    const stop = router.subscribe(({ screen }) => {
+      if (screen._tag !== "Ready") return
+      for (const key of ["one", "two"] as const) {
+        const state = screen.resources[key]
+        if (state._tag === "Ready") observed[key].add(state)
+      }
+    })
+    yield* Deferred.succeed(gate, undefined)
+    yield* TestClock.adjust("1 millis")
+    expect(reads).toBe(1)
+    expect([observed.one.size, observed.two.size]).toEqual([1, 1])
+    value = "second"
+    yield* router.retryResource(note.keyOf({})!)
+    yield* TestClock.adjust("1 millis")
+    stop()
+    expect(reads).toBe(2)
+    expect([observed.one.size, observed.two.size]).toEqual([2, 2])
+    expect(router.snapshot().screen).toMatchObject({ resources: { one: { value }, two: { value } } })
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://test/"), layerMemory, headless)),
+    Effect.provide(TestClock.layer()))))
+
 it("delivers a shared early failure under each route's id and declared error schema", () =>
   Effect.runPromise(Effect.gen(function*() {
     const entered = yield* Deferred.make<void>()

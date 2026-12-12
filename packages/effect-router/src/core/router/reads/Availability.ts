@@ -1,7 +1,7 @@
 import { Boolean as Bool, Context, Effect, Layer, Option } from "effect"
 import { fromPorts } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
-import { storageCodecOf, queryAt } from "./Queries"
+import { storageCodecOf, contractAt } from "./Queries"
 import type * as Shipped from "../firstscreen/Shipped"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import type { Found } from "../screen/State"
@@ -33,14 +33,14 @@ export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"
    * draws as it is: its `no-store` answer, or its failure. */
   const answered = (at: Found, url: URL) => {
     const key = dataKeyOf(at, url)
-    return Option.exists(queryAt(at, url), (asked) => Option.isSome(shipped.onceOf(key, asked)) || Option.isSome(shipped.failureOf(key, asked, at.route.id)))
+    return Option.exists(contractAt(at, url), (asked) => Option.isSome(shipped.onceOf(key, asked)) || Option.isSome(shipped.failureOf(key, asked, at.route.id)))
   }
 
   /** Whether a page keeps what it shows through a reload, and loads behind it. */
   const keepsThroughReload = (page: Found, url: URL) =>
     Bool.match(page.route.persists, { onTrue: () => held(page, url), onFalse: () => Effect.succeed(false) })
 
-  const fromRender = (at: Found, url: URL, first: boolean) => first && Option.exists(queryAt(at, url), (asked) => shipped.wasShipped(dataKeyOf(at, url), asked))
+  const fromRender = (at: Found, url: URL, first: boolean) => first && Option.exists(contractAt(at, url), (asked) => shipped.wasShipped(dataKeyOf(at, url), asked))
 
   /** Whether the activation forces the level's read to the network. Not a level of the
    * document's first screen that its own render shipped: that is the network's answer

@@ -1,7 +1,9 @@
-import { Boolean as Bool } from "effect"
+import { Boolean as Bool, Match, Option } from "effect"
 import { Inspector } from "effect-router"
 import type { Journal } from "effect-router"
 import type { TemplateElement, TemplateUI } from "effect-router/renderer/template"
+import { renderStats } from "../RenderStats"
+import { percentage, timeLabel, timelineTiming } from "../TimelineTiming"
 
 export interface CompareGroupInput {
   readonly id: string
@@ -10,30 +12,68 @@ export interface CompareGroupInput {
   readonly rawEvents: ReadonlyArray<Journal.RouterEvent>
 }
 
-interface CompareStats {
-  readonly totalMs: number
-  readonly loads: number
-  readonly hits: number
-  readonly domPatches: number
-  readonly streams: number
-  readonly spans: ReadonlyArray<Inspector.TraceSpan>
+const statsOf = (events: ReadonlyArray<Journal.RouterEvent>) => {
+  const { spans, gaps } = Inspector.collapseSpans(events)
+  const { elapsed, afterCommitMs } = timelineTiming(events)
+  const resources = events.filter((e) => e._tag === "ResourceReadRecorded")
+  return {
+    elapsed, afterCommitMs, spans,
+    ...renderStats(events),
+    loads: events.filter((e) => e._tag === "LoaderEnded").length,
+    network: resources.filter((e) => e.source === "network").length,
+    reads: resources.length,
+    hits: events.filter((e) => e._tag === "CacheHit").length,
+    gaps: gaps.reduce((total, gap) => total + gap.durationMs, 0),
+  }
 }
 
-const statsOf = (rawEvents: ReadonlyArray<Journal.RouterEvent>): CompareStats => {
-  const collapsed = Inspector.collapseSpans(rawEvents)
-  const loads = rawEvents.filter((e) => e._tag === "LoaderEnded").length
-  const hits = rawEvents.filter((e) => e._tag === "CacheHit").length
-  const domPatches = rawEvents.filter((e) => e._tag === "RenderPhaseRecorded" && e.phase === "dom-patch").length
-  const streams = rawEvents.filter((e) => e._tag === "LateEntrySettled").length
-  return { totalMs: collapsed.totalMs, loads, hits, domPatches, streams, spans: collapsed.spans }
+const operation = Match.fn((span: Inspector.TraceSpan) => span.raw[0]).pipe(
+  Match.tag("RenderPhaseRecorded", (event) => event.plan ?? event.phase),
+  Match.tag("ResourceReadRecorded", (event) => event.route),
+  Match.tag("RouterPhaseRecorded", (event) => event.label ?? event.phase),
+  Match.orElse((_, span) => span.kind),
+)
+
+/** Pair like operations by occurrence. A loader, an adoption and subsequent
+ * updates can all share the route label. */
+const indexed = (spans: ReadonlyArray<Inspector.TraceSpan>) => {
+  const counts = new Map<string, number>()
+  const index = new Map<string, { label: string; span: Inspector.TraceSpan }>()
+  for (const span of spans) {
+    const event = span.raw[0]
+    const detail = operation(span)
+    const key = JSON.stringify([span.origin ?? "client", event?._tag, detail, span.label])
+    const count = (counts.get(key) ?? 0) + 1
+    counts.set(key, count)
+    const occurrence = Bool.match(count > 1, { onTrue: () => ` #${count}`, onFalse: () => "" })
+    index.set(`${key}:${count}`, { label: `${span.label} · ${detail}${occurrence}`, span })
+  }
+  return index
 }
 
-const formatDelta = (delta: number, suffix = ""): { readonly text: string; readonly tone: "good" | "bad" | "muted" } => {
-  if (delta === 0) return { text: "0" + suffix, tone: "muted" }
-  return delta < 0
-    ? { text: `${delta}${suffix}`, tone: "good" }
-    : { text: `+${delta}${suffix}`, tone: "bad" }
+const delta = (from: number, to: number, unit = "") =>
+  Match.value(Math.round((to - from) * 10) / 10).pipe(
+    Match.when(0, () => "same"),
+    Match.when((diff) => diff > 0, (diff) => `+${diff}${unit}`),
+    Match.orElse((diff) => `${diff}${unit}`),
+  )
+
+const metric = (title: string, from: number | undefined, to: number | undefined, unit: "" | "ms" = "") => {
+  const format = Bool.match(unit === "ms", { onTrue: () => timeLabel, onFalse: () => String })
+  const a = Option.fromUndefinedOr(from)
+  const b = Option.fromUndefinedOr(to)
+  const show = (n: Option.Option<number>) => Option.match(n, { onNone: () => "—", onSome: format })
+  return {
+    title, from: show(a), to: show(b),
+    delta: Option.match(Option.all([a, b]), { onNone: () => "—", onSome: ([x, y]) => delta(x, y, unit) }),
+  }
 }
+
+const durationChange = Match.type<[Inspector.TraceSpan | undefined, Inspector.TraceSpan | undefined]>().pipe(
+  Match.when([Match.defined, Match.defined], ([a, b]) => delta(a.durationMs, b.durationMs, "ms")),
+  Match.when([undefined], () => "new"),
+  Match.orElse(() => "absent"),
+)
 
 /**
  * Side-by-side Compare A vs B panel (Screen 19): lines up spans from two navigations
@@ -48,33 +88,39 @@ export const compareView = (
 ): TemplateElement<never, never> => {
   const a = statsOf(groupA.rawEvents)
   const b = statsOf(groupB.rawEvents)
-  const maxMs = Math.max(a.totalMs, b.totalMs, 10)
-
+  const maxMs = [...a.spans, ...b.spans].reduce((max, span) => Math.max(max, span.durationMs), 0)
   const cards = [
-    { title: "Critical path", from: Inspector.formatMs(a.totalMs), to: Inspector.formatMs(b.totalMs), delta: formatDelta(Math.round(b.totalMs - a.totalMs), "ms") },
-    { title: "Network loads", from: String(a.loads), to: String(b.loads), delta: formatDelta(b.loads - a.loads) },
-    { title: "Cache hits", from: String(a.hits), to: String(b.hits), delta: { text: `${b.hits - a.hits >= 0 ? "+" : ""}${b.hits - a.hits}`, tone: b.hits > a.hits ? ("good" as const) : ("muted" as const) } },
-    { title: "DOM patches", from: String(a.domPatches), to: String(b.domPatches), delta: formatDelta(b.domPatches - a.domPatches) },
-    { title: "Streams", from: String(a.streams), to: String(b.streams), delta: { text: `${b.streams - a.streams >= 0 ? "+" : ""}${b.streams - a.streams}`, tone: "muted" as const } },
+    metric("Until completion", a.elapsed, b.elapsed, "ms"),
+    metric("Measured after commit", a.afterCommitMs, b.afterCommitMs, "ms"),
+    metric("Unattributed", a.gaps, b.gaps, "ms"),
+    metric("Loaders", a.loads, b.loads),
+    metric("Cache hits", a.hits, b.hits),
+    metric("Resource reads", a.reads, b.reads),
+    metric("Network resources", a.network, b.network),
+    metric("Outlet draws", a.draws, b.draws),
+    metric("Elements visited", a.patches, b.patches),
+    metric("Mutation records", a.mutations, b.mutations),
+    metric("Listener changes", a.listenerChanges, b.listenerChanges),
+    metric("Ref changes", a.refChanges, b.refChanges),
   ]
 
-  const allLabels = Array.from(new Set([...a.spans.map((s) => s.label), ...b.spans.map((s) => s.label)]))
-  const rows = allLabels.map((label) => {
-    const sa = a.spans.find((s) => s.label === label)
-    const sb = b.spans.find((s) => s.label === label)
-    const change = (() => {
-      if (sa && !sb) return { text: "gone", cls: "good" }
-      if (!sa && sb) return { text: "new", cls: "muted" }
-      if (sa && sb) {
-        if (sa.shape === "bar" && sb.shape === "diamond" && sb.kind === "cache") return { text: "hit", cls: "good" }
-        const diff = Math.round(sb.durationMs - sa.durationMs)
-        if (diff === 0) return { text: "same", cls: "muted" }
-        return diff < 0 ? { text: `${diff}ms`, cls: "good" } : { text: `+${diff}ms`, cls: "bad" }
-      }
-      return { text: "—", cls: "muted" }
-    })()
-    return { label, sa, sb, change }
+  const left = indexed(a.spans)
+  const right = indexed(b.spans)
+  const rows = Array.from(new Set([...left.keys(), ...right.keys()]), (key) => {
+    const sa = left.get(key)?.span
+    const sb = right.get(key)?.span
+    const label = left.get(key)?.label ?? right.get(key)?.label ?? ""
+    return { label, sa, sb, change: durationChange([sa, sb]) }
   })
+  const bar = (side: string, span?: Inspector.TraceSpan) => ui.el(
+    "div",
+    { class: "cmp-bar-cell" },
+    ui.el("span", {
+      class: `cmp-bar ${side}`,
+      style: `width:${percentage(span?.durationMs ?? 0, maxMs)}%`,
+    }),
+    ui.el("span", { class: "cmp-ms" }, span?.barLabel ?? "—"),
+  )
 
   return ui.el(
     "div",
@@ -108,7 +154,7 @@ export const compareView = (
             ui.el("span", { class: "cmp-arrow" }, "→"),
             ui.el("span", { class: "cmp-val-b" }, c.to),
           ),
-          ui.el("div", { class: `cmp-delta ${c.delta.tone}` }, c.delta.text),
+          ui.el("div", { class: "cmp-delta muted" }, c.delta),
         )),
     ),
     ui.el(
@@ -126,38 +172,10 @@ export const compareView = (
         ui.el(
           "div",
           { class: "cmp-row" },
-          ui.el("span", { class: "cmp-span-name" }, r.label),
-          ui.el(
-            "div",
-            { class: "cmp-bar-cell" },
-            Bool.match(r.sa !== undefined, {
-              onFalse: () => ui.el("span", { class: "cmp-none" }, "—"),
-              onTrue: () =>
-                ui.fragment(
-                  ui.el("span", {
-                    class: "cmp-bar a",
-                    style: `width:${Math.max(6, Math.min(82, (r.sa!.durationMs / maxMs) * 100))}%`,
-                  }),
-                  ui.el("span", { class: "cmp-ms" }, r.sa!.barLabel),
-                ),
-            }),
-          ),
-          ui.el(
-            "div",
-            { class: "cmp-bar-cell" },
-            Bool.match(r.sb !== undefined, {
-              onFalse: () => ui.el("span", { class: "cmp-none" }, "—"),
-              onTrue: () =>
-                ui.fragment(
-                  ui.el("span", {
-                    class: "cmp-bar b",
-                    style: `width:${Math.max(6, Math.min(82, (r.sb!.durationMs / maxMs) * 100))}%`,
-                  }),
-                  ui.el("span", { class: "cmp-ms" }, r.sb!.barLabel),
-                ),
-            }),
-          ),
-          ui.el("span", { class: `cmp-change ${r.change.cls}` }, r.change.text),
+          ui.el("span", { class: "cmp-span-name", title: r.label }, r.label),
+          bar("a", r.sa),
+          bar("b", r.sb),
+          ui.el("span", { class: "cmp-change muted" }, r.change),
         )),
     ),
   )

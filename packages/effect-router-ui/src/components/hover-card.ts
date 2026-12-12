@@ -11,7 +11,7 @@ const hoverCardParts = createParts(hoverCard, {
 
 export const HoverCard = {
   primitive: hoverCard,
-  make: (options?: HoverCardOptions) => makePrimitive(hoverCard, options as never),
+  make: (options?: HoverCardOptions) => makePrimitive(hoverCard, options),
   ...hoverCardParts,
 } as const
 

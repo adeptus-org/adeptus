@@ -1,5 +1,6 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option, Result, Schema } from "effect"
-import { applyHtmlAttributes, renderHeadTags, renderTitle } from "../../screen/page/Head"
+import { applyHtmlAttributes, isSafeAttrName, renderHeadTags, renderTitle } from "../../screen/page/Head"
+import type { RenderId } from "../../renderer/Markers"
 import type { DocumentHead } from "../../screen/page/Head"
 import { LATE_QUEUE, PAYLOAD_ID, lateQueueScript, patchQueueScript } from "../../screen/Transport"
 
@@ -154,17 +155,17 @@ const tailScripts: Record<Tail, string> = {
 const TITLE_TAG = /<title\b[^>]*>[\s\S]*?<\/title>/i
 
 /** Applies declared `DocumentHead` (html attributes, `<title>`, `<meta>`, `<link>`) into `shell.before`. */
-const withHead = (before: string, head: DocumentHead | undefined): string => {
+const withHead = (before: string, head: DocumentHead | undefined, render: RenderId | undefined): string => {
   if (head === undefined) return before.includes(HEAD) ? before.replace(HEAD, "") : before
   let out = head.htmlAttributes !== undefined ? applyHtmlAttributes(before, head.htmlAttributes) : before
   let titleTag = ""
   if (head.title !== undefined) {
     const rendered = renderTitle(head.title)
-    if (TITLE_TAG.test(out)) out = out.replace(TITLE_TAG, rendered)
+    if (TITLE_TAG.test(out)) out = out.replace(TITLE_TAG, () => rendered)
     else titleTag = rendered
   }
-  const tags = titleTag + renderHeadTags(head)
-  if (out.includes(HEAD)) return out.replace(HEAD, tags)
+  const tags = titleTag + renderHeadTags(head, render)
+  if (out.includes(HEAD)) return out.replace(HEAD, () => tags)
   if (tags !== "" && /<\/head>/i.test(out)) return out.replace(/<\/head>/i, (close) => `${tags}${close}`)
   return out
 }
@@ -172,7 +173,7 @@ const withHead = (before: string, head: DocumentHead | undefined): string => {
 /** A marked shell with the view written in, and the payload and the queue at the end of its body. */
 export const write = (
   shell: Marked,
-  body: { readonly html: string; readonly payload: string; readonly tail: Tail; readonly head?: DocumentHead | undefined },
+  body: { readonly html: string; readonly payload: string; readonly tail: Tail; readonly render?: RenderId; readonly head?: DocumentHead | undefined },
   nonce?: string,
 ): DocumentParts => {
   const attr = nonceAttribute(nonce)
@@ -180,7 +181,7 @@ export const write = (
   return {
     // Install the queue before the parser exposes the payload to hydration. Its
     // next element is this render's payload, even if the app renames the id.
-    first: withHead(shell.before, body.head) + body.html + shell.between + (code && `<script${attr}>${code}</script>`) +
+    first: withHead(shell.before, body.head, body.render) + body.html + shell.between + (code && `<script${attr}>${code}</script>`) +
       `<script type="application/json" id="${PAYLOAD_ID}"${attr}>${body.payload}</script>`,
     last: shell.last,
   }
@@ -197,11 +198,12 @@ export const tailOf = (pending: boolean, patches: boolean): Tail =>
 
 /** A parsed document, its view drawn in already: the payload and the queue added, and
  * cut at the end of its body. */
-export const writeParsed = (dom: ServerDom, payload: string, pending: boolean, nonce?: string, head?: DocumentHead): DocumentParts => {
+export const writeParsed = (dom: ServerDom, payload: string, pending: boolean, nonce?: string, head?: DocumentHead, render?: RenderId): DocumentParts => {
   if (head !== undefined) {
     if (head.title !== undefined) dom.document.title = head.title
     if (head.htmlAttributes !== undefined) {
       for (const [name, value] of Object.entries(head.htmlAttributes)) {
+        if (!isSafeAttrName(name)) continue
         if (value === true) dom.document.documentElement.setAttribute(name, "")
         else if (typeof value === "string") dom.document.documentElement.setAttribute(name, value)
         else dom.document.documentElement.removeAttribute(name)
@@ -209,19 +211,16 @@ export const writeParsed = (dom: ServerDom, payload: string, pending: boolean, n
     }
     const target = dom.document.head
     if (target) {
-      for (const node of Array.from(target.querySelectorAll("[data-router-head]"))) node.remove()
-      for (const meta of head.meta ?? []) {
-        const el = dom.document.createElement("meta")
-        for (const [k, v] of Object.entries(meta)) el.setAttribute(k, v)
-        el.setAttribute("data-router-head", "")
+      const append = (kind: "meta" | "link", attrs: Readonly<Record<string, string>>) => {
+        const el = dom.document.createElement(kind)
+        for (const [name, value] of Object.entries(attrs)) {
+          if (isSafeAttrName(name)) el.setAttribute(name, value)
+        }
+        el.setAttribute("data-router-head", render ?? "")
         target.append(el)
       }
-      for (const link of head.links ?? []) {
-        const el = dom.document.createElement("link")
-        for (const [k, v] of Object.entries(link)) el.setAttribute(k, v)
-        el.setAttribute("data-router-head", "")
-        target.append(el)
-      }
+      for (const meta of head.meta ?? []) append("meta", meta)
+      for (const link of head.links ?? []) append("link", link)
     }
   }
   Bool.match(pending, {

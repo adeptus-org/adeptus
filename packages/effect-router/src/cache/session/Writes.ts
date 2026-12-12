@@ -1,3 +1,4 @@
+import { carryOperation } from "../../core/journal/Operations"
 import { Boolean as Bool, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
 import { SessionEntries } from "./Entries"
 import { expiryNames, SessionStorage } from "../Persistence"
@@ -72,7 +73,7 @@ export const make = Effect.gen(function*() {
       // the stamps and the encoding were made for.
       const shown = yield* Ref.modify(state, (s) => {
         const live = update(entryOf(s, name))
-        const held = heldOf(data, freshUntil, usableUntil, token, stamps)
+        const held = carryOperation(heldOf(data, freshUntil, usableUntil, token, stamps))
         return [held, touching(withEntry(withReads(s, name, reads), name, () => holding(live, held)), [name])] as const
       })
       for (const value of Option.toArray(encoded)) {

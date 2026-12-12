@@ -2,6 +2,9 @@ import type { TemplateElement, TemplateUI } from "effect-router/renderer/templat
 
 export type IconName =
   | "target"
+  | "scan"
+  | "fold"
+  | "unfold"
   | "popout"
   | "dock"
   | "close"
@@ -17,6 +20,7 @@ export type IconName =
   | "cache"
   | "lab"
   | "routes"
+  | "instances"
   | "agent"
   | "first"
   | "prev"
@@ -31,6 +35,9 @@ export type IconName =
   | "layers"
 
 const PATHS: Record<IconName, ReadonlyArray<string>> = {
+  scan: ["M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3M21 16v3a2 2 0 0 1-2 2h-3", "M12 8v8M8 12h8"],
+  fold: ["m8 3 4 4 4-4M5 12h14M8 21l4-4 4 4"],
+  unfold: ["m8 7 4-4 4 4M5 12h14M8 17l4 4 4-4"],
   target: ["M12 2v4", "M12 18v4", "M2 12h4", "M18 12h4", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"],
   popout: ["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"],
   dock: ["M4 14h6v6", "M3 21 10 14", "M14 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"],
@@ -47,6 +54,7 @@ const PATHS: Record<IconName, ReadonlyArray<string>> = {
   cache: ["M12 3c-4.97 0-9 1.34-9 3v12c0 1.66 4.03 3 9 3s9-1.34 9-3V6c0-1.66-4.03-3-9-3z", "M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"],
   lab: ["M9 3h6", "M10 3v6.5L5.5 18a2 2 0 0 0 1.7 3h9.6a2 2 0 0 0 1.7-3L14 9.5V3"],
   routes: ["M6 3v12", "M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M18 9a9 9 0 0 1-9 9"],
+  instances: ["M3 3h6v6H3zM15 8h6v5h-6zM15 17h6v5h-6zM6 9v10.5h9M6 10.5h9"],
   agent: ["M4 17l6-5-6-5", "M12 19h8"],
   first: ["M6 5v14", "M18 5l-9 7 9 7V5z"],
   prev: ["M15 18l-6-6 6-6"],

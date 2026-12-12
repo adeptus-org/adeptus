@@ -1,8 +1,8 @@
-import { Array as Arr, Context, Option, Record, Schema, SubscriptionRef } from "effect"
+import { Array as Arr, Schema, type Context, SubscriptionRef } from "effect"
 import type { AnyRoute } from "../../core/route/Route"
 import { escapeAttribute, escapeText } from "../../renderer/Html"
-import type { Follows, Now, Resolved, Uses, UsesOf } from "../../renderer/template/Template"
-import { ServiceNotProvided } from "../../renderer/template/Template"
+import type { Follows, Now, Resolved, Uses, UsesOf } from "../../renderer/view/ViewServices"
+import { heldNow, resolveUses } from "../../renderer/view/ViewServices"
 import type { PageInfo, ReadyProps } from "../../renderer/view/View"
 
 /**
@@ -59,19 +59,6 @@ export interface HeadSpec<R extends AnyRoute = AnyRoute, out Needs = never> {
 /** An erased head spec stored in the views registry. */
 export type AnyHeadSpec = HeadSpec<never, unknown>
 
-const resolveUses = <U extends Uses>(uses: U, services: Context.Context<never>): Resolved<U> =>
-  Record.map(uses, (key) =>
-    Option.getOrThrowWith(Context.getOption(services, key), () => new ServiceNotProvided({ service: key.key })),
-  ) as Resolved<U>
-
-const heldNow = <F extends Follows<F>>(refs: F): Now<F> => {
-  const now: { [K in keyof F]?: unknown } = {}
-  for (const name of Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)) {
-    now[name] = SubscriptionRef.getUnsafe<unknown>(refs[name] as SubscriptionRef.SubscriptionRef<unknown>)
-  }
-  return now as Now<F>
-}
-
 /**
  * Declares document metadata (`title`, `htmlAttributes`, `meta`, `links`) for a route's
  * page. Composed from outermost layout to innermost page on both server (SSR) and client.
@@ -110,40 +97,35 @@ export function head<R extends AnyRoute, const U extends Uses>(
 ): HeadSpec<R, UsesOf<U>>
 export function head<R extends AnyRoute, U extends Uses = Uses, F extends Follows<F> = Follows<Record<string, never>>>(
   _route: R,
-  specOrCompute:
-    | ((page: HeadPage<R>) => DocumentHead)
-    | { readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
-  maybeCompute?:
-    | ((page: HeadPage<R>, services: Resolved<U>) => DocumentHead)
-    | ((page: HeadPage<R>, services: Resolved<U>, now: Now<F>) => DocumentHead),
+  ...args:
+    | [compute: (page: HeadPage<R>) => DocumentHead]
+    | [spec: { readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
+       compute: (page: HeadPage<R>, services: Resolved<U>, ...now: ReadonlyArray<Now<F>>) => DocumentHead]
 ): HeadSpec<R, UsesOf<U>> {
-  if (typeof specOrCompute === "function") {
+  // The registry erases the route when storing its spec. Both renderers look
+  // up that spec by the same route id as the decoded data, params and search.
+  const pageOf = (page: AnyHeadPage) => page as HeadPage<R>
+  if (args.length === 1) {
+    const [compute] = args
     return Object.freeze({
       _tag: "HeadSpec" as const,
-      evaluate: (page: AnyHeadPage) => specOrCompute(page as HeadPage<R>),
+      evaluate: (page: AnyHeadPage) => compute(pageOf(page)),
       refs: () => Arr.empty(),
     })
   }
-  const spec = specOrCompute
-  const compute = maybeCompute!
+  const [spec, compute] = args
   return Object.freeze({
     _tag: "HeadSpec" as const,
     evaluate: (page: AnyHeadPage, services: Context.Context<never>) => {
       const resolved = resolveUses(spec.uses, services)
-      if (spec.follows === undefined) {
-        return (compute as (page: HeadPage<R>, services: Resolved<U>) => DocumentHead)(page as HeadPage<R>, resolved)
-      }
-      const followed = spec.follows(resolved)
-      return (compute as (page: HeadPage<R>, services: Resolved<U>, now: Now<F>) => DocumentHead)(
-        page as HeadPage<R>,
-        resolved,
-        heldNow(followed),
-      )
+      return spec.follows === undefined
+        ? compute(pageOf(page), resolved)
+        : compute(pageOf(page), resolved, heldNow(spec.follows(resolved)))
     },
     refs: (services: Context.Context<never>) => {
       if (spec.follows === undefined) return Arr.empty()
-      const resolved = resolveUses(spec.uses, services)
-      return Object.values(spec.follows(resolved)) as ReadonlyArray<SubscriptionRef.SubscriptionRef<unknown>>
+      const refs = spec.follows(resolveUses(spec.uses, services))
+      return Object.values<unknown>(refs).filter(SubscriptionRef.isSubscriptionRef)
     },
   })
 }
@@ -199,21 +181,21 @@ export const mergeHeads = (heads: ReadonlyArray<DocumentHead>): DocumentHead => 
 // Safe HTML serialization for SSR --------------------------------------------------
 
 const VALID_ATTR = /^[a-zA-Z_:][a-zA-Z0-9:._-]*$/
-const isSafeAttrName = (name: string): boolean => VALID_ATTR.test(name) && !/^on/i.test(name)
+export const isSafeAttrName = (name: string): boolean => VALID_ATTR.test(name) && !/^on/i.test(name)
 
-const renderTag = (tagName: "meta" | "link", attrs: HeadTag): string => {
+const renderTag = (tagName: "meta" | "link", attrs: HeadTag, render: string): string => {
   const written = Object.entries(attrs)
-    .filter(([name]) => isSafeAttrName(name))
+    .filter(([name]) => isSafeAttrName(name) && name.toLowerCase() !== "data-router-head")
     .map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`)
     .join("")
-  return `<${tagName}${written} data-router-head="">`
+  return `<${tagName}${written} data-router-head="${escapeAttribute(render)}">`
 }
 
 /** Renders `<meta>` and `<link>` elements (marked with `data-router-head`) as HTML. */
-export const renderHeadTags = (head: DocumentHead): string => {
+export const renderHeadTags = (head: DocumentHead, render = ""): string => {
   const parts: Array<string> = []
-  for (const meta of head.meta ?? []) parts.push(renderTag("meta", meta))
-  for (const link of head.links ?? []) parts.push(renderTag("link", link))
+  for (const meta of head.meta ?? []) parts.push(renderTag("meta", meta, render))
+  for (const link of head.links ?? []) parts.push(renderTag("link", link, render))
   return parts.join("")
 }
 

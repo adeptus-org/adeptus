@@ -1,0 +1,91 @@
+import { Match, Option } from "effect"
+import { constUndefined } from "effect/Function"
+import type { Journal } from "effect-router"
+import type { TimelineEntry } from "./Store"
+
+/** Keep the sampled operation and the limits of the measurement together. */
+const phaseScope: Record<Journal.RouterPhase, string> = {
+  "ssr-seed": "Time spent reading the document's data and reserving the resources still in the stream.",
+  "first-screen-check": "Time spent checking the history entry and looking for cached page and layout data.",
+  "resources-start": "Time spent retaining the screen data, starting its resources and handling pending refreshes. Some resource reads can overlap this interval.",
+  "views-queue": "Time between scheduling the view fiber and the fiber starting to prepare its views.",
+  "views-prepare": "Wall time spent preparing these views, including any waits for modules.",
+  "screen-prepare": "Wall time spent building the screen and binding its resources before publication.",
+  "screen-publish": "Time spent publishing the screen. This can overlap the transition, outlet draw and observers.",
+  "screen-sync": "Time spent mounting route branches and starting catch-up work before commit.",
+  "session-queue": "Time between scheduling the session fiber and starting the session check.",
+  "session-sync": "Wall time spent checking the session and reconciling the router.",
+  "inspector-attach": "Time spent attaching the inspector to the router.",
+  "hydration-check": "Time spent checking whether the server document can be adopted. The DOM adoption runs separately.",
+}
+
+const renderScope: Record<Journal.RenderPhase, string> = {
+  "dom-patch": "Synchronous outlet work, excluding browser paint.",
+  "view-transition": "Time until the view transition update callback finishes. This includes the outlet draw and excludes the rest of the animation.",
+  decode: "Time spent decoding data shipped by the server.",
+  template: "Time spent describing the template.",
+}
+
+export const measurementScope = Match.type<Journal.RouterEvent>().pipe(
+  Match.tags({
+    RouterPhaseRecorded: (event) => phaseScope[event.phase],
+    ResourceReadRecorded: () => "Time for this resource read. Concurrent reads may share work or overlap other phases.",
+    RenderPhaseRecorded: (event) => renderScope[event.phase],
+    HydrationDecided: () => "Decision on using the server document. Look for the separate adoption draw to measure DOM work.",
+  }),
+  Match.when({ _tag: "NavigationEnded", outcome: "committed" }, () =>
+    "Logical commit of the router state. Initial DOM adoption or resource delivery may follow."),
+  Match.orElse(constUndefined),
+)
+
+const sampleFields = Match.type<Journal.RouterEvent>().pipe(
+  Match.tags({
+    NavigationStarted: ({ navigation }) => ({ navigation }),
+    NavigationEnded: ({ navigation, outcome }) => ({ navigation, outcome }),
+    OptimisticUpdated: ({ phase }) => ({ phase }),
+    RouterPhaseRecorded: ({ navigation, fiberId, phase, label }) => ({
+      navigation, fiber: fiberId, phase, target: label,
+    }),
+    ResourceReadRecorded: ({ navigation, fiberId, outcome, resource, query, source, forced, storable, stale }) => ({
+      navigation, fiber: fiberId, outcome, resource, query, source, forced, storable, stale,
+    }),
+    RenderPhaseRecorded: (event) => ({
+      navigation: event.navigation,
+      phase: event.phase,
+      screen: event.screenId,
+      plan: event.plan,
+      cause: event.cause,
+      "elements visited": event.patches,
+      "mutation records": event.mutations,
+      "listener changes": event.listenerChanges,
+      "ref changes": event.refChanges,
+    }),
+    HydrationDecided: ({ reason, entries, pending }) => ({ decision: reason, entries, pending }),
+    LoaderEnded: ({ outcome, simulatedMillis }) => ({
+      outcome,
+      simulated: Option.match(Option.fromUndefinedOr(simulatedMillis), {
+        onSome: (ms) => `${ms}ms`,
+        onNone: constUndefined,
+      }),
+    }),
+  }),
+  Match.tag("GuardEvaluated", "LateEntrySettled", ({ outcome }) => ({ outcome })),
+  Match.orElse(() => ({})),
+)
+
+export const measurementFields = (event: Journal.RouterEvent) =>
+  Object.entries({
+    origin: event.origin ?? "client",
+    ...sampleFields(event),
+    trace: event.traceId,
+    span: event.spanId,
+  }).filter(([, value]) => value !== undefined)
+    .map(([name, value]): readonly [string, string] => [name, String(value)])
+
+export const matchesEntry = (entry: TimelineEntry, query: string): boolean => {
+  const { row, raw } = entry
+  const includes = (field?: string) => field?.toLowerCase().includes(query)
+  return [row.title, row.detail, row.tag, row.kind, row.badge, entry.key, entry.route].some(includes) ||
+    ("_tag" in raw && (includes(raw._tag) || Object.entries(raw).some(([k,v]) =>
+      (typeof v === "string" || typeof v === "number" || typeof v === "boolean") && includes(`${k}=${v}`)) || measurementFields(raw).some(([name, value]) => includes(`${name} ${value}`))))
+}

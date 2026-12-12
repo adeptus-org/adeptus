@@ -11,7 +11,7 @@ const dateInputParts = createParts(dateInput, {
 
 export const DateInput = {
   primitive: dateInput,
-  make: (options?: DateInputOptions) => makePrimitive(dateInput, options as never),
+  make: (options?: DateInputOptions) => makePrimitive(dateInput, options),
   ...dateInputParts,
 } as const
 

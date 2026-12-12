@@ -288,3 +288,52 @@ export const sharedWordsView = <R extends typeof route | typeof otherWords>(memb
     return ui.el("p", {}, current._tag === "Ready" ? current.value.join(",") : "pending",
       ui.stream(page.resources.left, { loading: () => "", error: e => e.message, ready: values => values.join(",") }))
   })
+
+it("keeps template failures as the renderer's cause for both an initial write and a streamed region", () => {
+  const client = fixture({ left: loading, right: loading })
+  const view = Page.template(route, (page, ui) => ui.el("p", {}, ui.stream(page.resources.left, {
+    loading: () => "pending", error: () => "failed", ready: values => values.join(","),
+  })))
+  const input = { ...client.props, _tag: "Ready" as const }
+  const target = { render: RenderId.make("adapter"), scope: viewScope("page", Option.some("template")) }
+  const missing = templateRenderer.render(view, input, {
+    ...target, slots: { outlet: Option.some("child"), frame: Option.none() },
+  })
+  expect(Effect.runSync(Effect.scoped(Effect.flip(missing)))).toMatchObject({
+    _tag: "ViewRenderFailed", cause: { _tag: "InvalidTemplate", reason: "MissingSlot" },
+  })
+  const rendered = templateRenderer.render(view, input, {
+    ...target, slots: { outlet: Option.none(), frame: Option.none() },
+  })
+  const { regions } = Option.getOrThrow(Effect.runSync(Effect.scoped(rendered)))
+  expect(Effect.runSync(Effect.flip(regions[0]!.html({ _tag: "Ready", value: 42 })))).toMatchObject({
+    _tag: "ViewRenderFailed", cause: { _tag: "InvalidTemplate", reason: "InvalidResource" },
+  })
+  client.close()
+})
+
+it("adopts and updates SVG refs in their own namespace, replacing an HTML namesake", () => {
+  const client = fixture({ left: loading, right: loading })
+  const mounted: Array<SVGCircleElement> = []
+  const track = Page.ref<SVGCircleElement>()((circle) => Effect.sync(() => { mounted.push(circle) }))
+  const view = Page.template(route, (page, ui) => ui.svg("svg", { viewBox: "0 0 100 100" },
+    ui.svg("circle", { ref: track(), r: page.data === "small" ? 10 : 25 }),
+    ui.svg("a", { href: "#link" }),
+  ))
+  document.body.innerHTML = rendered(view, client.props, "svg").html
+  const root = document.body.firstElementChild!
+  const circle = root.querySelector("circle")
+  const htmlLink = document.createElement("a")
+  root.querySelector("a")!.replaceWith(htmlLink)
+  adopted(view, client.props, root)
+  expect(mounted).toHaveLength(1)
+  expect(mounted[0]).toBe(circle)
+  expect(mounted[0]!.namespaceURI).toBe("http://www.w3.org/2000/svg")
+  expect(root.querySelector("a")?.namespaceURI).toBe("http://www.w3.org/2000/svg")
+  expect(htmlLink.isConnected).toBe(false)
+  client.update({ left: loading, right: loading }, "small")
+  expect(mounted).toHaveLength(1)
+  expect(mounted[0]).toBe(circle)
+  expect(circle?.getAttribute("r")).toBe("10")
+  client.close()
+})

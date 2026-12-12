@@ -11,7 +11,7 @@ const checkboxParts = createParts(checkbox, {
 
 export const Checkbox = {
   primitive: checkbox,
-  make: (options?: CheckboxOptions) => makePrimitive(checkbox, options as never),
+  make: (options?: CheckboxOptions) => makePrimitive(checkbox, options),
   ...checkboxParts,
 } as const
 
@@ -24,7 +24,7 @@ const checkboxGroupParts = createParts(checkboxGroup, {
 
 export const CheckboxGroup = {
   primitive: checkboxGroup,
-  make: (options?: CheckboxGroupOptions) => makePrimitive(checkboxGroup, options as never),
+  make: (options?: CheckboxGroupOptions) => makePrimitive(checkboxGroup, options),
   ...checkboxGroupParts,
 } as const
 

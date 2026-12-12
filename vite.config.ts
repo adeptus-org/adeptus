@@ -5,7 +5,7 @@ export default defineConfig({
   check: { fmt: false },
   lint: { options: { typeAware: true, typeCheck: true } },
   test: {
-    include: ["packages/effect-router/test/**/*.test.ts", "examples/{playground,market}/test/**/*.test.ts"],
+    include: ["packages/*/test/**/*.test.ts", "examples/{playground,market}/test/**/*.test.ts"],
     environment: "node",
   },
 })

@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Ref, Scope, Stream, SubscriptionRef } from "effect"
+import { Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Scope, Stream, SubscriptionRef } from "effect"
 import { fromPorts } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
 import type { Loads as InFlight } from "../loads/Loads"
@@ -7,9 +7,10 @@ import type { CacheRead } from "../store/Store"
 import { SessionIdentity } from "../Session"
 import type { AnyRouteQuery } from "../query/RouteQuery"
 import { appServices } from "../effect/services"
-import { InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
+import { type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
 import { changesFragment, Navigation } from "../Navigation"
-import { CurrentTree, flatten, rootsOf, selectRoute, sharedIntents, sharedRouteIds } from "../route/Route"
+import { CurrentTree, matchChain, rootsOf, selectRoute } from "../route/Route"
+import { validateRoutes } from "../route/Nodes"
 import { address } from "./reads/Addresses"
 import { linkState } from "./screen/LinkStates"
 import * as Screens from "./screen/Screens"
@@ -38,18 +39,14 @@ import * as FirstScreen from "./firstscreen/FirstScreen"
 import * as Sessions from "./session/Sessions"
 import * as Config from "./Config"
 import * as JournalWriter from "../journal/Writer"
-import { RouterInspector } from "../inspector/Inspector"
-import type { OptimisticOverlayInfo, RouteLevelInfo, RouterInspectionSnapshot } from "../inspector/Inspector"
-import { RouterChaos } from "../inspector/Chaos"
-import { diffStates } from "../inspector/StateDiff"
-import * as Json from "../journal/Json"
-import { layoutsOf } from "./screen/State"
-import { pageOf } from "./screen/Parts"
+import { stampOperation } from "../journal/Operations"
+import * as Inspection from "../inspector/Inspection"
+import * as RouterTiming from "../inspector/RouterTiming"
 import type { LevelRead } from "./reads/Shapes"
-import { formOf, intentOf } from "./actions/Actions"
+import { formOf, intentOf } from "../route/Actions"
 import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, State } from "./screen/State"
 
-import type { AnyRoute, ErrorOf, AsLayout, MountedRoute, RouteTree } from "../route/Route"
+import type { AnyRoute, ErrorOf, AsLayout, Chain, MountedRoute, RouteTree } from "../route/Route"
 
 export type { LevelRead }
 export type { Drawing, FirstScreenHost, Navigator, RouterOf, RouterOptions } from "./RouterTypes"
@@ -68,16 +65,18 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
   Effect.map(makeEngine(options, Effect.context<Services>()), ({ router }) => router)
 
 type InitialRouter<R extends Router<AnyRoute>> =
-  & Pick<R, "firstScreen" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "subscribe" | "link" | "servicesOf" | "services">
+  & Pick<R, "firstScreen" | "redirected" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "subscribe" | "link" | "servicesOf" | "services">
   & Pick<Engine<R>, "readResource">
 
 /** Internal SSR entry point. The request owns the prepared guards and their scope. */
 export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
   options: RouterOptions<Rt, Services, Reads, Layouts>,
   given: ReadonlyMap<MountedRoute, Context.Context<never>>,
-): Effect.Effect<InitialRouter<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | Reads> => Effect.map(makeEngine(options, Effect.context<Reads>(), Option.some(given)), ({ router, readResource }) => ({
+  prepared: Chain,
+): Effect.Effect<InitialRouter<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | Reads> => Effect.map(makeEngine(options, Effect.context<Reads>(), Option.some(given), prepared), ({ router, readResource }) => ({
   readResource,
   firstScreen: router.firstScreen,
+  redirected: router.redirected,
   store: router.store,
   snapshot: router.snapshot,
   tree: router.tree,
@@ -104,25 +103,26 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   options: RouterOptions<Rt, Services, Reads, Layouts>,
   context: Effect.Effect<Context.Context<R>, never, R>,
   initialGuards: Option.Option<ReadonlyMap<MountedRoute, Context.Context<never>>> = Option.none(),
+  prepared?: Chain,
 ): Effect.fn.Return<Engine<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | R> {
   // An intent names one action on a branch: a form says no route, and an action's
   // state is told by address and intent. Refused before anything starts.
   const routes = rootsOf(options.routes)
-  const intents = sharedIntents(routes)
-  const shared = sharedRouteIds(flatten(routes))
-  if (intents.length || shared.length) return yield* new InvalidRoutes({ intents, shared })
+  yield* Effect.fromResult(validateRoutes(routes))
   const backend = yield* Navigation
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
   // Whose data the store holds: the app's session says, the router follows it.
   const session = yield* SessionIdentity
   const initialUrl = backend.currentUrl()
+  // One decode per activation: hydration, availability and guards must see the same inputs.
+  const initial = prepared ? Option.some(prepared) : yield* matchChain(routes, initialUrl)
   /** Whether an address is the router's: of this origin, and of one of its routes. */
   const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
   // The engine's own services, built once for this router and only here: every piece
   // reads the same state, and nothing outside the package can provide another.
   const engine = yield* Layer.build(Layer.mergeAll(Owners.layer, Availability.layer, EntryRetention.layer).pipe(
-    Layer.provideMerge(Screens.layer(routes, initialUrl)),
+    Layer.provideMerge(Screens.layer(routes, initialUrl, initial)),
     Layer.provideMerge(Layer.mergeAll(
       ScreenNames.layer,
       Generations.layer(yield* session.current),
@@ -207,11 +207,14 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     },
   })
 
-  if (options.hydrate !== undefined) {
-    yield* Hydration.make(Option.some(options.hydrate)).pipe(Effect.provide(pieces))
+  const timing = yield* RouterTiming.make
+  const links = Context.get(engine, JournalWriter.JournalWriter).operations
+  const startup = links.resume(links.startup)
+  for (const payload of Option.toArray(Option.fromUndefinedOr(options.hydrate))) {
+    yield* timing.measure(Hydration.make(Option.some(payload), initial).pipe(Effect.provide(pieces)), "ssr-seed", firstId).pipe(startup)
   }
-  const firstDrawn = yield* FirstScreen.make(firstId).pipe(Effect.provide(pieces))
-  yield* Sessions.make().pipe(Effect.provide(pieces))
+  const firstDrawn = yield* FirstScreen.make(firstId, initial, timing).pipe(Effect.provide(pieces), startup)
+  yield* Sessions.make(timing, firstId).pipe(Effect.provide(pieces))
 
   // Every route of the tree, the one the router's state and errors are typed by, its
   // layouts marked.
@@ -230,98 +233,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
         : typed(failure).linkFailure.error),
     )
 
-  // The states an inspector may ask for again, each with the last event written before
-  // it: kept only while one is attached.
-  const inspector = yield* RouterInspector
-  const chaos = yield* RouterChaos
-  const writer = Context.get(pieces, JournalWriter.JournalWriter)
-  const pendingChanges = Context.get(engine, PendingChanges.PendingChanges)
-  const frames: Array<{ readonly seq: number; readonly state: State }> = []
-  const keepFrame = (state: State) => {
-    frames.push({ seq: writer.last(), state })
-    if (frames.length > 500) frames.splice(0, frames.length - 500)
-  }
-  if (inspector.enabled) {
-    keepFrame(now())
-    drawers.set(keepFrame, false)
-  }
-  const rawStateAt = (seq: number) =>
-    Option.orElse(
-      Arr.findLast(frames, (frame) => frame.seq <= seq),
-      () => Arr.head(frames),
-    ).pipe(Option.map((frame) => frame.state))
-  const stateAt = (seq: number) => Option.map(rawStateAt(seq), typed)
-  const diffAt = (fromSeq: number, toSeq: number) => {
-    const before = Option.getOrUndefined(rawStateAt(fromSeq))
-    const after = Option.getOrUndefined(rawStateAt(toSeq))
-    return before !== undefined && after !== undefined ? diffStates(before, after) : []
-  }
-
-  const serviceKeysOf = (ctx: Context.Context<never>): ReadonlyArray<string> => {
-    const keys: Array<string> = []
-    for (const key of ctx.mapUnsafe.keys()) {
-      if (typeof key === "string" && !key.startsWith("effect/") && !key.startsWith("effect-router/")) keys.push(key)
-    }
-    return keys.sort()
-  }
-
-  const inspect: Effect.Effect<RouterInspectionSnapshot> = Effect.gen(function*() {
-    const current = now().screen
-    const levels: Array<RouteLevelInfo> = []
-    for (const layout of layoutsOf(current)) {
-      const owner = liveOwner(layout)
-      const guarded = Option.exists(owner, (o) => o.found.route.guards.length > 0)
-      const ctx = Option.map(owner, (o): Context.Context<never> => branches.servicesFor(o.found))
-      levels.push({
-        routeId: layout.routeId,
-        kind: "layout",
-        key: layout.key,
-        guarded,
-        serviceKeys: Option.match(ctx, { onNone: () => [], onSome: serviceKeysOf }),
-      })
-    }
-    const page = pageOf(current)
-    if (Option.isSome(page)) {
-      const owner = liveOwner(page.value)
-      const guarded = Option.exists(owner, (o) => o.found.route.guards.length > 0)
-      const ctx = Option.map(owner, (o): Context.Context<never> => branches.servicesFor(o.found))
-      levels.push({
-        routeId: page.value.routeId,
-        kind: "page",
-        key: page.value.key,
-        guarded,
-        serviceKeys: Option.match(ctx, { onNone: () => [], onSome: serviceKeysOf }),
-      })
-    }
-    const cache = yield* store.ports.cache.inspect ?? Effect.succeed([])
-    const overlaysMap = yield* Ref.get(pendingChanges.state.overlays)
-    const optimistic: Array<OptimisticOverlayInfo> = []
-    for (const [key, overlay] of overlaysMap) {
-      const base = Option.getOrUndefined(Json.encode(Option.none(), overlay.base))
-      const shown = Option.getOrUndefined(Json.encode(Option.none(), overlay.shown))
-      optimistic.push({
-        key,
-        epoch: overlay.epoch,
-        depth: overlay.changes.length,
-        runs: overlay.changes.map((c) => ({ id: c.id, kept: c.kept })),
-        ...(base !== undefined ? { base } : {}),
-        ...(shown !== undefined ? { shown } : {}),
-      })
-    }
-    const held = yield* chaos.held
-    const rules = yield* chaos.rules
-    const routeEntries = flatten(routes).map((r) => ({ id: r.id, path: r.path }))
-    return {
-      href: current.href,
-      screen: current._tag,
-      levels,
-      routes: routeEntries,
-      cache: [...cache],
-      optimistic,
-      held: [...held],
-      rules: [...rules],
-    }
-  })
+  const inspection = yield* Inspection.make(branches.servicesFor).pipe(Effect.provide(pieces))
 
   const parseUrl = Option.liftThrowable((raw: string) => new URL(raw, backend.currentUrl()))
 
@@ -383,29 +295,15 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     firstScreen: Deferred.await(firstDrawn),
     redirected: () => Option.getOrNull(MutableRef.get(firstRedirect)),
     forScreen: screens.forScreen,
-    stateAt,
+    stateAt: (seq) => Option.map(inspection.stateAt(seq), typed),
   }
-  // A tool that inspects the router (devtools) gets its handle while it lasts.
-  yield* Effect.when(
-    inspector.attach({
-      invalidate: (keys) => Effect.asVoid(store.ports.cache.expire(keys)),
-      navigate: (href) => Effect.ignore(router.navigate(href)),
-      back: router.back,
-      forward: router.forward,
-      reload: router.reload,
-      inspect,
-      simulateInvalidate: (keys) => store.ports.cache.dependentsOf?.(keys) ?? Effect.succeed([...keys]),
-      diffAt,
-      chaos,
-    }).pipe(Effect.provideService(Scope.Scope, scope)),
-    Effect.succeed(inspector.enabled),
-  )
+  yield* timing.measure(inspection.attach(router), "inspector-attach", firstId)
   const readResource: Engine<typeof router>["readResource"] = (part, url, name, query) =>
     Option.match(Option.filter(liveOwner(part), (owner) => owner.found.route.id === part.routeId), {
       onNone: () => Effect.die(new ResourceWithoutOwner({ routeId: part.routeId, name })),
       onSome: ({ found }) => Effect.flatMap(resourceRead(found, url, name, query), (read) => loads.readKey(read, Option.exists(store.peek(read.key), (held) => held.stale))),
     })
-  return { router, readResource }
+  return { router: stampOperation(router, links.startup), readResource }
 })
 
 /**

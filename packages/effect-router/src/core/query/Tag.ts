@@ -1,4 +1,5 @@
-import { Effect, Exit, Match, Option, Schema } from "effect"
+import { argumentCodec } from "./Arguments"
+import { Effect, Exit, Option, Schema } from "effect"
 import { synchronousExit } from "../effect/synchronous"
 import { InvalidQueryArgs } from "../errors"
 import { canonical } from "./Key"
@@ -54,10 +55,7 @@ export function tag<const Args extends NoServices | Readonly<Record<PropertyKey,
 ): QueryTag | ParameterizedTag<ArgsSchema<Args>["Type"]> {
   const base = tagPrefix(name)
   if (argsSchema === undefined) return base
-  const codec: NoServices = Match.value<NoServices | Readonly<Record<PropertyKey, NoServices>>>(argsSchema).pipe(
-    Match.when(Schema.isSchema, (c): NoServices => c as NoServices),
-    Match.orElse((fields): NoServices => Schema.Struct(fields as Readonly<Record<string, NoServices>>)),
-  )
+  const codec = argumentCodec(argsSchema)
   const encodeJson = Schema.encodeUnknownEffect(Schema.toCodecJson(codec))
   const make = (args: ArgsSchema<Args>["Type"]): Effect.Effect<QueryTag, InvalidQueryArgs> =>
     encodeJson(args).pipe(

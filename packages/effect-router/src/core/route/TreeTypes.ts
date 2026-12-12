@@ -2,7 +2,7 @@ import type { Effect, Result } from "effect"
 import type { InvalidRouteParams, InvalidSearch } from "../errors"
 import type { HrefBuilder, HrefError } from "./Href"
 import type { MountedTree } from "./Mount"
-import type { AnyRoute, GivesOf, ParamsOf, ProvidesOf, ReadServicesOf, SearchOf, ServicesOf } from "./Shapes"
+import type { AnyRoute, GivesOf, GuardServicesOf, ParamsOf, ProvidesOf, ReadServicesOf, SearchOf, ServicesOf } from "./Shapes"
 
 // What a tree of routes is, as the types see it: its entries, the routes and layouts
 // in it, what they need of the app, the paths checked against the params, and what an
@@ -37,7 +37,10 @@ type ChildOfEntry<E> = "children" extends keyof E ? Extract<E["children"], Reado
  * nothing. Contravariant: a route given more goes where one given less is expected,
  * never the other way.
  */
-export type Given<R, G> = R & { readonly "~given"?: (given: G) => void }
+export type Given<R, G, Needs = GuardServicesOf<R>> = R & {
+  readonly "~given"?: (given: G) => void
+  readonly "~branchGuards"?: () => Needs
+}
 
 type DeclaredGiven<R> = R extends unknown
   ? "~given" extends keyof R ? R extends { readonly "~given"?: (given: infer G) => void } ? G : never : never
@@ -49,15 +52,19 @@ export type GivenAt<Routes, Id> = Extract<Routes, { readonly id: Id }> extends i
   ? [R] extends [never] ? never : Exclude<DeclaredGiven<R>, MissingGiven<R, DeclaredGiven<R>>>
   : never
 
-/** A route in its place: given what is above it and what its own guards give. */
-type Placed<R, Above> = R extends unknown ? Given<R, Above | GivesOf<R>> : never
+/** A server action runs its branch's guards through its owner. Each guard can
+ * use what a parent gave, but a parent's own requirements stay visible. */
+type BranchNeeds<R, Above, Needs> = Needs | Exclude<GuardServicesOf<R>, Above>
+type Placed<R, Above, Needs, Search> = R extends unknown
+  ? Given<R, Above | GivesOf<R>, BranchNeeds<R, Above, Needs>> & ([keyof Search] extends [never] ? {} : { readonly "~layoutSearch"?: () => Search })
+  : never
 
-type EntryRoutes<E, Above = never> = E extends RouteEntry ? Placed<E["route"], Above>
+type EntryRoutes<E, Above = never, Needs = never, Search = {}> = E extends RouteEntry ? Placed<E["route"], Above, Needs, Search>
   : E extends LayoutEntry ? LayoutEntry extends E ? AnyRoute
     :
-      | Placed<E["layout"], Above>
-      | Placed<IndexOfEntry<E>, Above | GivesOf<E["layout"]>>
-      | EntryRoutes<ChildOfEntry<E>, Above | GivesOf<E["layout"]>>
+      | Placed<E["layout"], Above, Needs, Search>
+      | Placed<IndexOfEntry<E>, Above | GivesOf<E["layout"]>, BranchNeeds<E["layout"], Above, Needs>, Search & SearchOf<E["layout"]>>
+      | EntryRoutes<ChildOfEntry<E>, Above | GivesOf<E["layout"]>, BranchNeeds<E["layout"], Above, Needs>, Search & SearchOf<E["layout"]>>
   : never
 
 /** Every route of a tree's entries, its layouts and the routes under them included. */
@@ -74,18 +81,35 @@ export type LayoutsIn<Entries extends ReadonlyArray<TreeEntry>> = Extract<EntryL
  * on screen by this mark (`LayoutsOf`), and nothing else does. Types only. */
 export type AsLayout<L extends AnyRoute> = L & { readonly "~layout": true }
 
-type Field<Rt, Kind extends "services" | "reads"> = Kind extends "services" ? ServicesOf<Rt> : ReadServicesOf<Rt>
-type EntryNeeds<E, Kind extends "services" | "reads"> = E extends { readonly route: infer R } ? Field<R, Kind>
-  : E extends { readonly layout: infer L } ? unknown extends Field<L, Kind> ? unknown :
-      | Field<L, Kind>
-      | Exclude<Field<IndexOfEntry<E>, Kind> | EntryNeeds<ChildOfEntry<E>, Kind>, GivesOf<L>>
+type EntryNeeds<E> = E extends { readonly route: infer R } ? ServicesOf<R>
+  : E extends { readonly layout: infer L } ? unknown extends ServicesOf<L> ? unknown :
+      | ServicesOf<L>
+      | Exclude<ServicesOf<IndexOfEntry<E>> | EntryNeeds<ChildOfEntry<E>>, GivesOf<L>>
+  : never
+
+/** A handler runs guards on every branch. Only a complete branch of public
+ * contracts can also run its loads and resources. Carry those needs to the leaf. */
+type CanRender<R> = [R] extends [{ readonly "~types": { readonly server: false } }] ? false : true
+type LeafReads<R, Given, Loads> = R extends AnyRoute
+  ? Exclude<GuardServicesOf<R>, Given> | (CanRender<R> extends true ? Loads | Exclude<ReadServicesOf<R>, Given> : never)
+  : never
+type ServerNeeds<E, Given = never, Loads = never, Enabled extends boolean = true> =
+  E extends RouteEntry ? Enabled extends true ? LeafReads<E["route"], Given, Loads> : Exclude<GuardServicesOf<E["route"]>, Given>
+  : E extends LayoutEntry ? LayoutEntry extends E ? unknown
+    : Exclude<GuardServicesOf<E["layout"]>, Given>
+      | ServerNeeds<
+        { path: ""; route: IndexOfEntry<E> } | ChildOfEntry<E>,
+        Given | GivesOf<E["layout"]>,
+        Loads | Exclude<ReadServicesOf<E["layout"]>, Given>,
+        Enabled extends true ? CanRender<E["layout"]> : false
+      >
   : never
 
 /** What the app provides for a tree: what every route of it needs, but what a layout's
  * guards give the routes under it. */
-export type ServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<Entries[number], "services">
-/** What reading a tree needs: the same, without what only actions use. */
-export type ReadServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<Entries[number], "reads">
+export type ServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<Entries[number]>
+/** Guards plus the data services for server-renderable branches. */
+export type ReadServicesIn<Entries extends ReadonlyArray<TreeEntry>> = ServerNeeds<Entries[number]>
 
 type ParamName<Part extends string> = Part extends `:${infer Key}` ? Key : never
 type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}` ? ParamName<First> | PathKeys<Rest>

@@ -68,5 +68,7 @@ export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<strin
       ScopeChanged: (e) => `scope ${e.route} ${e.action}`,
       LateEntrySettled: (e) => `late ${e.key} ${e.outcome}`,
       ModuleLoaded: (e) => `module ${e.route}`,
+      RouterPhaseRecorded: (e) => `router ${e.phase}${e.label ? " " + e.label : ""}`,
+      ResourceReadRecorded: (e) => `resource ${e.route} ${e.resource} ${e.source} ${e.outcome}`,
       RenderPhaseRecorded: (e) => `phase ${e.phase} ${e.label}`,
     }))

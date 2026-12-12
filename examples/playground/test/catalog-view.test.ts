@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Context, Option, Schema } from "effect"
+import { Context, Effect, Option, Schema } from "effect"
 import { expect, it } from "vite-plus/test"
 import type { Page, ViewTools } from "effect-router/web"
 import { catalogView } from "../src/app/catalog/catalog.view"
@@ -27,7 +27,8 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
     href: app.href as ViewTools["href"],
     linkState: (href, _notify, options) => signals.set(href, options!.until!),
     actionState: noop, submitState: noop, onPage: noop, beforePage: noop, back: noop, forward: noop, urlAt: () => Option.none(),
-    under: { routeId: catalog.id, href: "/", params: {} }, retryResource: noop, run: noop, follow: noop, services: Context.empty(), store: { update: noop, invalidate: noop },
+    under: { routeId: catalog.id, href: "/", params: {} }, retryResource: noop,
+    run: (job) => void Effect.runFork(job, { signal: lifetime.signal }), follow: noop, services: Context.empty(), store: { update: noop, invalidate: noop },
     onUpdate: (notify) => { update = notify },
   }, Option.none()))
   const row = host.querySelector('[data-project="atlas"]')!

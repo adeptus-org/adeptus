@@ -16,7 +16,7 @@ const numberInputParts = createParts(numberInput, {
 
 export const NumberInput = {
   primitive: numberInput,
-  make: (options?: NumberInputOptions) => makePrimitive(numberInput, options as never),
+  make: (options?: NumberInputOptions) => makePrimitive(numberInput, options),
   ...numberInputParts,
 } as const
 

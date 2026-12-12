@@ -1,4 +1,5 @@
 import { Clock, Context, Deferred, Effect, Layer, Ref, Schema } from "effect"
+import type { SimulatedWait } from "../journal/Event"
 
 /** What a chaos rule intercepts: a route's loader or an action's run. */
 export const ChaosTarget = Schema.Literals(["loader", "action"])
@@ -54,6 +55,7 @@ export interface ChaosController {
     target: ChaosTarget,
     route: string,
     key: string,
+    onWait?: (wait: SimulatedWait) => void,
   ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E | ChaosError, R>
 }
 
@@ -123,16 +125,22 @@ export const make: Effect.Effect<ChaosController> = Effect.gen(function*() {
     return entries.size
   })
 
-  const intercept = (target: ChaosTarget, route: string, key: string) =>
+  const intercept = (target: ChaosTarget, route: string, key: string, onWait?: (wait: SimulatedWait) => void) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | ChaosError, R> =>
     Effect.gen(function*() {
       const rules = yield* Ref.get(rulesRef)
       const matching = rules.filter((rule) => rule.enabled !== false && rule.target === target && matches(rule.match, route, key))
       if (matching.length === 0) return yield* effect
 
+      // A rule may change or disappear while the loader runs. Measure each
+      // wait in this call, including a hold released early or interrupted.
+      const wait = (ruleId: string, kind: SimulatedWait["kind"], pause: Effect.Effect<void>) => onWait === undefined
+        ? pause
+        : Effect.flatMap(Clock.currentTimeMillis, (start) => Effect.ensuring(pause,
+          Effect.map(Clock.currentTimeMillis, (end) => onWait({ ruleId, kind, millis: Math.max(0, end - start) }))))
       for (const rule of matching) {
         if (rule.delayMillis !== undefined && rule.delayMillis > 0) {
-          yield* Effect.sleep(rule.delayMillis)
+          yield* wait(rule.id, "delay", Effect.sleep(rule.delayMillis))
         }
         if (rule.hold === true) {
           const id = `held-${yield* Ref.updateAndGet(seqRef, (n) => n + 1)}`
@@ -140,7 +148,7 @@ export const make: Effect.Effect<ChaosController> = Effect.gen(function*() {
           const gate = yield* Deferred.make<void>()
           const entry: HeldEntry = { call: { id, target, route, key, startedAt }, gate }
           yield* Ref.update(heldRef, (current) => new Map(current).set(id, entry))
-          yield* Deferred.await(gate).pipe(
+          yield* wait(rule.id, "hold", Deferred.await(gate)).pipe(
             Effect.ensuring(
               Ref.update(heldRef, (current) => {
                 if (!current.has(id)) return current
