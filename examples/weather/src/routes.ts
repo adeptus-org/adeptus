@@ -1,18 +1,16 @@
 import { Effect, Schema } from "effect"
 import { Route, Router } from "effect-router"
 import { AirQualityQuery, CitiesOverview, CityWeatherQuery, ExtendedForecastQuery } from "./data"
-import { CitySlug } from "./domain"
-import { CityStudioUi, WeatherPrefs } from "./services"
+import { CitySlug, ForecastTab } from "./domain"
+import { CityControls, ShellControls } from "./controls"
 
 const cityParams = Schema.Struct({ slug: CitySlug })
-export const ForecastTab = Schema.Literals(["hourly", "daily", "air"])
-export type ForecastTab = typeof ForecastTab.Type
 const citySearch = Schema.Struct({ tab: Schema.optionalKey(ForecastTab) })
 
 export const shell = Route.define({
   id: "weather-shell",
   load: () => Route.query(CitiesOverview, {}),
-  provides: [WeatherPrefs.layer],
+  provides: [ShellControls.layer],
 })
 
 export const overview = Route.define({
@@ -24,7 +22,7 @@ export const overview = Route.define({
 
 export const cityLayout = Route.define({
   id: "weather-city-layout",
-  provides: [CityStudioUi.layer],
+  provides: [CityControls.layer],
 })
 
 export const city = Route.define({

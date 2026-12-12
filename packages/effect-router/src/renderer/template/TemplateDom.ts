@@ -8,6 +8,7 @@ import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
 import { isElement } from "../Nodes"
 import { sameRef } from "./Description"
 import type { Description, ElementDescription, Handler, Live, Ref, TextDescription } from "./Description"
+import { identityOf, inspectionIdentity, sameDefinition, type Position, type Prior } from "./Identity"
 import { liveElements } from "./LiveElements"
 import { inspectionIn } from "../../dom/Inspection"
 import { componentDescriptionMeta, regionDescriptionMeta, templateDescriptionMeta } from "./Inspect"
@@ -64,6 +65,7 @@ const said = (description: ElementDescription, name: string): Option.Option<stri
 
 export interface Mounted {
   readonly root: Node
+  readonly prior: () => Prior | undefined
   readonly update: (next: ElementDescription, changedInputs: boolean) => void
 }
 
@@ -76,6 +78,8 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   /** The element the outlet puts its child in: the first that carries the slot's mark. */
   const owner = MutableRef.make(Option.none<Element>())
   const previous = new WeakMap<Node, Description>()
+  // Stateless views can skip looking up the previous tree altogether.
+  const localRoots = new Set<Element>()
   const bindings = new Map<Element, AbortController>()
   const refFibers = new WeakMap<Element, Fiber.Fiber<unknown, unknown>>()
   const queued: Array<() => void> = []
@@ -100,7 +104,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   /** Draws a component again by itself: its own element, and what is under it. */
   const drawAgain = (element: Element, live: Live) => {
     inspection?.recordComponentRedraw(element)
-    const next = Result.getOrThrow(live.again())
+    const next = Result.getOrThrow(live.again(priorOf(element)))
     // A component can also be the template's root. A local redraw replaces
     // only the component description, preserving its enclosing template.
     if (inspection && !templateDescriptionMeta.has(next)) {
@@ -130,6 +134,30 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   const previousElement = (element: Node): Option.Option<ElementDescription> =>
     Option.filter(Option.fromNullishOr(previous.get(element)), (old): old is ElementDescription => old._tag === "Element")
 
+  // Resolve a state owner from the last committed DOM, including any local
+  // redraws. Index siblings once, only when a child actually needs a lookup.
+  const priorOf = (node: Node): Prior | undefined => {
+    if (localRoots.size === 0) return undefined
+    const seen = previous.get(node)
+    if (seen?._tag !== "Element" || !isElement(node)) return undefined
+    let positions: Map<Position, Node> | undefined
+    return {
+      node: seen,
+      child: (slot) => {
+        if (!positions) {
+          positions = new Map()
+          for (const child of knownChildren.get(node) ?? []) {
+            const was = previous.get(child)
+            const identity = was?._tag === "Element" && identityOf(was)
+            if (identity) positions.set(identity.position, child)
+          }
+        }
+        const child = positions.get(slot)
+        return child && priorOf(child)
+      },
+    }
+  }
+
   const releaseBinding = (element: Element) => {
     const active = bindings.get(element)
     if (active === undefined) return
@@ -151,6 +179,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
       live.follow(element, Option.none())
       regionOverrides.delete(element)
       inspection?.unregisterElement(element)
+      localRoots.delete(element)
       previous.delete(element)
       knownChildren.delete(element)
       onlyIf(pending.delete(element), () => element.removeAttribute("data-router-render"))
@@ -171,7 +200,9 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     const sameControl = !controls.has(next.tag) || ["name", "type", "form"].every(same)
     const sameNs = (el: Element) => (next.ns === "svg") === (el.namespaceURI === SVG_NS)
     return Option.getOrElse(
-      Option.filter(candidate, (element) => element.localName === next.tag && sameNs(element) && sameControl && same("data-router-region")),
+      Option.filter(candidate, (element) => element.localName === next.tag && sameNs(element) && sameControl &&
+        same("data-router-region") && same("data-router-key") &&
+        !Option.exists(previousElement(element), old => !sameDefinition(old, next))),
       () => next.ns === "svg" ? document.createElementNS(SVG_NS, next.tag) : document.createElement(next.tag),
     )
   }
@@ -219,6 +250,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
         onlyIf(was.attributes.checked !== next.attributes.checked, () => { input.checked = Object.hasOwn(next.attributes, "checked") })
       }
     }
+    if (identityOf(next)?.token) localRoots.add(element)
     previous.set(element, next)
     // The outlet will put its child in the first matching element. Keep that same
     // element's children through updates; other marks belong to this template.
@@ -226,6 +258,10 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     onlyIf(Option.isNone(MutableRef.get(owner)) && marked, () => MutableRef.set(owner, Option.some(element)))
     const sameChildren = Option.exists(old, (was) => was.children === next.children || (was.children.length === 0 && next.children.length === 0))
     onlyIf(!Option.exists(MutableRef.get(owner), (marked) => marked === element) && !sameChildren, () => placeChildren(element, next.children))
+    for (const ref of Option.toArray(next.ref)) {
+      const commit = ref.commit
+      if (commit) queued.push(() => onlyIf(!signal.aborted && previous.get(element) === next, () => commit(element)))
+    }
     bindRef(element, Option.flatMap(old, (was) => was.ref), next.ref)
     // What its component follows now: the description it was just brought to says how
     // it is described again.
@@ -249,6 +285,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
             (description) => componentDescriptionMeta.get(description)?.getProps === meta.getProps)
           inspection.registerComponent(element, {
             name: meta.name,
+            identity: inspectionIdentity(next),
             uses: meta.uses,
             getProps: meta.getProps,
             getOriginalProps: meta.getOriginalProps,
@@ -390,22 +427,33 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   function placeChildren(parent: Element, wanted: ReadonlyArray<Description>) {
     // If the server patched this region while the client was running, release the detached fallback.
     for (const node of (knownChildren.get(parent) ?? []).filter((one) => one.parentNode !== parent)) retire(node)
-    // A view can have several matching outlet marks. Adopt those nodes in document
-    // order so the first marker keeps the child view the server placed in it.
-    const keyed = Map.groupBy(Array.from(parent.childNodes), child => Option.getOrUndefined(domKey(child)))
+    // The common case stays in order. Only index the remaining siblings after
+    // a mismatch. Multiple outlet marks still match in document order.
+    const position = (child: Description) =>
+      child._tag === "Element" ? identityOf(child)?.position : undefined
+    const keyOf = (node: ChildNode) => {
+      const old = previous.get(node)
+      return old ? Option.getOrUndefined(templateKey(old)) ?? position(old) : Option.getOrUndefined(domKey(node))
+    }
+    let remaining: Map<Position | undefined, ChildNode[]> | undefined
+    const candidate = (at: ChildNode | null, child: Description): Option.Option<Node> => {
+      if (!at) return Option.none()
+      if (child._tag === "Text") return Option.liftPredicate(at, isText)
+      const explicit = Option.getOrUndefined(templateKey(child))
+      const wanted = explicit ?? position(child)
+      // Before hydration, only explicit keys are present on the server DOM.
+      if (explicit === undefined && !previous.has(at) && Option.isNone(domKey(at))) return Option.some(at)
+      if (!remaining && keyOf(at) === wanted) return Option.some(at)
+      remaining ??= Map.groupBy(siblingsFrom(at), keyOf)
+      return Option.fromNullishOr(remaining.get(wanted)?.shift())
+    }
     const cursor = MutableRef.make(Option.fromNullishOr(parent.firstChild))
     for (const child of wanted) {
-      const key = templateKey(child)
-      const candidate = Option.match(key, {
-        onSome: (name) => Option.fromNullishOr(keyed.get(name)?.shift()),
-        onNone: () => Option.filter(MutableRef.get(cursor), (node) => Option.isNone(domKey(node))),
-      })
-      const node = reconcile(candidate, child)
       const at = Option.getOrNull(MutableRef.get(cursor))
+      const node = reconcile(candidate(at, child), child)
       // Keep a focused row connected (even in browsers without Element.moveBefore):
       // what stands before it moves after it instead.
-      const focused = node.parentNode === parent && node.contains(document.activeElement)
-      onlyIf(node !== at, () => Bool.match(focused, {
+      onlyIf(node !== at, () => Bool.match(node.parentNode === parent && node.contains(document.activeElement), {
         onTrue: () => { for (const sibling of siblingsBefore(at, node)) parent.insertBefore(sibling, node.nextSibling) },
         onFalse: () => void parent.insertBefore(node, at),
       }))
@@ -426,7 +474,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   }
   const dispose = () => {
     releasePending()
-    for (const element of [...bindings.keys()]) releaseBinding(element)
+    for (const element of bindings.keys()) releaseBinding(element)
     live.end()
     retire(MutableRef.get(root))
   }
@@ -434,7 +482,8 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   // Its refs run once it is in the document: what they measure and focus is there.
   Option.match(Option.fromNullishOr(props[whenPlaced]), { onNone: flush, onSome: (later) => later(flush) })
   return {
-    root: MutableRef.get(root),
+    get root() { return MutableRef.get(root) },
+    prior: () => priorOf(MutableRef.get(root)),
     update(next, changedInputs) {
       // The resource arguments can depend on data and search. Late HTML belongs to the prior inputs.
       Bool.match(changedInputs, { onTrue: releasePending, onFalse: () => undefined })

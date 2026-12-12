@@ -11,6 +11,7 @@ export {
   type PartCallOptions,
   type PartsMap,
   type PrimitiveHandle,
+  type PrimitiveInit,
   type RequiredPartFn,
   type SlotSpec,
 } from "./primitive"

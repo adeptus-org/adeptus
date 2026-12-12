@@ -185,6 +185,36 @@ describe("DevTools panel interactions", () => {
       expect(store.ancestorTree.instance.api.getValue()).toBeNull()
     }))))
 
+  it("explains identity for the selected mount and suggests keys only for positional local state", () =>
+    withPanel(async (panel, shadow) => {
+      const page = pick("live")
+      const ancestor = (id: string, identity: ChannelProtocol.PickedComponentInfo["identity"]): ChannelProtocol.PickedAncestor => ({
+        id, label: id, kind: "component", ownsScreen: false, regions: [],
+        component: { handleId: id, identity, uses: [], props: {}, follows: {}, hasPropOverride: false },
+      })
+      const ancestors = [
+        ...page.ancestors ?? [],
+        ancestor("Wrapper", { kind: "position", value: "0", local: false }),
+        ancestor("Row", { kind: "key", value: "quito", local: true }),
+        ancestor("Counter", { kind: "position", value: "2", local: true }),
+      ]
+      const focus = (focusId: string) => panel.setPicked?.({ ...page, ancestors, focusId })
+      const body = () => shadow.querySelector(".insp-body")?.textContent
+      focus("Counter")
+      await eventually(() => expect(body()).toContain("Logical position 2"))
+      expect(body()).toContain("Local state")
+      expect(body()).toContain("stable key")
+      focus("Row")
+      await eventually(() => expect(body()).toContain('Explicit key "quito"'))
+      expect(body()).not.toContain("stable key")
+      focus("Wrapper")
+      await eventually(() => expect(body()).toContain("Logical position 0"))
+      expect(body()).toContain("No local state")
+      expect(body()).not.toContain("stable key")
+      focus("page")
+      await eventually(() => expect(body()).not.toContain("Mount identity"))
+    }))
+
   it("keeps screen and region segmented controls independent and prevents override echoes", () =>
     withPanel(async (panel, shadow, actions) => {
       panel.setPicked?.(pick("live"))

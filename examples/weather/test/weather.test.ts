@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { AirQualityQuery, CityWeatherQuery } from "../src/data"
 import { weatherReads } from "../src/data.server"
 import { render } from "../src/entry.server"
-import { CityStudioUi, WeatherPrefs } from "../src/services"
+import { CityControls, ShellControls } from "../src/controls"
+import { CityStudio, WeatherPrefs } from "../src/services"
 import { resolvePart } from "effect-router-ui"
 
 const template = readFileSync(resolve(import.meta.dirname, "../index.html"), "utf8")
@@ -83,48 +84,61 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
     expect(html).toContain("Índice de Calidad del Aire")
   })
 
-  it("wires WeatherPrefs UI SDK primitives to Effect SubscriptionRefs and cleans up on Scope close", async () => {
+  it("renders the requested tab before hydration with stable tab and panel ids", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }))
+    const response = await render(new Request("http://weather.test/city/zurich?tab=daily"), template)
+    const html = await response.text()
+    const selected = html.match(/<button[^>]*aria-selected="true"[^>]*>/g)
+    expect(selected).toHaveLength(1)
+    expect(selected?.[0]).toContain('id="weather-forecast-tab-daily"')
+    expect(html).toContain('id="weather-forecast-panel-daily"')
+  })
+
+  it("updates the same preferences from the shell controls", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function*() {
           const prefs = yield* WeatherPrefs
+          const controls = yield* ShellControls
 
           expect(yield* SubscriptionRef.get(prefs.unit)).toBe("C")
-          prefs.unitControl.instance.api.setValue("F")
+          controls.unitControl.instance.api.setValue("F")
           expect(yield* SubscriptionRef.get(prefs.unit)).toBe("F")
 
           expect(yield* SubscriptionRef.get(prefs.cinema)).toBe(true)
-          prefs.cinemaSwitch.instance.api.setChecked(false)
+          controls.cinemaSwitch.instance.api.setChecked(false)
           expect(yield* SubscriptionRef.get(prefs.cinema)).toBe(false)
 
-          const before = resolvePart(prefs.cityDialog, "content")
+          const before = resolvePart(controls.cityDialog, "content")
           expect(before.present).toBe(false)
-          prefs.cityDialog.instance.api.setOpen(true)
-          const after = resolvePart(prefs.cityDialog, "content")
+          controls.cityDialog.instance.api.setOpen(true)
+          const after = resolvePart(controls.cityDialog, "content")
           expect(after.present).toBe(true)
-        }).pipe(Effect.provide(WeatherPrefs.layer)),
+        }).pipe(Effect.provide(ShellControls.layer)),
       ),
     )
   })
 
-  it("wires CityStudioUi Slider, Tabs, and Accordion primitives cleanly", async () => {
+  it("keeps hour selection in CityStudio and accordion expansion in its control", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function*() {
-          const studio = yield* CityStudioUi
+          const studio = yield* CityStudio
+          const controls = yield* CityControls
 
           expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(0)
-          studio.setHour(14)
+          yield* studio.setHour(14)
           expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(14)
 
-          expect(studio.tabs.instance.api.getValue()).toBe("hourly")
-          studio.tabs.instance.api.setValue("daily")
-          expect(studio.tabs.instance.api.getValue()).toBe("daily")
+          controls.scrubber.instance.api.setValue(21)
+          expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(21)
+          yield* studio.setHour(33)
+          expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(23)
 
-          expect(studio.accordion.instance.api.getValue()).toEqual(["day-0"])
-          studio.accordion.instance.api.setValue(["day-2"])
-          expect(studio.accordion.instance.api.getValue()).toEqual(["day-2"])
-        }).pipe(Effect.provide(CityStudioUi.layer)),
+          expect(controls.accordion.instance.api.getValue()).toEqual(["day-0"])
+          controls.accordion.instance.api.setValue(["day-2"])
+          expect(controls.accordion.instance.api.getValue()).toEqual(["day-2"])
+        }).pipe(Effect.provide(CityControls.layer)),
       ),
     )
   })

@@ -1,88 +1,22 @@
-import type { Attrs, OptionsOf, Part, Primitive, PropsOf, SlotName, StateOf, TypesOf } from "@ui-sdk/core"
+import type { Attrs, Part, Primitive, PropsOf, SlotName, StateOf, TypesOf } from "@ui-sdk/core"
 import {
   attrs as partAttrs,
+  commit as commitPart,
   handlers as partHandlers,
   partState,
   present as isPresent,
   ref as coreRef,
-  subscribe,
   takeOwnId,
   yieldToAuthor,
 } from "@ui-sdk/core/renderer"
-import { Effect, SubscriptionRef } from "effect"
-import type { Scope } from "effect"
+import { Effect, Option } from "effect"
 import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "effect-router/renderer/template"
 import { Page } from "effect-router/web"
+import { handoff, type PrimitiveHandle } from "./handle"
+export { makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 
 type Attr = string | number | boolean
 type ElementEvents = NonNullable<Attributes["on"]>
-
-/**
- * Headless UI primitive connector for template-based views:
- * - Lifecycle & teardown run inside an Effect `Scope` (`Effect.addFinalizer`).
- * - DOM binding runs through a module-level `Page.ref` with `Effect.acquireRelease`
- *   once elements are placed in the document (`whenPlaced`).
- * - Reactivity bridges per-part subscriptions onto a `SubscriptionRef`, skipping
- *   `liveOnly` writes so 60fps pointer/indicator updates never trigger template re-draws.
- * - SSR emits full ARIA and `data-slot` attributes before client hydration.
- */
-
-export interface PrimitiveHandle<P extends Primitive> {
-  readonly primitive: P
-  readonly instance: ReturnType<P>
-  readonly tick: SubscriptionRef.SubscriptionRef<number>
-  readonly bump: () => void
-  readonly watch: (part: Part) => void
-  readonly destroy: () => void
-}
-
-const isBrowser = () => typeof document !== "undefined"
-let primitiveCounter = 0
-
-// The SDK's generic components declare their options in terms of this["T"].
-// Specialize the callback parameters with the same value type as their wrapper.
-type PrimitiveOptions<P extends Primitive, T> = [T] extends [never] ? OptionsOf<P>
-  : P extends { generic?: infer G extends { options: object } } ? (G & { T: T })["options"]
-  : never
-
-/** Creates a scoped primitive instance bound to an Effect `Scope`. */
-export const makePrimitive = <P extends Primitive, T = never>(
-  primitive: P,
-  options?: PrimitiveOptions<P, T>,
-): Effect.Effect<PrimitiveHandle<P>, never, Scope.Scope> =>
-  Effect.gen(function*() {
-    // Primitive's constraint erases the concrete instance. This exact factory
-    // constructed it with its declared options and the adapter's generated id.
-    const instance = primitive({ id: `ui-${++primitiveCounter}`, ...options }) as ReturnType<P>
-    const tick = yield* SubscriptionRef.make(0)
-    const subscriptions = new Map<Part, () => void>()
-    let destroyed = false
-
-    const bump = () => {
-      if (destroyed) return
-      Effect.runSync(SubscriptionRef.update(tick, (n) => n + 1))
-    }
-
-    const watch = (part: Part) => {
-      if (destroyed || !isBrowser() || subscriptions.has(part)) return
-      const unsub = subscribe(part, (liveOnly, delivered) => {
-        if (!liveOnly && !delivered) bump()
-      })
-      subscriptions.set(part, unsub)
-    }
-
-    const destroy = () => {
-      if (destroyed) return
-      destroyed = true
-      for (const unsub of subscriptions.values()) unsub()
-      subscriptions.clear()
-      instance.destroy()
-    }
-
-    yield* Effect.addFinalizer(() => Effect.sync(destroy))
-
-    return { primitive, instance, tick, bump, watch, destroy }
-  })
 
 /** Module-level `Page.ref` binding a primitive `Part` to its mounted DOM element. */
 const bindPartRef = Page.ref<HTMLElement, { readonly part: Part }>()(
@@ -105,21 +39,32 @@ const bindings = new WeakMap<Part, WeakMap<object, object>>()
 const partRef = <E extends HTMLElement, CN>(
   part: Part,
   author: RefBinding<E, CN> | undefined,
+  commit: (() => void) | undefined,
 ): RefBinding<E, CN> => {
   const sdk = bindPartRef({ part })
-  if (!author) return sdk
-
-  const byAuthor = bindings.get(part) ?? new WeakMap<object, object>()
-  const definition = byAuthor.get(author.definition) ?? {}
-  bindings.set(part, byAuthor)
-  byAuthor.set(author.definition, definition)
-  return {
-    _tag: "RefBinding",
-    definition,
-    capture: author.capture,
-    run: (element, tools, signal) =>
-      Effect.andThen(sdk.run(element, tools, signal), () => author.run(element, tools, signal)),
-  }
+  return Option.match(Option.fromUndefinedOr(author), {
+    onNone: () => Option.match(Option.fromUndefinedOr(commit), {
+      onNone: () => sdk,
+      onSome: publish => ({ ...sdk, commit: publish }),
+    }),
+    onSome: bound => {
+      const byAuthor = bindings.get(part) ?? new WeakMap<object, object>()
+      const definition = byAuthor.get(bound.definition) ?? {}
+      bindings.set(part, byAuthor)
+      byAuthor.set(bound.definition, definition)
+      return {
+        _tag: "RefBinding",
+        definition,
+        capture: bound.capture,
+        commit: element => {
+          commit?.()
+          bound.commit?.(element)
+        },
+        run: (element, tools, signal) =>
+          Effect.andThen(sdk.run(element, tools, signal), () => bound.run(element, tools, signal)),
+      }
+    },
+  })
 }
 
 const combineStyle = (coreStyle: string | undefined, userStyle: unknown): string | undefined => {
@@ -168,13 +113,13 @@ const mergeHandlers = (
 }
 
 const mergeAttributes = <E extends HTMLElement, CN>(
-  part: Part,
+  { part, props, commit }: ReturnType<typeof resolve>,
   userAttrs: Attributes<E, CN> = {},
 ): Attributes<E, CN> => {
   takeOwnId(part, typeof userAttrs.id === "string" ? userAttrs.id : undefined)
 
   const rawCore: Attrs = yieldToAuthor(
-    partAttrs(part, part.props),
+    partAttrs(part, props),
     (name) => userAttrs[name] !== undefined,
     (name) => userAttrs[name],
   )
@@ -184,7 +129,7 @@ const mergeAttributes = <E extends HTMLElement, CN>(
     style: combineStyle(rawCore.style, userAttrs.style),
     class: combineClass(rawCore.class, userAttrs.class),
     on: mergeHandlers(part, userAttrs.on),
-    ref: partRef(part, userAttrs.ref),
+    ref: partRef(part, userAttrs.ref, commit),
   }
 }
 
@@ -197,12 +142,17 @@ type SlotPart<P extends Primitive, S extends SlotName<P>> = Part<
 >
 
 const resolve = (handle: PrimitiveHandle<Primitive>, slot: string, slotProps: unknown) => {
-  const part = handle.instance.part(slot, slotProps)
-  handle.watch(part)
-  return { part, present: isPresent(part, part.props) }
+  const publish = handle[handoff]
+  const props = slotProps ?? {}
+  const part = handle.instance.part(slot, props, publish !== undefined)
+  const commit = publish && (() => {
+    commitPart(part, props)
+    publish()
+  })
+  return { part, props, present: isPresent(part, props), commit }
 }
 
-/** Resolves a slot `Part`, registers its client subscription, and checks presence.
+/** Resolves a slot `Part` and checks presence.
  * For an optional SDK feature, call `handle.instance.use(feature)` before
  * resolving its slots, as the built-in Tabs wrapper does for the indicator. */
 export const resolvePart = <P extends Primitive, S extends SlotName<P>>(
@@ -217,8 +167,8 @@ export const readPartState = <P extends Primitive, S extends SlotName<P>>(
   slot: S,
   ...args: SlotArgs<P, NoInfer<S>>
 ): StateOf<P, S> => {
-  const { part } = resolve(handle, slot, args[0])
-  return partState(part, part.props)
+  const { part, props } = resolve(handle, slot, args[0])
+  return partState(part, props)
 }
 
 type Children = ReadonlyArray<Child<unknown, unknown>>
@@ -239,8 +189,8 @@ export const partEl = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  const { part } = resolve(handle, slot, config.slotProps)
-  return ui.el(config.tag, mergeAttributes(part, config.attrs), ...children)
+  const slotPart = resolve(handle, slot, config.slotProps)
+  return ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children)
 }
 
 /** Renders a primitive slot only when `present(part)` is true. */
@@ -257,8 +207,8 @@ export const whenPart = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  const { part, present } = resolve(handle, slot, config.slotProps)
-  return ui.when(present, () => ui.el(config.tag, mergeAttributes(part, config.attrs), ...children))
+  const slotPart = resolve(handle, slot, config.slotProps)
+  return ui.when(slotPart.present, () => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children))
 }
 
 // `createParts` factory --------------------------------------------------------------

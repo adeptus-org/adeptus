@@ -47,7 +47,7 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unkno
         onTrue: constVoid,
         onFalse: () => {
           MutableRef.set(shown, { ...MutableRef.get(shown), ...next })
-          mounted.update(atEdge(describe(view.describe({ ...props, ...MutableRef.get(shown) }), writing)).node, changedInputs)
+          mounted.update(atEdge(describe(view.describe({ ...props, ...MutableRef.get(shown) }), writing, mounted.prior())).node, changedInputs)
         },
       })
     ready.onUpdate((next) => {

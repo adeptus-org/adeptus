@@ -1,5 +1,7 @@
+import { Boolean as Bool } from "effect"
 import { Dialog, SegmentedControl, Switch } from "effect-router-ui"
 import { Page } from "effect-router/web"
+import { ShellControls } from "../controls"
 import { CITIES, describeWeather, formatTemp, type CitySummary } from "../domain"
 import { city, overview, shell } from "../routes"
 import { WeatherPrefs } from "../services"
@@ -9,52 +11,52 @@ import { linkPendingRef } from "./link-pending"
 const UnitSegmentedControl = Page.component(
   {
     name: "UnitSegmentedControl",
-    uses: { prefs: WeatherPrefs },
-    follows: ({ prefs }) => ({ tick: prefs.unitControl.tick, unit: prefs.unit }),
+    uses: { prefs: WeatherPrefs, controls: ShellControls },
+    follows: ({ prefs }) => ({ unit: prefs.unit }),
   },
-  (_props: {}, { prefs }, ui) =>
-    SegmentedControl.Root(
+  (_props: {}, { controls: { unitControl } }, ui, { unit }) =>
+    unitControl.render({ value: unit }, () => SegmentedControl.Root(
       ui,
-      prefs.unitControl,
+      unitControl,
       { attrs: { class: "seg-control", "aria-label": "Unidad de temperatura" } },
-      SegmentedControl.Indicator(ui, prefs.unitControl, { attrs: { class: "seg-indicator" } }),
-      SegmentedControl.Item(ui, prefs.unitControl, { slotProps: { value: "C" }, attrs: { class: "seg-item" } }, "°C"),
-      SegmentedControl.Item(ui, prefs.unitControl, { slotProps: { value: "F" }, attrs: { class: "seg-item" } }, "°F"),
-    ),
+      SegmentedControl.Indicator(ui, unitControl, { attrs: { class: "seg-indicator" } }),
+      SegmentedControl.Item(ui, unitControl, { slotProps: { value: "C" }, attrs: { class: "seg-item" } }, "°C"),
+      SegmentedControl.Item(ui, unitControl, { slotProps: { value: "F" }, attrs: { class: "seg-item" } }, "°F"),
+    )),
 )
 
 const CinemaSwitch = Page.component(
   {
     name: "CinemaSwitch",
-    uses: { prefs: WeatherPrefs },
-    follows: ({ prefs }) => ({ tick: prefs.cinemaSwitch.tick, cinema: prefs.cinema }),
+    uses: { prefs: WeatherPrefs, controls: ShellControls },
+    follows: ({ prefs }) => ({ cinema: prefs.cinema }),
   },
-  (_props: {}, { prefs }, ui, { cinema }) =>
+  (_props: {}, { controls: { cinemaSwitch } }, ui, { cinema }) =>
     ui.el(
       "div",
       { class: "switch-wrap" },
-      Switch.Root(
+      cinemaSwitch.render({ checked: cinema }, () => Switch.Root(
         ui,
-        prefs.cinemaSwitch,
+        cinemaSwitch,
         { attrs: { class: "ui-switch", "aria-label": "Física atmosférica" } },
-        Switch.Thumb(ui, prefs.cinemaSwitch, { attrs: { class: "ui-switch-thumb" } }),
-      ),
-      ui.el("span", { class: "switch-label" }, cinema ? "Física 60fps" : "Estático"),
+        Switch.Thumb(ui, cinemaSwitch, { attrs: { class: "ui-switch-thumb" } }),
+      )),
+      ui.el("span", { class: "switch-label" }, Bool.match(cinema, { onTrue: () => "Física 60fps", onFalse: () => "Estático" })),
     ),
 )
 
 const CitySwitcherDialog = Page.component(
   {
     name: "CitySwitcherDialog",
-    uses: { prefs: WeatherPrefs },
-    follows: ({ prefs }) => ({ tick: prefs.cityDialog.tick, unit: prefs.unit }),
+    uses: { prefs: WeatherPrefs, controls: ShellControls },
+    follows: ({ prefs, controls }) => ({ tick: controls.cityDialog.tick, unit: prefs.unit }),
   },
   (
     props: {
       readonly cities: ReadonlyArray<CitySummary>
       readonly cityHref: (slug: string) => string
     },
-    { prefs },
+    { controls },
     ui,
     { unit },
   ) =>
@@ -63,25 +65,25 @@ const CitySwitcherDialog = Page.component(
       { class: "dialog-host" },
       Dialog.Trigger(
         ui,
-        prefs.cityDialog,
+        controls.cityDialog,
         { attrs: { class: "nav-btn" } },
         ui.el("span", { class: "nav-btn-dot", "aria-hidden": "true" }),
         "Estaciones",
       ),
-      Dialog.Backdrop(ui, prefs.cityDialog, { attrs: { class: "dialog-backdrop" } }),
+      Dialog.Backdrop(ui, controls.cityDialog, { attrs: { class: "dialog-backdrop" } }),
       Dialog.Content(
         ui,
-        prefs.cityDialog,
+        controls.cityDialog,
         { attrs: { class: "dialog-content" } },
         ui.el(
           "div",
           { class: "dialog-header" },
-          Dialog.Title(ui, prefs.cityDialog, { attrs: { class: "dialog-title" } }, "Estaciones globales"),
-          Dialog.Close(ui, prefs.cityDialog, { attrs: { class: "dialog-close", "aria-label": "Cerrar" } }, "×"),
+          Dialog.Title(ui, controls.cityDialog, { attrs: { class: "dialog-title" } }, "Estaciones globales"),
+          Dialog.Close(ui, controls.cityDialog, { attrs: { class: "dialog-close", "aria-label": "Cerrar" } }, "×"),
         ),
         Dialog.Description(
           ui,
-          prefs.cityDialog,
+          controls.cityDialog,
           { attrs: { class: "dialog-desc" } },
           "Navegación instantánea, streaming SSR y motor atmosférico en vivo.",
         ),
@@ -99,7 +101,7 @@ const CitySwitcherDialog = Page.component(
                 class: "dialog-city-item",
                 "data-router-link": `dialog-${item.slug}`,
                 ref: linkPendingRef({ href, key: `dialog-${item.slug}` }),
-                on: { click: () => prefs.closeDialog() },
+                on: { click: () => controls.closeDialog() },
               },
               weatherGlyph(ui, desc.atmosphere, "sm"),
               ui.el(

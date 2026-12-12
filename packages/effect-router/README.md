@@ -29,6 +29,32 @@ export const app = WebRouter.define({
 })
 ```
 
+## Local component state
+
+Declare a component once at module scope. Each occurrence gets its own model, even when two siblings receive identical props.
+
+```ts
+import { Page } from "effect-router/web"
+
+const Counter = Page.component(
+  { state: () => 0 },
+  (_props, _services, { el, state }) =>
+    el("button", {
+      type: "button",
+      on: { click: () => state.update(count => count + 1) },
+    }, state.value),
+)
+
+const Counters = Page.component({ uses: {} }, (_props, _services, ui) =>
+  ui.el("section", {}, Counter(ui, {}), Counter(ui, {})))
+```
+
+`state.value` is the snapshot for this draw. Return `state.set(0)` to replace it or `state.update(fn)` to calculate the next value from the latest one. The event handler returns an Effect that the renderer runs. A local change redraws its component. Use `uses` and `follows` alongside `state` for data shared with other components.
+
+Within a mounted parent, the renderer matches the component definition and its place in the template. An empty `ui.when` keeps the places after it stable. In a changing list, give each row a stable key, as in `cities.map(city => Counter(ui, { key: city.slug }))`. Keys are unique among siblings and belong to the renderer. Changing a key starts a fresh mount. Removing a row discards its state, even if the same key returns later.
+
+Keep the initializer pure and deterministic. Server rendering and hydration initialize separately. Use `Page.ref` for resources that need a browser element and cleanup.
+
 ## Server rendering and hydration
 
 A route that returns `Route.query(...)` already has a public data contract. For a plain Effect loader, set `ssr: true` and supply `dataSchema` to render on the server and reuse its answer in the browser. Add `errorSchema` to hydrate declared failures. **Any field these schemas encode can reach the browser.** A loader with only `dataSchema` can still share a cache key without publishing its data.

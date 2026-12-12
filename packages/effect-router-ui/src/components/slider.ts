@@ -1,9 +1,9 @@
 import { slider, type SliderOptions } from "@ui-sdk/core/slider"
 import type { Attributes, Child } from "effect-router/renderer/template"
 import type { Page } from "effect-router/web"
-import { createParts, makePrimitive, partEl, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, partEl, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
-export type SliderHandle = PrimitiveHandle<typeof slider>
+export type SliderHandle<V extends number | number[] = number | number[]> = PrimitiveHandle<typeof slider, V>
 
 const parts = createParts(slider, {
   root: "div",
@@ -47,7 +47,7 @@ function Thumb<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>
 
 export const Slider = {
   primitive: slider,
-  make: <V extends number | number[] = number>(options?: SliderOptions<V>) =>
+  make: <V extends number | number[] = number>(options?: PrimitiveInit<SliderOptions<V>>) =>
     makePrimitive<typeof slider, V>(slider, options),
   ...parts,
   Thumb,
