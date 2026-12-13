@@ -1,6 +1,6 @@
 import { defineConfig } from "vite-plus"
-import { routerPlugin } from "effect-router/vite"
-import { devtoolsBridge } from "effect-router-devtools/vite"
+import { routerPlugin } from "adeptus/vite"
+import { devtoolsBridge } from "adeptus-devtools/vite"
 import { orbitLivePlugin } from "./src/live/server"
 
 export default defineConfig(({ command, mode }) => ({

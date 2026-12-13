@@ -1,6 +1,6 @@
 import { Effect, Option } from "effect"
-import { Page } from "effect-router/web"
-import { SegmentedControl } from "effect-router-ui"
+import { Page } from "adeptus/web"
+import { SegmentedControl } from "adeptus-ui"
 import { Controls, type Metric } from "./controls"
 import { vehicle } from "./data"
 import { icon } from "./graphics"

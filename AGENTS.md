@@ -15,4 +15,4 @@ source in `node_modules/effect/src`.
 
 ## Workspace
 
-The framework lives in `packages/effect-router`. Applications in `examples/` import its public package exports. Use the project-local Vite+ CLI and keep its configuration in `vite.config.ts`. The matching toolchain reference ships in `node_modules/vite-plus/docs/`.
+The framework lives in `packages/adeptus`. Applications in `examples/` import its public package exports. Use the project-local Vite+ CLI and keep its configuration in `vite.config.ts`. The matching toolchain reference ships in `node_modules/vite-plus/docs/`.

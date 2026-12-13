@@ -35,8 +35,8 @@ async function pageFor(t, path='/', beforeOpen) {
   const page=await browser.newPage({ reducedMotion:'reduce' }); t.after(()=>page.close());
   const history=[]
   await page.addInitScript(mode=>{
-    localStorage.setItem('effect-router:commit',mode)
-    localStorage.setItem('effect-router:storage','memory')
+    localStorage.setItem('adeptus:commit',mode)
+    localStorage.setItem('adeptus:storage','memory')
   },mode)
   if(beforeOpen) await beforeOpen(page)
   await page.goto(base+path,{waitUntil:'domcontentloaded'})
@@ -229,7 +229,7 @@ test('a queued view-transition update cannot clear the next navigation pending s
   await p.waitForFunction(()=>!!window.atFirstCommit)
   await pause(220)
   const actual=await state(p)
-  const evidence=await p.evaluate(()=>({first:window.atFirstCommit,trace:window.navTrace,vt:!!document.querySelector('style[data-effect-router-motion]')}))
+  const evidence=await p.evaluate(()=>({first:window.atFirstCommit,trace:window.navTrace,vt:!!document.querySelector('style[data-adeptus-motion]')}))
   assert.ok(evidence.vt,'The real document transition was not enabled')
   assert.equal(actual.pending?.href,B,JSON.stringify({actual,...evidence}))
   await p.waitForFunction(B=>navProbe.state().screen.href===B,B)

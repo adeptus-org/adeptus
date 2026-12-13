@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
-import { Query } from "effect-router"
-import { withFetchOptions } from "effect-router/http"
+import { Query } from "adeptus"
+import { withFetchOptions } from "adeptus/http"
 import { failure, featuredMarkets, Market, MarketError, MarketId, MarketStats, Trade } from "./market"
 
 import { MarketList, MarketDetail, MarketTrades, marketStatsTag } from "./data"
@@ -14,7 +14,7 @@ const request = Effect.fn("Coinbase.get")(
   function*<A>(path: string, schema: Schema.Codec<A, unknown>, ctx: Query.Fetch) {
     const client = HttpClient.withScope(yield* HttpClient.HttpClient)
     const response = yield* withFetchOptions(ctx, client.get(productsUrl + path, {
-      headers: { "user-agent": "EffectRouter-Market/0.1" },
+      headers: { "user-agent": "Adeptus-Market/0.1" },
     })).pipe(Effect.mapError(networkError))
     yield* HttpClientResponse.filterStatusOk(response).pipe(
       Effect.mapError(() => failure("http", `Coinbase respondió con HTTP ${response.status}.`, response.status)),

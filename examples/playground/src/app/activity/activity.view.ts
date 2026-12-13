@@ -1,4 +1,4 @@
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import { backLink, heading } from "../ui/template"
 import { activity } from "./routes"
 

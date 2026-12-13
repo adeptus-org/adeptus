@@ -1,0 +1,28 @@
+{
+  "name": "trail-notes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "src",
+    "index.html",
+    "tsconfig.json",
+    "adeptus-0.1.0.tgz"
+  ],
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "adeptus": "file:./adeptus-0.1.0.tgz",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0",
+    "@types/node": "^24.12.0"
+  }
+}

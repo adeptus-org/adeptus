@@ -1,11 +1,11 @@
 import { Effect, Layer, Option } from "effect"
-import { Session } from "effect-router"
-import { escapeAttribute, escapeText } from "effect-router/renderer"
-import { DocumentShell, ServerRouter } from "effect-router/server"
+import { Session } from "adeptus"
+import { escapeAttribute, escapeText } from "adeptus/renderer"
+import { DocumentShell, ServerRouter } from "adeptus/server"
 import { app } from "./app"
 import { articles } from "./articles"
 import { articleHref, headFor } from "./paths"
-import * as Templates from "effect-router/renderer/template"
+import * as Templates from "adeptus/renderer/template"
 
 export const pagePaths = ["/", ...articles.map(({ slug }) => articleHref(slug))]
 
@@ -23,7 +23,9 @@ export function render(request: Request, template: string) {
       const shell = template
         .replace("<!--docs-title-->", () => escapeText(head.title))
         .replace("__DOCS_DESCRIPTION__", () => escapeAttribute(head.description))
-      return yield* handle(request).pipe(Effect.provide(Layer.mergeAll(Session.anonymous, DocumentShell.layer(shell), Templates.layer)))
+      return yield* handle(request).pipe(
+        Effect.provide(Layer.mergeAll(Session.anonymous, DocumentShell.layer(shell), Templates.layer)),
+      )
     }),
   )
 }

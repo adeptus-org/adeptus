@@ -1,6 +1,6 @@
-import * as Cache from "effect-router/cache"
-import { Devtools } from "effect-router-devtools"
-import { start } from "effect-router/web"
+import * as Cache from "adeptus/cache"
+import { Devtools } from "adeptus-devtools"
+import { start } from "adeptus/web"
 import { app } from "./app"
 import { weatherClient } from "./data"
 

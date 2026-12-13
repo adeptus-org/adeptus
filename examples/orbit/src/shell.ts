@@ -1,5 +1,5 @@
 import { Boolean as Bool, Effect } from "effect"
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import { OrbitLive } from "./live"
 import { icon, utc, type Icon } from "./graphics"
 import { cacheLab, monitor, operations, shell, streaming } from "./routes"

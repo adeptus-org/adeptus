@@ -97,10 +97,10 @@ async function exercise(engine, address) {
     await page.goBack()
     await selected("aura")
     if (!production) {
-      const inspector = page.locator("[data-effect-router-devtools]")
+      const inspector = page.locator("[data-adeptus-devtools]")
       await inspector.locator(".launcher").first().click()
       await inspector.getByRole("button", { name: "Pick", exact: true }).click()
-      await waitFor(page, "[data-effect-router-picker]")
+      await waitFor(page, "[data-adeptus-picker]")
       await page.locator('.sat-row[data-id="aura"] strong').click()
       const detail = inspector.locator(".xray-card")
       await detail.getByText('Explicit key "aura"', { exact: true }).waitFor()

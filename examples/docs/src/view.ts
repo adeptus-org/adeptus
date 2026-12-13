@@ -1,6 +1,8 @@
-import type { Page } from "effect-router/web"
-import type { Child } from "effect-router/renderer/template"
+import type { Page } from "adeptus/web"
+import type { Child } from "adeptus/renderer/template"
 import { articles, type Article } from "./articles"
+import { groups } from "./article-model"
+import trailSource from "./trail.ts?raw"
 import { articleHref } from "./paths"
 
 type El = Page.TemplateUI["el"]
@@ -13,10 +15,25 @@ const icons: Record<string, string> = {
   actions: "forms",
   "server-rendering": "server",
   "api-reference": "api",
+  concepts: "book",
+  examples: "overview",
+  components: "components",
+  devtools: "terminal",
+  ui: "ui",
+  cache: "cache",
+  errors: "alert",
+  http: "globe",
+  testing: "check",
+  sessions: "user",
+  deployment: "launch",
 }
 
-const groups = ["Start here", "Guides", "Reference"] as const
-const groupLabels = { "Start here": "Getting started", Guides: "Core guides", Reference: "Reference" }
+const groupLabels = {
+  "Start here": "Getting started",
+  Guides: "Guides",
+  Production: "Production",
+  Reference: "Reference",
+}
 
 function icon(el: El, name: string) {
   return el("span", { class: "icon", style: `--icon:url('/icons.svg#${name}')`, "aria-hidden": "true" })
@@ -65,19 +82,26 @@ function header(el: El, current: string) {
     { class: "masthead" },
     el(
       "a",
-      { class: "wordmark", href: "/", "aria-label": "Effect Router overview" },
-      el("img", { src: "/mark.svg", alt: "", width: 30, height: 30 }),
-      "Effect Router",
+      { class: "wordmark", href: "/", "aria-label": "Adeptus overview" },
+      el("img", { src: "/adeptus.svg", alt: "Adeptus", width: 144, height: 40 }),
     ),
     el(
       "nav",
       { class: "top-nav", "aria-label": "Main" },
-      el("a", { href: "/", class: current === "api-reference" ? "" : "selected" }, "Documentation"),
+      el(
+        "a",
+        {
+          href: articleHref("quick-start"),
+          class: ["overview", "examples", "api-reference"].includes(current) ? "" : "selected",
+        },
+        "Documentation",
+      ),
       el(
         "a",
         { href: articleHref("api-reference"), class: current === "api-reference" ? "selected" : "" },
         "API reference",
       ),
+      el("a", { href: articleHref("examples"), class: current === "examples" ? "selected" : "" }, "Examples"),
     ),
     el(
       "div",
@@ -166,7 +190,7 @@ function shell(el: El, slug: string, title: string, group: string, ...content: C
           "div",
           { class: "version" },
           el("span", { class: "version-dot" }),
-          "effect-router",
+          "adeptus",
           el("span", { class: "version-number" }, "v0.1.0"),
         ),
       ),
@@ -195,9 +219,13 @@ function shell(el: El, slug: string, title: string, group: string, ...content: C
 }
 
 function inline(el: El, text: string): Child[] {
-  return text
-    .split(/(`[^`]+`)/)
-    .map((part) => (part.startsWith("`") && part.endsWith("`") ? el("code", {}, part.slice(1, -1)) : part))
+  return text.split(/(`[^`]+`|\[[^\]]+\]\((?:https:\/\/|\/)[^)\s]+\))/u).map((part) => {
+    if (part.startsWith("`") && part.endsWith("`")) return el("code", {}, part.slice(1, -1))
+    const link = /^\[([^\]]+)\]\(((?:https:\/\/|\/)[^)\s]+)\)$/u.exec(part)
+    if (!link) return part
+    const [, label, href] = link
+    return el("a", { href, download: href.startsWith("/downloads/") ? "" : undefined }, label)
+  })
 }
 
 function codeTokens(el: El, code: string) {
@@ -236,106 +264,124 @@ function codeBlock(el: El, file: string, code: string) {
   )
 }
 
-const sampleRoute = `import { Effect, Schema } from "effect"
-import { Route } from "effect-router"
-
-export const project = Route.define({
-  id: "project",
-  params: Schema.Struct({ id: Schema.String }),
-  load: ({ params }) => Effect.succeed({ id: params.id }),
-})`
-
-const guideCards = [
-  {
-    slug: "routes",
-    icon: "routes",
-    title: "Route definitions",
-    text: "Map URLs to typed parameters and nested route trees.",
-  },
-  {
-    slug: "data-loading",
-    icon: "data",
-    title: "Data loading",
-    text: "Load route data with Effect and share cached queries.",
-  },
-  {
-    slug: "navigation",
-    icon: "navigation",
-    title: "Navigation",
-    text: "Build typed links and control when the next page appears.",
-  },
+const collections = [
+  { title: "Getting started", icon: "book", links: ["quick-start", "concepts", "routes"] },
+  { title: "Building your app", icon: "components", links: ["data-loading", "actions", "components"] },
+  { title: "Going to production", icon: "launch", links: ["server-rendering", "testing", "deployment"] },
 ]
 
 export function overview(el: El) {
-  return shell(
-    el,
-    "overview",
-    "Overview",
-    "Getting started",
+  return el(
+    "div",
+    { class: "landing" },
+    el("a", { class: "skip-link", href: "#content" }, "Skip to content"),
+    header(el, "overview"),
     el(
-      "section",
-      { class: "hero" },
-      el("div", { class: "hero-grid", "aria-hidden": "true" }),
-      el("img", { class: "hero-art", src: "/route-field.webp", alt: "", fetchpriority: "high" }),
+      "main",
+      { id: "content", tabindex: -1 },
       el(
-        "div",
-        { class: "hero-copy" },
-        el("div", { class: "hero-label" }, el("span", { class: "signal" }), "Framework documentation"),
-        el("h1", { tabindex: -1, "data-router-focus": true }, "Effect Router"),
-        el(
-          "p",
-          {},
-          "A full-stack router for TypeScript. Define typed routes, load data with Effect, and render on the server or in the browser.",
-        ),
+        "section",
+        { class: "hero" },
+        el("img", {
+          class: "hero-art",
+          src: "/observatory.webp",
+          alt: "",
+          width: 1774,
+          height: 887,
+          fetchpriority: "high",
+        }),
         el(
           "div",
-          { class: "hero-actions" },
-          el("a", { class: "button-primary", href: articleHref("quick-start") }, "Quick start", icon(el, "arrow")),
+          { class: "hero-copy" },
+          el("div", { class: "hero-label" }, el("span", {}, "Adeptus"), "v0.1.0"),
           el(
-            "a",
-            { class: "button-secondary", href: articleHref("api-reference") },
-            "API reference",
-            icon(el, "chevron"),
+            "h1",
+            { tabindex: -1, "data-router-focus": true },
+            "Full-stack apps",
+            " ",
+            el("br", {}),
+            el("em", {}, "with Effect."),
+          ),
+          el(
+            "p",
+            {},
+            "Write routes, data loaders, and views in TypeScript. Render the first page on the server and keep navigating in the browser.",
+          ),
+          el(
+            "div",
+            { class: "hero-actions" },
+            el("a", { class: "button-primary", href: articleHref("quick-start") }, "Get started", icon(el, "arrow")),
+            el("a", { class: "button-secondary", href: "#try" }, icon(el, "terminal"), "Try a route"),
           ),
         ),
       ),
-      el("div", { class: "figure-caption" }, el("span", { class: "plot-line" }), "Route topology"),
-    ),
-    el(
-      "section",
-      { class: "guide-index", id: "guides" },
-      el("h2", {}, "Core guides"),
       el(
         "div",
-        { class: "guide-grid" },
-        ...guideCards.map((card) =>
+        { class: "home-content" },
+        el(
+          "nav",
+          { class: "collections", "aria-label": "Featured guides" },
+          ...collections.map(({ title, icon: symbol, links }) =>
+            el(
+              "section",
+              {},
+              el("h2", {}, icon(el, symbol), title),
+              ...links.map((slug) =>
+                el("a", { href: articleHref(slug) }, articles.find((a) => a.slug === slug)!.title, icon(el, "arrow")),
+              ),
+            ),
+          ),
+        ),
+        el(
+          "section",
+          { class: "route-demo", id: "try" },
           el(
-            "a",
-            { class: "guide-card", href: articleHref(card.slug) },
+            "div",
+            { class: "demo-controls" },
+            el("h2", {}, "Try a route"),
+            el(
+              "p",
+              { class: "enhanced" },
+              "Edit the address to see how ",
+              el("code", {}, "tree.match"),
+              " decodes a path and its search parameters. Try a different trail name or switch the view.",
+            ),
             el(
               "div",
-              { class: "card-top" },
-              el("span", { class: "topic-icon" }, icon(el, card.icon)),
-              icon(el, "arrow"),
+              { class: "enhanced" },
+              el("label", { for: "trail-url" }, "URL path"),
+              el("input", {
+                type: "text",
+                id: "trail-url",
+                value: "/trails/Calima?view=map",
+                spellcheck: false,
+                autocomplete: "off",
+              }),
+              el(
+                "div",
+                { class: "samples" },
+                ...[
+                  ["Map", "/trails/Calima?view=map"],
+                  ["Notes", "/trails/Tatacoa?view=notes"],
+                  ["Invalid", "/trails/Calima?view=list"],
+                  ["No match", "/places/Calima"],
+                ].map(([label, path]) => el("button", { type: "button", "data-trail": path }, label)),
+              ),
+              el("output", { for: "trail-url", id: "trail-result", "aria-live": "polite" }),
             ),
-            el("h3", {}, card.title),
-            el("p", {}, card.text),
+            el("a", { class: "learn", href: articleHref("routes") }, "Read the routing guide", icon(el, "arrow")),
           ),
+          codeBlock(el, "trail.ts", trailSource.trim()),
+        ),
+        el(
+          "footer",
+          {},
+          el("a", { href: "/" }, el("img", { src: "/mark.svg", width: 30, height: 30, alt: "" }), "Adeptus"),
+          el("a", { href: articleHref("examples") + "#docs" }, "Built with Adeptus", icon(el, "arrow")),
         ),
       ),
     ),
-    el(
-      "section",
-      { class: "route-example" },
-      el(
-        "div",
-        { class: "example-heading" },
-        el("h2", {}, "Anatomy of a route"),
-        el("a", { href: articleHref("routes") }, "Route definitions", icon(el, "arrow")),
-      ),
-      el("p", {}, "A route gives its inputs a schema and its data a loader. The route tree assigns it a URL."),
-      codeBlock(el, "routes.ts", sampleRoute),
-    ),
+    searchDialog(el),
   )
 }
 
@@ -371,7 +417,7 @@ export function articlePage(el: El, article: Article) {
           el(
             "section",
             { id: section.id, class: "doc-section" },
-            el("h2", {}, section.title),
+            el("h2", {}, el("a", { href: `#${section.id}` }, section.title)),
             ...section.body.split(/\n\s*\n/).map((paragraph) => el("p", {}, ...inline(el, paragraph))),
             ...(section.code ? [codeBlock(el, section.file ?? "TypeScript", section.code)] : []),
           ),

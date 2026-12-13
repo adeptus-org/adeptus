@@ -1,0 +1,210 @@
+// Run after npm run build:docs. All navigation and downloads stay on the local preview.
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { mkdtemp, readdir, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { chromium, webkit } from "playwright"
+import { preview } from "vite-plus"
+
+const root = fileURLToPath(new URL("../../examples/docs/", import.meta.url))
+const entries = await readdir(root + "dist/docs", { withFileTypes: true })
+const routes = ["/", ...entries.filter((entry) => entry.isDirectory()).map(({ name }) => "/docs/" + name)]
+const missing = "/docs/no-such-guide"
+
+async function readDocuments(browser, baseURL, javaScriptEnabled) {
+  const page = await browser.newPage({ baseURL, javaScriptEnabled })
+  const errors = []
+  page.on("pageerror", (error) => errors.push([page.url(), error.message]))
+  const documents = new Map()
+  for (const route of [...routes, missing]) {
+    const response = await page.goto(route)
+    assert.equal(response.status(), route === missing ? 404 : 200, route)
+    if (javaScriptEnabled) await page.locator("html[data-enhanced]").waitFor({ timeout: 8000 })
+    const documentInfo = await page.evaluate(() => ({
+      headings: Array.from(document.querySelectorAll("h1"), (el) => el.textContent.trim()),
+      ids: Array.from(document.querySelectorAll("[id]"), (el) => el.id),
+      urls: Array.from(
+        document.querySelectorAll("a[href], link[href], img[src], script[src]"),
+        (el) => el.href ?? el.src,
+      ),
+    }))
+    const { ids, headings } = documentInfo
+    assert.equal(headings.length, 1, route + " must have one heading")
+    assert.ok(headings[0], route + " needs a heading")
+    assert.equal(new Set(ids).size, ids.length, route + " has duplicate IDs")
+    if (route === missing) assert.match(headings[0], /page not found/i)
+    documents.set(route, documentInfo)
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      const overflow = await page.evaluate(async () => {
+        await document.fonts.ready
+        return document.documentElement.scrollWidth - document.documentElement.clientWidth
+      })
+      assert.ok(overflow <= 0, `${route} overflows by ${overflow}px at ${width}px (JS enabled: ${javaScriptEnabled})`)
+    }
+  }
+  await page.close()
+  assert.deepEqual(errors, [])
+  return documents
+}
+
+async function checkLinks(documents, baseURL) {
+  const files = new Set()
+  const linked = new Set()
+  const { origin } = new URL(baseURL)
+  for (const [source, { urls }] of documents) {
+    for (const href of urls) {
+      const url = new URL(href)
+      if (url.origin !== origin) continue
+      const path = url.pathname.replace(/\/$/, "") || "/"
+      if (path === source || routes.includes(path)) {
+        if (path !== source && source !== missing) linked.add(path)
+        const fragment = decodeURIComponent(url.hash.slice(1))
+        if (fragment) assert.ok(documents.get(path).ids.includes(fragment), `${source} links to missing ${href}`)
+      } else {
+        assert.ok(!path.startsWith("/docs/"), `${source} links to unknown page ${href}`)
+        files.add(href)
+      }
+    }
+  }
+  for (const route of routes.slice(1)) assert.ok(linked.has(route), "Unlinked guide " + route)
+  const downloads = new Set()
+  for (const href of files) {
+    const response = await fetch(href, { redirect: "error" })
+    assert.equal(response.status, 200, href)
+    const path = new URL(href).pathname
+    if (path.startsWith("/downloads/")) {
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      assert.deepEqual(bytes.slice(0, 2), Uint8Array.of(0x1f, 0x8b), "Expected gzip archive at " + path)
+      downloads.add(path)
+    } else await response.body?.cancel()
+  }
+  const archives = (await readdir(root + "dist/downloads")).filter((name) => name.endsWith(".tgz"))
+  assert.ok(archives.length > 0, "No downloadable packages found")
+  for (const name of archives) assert.ok(downloads.has("/downloads/" + name), "Unlinked download " + name)
+  console.log(`Checked ${documents.size} documents and ${files.size} local files including ${downloads.size} downloads`)
+}
+
+async function checkNavigation(browser, baseURL, documents) {
+  const page = await browser.newPage({ baseURL })
+  page.setDefaultTimeout(8000)
+  const errors = []
+  page.on("pageerror", (error) => errors.push(error.message))
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text())
+  })
+  const ready = async (target) => {
+    await page.waitForURL(new URL(target, baseURL).href)
+    const title = documents.get(target.split("#")[0]).headings[0]
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor()
+  }
+  const search = async (query, target) => {
+    await page.keyboard.press("Control+k")
+    const input = page.locator("#search-input")
+    await input.fill(query)
+    await input.press("Enter")
+    await ready(target)
+    await page.locator("#doc-search").waitFor({ state: "hidden" })
+  }
+
+  await page.goto("/")
+  await page.locator("html[data-enhanced]").waitFor()
+  const result = page.locator("#trail-result")
+  await page.locator("#trail-url").fill("/trails/Rio?view=map")
+  assert.match(await result.textContent(), /name = Rio.*view = map/)
+  await page.getByRole("button", { name: "Invalid", exact: true }).click()
+  assert.match(await result.textContent(), /^Invalid/)
+  await page.getByRole("button", { name: "No match", exact: true }).click()
+  assert.match(await result.textContent(), /^NotFound/)
+  const documentRequests = []
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) documentRequests.push(request.url())
+  })
+  const quickStart = "/docs/quick-start"
+  const section = "/docs/components#keyed-list"
+  await search("Quick start", quickStart)
+  const download = page.waitForEvent("download")
+  await page.getByRole("link", { name: "Download the starter" }).click()
+  assert.match((await download).suggestedFilename(), /^trail-notes-.*\.tgz$/)
+  await search("Keep votes when the order changes", section)
+  await page.waitForFunction(() => {
+    const heading = document.querySelector("#keyed-list h2")
+    const y = heading?.getBoundingClientRect().top
+    return y >= 0 && y < innerHeight
+  })
+  await page.goBack()
+  await ready(quickStart)
+  await page.goForward()
+  await ready(section)
+  assert.deepEqual(documentRequests, [], "Search and history should keep the current document")
+  assert.deepEqual(errors, [])
+}
+
+// Exercise the archive a reader downloads outside any workspace resolution.
+async function checkStarter() {
+  const directory = await mkdtemp(join(tmpdir(), "adeptus-quick-start-"))
+  try {
+    const downloads = join(root, "dist/downloads")
+    const starter = (await readdir(downloads)).find((file) => /^trail-notes-.*\.tgz$/.test(file))
+    assert.ok(starter, "Missing starter archive")
+    execFileSync("tar", ["-xzf", join(downloads, starter), "--strip-components=1"], { cwd: directory })
+    const npm = (...args) => execFileSync("npm", args, { cwd: directory, stdio: "inherit" })
+    npm("install", "--prefer-offline", "--no-fund", "--no-audit")
+    npm("run", "typecheck")
+    npm("run", "build")
+    const app = await preview({
+      root: directory,
+      configFile: false,
+      preview: { host: "127.0.0.1", port: 0 },
+      logLevel: "error",
+    })
+    try {
+      for (const engine of [chromium, webkit]) {
+        const browser = await engine.launch()
+        try {
+          const page = await browser.newPage({ baseURL: app.resolvedUrls.local[0] })
+          page.setDefaultTimeout(8000)
+          await page.goto("/")
+          await page.getByRole("link", { name: "Calima" }).click()
+          await page.waitForURL("**/trails/Calima")
+          const detail = page.getByRole("heading", { name: "Notes for Calima" })
+          await detail.waitFor()
+          await page.reload()
+          await detail.waitFor()
+          await page.goBack()
+          await page.getByRole("heading", { name: "Trail notes" }).waitFor()
+          console.log(engine.name(), "passed the standalone quick start")
+        } finally {
+          await browser.close()
+        }
+      }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+const server = await preview({ root, preview: { host: "127.0.0.1", port: 0 }, logLevel: "error" })
+try {
+  const baseURL = server.resolvedUrls.local[0]
+  for (const engine of [chromium, webkit]) {
+    const browser = await engine.launch()
+    try {
+      const documents = await readDocuments(browser, baseURL, false)
+      if (engine === chromium) await checkLinks(documents, baseURL)
+      await readDocuments(browser, baseURL, true)
+      await checkNavigation(browser, baseURL, documents)
+      console.log(engine.name(), "passed static pages, 404, responsive layout, search and history")
+    } finally {
+      await browser.close()
+    }
+  }
+} finally {
+  await server.close()
+}
+
+await checkStarter()

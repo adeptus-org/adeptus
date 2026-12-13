@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Route, Router } from "effect-router"
+import { Route, Router } from "adeptus"
 import { MarketDetail, MarketId, MarketList, MarketTrades } from "./data"
 
 const params = Schema.Struct({ id: MarketId })

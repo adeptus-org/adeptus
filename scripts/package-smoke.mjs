@@ -9,12 +9,12 @@ import { fileURLToPath } from "node:url"
 import { examples, runPackagedDemo } from "./packaged-demo.mjs"
 
 const require = createRequire(import.meta.url)
-const framework = fileURLToPath(new URL("../packages/effect-router/", import.meta.url))
+const framework = fileURLToPath(new URL("../packages/adeptus/", import.meta.url))
 const manifest = JSON.parse(await readFile(join(framework, "package.json"), "utf8"))
 const workspace = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"))
 const vp = join(dirname(require.resolve("vite-plus/package.json")), "bin/vp")
 const tsc = join(dirname(require.resolve("typescript/package.json")), "bin/tsc")
-const sandbox = await mkdtemp(join(tmpdir(), "effect-router-consumers-"))
+const sandbox = await mkdtemp(join(tmpdir(), "adeptus-consumers-"))
 const consumer = join(sandbox, "consumer")
 
 function node(cwd, ...args) {
@@ -42,13 +42,13 @@ try {
   const installed = join(consumer, "node_modules", manifest.name)
   assert.ok(!existsSync(join(installed, "src")), "the package is built JavaScript and declarations")
   const dist = join(installed, "dist")
-  assert.ok(!("./devtools" in manifest.exports), "the DevTools panel only ships in effect-router-devtools")
-  assert.ok(!existsSync(join(dist, "devtools.js")), "no retired DevTools entry ships in effect-router")
+  assert.ok(!("./devtools" in manifest.exports), "the DevTools panel only ships in adeptus-devtools")
+  assert.ok(!existsSync(join(dist, "devtools.js")), "no retired DevTools entry ships in adeptus")
   const chunks = (await readdir(dist, { recursive: true })).filter(name => name.endsWith(".js"))
   const sources = await Promise.all(chunks.map(name => readFile(join(dist, name), "utf8")))
   assert.ok(sources.some(source => /from\s*["']effect(?:["']|\/)/u.test(source)), "the generated JavaScript imports Effect")
   assert.ok(sources.every(source => !/["']effect\/ui(?:["']|\/)/u.test(source)), "the router operates independently of Effect UI")
-  const panelMarkers = ["data-effect-router-devtools", "data-effect-router-picker", "effect-router:devtools", "effect-router:event", "PopoutClaim"]
+  const panelMarkers = ["data-adeptus-devtools", "data-adeptus-picker", "adeptus:devtools", "adeptus:event", "PopoutClaim"]
   for (const marker of panelMarkers) {
     assert.ok(sources.every(source => !source.includes(marker)), `the framework excludes the DevTools implementation (${marker})`)
   }
@@ -103,7 +103,7 @@ try {
   // Build in peer order, once per QA run. The standalone router consumer above
   // must still work without either of these optional packages.
   const siblings = {}
-  for (const name of ["effect-router-ui", "effect-router-devtools"]) {
+  for (const name of ["adeptus-ui", "adeptus-devtools"]) {
     const destination = join(sandbox, name)
     const archive = await pack(join(dirname(framework), name), destination)
     siblings[name] = join(destination, archive)

@@ -1,4 +1,4 @@
-import { Route } from "effect-router"
+import { Route } from "adeptus"
 import { InboxOf } from "./queries"
 
 /** The inbox of whoever is signed in (the panel switches Alice and Bob). Its query's

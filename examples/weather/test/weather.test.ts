@@ -1,6 +1,6 @@
 import { Effect, Fiber, SubscriptionRef } from "effect"
 import { TestClock } from "effect/testing"
-import { Store } from "effect-router/advanced"
+import { Store } from "adeptus/advanced"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -9,7 +9,7 @@ import { weatherReads } from "../src/data.server"
 import { render } from "../src/entry.server"
 import { CityControls, ShellControls } from "../src/controls"
 import { CityStudio, WeatherPrefs } from "../src/services"
-import { resolvePart } from "effect-router-ui"
+import { resolvePart } from "adeptus-ui"
 
 const template = readFileSync(resolve(import.meta.dirname, "../index.html"), "utf8")
 afterEach(() => vi.unstubAllGlobals())

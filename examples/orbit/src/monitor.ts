@@ -1,5 +1,5 @@
 import { Boolean as Bool } from "effect"
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import type { Pass } from "./data"
 import { Fleet } from "./fleet"
 import { icon, utc } from "./graphics"

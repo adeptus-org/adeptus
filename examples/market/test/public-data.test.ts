@@ -5,9 +5,9 @@ import { TestClock } from "effect/testing"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { MarketDetail, MarketFeed, MarketList, MarketTrades } from "../src/data"
 import { fetchList, marketReads, MarketById, StatsByMarket } from "../src/data.server"
-import { Store } from "effect-router/advanced"
+import { Store } from "adeptus/advanced"
 import { marketIds, product, stats, trade } from "./support/coinbase"
-import * as Cache from "effect-router/cache"
+import * as Cache from "adeptus/cache"
 
 afterEach(() => vi.unstubAllGlobals())
 const id = "BTC-USD"
@@ -60,7 +60,7 @@ describe("REST público", () => {
     expect(list.map((m) => m.id)).toEqual(marketIds)
     expect(fetch).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/products" }), expect.objectContaining({
       credentials: "omit", signal: expect.any(AbortSignal),
-      headers: { "user-agent": "EffectRouter-Market/0.1" },
+      headers: { "user-agent": "Adeptus-Market/0.1" },
     }))
     expect(fetch.mock.calls[0][1]?.cache).toBe(expected)
     expect(respond).toHaveBeenCalledWith(response.headers)

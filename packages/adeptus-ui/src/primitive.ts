@@ -1,0 +1,308 @@
+import type { Attrs, Part, Primitive, PropsOf, SlotName, StateOf, TypesOf } from "@ui-sdk/core"
+import {
+  attrs as partAttrs,
+  commit as commitPart,
+  handlers as partHandlers,
+  partState,
+  present as isPresent,
+  ref as coreRef,
+  takeOwnId,
+  yieldToAuthor,
+} from "@ui-sdk/core/renderer"
+import { Effect, Option } from "effect"
+import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "adeptus/renderer/template"
+import { Page } from "adeptus/web"
+import { handoff, type PrimitiveHandle } from "./handle"
+export { makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
+
+type Attr = string | number | boolean
+type ElementEvents = NonNullable<Attributes["on"]>
+
+/** Module-level `Page.ref` binding a primitive `Part` to its mounted DOM element. */
+const bindPartRef = Page.ref<HTMLElement, { readonly part: Part }>()(
+  (element, { part }) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const attach = coreRef(part, { by: "framework", attaches: "all" })
+        attach(element)
+        return attach
+      }),
+      (attach) => Effect.sync(() => attach(null)),
+    ),
+)
+
+// The renderer compares definition by identity and captures field-by-field.
+// Preserve the author's captures and keep the combined definition stable until
+// either the SDK part or the author definition changes.
+const bindings = new WeakMap<Part, WeakMap<object, object>>()
+
+const partRef = <E extends HTMLElement, CN>(
+  part: Part,
+  author: RefBinding<E, CN> | undefined,
+  commit: (() => void) | undefined,
+): RefBinding<E, CN> => {
+  const sdk = bindPartRef({ part })
+  return Option.match(Option.fromUndefinedOr(author), {
+    onNone: () => Option.match(Option.fromUndefinedOr(commit), {
+      onNone: () => sdk,
+      onSome: publish => ({ ...sdk, commit: publish }),
+    }),
+    onSome: bound => {
+      const byAuthor = bindings.get(part) ?? new WeakMap<object, object>()
+      const definition = byAuthor.get(bound.definition) ?? {}
+      bindings.set(part, byAuthor)
+      byAuthor.set(bound.definition, definition)
+      return {
+        _tag: "RefBinding",
+        definition,
+        capture: bound.capture,
+        commit: element => {
+          commit?.()
+          bound.commit?.(element)
+        },
+        run: (element, tools, signal) =>
+          Effect.andThen(sdk.run(element, tools, signal), () => bound.run(element, tools, signal)),
+      }
+    },
+  })
+}
+
+const combineStyle = (coreStyle: string | undefined, userStyle: unknown): string | undefined => {
+  const user = typeof userStyle === "string" ? userStyle.trim() : undefined
+  if (!coreStyle) return user
+  if (!user) return coreStyle
+  const sep = coreStyle.endsWith(";") ? " " : "; "
+  return `${coreStyle}${sep}${user}`
+}
+
+const combineClass = (coreClass: string | undefined, userClass: unknown): string | undefined => {
+  const user = typeof userClass === "string" ? userClass.trim() : undefined
+  if (!coreClass) return user
+  if (!user) return coreClass
+  return `${coreClass} ${user}`
+}
+
+const mergeHandlers = (
+  part: Part,
+  userOn: ElementEvents | undefined,
+): ElementEvents => {
+  const core = partHandlers(part)
+  const merged: Record<string, (event: Event) => void | Effect.Effect<unknown>> = {}
+  if (userOn) {
+    for (const [type, handler] of Object.entries(userOn)) {
+      // Dispatch preserves the same event name as the narrower DOM listener.
+      if (handler) merged[type] = handler as (event: Event) => void | Effect.Effect<unknown>
+    }
+  }
+  for (const [type, coreHandler] of Object.entries(core)) {
+    if (!coreHandler) continue
+    const userHandler = merged[type]
+    if (!userHandler) {
+      merged[type] = (event) => {
+        coreHandler(event)
+      }
+    } else {
+      merged[type] = (event) => {
+        const result = userHandler(event)
+        if (!event.defaultPrevented) coreHandler(event)
+        return result
+      }
+    }
+  }
+  return merged
+}
+
+const mergeAttributes = <E extends HTMLElement, CN>(
+  { part, props, commit }: ReturnType<typeof resolve>,
+  userAttrs: Attributes<E, CN> = {},
+): Attributes<E, CN> => {
+  takeOwnId(part, typeof userAttrs.id === "string" ? userAttrs.id : undefined)
+
+  const rawCore: Attrs = yieldToAuthor(
+    partAttrs(part, props),
+    (name) => userAttrs[name] !== undefined,
+    (name) => userAttrs[name],
+  )
+  return {
+    ...rawCore,
+    ...userAttrs,
+    style: combineStyle(rawCore.style, userAttrs.style),
+    class: combineClass(rawCore.class, userAttrs.class),
+    on: mergeHandlers(part, userAttrs.on),
+    ref: partRef(part, userAttrs.ref, commit),
+  }
+}
+
+type SlotArgs<P extends Primitive, S extends SlotName<P>> = {} extends PropsOf<P, S>
+  ? [slotProps?: PropsOf<P, S>]
+  : [slotProps: PropsOf<P, S>]
+
+type SlotPart<P extends Primitive, S extends SlotName<P>> = Part<
+  TypesOf<P>["state"], TypesOf<P>["api"], PropsOf<P, S>
+>
+
+const resolve = (handle: PrimitiveHandle<Primitive>, slot: string, slotProps: unknown) => {
+  const publish = handle[handoff]
+  const props = slotProps ?? {}
+  const part = handle.instance.part(slot, props, publish !== undefined)
+  const commit = publish && (() => {
+    commitPart(part, props)
+    publish()
+  })
+  return { part, props, present: isPresent(part, props), commit }
+}
+
+/** Resolves a slot `Part` and checks presence.
+ * For an optional SDK feature, call `handle.instance.use(feature)` before
+ * resolving its slots, as the built-in Tabs wrapper does for the indicator. */
+export const resolvePart = <P extends Primitive, S extends SlotName<P>>(
+  handle: PrimitiveHandle<P>,
+  slot: S,
+  ...args: SlotArgs<P, NoInfer<S>>
+): { readonly part: SlotPart<P, S>; readonly present: boolean } => resolve(handle, slot, args[0])
+
+/** Reads the state that the primitive declares for this slot. */
+export const readPartState = <P extends Primitive, S extends SlotName<P>>(
+  handle: PrimitiveHandle<P>,
+  slot: S,
+  ...args: SlotArgs<P, NoInfer<S>>
+): StateOf<P, S> => {
+  const { part, props } = resolve(handle, slot, args[0])
+  return partState(part, props)
+}
+
+type Children = ReadonlyArray<Child<unknown, unknown>>
+type PartConfig<P extends Primitive, S extends SlotName<P>, T extends HtmlTag, CN> =
+  { readonly tag: T } & PartCallOptions<T, PropsOf<P, S>, CN>
+
+/** Renders a primitive slot as a `TemplateElement`. */
+export const partEl = <
+  P extends Primitive,
+  S extends SlotName<P>,
+  T extends HtmlTag,
+  CN = never,
+  const C extends Children = Children,
+>(
+  ui: Page.TemplateUI,
+  handle: PrimitiveHandle<P>,
+  slot: S,
+  config: PartConfig<P, NoInfer<S>, T, CN>,
+  ...children: C
+): TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
+  const slotPart = resolve(handle, slot, config.slotProps)
+  return ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children)
+}
+
+/** Renders a primitive slot only when `present(part)` is true. */
+export const whenPart = <
+  P extends Primitive,
+  S extends SlotName<P>,
+  T extends HtmlTag,
+  CN = never,
+  const C extends Children = Children,
+>(
+  ui: Page.TemplateUI,
+  handle: PrimitiveHandle<P>,
+  slot: S,
+  config: PartConfig<P, NoInfer<S>, T, CN>,
+  ...children: C
+): TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
+  const slotPart = resolve(handle, slot, config.slotProps)
+  return ui.when(slotPart.present, () => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children))
+}
+
+// `createParts` factory --------------------------------------------------------------
+
+export type HtmlTag = keyof HTMLElementTagNameMap
+
+export type SlotSpec =
+  | HtmlTag
+  | {
+    readonly tag: HtmlTag
+    readonly optional?: boolean
+    readonly defaultAttrs?: Record<string, Attr>
+  }
+
+type SlotTagOf<S extends SlotSpec> = S extends HtmlTag ? S : S extends { readonly tag: infer T extends HtmlTag } ? T : never
+type IsOptionalSlot<S extends SlotSpec> = S extends { readonly optional: true } ? true : false
+
+type PascalCase<S extends string> = S extends `${infer Head}-${infer Tail}`
+  ? `${Capitalize<Head>}${PascalCase<Tail>}`
+  : Capitalize<S>
+
+export type PartCallOptions<T extends HtmlTag, Props = Record<string, unknown>, CN = never> =
+  & { readonly attrs?: Attributes<HTMLElementTagNameMap[T], CN> }
+  & ({} extends Props ? { readonly slotProps?: Props } : { readonly slotProps: Props })
+
+type PartArguments<T extends HtmlTag, Props, CN, C extends Children> = {} extends Props
+  ? [options?: PartCallOptions<T, Props, CN>, ...children: C]
+  : [options: PartCallOptions<T, Props, CN>, ...children: C]
+
+export type RequiredPartFn<P extends Primitive, T extends HtmlTag, S extends SlotName<P> = SlotName<P>> = <
+  CN = never,
+  const C extends Children = Children,
+>(
+  ui: Page.TemplateUI,
+  handle: PrimitiveHandle<P>,
+  ...args: PartArguments<T, PropsOf<P, S>, CN, C>
+) => TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
+
+export type OptionalPartFn<P extends Primitive, T extends HtmlTag, S extends SlotName<P> = SlotName<P>> = <
+  CN = never,
+  const C extends Children = Children,
+>(
+  ui: Page.TemplateUI,
+  handle: PrimitiveHandle<P>,
+  ...args: PartArguments<T, PropsOf<P, S>, CN, C>
+) => TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
+
+export type PartsMap<P extends Primitive, S extends Readonly<Record<string, SlotSpec>>> = {
+  readonly [K in keyof S & SlotName<P> as PascalCase<K>]: IsOptionalSlot<S[K]> extends true
+    ? OptionalPartFn<P, SlotTagOf<S[K]>, K>
+    : RequiredPartFn<P, SlotTagOf<S[K]>, K>
+}
+
+const toPascal = (slot: string): string =>
+  slot
+    .split("-")
+    .map((part) => (part.length > 0 ? part[0].toUpperCase() + part.slice(1) : ""))
+    .join("")
+
+/**
+ * Generates typed, white-label PascalCase part builders from any headless primitive
+ * and a slot-to-HTML-tag map.
+ */
+export function createParts<
+  P extends Primitive,
+  const S extends Readonly<Record<string, SlotSpec>>,
+>(
+  _primitive: P,
+  slots: S & Record<Exclude<keyof S, SlotName<P>>, never>,
+): PartsMap<P, S> {
+  const parts: Record<string, unknown> = {}
+
+  for (const [slotName, spec] of Object.entries(slots)) {
+    const tag = typeof spec === "string" ? spec : spec.tag
+    const optional = typeof spec === "object" && spec.optional === true
+    const defaultAttrs = typeof spec === "object" ? spec.defaultAttrs : undefined
+
+    const fn = (
+      ui: Page.TemplateUI,
+      handle: PrimitiveHandle<Primitive>,
+      options?: PartCallOptions<HtmlTag, object, unknown>,
+      ...children: ReadonlyArray<Child<unknown, unknown>>
+    ) => {
+      const attrs = defaultAttrs
+        ? { ...defaultAttrs, ...options?.attrs }
+        : options?.attrs
+      const config = { tag, slotProps: options?.slotProps, attrs }
+      return optional ? whenPart(ui, handle, slotName, config, ...children) : partEl(ui, handle, slotName, config, ...children)
+    }
+
+    parts[toPascal(slotName)] = fn
+  }
+
+  // Object.entries erases the association between each literal slot, its
+  // PascalCase key and its tag. The loop above builds exactly that mapping.
+  return Object.freeze(parts) as PartsMap<P, S>
+}

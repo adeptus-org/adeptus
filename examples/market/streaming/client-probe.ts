@@ -4,8 +4,8 @@ import { MarketTrades } from "../src/data"
 import type { Trade } from "../src/market"
 import { detail } from "../src/routes"
 import { units, usd, utc } from "../src/ui"
-import { ServerPayload } from "effect-router/server"
-import type { App, RoutesOfApp } from "effect-router/web"
+import { ServerPayload } from "adeptus/server"
+import type { App, RoutesOfApp } from "adeptus/web"
 
 const readPayload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))
 const readTrades = Schema.decodeUnknownSync(MarketTrades.success)

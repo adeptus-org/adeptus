@@ -2,7 +2,7 @@
 // query, and the page's actions change it optimistically. Every action's run and
 // every load of the total waits for the test (`RouterApp.settle`).
 import { Effect, Schema } from "effect"
-import { Query, Route } from "../../packages/effect-router/src"
+import { Query, Route } from "../../packages/adeptus/src"
 import type { AnyTree, holder } from "./app"
 
 export interface Server { total: number }

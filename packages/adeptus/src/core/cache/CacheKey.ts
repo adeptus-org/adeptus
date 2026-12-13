@@ -1,0 +1,66 @@
+import { Effect, Schema } from "effect"
+import { cacheFailureOwner, cacheOwner } from "./CacheContract"
+import type { Codec, ReadOptions } from "./CacheContract"
+
+/** Internal capabilities, intentionally absent from the public package exports. */
+export { cacheFailureOwner, cacheOwner }
+export const decodeBase: unique symbol = Symbol("adeptus/cache/decode")
+export const dataKeyOfMatch: unique symbol = Symbol("adeptus/route/dataKey")
+
+export class InvalidCacheWrite extends Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
+  key: Schema.String,
+  issue: Schema.String,
+}) {}
+
+/** A cache entry's runtime evidence stays with its key all the way to a typed mutation. */
+export class CacheKey<in out A> {
+  private constructor(
+    readonly name: string,
+    owner: object,
+    readonly schema: Schema.Codec<unknown, unknown> | undefined,
+    private readonly decode: (value: unknown) => Effect.Effect<A>,
+  ) { this[cacheOwner] = owner }
+
+  readonly [cacheOwner]: object
+
+  static fromSchema<S extends Schema.Codec<unknown, unknown>>(name: string, schema: S): CacheKey<S["Type"]> {
+    const decode = Schema.decodeUnknownEffect(Schema.toType(schema))
+    return new CacheKey(name, schema.ast, schema, (value) =>
+      decode(value).pipe(Effect.catch((issue) => Effect.die(new InvalidCacheWrite({ key: name, issue: issue.message })))))
+  }
+
+  /** A loader without a codec owns its entries exclusively; its descriptor witnesses A. */
+  static fromRoute(name: string, descriptor: object): CacheKey<unknown> {
+    return new CacheKey(name, descriptor, undefined, Effect.succeed)
+  }
+
+  [decodeBase](owner: object | undefined, value: unknown): Effect.Effect<A> {
+    return owner === this[cacheOwner] ? this.decode(value) : Effect.die(contractMismatch(this.name))
+  }
+
+  toString(): string { return this.name }
+}
+
+export const key = CacheKey.fromSchema
+export const routeKey = CacheKey.fromRoute
+
+export const contractMismatch = (name: string) =>
+  new InvalidCacheWrite({ key: name, issue: "This name is already in use with a different cache contract. Routes sharing data must use the same data schema." })
+
+// For a cache of one's own (the `Cache` port): what a key and a read carry, read
+// without the symbols the router writes them with, and a value checked against them.
+
+/** The contract a key's value is held under: who owns its name, and its codec when it
+ * has one (a route's own data has none). */
+export const contractOf = <A>(key: CacheKey<A>): { readonly owner: object; readonly schema: Codec | undefined } =>
+  ({ owner: key[cacheOwner], schema: key.schema })
+
+/** The owner a read claims for its key: its reader's, else its schema's. */
+export const ownerOfRead = (options: ReadOptions): object | undefined => options[cacheOwner] ?? options.schema?.ast
+
+/** A value written by `key`, as the type it promises: checked against the owner the
+ * cache holds the key's name under (the one its first reader claimed, `claim`), and
+ * decoded by its schema. A different owner or a value that does not decode is a defect
+ * (`InvalidCacheWrite`): what `set` and `update` of a cache take as their input. */
+export const decodeWith = <A>(key: CacheKey<A>, owner: object | undefined, value: unknown): Effect.Effect<A> =>
+  key[decodeBase](owner, value)

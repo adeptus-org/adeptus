@@ -1,5 +1,5 @@
 ---------------------------- MODULE DataCache ----------------------------
-(* One key of the Store (packages/effect-router/src/core/Store.ts), its loads in the FiberMap,
+(* One key of the Store (packages/adeptus/src/core/Store.ts), its loads in the FiberMap,
    and the actions that change it optimistically (Router.ts, `runAction`).
 
    The server's value is a count, `srv`: each action applied there adds one,
@@ -48,7 +48,7 @@
          everystate -config specs/DataCache_before.cfg specs/DataCache.tla          (before the fixes: fails ShownNotAhead)
          everystate -config specs/DataCache_before_expire.cfg specs/DataCache.tla   (before, only ExpiredIsLoadedAgain: fails)
          everystate -config specs/DataCache_before_goesback.cfg specs/DataCache.tla (before, only BaseNeverGoesBack: fails)
-   Read against effect-router at f70e42d, and the fixes in the commit after b5fa23f. *)
+   Read against adeptus at f70e42d, and the fixes in the commit after b5fa23f. *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS

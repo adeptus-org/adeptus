@@ -1,7 +1,7 @@
-# Tear models for effect-router
+# Tear models for adeptus
 
 Model tests ([tear](https://github.com/anomalyco/tear)) that drive the real router
-(`packages/effect-router/src`, working tree as is) over a memory history. Every load
+(`packages/adeptus/src`, working tree as is) over a memory history. Every load
 and action run waits on a gate the test opens (`support/app.ts`, `holder`), so the
 order in which loads and actions end is tear's seeded choice, and a failure replays
 exactly from its `tpbt1_` token.

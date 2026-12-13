@@ -1,6 +1,6 @@
 import { bindings, defineConfig, exports } from "cf/config"
 
-const name = "effect-router-supply-api"
+const name = "adeptus-supply-api"
 
 export default defineConfig({
   worker: {

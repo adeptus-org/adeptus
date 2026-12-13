@@ -1,4 +1,4 @@
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import { CacheLab } from "./cache/view"
 import { cacheLab } from "./routes"
 import { heading } from "./shell"

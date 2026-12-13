@@ -1,4 +1,4 @@
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import { backLink, heading, skeleton } from "../ui/template"
 
 export const activityLoadingView = Page.screen((_, { el }) => el("section", {}, backLink(el),

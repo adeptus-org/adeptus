@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
-import { PublicConfig } from "effect-router/web"
+import { PublicConfig } from "adeptus/web"
 import { Profile } from "../domain/data"
 
 /** Server-to-client public settings shipped inside the SSR payload. */

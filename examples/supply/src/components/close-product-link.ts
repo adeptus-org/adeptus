@@ -1,5 +1,5 @@
 import { Option } from "effect"
-import { Navigator, Page, RouterStatus } from "effect-router/web"
+import { Navigator, Page, RouterStatus } from "adeptus/web"
 
 /** The catalogs a product is opened from. */
 const catalogPath = /^\/(?:$|(?:collections|categories)\/|(?:stickers|search)$)/

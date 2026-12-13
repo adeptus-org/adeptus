@@ -1,8 +1,10 @@
+import { Effect } from "effect"
+import { tree } from "./trail"
 import { articles } from "./articles"
 import { articleHref } from "./paths"
 
 const pages = [
-  { title: "Overview", href: "/", context: "Getting started", text: "Introduction to Effect Router", sections: [] },
+  { title: "Overview", href: "/", context: "Getting started", text: "Introduction to Adeptus", sections: [] },
   ...articles.map((article) => ({
     title: article.title,
     href: articleHref(article.slug),
@@ -86,7 +88,31 @@ async function copyCode(button: HTMLButtonElement) {
   }, 2000)
 }
 
+export function updateTrail() {
+  const input = document.querySelector<HTMLInputElement>("#trail-url")
+  const output = document.querySelector<HTMLOutputElement>("#trail-result")
+  if (!input || !output) return
+  const path = input.value.trim()
+  const url = URL.parse(path, location.origin)
+  if (!url || !path.startsWith("/") || url.origin !== location.origin) {
+    output.value = "Enter a local path starting with /"
+    return
+  }
+  const match = Effect.runSync(tree.match(url))
+  switch (match._tag) {
+    case "Matched":
+      output.value = `Matched · ${match.routeId}\nname = ${match.params.name}   view = ${match.search.view}`
+      break
+    case "Invalid":
+      output.value = "Invalid · Use ?view=map or ?view=notes"
+      break
+    case "NotFound":
+      output.value = "NotFound · Try /trails/Calima?view=map"
+  }
+}
+
 export function startInteractions() {
+  updateTrail()
   document.documentElement.dataset.enhanced = ""
   document.documentElement.toggleAttribute("data-apple-keyboard", /Mac|iPhone|iPad/.test(navigator.platform))
   const controller = new AbortController()
@@ -100,7 +126,12 @@ export function startInteractions() {
       const menu = document.querySelector<HTMLDetailsElement>(".mobile-nav[open]")
       if (menu && (!menu.contains(event.target) || event.target.closest("a"))) menu.open = false
 
-      if (event.target.closest("[data-search-open]") && dialog) {
+      const sample = event.target.closest<HTMLButtonElement>("[data-trail]")
+      const input = document.querySelector<HTMLInputElement>("#trail-url")
+      if (sample && input) {
+        input.value = sample.dataset.trail ?? ""
+        updateTrail()
+      } else if (event.target.closest("[data-search-open]") && dialog) {
         openSearch(dialog)
       } else if (
         dialog?.open &&
@@ -111,7 +142,7 @@ export function startInteractions() {
         const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark"
         document.documentElement.dataset.theme = theme
         try {
-          localStorage.setItem("effect-router-docs-theme", theme)
+          localStorage.setItem("adeptus-docs-theme", theme)
         } catch {
           /* Storage is optional. */
         }
@@ -127,7 +158,9 @@ export function startInteractions() {
     "input",
     (event) => {
       const input = event.target
-      if (!(input instanceof HTMLInputElement) || input.id !== "search-input") return
+      if (!(input instanceof HTMLInputElement)) return
+      if (input.id === "trail-url") return updateTrail()
+      if (input.id !== "search-input") return
       const dialog = input.closest("dialog")
       if (dialog) showResults(dialog, input.value)
     },

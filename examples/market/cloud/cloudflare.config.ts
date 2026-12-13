@@ -2,7 +2,7 @@ import { defineConfig } from "cf/config"
 
 export default defineConfig({
   worker: {
-    name: "effect-router-market",
+    name: "adeptus-market",
     entrypoint: "./worker.ts",
     compatibilityDate: "2026-12-09",
     workersDev: true,

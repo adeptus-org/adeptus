@@ -1,6 +1,6 @@
 import { Effect, Fiber, Layer } from "effect"
-import { WebRouter } from "effect-router/web"
-import { Devtools } from "effect-router-devtools"
+import { WebRouter } from "adeptus/web"
+import { Devtools } from "adeptus-devtools"
 import { app } from "./app/app"
 import { ClientServices } from "./app/services"
 import { SignedIn, userFromCookie } from "./app/session"
@@ -24,14 +24,14 @@ const AppLive = WebRouter.layer(app, {
   hydrate: true,
   onScreen: (view) => {
     const title = view.querySelector("h1")
-    if (title) document.title = `${title.textContent} · Effect Router`
+    if (title) document.title = `${title.textContent} · Adeptus`
   },
 }).pipe(
   // In development, the router's devtools: what it does, and what each change redraws.
   Layer.provide(import.meta.env.DEV ? Devtools.layer({ root: "#view", bridge: import.meta.hot }) : Layer.empty),
   Layer.provide(ClientServices),
   Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer)),
-  // The cache is a Layer of `effect-router/cache`, chosen in the panel; without one
+  // The cache is a Layer of `adeptus/cache`, chosen in the panel; without one
   // the router keeps nothing.
   Layer.provideMerge(WebRouter.platform({ cache, navigationMode })),
 )

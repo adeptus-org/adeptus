@@ -1,9 +1,9 @@
 import { Context, Effect, Layer, Match, Option } from "effect"
 import { HttpRouter } from "effect/http"
-import { Session } from "effect-router"
-import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server"
-import { queryRoute } from "effect-router/server/http"
-import * as Templates from "effect-router/renderer/template"
+import { Session } from "adeptus"
+import { DocumentShell, ServerActions, ServerRouter } from "adeptus/server"
+import { queryRoute } from "adeptus/server/http"
+import * as Templates from "adeptus/renderer/template"
 import { app, MyProfile, profile, profileRead, rename, tree } from "./account.ts"
 
 export interface Account {

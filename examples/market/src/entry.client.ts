@@ -1,5 +1,5 @@
-import * as Cache from "effect-router/cache"
-import { NavigationUnsupported, start } from "effect-router/web"
+import * as Cache from "adeptus/cache"
+import { NavigationUnsupported, start } from "adeptus/web"
 import { marketClient } from "./data"
 import { app } from "./app"
 
@@ -10,7 +10,7 @@ const mounted = start(app, {
   provide: marketClient,
   onScreen(view) {
     const title = view.querySelector("h1")?.textContent
-    if (title) document.title = `${title} · Effect Router`
+    if (title) document.title = `${title} · Adeptus`
   },
 })
 mounted.then(() => {
@@ -42,7 +42,7 @@ mounted.then(() => {
     return
   }
   view.setAttribute("role", "alert")
-  view.textContent = error instanceof Error ? error.message : "No se pudo iniciar Effect Router."
+  view.textContent = error instanceof Error ? error.message : "No se pudo iniciar Adeptus."
 })
 if (import.meta.hot) {
   import.meta.hot.accept()

@@ -1,4 +1,4 @@
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import { type Packet, type Scenario } from "./data"
 import { icon, type Icon, utc } from "./graphics"
 import { streaming } from "./routes"

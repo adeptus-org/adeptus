@@ -1,6 +1,6 @@
-import { Devtools } from "effect-router-devtools"
-import * as Cache from "effect-router/cache"
-import { start } from "effect-router/web"
+import { Devtools } from "adeptus-devtools"
+import * as Cache from "adeptus/cache"
+import { start } from "adeptus/web"
 import { app } from "./app"
 import { client } from "./data"
 

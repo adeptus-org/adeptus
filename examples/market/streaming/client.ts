@@ -2,9 +2,9 @@ import { Effect } from "effect"
 import { marketClient } from "../src/data"
 import { app } from "../src/app"
 import { detail } from "../src/routes"
-import { start } from "effect-router/web"
+import { start } from "adeptus/web"
 import { notify, observeMarket } from "./client-probe"
-import * as Cache from "effect-router/cache"
+import * as Cache from "adeptus/cache"
 
 async function mountClient() {
   const root = document.querySelector<HTMLElement>("#view")

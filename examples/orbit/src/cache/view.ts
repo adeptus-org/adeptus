@@ -1,5 +1,5 @@
 import { Boolean as Bool, Effect, Option, Schema } from "effect"
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import { icon } from "../graphics"
 import { Language, Mode, Policy, ProxyMode, Target, policies } from "./catalog"
 import { initial, run, type Model, type Settings } from "./client"

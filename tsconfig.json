@@ -1,5 +1,5 @@
 {
-  "extends": "./packages/effect-router/tsconfig.json",
+  "extends": "./packages/adeptus/tsconfig.json",
   "compilerOptions": { "noEmit": true },
   "include": ["vite.config.ts"]
 }

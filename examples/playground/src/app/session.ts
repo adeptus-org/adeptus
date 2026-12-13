@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
-import { Session } from "effect-router"
+import { Session } from "adeptus"
 
 /** Who is signed in to the demo: Alice or Bob. The app's session, which the router
  * follows (Session.fromRef) and the fake API reads as its cookie. */

@@ -77,7 +77,7 @@ try {
   await server.listen()
   const address = server.resolvedUrls.local[0]
   const rpc = async (name, args = {}, expectError = false) => {
-    const response = await request(new URL("/__effect_router/mcp", address), {
+    const response = await request(new URL("/__adeptus/mcp", address), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
@@ -109,7 +109,7 @@ try {
   }
   const data = []
   const p = await open("/city/zurich", data)
-  const dt = p.locator("[data-effect-router-devtools]")
+  const dt = p.locator("[data-adeptus-devtools]")
   assert.equal(await dt.count(), 1)
   if (nativeWebMcp) {
     const names = await p.evaluate(async () => {
@@ -128,7 +128,7 @@ try {
     console.log("Native WebMCP registered the four read-only tools and returned a linked trace")
   }
   const legacy = await p.evaluate(() => performance.getEntriesByType("resource")
-    .filter(e => e.name.includes("/effect-router/dist/devtools/")).map(e => e.name))
+    .filter(e => e.name.includes("/adeptus/dist/devtools/")).map(e => e.name))
   assert.deepEqual(legacy, [], "Core must not load a second panel")
   const click = selector => dt.locator(selector).first().click()
   const trace = async (args = {}) => await rpc("get_trace", args)
@@ -180,7 +180,7 @@ try {
   await click(".launcher")
   await dt.getByText("Wait for view fiber", { exact: true }).first().waitFor({ state: "attached" })
   const firstStep = '[title="First step"]'
-  const past = p.locator("[data-effect-router-past]")
+  const past = p.locator("[data-adeptus-past]")
   for (let i = 0; i < 3; i++) {
     await click(firstStep)
     await past.locator('.tabs-shell[data-active-tab="hourly"]').waitFor()
@@ -311,7 +311,7 @@ try {
   }
   const selectElement = async (target, activate) => {
     const pick = await toggleFromPanel("Pick")
-    const overlay = p.locator("[data-effect-router-picker]")
+    const overlay = p.locator("[data-adeptus-picker]")
     await overlay.waitFor({ state: "attached" })
     await p.bringToFront()
     await activate(target)
@@ -321,7 +321,7 @@ try {
   }
   await selectElement(p.locator("#view h1.hero-city"), el => el.click())
   await until(() => selectedAncestor.allTextContents(), names => names[0] === "AtmosphericStage")
-  const highlight = p.locator("[data-effect-router-highlight]")
+  const highlight = p.locator("[data-adeptus-highlight]")
   const expectHighlight = (name, preview) => until(
     () => highlight.evaluateAll(nodes => nodes.map(node => ({
       name: node.shadowRoot.querySelector(".tip strong").textContent,
@@ -363,12 +363,12 @@ try {
   await until(() => selectedAncestor.allTextContents(), names => names[0] === "AtmosphericStage")
   assert.equal(await inspectorScroll.evaluate(el => el.scrollTop), 0)
   const pick = await toggleFromPanel("Pick")
-  await p.locator("[data-effect-router-picker]").waitFor({ state: "attached" })
+  await p.locator("[data-adeptus-picker]").waitFor({ state: "attached" })
   await p.keyboard.press("Escape")
-  await p.locator("[data-effect-router-picker]").waitFor({ state: "detached" })
+  await p.locator("[data-adeptus-picker]").waitFor({ state: "detached" })
   await until(() => pick.getAttribute("aria-pressed"), value => value === "false")
   const xray = await toggleFromPanel("X-Ray")
-  const overlay = p.locator("[data-effect-router-xray]")
+  const overlay = p.locator("[data-adeptus-xray]")
   await overlay.getByText("Close", { exact: true }).click()
   await overlay.waitFor({ state: "detached" })
   await until(() => xray.getAttribute("aria-pressed"), value => value === "false")
@@ -379,11 +379,11 @@ try {
   // The private Route.tree brand belongs to the module instance that created
   // the app. Resolve the handler and its services in that same SSR graph.
   const { Effect, Layer } = await server.ssrLoadModule("effect")
-  const { Session } = await server.ssrLoadModule("effect-router")
-  const Cache = await server.ssrLoadModule("effect-router/cache")
-  const Templates = await server.ssrLoadModule("effect-router/renderer/template")
-  const { DocumentShell, ServerRouter } = await server.ssrLoadModule("effect-router/server")
-  const Headless = await server.ssrLoadModule("effect-router-devtools/headless")
+  const { Session } = await server.ssrLoadModule("adeptus")
+  const Cache = await server.ssrLoadModule("adeptus/cache")
+  const Templates = await server.ssrLoadModule("adeptus/renderer/template")
+  const { DocumentShell, ServerRouter } = await server.ssrLoadModule("adeptus/server")
+  const Headless = await server.ssrLoadModule("adeptus-devtools/headless")
   const {app} = await server.ssrLoadModule("/src/app.ts")
   const {weatherReads} = await server.ssrLoadModule("/src/data.server.ts")
   const render = ServerRouter.handler(app, { cache: Cache.memory, requestLayer: () => weatherReads })
@@ -395,7 +395,7 @@ try {
   ))
   assert.match(html, /Zürich|Zúrich|Zurich|zurich/u)
   assert.deepEqual(deliveries, [])
-  const headless = await request(new URL("/__effect_router/devtools/runs?run=weather-test", address)).then(r => r.json())
+  const headless = await request(new URL("/__adeptus/devtools/runs?run=weather-test", address)).then(r => r.json())
   assert.ok(headless.events.some(e => e._tag === "LoaderEnded" && e.origin === "server" && e.route === "weather-city"))
   assert.ok(headless.events.every(e => !("data" in e) && !("fields" in e)))
   const viewer = await context.newPage()

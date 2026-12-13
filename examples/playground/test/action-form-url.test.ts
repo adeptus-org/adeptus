@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url"
 import { createServer } from "vite"
 import { chromium, webkit } from "playwright"
-import { startSsr } from "effect-router/vite"
+import { startSsr } from "adeptus/vite"
 import { expect, it } from "vite-plus/test"
 
 it("a deep-linked edit page reports its failed POST while preserving the URL and history", async () => {

@@ -1,4 +1,4 @@
-import { WebRouter } from "effect-router/web"
+import { WebRouter } from "adeptus/web"
 import { pages } from "./pages"
 import { AppRouter } from "./router"
 import { errorView, loadingView, notFoundView } from "./screens"

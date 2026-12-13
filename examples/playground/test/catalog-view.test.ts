@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Option, Schema } from "effect"
 import { expect, it } from "vite-plus/test"
-import type { Page, ViewTools } from "effect-router/web"
+import type { Page, ViewTools } from "adeptus/web"
 import { catalogView } from "../src/app/catalog/catalog.view"
 import { catalog } from "../src/app/catalog/routes"
-import { renderer as templateRenderer } from "effect-router/renderer/template"
+import { renderer as templateRenderer } from "adeptus/renderer/template"
 import { atlasId, ProjectId, type ProjectCard } from "../src/app/projects/domain"
 import { app } from "../src/app/app"
 import { project } from "../src/app/projects/routes"

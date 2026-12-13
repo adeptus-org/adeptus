@@ -5,6 +5,7 @@ import { cp, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 
 const require = createRequire(import.meta.url)
 const vp = join(dirname(require.resolve("vite-plus/package.json")), "bin/vp")
@@ -16,7 +17,7 @@ export const examples = [...demos, "weather", "orbit"]
 /** Install the selected archives as an external consumer, then run the example's own scripts. */
 export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, playwright } = {}) {
   assert.ok(examples.includes(name), `Unknown example: ${name}`)
-  const directory = await mkdtemp(join(tmpdir(), `effect-router-${name}-`))
+  const directory = await mkdtemp(join(tmpdir(), `adeptus-${name}-`))
   try {
     await cp(new URL(`../examples/${name}/`, import.meta.url), directory, {
       recursive: true,
@@ -24,7 +25,7 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
     })
     const pkgPath = join(directory, "package.json")
     const project = JSON.parse(await readFile(pkgPath, "utf8"))
-    assert.ok(project.dependencies["effect-router"], `${name} must declare effect-router`)
+    assert.ok(project.dependencies["adeptus"], `${name} must declare adeptus`)
     for (const script of scripts) assert.ok(project.scripts[script], `${name} has no ${script} script`)
     // Test the same browser tooling as the workspace. A fresh install of a
     // moving range may resolve Playwright ahead of its matching core package.
@@ -32,11 +33,21 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
       project.devDependencies.playwright = playwright
     }
     const archives = new Map()
-    for (const [dependency, path] of Object.entries({ ...siblings, "effect-router": tarball })) {
+    const packages = { ...siblings, adeptus: tarball }
+    // A local deploy may only supply the core tarball. Pack the optional
+    // workspaces used by this app so npm never substitutes a registry copy.
+    for (const name of ["adeptus-ui", "adeptus-devtools"]) {
+      if (packages[name] || !Object.hasOwn(project.dependencies, name)) continue
+      const cwd = fileURLToPath(new URL(`../packages/${name}/`, import.meta.url))
+      const { version } = JSON.parse(await readFile(join(cwd, "package.json"), "utf8"))
+      execFileSync(process.execPath, [vp, "pm", "pack", "--pack-destination", directory], { cwd, stdio: "inherit" })
+      packages[name] = join(directory, name + "-" + version + ".tgz")
+    }
+    for (const [dependency, path] of Object.entries(packages)) {
       if (!Object.hasOwn(project.dependencies, dependency)) continue
       assert.ok(path.endsWith(".tgz"), `Expected a local .tgz package for ${dependency}`)
       const archive = await readFile(path)
-      const filename = dependency === "effect-router" ? "framework.tgz" : `${dependency}.tgz`
+      const filename = dependency === "adeptus" ? "framework.tgz" : `${dependency}.tgz`
       project.dependencies[dependency] = "file:" + filename
       archives.set(dependency, "sha512-" + createHash("sha512").update(archive).digest("base64"))
       await writeFile(join(directory, filename), archive)
@@ -80,7 +91,7 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
 if (import.meta.main) {
   const [name, tarball, ...extra] = process.argv.slice(2)
   if (!demos.includes(name) || !tarball || extra.length) {
-    console.error(`Usage: npm run deploy:demo -- <${demos.join("|")}> <path-to-effect-router.tgz>`)
+    console.error(`Usage: npm run deploy:demo -- <${demos.join("|")}> <path-to-adeptus.tgz>`)
     process.exitCode = 1
   } else {
     await runPackagedDemo(name, tarball, name === "supply" ? ["deploy:api", "deploy:storefront"] : ["deploy"])

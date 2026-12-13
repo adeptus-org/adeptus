@@ -1,4 +1,4 @@
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import type { about, faq, terms } from "../routes"
 import { CatalogFloor } from "./catalog.view"
 import { closeOnEscapeRef, fold, type El } from "./shared"

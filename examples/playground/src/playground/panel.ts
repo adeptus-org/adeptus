@@ -1,7 +1,7 @@
 import { Effect, FiberSet, Layer, Match, Option, Ref, Schema, SubscriptionRef } from "effect"
-import { Cache as CachePort, Loads, Navigation, Store } from "effect-router/advanced"
-import * as Cache from "effect-router/cache"
-import { BrowserNavigation, NavigationMode } from "effect-router/web"
+import { Cache as CachePort, Loads, Navigation, Store } from "adeptus/advanced"
+import * as Cache from "adeptus/cache"
+import { BrowserNavigation, NavigationMode } from "adeptus/web"
 import { atlasId, ProjectId } from "../app/projects/domain"
 import { ProjectById } from "../app/projects/queries"
 import { project } from "../app/projects/routes"
@@ -18,13 +18,13 @@ import { HoldAlice, NextScenario, Scenario } from "./api.fake"
 const kept = <A extends string>(key: string, schema: Schema.Codec<A>, otherwise: NoInfer<A>): A =>
   Option.getOrElse(Schema.decodeUnknownOption(schema)(localStorage.getItem(key)), () => otherwise)
 
-const PREFERENCE_KEY = "effect-router:commit"
+const PREFERENCE_KEY = "adeptus:commit"
 /** How the browser's history commits, as the panel chose it. */
 export const navigationMode: NavigationMode = kept(PREFERENCE_KEY, NavigationMode, "auto")
 
 // What the router's cache keeps: a router keeps nothing unless the app composes a
-// cache from `effect-router/cache`, and the panel chooses which.
-const STORAGE_KEY = "effect-router:storage"
+// cache from `adeptus/cache`, and the panel chooses which.
+const STORAGE_KEY = "adeptus:storage"
 const Storage = Schema.Literals(["none", "memory", "session", "local"])
 type Storage = typeof Storage.Type
 /** The cache the panel chose. */
@@ -116,7 +116,7 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   }
   listen($("#clear-storage"), "click", () => {
     for (const area of [sessionStorage, localStorage]) {
-      for (const key of Object.keys(area)) if (key.startsWith("effect-router") && key !== STORAGE_KEY && key !== PREFERENCE_KEY) area.removeItem(key)
+      for (const key of Object.keys(area)) if (key.startsWith("adeptus") && key !== STORAGE_KEY && key !== PREFERENCE_KEY) area.removeItem(key)
     }
     location.reload()
   })

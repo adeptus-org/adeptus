@@ -1,12 +1,12 @@
 import { Effect, Layer } from "effect"
-import { Session } from "effect-router"
-import * as Cache from "effect-router/cache"
+import { Session } from "adeptus"
+import * as Cache from "adeptus/cache"
 import { app } from "../src/app"
-import { DocumentShell, ServerRouter } from "effect-router/server"
+import { DocumentShell, ServerRouter } from "adeptus/server"
 import { fetchTrades, marketReads, marketReadsWith } from "../src/data.server"
 import { marketHttp } from "../src/http.server"
 import { fixture } from "./fixture"
-import * as Templates from "effect-router/renderer/template"
+import * as Templates from "adeptus/renderer/template"
 
 const reads = marketReads.pipe(Layer.provide(fixture))
 export const { handleRequest, dispose } = marketHttp(reads)

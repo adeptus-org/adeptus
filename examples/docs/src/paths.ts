@@ -1,12 +1,12 @@
 import { Effect, Schema } from "effect"
-import { Query, Route, Router } from "effect-router"
+import { Query, Route, Router } from "adeptus"
 import { Article } from "./article-model"
 import { articles } from "./articles"
 
 export const overviewHead = {
-  title: "Effect Router documentation",
+  title: "Adeptus · Full-stack TypeScript with Effect",
   description:
-    "Build a type-safe web application with Effect Router. Learn routing, data loading, actions, and server rendering.",
+    "Build a full-stack TypeScript app with Effect. Start with a working app, explore typed routes and queries, then add server rendering.",
 }
 
 const Overview = Query.define("docs/Overview", {
@@ -54,8 +54,8 @@ export class DocsRouter extends Router.Service<DocsRouter>()(
 export const articleHref = (slug: string) => DocsRouter.tree.href(articleRoute, { slug })
 
 const missingHead = {
-  title: "Page not found · Effect Router",
-  description: "Find a guide in the Effect Router documentation.",
+  title: "Page not found · Adeptus",
+  description: "Find a guide in the Adeptus documentation.",
 }
 
 export const headFor = Effect.fnUntraced(function* (url: URL) {
@@ -63,5 +63,5 @@ export const headFor = Effect.fnUntraced(function* (url: URL) {
   if (match._tag !== "Matched") return missingHead
   if (match.routeId === "overview") return overviewHead
   const article = articlesBySlug.get(match.params.slug)
-  return article ? { title: `${article.title} · Effect Router`, description: article.summary } : missingHead
+  return article ? { title: `${article.title} · Adeptus`, description: article.summary } : missingHead
 })

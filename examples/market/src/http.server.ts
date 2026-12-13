@@ -1,6 +1,6 @@
 import { Boolean as Bool, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { mount, queryRoute } from "effect-router/server/http"
+import { mount, queryRoute } from "adeptus/server/http"
 import { type MarketError, marketDetailEndpoint, marketListEndpoint, marketTradesEndpoint } from "./data"
 import type { marketReads } from "./data.server"
 

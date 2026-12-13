@@ -1,0 +1,158 @@
+import { Effect, Option } from "effect"
+import { describe, expect, it } from "vitest"
+import { NavigationId, ScreenId } from "adeptus"
+import type { Inspector, Journal } from "adeptus"
+import { analyzeSession } from "../src/Advisor"
+import { buildReproPack, decodeReproPack, InvalidReproPack, parseReproPack } from "../src/ReproPack"
+
+describe("DevTools Advisor (Screen 18)", () => {
+  it("flags slow loaders and defects without guessing what legacy draw timings did", () => {
+    const events: ReadonlyArray<Journal.RouterEvent> = [
+      { _tag: "NavigationStarted", seq: 1, at: 1000, navigation: 1 as never, href: "/city/tokyo", kind: "push", by: "user" },
+      { _tag: "LoaderEnded", seq: 2, at: 1260, route: "weather-city" as never, key: "query:weather/city:{\"slug\":\"tokyo\"}", outcome: "success", millis: 260 },
+      { _tag: "RenderPhaseRecorded", seq: 0, at: 1270, phase: "dom-patch", label: "weather-city", millis: 25 },
+      { _tag: "RenderPhaseRecorded", seq: 0, at: 1295, phase: "dom-patch", label: "weather-city", millis: 22 },
+      { _tag: "RenderPhaseRecorded", seq: 0, at: 1320, phase: "dom-patch", label: "weather-city", millis: 20 },
+      {
+        _tag: "LoaderEnded",
+        seq: 3,
+        at: 1340,
+        route: "weather-city" as never,
+        key: "query:weather/air:{\"slug\":\"tokyo\"}",
+        outcome: "failure",
+        millis: 15,
+        cause: [{ kind: "die", message: "TypeError: reading temp of undefined" }],
+      },
+    ]
+
+    const findings = analyzeSession(events, null)
+    expect(findings.some((f) => f.id.startsWith("slow-load:") && f.severity === "problem")).toBe(true)
+    expect(findings.some((f) => f.id.startsWith("multi-dom-patch:"))).toBe(false)
+    expect(findings.some((f) => f.gain.includes("8ms"))).toBe(false)
+    expect(findings.some((f) => f.id.startsWith("loader-failure:") && f.title.includes("defect"))).toBe(true)
+  })
+
+  const draw = {
+    _tag: "RenderPhaseRecorded", seq: 0, at: 1000, phase: "dom-patch", label: "weather-city",
+    plan: "update", screenId: ScreenId.make(2), navigation: NavigationId.make(1),
+    millis: 12, patches: 251, mutations: 0,
+  } as const
+
+  it("suggests investigating measured updates without promising a saving", () => {
+    const findings = analyzeSession([draw, { ...draw, at: 1020 }], null)
+    expect(findings).toHaveLength(1)
+    expect(findings[0]).toMatchObject({ severity: "suggestion", gain: "24ms measured" })
+    expect(findings[0]?.evidence).toContain("502 elements visited")
+    expect(findings[0]?.evidence).toContain("0 mutation records")
+  })
+
+  it("keeps navigations, screens, routes and real work separate", () => {
+    const events: ReadonlyArray<Journal.RouterEvent> = [
+      draw,
+      { ...draw, navigation: NavigationId.make(2) },
+      { ...draw, screenId: ScreenId.make(3) },
+      { ...draw, label: "weather-shell" },
+      { ...draw, plan: "watch" },
+      { ...draw, plan: "keep" },
+      { ...draw, plan: "adopt" },
+      { ...draw, plan: "mount" },
+      { ...draw, mutations: 1 },
+      { ...draw, patches: 0 },
+      { ...draw, millis: 0 },
+      { ...draw, origin: "server" },
+    ]
+    expect(analyzeSession(events, null)).toEqual([])
+  })
+
+  it("makes listener and ref work explicit when no mutation records were observed", () => {
+    const findings = analyzeSession([
+      { ...draw, listenerChanges: 2, refChanges: 0, cause: "resource" },
+      { ...draw, listenerChanges: 1, refChanges: 1, at: 1020, cause: "search" },
+    ], null)
+    expect(findings[0]?.detail).toContain("changed listeners or refs")
+    expect(findings[0]?.evidence).toEqual(expect.arrayContaining([
+      "3 listener changes", "1 ref change", "0 mutation records", "resource", "search",
+    ]))
+  })
+
+  it("counts only the two zero-mutation updates when useful resource deliveries alternate with them", () => {
+    const findings = analyzeSession([
+      { ...draw, at: 980, patches: 374, mutations: 22 },
+      draw,
+      { ...draw, at: 1020, patches: 291, mutations: 15 },
+      { ...draw, at: 1040 },
+    ], null)
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.title).toContain("2 updates")
+    expect(findings[0]?.evidence).toContain("502 elements visited")
+    expect(findings[0]?.gain).toBe("24ms measured")
+  })
+
+  it("returns empty findings when a navigation is clean", () => {
+    const events: ReadonlyArray<Journal.RouterEvent> = [
+      { _tag: "NavigationStarted", seq: 1, at: 1000, navigation: 1 as never, href: "/", kind: "push", by: "initial" },
+      { _tag: "CacheHit", seq: 2, at: 1002, route: "home" as never, key: "query:home:{}", stale: false },
+      { _tag: "NavigationEnded", seq: 3, at: 1008, navigation: 1 as never, outcome: "committed", screen: "Ready" },
+    ]
+    expect(analyzeSession(events, null)).toEqual([])
+  })
+
+  it("retains the recorded delay after a rule is cleared and never applies new rules retroactively", () => {
+    const events: ReadonlyArray<Journal.RouterEvent> = [
+      { _tag: "LoaderEnded", seq: 1, at: 1828, route: "weather-city", key: "query:weather/city:{\"slug\":\"tokyo\"}", outcome: "success", millis: 828, simulatedMillis: 800 },
+    ]
+    const snapshot: Inspector.RouterInspectionSnapshot = {
+      href: "/city/tokyo",
+      screen: "Ready",
+      levels: [],
+      cache: [],
+      rules: [{ id: "profile-network", target: "loader", match: "*", delayMillis: 800, enabled: true }],
+      held: [],
+      optimistic: [],
+    }
+
+    const findings = analyzeSession(events, null)
+    expect(findings).toHaveLength(1)
+    expect(findings[0]?.severity).toBe("suggestion")
+    expect(findings[0]?.detail).toContain("28ms")
+    expect(findings[0]?.detail).toContain("+800ms")
+    const actual: Journal.RouterEvent = { _tag: "LoaderEnded", seq: 2, at: 2030, route: "weather-city", key: "city", outcome: "success", millis: 260 }
+    expect(analyzeSession([actual], snapshot)[0]?.severity).toBe("problem")
+    expect(analyzeSession([...events, actual], snapshot)[0]?.targetSeq).toBe(2)
+  })
+})
+
+describe("ReproPack redaction and round-trip (Screen 20)", () => {
+  it("redacts sensitive fields and parses back cleanly", () => {
+    const events: ReadonlyArray<Journal.RouterEvent> = [
+      {
+        _tag: "LoaderEnded",
+        seq: 1,
+        at: 100,
+        route: "profile" as never,
+        key: "query:user:{}",
+        outcome: "success",
+        millis: 12,
+        data: { name: "Ada", email: "ada@example.com", nested: { token: "secret-123", password: "pw" } },
+      },
+    ]
+    const pack = buildReproPack({ events, snapshot: null, origin: "http://localhost:5173" })
+    const raw = JSON.stringify(pack)
+    expect(raw).not.toContain("ada@example.com")
+    expect(raw).not.toContain("secret-123")
+    expect(raw).toContain("[REDACTED]")
+    const parsed = parseReproPack(raw)
+    expect(Option.isSome(parsed)).toBe(true)
+    expect(Option.getOrThrow(parsed).events).toHaveLength(1)
+  })
+})
+
+it("rejects invalid recordings before replacing the current timeline", async () => {
+  const empty = buildReproPack({ events: [], snapshot: null, origin: "https://app.test" })
+  for (const raw of ["{", '{"version":1,"events":[null]}', ...[
+    { events: [null] }, { events: [{ _tag: "NavigationStarted" }] }, { rules: [{}] }, { version: 2 }, { cacheCount: -1 },
+  ].map(fields => JSON.stringify({ ...empty, ...fields }))]) {
+    expect(Option.isNone(parseReproPack(raw))).toBe(true)
+    expect(await Effect.runPromise(Effect.flip(decodeReproPack(raw)))).toBeInstanceOf(InvalidReproPack)
+  }
+})

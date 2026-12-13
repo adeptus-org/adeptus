@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { FormAction } from "effect-router"
+import { FormAction } from "adeptus"
 import { SupplyError } from "../api/client"
 import { Cart } from "../domain/data"
 

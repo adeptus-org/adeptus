@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import type { Market, MarketStats, Trade } from "./market"
 import { MarketTrades } from "./data"
 import { catalog, detail, live } from "./routes"
