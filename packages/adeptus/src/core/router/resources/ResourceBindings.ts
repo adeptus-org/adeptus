@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect"
+import { Boolean as Bool, Effect, Option } from "effect"
 import type { ScreenId } from "../../Ids"
 import type { Resource } from "../../route/Route"
 import { boundResource, sameQueryContract } from "../../query/RouteQuery"
@@ -25,7 +25,7 @@ export interface BindingUpdate {
 
 export const sameRead = (current: ResourceRead | undefined, next: ResourceRead) =>
   current?.key === next.key && Option.isSome(current.keyError) === Option.isSome(next.keyError) &&
-    sameQueryContract(current.asked.source.definition, next.asked.source.definition)
+    current.asked.delivery === next.asked.delivery && sameQueryContract(current.asked.source.definition, next.asked.source.definition)
 
 export const bindingPlan = ({ store, resourceRead, load }: {
   readonly store: Pick<StoreShape, "peek" | "retainWhile">
@@ -51,12 +51,20 @@ export const bindingPlan = ({ store, resourceRead, load }: {
           const shown = Option.filter(Option.fromUndefinedOr(part.resources[name]), () => same)
           return { name, read, same, held, shown: Option.getOrElse(shown, () => boundResource(read.asked, shownAs(held))) }
         })
-        const jobs = load ? rows.filter(({ read, same, held }) => force(read.key) || (!same && !isFresh(held))).map(({ name, read, held }) =>
-          load({ found, url, page, name, read }, force(read.key) || Option.isSome(held))) : []
-        if (owner.resources.size === rows.length && rows.every(({ same }) => same)) return { resources: part.resources, jobs }
-        owner.resources.clear()
-        for (const { name, read } of rows) owner.resources.set(name, read)
-        return { resources: Object.fromEntries(rows.map(({ name, shown }) => [name, shown])), jobs }
+        const jobs = Option.match(Option.fromUndefinedOr(load), {
+          onNone: () => [],
+          onSome: start => rows
+            .filter(({ read, same, held }) => force(read.key) || (!same && !isFresh(held)))
+            .map(({ name, read, held }) => start({ found, url, page, name, read }, force(read.key) || Option.isSome(held))),
+        })
+        return Bool.match(owner.resources.size === rows.length && rows.every(({ same }) => same), {
+          onTrue: () => ({ resources: part.resources, jobs }),
+          onFalse: () => {
+            owner.resources.clear()
+            for (const { name, read } of rows) owner.resources.set(name, read)
+            return { resources: Object.fromEntries(rows.map(({ name, shown }) => [name, shown])), jobs }
+          },
+        })
       },
     } satisfies BindingUpdate
   })

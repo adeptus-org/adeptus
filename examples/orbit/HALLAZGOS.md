@@ -1,23 +1,44 @@
 # Lo que reveló Órbita
 
-Las pruebas ejercitan las APIs públicas. Las siguientes propuestas para el framework y DevTools quedan separadas de la implementación de la aplicación.
+Las pruebas ejercitan las APIs públicas. El punto 1 incluye cambios verificados en el framework y DevTools. Los demás puntos conservan su estado de investigación.
 
-## 1. El servidor espera por un recurso que el cliente volverá a pedir
+## 1. Entrega inicial de recursos diferidos
 
-**Impacto alto.** En [Streaming](http://localhost:5180/streaming?mode=normal), Frecuencia tarda 1.820 ms y devuelve `no-store`. En [DocumentResponse.ts, líneas 126–140](../../packages/adeptus/src/server/document/DocumentResponse.ts#L126) primero se espera el resultado y luego se comprueba si se puede enviar. Se omite el parche y el navegador obtiene Frecuencia por HTTP. En Red lenta el retardo configurado para esa misma lectura es 5.100 ms.
+**Resuelto en el core y DevTools.** Anteriormente, en [Frecuencia rápida](http://localhost:5180/streaming?mode=reverse&run=3) el servidor terminaba de calcular Frecuencia a los 275 ms y descartaba el resultado por `no-store`. El cliente esperaba el fin del documento a los 1732 ms, iniciaba el GET a los 1739 ms y mostraba el dato a los 2013 ms. La traza indicaba `released` y sumaba un fallo aunque la petición terminara bien.
 
-[La comparación](test/render.mjs) observa el HTML original, las solicitudes del navegador y las tres tarjetas resueltas. En una ejecución local de Chromium en desarrollo obtuvimos estas cifras. Los tiempos parten del inicio de la navegación. El arranque de Vite, el navegador y la carga de la máquina afectan los valores.
+[La comparación](test/streaming.browser.mjs) mantiene las mismas latencias de 1650, 940 y 260 ms en Inclinación, Temperatura y Frecuencia. Verifica el trabajo del servidor, los parches del HTML original, las solicitudes, el DOM, la UI y el journal de DevTools por MCP. [Los recursos](src/timing/resources.ts) deciden si se inicia la lectura en el servidor y cómo se entrega. [La vista](src/streaming.ts) siempre declara las regiones en el mismo orden.
 
-| Modo | Primeros encabezados | Fin del documento | Tres sensores listos | Parches en el documento | Lecturas HTTP del cliente |
-| --- | ---: | ---: | ---: | --- | --- |
-| SSR | 27 ms | 1.857 ms | 4.177 ms | Inclinación y Temperatura | Frecuencia |
-| CSR | 41 ms | 46 ms | 3.414 ms | Ninguno | Misión y los tres sensores |
+| Frecuencia | Lecturas SSR + HTTP | Trama tardía | Primer DOM |
+| --- | --- | --- | ---: |
+| [no-store por defecto](http://localhost:5180/streaming?mode=reverse&run=3) | 1 + 1 | Omisión sin dato ni parche | 920 ms |
+| [Entrega única](http://localhost:5180/streaming?mode=once&run=3) | 1 + 0 | Parche y dato para esta visita | 271 ms |
+| [Solo cliente](http://localhost:5180/streaming?mode=client&run=3) | 0 + 1 | Sin reserva ni parche | 966 ms |
+| [8 s de vigencia](http://localhost:5180/streaming?mode=cacheable&run=3) | 1 + 0 | Parche y dato vigente | 306 ms |
+| [Vigencia cero](http://localhost:5180/streaming?mode=zero&run=3) | 1 + 1 | Parche y dato vencido al hidratar | 273 ms |
 
-La primera respuesta SSR permite ver la interfaz antes de que termine el documento. Una sola medición de tiempo total no permite elegir el mejor modo para otras páginas.
+Son muestras locales en Chromium con Vite en desarrollo. Las pruebas verifican resultados y orden relativo. La marca de DOM registra el primer dato observado, sin medir pintura. El tiempo del servidor y el del navegador tienen orígenes diferentes. El arranque de los módulos del cliente afecta al inicio del GET.
 
-**Efecto visible en DevTools.** En la misma URL, MCP mostró hidratación adoptada y la secuencia `LateEntrySettled(released)` para `orbit/spectrum`, seguida por `ResourceReadRecorded(network, success, storable=false)`. El cliente recibió un 200 y el botón de DevTools sumó un fallo. [ShippedReservations.ts, línea 168](../../packages/adeptus/src/core/router/firstscreen/ShippedReservations.ts#L168) libera una reserva que llegó al final del documento sin respuesta. [Rows.ts, línea 44](../../packages/adeptus-devtools/src/Rows.ts#L44) asigna la misma gravedad a todas las liberaciones. Para distinguir un descarte deliberado de un corte real, conviene exponer el motivo y correlacionarlo con el resultado de la lectura posterior. El comparador imprime ambas señales sin ocultar otros errores.
+### Qué política elegir
 
-**Propuesta.** Permitir declarar en un recurso diferido que su primera lectura corre en cliente. En ese modo SSR enviaría la región pendiente sin ejecutar su lectura ni retrasar el final del documento. Mantener el comportamiento actual cuando la política solo se conoce al recibir la respuesta. Añadir a la traza SSR un motivo de omisión y la duración de la lectura descartada. Preservar la restricción de almacenamiento y la revalidación de datos vencidos.
+- **`Route.query(Spectrum, args)`** equivale a `Route.query(Spectrum, args, { delivery: "auto" })`. Conserva el comportamiento habitual para datos almacenables. Si la respuesta indica `no-store`, [el servidor](../../packages/adeptus/src/server/document/LateRead.ts) envía el motivo sin exponer el valor. [El cliente](../../packages/adeptus/src/core/router/firstscreen/LateReservation.ts) libera solo esa clave. En la muestra, MCP indicó `omitted`, `reason: "no-store"` y `serverMillis: 263`. El navegador comenzó el GET a los 645 ms y terminó de recibir el documento a los 1662 ms. Esta vía conserva el coste de dos lecturas. Cuando Frecuencia es el sensor más lento, como en [Red lenta](http://localhost:5180/streaming?mode=slow), la primera lectura aún prolonga el documento.
+- **`Route.query(Spectrum, args, { delivery: "hydrate-no-store" })`** permite que un éxito `no-store` viaje en el documento privado. Todos los campos codificados quedan visibles en el HTML. Cada lector SSR de la clave debe autorizarlo y se conserva la restricción de `Schema.Redacted`. MCP muestra `arrived`, `once: true` y `ResourceReadRecorded(stream, success, storable=false)`. Las [pruebas de consumo](../../packages/adeptus/test/late-once.test.ts) y [remontaje](../../packages/adeptus/test/late-once.web.test.ts) cubren dos lectores, invalidación, una escritura más reciente, sesión, cancelación, historial y un segundo router. Al volver se consulta de nuevo.
+- **`Route.query(Spectrum, args, { delivery: "client" })`** deja pendiente la región y omite la lectura SSR. Es útil cuando el dato debe quedar fuera del HTML o se necesita una dependencia del navegador. No requiere el servicio para esta lectura en la capa de servidor. [Las pruebas de servidor](../../packages/adeptus/test/late-policy.test.ts) verifican el documento resultante, los permisos mixtos y los errores de codificación.
+
+### Qué se conserva
+
+Dos lecturas pueden ser correctas. Al retrasar el módulo cliente, tanto Entrega única como Vigencia cero mostraron el dato a los 274 ms. Solo Vigencia cero hizo otro GET, a los 2400 ms, porque `max-age=0, must-revalidate` ya exigía revalidación. Se conserva la [comprobación de vigencia](../../packages/adeptus/src/core/router/resources/Resources.ts) y la posibilidad de invalidar datos.
+
+Con [Aleatoria](http://localhost:5180/streaming?mode=random&run=3) se puede repetir una distribución de latencias. La posición en la vista no determina el orden de entrega.
+
+En DevTools, `get_trace` permite contrastar la reserva con la lectura posterior. `millis` mide la espera del cliente y `serverMillis` mide la lectura SSR. Los intervalos se pueden solapar. Una omisión deliberada por `no-store` es neutral. Los errores de codificación y los cortes sin respuesta siguen visibles. El panel de Órbita aporta marcas independientes de llegada del HTML y del DOM.
+
+### Qué compone hoy ui.stream
+
+[El renderer](../../packages/adeptus/src/renderer/template/Describe.ts#L106) protege el destino de cada parche. La prueba usa [plantillas reales y estados controlados](src/regions/index.ts), más [controles montados en navegador](test/regions.browser.mjs). La ruta activa solo monta alternativas válidas.
+
+- **Anidación.** [Anidadas](src/regions/nested.ts) acepta el primer dibujo en `Loading`. Tanto el escritor tardío como el dibujo con el padre listo devuelven `NestedRegion`, llegue antes o después el segundo recurso. Un parche del padre podría borrar el destino del hijo. Para consultas independientes funcionan [dos hermanas](src/regions/siblings.ts). Si la consulta hija depende de la respuesta del padre, esta prueba no resuelve esa dependencia. Antes de levantar la restricción hacen falta identidad y cancelación del hijo y una prueba que garantice que una respuesta temprana nunca se pierda.
+- **Estado local.** [Crear la región en un componente con estado](src/regions/owned.ts) devuelve `RegionInComponent` desde el primer dibujo. [Crear la región en la página y pasarla como slot](src/regions/projected.ts) conserva el contador durante la llegada de datos en Chromium y WebKit. Documentar esta composición antes de ampliar la API. El caso pendiente es que un componente decida por sí mismo cuándo crear o quitar una región.
+- **Revelado conjunto.** [El grupo](src/regions/grouped.ts) usa [CSS](src/regions/grouped.css) para ocultar dos hermanas mientras haya alguna pendiente. El navegador ya tiene el primer resultado en el DOM. Al fallar Temperatura se muestran el error y el otro resultado. Queda abierta la comparación con montar y desmontar un fragmento. Conviene medir el trabajo y las suscripciones de los hijos ocultos, la conservación de estado y el coste de volver a montarlos. La entrega atómica o la coherencia entre versiones exigirían otro contrato.
 
 ## 2. La traza no identifica los eventos de tiempo real
 

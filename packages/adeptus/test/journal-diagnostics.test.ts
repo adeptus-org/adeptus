@@ -2,7 +2,7 @@ import { Context, Data, Deferred, Effect, Fiber, Layer, Schema, Stream } from "e
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Inspector, Journal, Query, Route, Router } from "../src"
+import { Journal, Query, Route, Router } from "../src"
 import { Navigation, Renderer } from "../src/advanced"
 import * as ViewRegistry from "../src/screen/view/ViewRegistry"
 import { Page } from "../src/web"
@@ -97,15 +97,9 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     expect(settled).toHaveLength(1)
     expect(settled[0]).toMatchObject({ key, query: "diag/StreamItem", outcome: "arrived", millis: 25 })
 
-    // JSON round-trip & Trace v2 span integration
+    // JSON round-trip
     const encoded = JSON.parse(JSON.stringify(Schema.encodeSync(codec)(settled[0])))
     expect(Schema.decodeUnknownSync(codec)(encoded)).toEqual(settled[0])
-
-    const trace = Inspector.collapseSpans(events)
-    const span = trace.spans.find((s) => s.chips.some((c) => c.text === "stream"))
-    expect(span).toBeDefined()
-    expect(span?.shape).toBe("bar")
-    expect(span?.durationMs).toBe(25)
   })
 
   it("records LateEntrySettled(released) when the late stream ends without delivering the entry", async () => {
@@ -145,7 +139,7 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     expect(settled[0]).toMatchObject({ key, query: "diag/StreamItem", outcome: "expired", millis: 15 })
   })
 
-  it("records ModuleLoaded once when a lazy view imports, and shows it as a load span", async () => {
+  it("records ModuleLoaded once when a lazy view imports", async () => {
     const journal = Effect.runSync(Journal.make())
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const lazyPage = Route.define({ id: "lazy-page", load: () => Effect.succeed("lazy") })
@@ -206,15 +200,9 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     expect(loaded).toHaveLength(1)
     expect(loaded[0]).toMatchObject({ route: "lazy-page", millis: 40 })
 
-    // JSON round-trip & Trace v2 span integration
+    // JSON round-trip
     const encoded = JSON.parse(JSON.stringify(Schema.encodeSync(codec)(loaded[0])))
     expect(Schema.decodeUnknownSync(codec)(encoded)).toEqual(loaded[0])
-
-    const trace = Inspector.collapseSpans(events)
-    const modSpan = trace.spans.find((s) => s.route === "lazy-page" && s.chips.some((c) => c.text === "module"))
-    expect(modSpan).toBeDefined()
-    expect(modSpan?.shape).toBe("bar")
-    expect(modSpan?.durationMs).toBe(40)
   })
 
   it("records RenderPhaseRecorded(decode) during SSR payload adoption", async () => {
@@ -253,9 +241,6 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
 
     const encoded = JSON.parse(JSON.stringify(Schema.encodeSync(codec)(phases[0])))
     expect(Schema.decodeUnknownSync(codec)(encoded)).toEqual(phases[0])
-
-    const trace = Inspector.collapseSpans(events)
-    expect(trace.spans.some((s) => s.chips.some((c) => c.text === "decode"))).toBe(true)
   })
 
   it("captures structured Effect Cause (typed Fail and unexpected Die) on LoaderEnded", async () => {
@@ -343,10 +328,5 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     expect(opened).toBeDefined()
     expect(opened?.millis).toBe(15)
     expect(opened?.services).toContain("diag/ProvidedSvc")
-
-    const trace = Inspector.collapseSpans(events)
-    const scopeSpan = trace.spans.find((s) => s.route === "scoped-layout" && s.chips.some((c) => c.text === "ProvidedSvc"))
-    expect(scopeSpan).toBeDefined()
-    expect(scopeSpan?.durationMs).toBe(15)
   })
 })

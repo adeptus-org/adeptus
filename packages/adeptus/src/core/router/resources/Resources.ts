@@ -1,13 +1,13 @@
-import { Boolean as Bool, Clock, Context, Effect, Layer, Fiber, FiberSet, Option, Result, Scope } from "effect"
+import { Boolean as Bool, Clock, Context, Effect, Layer, Fiber, FiberSet, Match, Option, Result, Scope } from "effect"
 import { constFalse, constTrue } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import type { ScreenId } from "../../Ids"
 import type { Resource } from "../../route/Route"
-import { boundResource, isRouteQuery } from "../../query/RouteQuery"
+import { allowsNoStore, boundResource, isRouteQuery, readsOnServer } from "../../query/RouteQuery"
 import { holdsRedacted } from "../../redacted"
 import { fromPorts } from "../../store/Store"
-import { remainingAt } from "../../store/Store"
+import { remainingAt, spent } from "../../store/Store"
 import type { CacheRead, Lifetime } from "../../store/Store"
 import { address, dataKeyOf } from "../reads/Addresses"
 import { keepShown, reportDrawFailure } from "../Background"
@@ -18,7 +18,7 @@ import { bindingPlan, sameRead } from "./ResourceBindings"
 import type { Binding } from "./ResourceBindings"
 import type { ResourceRead } from "./ResourceReads"
 import type { Changed } from "../screen/Screens"
-import { Arrival } from "../firstscreen/Shipped"
+import { Arrival, missing } from "../firstscreen/Arrival"
 import { layoutsOf } from "../screen/State"
 import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown } from "../screen/State"
 import * as RefreshReads from "./RefreshReads"
@@ -35,6 +35,8 @@ import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { PendingChanges } from "../actions/PendingChanges"
 /** The loads of a navigation's resources started before it commits, by key. */
 export interface Started {
+  /** The document's initial readers share even a fallback that the cache cannot keep. */
+  readonly initialReads: Option.Option<RefreshReads.RefreshRead>
   readonly loads: Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>
   readonly revalidations: ReadonlyMap<string, RefreshReads.RefreshRead>
   readonly keys: Set<string>
@@ -50,8 +52,10 @@ const keptOf = (early: Started, key: string) =>
 
 /** Whether a server may ship a resource: a query, and none whose schemas hold a secret. */
 export const shippable = (resource: Resource) =>
-  Option.exists(Option.liftPredicate(resource, isRouteQuery), ({ source: { definition } }) =>
-    ![definition.args, definition.success, definition.error].some(holdsRedacted))
+  Option.exists(Option.liftPredicate(resource, isRouteQuery), query => {
+    const { args, success, error } = query.source.definition
+    return readsOnServer(query) && ![args, success, error].some(holdsRedacted)
+  })
 
 /** A screen's resources: bound to the match that mounts them, started as soon as their
  * data is here, delivered to the part of the screen that still shows them, and bound
@@ -68,7 +72,9 @@ export const make = Effect.fnUntraced(function*() {
   const { mounted, liveOwner } = yield* Owners
   const { readKey, read } = yield* KeyReads
   const { resourceRead } = yield* ResourceReading
-  const { isReserved, awaitShipped, first: { onceOf, answersFirstRead, wasShipped } } = yield* ShippedAnswers
+  const { isReserved, bindShipped, supersede, blocksPrevious, first: { onceOf, answersFirstRead, wasShipped } } = yield* ShippedAnswers
+  const pending = (read: ResourceRead, early: Started) =>
+    Option.filter(early.initialReads, () => readsOnServer(read.asked) && isReserved(read.key, read.asked.source.definition.name))
   const observer = (yield* RouterTiming.make).resources?.(now, readKey)
   const { persistData, persistResource } = yield* EntryHistory
   const { shownOver, arrived } = yield* PendingChanges
@@ -97,7 +103,8 @@ export const make = Effect.fnUntraced(function*() {
           if (Option.isSome(read.keyError)) return
           // On a server (no `resources`) it starts even when the store holds it: its
           // answer, and the time it has left, are what the render ships.
-          const held = isReserved(read.key, read.asked.source.definition.name) || into.loads.has(read.key) ||
+          const held = Option.isSome(pending(read, into)) ||
+            into.loads.has(read.key) ||
             Option.isSome(onceHeld(read)) ||
             (delivers && Option.isSome(store.peek(read.key)))
           yield* Effect.when(
@@ -137,13 +144,20 @@ export const make = Effect.fnUntraced(function*() {
         Effect.map(resourceRead(found, url, name, resource, early.keys), (read) => {
           owner.resources.set(name, read)
           const at = clock.currentTimeMillisUnsafe()
-          if (Option.isSome(read.keyError)) return { name, read, at, held: Option.none(), fromHistory: false }
-          const present = Option.orElse(store.peek(read.key), () => onceHeld(read))
-          const held = Option.orElse(present, () => keptOf(early, read.key))
-          if (observer && Option.isSome(held) && !early.loads.has(read.key)) {
-            const source = Option.isNone(present) ? "history"
-              : wasShipped(read.key, read.asked) || Option.isSome(onceOf(read.key, read.asked)) ? "ssr" : "cache"
-            observer.held(name, read, source, held.value.stale)
+          const privatePending = allowsNoStore(read.asked) && Option.isSome(pending(read, early))
+          const present = Option.filter(Option.orElse(store.peek(read.key), () => onceHeld(read)),
+            held => !privatePending || !blocksPrevious(read.key, read.asked, held.data))
+          const held = Option.filter(
+            Option.orElse(present, () => Option.filter(keptOf(early, read.key), () => !privatePending)),
+            () => Option.isNone(read.keyError),
+          )
+          for (const hit of Option.toArray(Option.filter(held, () => observer !== undefined && !early.loads.has(read.key)))) {
+            const source = Match.value(present).pipe(
+              Match.tag("None", () => "history" as const),
+              Match.when(() => wasShipped(read.key, read.asked) || Option.isSome(onceOf(read.key, read.asked)), () => "ssr" as const),
+              Match.orElse(() => "cache" as const),
+            )
+            observer?.held(name, read, source, hit.stale)
           }
           return { name, read, at, held, fromHistory: Option.isNone(present) && Option.isSome(held) }
         }),
@@ -152,7 +166,19 @@ export const make = Effect.fnUntraced(function*() {
       (fromHistory || !Option.exists(held, ({ data }) => answersFirstRead(read.key, read.asked, data)))).map(({ name, read, held }) => {
       const started = Option.fromUndefinedOr(early.loads.get(read.key))
       const stale = Option.isSome(held) && Option.isNone(started)
-      return loadResource({ found, url, page, name, read }, stale ? "if-stale" : false, started, early.revalidations.get(read.key))
+      const binding = { found, url, page, name, read }
+      const reserved = pending(read, early)
+      const waiting = Option.map(reserved, () => {
+        const bound = () => sameRead(owner.resources.get(name), read) && Option.isSome(partAt(now().screen, found, page))
+        const hear = bindShipped(read.key, read.asked, found.route.id, bound)
+        return observer?.stream(name, read, hear) ?? hear
+      })
+      return loadResource(binding, {
+        wait: Option.getOrElse(waiting, () => Effect.succeed(missing)),
+        force: (firstAnswer) => stale && !firstAnswer && !isFresh(store.peek(read.key)),
+        started,
+        refresh: Option.orElse(Option.fromUndefinedOr(early.revalidations.get(read.key)), () => early.initialReads),
+      })
     })
     return {
       bound,
@@ -213,15 +239,14 @@ export const make = Effect.fnUntraced(function*() {
 
   /** The binding that requested a value owns its delivery, including no-store
    * responses and failures, which have no Store notification. */
-  const loadResource: (
-    binding: Binding,
-    request: boolean | "if-stale",
-    // Its load, if one was started before the screen committed: its answer is this one's.
-    early: Option.Option<Fiber.Fiber<CacheRead, LoadErrorData>>,
-    refresh?: RefreshReads.RefreshRead,
-  ) => Effect.Effect<void> = Effect.fn("Router.loadResource")(function*(binding, request, early, refreshing) {
+  const loadResource: (binding: Binding, plan: {
+    readonly wait: Effect.Effect<Arrival>
+    readonly force: (firstAnswer: boolean) => boolean
+    readonly started: Option.Option<Fiber.Fiber<CacheRead, LoadErrorData>>
+    readonly refresh: Option.Option<RefreshReads.RefreshRead>
+  }) => Effect.Effect<void> = Effect.fn("Router.loadResource")(function*(binding, plan) {
     const { found, url, page, name, read } = binding
-    const refresh = Option.fromUndefinedOr(refreshing)
+    const { started, refresh } = plan
     const current = () => !Option.exists(refresh, (refresh) => !refresh.current(read.key)) &&
       sameRead(mounted.get(found.params)?.resources.get(name), read)
     const bound = () => current() && Option.isSome(partAt(now().screen, found, page))
@@ -238,19 +263,18 @@ export const make = Effect.fnUntraced(function*() {
         })), (screen) => ({ screen }))
       })
     if (Option.isSome(read.keyError)) return yield* deliver({ _tag: "Failed", error: read.keyError.value })
-    const waiting = awaitShipped(read.key, read.asked, found.route.id, request === true)
-    const shipped = yield* (observer ? observer.stream(name, read, waiting) : waiting)
+    const shipped = yield* plan.wait
     if (!bound()) return
     // History can supply a stale placeholder while the server's resource is
     // pending. Recheck the store after adoption or a concurrent write. Explicit
     // refreshes and retries still force their read even over a fresh value.
-    const firstAnswer = shipped._tag === "Adopted" && shipped.staleOnArrival
-    const force = request === "if-stale" ? !firstAnswer && !isFresh(store.peek(read.key)) : request
+    const firstAnswer = shipped._tag === "Adopted" && shipped.staleOnArrival === true
+    const force = plan.force(firstAnswer)
     /** A stale or durable answer is drawn while it revalidates. A fresh value
      * written during the wait is already the answer to this read. */
     const answered = () =>
       Effect.flatMap(
-        Effect.result(Option.match(Option.filter(early, () => !force), {
+        Effect.result(Option.match(Option.filter(started, () => !force), {
           onSome: (early) => resourceAnswer(Fiber.join(early), found.route.id, read.asked.source.definition),
           onNone: () => {
             const job = observer ? observer.read(name, read, force) : readKey(read, force)
@@ -268,7 +292,7 @@ export const make = Effect.fnUntraced(function*() {
                 Effect.forEach(Option.toArray(Option.filter(page, () => bound())),
                   (screenId) => persistResource(found.route, address(url), screenId, read, name, answer), { discard: true }))
               yield* Effect.when(
-                Effect.suspend(() => loadResource(binding, true, Option.none())),
+                Effect.suspend(() => reloadResource(binding, true, Option.none())),
                 Effect.succeed(!firstAnswer && loadedAgain[answer.source] && !force),
               )
             }),
@@ -280,6 +304,12 @@ export const make = Effect.fnUntraced(function*() {
       // Its invalidation schedules a single refresh for all bindings of this key.
       Expired: () => Effect.void,
       Adopted: answered,
+      Once: ({ value }) => Effect.andThen(
+        Effect.forEach(Option.toArray(page), (screenId) => persistResource(found.route, address(url), screenId, read, name, {
+          data: value, storable: false, lifetime: spent, at: clock.currentTimeMillisUnsafe(),
+        }), { discard: true }),
+        deliver({ _tag: "Ready", value }),
+      ),
       // The cache kept nothing. Apply the same freshness policy to the
       // delivered value as to one adopted in memory.
       Delivered: ({ value, lifetime, at, staleOnArrival }) => Effect.gen(function*() {
@@ -294,13 +324,25 @@ export const make = Effect.fnUntraced(function*() {
     })
   })
 
+  /** Subsequent reads never consume a first-screen answer. A forced read
+   * supersedes any pending frame before the shared refresh starts. */
+  const reloadResource = (binding: Binding, force: boolean, refresh: Option.Option<RefreshReads.RefreshRead>) =>
+    loadResource(binding, {
+      wait: Bool.match(force, {
+        onTrue: () => Effect.as(supersede(binding.read.key, binding.read.asked), missing),
+        onFalse: () => Effect.succeed(missing),
+      }),
+      force: () => force,
+      started: Option.none(),
+      refresh,
+    })
+
   const refreshes = Refreshes.make()
   const duringRefresh = (parts: ReadonlySet<object>, read: RefreshReads.RefreshRead, force: boolean, includes: (key: string) => boolean) =>
     refreshes.during({ parts, read, force }, includes)
   const rebound = (binding: Binding, force: boolean) => {
     const refresh = refreshes.latestFor(binding.found.params)
-    return loadResource(binding, force || Option.exists(refresh, (one) => one.force), Option.none(),
-      Option.getOrUndefined(Option.map(refresh, (one) => one.read)))
+    return reloadResource(binding, force || Option.exists(refresh, (one) => one.force), Option.map(refresh, (one) => one.read))
   }
   const planBindings = bindingPlan({
     store, resourceRead, load: Bool.match(delivers, { onTrue: () => rebound, onFalse: () => undefined }),
@@ -349,7 +391,7 @@ export const make = Effect.fnUntraced(function*() {
       ...layoutsOf(screen).flatMap((layout) => collect(layout, Option.none())),
       ...Option.toArray(pageOf(screen)).flatMap((page) => collect(page, Option.some(page.screenId))),
     ]
-    yield* startJobs(bindings.map((binding) => loadResource(binding, force, Option.none(), refresh).pipe(refresh.during(binding.read.key))))
+    yield* startJobs(bindings.map((binding) => reloadResource(binding, force, Option.some(refresh)).pipe(refresh.during(binding.read.key))))
   })
 
   const retryResource = Effect.fn("Router.retryResource")(function*(key: string) {

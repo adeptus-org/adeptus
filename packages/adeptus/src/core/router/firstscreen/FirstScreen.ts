@@ -24,7 +24,7 @@ export const make = Effect.fnUntraced(function*(
   const { initialUrl } = yield* EngineConfig
   const { decideAs, ownRequest } = yield* RouterNavigations
   const { fromEntry } = yield* EntryHistory
-  const { first: shippedFirst } = yield* ShippedAnswers
+  const { first: shippedFirst, releaseUnused } = yield* ShippedAnswers
   // The first screen of the document. With data its entry kept (a reload, a
   // traversal into a fresh document) that is drawn at once and loaded again
   // behind it, so the router waits for it here: nothing reaches the network.
@@ -39,7 +39,11 @@ export const make = Effect.fnUntraced(function*(
   const first = decideAs(request, firstId, "initial", chain).pipe(
     Effect.flatMap(rendering),
     // The server's no-store answers were for this decision alone: they go however it ends.
-    Effect.onExit((exit) => Effect.andThen(Effect.sync(shippedFirst.end), Deferred.done(firstDrawn, exit))),
+    Effect.onExit((exit) => Effect.gen(function*() {
+      shippedFirst.end()
+      yield* releaseUnused
+      yield* Deferred.done(firstDrawn, exit)
+    })),
   )
   // At hand: in the entry, in memory or the store's storage, or shipped by a server's
   // render, and not a read this activation forces to the network (`Availability`, as

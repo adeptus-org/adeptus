@@ -1,7 +1,7 @@
 import { Boolean as Bool, Match, Option } from "effect"
-import { Inspector } from "@adeptus/core"
 import type { Journal } from "@adeptus/core"
 import type { TemplateElement, TemplateUI } from "@adeptus/core/renderer/template"
+import { collapseSpans, type TraceSpan } from "../Trace"
 import { renderStats } from "../RenderStats"
 import { percentage, timeLabel, timelineTiming } from "../TimelineTiming"
 
@@ -13,7 +13,7 @@ export interface CompareGroupInput {
 }
 
 const statsOf = (events: ReadonlyArray<Journal.RouterEvent>) => {
-  const { spans, gaps } = Inspector.collapseSpans(events)
+  const { spans, gaps } = collapseSpans(events)
   const { elapsed, afterCommitMs } = timelineTiming(events)
   const resources = events.filter((e) => e._tag === "ResourceReadRecorded")
   return {
@@ -27,7 +27,7 @@ const statsOf = (events: ReadonlyArray<Journal.RouterEvent>) => {
   }
 }
 
-const operation = Match.fn((span: Inspector.TraceSpan) => span.raw[0]).pipe(
+const operation = Match.fn((span: TraceSpan) => span.raw[0]).pipe(
   Match.tag("RenderPhaseRecorded", (event) => event.plan ?? event.phase),
   Match.tag("ResourceReadRecorded", (event) => event.route),
   Match.tag("RouterPhaseRecorded", (event) => event.label ?? event.phase),
@@ -36,9 +36,9 @@ const operation = Match.fn((span: Inspector.TraceSpan) => span.raw[0]).pipe(
 
 /** Pair like operations by occurrence. A loader, an adoption and subsequent
  * updates can all share the route label. */
-const indexed = (spans: ReadonlyArray<Inspector.TraceSpan>) => {
+const indexed = (spans: ReadonlyArray<TraceSpan>) => {
   const counts = new Map<string, number>()
-  const index = new Map<string, { label: string; span: Inspector.TraceSpan }>()
+  const index = new Map<string, { label: string; span: TraceSpan }>()
   for (const span of spans) {
     const event = span.raw[0]
     const detail = operation(span)
@@ -69,7 +69,7 @@ const metric = (title: string, from: number | undefined, to: number | undefined,
   }
 }
 
-const durationChange = Match.type<[Inspector.TraceSpan | undefined, Inspector.TraceSpan | undefined]>().pipe(
+const durationChange = Match.type<[TraceSpan | undefined, TraceSpan | undefined]>().pipe(
   Match.when([Match.defined, Match.defined], ([a, b]) => delta(a.durationMs, b.durationMs, "ms")),
   Match.when([undefined], () => "new"),
   Match.orElse(() => "absent"),
@@ -112,7 +112,7 @@ export const compareView = (
     const label = left.get(key)?.label ?? right.get(key)?.label ?? ""
     return { label, sa, sb, change: durationChange([sa, sb]) }
   })
-  const bar = (side: string, span?: Inspector.TraceSpan) => ui.el(
+  const bar = (side: string, span?: TraceSpan) => ui.el(
     "div",
     { class: "cmp-bar-cell" },
     ui.el("span", {

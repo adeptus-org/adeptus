@@ -4,7 +4,6 @@
 import { Effect, Exit, Fiber, Option, Schema } from "effect"
 import { Query, Route } from "../../packages/adeptus/src"
 import * as Reservations from "../../packages/adeptus/src/core/router/firstscreen/ShippedReservations"
-import type { RouteId } from "../../packages/adeptus/src/core/Ids"
 import { drain } from "./app"
 
 class Item extends Query.Service<Item>()("tear/Item", {
@@ -41,9 +40,10 @@ export class ReservationsApp {
     this.r = Reservations.make(
       {
         version: (key) => Effect.sync(() => String(self.versions.get(key) ?? 0)),
-        expire: () => Effect.void,
-      } as Parameters<typeof Reservations.make>[0],
-      (_key, _asked, received) =>
+        expire: () => Effect.succeed([]),
+        snapshot: () => Option.none(),
+      },
+      ({ received }) =>
         Effect.succeed({
           _tag: "Delivered" as const,
           value: received.entry.result._tag === "Success" ? received.entry.result.value : null,
@@ -69,7 +69,7 @@ export class ReservationsApp {
     }
     this.reads.push(record)
     const asked = Route.query(Item, argsOf[k])
-    const fiber = Effect.runFork(this.r.awaitShipped(keyOf(k), asked as never, "page" as RouteId))
+    const fiber = Effect.runFork(this.r.bindShipped(keyOf(k), asked, "page"))
     this.fibers.set(record.id, fiber)
     fiber.addObserver((exit) => {
       record.result = Exit.isSuccess(exit) ? exit.value._tag : Exit.hasInterrupts(exit) ? "interrupted" : "died"

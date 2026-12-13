@@ -3,7 +3,7 @@ import type { RouteId, ScreenId } from "../../core/Ids"
 import * as Query from "../../core/query/Query"
 import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../../core/route/Route"
 import type { AnyRoute, AsLayout, Chain, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
-import { boundResource, queryOfResource } from "../../core/query/RouteQuery"
+import { boundResource, queryOfResource, readsOnServer } from "../../core/query/RouteQuery"
 import { makeInitial } from "../../core/router/Router"
 import type { LevelRead } from "../../core/router/reads/Shapes"
 import * as Renderer from "../../core/Renderer"
@@ -38,8 +38,10 @@ import type { ViewTools } from "../../dom/DomView"
 import { lookupFor } from "../../screen/view/ViewRegistry"
 import * as defaults from "../../dom/defaults"
 import { complete, DEFAULT_STREAM_TIMEOUT, done, streaming } from "./DocumentResponse"
-import type { Pending, Reply } from "./DocumentResponse"
-import { branchEntry, entryOf, failureOf, onceAnswers, RenderIds, secret, serializePayload, shipped, SPENT, tellRedacted } from "./RenderPayload"
+import type { Pending } from "./LateRead"
+import { lateChunks } from "./LateChunk"
+import type { Reply } from "./DocumentResponse"
+import { branchEntry, entryOf, failureOf, onceAnswers, RenderIds, secret, serializePayload, sharedReads, shipped, SPENT, tellRedacted } from "./RenderPayload"
 import type { Queried } from "./RenderPayload"
 import { datumAt, entryAt } from "./PayloadTiming"
 import { loadingResources, writeScreen } from "./RenderScreen"
@@ -214,6 +216,10 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // The resources that are queries start as soon as their route's data is here,
       // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
       const started = new Map<string, Fiber.Fiber<Store.CacheRead, typeof LoadError.Type>>()
+      // The resource can finish while a slower layout is still loading. Time its
+      // fiber, not the later join that writes the document.
+      const clock = yield* Clock.Clock
+      const durations = new Map<string, number>()
       // The read each level of a screen was decided with, by screen: the one drawn says
       // what each of its entries holds, for how long, and which nobody may keep.
       const readsOf = new Map<ScreenId, ReadonlyArray<LevelRead>>()
@@ -230,7 +236,13 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const router = yield* makeInitial({
         routes: app.tree,
         resources: false,
-        onResourceStarted: (key, answer) => started.set(key, answer),
+        onResourceStarted: (key, answer) => {
+          started.set(key, answer)
+          const start = clock.monotonicTimeNanosUnsafe()
+          answer.addObserver(() => {
+            durations.set(key, Number((clock.monotonicTimeNanosUnsafe() - start) / 1_000_000n))
+          })
+        },
         onScreenReads: (screenId, reads) => readsOf.set(screenId, reads),
       }, given, chain).pipe(
         Effect.provideService(Renderer.Renderer, drawing),
@@ -256,9 +268,10 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // Only the entries this screen reads, each encoded with its own query's JSON codec
       // and with the time it may still be used: nothing else the store holds goes out.
       const screenReads = readsOf.get(screen.screenId) ?? []
+      const shared = sharedReads(screenReads)
       const ofBranch = Arr.getSomes(yield* Effect.forEach(
         Arr.dedupeWith(branch.map((level) => ({ key: keyAt(level), query: level.query })), sameKey),
-        branchEntry(screenReads),
+        branchEntry(shared),
       ))
 
       // A first screen whose load failed: the failure of the level that failed goes with it, so
@@ -280,13 +293,14 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         })
 
       // A Ready screen's resources that are queries: shipped now if the store holds them
-      // fresh, or loaded here and sent later. A resource that is an Effect is the client's.
+      // fresh, or loaded here and sent later. Browser-only queries have no reservation.
       const resources = Effect.fnUntraced(function*(ready: typeof ReadyScreen.Type): Effect.fn.Return<Beyond> {
         const parts = [...ready.layouts, ready]
         const asked = parts.flatMap((part) =>
           Object.entries(part.resources).flatMap(([name, state]) => {
             const query = queryOfResource(state)
-            return query ? [{ part, name, query }] : []
+            return Option.toArray(Option.map(Option.filter(Option.fromUndefinedOr(query), readsOnServer),
+              query => ({ part, name, query })))
           }))
         const queries = asked.map(({ query }) => query)
         yield* tellRedacted(told, queries.filter(secret))
@@ -323,6 +337,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           bindings: keyed.filter((binding) => binding.key === key).map(({ part, name, query }) => ({ routeId: part.routeId, name, query })),
           key,
           query,
+          elapsed: () => durations.get(key),
           read: resourceAnswer(Option.match(Option.fromNullishOr(started.get(key)), {
             onSome: Fiber.join,
             onNone: () => router.readResource(part, url, name, query),
@@ -362,7 +377,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       }
       // Each unretained value goes with the first screen that drew it. Keep its
       // measurement time until the view and all asynchronous encoders have finished.
-      const initialData = yield* onceAnswers(screenReads, branch, payload)
+      const initialData = yield* onceAnswers(shared, branch, payload)
       const serverEvents = yield* Option.match(serverJournal, {
         onNone: () => Effect.succeed(undefined),
         onSome: (kept) => kept.events,
@@ -438,9 +453,9 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         onEmpty: () => Effect.succeed(complete(written.parts, status, personal)),
         onNonEmpty: (pending) =>
           streaming({
-            routeId: screen.routeId,
-            document: written.parts, payload, pending, regions: written.regions, store: router.store,
-            timeout: options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT, nonce,
+            routeId: screen.routeId, status, document: written.parts,
+            chunks: lateChunks(payload, pending, written.regions, router.store, nonce),
+            timeout: options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT,
           }),
       })
     })

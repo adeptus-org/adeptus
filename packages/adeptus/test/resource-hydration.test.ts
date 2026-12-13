@@ -8,7 +8,7 @@ import { matchChain, rootsOf } from "../src/core/route/Route"
 import * as Shipped from "../src/core/router/firstscreen/Shipped"
 import { ownState } from "../src/core/router/history/Entry"
 import { datumAt, entryAt } from "../src/server/document/PayloadTiming"
-import { onceAnswers } from "../src/server/document/RenderPayload"
+import { onceAnswers, sharedReads } from "../src/server/document/RenderPayload"
 import { layerMemory, memoryCache } from "./support/defaults"
 import { headless } from "./support/headless"
 
@@ -224,10 +224,10 @@ it.each([
     const levels = [...chain.layouts, chain.page]
     const now = yield* Clock.currentTimeMillis
     const [prepared] = yield* onceAnswers(
-      levels.map(({ route }) => ({
+      sharedReads(levels.map(({ route }) => ({
         key, routeId: route.id, lifetime: timing, at: shared ? now - 500 : now,
         data: "old", keep: false, storable: true, builtFrom: [],
-      })),
+      }))),
       levels.map(at => ({ at, query: Route.query(source, {}) })),
       { entries: [], pending: [] },
     )

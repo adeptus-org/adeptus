@@ -64,11 +64,12 @@ const headed = (response: Response, headers: Headers) => {
  * drawn into the document by the request's view renderer. The entries of the queries
  * it read go with it, for the client to adopt.
  *
- * Its resources that are queries are loaded on the server too, never waited for: the
- * first screen is sent at once, with them pending, and each follows in the same
- * response as it is loaded (a `LateEntry`), for the client to adopt instead of asking
- * for it. A resource that is an Effect of its own is left to the client, and never
- * runs here. The response's body holds the request's scope: when it ends, is
+ * Deferred queries start beside the screen. The first screen can be sent with
+ * regions pending. Each answer follows as it completes. By default a no-store
+ * response sends only an omission signal, allowing the client to read immediately.
+ * `Route.query(Source, args, { delivery: "hydrate-no-store" })` authorizes one private delivery
+ * of that response. With `delivery: "client"` there is no server read or reservation.
+ * The response's body holds the request's scope: when it ends, is
  * cancelled, or the request is aborted, every load still under way is interrupted.
  *
  * Each level must have a public contract, either a query, an omitted loader,

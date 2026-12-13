@@ -111,6 +111,7 @@ try {
           .waitFor({ timeout: 5000 }),
       ),
     )
+    await page.locator('[data-kind="Navegación"] [data-read-count="1"][data-arrival]').nth(2).waitFor({ timeout: 5000 })
     console.log(href, describe(next.events))
     return next
   }

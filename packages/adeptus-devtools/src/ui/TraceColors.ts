@@ -1,5 +1,6 @@
 import { Match } from "effect"
-import type { Inspector, Journal } from "@adeptus/core"
+import type { Journal } from "@adeptus/core"
+import type { TraceSpan } from "../Trace"
 import type * as Rows from "../Rows"
 
 export const KIND_META: ReadonlyArray<{ readonly kind: Rows.Kind; readonly label: string; readonly color: string }> = [
@@ -35,4 +36,4 @@ const phaseColor = Match.type<Journal.RouterEvent | undefined>().pipe(
   Match.orElse(() => undefined),
 )
 
-export const spanColorOf = (span: Inspector.TraceSpan): string => phaseColor(span.raw[0]) ?? colorOf(span.kind)
+export const spanColorOf = (span: TraceSpan): string => phaseColor(span.raw[0]) ?? colorOf(span.kind)

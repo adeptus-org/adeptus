@@ -2,7 +2,7 @@ import { Boolean as Bool, Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 import { OrbitLive } from "./live"
 import { icon, utc, type Icon } from "./graphics"
-import { cacheLab, monitor, operations, shell, streaming } from "./routes"
+import { cacheLab, monitor, operations, regions, shell, streaming } from "./routes"
 
 const connect = Page.ref<HTMLDivElement>()(() => Effect.flatMap(OrbitLive, (live) => live.connect))
 const LiveIndicator = Page.component(
@@ -42,7 +42,12 @@ export const shellView = Page.template(shell, (page, ui) => {
   const tab = (id: string, href: string, symbol: Icon, text: string) =>
     ui.el(
       "a",
-      { href, "data-router-link": id, "aria-current": page.under.routeId === id ? "page" : undefined },
+      {
+        href,
+        "data-router-link": id,
+        "aria-current":
+          page.under.routeId === id || (id === streaming.id && page.under.routeId === regions.id) ? "page" : undefined,
+      },
       icon(ui, symbol, 16),
       text,
     )

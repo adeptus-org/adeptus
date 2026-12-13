@@ -1,18 +1,18 @@
 import { Boolean as Bool, Match, Option } from "effect"
-import { Inspector, type Journal } from "@adeptus/core"
+import type { Journal } from "@adeptus/core"
+import {
+  actionTone, drawDetails, guardTone, loadTone, navigationTone, optimisticTone,
+  phaseTitle, resourceDetails, resourceKind, resourceTone, streamDetails, type Kind, type Tone,
+} from "./TraceDetails"
 
-const { drawDetails, phaseTitle, resourceDetails, resourceKind } = Inspector
 type RouterEvent = Journal.RouterEvent
 
-export { drawDetails }
+export { drawDetails, type Kind, type Tone }
 
 /**
  * How the panel shows an event: one line, by kind, with what it says in a few words.
  * No DOM here: what a row reads is decided apart from where it is drawn.
  */
-export type Kind = Inspector.TraceSpan["kind"]
-export type Tone = Inspector.TraceSpan["tone"]
-
 export interface Row {
   readonly kind: Kind
   readonly tag: string
@@ -36,13 +36,7 @@ export interface Starts {
 const elapsed = (start: number | undefined, end: number) =>
   Option.getOrUndefined(Option.map(Option.fromUndefinedOr(start), (at) => Math.max(0, Math.round(end - at))))
 
-const loadTone = { success: "good", failure: "bad", interrupted: "muted" } as const
-const actionTone = { pending: "neutral", done: "good", error: "bad", forgotten: "muted" } as const
-const guardTone = { allow: "good", reused: "good", refuse: "bad", redirect: "neutral" } as const
-const optimisticTone = { apply: "neutral", keep: "good", takeBack: "bad", failed: "bad", replaced: "muted" } as const
 const scopeTitle = { opened: "route scope acquired", reused: "layout scope kept", closed: "route scope closed" }
-const streamTone = { arrived: "good", expired: "muted", released: "bad" } as const
-const resourceTone = { success: "neutral", failure: "bad", interrupted: "muted" } as const
 
 export const rowOf = (event: RouterEvent, starts: Starts): Row =>
   Match.valueTags(event, {
@@ -56,11 +50,7 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
         title: Option.match(Option.fromUndefinedOr(e.screen), { onNone: () => "navigation", onSome: (screen) => `→ ${screen}` }),
         badge: e.outcome,
         detail: `#${e.navigation}${took}`,
-        tone: Match.value(e.outcome).pipe(
-          Match.when("committed", (): Tone => "good"),
-          Match.when("failed", (): Tone => "bad"),
-          Match.orElse((): Tone => "muted"),
-        ),
+        tone: navigationTone(e.outcome),
         millis,
         origin: e.origin,
       }
@@ -147,16 +137,19 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
         origin: e.origin,
       }
     },
-    LateEntrySettled: (e): Row => ({
-      kind: "hydration",
-      tag: "stream",
-      title: e.query,
-      badge: e.outcome,
-      detail: e.key,
-      tone: streamTone[e.outcome],
-      millis: e.millis,
-      origin: e.origin,
-    }),
+    LateEntrySettled: (e): Row => {
+      const { tone, details } = streamDetails(e)
+      return {
+        kind: "hydration",
+        tag: "stream",
+        title: e.query,
+        badge: e.outcome,
+        detail: [...details, e.key].join(" · "),
+        tone,
+        millis: e.millis,
+        origin: e.origin,
+      }
+    },
     ModuleLoaded: (e): Row => ({
       kind: "load",
       tag: "module",

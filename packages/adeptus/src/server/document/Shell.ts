@@ -1,8 +1,8 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option, Result, Schema } from "effect"
+import { Array as Arr, Context, Effect, Layer, Match, Option, Result, Schema } from "effect"
 import { applyHtmlAttributes, isSafeAttrName, renderHeadTags, renderTitle } from "../../screen/page/Head"
 import type { RenderId } from "../../renderer/Markers"
 import type { DocumentHead } from "../../screen/page/Head"
-import { LATE_QUEUE, PAYLOAD_ID, lateQueueScript, patchQueueScript } from "../../screen/Transport"
+import * as Scripts from "./DocumentScripts"
 
 /**
  * The document a server's render goes in: the app's HTML, as its build left it, with
@@ -29,11 +29,6 @@ export const DocumentParts = Schema.Struct({
   last: Schema.String,
 })
 export type DocumentParts = typeof DocumentParts.Type
-
-/** What the page needs before its first late entry: nothing, the queue that takes the
- * entries, or that queue and the patches of streamed regions too. */
-export const Tail = Schema.Literals(["None", "Queue", "QueueAndPatches"])
-export type Tail = typeof Tail.Type
 
 /** A shell whose marks are not one `<!--router-view-->` followed by one `<!--router-tail-->`. */
 export class InvalidShell extends Schema.TaggedError<InvalidShell>()("InvalidShell", {
@@ -89,9 +84,6 @@ export const withNonce = (shell: Shell, nonce: string): Shell => Match.valueTags
   }),
 })
 
-/** Nonces have already been validated as CSP base64 values at the request boundary. */
-export const nonceAttribute = (nonce: string | undefined) => nonce === undefined ? "" : ` nonce="${nonce}"`
-
 /** Where a server's render writes the documents it sends. */
 export class DocumentShell extends Context.Service<DocumentShell, Shell>()("adeptus/server/DocumentShell") {
   /** The app's HTML with `<!--router-view-->` inside the outlet's element and
@@ -145,13 +137,6 @@ export const marked = (template: string): Result.Result<Marked, InvalidShell> =>
   )
 }
 
-/** The scripts the page needs before its late entries. */
-const tailScripts: Record<Tail, string> = {
-  None: "",
-  Queue: lateQueueScript,
-  QueueAndPatches: `${lateQueueScript};${patchQueueScript}`,
-}
-
 const TITLE_TAG = /<title\b[^>]*>[\s\S]*?<\/title>/i
 
 /** Applies declared `DocumentHead` (html attributes, `<title>`, `<meta>`, `<link>`) into `shell.before`. */
@@ -173,23 +158,19 @@ const withHead = (before: string, head: DocumentHead | undefined, render: Render
 /** A marked shell with the view written in, and the payload and the queue at the end of its body. */
 export const write = (
   shell: Marked,
-  body: { readonly html: string; readonly payload: string; readonly tail: Tail; readonly render?: RenderId; readonly head?: DocumentHead | undefined },
+  body: { readonly html: string; readonly payload: string; readonly tail: Scripts.Tail; readonly render?: RenderId; readonly head?: DocumentHead | undefined },
   nonce?: string,
 ): DocumentParts => {
-  const attr = nonceAttribute(nonce)
-  const code = tailScripts[body.tail]
+  const scripts = Scripts.initial(body.payload, body.tail, nonce)
   return {
-    // Install the queue before the parser exposes the payload to hydration. Its
-    // next element is this render's payload, even if the app renames the id.
-    first: withHead(shell.before, body.head, body.render) + body.html + shell.between + (code && `<script${attr}>${code}</script>`) +
-      `<script type="application/json" id="${PAYLOAD_ID}"${attr}>${body.payload}</script>`,
-    last: shell.last,
+    first: withHead(shell.before, body.head, body.render) + body.html + shell.between + scripts,
+    last: Scripts.end(body.tail, nonce) + shell.last,
   }
 }
 
 /** The tail a first screen needs: the queue if anything follows it, and the patches if
  * a streamed region of it is drawn. */
-export const tailOf = (pending: boolean, patches: boolean): Tail =>
+export const tailOf = (pending: boolean, patches: boolean): Scripts.Tail =>
   Match.value({ pending, patches }).pipe(
     Match.when({ pending: false }, () => "None" as const),
     Match.when({ patches: true }, () => "QueueAndPatches" as const),
@@ -223,26 +204,9 @@ export const writeParsed = (dom: ServerDom, payload: string, pending: boolean, n
       for (const link of head.links ?? []) append("link", link)
     }
   }
-  Bool.match(pending, {
-    onTrue: () => {
-      const queue = dom.document.createElement("script")
-      if (nonce !== undefined) queue.setAttribute("nonce", nonce)
-      queue.textContent = lateQueueScript
-      dom.document.body.prepend(queue)
-    },
-    onFalse: () => undefined,
-  })
-  const script = dom.document.createElement("script")
-  if (nonce !== undefined) script.setAttribute("nonce", nonce)
-  script.type = "application/json"
-  script.id = PAYLOAD_ID
-  script.textContent = payload
-  dom.document.body.append(script)
+  const tail = tailOf(pending, false)
+  Scripts.appendInitial(dom.document, payload, tail, nonce)
   const whole = `<!doctype html>\n${dom.document.documentElement.outerHTML}`
   const end = whole.lastIndexOf("</body>")
-  return { first: whole.slice(0, end), last: whole.slice(end) }
+  return { first: whole.slice(0, end), last: Scripts.end(tail, nonce) + whole.slice(end) }
 }
-
-/** The end of a streamed document: the queue told it is over. */
-export const endOfStream = (parts: DocumentParts, nonce?: string): string =>
-  `<script${nonceAttribute(nonce)}>self.${LATE_QUEUE}.end()</script>${parts.last}`

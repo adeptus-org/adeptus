@@ -9,6 +9,9 @@ import { app } from "./app"
 import { cacheRoutes } from "./cache/server"
 import { attitudeApi, missionApi, passesApi, spectrumApi, thermalApi } from "./data"
 import { reads } from "./data.server"
+import { createTraces, silent } from "./timing/server"
+
+const traces = createTraces()
 
 const routes = Layer.mergeAll(
   queryRoute(missionApi),
@@ -16,19 +19,26 @@ const routes = Layer.mergeAll(
   queryRoute(attitudeApi),
   queryRoute(thermalApi, { status: () => 503 }),
   queryRoute(spectrumApi),
-).pipe(HttpRouter.provideRequest(reads), Layer.merge(cacheRoutes()))
+).pipe(
+  HttpRouter.provideRequest(reads.pipe(Layer.provide(silent))),
+  Layer.merge(cacheRoutes()),
+  Layer.merge(traces.route),
+)
 
 export const { handleRequest, dispose } = mount("/lab-api", HttpRouter.toWebHandler(routes, { disableLogger: true }))
 
 export function render(request: Request, template: string) {
-  const run = ServerRouter.handler(app, {
-    cache: Cache.memory,
-    scriptNonce: import.meta.env.PROD,
-    requestLayer: () => reads,
-  })
   return Effect.runPromise(
-    run(request).pipe(
-      Effect.provide(Layer.mergeAll(Session.anonymous, DocumentShell.layer(template), Templates.layer)),
-    ),
+    Effect.gen(function* () {
+      const trace = yield* traces.document(request, template)
+      const run = ServerRouter.handler(app, {
+        cache: Cache.memory,
+        scriptNonce: import.meta.env.PROD,
+        requestLayer: () => reads.pipe(Layer.provide(trace.layer)),
+      })
+      return yield* run(request).pipe(
+        Effect.provide(Layer.mergeAll(Session.anonymous, DocumentShell.layer(trace.template), Templates.layer)),
+      )
+    }),
   )
 }

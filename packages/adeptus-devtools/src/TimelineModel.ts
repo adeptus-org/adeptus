@@ -1,5 +1,5 @@
 import { Boolean as Bool, Option } from "effect"
-import { Inspector } from "@adeptus/core"
+import { collapseSpans } from "./Trace"
 import { journalEvents, type visibleGroups } from "./TimelineGroups"
 import { rulerTicks, timelineTiming } from "./TimelineTiming"
 import { traceBranches } from "./TraceBranches"
@@ -27,7 +27,7 @@ export const timelineModel = (groups: ReturnType<typeof visibleGroups>, options:
     const trace = Bool.match(!isCollapsed && options.spans, {
       onFalse: Option.none,
       onTrue: () => {
-        const collapsed = Inspector.collapseSpans(raw)
+        const collapsed = collapseSpans(raw)
         const branches = traceBranches(grp.id, collapsed.spans, grp.visible).map((branch) => {
           const compact = !searching && branch.compact
           // A new error or bottleneck must reveal a formerly compact run.

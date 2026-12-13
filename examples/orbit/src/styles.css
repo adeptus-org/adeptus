@@ -2,6 +2,7 @@
 @import "@fontsource/ibm-plex-mono/latin-400.css";
 @import "./monitor.css";
 @import "./labs.css";
+@import "./streaming.css";
 
 :root {
   color-scheme: dark;

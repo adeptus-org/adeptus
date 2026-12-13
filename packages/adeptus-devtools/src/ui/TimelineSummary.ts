@@ -1,8 +1,7 @@
 import { Boolean as Bool } from "effect"
-import type { Inspector } from "@adeptus/core"
 import type { Child, TemplateUI } from "@adeptus/core/renderer/template"
-import { spanPosition, timeLabel } from "../TimelineTiming"
-import type { timelineTiming } from "../TimelineTiming"
+import type { CollapsedTrace } from "../Trace"
+import { spanPosition, timeLabel, type timelineTiming } from "../TimelineTiming"
 
 /** These are landmarks on the same axis, not durations to add together. */
 export const milestones = (ui: TemplateUI, timing: ReturnType<typeof timelineTiming>) =>
@@ -21,7 +20,7 @@ export const milestones = (ui: TemplateUI, timing: ReturnType<typeof timelineTim
 
 /** List all gaps under the track, including intervals too narrow to see at
  * the shared scale. They come from the complete trace even while filtering. */
-export const gapSummary = (ui: TemplateUI, gaps: Inspector.CollapsedTrace["gaps"], scaleMs: number): Child<never, never> =>
+export const gapSummary = (ui: TemplateUI, gaps: CollapsedTrace["gaps"], scaleMs: number): Child<never, never> =>
   ui.when(gaps.length > 0, () => {
     const total = gaps.reduce((sum, gap) => sum + gap.durationMs, 0)
     const count = Bool.match(gaps.length === 1, {

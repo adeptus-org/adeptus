@@ -1,6 +1,7 @@
 import { Array as Arr, Boolean as Bool, Match, Option } from "effect"
 import { constUndefined } from "effect/Function"
-import type { Inspector, Journal } from "@adeptus/core"
+import type { Journal } from "@adeptus/core"
+import type { TraceSpan } from "./Trace"
 import type { TimelineEntry } from "./Store"
 
 const phases = {
@@ -18,10 +19,10 @@ const phases = {
   "hydration-check": "Session & hydration",
 } as const satisfies Record<Journal.RouterPhase, string>
 
-const delivery = (_: unknown, _span: Inspector.TraceSpan, delivered: boolean) =>
+const delivery = (_: unknown, _span: TraceSpan, delivered: boolean) =>
   Bool.match(delivered, { onTrue: () => "Resource delivery", onFalse: () => "Initial data" })
 
-const family = Match.fn((span: Inspector.TraceSpan, _delivered: boolean) => span.raw[0]).pipe(
+const family = Match.fn((span: TraceSpan, _delivered: boolean) => span.raw[0]).pipe(
   Match.tags({
     RouterPhaseRecorded: ({ phase }) => phases[phase],
     CacheHit: () => "Cache reads",
@@ -44,7 +45,7 @@ const family = Match.fn((span: Inspector.TraceSpan, _delivered: boolean) => span
  * filtering so hiding a commit cannot merge work across that boundary. */
 export const traceBranches = (
   groupId: string,
-  spans: ReadonlyArray<Inspector.TraceSpan>,
+  spans: ReadonlyArray<TraceSpan>,
   visible: ReadonlyArray<TimelineEntry>,
 ) => {
   const byEvent = new Map(visible.map((entry) => [entry.raw, entry]))

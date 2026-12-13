@@ -1,6 +1,7 @@
+import { formatMs, parseReadableKey } from "../TraceLabels"
 import { toolLabels } from "../McpTools"
 import { Array as Arr, Boolean as Bool, DateTime, Effect, Option, SubscriptionRef } from "effect"
-import { Inspector } from "@adeptus/core"
+import type { Inspector } from "@adeptus/core"
 import type { TemplateUI } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
 import { Accordion, Tree } from "@adeptus/ui"
@@ -79,7 +80,7 @@ export const CacheTab = Page.component(
               { attrs: { class: "ui-acc" } },
               ...liveEntries.map(({ entry, liveFresh, isStale, pct }) => {
                 const isImpacted = impacted.has(entry.key)
-                const rk = Inspector.parseReadableKey(entry.key)
+                const rk = parseReadableKey(entry.key)
                 return Accordion.Item(
                   ui,
                   store.cacheAccordion,
@@ -105,7 +106,7 @@ export const CacheTab = Page.component(
                         },
                         Bool.match(isStale, {
                           onTrue: () => "stale",
-                          onFalse: () => `fresh · ${Inspector.formatMs(liveFresh)}`,
+                          onFalse: () => `fresh · ${formatMs(liveFresh)}`,
                         }),
                       ),
                     ),
@@ -326,7 +327,7 @@ export const LabTab = Page.component(
               ui.el(
                 "div",
                 { class: "cache-head" },
-                ui.el("span", { class: "cache-key" }, Inspector.parseReadableKey(opt.key).name),
+                ui.el("span", { class: "cache-key" }, parseReadableKey(opt.key).name),
                 ui.el("span", { class: "tag-pill" }, `depth ${opt.depth} · epoch ${opt.epoch}`),
               ),
             )),
@@ -350,7 +351,7 @@ const observedRoute = (snapshot: Inspector.RouterInspectionSnapshot, elapsed: nu
       return Bool.match(isStale, {
         onTrue: () => ({ cls: "tag-pill warn", label: "stale entry", detail: "Stale" }),
         onFalse: () => {
-          const remaining = Inspector.formatMs(liveFresh)
+          const remaining = formatMs(liveFresh)
           return { cls: "tag-pill good", label: `fresh · ${remaining}`, detail: `Fresh for ${remaining}` }
         },
       })
@@ -469,7 +470,7 @@ export const RoutesTab = Page.component(
             const past = pastLoadsFor(r.id)
             const average = Arr.match(past, {
               onEmpty: () => "No samples",
-              onNonEmpty: (loads) => Inspector.formatMs(Math.round(loads.reduce((sum, e) => sum + e.millis, 0) / loads.length)),
+              onNonEmpty: (loads) => formatMs(Math.round(loads.reduce((sum, e) => sum + e.millis, 0) / loads.length)),
             })
             const canGo = !r.path.includes(":") && store.controls.navigate !== undefined
             return ui.el(

@@ -5,7 +5,7 @@ import type { ResourceReadRecorded } from "../journal/Event"
 import type { RouterJournal } from "../journal/Journal"
 import { currentOperation } from "../journal/Operations"
 import { outcomeOf } from "../journal/Writer"
-import type { Arrival } from "../router/firstscreen/ShippedReservations"
+import type { Arrival } from "../router/firstscreen/Arrival"
 import type { Loads } from "../router/reads/Loads"
 import type { ResourceRead } from "../router/resources/ResourceReads"
 import type { State } from "../router/screen/State"
@@ -86,6 +86,8 @@ export const resourceTiming = (clock: Clock.Clock, journal: RouterJournal) =>
         return Effect.tap(wait, (arrival) => Match.value(arrival).pipe(
           Match.tag("Missing", "Expired", () => Effect.void),
           Match.tag("Failed", () => heard("failure")),
+          Match.tag("Once", () => Effect.sync(() =>
+            record(name, entry, navigation, { source: "stream", outcome: "success", storable: false }, fiber, started))),
           Match.tag("Adopted", "Delivered", () => heard("success")),
           Match.exhaustive,
         ))

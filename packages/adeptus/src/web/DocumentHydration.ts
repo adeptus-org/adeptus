@@ -1,6 +1,6 @@
-import { Array as Arr, Boolean as Bool, Clock, Effect, Match, Option, Predicate, Queue, Result, Schema, Stream } from "effect"
+import { Array as Arr, Clock, Effect, Match, Option, Predicate, Queue, Result, Schema, Stream } from "effect"
 import { LateEntry, ServerPayload } from "../core/ServerPayload"
-import type { InitialDatum, ReceivedLate } from "../core/ServerPayload"
+import type { ReceivedLate } from "../core/ServerPayload"
 import { LATE_QUEUE, PAYLOAD_ID } from "../screen/Transport"
 
 /** A late entry's text, and when it arrived (`performance.now()`). */
@@ -135,22 +135,15 @@ export const initialPayload = (document: Document, address: () => URL, id: strin
 /** The renders of each document whose one-shot answers a router has taken. */
 const takenRenders = new WeakMap<Document, Set<string>>()
 
-/**
- * The one-shot answers of a server's render (`ServerPayload.initialData`), for the first
- * router of the document that may take them: of the render's session. Taken by it alone,
- * even if it later fails or is unmounted: another router over the same document (and the
- * same payload) asks the network, as any later visit does.
- */
-const takeInitialData = (document: Document, payload: ServerPayload, identity: string): ReadonlyArray<InitialDatum> => {
+/** Only the first router of this session and render can consume a one-shot
+ * answer. Claim before subscribing, even if all resources are still pending. */
+const claimRender = (document: Document, payload: ServerPayload, identity: string) => {
+  if (payload.identity !== identity || (!payload.initialData?.length && !payload.pending.length)) return false
   const taken = takenRenders.get(document) ?? new Set<string>()
+  if (taken.has(payload.render)) return false
   takenRenders.set(document, taken)
-  return Bool.match(payload.identity === identity && (payload.initialData ?? []).length > 0 && !taken.has(payload.render), {
-    onFalse: () => [],
-    onTrue: () => {
-      taken.add(payload.render)
-      return payload.initialData ?? []
-    },
-  })
+  taken.add(payload.render)
+  return true
 }
 
 /** What the router is handed of a server's render: the entries it shipped go in the
@@ -162,10 +155,16 @@ export const hydration = (document: Document, payload: Option.Option<ServerPaylo
     onSome: (shipped) =>
       Effect.map(arrivedAt(document, responseStarted(document)), (receivedAt) => {
         const { entries, identity: rendered, pending, render } = shipped
-        const initialData = takeInitialData(document, shipped, identity)
+        const claimed = claimRender(document, shipped, identity)
+        const initialData = claimed ? shipped.initialData ?? [] : []
+        // A second mount must not wait until EOF for an answer already consumed.
+        const late = lateEntriesIn(document).pipe(Stream.map((item): ReceivedLate =>
+          !claimed && item.entry.result._tag === "Once"
+            ? { ...item, entry: { ...item.entry, result: { _tag: "Omitted", reason: "no-store" } } }
+            : item))
         return {
           hydrate: {
-            identity: rendered, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late: lateEntriesIn(document),
+            identity: rendered, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late,
             ...Arr.match(initialData, { onEmpty: () => ({}), onNonEmpty: (initialData) => ({ initialData }) }),
           },
         }

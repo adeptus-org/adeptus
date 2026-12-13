@@ -1,4 +1,6 @@
-import type { RouterEvent } from "../journal/Event"
+import type { Journal } from "@adeptus/core"
+
+type RouterEvent = Journal.RouterEvent
 
 export interface TraceGap {
   readonly startMs: number

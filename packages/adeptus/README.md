@@ -138,6 +138,24 @@ On reload, history can supply a placeholder until a resource arrives in the HTML
 
 Freshness controls reuse on reads. It does not poll the server. Invalidate affected keys after writes, or call `router.retryResource(key)` for an explicit refresh. Both can supersede a pending server answer without waiting for the stream to close.
 
+## Choose the first read of a deferred resource
+
+```ts
+resources: ({ params }) => ({
+  report: Route.query(Report, { id: params.id }),
+  preview: Route.query(Preview, { id: params.id }, { delivery: "hydrate-no-store" }),
+  local: Route.query(Local, {}, { delivery: "client" }),
+})
+```
+
+In `resources`, the optional third argument sets the delivery policy for one deferred query. The `ResourceDelivery` schema defines the three string values accepted by `delivery`. Omitting the third argument is equivalent to passing `{ delivery: "auto" }`. The page still declares each region with `ui.stream`. A plain Effect in `load` without an SSR contract leaves the entire branch to the browser. Use `ssr: true` with `dataSchema` on the route to render that loader on the server.
+
+- **`delivery: "auto"`** lets SSR stream the query's result when transferable. If the response says `no-store`, the server sends an omission signal without the data or a DOM patch. The browser can start its read as soon as the signal arrives and the client is ready. This can still run the query twice.
+- **`delivery: "hydrate-no-store"`** explicitly permits a successful `no-store` response to reach the initial readers through the private document. Every encoded field can be read in the HTML. Only use this for data the viewer is authorized to receive. All server bindings of the same deferred key must opt in. They share the initial answer without writing it to the Store, durable storage or history. A second router, a later visit or an invalidation must obtain its own answer. A schema containing `Schema.Redacted` remains ineligible.
+- **`delivery: "client"`** renders the loading branch on the server and skips both the read and its reservation. The query service is only required on the client for this binding. A separate loader or resource using the same query can still request it independently.
+
+These policies do not extend freshness. A cacheable result with `max-age=0, must-revalidate` can produce a patch and still require a new read at hydration. In DevTools, `LateEntrySettled.millis` measures the client's wait. `serverMillis` measures the server read. The intervals can overlap. A deliberate `omitted` result with reason `no-store` is expected. An encoding failure or an unanswered reservation at the end of the stream remains visible as an error.
+
 ## Build and install the package
 
 From `packages/adeptus`, run `npm run build` to generate the ES modules and TypeScript declarations in `dist/`. The build uses the workspace's `vp pack` command. Run `npm pack` in the same directory to create the installable tarball.

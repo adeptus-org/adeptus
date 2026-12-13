@@ -12,7 +12,17 @@ export const vehicle = {
 } satisfies Record<SatelliteId, object>
 
 export class OrbitError extends Schema.TaggedError<OrbitError>()("OrbitError", { message: Schema.String }) {}
-export const Scenario = Schema.Literals(["normal", "slow", "reverse", "fault"])
+export const Scenario = Schema.Literals([
+  "normal",
+  "reverse",
+  "once",
+  "client",
+  "cacheable",
+  "zero",
+  "random",
+  "slow",
+  "fault",
+])
 export type Scenario = typeof Scenario.Type
 export const Pass = Schema.Struct({
   station: Schema.String,

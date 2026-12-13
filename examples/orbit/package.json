@@ -10,10 +10,11 @@
     "preview": "vp preview",
     "typecheck": "tsc --noEmit",
     "test": "vp test run",
-    "test:browser": "node test/browser.mjs && node test/cache.browser.mjs && node test/render.mjs",
+    "test:browser": "node test/browser.mjs && node test/cache.browser.mjs && node test/render.mjs && vp run test:streaming",
+    "test:streaming": "node test/streaming.browser.mjs && node test/regions.browser.mjs",
     "test:render": "node test/render.mjs",
     "test:mcp": "node test/mcp.mjs",
-    "test:preview": "BUILT=1 node test/browser.mjs"
+    "test:preview": "BUILT=1 node test/browser.mjs && BUILT=1 node test/regions.browser.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.0",

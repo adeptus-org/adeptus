@@ -13,7 +13,7 @@ import type { Values } from "./Schemas"
 import type { GuardError, Guards, GuardsGive, GuardsNeed, Redirect } from "./Guards"
 import type { MountRole, RouteDescriptor } from "./Mount"
 import type { CommitWhen, Decoded, DecodedSearch, ErrorPlacement, ParamsSchema, SearchSchema } from "./Schemas"
-import type { LoadContext, ResourceServices, ResourceStates, Resources } from "./Spec"
+import type { LoadContext, ResourceServices, ResourceStates, Resources, ServerResourceServices } from "./Spec"
 
 // What a route is once declared, and once mounted: the shapes the router, the tree and
 // the views read, and the types read off them.
@@ -125,7 +125,7 @@ export interface DefinedRoute<
     readonly server: Server
     /** All guards, plus loads and resources for server-renderable routes. */
     readonly reads:
-      | Exclude<Server extends true ? R | ResourceServices<Res> : never, GuardsGive<G> | Cache | Loads | Scope.Scope>
+      | Exclude<Server extends true ? R | ServerResourceServices<Res> : never, GuardsGive<G> | Cache | Loads | Scope.Scope>
       | Exclude<GuardsNeed<G>, Cache | Loads | Scope.Scope>
     /** What its guards give the routes under it. */
     readonly gives: GuardsGive<G>

@@ -1,6 +1,6 @@
 import { Boolean as Bool, Match, Option } from "effect"
 import { constVoid } from "effect/Function"
-import { Inspector } from "@adeptus/core"
+import { formatMs } from "./TraceLabels"
 import type { Journal } from "@adeptus/core"
 
 type Milestone = {
@@ -76,7 +76,7 @@ export const timelineTiming = (events: ReadonlyArray<Journal.RouterEvent>) => {
 
 export const timeLabel = Match.type<number>().pipe(
   Match.when(0, () => "0ms"),
-  Match.orElse(Inspector.formatMs),
+  Match.orElse(formatMs),
 )
 
 export const percentage = (ms: number, scale: number) =>
@@ -91,8 +91,19 @@ export const spanPosition = (start: number, duration: number, scale: number) => 
   return { left, width: Math.min(100 - left, percentage(duration, scale)) }
 }
 
+const steps = [5, 10, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000]
+const regularTicks = (scale: number) => {
+  const step = steps.find(candidate => scale / candidate <= 4.5) ?? Math.ceil(scale / 4)
+  return Array.from({ length: Math.floor(scale / step) + 1 }, (_, index) => {
+    const ms = index * step
+    return { ms, label: formatMs(ms), pct: percentage(ms, scale) }
+  })
+}
+
+export type RulerTick = ReturnType<typeof regularTicks>[number]
+
 export const rulerTicks = Match.type<number>().pipe(
-  Match.when((scale) => scale >= 10, Inspector.computeRulerTicks),
+  Match.when((scale) => scale >= 10, regularTicks),
   Match.when((scale) => scale > 0, (scale) =>
     [0, scale / 2, scale].map((ms) => ({ ms, label: timeLabel(ms), pct: percentage(ms, scale) }))),
   Match.orElse(() => [{ ms: 0, label: timeLabel(0), pct: 0 }]),

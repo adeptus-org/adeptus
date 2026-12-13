@@ -1,5 +1,6 @@
 import { Array as Arr, Boolean as Bool, Match, Option, Schema } from "effect"
-import { Inspector, Journal } from "@adeptus/core"
+import { Journal } from "@adeptus/core"
+import { collapseSpans } from "./Trace"
 
 type Events = ReadonlyArray<Journal.RouterEvent>
 export interface TraceSource {
@@ -72,7 +73,7 @@ const latestBottleneck = (events: Events) =>
           (e.origin ?? "client") === origin &&
           (!("navigation" in e) || e.navigation === undefined || e.navigation === commit.navigation),
       )
-    const trace = Inspector.collapseSpans(window)
+    const trace = collapseSpans(window)
     const totalMs = Math.max(0, commit.at - started.at)
     const bottleneck = Option.getOrNull(
       Option.map(Option.fromNullishOr(trace.bottleneck), (b) => ({
@@ -106,7 +107,7 @@ export const readQuery = (source: TraceSource, name: string, args: unknown) =>
         onNone: () => ({ error: "Expected a positive integer limit and non-negative integer cursor" }),
         onSome: ({ cursor, limit }) => {
           const page = source.readJournal(cursor, limit ?? 200)
-          return { ...page, count: page.events.length, trace: Inspector.collapseSpans(page.events) }
+          return { ...page, count: page.events.length, trace: collapseSpans(page.events) }
         },
       }),
     ),

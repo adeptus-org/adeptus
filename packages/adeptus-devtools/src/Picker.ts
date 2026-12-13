@@ -1,7 +1,8 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, Predicate, type Scope } from "effect"
 import { constVoid } from "effect/Function"
-import { Inspector, type Journal } from "@adeptus/core"
+import type { Inspector, Journal } from "@adeptus/core"
 import { Inspect } from "@adeptus/core/renderer/template"
+import { parseReadableKey } from "./TraceLabels"
 import type { PickedAncestor, PickedElementInfo, PickedLevelSource } from "./ChannelProtocol"
 
 type RouterEvent = Journal.RouterEvent
@@ -9,7 +10,6 @@ type RouterInspectionSnapshot = Inspector.RouterInspectionSnapshot
 type Inspection = Inspect.Inspection
 type RegionHandle = Inspect.RegionHandle
 type ResolvedDomInspection = Inspect.ResolvedDomInspection
-const { parseReadableKey } = Inspector
 const { sanitizeValue } = Inspect
 
 /** Compact readable CSS-like descriptor for an element: `h1.title` or `section#hero`. */

@@ -31,7 +31,7 @@ class ApiToken extends Query.Service<ApiToken>()("test/redacted/ApiToken", {
 const settings = Route.define({
   id: "settings",
   load: () => Route.query(Account, {}),
-  resources: () => ({ token: Route.query(ApiToken, {}) }),
+  resources: () => ({ token: Route.query(ApiToken, {}), attempted: Route.query(ApiToken, {}, { delivery: "hydrate-no-store" }) }),
 })
 const tokenPage = Route.define({ id: "token", load: () => Route.query(ApiToken, {}) })
 const routes = [{ path: "/settings", route: settings }, { path: "/token", route: tokenPage }] as const

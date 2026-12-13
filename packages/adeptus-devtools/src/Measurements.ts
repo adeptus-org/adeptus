@@ -26,11 +26,26 @@ const renderScope: Record<Journal.RenderPhase, string> = {
   template: "Time spent describing the template.",
 }
 
+const streamScope = Match.type<Extract<Journal.RouterEvent, { readonly _tag: "LateEntrySettled" }>>().pipe(
+  Match.when({ outcome: "omitted", reason: "no-store" }, () =>
+    "SSR withheld a no-store response. The client can now request it while the document continues streaming."),
+  Match.when({ outcome: "omitted", reason: "encode" }, () =>
+    "The server could not encode this result. The client can request it again."),
+  Match.when({ outcome: "arrived", once: true }, () =>
+    "SSR sent a value for this screen only. Later visits must read it again."),
+  Match.when({ outcome: "released" }, () => "The reservation ended without a matching entry or an omission signal."),
+  Match.orElse(() => ""),
+)
+
 export const measurementScope = Match.type<Journal.RouterEvent>().pipe(
   Match.tags({
     RouterPhaseRecorded: (event) => phaseScope[event.phase],
     ResourceReadRecorded: () => "Time for this resource read. Concurrent reads may share work or overlap other phases.",
     RenderPhaseRecorded: (event) => renderScope[event.phase],
+    LateEntrySettled: (event) => [
+      streamScope(event),
+      "The bar measures client wait. The server read can overlap it.",
+    ].filter(Boolean).join(" "),
     HydrationDecided: () => "Decision on using the server document. Look for the separate adoption draw to measure DOM work.",
   }),
   Match.when({ _tag: "NavigationEnded", outcome: "committed" }, () =>
@@ -69,7 +84,14 @@ const sampleFields = Match.type<Journal.RouterEvent>().pipe(
       }),
     }),
   }),
-  Match.tag("GuardEvaluated", "LateEntrySettled", ({ outcome }) => ({ outcome })),
+  Match.tag("GuardEvaluated", ({ outcome }) => ({ outcome })),
+  Match.tag("LateEntrySettled", ({ outcome, reason, serverMillis, once }) => ({
+    outcome, reason, once,
+    "SSR read": Option.match(Option.fromUndefinedOr(serverMillis), {
+      onSome: (ms) => `${ms}ms`,
+      onNone: constUndefined,
+    }),
+  })),
   Match.orElse(() => ({})),
 )
 

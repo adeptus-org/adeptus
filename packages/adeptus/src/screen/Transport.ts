@@ -52,3 +52,9 @@ export const patchQueueScript = `(function(bootstrap){self.${LATE_QUEUE}.patch=f
   }
   t.remove();
 }})(document.currentScript)`
+
+/** Parser-time commands for a streamed document. Each refers to its immediately
+ * preceding element, so the server need never interpolate a value into JS. */
+export const takeEntryScript = `self.${LATE_QUEUE}.take(document.currentScript)`
+export const applyPatchScript = `self.${LATE_QUEUE}.patch(document.currentScript.previousElementSibling)`
+export const endQueueScript = `self.${LATE_QUEUE}.end()`
