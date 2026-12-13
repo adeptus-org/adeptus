@@ -17,7 +17,7 @@ describe("a first screen whose page is at hand and whose layout is not", () => {
       const never = yield* Deferred.make<string>()
       const pageQ = Query.define("test/first-branch/page", { args: {}, success: Schema.String, fetch: () => Effect.succeed("page") })
       const shell = Route.define({ id: "shell", load: () => Deferred.await(never) })
-      const page = Route.define({ id: "page", load: () => Route.query(pageQ, {}) })
+      const page = Route.define({ id: "page", query: () => Route.query(pageQ, {}) })
       const store = yield* Caches.make
       // The page's entry is in the store already, as a server's render would have put it.
       yield* store.set(Store.key(pageQ.keyOf({})!, Schema.String), "page")
@@ -48,7 +48,7 @@ describe("a first screen already warm in the store it shares", () => {
         fetch: () => Effect.sync(() => (reads.push("page"), "page")),
       })
       const shell = Route.define({ id: "shell", staleTime: "1 minute", load: () => Effect.sync(() => (reads.push("shell"), "shell")) })
-      const page = Route.define({ id: "page", load: () => Route.query(pageQ, {}) })
+      const page = Route.define({ id: "page", query: () => Route.query(pageQ, {}) })
       const tree = Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }])
       const store = yield* Caches.make
       const open = Effect.gen(function*() {
@@ -77,7 +77,7 @@ describe("a document reloaded, whose page does not persist", () => {
         args: {}, success: Schema.String,
         fetch: () => Effect.andThen(Effect.sync(() => reads.push("page")), Deferred.await(never)),
       })
-      const page = Route.define({ id: "page", load: () => Route.query(pageQ, {}) })
+      const page = Route.define({ id: "page", query: () => Route.query(pageQ, {}) })
       const memory = yield* Navigation.makeMemory("https://app.test/p", { activation: "reload" })
       const making = yield* Effect.forkChild(Router.make({
         routes: Route.tree([{ path: "/p", route: page }]),
@@ -109,8 +109,8 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
       })
       const pageQuery = query("page")
       const layoutQuery = query("layout")
-      const page = Route.define({ id: "page", persist: true, load: () => Route.query(pageQuery, {}) })
-      const layout = Route.define({ id: "layout", load: () => Route.query(layoutQuery, {}) })
+      const page = Route.define({ id: "page", persist: true, query: () => Route.query(pageQuery, {}) })
+      const layout = Route.define({ id: "layout", query: () => Route.query(layoutQuery, {}) })
       const local = shipped === "page" ? "layout" : "page"
       const localQuery = local === "layout" ? layoutQuery : pageQuery
       const shippedQuery = shipped === "page" ? pageQuery : layoutQuery
@@ -147,7 +147,7 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
       })
       const key = Store.key(query.keyOf({})!, Schema.String)
       const page = Route.define({
-        id: "page", persist: true, load: () => Route.query(query, {}),
+        id: "page", persist: true, query: () => Route.query(query, {}),
         // The value is equal; the newer store version is the local writer's.
         guards: [Route.guard(Effect.as(store.set(key, "SSR"), Context.empty()))],
       })
@@ -174,7 +174,7 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
         args: {}, success: Schema.String,
         fetch: () => Effect.sync(() => `network ${++fetches}`),
       })
-      const page = Route.define({ id: "page", load: () => Route.query(query, {}) })
+      const page = Route.define({ id: "page", query: () => Route.query(query, {}) })
       const memory = yield* Navigation.makeMemory("https://app.test/p", { activation: "reload" })
       const router = yield* Router.make({
         routes: Route.tree([{ path: "/p", route: page }]),

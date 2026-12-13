@@ -88,7 +88,7 @@ const Report = Query.define("trails/Report", {
 
 const home = Route.define({
   id: "home",
-  load: () => Route.query(Title, {}),
+  query: () => Route.query(Title, {}),
   resources: () => ({ report: Route.query(Report, {}) }),
 })
 const map = Route.define({ id: "map" })

@@ -55,7 +55,7 @@ export function endpoint<Args, A, E, Acquire, Run>(
         onFalse: () => Schema.decodeUnknownEffect(errorJson)(body).pipe(
           Effect.mapError(onTransportError), Effect.flatMap(Effect.fail)),
         onTrue: () => Schema.decodeUnknownEffect(successJson)(body).pipe(
-          Effect.tap(() => restrictLifetime(ctx.respond, response.headers, started)),
+          Effect.tap(() => restrictLifetime(response.headers, started)),
           Effect.mapError(onTransportError)),
       })
     }),

@@ -47,7 +47,7 @@ describe("a session that changes as the router starts", () => {
       class Inbox extends Query.Service<Inbox>()("test/session-startup/Inbox", { success: Schema.String, staleTime: "1 minute" }) {
         static readonly layer = this.toLayer(() => Effect.map(Ref.get(signedIn), (user) => `inbox of ${user}`))
       }
-      const inbox = Route.define({ id: "inbox", load: () => Route.query(Inbox, {}), persist: true })
+      const inbox = Route.define({ id: "inbox", query: () => Route.query(Inbox, {}), persist: true })
       const memory = yield* Navigation.makeMemory("https://app.test/inbox")
       const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, storeLayer, session))
       const router = yield* Router.make({ routes: Route.tree([{ path: "/inbox", route: inbox }]) }).pipe(
@@ -86,7 +86,7 @@ describe("a session that changes as the router starts", () => {
       class Inbox extends Query.Service<Inbox>()("test/session-startup/SlowRead", { success: Schema.String, staleTime: "1 minute" }) {
         static readonly layer = this.toLayer(() => Effect.map(Ref.get(signedIn), (user) => `inbox of ${user}`))
       }
-      const inbox = Route.define({ id: "inbox", load: () => Route.query(Inbox, {}), persist: true })
+      const inbox = Route.define({ id: "inbox", query: () => Route.query(Inbox, {}), persist: true })
       const memory = yield* Navigation.makeMemory("https://app.test/inbox")
       const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, storeLayer, session))
       const making = yield* Effect.forkChild(Router.make({ routes: Route.tree([{ path: "/inbox", route: inbox }]) }).pipe(

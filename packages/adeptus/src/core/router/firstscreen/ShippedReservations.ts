@@ -1,5 +1,4 @@
 import { Array as Arr, Effect, Match, Option } from "effect"
-import { constTrue } from "effect/Function"
 import { LoadFailed } from "../../errors"
 import type { DataKey, RouteId } from "../../Ids"
 import { allowsNoStore, readsOnServer, type AnyRouteQuery } from "../../query/RouteQuery"
@@ -14,10 +13,10 @@ export type { Take } from "./LateReservation"
 export const make = (
   store: Pick<StoreShape, "version" | "expire" | "snapshot">,
   take: Late.Take,
-  onSettled: (info: Late.LateSettledInfo) => Effect.Effect<void> = () => Effect.void,
+  onSettled: (info: Late.LateSettledInfo) => Effect.Effect<void>,
 ) => {
   const reserved = new Map<DataKey, Late.Reservation>()
-  const reserve = Effect.fnUntraced(function*(key: DataKey, query: string, mine: Effect.Effect<boolean> = Effect.succeed(true)) {
+  const reserve = Effect.fnUntraced(function*(key: DataKey, query: string, mine: Effect.Effect<boolean>) {
     const current = (): boolean => reserved.get(key) === reservation
     const release = () => current() && reserved.delete(key)
     const reservation = yield* Late.make({ key, query, store, mine, current, release, take, onSettled })
@@ -54,7 +53,7 @@ export const make = (
     allowsNoStore(asked) && Option.exists(reservationOf(key, asked.source.definition.name), reservation =>
       Option.exists(store.snapshot(key, raw), stamp => stamp.version === reservation.version))
 
-  const bindShipped = (key: DataKey, asked: AnyRouteQuery, routeId: RouteId, bound: () => boolean = constTrue): Effect.Effect<Arrival> =>
+  const bindShipped = (key: DataKey, asked: AnyRouteQuery, routeId: RouteId, bound: () => boolean): Effect.Effect<Arrival> =>
     Option.match(Option.filter(reservationOf(key, asked.source.definition.name), () => readsOnServer(asked)), {
       onNone: () => Effect.succeed(missing),
       onSome: reservation => Effect.map(reservation.bind(asked, bound), (result: LateDecision) => Match.value(result).pipe(

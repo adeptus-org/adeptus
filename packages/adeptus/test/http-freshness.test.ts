@@ -128,7 +128,7 @@ describe("a no-cache answer, back on its page", () => {
         })
       )
     }
-    const page = Route.define({ id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
+    const page = Route.define({ id: "p", params: Schema.Struct({ id: Schema.String }), query: ({ params }) => Route.query(Item, { id: params.id }) })
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     return withClock(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/")
@@ -164,7 +164,7 @@ describe("a no-cache answer shipped by a server's render", () => {
         })
       )
     }
-    const page = Route.define({ id: "p", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Route.query(Item, { id: params.id }) })
+    const page = Route.define({ id: "p", params: Schema.Struct({ id: Schema.String }), query: ({ params }) => Route.query(Item, { id: params.id }) })
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const routes = [{ path: "/", route: home }, { path: "/p/:id", route: page }] as const
     const handle = served(ServerRouter.handler(WebRouter.define({ router: routerOf(routes), pages: {

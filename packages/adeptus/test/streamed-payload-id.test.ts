@@ -15,7 +15,7 @@ it("patches the payload's own document before client startup, including when the
   const title = Query.define("payload-id/title", { success: Schema.String, fetch: () => Effect.succeed("Title") })
   const count = Query.define("payload-id/count", { success: Schema.Number, fetch: () => Effect.as(Deferred.await(gate), 42) })
   const page = Route.define({
-    id: "item", load: () => Route.query(title, {}), resources: () => ({ count: Route.query(count, {}) }),
+    id: "item", query: () => Route.query(title, {}), resources: () => ({ count: Route.query(count, {}) }),
   })
   const app = WebRouter.define({
     router: routerOf([{ path: "/item", route: page }]),

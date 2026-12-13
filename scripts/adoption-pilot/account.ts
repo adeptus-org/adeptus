@@ -14,7 +14,7 @@ export const rename = FormAction.define({
   input: Schema.Struct({ name: Schema.Trimmed.check(Schema.isNonEmpty()) }), success: Profile, error: Schema.String,
 })
 export const profile = Route.define({
-  id: "profile", load: () => Route.query(MyProfile, {}),
+  id: "profile", query: () => Route.query(MyProfile, {}),
   actions: ({ action }) => ({ rename: action({
     ...rename, optimistic: ({ input }) => ({ name: input.name }), invalidates: () => [profileTag],
   }) }),

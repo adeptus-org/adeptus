@@ -47,7 +47,7 @@ export interface CacheSession {
   readonly lookup: (key: string, options: ReadOptions, loading: boolean) => Effect.Effect<Lookup, unknown>
   /** Marks the load about to begin. Its producer can still be running after its
    * last reader leaves. The returned tick is carried through to commit. */
-  readonly begin: (key: string, producing?: () => boolean) => Effect.Effect<number>
+  readonly begin: (key: string, producing: () => boolean) => Effect.Effect<number>
   /** Whether the load in flight began after the key was last written: a forced read joins it. */
   readonly joinable: (key: string) => boolean
   /** Takes what a load brought, under the key's lock: the answer to give, or None to

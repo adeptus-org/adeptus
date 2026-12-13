@@ -83,7 +83,7 @@ it("a page and its resource share the result of a targeted refresh", () =>
       })
       const page = Route.define({
         id: "p",
-        load: () => Route.query(q, {}),
+        query: () => Route.query(q, {}),
         resources: () => ({ same: Route.query(q, {}) }),
         actions: ({ action }) => ({ save: action({ run: () => Effect.void, invalidates: () => [Route.query(q, {})] }) }),
       })
@@ -108,7 +108,7 @@ it("a successful optimistic action without invalidates refreshes the page once",
       })
       const page = Route.define({
         id: "p",
-        load: () => Route.query(q, {}),
+        query: () => Route.query(q, {}),
         actions: ({ action }) => ({ save: action({ run: () => Effect.void, optimistic: ({ data }) => data + 1 }) }),
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
@@ -138,7 +138,7 @@ it.each(["view", "action"])("a destination waiting for its layout receives an in
             return value
           }),
       })
-      const page = Route.define({ id: "target", load: () => Route.query(q, {}) })
+      const page = Route.define({ id: "target", query: () => Route.query(q, {}) })
       const shell = Route.define({ id: "layout", load: () => Effect.as(Deferred.await(finishLayout), "layout") })
       const home = Route.define({
         id: "home",

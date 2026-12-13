@@ -73,9 +73,9 @@ describe("types and the services a fetch reads", () => {
     CatalogList.get({ query: "atlas" })
     // A fetch that reads nothing asks the app for nothing.
     const plain = Query.define("query-define/plain", { success: Schema.Number, fetch: () => Effect.succeed(1) })
-    const route = Route.define({ id: "plain", load: () => Route.query(plain, {}) })
+    const route = Route.define({ id: "plain", query: () => Route.query(plain, {}) })
     expectTypeOf<ServicesOf<typeof route>>().toEqualTypeOf<never>()
-    const listing = Route.define({ id: "listing", load: () => Route.query(CatalogList, { q: "" }) })
+    const listing = Route.define({ id: "listing", query: () => Route.query(CatalogList, { q: "" }) })
     expectTypeOf<ServicesOf<typeof listing>>().toEqualTypeOf<Api>()
   })
 })
@@ -359,7 +359,7 @@ describe("in a router", () => {
     const project = Route.define({
       id: "project",
       params: Schema.Struct({ id: Schema.String }),
-      load: ({ params }) => Route.query(ProjectOf, { id: params.id }),
+      query: ({ params }) => Route.query(ProjectOf, { id: params.id }),
       resources: ({ data }) => ({ notes: Route.query(NotesOf, { artwork: data.artwork }) }),
     })
     await Effect.runPromise(Effect.gen(function*() {
@@ -388,7 +388,7 @@ describe("in a router", () => {
     const greeted = Route.define({
       id: "greeted",
       guards: [Route.guard(Effect.succeed(Context.make(Language, "es")))],
-      load: () => Route.query(Greeting, { language: "es" }),
+      query: () => Route.query(Greeting, { language: "es" }),
     })
     // The guard gives the language: the app is not asked for it.
     const tree = Route.tree([{ path: "/", route: greeted }])
@@ -412,7 +412,7 @@ describe("in a router", () => {
     const priced = Route.define({
       id: "priced",
       search: Schema.Struct({ region: Schema.String }),
-      load: ({ search }) => Route.query(Price, { region: search.region }),
+      query: ({ search }) => Route.query(Price, { region: search.region }),
     })
     const app = WebRouter.define({
       router: routerOf([{ path: "/", route: priced }]),

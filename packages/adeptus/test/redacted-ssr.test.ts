@@ -30,10 +30,10 @@ class ApiToken extends Query.Service<ApiToken>()("test/redacted/ApiToken", {
 // A page whose resource is a secret, and one whose data is.
 const settings = Route.define({
   id: "settings",
-  load: () => Route.query(Account, {}),
+  query: () => Route.query(Account, {}),
   resources: () => ({ token: Route.query(ApiToken, {}), attempted: Route.query(ApiToken, {}, { delivery: "hydrate-no-store" }) }),
 })
-const tokenPage = Route.define({ id: "token", load: () => Route.query(ApiToken, {}) })
+const tokenPage = Route.define({ id: "token", query: () => Route.query(ApiToken, {}) })
 const routes = [{ path: "/settings", route: settings }, { path: "/token", route: tokenPage }] as const
 const text = (document: Document, value: string) => document.createTextNode(value)
 const app = WebRouter.define({ router: routerOf(routes), pages: {

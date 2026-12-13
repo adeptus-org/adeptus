@@ -248,7 +248,7 @@ export const ProjectById = Query.define("projects/ById", {
       {
         id: "load-the-page",
         title: "Select the data for a route",
-        body: "In `src/project.ts`, remove `Effect` from the imports and replace the old `project` declaration. Keep the existing params and search schemas. `Route.query` describes a read so the router can share it before work starts. Keep side effects inside the fetcher or a returned Effect. This example starts notes for either tab so they may already be ready when a visitor opens Notes.",
+        body: "In `src/project.ts`, remove `Effect` from the imports and replace the old `project` declaration. Keep the existing params and search schemas. Use `query` to select the entry from `params`, `search` and `url`. Keep side effects in the fetcher. Choose `load` instead when you need a plain Effect with the request signal, cache mode, response callback and form data. This example starts notes for either tab so they may already be ready when a visitor opens Notes.",
         file: "src/project.ts · replace project",
         code: `import { Notes, ProjectById } from "./queries"
 
@@ -256,7 +256,7 @@ export const project = Route.define({
   id: "project",
   params,
   search,
-  load: ({ params }) => Route.query(ProjectById, params),
+  query: ({ params }) => Route.query(ProjectById, params),
   resources: ({ data }) => ({
     notes: Route.query(Notes, { id: data.id }),
   }),
@@ -341,7 +341,7 @@ whenStale: "wait",`,
       {
         id: "invalidate-an-entry",
         title: "Invalidate by argument, query or tag",
-        body: "In an Effect with access to the mounted store, yield `ProjectById.invalidate({ id })` to expire one key or `ProjectById.invalidate()` for all projects. Inside an action, return the affected reads from `invalidates`. Use `Query.tag` for related lists. The router refreshes affected reads on screen and expires the rest for the next visit.",
+        body: "In an Effect with access to the mounted store, yield `ProjectById.invalidate({ id })` to expire one key or `ProjectById.invalidateAll` for all projects. Inside an action, return the affected reads from `invalidates`. Use `Query.tag` for related lists. The router refreshes affected reads on screen and expires the rest for the next visit.",
         file: "src/queries.ts · optional list query",
         code: `export const lists = Query.tag("project-lists")
 export const ProjectList = Query.define("projects/List", {
@@ -421,7 +421,7 @@ import { Refused, renameForm } from "./rename"
 export const edit = Route.define({
   id: "edit",
   params,
-  load: ({ params }) => Route.query(ProjectById, params),
+  query: ({ params }) => Route.query(ProjectById, params),
   actions: ({ action }) => ({
     rename: action({
       ...renameForm,

@@ -149,8 +149,8 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   // Every project made old from outside the router, in the store it reads: the one on
   // screen is loaded again behind what is shown.
   listen($("#invalidate-projects"), "click", () => {
-    told.textContent = "ProjectById.invalidate() en el Store de la app"
-    run(ProjectById.invalidate())
+    told.textContent = "ProjectById.invalidateAll en el Store de la app"
+    run(ProjectById.invalidateAll)
   })
 
   // The status bar ----------------------------------------------------------
@@ -164,6 +164,7 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
       network: "red",
       cache: "cache",
       "stale-cache": "cache vieja, revalidando",
+      placeholder: "datos provisionales, confirmando",
       stored: `guardados en ${storage === "local" ? "localStorage" : "sessionStorage"}, revalidando`,
       persisted: "guardados en la entrada, revalidando",
     }[state.source]

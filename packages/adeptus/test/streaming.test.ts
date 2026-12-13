@@ -46,7 +46,7 @@ function app() {
   const project = Route.define({
     id: "project",
     params: Schema.Struct({ id: Schema.String }),
-    load: ({ params }) => Route.query(ProjectOf, { id: params.id }),
+    query: ({ params }) => Route.query(ProjectOf, { id: params.id }),
     resources: ({ data }) => ({
       notes: Route.query(NotesOf, { artwork: data.artwork }),
     }),

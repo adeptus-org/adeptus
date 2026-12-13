@@ -62,7 +62,7 @@ export const remainingAt = (lifetime: Lifetime, at: number, now: number): Lifeti
 export const CacheRead = Schema.Struct({
   data: Schema.Unknown,
   source: CacheSource,
-  /** Opaque revision of this read. Older Store implementations may omit it. */
+  /** Store reads always carry a revision. A projected or restored screen may lack one. */
   version: Schema.optional(Schema.String),
   /** Whether the cache keeps it for later reads: false for a one-shot response, and
    * for every answer of a cache that keeps nothing. */
@@ -84,7 +84,7 @@ export const CacheRead = Schema.Struct({
   inputs: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type CacheRead = typeof CacheRead.Type
-export const inputsOfRead = (answer: CacheRead): ReadonlyArray<string> =>
+export const inputsOfRead = (answer: Pick<CacheRead, "inputs" | "builtFrom">): ReadonlyArray<string> =>
   answer.inputs ?? answer.builtFrom
 
 export type Codec = Schema.Codec<unknown, unknown>

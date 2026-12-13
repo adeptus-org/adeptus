@@ -39,7 +39,7 @@ it("does not give a late read the dependencies and reuse window of a later revis
     fetch: () => Effect.andThen(Deferred.await(read), Effect.orDie(original.get({}))),
   })
   const key = await Effect.runPromise(detail.keyOfEffect({}))
-  const route = Route.define({ id: "item", load: () => Route.query(title, {}), resources: () => ({ detail: Route.query(detail, {}) }) })
+  const route = Route.define({ id: "item", query: () => Route.query(title, {}), resources: () => ({ detail: Route.query(detail, {}) }) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route }]),
     pages: { item: { views: { ready: Page.template(route, (p, ui) => ui.el("section", {}, ui.stream(p.resources.detail, {
@@ -81,8 +81,8 @@ it("ships the data that decided a ready branch when another level's encoder lets
   const rootQuery = Query.define("provenance/layout", { success: layoutSchema, fetch: () => Effect.succeed("Layout") })
   const pageQuery = Query.define("provenance/page", { success: Schema.String, fetch: () => Effect.succeed("first") })
   const key = await Effect.runPromise(pageQuery.keyOfEffect({}))
-  const layout = Route.define({ id: "layout", load: () => Route.query(rootQuery, {}) })
-  const page = Route.define({ id: "page", load: () => Route.query(pageQuery, {}) })
+  const layout = Route.define({ id: "layout", query: () => Route.query(rootQuery, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(pageQuery, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: page }]),
     pages: {
@@ -119,8 +119,8 @@ it("does not merge two one-shot revisions just because their scalar values are e
       return 42
     }),
   })
-  const layout = Route.define({ id: "layout", load: () => Route.query(shared, {}) })
-  const page = Route.define({ id: "page", load: () => Route.query(shared, {}) })
+  const layout = Route.define({ id: "layout", query: () => Route.query(shared, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(shared, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: page }]),
     pages: {
@@ -154,7 +154,7 @@ it("ships the inputs of the accepted one-shot retry when the child changes mid-r
       return value
     }),
   })
-  const page = Route.define({ id: "page", load: () => Route.query(parent, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(parent, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route: page }]),
     pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } } },

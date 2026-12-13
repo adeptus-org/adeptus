@@ -35,7 +35,7 @@ it("ServerRouter.handler({ actions }) serves SSR on GET and dispatches actions o
   })
   const home = Route.define({
     id: "home",
-    load: () => Route.query(countQ, {}),
+    query: () => Route.query(countQ, {}),
     actions: ({ action }) => ({
       bump: action({ ...bumpForm, invalidates: () => [countQ] }),
     }),

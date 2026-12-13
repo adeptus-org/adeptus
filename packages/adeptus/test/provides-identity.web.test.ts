@@ -102,7 +102,7 @@ it("a new page guard scope replaces the view even when the data query stays the 
       )
       return Context.make(Drawer, drawer)
     }))],
-    load: () => Route.query(data, {}),
+    query: () => Route.query(data, {}),
   })
   const contents = Page.component({ uses: { drawer: Drawer } }, (_props, { drawer }, ui) =>
     ui.el("span", {}, String(drawer.id)))

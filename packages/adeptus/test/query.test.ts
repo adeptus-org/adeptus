@@ -36,6 +36,24 @@ describe("Query", () => {
     }).pipe(Effect.provide(Ratio.layer)))
   })
 
+  it("invalidates the undefined argument without expiring another fresh entry", () => {
+    let reads = 0
+    const item = Query.define("test/query/OptionalInput", {
+      args: Schema.UndefinedOr(Schema.String), success: Schema.Number, staleTime: "1 hour",
+      fetch: () => Effect.sync(() => ++reads),
+    })
+    return run(Effect.gen(function*() {
+      expect(yield* item.get(undefined)).toBe(1)
+      expect(yield* item.get("other")).toBe(2)
+      yield* item.invalidate(undefined)
+      expect(yield* item.get("other")).toBe(2)
+      expect(yield* item.get(undefined)).toBe(3)
+      yield* item.invalidateAll
+      expect(yield* item.get("other")).toBe(4)
+      expect(yield* item.get(undefined)).toBe(5)
+    }))
+  })
+
   it("get answers what is fresh, or waits for the load: never a stale value", () => {
     let fetches = 0
     class Clock extends Query.Service<Clock>()("test/query/Clock", { success: Schema.Number, staleTime: 0 }) {

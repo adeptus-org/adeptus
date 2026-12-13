@@ -10,19 +10,18 @@ import { ShippedAnswers } from "../firstscreen/Shipped"
 import { inputsOfRead } from "../../cache/CacheContract"
 import type { CacheRead, DataKey } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
-import { keepShown } from "../Background"
 import { asLoadError } from "../screen/Failures"
 import { contractAt, queryAt } from "./Queries"
-import type { LevelRead } from "./Shapes"
+import type { BranchAnswer, LevelRead } from "./Shapes"
 import { loadedAgain } from "../screen/Parts"
 import type { Started } from "../resources/Resources"
 import type { Restored } from "../history/EntryRetention"
 import type { Found, LayoutScreen } from "../screen/State"
 
 /** Report the inputs that belong to the very answer used to draw this level. */
-export const levelRead = (routeId: LevelRead["routeId"], key: LevelRead["key"], answer: CacheRead): LevelRead => ({
+export const levelRead = (routeId: LevelRead["routeId"], key: LevelRead["key"], answer: BranchAnswer): LevelRead => ({
   routeId, key, data: answer.data, keep: answer.keep, storable: answer.storable, version: answer.version, lifetime: answer.lifetime, at: answer.at, builtFrom: answer.builtFrom,
-  ...(answer.keep ? {} : { inputs: inputsOfRead(answer) }),
+  inputs: inputsOfRead(answer),
 })
 
 export interface BranchRead {
@@ -39,18 +38,14 @@ export interface BranchRead {
   readonly restored: Option.Option<Restored>
 }
 
-/** Marks provisional `CacheRead` answers projected by `Query.placeholder` so `Arrivals`
- * transitions the screen to `Failed` if background confirmation fails. */
-const placeholderAnswers = new WeakSet<CacheRead>()
-export const isPlaceholderAnswer = (answer: CacheRead): boolean => placeholderAnswers.has(answer)
-
 /** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
 export const make = Effect.fnUntraced(function*() {
-  const { delivers } = yield* EngineConfig
+  const { server } = yield* EngineConfig
+  const delivers = Option.isNone(server)
   const store = yield* fromPorts
   const { screenFibers } = yield* ScreenState
   const { read } = yield* KeyReads
-  const { startResources, bindResources, acceptRead, shownOver } = yield* ScreenResources
+  const { startResources, bindResources, shownOver } = yield* ScreenResources
   const { first: shippedFirst, hasReservations } = yield* ShippedAnswers
   const clock = yield* Clock.Clock
   const beginRefresh = (yield* RefreshReads.make)([])
@@ -62,27 +57,16 @@ export const make = Effect.fnUntraced(function*() {
       Schema.decodeUnknownOption(Schema.toType(otherQuery.definition.success))(held.data))
   }
 
-  const placeholderFor = (at: Found, url: URL, force: boolean, formData: Option.Option<FormData>): Option.Option<CacheRead> => {
-    if (!delivers || force || Option.isSome(formData)) return Option.none()
-    const key = dataKeyOf(at, url)
-    if (Option.isSome(store.peek(key))) return Option.none()
-    return Option.flatMap(queryAt(at, url), (query) => {
-      if (query.source.definition.whenStale === "wait") return Option.none()
-      return Option.map(query.placeholder(peekInStore), (data): CacheRead => {
-        const answer: CacheRead = {
-          data,
-          source: "stale-cache",
-          keep: false,
-          storable: false,
-          lifetime: { freshFor: 0, usableFor: 0 },
-          at: 0,
-          builtFrom: [],
-        }
-        placeholderAnswers.add(answer)
-        return answer
-      })
-    })
-  }
+  const placeholderFor = (at: Found, key: DataKey, force: boolean, formData: Option.Option<FormData>): Option.Option<BranchAnswer> =>
+    queryAt(at).pipe(
+      Option.filter((query) => delivers && !force && Option.isNone(formData) &&
+        query.source.definition.whenStale !== "wait" && Option.isNone(store.peek(key))),
+      Option.flatMap((query) => query.placeholder(peekInStore)),
+      Option.map((data): BranchAnswer => ({
+        data, source: "placeholder", keep: false, storable: false,
+        lifetime: { freshFor: 0, usableFor: 0 }, at: 0, builtFrom: [],
+      })),
+    )
   const loadChain = Effect.fn("Router.loadChain")(function*(branch: BranchRead) {
     const { layouts, found, url, first, keys, pageForce, layoutForce } = branch
     const pageKey = dataKeyOf(found, url)
@@ -97,7 +81,7 @@ export const make = Effect.fnUntraced(function*() {
       const key = dataKeyOf(at, url)
       // The server's own answer: what it drew this screen with, even on a reload of
       // the document (a new document, a new render). A form posted is not it.
-      const asked = first ? contractAt(at, url) : Option.none()
+      const asked = Bool.match(first, { onTrue: () => contractAt(at), onFalse: () => Option.none() })
       const shipped = Option.flatMap(asked, (query) => Option.map(shippedFirst.onceOf(key, query), (answer) =>
         ({ ...answer, schema: query.source.definition.success })))
       return Effect.result(
@@ -120,7 +104,7 @@ export const make = Effect.fnUntraced(function*() {
                   restored.key === key && !force && Option.isNone(formData) && Option.isNone(store.peek(key))), {
                   onSome: (restored) => Effect.succeed(restored.answer),
                   onNone: () =>
-                    Option.match(placeholderFor(at, url, force, formData), {
+                    Option.match(placeholderFor(at, key, force, formData), {
                       onSome: Effect.succeed,
                       onNone: () => read(at, url, formData, force),
                     }),
@@ -128,7 +112,7 @@ export const make = Effect.fnUntraced(function*() {
             }),
         }),
       ).pipe(
-        Effect.map(Result.map((answer): CacheRead =>
+        Effect.map(Result.map((answer): BranchAnswer =>
           Bool.match(answer.source === "stale-cache" && Option.exists(asked, (query) =>
             shippedFirst.answersFirstRead(key, query, answer.data)), {
             onTrue: () => ({ ...answer, source: "cache" as const }),
@@ -158,7 +142,7 @@ export const make = Effect.fnUntraced(function*() {
     /** A layout whose data is here: its part of the screen, and what starts once
      * it is drawn (a no-store result has no cache notification to replay, so each
      * resource starts only once its layout can receive the result). */
-    const layoutLevel = Effect.fnUntraced(function*(layout: Found, answer: CacheRead, early: Started) {
+    const layoutLevel = Effect.fnUntraced(function*(layout: Found, answer: BranchAnswer, early: Started) {
       const key = dataKeyOf(layout, url)
       // Drawn with the changes still pending over it: never the base first.
       const data = yield* shownOver(key, answer.data)
@@ -167,19 +151,11 @@ export const make = Effect.fnUntraced(function*() {
         routeId: layout.route.id, key, params: layout.params, search: layout.search, data, resources,
         scoped: layout.route.guards.length > 0,
       }
-      // Loaded again behind it when stale; the cache's change reaches the layout.
-      const again = Bool.match(loadedAgain[answer.source], {
-        onTrue: () => {
-          const job = read(layout, url, Option.none(), true)
-          return [keepShown(Effect.flatMap(revalidations.get(key)?.read(key, job) ?? job,
-            (answer) => acceptRead(layout, url, Option.none(), answer)))]
-        },
-        onFalse: () => [],
-      })
-      return { screen, jobs: [...loads, ...again] }
+      return { screen, jobs: loads, layout, source: answer.source }
     })
 
     const early: Started = {
+      prepared: new Map(),
       initialReads: yield* Bool.match(first && hasReservations(), {
         onTrue: () => Effect.asSome(beginRefresh),
         onFalse: () => Effect.succeedNone,
@@ -209,6 +185,8 @@ export const make = Effect.fnUntraced(function*() {
       /** The read each layout drawn was drawn with. */
       reads: loaded.map(({ success: { layout, answer } }) => levelRead(layout.route.id, dataKeyOf(layout, url), answer)),
       held: levels.map((level) => level.screen),
+      /** Confirmation starts only once a failure can be drawn at this level. */
+      recheck: levels.filter(({ source }) => loadedAgain[source]),
       startLayouts: Effect.forEach(levels.flatMap((level) => level.jobs), (job) => FiberSet.run(screenFibers, job), { discard: true }),
       early,
       // A layout under the same key may have been the read that found it in the

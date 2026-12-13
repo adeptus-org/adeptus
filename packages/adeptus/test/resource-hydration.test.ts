@@ -44,7 +44,7 @@ const reload = Effect.fnUntraced(function*({ history = true, inline, serverAge =
     }),
   })
   const page = Route.define({
-    id: "city", persist: true, load: () => Route.query(city, {}),
+    id: "city", persist: true, query: () => Route.query(city, {}),
     resources: () => ({ forecast: Route.query(forecast, {}), ...(shared && { alias: Route.query(forecast, {}) }) }),
     actions: ({ action }) => ({
       refresh: action({ run: () => Effect.void, invalidates: () => [Route.query(forecast, {})] }),
@@ -207,9 +207,9 @@ it.each([
     const source = Query.define("hydration/level", {
       success: Schema.String, staleTime: "1 minute", fetch: () => Effect.sync(() => { calls++; return "new" }),
     })
-    const layout = Route.define({ id: "shell", load: () => Route.query(source, {}) })
+    const layout = Route.define({ id: "shell", query: () => Route.query(source, {}) })
     const page = Route.define({
-      id: "page", load: () => Route.query(source, {}),
+      id: "page", query: () => Route.query(source, {}),
       resources: () => ({ ...(shared && { alias: Route.query(source, {}) }) }),
     })
     const routes = Route.tree(shared ? [{ path: "/", layout, index: page }] : [{ path: "/", route: page }])
@@ -226,7 +226,7 @@ it.each([
     const [prepared] = yield* onceAnswers(
       sharedReads(levels.map(({ route }) => ({
         key, routeId: route.id, lifetime: timing, at: shared ? now - 500 : now,
-        data: "old", keep: false, storable: true, builtFrom: [],
+        data: "old", keep: false, storable: true, builtFrom: [], inputs: [],
       }))),
       levels.map(at => ({ at, query: Route.query(source, {}) })),
       { entries: [], pending: [] },

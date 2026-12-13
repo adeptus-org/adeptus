@@ -11,7 +11,7 @@ export type { ActionBuilder, ActionErrorOf, ActionFailureOf, ActionInput, Action
 export { CurrentTree, Redirect, guard, runGuards } from "./Guards"
 export type { AnyGuard, Guard, GuardContext, GuardOutcome, GuardedRoute, Guards } from "./Guards"
 export { addressChain, isDecoded, match, matchChain } from "./Address"
-export type { Chain, DecodedMatch, InvalidMatch, Match } from "./Address"
+export type { Chain, DecodedAddress, DecodedMatch, InvalidMatch, Match } from "./Address"
 export { rank, selectRoute } from "./Selection"
 export { hrefIn, linkIn } from "./Links"
 export { flatten, sharedIntents, sharedRouteIds } from "./Nodes"
@@ -22,8 +22,9 @@ export type {
 } from "./TreeTypes"
 export { CommitWhen, ErrorPlacement, LinkStatus, Values } from "./Schemas"
 export type { ParamsSchema, SearchSchema } from "./Schemas"
-export type { LoadContext, Persist, Resource, ResourceStates, Resources } from "./Spec"
-export { routeResources, runLoader } from "./Shapes"
+export type { LoadContext, Persist, QueryContext, Resource, ResourceStates, Resources } from "./Spec"
+export { routeResources } from "./Shapes"
+export { runLoader } from "./Loader"
 export type {
   AnyRoute, CacheKeyError, DataOf, DefinedRoute, ErrorOf, GivesOf, GuardServicesOf, MountedRoute, ParamsOf, ReadServicesOf,
   ResourcesOf, SearchOf, ServicesOf,

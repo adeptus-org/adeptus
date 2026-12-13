@@ -31,7 +31,7 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
 it("ships Schema-encoded config in SSR payload and provides it as a Layer on the client", () =>
   Effect.runPromise(Effect.gen(function*() {
     const labelQ = Query.define("test/public-config/label", { success: Schema.String, fetch: () => Effect.succeed("ok") })
-    const home = Route.define({ id: "home", load: () => Route.query(labelQ, {}) })
+    const home = Route.define({ id: "home", query: () => Route.query(labelQ, {}) })
 
     const OriginBadge = Page.component({ uses: { config: AppConfig, flags: FeatureFlags } }, (_props: {}, { config, flags }, ui) =>
       ui.el("span", { "data-origin": config.apiOrigin, "data-beta": String(flags.beta) }, `${config.region}:${config.apiOrigin}`))

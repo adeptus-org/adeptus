@@ -4,7 +4,7 @@ import { detached } from "../../effect/services"
 import { reportBackground } from "../Background"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { Lifetimes } from "../session/Generations"
-import { Refreshing } from "./Refresh"
+import { Refresh, Refreshing } from "./Refresh"
 import { KeysShown } from "./KeysShown"
 import type { Shown } from "./KeysShown"
 import type { Batch, Expiration } from "../../journal/Operations"
@@ -62,8 +62,9 @@ export const make = Effect.fnUntraced(function*() {
     // made it old (an action's `invalidates`, a query's `invalidate`, a changed input):
     // what was made old on purpose, past what HTTP caches hold of it.
     const keys = new Set(visible.flatMap((event) => event.keys))
+    const request = Refresh.Keys({ keys, force: visible.some((event) => event.cause === "explicit"), batch: visible })
     const refresh = Effect.when(
-      Effect.forkIn(refreshBehind({ keys, force: visible.some((event) => event.cause === "explicit"), batch: visible }), generation().scope),
+      Effect.forkIn(refreshBehind(request), generation().scope),
       Effect.succeed(visible.length > 0),
     )
     return Effect.andThen(tellCommitting(batch), refresh)

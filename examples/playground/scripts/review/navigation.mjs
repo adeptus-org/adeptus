@@ -19,7 +19,8 @@ before(async () => {
       return code.replace('const router = yield* AppRouter', `const router = yield* AppRouter
         window.navProbe = {
           state: () => router.snapshot(),
-          subscribe: (f, options) => router.subscribe(f, options),
+          subscribe: router.subscribe,
+          subscribeRenderer: router.subscribeRenderer,
           run: url => Effect.runPromise(router.navigate(url).pipe(Effect.match({
              onFailure: e => ({ outcome: e._tag }), onSuccess: v => ({ outcome: v._tag, href: v.href })
           })))
@@ -307,9 +308,9 @@ test('a rejected view-transition update fails the commit and publishes its error
       updates++
       return transition(options)
     }
-    const stop = navProbe.subscribe(state => {
+    const stop = navProbe.subscribeRenderer(state => {
       if (state.screen._tag === 'Ready' && state.screen.href === href) throw new Error('broken destination view')
-    }, { render: true })
+    })
     try {
       const outcome = await navProbe.run(href).then(() => 'success', error => String(error))
       return { supported: true, updates, outcome, tag: navProbe.state().screen._tag, href: navProbe.state().screen.href }

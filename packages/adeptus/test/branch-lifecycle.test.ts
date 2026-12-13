@@ -1,6 +1,7 @@
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, SchemaGetter, Scope, Stream, SubscriptionRef } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, SchemaGetter, Scope, Stream, SubscriptionRef } from "effect"
+import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { Route, Router, Session } from "../src"
+import { Journal, Route, Router, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import { layerMemory } from "./support/defaults"
 import { drawsNothing, headless } from "./support/headless"
@@ -91,7 +92,7 @@ it("decodes BigInt params on initial navigation and closes the guard scope after
       load: ({ params }) => Effect.sync(() => { order.push("load"); return params.id }),
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/n/:id", route: page }]) })
-    router.subscribe(({ screen }) => { if (screen._tag === "Ready") order.push("draw") }, { render: true })
+    router.subscribeRenderer(({ screen }) => { if (screen._tag === "Ready") order.push("draw") })
     yield* router.firstScreen
     yield* Deferred.await(finalized)
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", params: { id: 42n }, data: 42n })
@@ -128,19 +129,30 @@ it("interrupts an older navigation during its guard and still rotates after a re
     }))
     const account = Route.define({ id: "account", load: () => SubscriptionRef.get(identity) })
     const target = Route.define({ id: "team", guards: [guard], load: () => Effect.die("closed guard") })
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: account }, { path: "/team", route: target }]) }).pipe(Effect.provide(Layer.merge(Session.fromRef(identity), drawsNothing)))
+    const journal = yield* Journal.make()
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: account }, { path: "/team", route: target }]) })
+      .pipe(Effect.provide(Layer.mergeAll(Session.fromRef(identity), drawsNothing, Layer.succeed(Journal.RouterJournal, journal))))
     yield* router.firstScreen
+    const alice = router.snapshot().screen
+    if (alice._tag !== "Ready") throw new Error("expected Alice on screen")
+    expect(Option.isSome(router.servicesOf(alice))).toBe(true)
     let failOnce = true
-    router.subscribe(({ screen }) => {
+    router.subscribeRenderer(({ screen }) => {
       if (screen._tag === "Loading" && failOnce) {
         failOnce = false
         throw new Error("failed to draw the loading state")
       }
-    }, { render: true })
+    })
     const navigation = yield* Effect.forkChild(Effect.flip(router.navigate("/team")))
     yield* Deferred.await(entered)
+    yield* TestClock.adjust("8 millis")
     yield* SubscriptionRef.set(identity, "bob")
     yield* Stream.runHead(router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" && screen.data === "bob")))
     expect(yield* Deferred.isDone(ended)).toBe(true)
     expect(yield* Fiber.join(navigation)).toMatchObject({ _tag: "NavigationAborted" })
-  }).pipe(Effect.scoped, Effect.provide(application))))
+    expect(Option.isNone(router.servicesOf(alice))).toBe(true)
+    const events = yield* journal.events
+    expect(events.filter(event => event._tag === "ScopeChanged" && event.route === "team"))
+      .toMatchObject([{ action: "opened", millis: 8 }, { action: "closed" }])
+    expect(events.some(event => event._tag === "GuardEvaluated" && event.route === "team")).toBe(false)
+  }).pipe(Effect.scoped, Effect.provide(application), Effect.provide(TestClock.layer()))))

@@ -15,8 +15,8 @@ import { headless } from "./support/headless"
 const template = '<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>'
 const href = "https://fixture.test/"
 const title = Query.define("spec/slots/title", { success: Schema.String, fetch: () => Effect.succeed("Child") })
-const parent = Route.define({ id: "outer", load: () => Route.query(title, {}) })
-const page = Route.define({ id: "inner", load: () => Route.query(title, {}) })
+const parent = Route.define({ id: "outer", query: () => Route.query(title, {}) })
+const page = Route.define({ id: "inner", query: () => Route.query(title, {}) })
 const both = { "data-router-outlet": "", "data-router-slot": "" }
 
 for (const [mode, shell] of [

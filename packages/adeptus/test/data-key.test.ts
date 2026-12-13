@@ -15,7 +15,7 @@ const feed = Route.define({
 const settings = Query.define("team/settings", {
   args: { id: Schema.String }, success: Schema.String, fetch: ({ id }) => Effect.succeed(id),
 })
-const details = Route.define({ id: "details", params, load: ({ params }) => Route.query(settings, params) })
+const details = Route.define({ id: "details", params, query: ({ params }) => Route.query(settings, params) })
 const routes = Route.tree([{
   path: "/team/:id", layout: team, index: feed, children: [{ path: "details", route: details }],
 }])

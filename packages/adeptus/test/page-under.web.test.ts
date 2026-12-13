@@ -23,9 +23,9 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
 
 const frame = Query.define("test/under/frame", { success: Schema.Null, fetch: () => Effect.succeed(null) })
 const ProductId = Schema.NumberFromString
-const scene = Route.define({ id: "scene", load: () => Route.query(frame, {}) })
-const product = Route.define({ id: "product", params: Schema.Struct({ id: ProductId }), load: () => Route.query(frame, {}) })
-const about = Route.define({ id: "about", load: () => Route.query(frame, {}) })
+const scene = Route.define({ id: "scene", query: () => Route.query(frame, {}) })
+const product = Route.define({ id: "product", params: Schema.Struct({ id: ProductId }), query: () => Route.query(frame, {}) })
+const about = Route.define({ id: "about", query: () => Route.query(frame, {}) })
 
 const app = () => {
   const drawn = { scene: 0 }

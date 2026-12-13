@@ -71,9 +71,9 @@ it("isolates subscriber defects and propagates a failed DOM commit to navigate",
   expect(followed).toBe(true)
   stop()
   const renderBug = new Error("DOM commit failed")
-  router.subscribe((state) => {
+  router.subscribeRenderer((state) => {
     if (state.screen._tag === "Ready" && state.screen.routeId === "home") throw renderBug
-  }, { render: true })
+  })
   const exit = yield* Effect.exit(router.navigate("/"))
   expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(renderBug)
   expect(router.snapshot()).toMatchObject({ screen: { _tag: "Failed", href: "/" }, pending: null, origin: null })

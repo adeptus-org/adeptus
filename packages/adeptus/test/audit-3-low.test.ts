@@ -51,9 +51,9 @@ it("a route's key is a Result for code that will not throw: its three failures b
   class Short extends Query.Service<Short>()("audit3/Short", { args: { name: short }, success: Schema.String }) {}
   const params = Schema.Struct({ name: Schema.String })
   const address = (name: string) => ({ params: { name }, url: new URL(`https://app.test/p/${name}`) })
-  const sync = Route.define({ id: "sync", params, load: ({ params }) => Route.query(Short, { name: params.name }) })
-  const asynchronous = Route.define({ id: "async", params, load: ({ params }) => Route.query(Async, { name: params.name }) })
-  const broken = Route.define({ id: "broken", params, load: ({ params }) => Route.query(Dying, { name: params.name }) })
+  const sync = Route.define({ id: "sync", params, query: ({ params }) => Route.query(Short, { name: params.name }) })
+  const asynchronous = Route.define({ id: "async", params, query: ({ params }) => Route.query(Async, { name: params.name }) })
+  const broken = Route.define({ id: "broken", params, query: ({ params }) => Route.query(Dying, { name: params.name }) })
 
   const found = sync.cacheKeyResult(address("ada"))
   expect(Result.isSuccess(found) && found.success.name).toBe(sync.cacheKey(address("ada")).name)

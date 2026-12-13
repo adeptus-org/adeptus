@@ -20,7 +20,7 @@ it("refreshes the visible no-store page when its child changes and releases that
       return yield* Effect.orDie(price.get({}))
     }),
   })
-  const page = Route.define({ id: "summary", load: () => Route.query(summary, {}) })
+  const page = Route.define({ id: "summary", query: () => Route.query(summary, {}) })
   const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
   const routes = Route.tree([{ path: "/", route: page }, { path: "/other", route: other }])
   const platform = Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))

@@ -130,7 +130,7 @@ export const keptLayouts = (levels: ReadonlyArray<MountedLayout>, layouts: Reado
 
 /** What the outlet gives a page's drawing besides the view's tools. */
 export interface PageKit {
-  readonly dataKey: (part: ReadyData, url: URL) => CacheKey<unknown>
+  readonly dataKey: (part: ReadyData) => CacheKey<unknown>
   /** The server's HTML for the page, if the document has it. */
   readonly adopt: Option.Option<Element>
   readonly tools: ViewTools
@@ -166,7 +166,7 @@ const drawReady = <E>(screen: ReadyData, views: Lookup, fallbacks: Fallbacks<E>,
         onSome: (view) => ({ tools, onUpdate, adopt, dataKey, services }) => {
           const props = {
             ...tools,
-            dataKey: dataKey(screen, tools.url),
+            dataKey: dataKey(screen),
             params: screen.params,
             search: screen.search,
             data: screen.data,

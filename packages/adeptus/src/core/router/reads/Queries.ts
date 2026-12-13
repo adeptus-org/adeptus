@@ -1,5 +1,6 @@
-import { Option, Schema } from "effect"
+import { Match, Option, Schema } from "effect"
 import * as Query from "../../query/Query"
+import { bindingOf } from "../../route/Queries"
 import { isDecoded } from "../../route/Route"
 import type { Chain } from "../../route/Route"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
@@ -10,8 +11,14 @@ import type { Found } from "../screen/State"
 // kept with, and the levels of a chain that load. Pure: no service, no store.
 
 /** What a query's entry answers to besides its key: the query, and its own tags. */
-export const queryTags = (asked: DataContract, value?: unknown): ReadonlyArray<string> =>
-  "loaderTags" in asked ? asked.loaderTags(value) : [Query.tagOf(asked.source.definition.name), ...asked.tags()]
+export const queryTags = (asked: Pick<AnyRouteQuery, "source" | "tags">): ReadonlyArray<string> =>
+  [Query.tagOf(asked.source.definition.name), ...asked.tags()]
+
+export const answerTags = (asked: DataContract, value: unknown): ReadonlyArray<string> =>
+  Match.value(asked).pipe(
+    Match.when((contract) => "loaderTags" in contract, ({ loaderTags }) => loaderTags(value)),
+    Match.orElse(queryTags),
+  )
 
 /** Serialization requires a codec and tags, never a fetcher. A plain load keeps
  * its own key and freshness even when it can travel with the document. */
@@ -20,30 +27,31 @@ export type DataContract = Pick<AnyRouteQuery, "source"> & (
   | { readonly loaderTags: (data: unknown) => ReadonlyArray<string> }
 )
 
-export const contractAt = (found: Found, url: URL): Option.Option<DataContract> => {
+export const contractAt = (found: Found): Option.Option<DataContract> => {
   const { route, params, search } = found
-  const { transport } = route
-  if (!transport) return queryAt(found, url)
-  return Option.some({
-    source: { definition: {
-      name: `router/loader/${route.id}`, args: Schema.Never, ...transport,
-      staleMillis: route.staleMillis, freshness: route.freshness, whenStale: "draw",
-    } },
-    loaderTags: data => route.tagsOf(params, data, search),
+  return Option.match(Option.fromUndefinedOr(route.transport), {
+    onNone: () => queryAt(found),
+    onSome: transport => Option.some<DataContract>({
+      source: { definition: {
+        name: `router/loader/${route.id}`, args: Schema.Never, ...transport,
+        staleMillis: route.staleMillis, freshness: route.freshness, whenStale: "draw",
+      } },
+      loaderTags: data => route.tagsOf(params, data, search),
+    }),
   })
 }
 
 /** The query an address of a route reads, if the route reads one. */
-export const queryAt = (found: Found, url: URL) => found.route.queryOf(found.params, url, found.search)
+export const queryAt = (found: Found) => Option.map(bindingOf(found.prepared), ({ query }) => query)
 /** The contract for the value, including ordinary routes that opt into sharing a memory key. */
-export const dataCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
-  Option.orElse(Option.map(queryAt(found, url), (asked) => asked.source.definition.success), () => Option.fromUndefinedOr(found.route.dataSchema))
+export const dataCodecOf = (found: Found): Option.Option<Codec> =>
+  Option.orElse(Option.map(queryAt(found), (asked) => asked.source.definition.success), () => Option.fromUndefinedOr(found.route.dataSchema))
 /** Query values may also be kept in the Store backing this router. */
-export const storageCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
-  Option.map(queryAt(found, url), (asked) => asked.source.definition.success)
+export const storageCodecOf = (found: Found): Option.Option<Codec> =>
+  Option.map(queryAt(found), (asked) => asked.source.definition.success)
 /** A history entry can restore the value only where the route opted into snapshots. */
-export const persistedCodecOf = (found: Found, url: URL): Option.Option<Codec> =>
-  Option.filter(storageCodecOf(found, url), () => found.route.persists)
+export const persistedCodecOf = (found: Found): Option.Option<Codec> =>
+  Option.filter(storageCodecOf(found), () => found.route.persists)
 
 /** The levels of a chain that load, outermost first: none if its page's address does not decode. */
 export const branchOf = (chain: Chain): Option.Option<ReadonlyArray<Found>> =>

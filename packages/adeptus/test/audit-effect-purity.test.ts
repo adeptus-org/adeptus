@@ -188,11 +188,11 @@ it("a screen drawn on the server logs through the request's own Logger", () =>
       static readonly layer = this.toLayer(({ id }) => Effect.succeed({ id }))
     }
     const params = Schema.Struct({ id: Schema.String })
-    const item = Route.define({ id: "item", params, load: ({ params }) => Route.query(ItemById, { id: params.id }) })
+    const item = Route.define({ id: "item", params, query: ({ params }) => Route.query(ItemById, { id: params.id }) })
     const shell = Route.define({
       id: "shell",
       params,
-      load: ({ params }) => Route.query(ItemById, { id: params.id }),
+      query: ({ params }) => Route.query(ItemById, { id: params.id }),
     })
     const handle = served(ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/items/:id", layout: shell, index: item }]), pages: {
       // No element marked data-router-outlet: the outlet adds one, and warns.

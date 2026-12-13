@@ -24,7 +24,7 @@ const tab = Schema.Struct({ tab: Schema.optional(Schema.String) })
 it("in a screen updated in place, its template and its tools read the address it is at now", () =>
   Effect.runPromise(Effect.gen(function*() {
     // One entry of the cache whatever its query: only the query changes, so the screen stays.
-    const board = Route.define({ id: "board", search: tab, load: () => Route.query(frame, {}) })
+    const board = Route.define({ id: "board", search: tab, query: () => Route.query(frame, {}) })
     const held: { tools?: ViewTools; mounted: number; updates: Array<string> } = { mounted: 0, updates: [] }
     const holdTools = Page.ref<HTMLHeadingElement>()((_element, tools) =>
       Effect.sync(() => {
@@ -63,7 +63,7 @@ it("in a screen updated in place, its template and its tools read the address it
 
 it("a layout that stays reads the address of the page now under it, and hears the actions sent from it", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const shell = Route.define({ id: "shell", load: () => Route.query(frame, {}) })
+    const shell = Route.define({ id: "shell", query: () => Route.query(frame, {}) })
     const one = Route.define({ id: "one", load: () => Effect.succeed("one") })
     const two = Route.define({
       id: "two", load: () => Effect.succeed("two"),

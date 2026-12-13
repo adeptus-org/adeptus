@@ -20,7 +20,7 @@ const list = Route.define({
   id: "list",
   params: Schema.Struct({ section: Schema.String }),
   search: Schema.Struct({ sat: Schema.String, tab: Schema.optionalKey(Schema.String) }),
-  load: ({ search }) => Route.query(fleet, { sat: search.sat }),
+  query: ({ search }) => Route.query(fleet, { sat: search.sat }),
 })
 const routes = Route.tree([{ path: "/list/:section", route: list }])
 const start = "/list/all?sat=terra"

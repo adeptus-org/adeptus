@@ -83,7 +83,7 @@ export const make = Effect.fnUntraced(function*() {
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.
       const now = found.route.commitWhen === "immediate" && request.deferred && !force &&
-        (Option.isSome(found.keyError) || Option.isNone(store.peek(to.pageKey)))
+        (Result.isFailure(found.prepared) || Option.isNone(store.peek(to.pageKey)))
       return yield* Bool.match(now, {
         onTrue: () => arrivals.immediate(to, load),
         onFalse: () => arrivals.waited(to, load, force, restored),
@@ -102,7 +102,7 @@ export const make = Effect.fnUntraced(function*() {
     const branch = [...layouts, found]
     // A sibling loader, a view or the browser's commit can outlive the cache's idle
     // period. Keep claims until the screen that follows these keys is on display.
-    const keys = new Set<string>(branch.filter((at) => Option.isNone(at.keyError)).map((at) => dataKeyOf(at, url)))
+    const keys = new Set<string>(branch.filter((at) => Result.isSuccess(at.prepared)).map((at) => dataKeyOf(at, url)))
     const expiries = forBranch(branch)
     const redirects = (request.info.redirects ?? 0) + 1
     const to: Destination = {

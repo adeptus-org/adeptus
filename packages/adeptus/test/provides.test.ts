@@ -66,9 +66,12 @@ it("one instance while the layout stays, seen by each child's load and action, r
     // The action runs with the same instance, and holds it past the layout's leaving.
     const action = yield* Effect.forkChild(router.act(b, "open", "/shop/b"))
     yield* Deferred.await(entered)
+    const before = router.snapshot().screen
+    if (before._tag !== "Ready") throw new Error("expected a ready screen")
     expect(built).toEqual([{ id: 1, open: true }])
     yield* router.navigate("/")
     expect(released).toEqual([])
+    expect(Option.isNone(router.servicesOf(before))).toBe(true)
     yield* Deferred.succeed(allow, undefined)
     expect(yield* Fiber.join(action)).toBe(1)
     expect(released).toEqual([1])
@@ -78,6 +81,27 @@ it("one instance while the layout stays, seen by each child's load and action, r
     expect(built.map((drawer) => drawer.open)).toEqual([true, false])
     expect(released).toEqual([1])
   }).pipe(Effect.scoped, Effect.provide(app)), headless)))
+
+it("a retained snapshot cannot look up a layout's services after it leaves the screen", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const { layer, released } = drawers()
+    const shop = Route.define({ id: "shop", provides: [layer] })
+    const page = Route.define({ id: "item", load: () => Effect.map(Drawer, drawer => drawer.id) })
+    const router = yield* Router.make({
+      routes: Route.tree([{ path: "/", route: home }, { path: "/shop", layout: shop, index: page }]),
+    })
+    yield* router.firstScreen
+    yield* router.navigate("/shop")
+    const saved = router.snapshot().screen
+    if (saved._tag !== "Ready") throw new Error("expected a ready screen")
+    const lookup = () => [saved, ...saved.layouts].map(part => Option.isSome(router.servicesOf(part)))
+    expect(lookup()).toEqual([true, true])
+    yield* router.navigate("/")
+    expect(released).toEqual([1])
+    expect(lookup()).toEqual([false, false])
+    yield* router.navigate("/shop")
+    expect(lookup()).toEqual([false, false])
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(app, headless)))))
 
 it("is built after the layout's guards, with what they gave", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
@@ -128,8 +152,8 @@ it("on a server, is built for the request, read by the page, and released when t
   // A server draws what queries read: this one reads the level's Drawer.
   const label = Query.define("test/provides/label", { success: Schema.String, fetch: () => Effect.map(Drawer, (drawer) => `drawer ${drawer.id}`) })
   const frame = Query.define("test/provides/frame", { success: Schema.Null, fetch: () => Effect.succeed(null) })
-  const page = Route.define({ id: "page", load: () => Route.query(label, {}) })
-  const shop = Route.define({ id: "shop", load: () => Route.query(frame, {}), provides: [layer] })
+  const page = Route.define({ id: "page", query: () => Route.query(label, {}) })
+  const shop = Route.define({ id: "shop", query: () => Route.query(frame, {}), provides: [layer] })
   const site = WebRouter.define({
     router: routerOf([{ path: "/shop", layout: shop, children: [{ path: "page", route: page }] }]),
     pages: {

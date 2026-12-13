@@ -8,11 +8,11 @@ import { SessionIdentity } from "../../Session"
 import { detached } from "../../effect/services"
 import { dataKeyOf } from "../reads/Addresses"
 import { branchOf, contractAt, type DataContract } from "../reads/Queries"
-import type { Hydrate } from "./Shipped"
+import type { Hydrate, LateDelivery } from "./Shipped"
 import type { Found } from "../screen/State"
 import { EngineConfig } from "../Config"
 import { Lifetimes } from "../session/Generations"
-import { ShippedAnswers } from "./Shipped"
+import { lateDelivery, ShippedAnswers } from "./Shipped"
 
 // What a server's render shipped for the first screen: each entry its layouts and
 // page read, decoded with its own query, goes in the store as the network's answer.
@@ -55,13 +55,13 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
     const { entries } = shipped
     const receivedAt = Option.fromUndefinedOr(shipped.receivedAt)
     const key = dataKeyOf(at, initialUrl)
-    const cached = Option.flatMap(contractAt(at, initialUrl), (asked) =>
+    const cached = Option.flatMap(contractAt(at), (asked) =>
       Option.map(
         Arr.findFirst(entries, (entry) => entry.key === key && entry.query === asked.source.definition.name),
         (entry) => ({ asked, entry }),
       ))
     // Read by a layout and its page alike: decided once.
-    const once = Option.flatMap(contractAt(at, initialUrl), (asked) =>
+    const once = Option.flatMap(contractAt(at), (asked) =>
       Option.map(
         Arr.findFirst(shipped.initialData ?? [], (datum) => datum.key === key && datum.query === asked.source.definition.name),
         (datum) => ({ asked, datum }),
@@ -106,8 +106,8 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
 
   /** What the server is still loading for the first screen: reserved, and each taken
    * as it arrives in the same response, from its render and its session only. */
-  const reserveLate = Effect.fnUntraced(function*(shipped: Hydrate) {
-    for (const { key, query } of shipped.pending ?? []) {
+  const reserveLate = Effect.fnUntraced(function*(shipped: Hydrate, delivery: LateDelivery) {
+    for (const { key, query } of delivery.pending) {
       yield* reserve(key, query, mine(shipped))
     }
     const take = (late: ReceivedLate) =>
@@ -118,12 +118,12 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
             receivedAt: Option.some(late.receivedAt ?? now),
             ...(late.serverMillis !== undefined && { serverMillis: late.serverMillis }),
           })),
-        Effect.sync(() => late.render === shipped.render && late.identity === shipped.identity && late.identity === MutableRef.get(identity)),
+        Effect.sync(() => late.render === delivery.render && late.identity === shipped.identity && late.identity === MutableRef.get(identity)),
       )
     // Once the response has ended (or was cut, or this session is no longer the one it
     // was for), what never came is released, and loaded as any other.
     yield* Effect.forkIn(
-      detached(Stream.runForEach(shipped.late ?? Stream.empty, take).pipe(Effect.ignoreCause, Effect.ensuring(releaseReserved))),
+      detached(Stream.runForEach(delivery.late, take).pipe(Effect.ignoreCause, Effect.ensuring(releaseReserved))),
       scope,
     )
   })
@@ -131,6 +131,6 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
   // Shipped for another session (the page was rendered for Alice, Bob is here now): left out.
   for (const shipped of Option.toArray(Option.filter(hydrate, (shipped) => shipped.identity === MutableRef.get(identity)))) {
     yield* Effect.when(adoptFirst(shipped), Effect.succeed(shipped.entries.length + (shipped.initialData ?? []).length > 0))
-    yield* Effect.when(reserveLate(shipped), Effect.succeed((shipped.pending ?? []).length > 0))
+    for (const delivery of Option.toArray(lateDelivery(shipped))) yield* reserveLate(shipped, delivery)
   }
 })

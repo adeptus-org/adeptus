@@ -172,11 +172,12 @@ type ScreenOf<Rt, All> = Rt extends AnyRoute ?
  * route's own params, data, resources and errors, with no cast. */
 export type Screen<Rt extends AnyRoute> = ScreenOf<Rt, Rt> | typeof NotFoundScreen.Type
 
+const linkFields = { href: Schema.String, key: Schema.NullOr(Schema.String) }
+
 export const Pending = Schema.Struct({
-  href: Schema.String,
-  key: Schema.NullOr(Schema.String),
+  ...linkFields,
   /** The navigation it belongs to: only that one clears it. */
-  id: Schema.optional(NavigationId),
+  id: NavigationId,
 })
 export type Pending = typeof Pending.Type
 
@@ -187,7 +188,7 @@ export const OriginError = Schema.Union([LoadError, ViewUnavailable])
 export type OriginError<E> = LoadError<E> | ViewUnavailable
 
 /** The last navigation that failed at its origin. */
-export const LinkFailure = Schema.Struct({ ...Pending.fields, error: OriginError })
+export const LinkFailure = Schema.Struct({ ...linkFields, error: OriginError })
 export type LinkFailure<E> = Typed<typeof LinkFailure.Type, { readonly error: OriginError<E> }>
 
 /** Where a navigation is, seen from where it started. */
@@ -219,7 +220,7 @@ export const Origin = Schema.Struct({
 export type Origin<E> = Typed<typeof Origin.Type, { readonly error: OriginError<E> | null }>
 
 /** Where the data on screen came from: a cache read's source, or the entry's snapshot. */
-export const Source = Schema.Literals([...CacheSource.literals, "persisted"])
+export const Source = Schema.Literals([...CacheSource.literals, "persisted", "placeholder"])
 export type Source = typeof Source.Type
 
 export const ActionRunStatus = Schema.Literals(["pending", "done", "error"])

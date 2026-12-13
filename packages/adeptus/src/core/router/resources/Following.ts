@@ -2,10 +2,10 @@ import { Context, Effect, FiberSet, Layer, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import { DataKey, ScreenId } from "../../Ids"
+import { showRead } from "../../query/PublishedResource"
 import { operationOf } from "../../journal/OperationEnvelope"
 import { JournalWriter } from "../../journal/Writer"
 import { fromPorts } from "../../store/Store"
-import { boundResource } from "../../query/RouteQuery"
 import { detached } from "../../effect/services"
 import { reportDrawFailure } from "../Background"
 import { hasLayouts, pageOf, showsReady } from "../screen/Parts"
@@ -24,7 +24,7 @@ import { KeysShown } from "./KeysShown"
  * it in place. */
 export const make = Effect.fnUntraced(function*() {
   const { now, modify, screenFibers } = yield* ScreenState
-  const { mounted, liveOwner, boundKeys } = yield* Owners
+  const { liveOwner, boundKeys } = yield* Owners
   const { blocksPrevious } = yield* ShippedAnswers
   const { visibleKey } = yield* KeysShown
   const { planBindings, startJobs } = yield* ScreenResources
@@ -40,19 +40,23 @@ export const make = Effect.fnUntraced(function*() {
    * its own (its resources then follow from the data, bound again), and each of its
    * resources that reads the key. None if nothing of it changed. */
   const told = <P extends Part>(part: P, key: DataKey, data: unknown, raw: unknown, plans: ReadonlyMap<object, BindingUpdate>) => {
-    const owner = mounted.get(part.params)
-    const arrived = Array.from(owner?.resources ?? [])
+    const owner = liveOwner(part)
+    const arrived = Option.toArray(owner).flatMap(({ resources }) => Array.from(resources))
       .filter(([name, entry]) =>
         Option.isNone(entry.keyError) && entry.key === key && !blocksPrevious(key, entry.asked, raw) && !showsReady(part.resources[name], raw))
-      .map(([name, read]) => [name, boundResource(read.asked, { _tag: "Ready", value: raw })] as const)
-    const resources = arrived.length ? { ...part.resources, ...Object.fromEntries(arrived) } : part.resources
-    const plan = plans.get(part.params)
-    if (part.key === key && !Object.is(part.data, data) && plan && plan.owner === owner) {
-      const changed = { ...part, data, resources }
-      const update = plan.apply(changed)
-      return Option.some({ part: { ...changed, resources: update.resources }, jobs: update.jobs })
-    }
-    return Option.map(Option.liftPredicate({ ...part, resources }, () => arrived.length > 0), (part) => ({ part, jobs: [] }))
+      .map(([name, read]) => [name, showRead(read, { _tag: "Ready", value: raw })] as const)
+    const resources = Option.map(Option.liftPredicate(arrived, entries => entries.length > 0),
+      entries => ({ ...part.resources, ...Object.fromEntries(entries) }))
+    const plan = Option.filter(Option.fromUndefinedOr(plans.get(part.params)), plan =>
+      part.key === key && !Object.is(part.data, data) && Option.exists(owner, active => active === plan.owner))
+    return Option.match(plan, {
+      onNone: () => Option.map(resources, next => ({ part: { ...part, resources: next }, jobs: [] })),
+      onSome: plan => {
+        const changed = { ...part, data, resources: Option.getOrElse(resources, () => part.resources) }
+        const update = plan.apply(changed)
+        return Option.some({ part: { ...changed, resources: update.resources }, jobs: update.jobs })
+      },
+    })
   }
 
   const onChange = Effect.fn("Router.onChange")(function*(key: DataKey) {

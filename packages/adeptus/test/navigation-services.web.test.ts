@@ -93,7 +93,7 @@ it("RouterStatus.page and RouterStatus.link update components reactively", async
 
   const layout = Route.define({ id: "layout", load: () => Effect.succeed(null) })
   const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
-  const slow = Route.define({ id: "slow", commit: "when-ready", load: () => Route.query(slowQ, {}) })
+  const slow = Route.define({ id: "slow", commit: "when-ready", query: () => Route.query(slowQ, {}) })
 
   const NavBar = Page.component(
     {
@@ -228,7 +228,7 @@ it("ServerRouter renders views using Navigator and RouterStatus with no extra re
     success: Schema.String,
     fetch: () => Effect.succeed("SSR Home"),
   })
-  const home = Route.define({ id: "home", load: () => Route.query(homeQ, {}) })
+  const home = Route.define({ id: "home", query: () => Route.query(homeQ, {}) })
 
   const Header = Page.component(
     { uses: { nav: Navigator, status: RouterStatus }, follows: ({ status }) => ({ page: status.page }) },

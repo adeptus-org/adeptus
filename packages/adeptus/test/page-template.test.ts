@@ -152,8 +152,8 @@ it("repairs stale attributes, preserves a draft until its declared value changes
 it("waits for a split payload, adopts a nested layout, frame and page, and keeps the edited layout on navigation", async () => {
   const query = Query.define("test/template-adopt/layout", { staleTime: "1 minute", success: Schema.String, fetch: () => Effect.succeed("layout") })
   const title = Query.define("test/template-adopt/page", { staleTime: "1 minute", success: Schema.String, fetch: () => Effect.succeed("page") })
-  const layout = Route.define({ id: "outer", load: () => Route.query(query, {}) })
-  const page = Route.define({ id: "detail", load: () => Route.query(title, {}) })
+  const layout = Route.define({ id: "outer", query: () => Route.query(query, {}) })
+  const page = Route.define({ id: "detail", query: () => Route.query(title, {}) })
   const sibling = Route.define({ id: "settings", load: () => Effect.succeed("settings") })
   const announced: string[] = []
   const announce = Page.ref<HTMLElement, string>()((_node, value, tools) =>
@@ -255,7 +255,7 @@ export function readyScreenOnlyReadsServerProps() {
 
 it("renders a ready Page.screen using its server props", async () => {
   const query = Query.define("test/template/screen-data", { success: Schema.String, fetch: () => Effect.succeed("server title") })
-  const page = Route.define({ id: "title", load: () => Route.query(query, {}) })
+  const page = Route.define({ id: "title", query: () => Route.query(query, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route: page }]),
     pages: { title: { views: { ready: Page.screen<ReadyProps<typeof page>>((props, ui) => ui.el("h1", {}, props.data)) } } },

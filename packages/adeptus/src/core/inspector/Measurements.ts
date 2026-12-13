@@ -4,13 +4,14 @@ import type { NavigationId } from "../Ids"
 import type { RouterPhase } from "../journal/Event"
 import { currentOperation } from "../journal/OperationContext"
 import { RouterJournal } from "../journal/Journal"
-import { disabled, type Timing } from "./RouterTiming"
+import { disabled, type QueuePhase, type Timing } from "./RouterTiming"
 import { resourceTiming } from "./ResourceTiming"
 
 const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
   const timed = <A, E, R>(
-    work: Effect.Effect<A, E, R>, phase: RouterPhase, navigation?: NavigationId, label?: string,
-    queued?: { readonly phase: RouterPhase; readonly at: bigint },
+    work: Effect.Effect<A, E, R>, phase: RouterPhase,
+    queued: Option.Option<{ readonly phase: QueuePhase; readonly at: bigint }>,
+    navigation: NavigationId | undefined, label: string | undefined,
   ) => Effect.withFiber((fiber) => {
     const span = Option.getOrUndefined(Context.getOption(fiber.context, Tracer.ParentSpan))
     const record = (part: RouterPhase, from: bigint) => {
@@ -25,7 +26,7 @@ const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
         ...(label !== undefined && { label }),
       })
     }
-    Option.map(Option.fromUndefinedOr(queued), ({ phase, at }) => record(phase, at))
+    for (const queue of Option.toArray(queued)) record(queue.phase, queue.at)
     const start = clock.monotonicTimeNanosUnsafe()
     return Effect.ensuring(work, Effect.sync(() => record(phase, start)))
   }).pipe(Effect.withSpan(`Router.${phase}`, {
@@ -35,7 +36,7 @@ const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
     },
   }, { captureStackTrace: false }))
   return {
-    measure: timed,
+    measure: (work, phase, navigation, label) => timed(work, phase, Option.none(), navigation, label),
     screen: Option.some((navigation, reason, previous, next) => journal.record({
       _tag: "ScreenIdentityRecorded", seq: 0, at: clock.currentTimeMillisUnsafe(),
       ...currentOperation(),
@@ -47,7 +48,7 @@ const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
     })),
     resources: resourceTiming(clock, journal),
     scheduled: (work, queue, phase, navigation, label) =>
-      timed(work, phase, navigation, label, { phase: queue, at: clock.monotonicTimeNanosUnsafe() }),
+      timed(work, phase, Option.some({ phase: queue, at: clock.monotonicTimeNanosUnsafe() }), navigation, label),
   }
 }
 

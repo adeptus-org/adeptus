@@ -31,6 +31,10 @@ export const app = WebRouter.define({
 
 ### How loaders share data
 
+Choose one source per route. Use `query: ({ params }) => Route.query(ProjectById, params)` to describe a shared entry from `params`, `search` and `url`. The match prepares the entry once. Use `load` for a plain Effect. Only execution receives `signal`, `cache`, `respond` and `formData` (null outside form submissions).
+
+Use `yield* ProjectById.invalidate({ id })` to expire one entry and `yield* ProjectById.invalidateAll` to expire the family. An explicit `undefined` goes through the argument schema like any other value.
+
 Omit `key` when defining a loader. Adeptus derives the cache entry from the data source.
 
 - A page with an Effect loader uses its route ID, pathname and search string. The URL fragment has no effect.
@@ -40,6 +44,8 @@ Omit `key` when defining a loader. Adeptus derives the cache entry from the data
 An Effect loader can override `key` when the URL and the data vary independently. For example, a page can ignore `?tab=` if the tab only changes presentation. Include every input that changes the data. Routes that share an entry must also share its data contract.
 
 Low-level `Store.read` calls in `@adeptus/core/advanced` take a `DataKey`. For a query, get it with `yield* query.keyOfEffect(args)`. Route definitions need no conversion.
+
+Use `router.subscribe(listener)` to observe commits. A renderer registers synchronous drawing with `router.subscribeRenderer(draw)`. A drawing failure fails the commit. An observer failure is reported separately.
 
 ## Local component state
 
@@ -192,7 +198,7 @@ In `resources`, the optional third argument sets the delivery policy for one def
 
 - **`delivery: "auto"`** lets SSR stream the query's result when transferable. If the response says `no-store`, the server sends an omission signal without the data or a DOM patch. The browser can start its read as soon as the signal arrives and the client is ready. This can still run the query twice.
 - **`delivery: "hydrate-no-store"`** explicitly permits a successful `no-store` response to reach the initial readers through the private document. Every encoded field can be read in the HTML. Only use this for data the viewer is authorized to receive. All server bindings of the same deferred key must opt in. They share the initial answer without writing it to the Store, durable storage or history. A second router, a later visit or an invalidation must obtain its own answer. A schema containing `Schema.Redacted` remains ineligible.
-- **`delivery: "client"`** renders the loading branch on the server and skips both the read and its reservation. The query service is only required on the client for this binding. A separate loader or resource using the same query can still request it independently.
+- **`delivery: "client"`** renders the loading branch on the server and skips argument encoding, the read and its reservation. The query service is only required on the client for this binding. A separate loader or resource using the same query can still request it independently.
 
 These policies do not extend freshness. A cacheable result with `max-age=0, must-revalidate` can produce a patch and still require a new read at hydration. In DevTools, `LateEntrySettled.millis` measures the client's wait. `serverMillis` measures the server read. The intervals can overlap. A deliberate `omitted` result with reason `no-store` is expected. An encoding failure or an unanswered reservation at the end of the stream remains visible as an error.
 

@@ -43,8 +43,8 @@ const CompareTray = Page.component({ uses: { compare: Compare } },
 
 const frame = Query.define("test/component/frame", { success: Schema.Null, fetch: () => Effect.succeed(null) })
 const name = Query.define("test/component/name", { success: Schema.String, fetch: () => Effect.succeed("Tee") })
-const shop = Route.define({ id: "shop", load: () => Route.query(frame, {}), provides: [Compare.layer] })
-const product = Route.define({ id: "product", load: () => Route.query(name, {}) })
+const shop = Route.define({ id: "shop", query: () => Route.query(frame, {}), provides: [Compare.layer] })
+const product = Route.define({ id: "product", query: () => Route.query(name, {}) })
 
 const site = WebRouter.define({
   router: routerOf([{ path: "/shop", layout: shop, children: [{ path: "p", route: product }] }]),
@@ -112,7 +112,7 @@ const HelpButton = Page.component({ uses: { help: Help } }, (_props: {}, { help 
 
 class Down extends Schema.TaggedError<Down>()("Down", {}) {}
 const broken = Query.define("test/component/broken", { success: Schema.String, error: Down, fetch: () => Effect.fail(new Down()) })
-const failing = Route.define({ id: "failing", load: () => Route.query(broken, {}) })
+const failing = Route.define({ id: "failing", query: () => Route.query(broken, {}) })
 const helped = WebRouter.define({
   router: routerOf([{ path: "/failing", route: failing }]),
   pages: { failing: { views: { ready: Page.template(failing, (page, ui) => ui.el("p", {}, page.data)) } } },

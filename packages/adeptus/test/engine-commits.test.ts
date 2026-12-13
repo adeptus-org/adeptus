@@ -56,7 +56,7 @@ const standIns = (log: Queue.Queue<string>) => {
 const committing = (log: Queue.Queue<string>) =>
   Commits.layer.pipe(
     Layer.provideMerge(Layer.mergeAll(Drawing.layer, Runs.layer)),
-    Layer.provideMerge(Layer.mergeAll(standIns(log), Screens.layer([], url))),
+    Layer.provideMerge(Layer.mergeAll(standIns(log), Screens.layer(url, Option.none()))),
     Layer.provideMerge(Names.layer),
     Layer.provideMerge(Layer.mergeAll(layerMemory(url.href), drawsNothing)),
   )

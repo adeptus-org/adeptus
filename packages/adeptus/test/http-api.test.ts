@@ -82,7 +82,7 @@ it("attaches the actual custom HttpApi client's status only to a loader with one
     return response
   })
   const report = Route.define({
-    id: "report", params: Schema.Struct(params), load: ({ params }) => Route.query(ReportQuery, params),
+    id: "report", params: Schema.Struct(params), query: ({ params }) => Route.query(ReportQuery, params),
   })
   const nested = Route.define({
     id: "nested", load: () => ReportQuery.get({ id: "nested" }),

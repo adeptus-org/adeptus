@@ -18,7 +18,7 @@ class Attach extends Context.Service<Attach, {
 const data = Query.define("test/map/panels", {
   success: Schema.Array(Schema.String), staleTime: "1 hour", fetch: () => Effect.succeed(["a", "b"]),
 })
-const route = Route.define({ id: "maps", load: () => Route.query(data, {}) })
+const route = Route.define({ id: "maps", query: () => Route.query(data, {}) })
 const url = new URL("https://app.test/")
 const key = route.cacheKey({ params: {}, url })
 

@@ -31,7 +31,7 @@ it("reads a single canonical store entry for the route and Query.get with an asy
   }) {}
   const route = Route.define({
     id: "by-name", params: Schema.Struct({ name: Schema.String }),
-    load: ({ params }) => Route.query(ByName, { name: params.name }),
+    query: ({ params }) => Route.query(ByName, { name: params.name }),
   })
   return Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const expected = yield* ByName.keyOfEffect({ name: "ada" })
@@ -135,7 +135,7 @@ it("uses each caller's explicit search for the query key and data", () =>
     })
     const route = Route.define({
       id: "results", search: Schema.Struct({ term: Schema.String }),
-      load: ({ search }) => Route.query(byTerm, { term: search.term }),
+      query: ({ search }) => Route.query(byTerm, { term: search.term }),
     })
     const params = {}
     const url = new URL("https://app.test/results")

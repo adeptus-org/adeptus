@@ -2,10 +2,10 @@ import { Effect, Match, Option } from "effect"
 import type { Context } from "effect"
 import type { RouteId } from "../../core/Ids"
 import type { ResourceState } from "../../core/route/Route"
-import { boundResource, queryOfResource } from "../../core/query/RouteQuery"
+import { bindingOf, publish } from "../../core/query/PublishedResource"
 import { LoadDefect } from "../../core/errors"
 import { address } from "../../core/router/reads/Addresses"
-import type { viewKeys } from "../../core/router/reads/Addresses"
+import type { ViewKey } from "../../core/router/reads/Addresses"
 import type { LayoutScreen } from "../../core/router/screen/State"
 import { noSlots, viewScope } from "../../renderer/Markers"
 import type { RenderId, ViewKind } from "../../renderer/Markers"
@@ -27,9 +27,8 @@ export type DocumentScreen<E = unknown> = ScreenFields<ScreenData<E>>
 
 export const loadingResources = (part: Pick<LayoutScreen, "resources">): ResourceStates =>
   Object.fromEntries(Object.entries(part.resources).map(([name, state]) => {
-    const query = queryOfResource(state)
     const loading = { _tag: "Loading" } as const
-    return [name, query ? boundResource(query, loading) : loading]
+    return [name, Option.match(bindingOf(state), { onNone: () => loading, onSome: binding => publish(binding, loading) })]
   }))
 
 /** Views written for a render: their HTML, and the regions of theirs that stream. */
@@ -57,6 +56,13 @@ const layoutsAround = (screen: DocumentScreen): ReadonlyArray<LayoutScreen> =>
     NotFound: () => [],
   })
 
+/** Only a screen drawn by the request's router has mounted levels. */
+export interface MountedViews {
+  readonly resources: ReadonlyMap<RouteId, ResourceStates>
+  readonly dataKey: ViewKey
+  readonly servicesOf: (part: { readonly params: object }) => Context.Context<never>
+}
+
 /** Compose the same page, frame and outer layouts that the browser mounts. Only
  * the resource states whose query values can ship are visible to the renderer. None
  * if any of them is not written: the client draws the screen. */
@@ -64,9 +70,7 @@ export const writeScreen = Effect.fnUntraced(function*<E>(
   renderer: ViewRendererShape,
   screen: DocumentScreen<E>, lookup: Lookup, fallbacks: Fallbacks<E>,
   tools: Pick<ViewTools, "href" | "url" | "services">, render: RenderId,
-  resources: ReadonlyMap<RouteId, ResourceStates>, dataKey: ReturnType<typeof viewKeys>,
-  /** The services of the level a part of the screen is drawn in. */
-  servicesOf: (part: { readonly params: object }) => Context.Context<never>,
+  mounted: Option.Option<MountedViews>,
 ) {
   const draw = <Input extends ServerViewInput>(
     view: Option.Option<ServerView<NoInfer<Input>>>, kind: ViewKind, routeId: Option.Option<RouteId>,
@@ -90,12 +94,16 @@ export const writeScreen = Effect.fnUntraced(function*<E>(
   const own = <P>(slot: (route: DrawnRoute) => Option.Option<Slot<P>>): Option.Option<View<P>> =>
     Option.flatMap(drawn, (route) => Option.flatMap(slot(route), (said) => said.now()))
   const ready = (part: Omit<LayoutScreen, "scoped">, kind: "page" | "layout", slots: ServerViewTarget["slots"] = noSlots) =>
-    draw(Option.flatMap(lookup(part.routeId), (route) => route.ready.now()), kind, Option.some(part.routeId), {
-      _tag: "Ready", ...tools, params: part.params, search: part.search, data: part.data, dataKey: dataKey(part, tools.url),
-      resources: Option.getOrElse(Option.fromNullishOr(resources.get(part.routeId)), () => loadingResources(part)),
-      services: servicesOf(part),
-      under,
-    }, slots)
+    Option.match(mounted, {
+      onNone: () => Effect.succeedNone,
+      onSome: ({ dataKey, resources, servicesOf }) =>
+        draw(Option.flatMap(lookup(part.routeId), (route) => route.ready.now()), kind, Option.some(part.routeId), {
+          _tag: "Ready", ...tools, params: part.params, search: part.search, data: part.data, dataKey: dataKey(part),
+          resources: Option.getOrElse(Option.fromNullishOr(resources.get(part.routeId)), () => loadingResources(part)),
+          services: servicesOf(part),
+          under,
+        }, slots),
+    })
   const failed = (routeId: RouteId, error: ErrorViewProps<E>["error"], retry: Option.Option<() => void>, view: Option.Option<View<ErrorViewProps<unknown>>>) =>
     draw(Option.orElse(view, () => Option.some(fallbacks.errorView)), "page", Option.some(routeId), { _tag: "Failed", ...tools, error, retry })
   const page = yield* Match.valueTags(screen, {

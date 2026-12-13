@@ -5,8 +5,8 @@ import type { Freshness } from "../cache/Freshness"
 
 export interface Report {
   readonly reads: ReadonlyMap<string, string>
-  readonly inputs?: ReadonlyArray<string>
-  readonly freshness?: () => Option.Option<Freshness>
+  readonly inputs: ReadonlyArray<string>
+  readonly freshness: Option.Option<Freshness>
 }
 
 /** Bound by the Store to this invocation of a loader. A nested read or a retry

@@ -43,7 +43,7 @@ it("two routers given one store share its entries, and so does whoever else read
     class Greeting extends Query.Service<Greeting>()("test/web-platform/Greeting", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.sync(() => `hola ${++fetches}`))
     }
-    const home = Route.define({ id: "home", load: () => Route.query(Greeting, {}) })
+    const home = Route.define({ id: "home", query: () => Route.query(Greeting, {}) })
     const routes = [{ path: "/", route: home }] as const
     const site = WebRouter.define({ router: routerOf(routes), pages: { home: { views: { ready: (props) => document.createTextNode(props.data) } } } })
     const one = document.createElement("main")
@@ -88,7 +88,7 @@ it("a router drawn in another window's document keeps what it holds in the stora
     class Kept extends Query.Service<Kept>()("test/web-platform/Kept", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.succeed("guardado"))
     }
-    const home = Route.define({ id: "home", load: () => Route.query(Kept, {}) })
+    const home = Route.define({ id: "home", query: () => Route.query(Kept, {}) })
     const other = new Window({ url: "https://app.test/" })
     // happy-dom declares its own Document interface. Check the document in its own realm.
     const isOtherDocument = (value: unknown): value is Document => value instanceof other.HTMLDocument

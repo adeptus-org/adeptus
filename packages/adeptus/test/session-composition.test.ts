@@ -32,7 +32,7 @@ const world = Effect.gen(function*() {
       })
     )
   }
-  const inbox = Route.define({ id: "inbox", load: () => Route.query(Inbox, {}) })
+  const inbox = Route.define({ id: "inbox", query: () => Route.query(Inbox, {}) })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
   return { signedIn, fetches, gates, Inbox, routes: Route.tree([{ path: "/inbox", route: inbox }, { path: "/", route: home }]) }
 })

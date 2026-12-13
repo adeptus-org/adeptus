@@ -39,7 +39,7 @@ it("replays the earlier DOM without a second render, live refs, duplicate IDs or
     )
     const city = Query.define("test/travel", { success: Schema.Null, fetch: () => Effect.succeed(null) })
     const route = Route.define({
-      id: "forecast", load: () => Route.query(city, {}), search: Schema.Struct({ tab: Schema.optionalKey(Schema.String) }),
+      id: "forecast", query: () => Route.query(city, {}), search: Schema.Struct({ tab: Schema.optionalKey(Schema.String) }),
     })
     let mounts = 0
     let draws = 0

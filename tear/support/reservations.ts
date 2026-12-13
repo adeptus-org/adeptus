@@ -56,7 +56,7 @@ export class ReservationsApp {
 
   static async open(bug?: string) {
     const app = new ReservationsApp(bug)
-    for (const k of KEYS) await Effect.runPromise(app.r.reserve(keyOf(k), QUERY))
+    for (const k of KEYS) await Effect.runPromise(app.r.reserve(keyOf(k), QUERY, Effect.succeed(true)))
     return app
   }
 
@@ -69,7 +69,7 @@ export class ReservationsApp {
     }
     this.reads.push(record)
     const asked = Route.query(Item, argsOf[k])
-    const fiber = Effect.runFork(this.r.bindShipped(keyOf(k), asked, "page"))
+    const fiber = Effect.runFork(this.r.bindShipped(keyOf(k), asked, "page", () => true))
     this.fibers.set(record.id, fiber)
     fiber.addObserver((exit) => {
       record.result = Exit.isSuccess(exit) ? exit.value._tag : Exit.hasInterrupts(exit) ? "interrupted" : "died"

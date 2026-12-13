@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Effect, Layer, Match, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option } from "effect"
 import type { Stream } from "effect"
 import { JournalWriter } from "../../journal/Writer"
 import type { InitialDatum, ReceivedLate, ServerPayload, ShippedEntry } from "../../ServerPayload"
@@ -28,6 +28,16 @@ export interface Hydrate {
    * or the history entry). One that does not decode is loaded as any other. */
   readonly initialData?: ReadonlyArray<InitialDatum>
 }
+
+/** A reservation only makes sense for an identifiable stream with work to do.
+ * An incomplete handoff leaves the corresponding reads to the client. */
+export const lateDelivery = ({ render, pending, late }: Hydrate) =>
+  Option.all({
+    render: Option.fromUndefinedOr(render),
+    pending: Option.filter(Option.fromUndefinedOr(pending), Arr.isReadonlyArrayNonEmpty),
+    late: Option.fromUndefinedOr(late),
+  })
+export type LateDelivery = Option.Option.Value<ReturnType<typeof lateDelivery>>
 
 /** What a server's render shipped, as this router takes it: the entries reserved until
  * they come, and the first screen's answers, failures and `no-store` values. */

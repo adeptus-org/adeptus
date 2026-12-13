@@ -34,7 +34,7 @@ it.each(cases.flatMap(test => [true, false].map(buffered => ({ ...test, buffered
     })
     const page = Route.define({
       id: "books",
-      load: () => Route.query(title, {}),
+      query: () => Route.query(title, {}),
       resources: () => ({ large: Route.query(cover, {}), thumb: Route.query(cover, {}) }),
     })
     const pending = { key: yield* cover.keyOfEffect({}), query: cover.definition.name }

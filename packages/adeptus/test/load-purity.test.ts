@@ -1,6 +1,4 @@
-// A route's `load` is called to learn what it reads before anything loads: whatever
-// it returns, its work is the Effect's, run once per load; the function may be called
-// more than once.
+// Address preparation only evaluates query declarations. Effect loaders run at read time.
 import { Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
@@ -9,7 +7,7 @@ import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 
 describe("a route's load", () => {
-  it("returning an Effect: the Effect runs once per load, whatever the function was called for", async () => {
+  it("invokes the Effect loader once and runs its work once", async () => {
     const counts = { called: 0, ran: 0 }
     const page = Route.define({
       id: "p",
@@ -24,8 +22,7 @@ describe("a route's load", () => {
       yield* router.firstScreen
     }).pipe(Effect.provide(Layer.merge(layerMemory, headless)), Effect.scoped))
     expect(counts.ran).toBe(1)
-    // Asked what it reads, and asked again to load: work in its body would run twice.
-    expect(counts.called).toBeGreaterThan(1)
+    expect(counts.called).toBe(1)
   })
 
   it("returning a query's entry: the router reads the entry, and the function runs nothing", async () => {
@@ -36,7 +33,7 @@ describe("a route's load", () => {
     const page = Route.define({
       id: "i",
       params: Schema.Struct({ id: Schema.String }),
-      load: ({ params }) => Route.query(Item, { id: params.id }),
+      query: ({ params }) => Route.query(Item, { id: params.id }),
     })
     const shown = await Effect.runPromise(Effect.provide(Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/i/1")

@@ -27,14 +27,14 @@ const ArticleBySlug = Query.define("docs/ArticleBySlug", {
 
 export const indexRoute = Route.define({
   id: "overview",
-  load: () => Route.query(Overview, {}),
+  query: () => Route.query(Overview, {}),
 })
 
 const articleAt = <const Id extends string>(id: Id) =>
   Route.define({
     id,
     params: Schema.Struct({ slug: Schema.String }),
-    load: ({ params }) => Route.query(ArticleBySlug, params),
+    query: ({ params }) => Route.query(ArticleBySlug, params),
     onLoadError: "destination",
   })
 

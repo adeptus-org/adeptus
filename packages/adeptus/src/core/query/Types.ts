@@ -7,7 +7,6 @@ import type { Context, Effect, Layer, Option, Schema, Scope } from "effect"
 import type { DataKey } from "../Ids"
 import type { Cache } from "../cache/CachePort"
 import type { InvalidQueryArgs } from "../errors"
-import type * as Freshness from "../cache/Freshness"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { Loads } from "../loads/Loads"
 import type { QueryTag } from "./Tag"
@@ -21,11 +20,7 @@ export interface Fetch {
   readonly cache: RequestCache
   /** Hands over the response, for a query with `freshness: "http"`: its
    * `Cache-Control` and `Age` decide how long the data is fresh. */
-  readonly respond: {
-    (response: Response | Headers): void
-    /** A remote query may be reused only for the remaining lifetime of its server read. */
-    readonly restrict?: (timing: Freshness.Freshness) => void
-  }
+  readonly respond: (response: Response | Headers) => void
 }
 
 /** A query's fetcher: what its Layer provides. */
@@ -89,9 +84,10 @@ export interface Source<in out Args, in out A, in out E, out Acquire, out Run = 
   /** What the store holds under one entry if it is fresh, or the load of it, once for
    * every reader: never a value past its time. */
   get(args: Args): Effect.Effect<A, E | InvalidQueryArgs, Acquire | Exclude<Run, Scope.Scope> | Cache | Loads>
-  /** Makes one entry old, or every entry of the query without arguments: what a
-   * screen shows is loaded again at once, the rest before it is drawn next. */
-  invalidate(args?: Args): Effect.Effect<void, InvalidQueryArgs, Cache | Loads>
+  /** Expire one entry, including an explicit undefined accepted by its argument schema. */
+  invalidate(args: Args): Effect.Effect<void, InvalidQueryArgs, Cache | Loads>
+  /** Expire all entries of this query, including the ones currently on screen. */
+  readonly invalidateAll: Effect.Effect<void, never, Cache | Loads>
   /** The store key if encoding succeeds synchronously. Use keyOfEffect to
    * wait for an asynchronous encoder or inspect InvalidQueryArgs. */
   keyOf(args: Args): DataKey | null

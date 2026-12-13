@@ -12,7 +12,7 @@ const slug = Schema.Struct({ slug: Schema.String })
 
 export const shell = Route.define({
   id: "shop",
-  load: () => Route.query(bagQuery, {}),
+  query: () => Route.query(bagQuery, {}),
   // What the shop's screens share besides its data: held by its level, for every page under it.
   provides: [BagDrawer.layer, Theme.layer, CatalogLayout.layer, FloorMemory.layer],
   actions: ({ action }) => ({
@@ -21,23 +21,23 @@ export const shell = Route.define({
   }),
 })
 
-export const home = Route.define({ id: "home", search: filters, load: () => catalogAt() })
+export const home = Route.define({ id: "home", search: filters, query: () => catalogAt() })
 export const collection = Route.define({
   id: "collection",
   params: slug,
   search: filters,
-  load: ({ params }) => catalogAt(["collection", params.slug]),
+  query: ({ params }) => catalogAt(["collection", params.slug]),
 })
 export const category = Route.define({
   id: "category",
   params: slug,
   search: filters,
-  load: ({ params }) => catalogAt(["category", params.slug]),
+  query: ({ params }) => catalogAt(["category", params.slug]),
 })
-export const stickers = Route.define({ id: "stickers", load: () => catalogAt() })
+export const stickers = Route.define({ id: "stickers", query: () => catalogAt() })
 export const productScene = Route.define({
   id: "product-scene",
-  load: () => catalogAt(),
+  query: () => catalogAt(),
   provides: [GalleryArtwork.layer],
 })
 export const product = Route.define({
@@ -58,17 +58,17 @@ export const product = Route.define({
   ],
   search: Schema.Struct({ Size: optional, Color: optional, Finish: optional, Value: optional, variant: optional }),
   commit: "when-ready",
-  load: ({ params }) => Route.query(productQuery, params),
+  query: ({ params }) => Route.query(productQuery, params),
 })
-export const checkout = Route.define({ id: "checkout", load: () => Route.query(bagQuery, {}) })
-export const bag = Route.define({ id: "bag", load: () => Route.query(bagQuery, {}) })
+export const checkout = Route.define({ id: "checkout", query: () => Route.query(bagQuery, {}) })
+export const bag = Route.define({ id: "bag", query: () => Route.query(bagQuery, {}) })
 export const search = Route.define({
   id: "search",
   search: Schema.Struct({ q: optional }),
-  load: ({ search }) => catalogAt(search.q ? ["q", search.q] : undefined),
+  query: ({ search }) => catalogAt(search.q ? ["q", search.q] : undefined),
 })
 
-const info = <const Id extends string>(id: Id) => Route.define({ id, load: () => catalogAt() })
+const info = <const Id extends string>(id: Id) => Route.define({ id, query: () => catalogAt() })
 export const about = info("about")
 export const faq = info("faq")
 export const terms = info("terms-of-service")

@@ -17,7 +17,7 @@ function application() {
   const gate = Effect.runSync(Deferred.make<void>())
   const data = Query.define("nonce/initial", { success: Schema.String, fetch: () => Effect.succeed(marker) })
   const late = Query.define("nonce/late", { success: Schema.String, fetch: () => Effect.as(Deferred.await(gate), marker) })
-  const route = Route.define({ id: "home", load: () => Route.query(data, {}), resources: () => ({ value: Route.query(late, {}) }) })
+  const route = Route.define({ id: "home", query: () => Route.query(data, {}), resources: () => ({ value: Route.query(late, {}) }) })
   const ready = Page.template(route, (page, ui) => ui.el("section", {}, ui.el("h1", {}, page.data),
     ui.stream(page.resources.value, { loading: () => "waiting", ready: (value) => ui.el("b", {}, value), error: () => "failed" })))
   const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { home: { views: { ready } } } })

@@ -8,7 +8,7 @@ import { fromPorts } from "../../store/Store"
 import type { Codec } from "../../store/Store"
 import { dataKeyOf, resourceKeyOf } from "../reads/Addresses"
 import { queryTags } from "../reads/Queries"
-import type { KeyRead } from "../reads/Shapes"
+import { ReadContract, type KeyRead } from "../reads/Shapes"
 import type { Found } from "../screen/State"
 
 /** What a resource is read with: a key's read, of the query it is. */
@@ -17,12 +17,11 @@ export interface ResourceRead extends KeyRead {
   readonly codec: Codec
 }
 
-
 /** How each resource of a route is read: the key its query's arguments name, and its
  * query's timing, schema and fetcher. */
 export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
-  const resourceRead = Effect.fnUntraced(function*(owner: Found, url: URL, name: string, resource: Resource, retained?: Set<string>) {
+  const prepare = Effect.fnUntraced(function*(owner: Found, url: URL, name: string, resource: Resource, retained: Option.Option<Set<string>>) {
     // Only queries: what the types say (`Route.query`), and the app's bug otherwise.
     const asked = yield* Option.match(Option.liftPredicate(resource, isRouteQuery), {
       onNone: () => Effect.die(new ResourceNotAQuery({ routeId: owner.route.id, resource: name })),
@@ -31,9 +30,10 @@ export const make = Effect.fnUntraced(function*() {
     const query = asked.source.definition
     const encodedKey = yield* Effect.result(Query.entryKey(query, asked.args))
     const key = Result.getOrElse(encodedKey, () => resourceKeyOf(dataKeyOf(owner, url), name))
-    if (Result.isSuccess(encodedKey)) {
-      retained?.add(key)
-      yield* store.claim(key, query.success.ast, query.success)
+    // Retention must precede claim, which can suspend and allow eviction.
+    for (const valid of Option.toArray(Result.getSuccess(encodedKey))) {
+      for (const keys of Option.toArray(retained)) keys.add(valid)
+      yield* store.claim(valid, query.success.ast, query.success)
     }
     const timed = Query.timedLoad(key, Query.queryTiming(query))
     const read: ResourceRead = {
@@ -41,9 +41,8 @@ export const make = Effect.fnUntraced(function*() {
       key,
       keyError: Option.map(Result.getFailure(encodedKey), (failure) => new LoadDefect({ routeId: owner.route.id, cause: Cause.die(failure) })),
       staleMillis: query.staleMillis,
-      schema: Option.some(query.success),
+      contract: ReadContract.Query({ definition: query }),
       codec: query.success,
-      failure: query,
       asked,
       tags: () => queryTags(asked),
       freshness: timed.freshness,
@@ -54,12 +53,17 @@ export const make = Effect.fnUntraced(function*() {
     }
     return read
   })
-  return resourceRead
+  return {
+    resourceRead: (found: Found, url: URL, name: string, resource: Resource) =>
+      prepare(found, url, name, resource, Option.none()),
+    retainedRead: (found: Found, url: URL, name: string, resource: Resource, keys: Set<string>) =>
+      prepare(found, url, name, resource, Option.some(keys)),
+  }
 })
 
 export type ResourceReads = Effect.Success<ReturnType<typeof make>>
 
 /** How a resource of a mounted match is read. */
-export class ResourceReading extends Context.Service<ResourceReading, { readonly resourceRead: ResourceReads }>()("adeptus/router/ResourceReading") {}
+export class ResourceReading extends Context.Service<ResourceReading, ResourceReads>()("adeptus/router/ResourceReading") {}
 
-export const layer = Layer.effect(ResourceReading, Effect.map(make(), (resourceRead) => ({ resourceRead })))
+export const layer = Layer.effect(ResourceReading, make())

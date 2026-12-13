@@ -80,9 +80,9 @@ describe("an action saved, whose drawing of done fails", () => {
     run((router) =>
       Effect.gen(function*() {
         const button = {}
-        router.subscribe((state) => {
+        router.subscribeRenderer((state) => {
           if (state.actions["/#save"]?.status === "done") throw new Error("the renderer broke drawing done")
-        }, { render: true })
+        })
         const data = new FormData()
         data.set("intent", "save")
         const exit = yield* Effect.exit(router.submit("/", data, button))

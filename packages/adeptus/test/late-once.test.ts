@@ -54,7 +54,7 @@ const open = Effect.fnUntraced(function*(options: {
   )
   const page = Route.define({
     id: "page",
-    load: () => Route.query(title, {}),
+    query: () => Route.query(title, {}),
     persist: true,
     resources: ({ data }) => ({ large: bind(data), thumb: bind(data) }),
   })

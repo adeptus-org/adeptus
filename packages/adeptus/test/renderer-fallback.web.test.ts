@@ -26,8 +26,8 @@ const views = Layer.succeed(ViewRenderer, {
 
 const title = Query.define("test/plain-title", { success: Schema.String, fetch: () => Effect.succeed("Welcome") })
 const problem = Query.define("test/plain-problem", { success: Schema.String, error: Schema.String, fetch: () => Effect.fail("missing") })
-const home = Route.define({ id: "home", load: () => Route.query(title, {}) })
-const fail = Route.define({ id: "fail", load: () => Route.query(problem, {}) })
+const home = Route.define({ id: "home", query: () => Route.query(title, {}) })
+const fail = Route.define({ id: "fail", query: () => Route.query(problem, {}) })
 const slow = Route.define({ id: "slow", load: () => Effect.never })
 const app = WebRouter.define({
   router: routerOf([{ path: "/", route: home }, { path: "/fail", route: fail }, { path: "/slow", route: slow }]),

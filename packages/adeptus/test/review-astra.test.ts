@@ -63,7 +63,7 @@ describe("a session change whose cleanup fails", () => {
           yield* Effect.addFinalizer(() => Effect.when(Effect.die("cleanup failed"), Effect.succeed(user === "alice")))
           return Context.empty()
         }))],
-        load: () => Route.query(Inbox, {}),
+        query: () => Route.query(Inbox, {}),
       })
       const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
       const services = yield* Layer.build(Layer.mergeAll(Inbox.layer, storeLayer, Layer.merge(Session.fromRef(signedIn), drawsNothing)))
@@ -98,7 +98,7 @@ describe("a streamed resource that is interrupted on its own", () => {
     }
     const page = Route.define({
       id: "page",
-      load: () => Route.query(Shell, {}),
+      query: () => Route.query(Shell, {}),
       resources: () => ({ broken: Route.query(Broken, {}), sound: Route.query(Sound, {}) }),
     })
     const handle = served(ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: (props) => props.document.createTextNode(props.data) } } } }), { cache: testCache,
@@ -133,8 +133,8 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
     class Shell extends Query.Service<Shell>()("test/astra/4/Shell", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.sync(() => (fetches.push("shell"), "shell")))
     }
-    const feed = Route.define({ id: "feed", load: () => Route.query(Feed, {}) })
-    const shell = Route.define({ id: "shell", load: () => Route.query(Shell, {}), resources: () => ({ feed: Route.query(Feed, {}) }) })
+    const feed = Route.define({ id: "feed", query: () => Route.query(Feed, {}) })
+    const shell = Route.define({ id: "shell", query: () => Route.query(Shell, {}), resources: () => ({ feed: Route.query(Feed, {}) }) })
     const shipped = (key: Store.DataKey, query: string, value: string) => ({
       key, query, lifetime: { freshFor: 2000, usableFor: 2000 }, result: { _tag: "Success" as const, value },
     })

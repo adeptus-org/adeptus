@@ -57,9 +57,9 @@ const board = () => {
         ui.el("form", { method: "post" }, ui.el("input", { type: "hidden", name: "items", value: shown.join(",") }),
           ui.el("button", { name: "intent", value: "save" }, "Save")))
     })
-  const layout = Route.define({ id: "board", load: () => Route.query(Items, {}), provides: [Draft.layer] })
+  const layout = Route.define({ id: "board", query: () => Route.query(Items, {}), provides: [Draft.layer] })
   const editor = Route.define({
-    id: "editor", load: () => Route.query(Items, {}),
+    id: "editor", query: () => Route.query(Items, {}),
     actions: ({ action }) => ({
       save: action({
         input: Schema.Struct({ items: Schema.String }),
@@ -352,10 +352,10 @@ it("a page can project ui.stream into a component that follows refs without losi
 
 it("a server writes it once, with what its refs hold as the request is drawn", async () => {
   const frame = Query.define("test/follows/frame", { success: Schema.Null, fetch: () => Effect.succeed(null) })
-  const layout = Route.define({ id: "layout", load: () => Route.query(frame, {}), provides: [Counter.layer] })
+  const layout = Route.define({ id: "layout", query: () => Route.query(frame, {}), provides: [Counter.layer] })
   const Count = Page.component({ uses: { counter: Counter }, follows: ({ counter }) => ({ count: counter.count, label: counter.label }) },
     (_props: {}, _services, ui, { count, label }) => ui.el("b", { "data-count": "" }, `${label} ${count}`))
-  const child = Route.define({ id: "child", load: () => Route.query(frame, {}) })
+  const child = Route.define({ id: "child", query: () => Route.query(frame, {}) })
   const site = WebRouter.define({
     router: routerOf([{ path: "/", layout, children: [{ path: "c", route: child }] }]),
     pages: {

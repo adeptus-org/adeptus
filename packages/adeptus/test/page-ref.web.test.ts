@@ -33,7 +33,7 @@ it("keeps a ref mounted across redraws when capture is equal, and closes its Sco
       staleTime: "1 hour",
       fetch: () => Effect.succeed({ id: "a", count: 1 }),
     })
-    const route = Route.define({ id: "item", load: () => Route.query(item, {}) })
+    const route = Route.define({ id: "item", query: () => Route.query(item, {}) })
     const trackRef = Page.ref<HTMLElement, { readonly id: string }>()(
       Effect.fnUntraced(function*(_el, { id }) {
         log.push(`mount:${id}`)
@@ -79,7 +79,7 @@ it("keeps a ref mounted across redraws when capture is equal, and closes its Sco
 it("browser-only services yielded in Page.ref are provided on the client and never required by ServerRouter.handler", async () => {
   const copied: Array<string> = []
   const label = Query.define("test/page-ref/label", { success: Schema.String, fetch: () => Effect.succeed("hello") })
-  const route = Route.define({ id: "copy", load: () => Route.query(label, {}) })
+  const route = Route.define({ id: "copy", query: () => Route.query(label, {}) })
   const copyRef = Page.ref<HTMLButtonElement, { readonly text: string }>()(
     Effect.fnUntraced(function*(button, { text }, tools, signal) {
       const clipboard = yield* Clipboard
@@ -131,7 +131,7 @@ it("waits for async ref finalizers across rapid capture changes and when disposi
     const data = Query.define("test/page-ref/finalizers", {
       success: Schema.String, staleTime: "1 hour", fetch: () => Effect.succeed("a"),
     })
-    const route = Route.define({ id: "item", load: () => Route.query(data, {}) })
+    const route = Route.define({ id: "item", query: () => Route.query(data, {}) })
     const track = Page.ref<HTMLElement, string>()((_el, id) => Effect.gen(function*() {
       log.push("mount:" + id)
       yield* Effect.addFinalizer(() => Effect.gen(function*() {

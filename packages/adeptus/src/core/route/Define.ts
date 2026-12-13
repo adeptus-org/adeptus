@@ -1,6 +1,5 @@
 import { Duration, Effect, Match as Matching, Option, Predicate, Result, Schema } from "effect"
 import type { Layer } from "effect"
-import { dataKeyOfMatch } from "../cache/CacheKey"
 import * as Query from "../query/Query"
 import { query as routeQuery } from "../query/RouteQuery"
 import { buildAction } from "./Actions"
@@ -15,18 +14,18 @@ import { RouteDescriptor } from "./Mount"
 import type { MountRole } from "./Mount"
 import * as Queries from "./Queries"
 import type { ParamsSchema, SearchSchema } from "./Schemas"
-import { routeResources, runLoader } from "./Shapes"
+import { routeResources } from "./Shapes"
 import type { DefinedRoute, MountedRoute } from "./Shapes"
-import type { ErasedSpec, LoadContext, Provided, Resources, SourceKind, Steps, WithParams, WithoutParams } from "./Spec"
+import type { ErasedSpec, Provided, Resources, SourceKind, Steps, WithParams, WithoutParams } from "./Spec"
 
 // A route's declaration made a descriptor: what an address loads and how, with no
 // address of its own, and what it becomes mounted at a path of a tree.
 
-type NoLoad<T> = Omit<T, "load" | "dataSchema" | "key" | "tags" | "freshness" | "staleTime" | "ssr" | "errorSchema"> & { readonly load?: undefined }
+type NoLoad<T> = Omit<T, "load" | "query" | "dataSchema" | "key" | "tags" | "freshness" | "staleTime" | "ssr" | "errorSchema"> & { readonly load?: never; readonly query?: never }
 
 const DEFAULT_STALE = Duration.seconds(30)
 
-/** Built-in SSR-ready no-op query used when a route omits `load`. */
+/** Built-in SSR-ready no-op query used when a route declares no data source. */
 const EmptyRouteData = Query.define("router/EmptyRouteData", {
   success: Schema.Null,
   error: Schema.Never,
@@ -45,7 +44,7 @@ const emptyLoad = () => routeQuery(EmptyRouteData, {})
  * export const project = Route.define({
  *   id: "project",
  *   params: Schema.Struct({ id: ProjectId }),
- *   load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+ *   query: ({ params }) => Route.query(ProjectById, { id: params.id }),
  * })
  * ```
  */
@@ -101,8 +100,8 @@ export function define<
 >(
   spec: NoLoad<WithoutParams<Id, Data, never, never, Res, Acts, SS, G, P, undefined>>,
 ): DefinedRoute<undefined, Id, Data, never, never, Res, Acts, SS, Steps<G, P>, Provided<P>>
-export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: ErasedSpec["load"] }): unknown {
-  const spec: ErasedSpec = { ...options, load: options.load ?? emptyLoad }
+export function define(options: ErasedSpec): unknown {
+  const spec = Object.freeze({ ...options })
   // What the route leaves unsaid, said once.
   const paramsSchema = Option.fromNullishOr(spec.params)
   // A mutable guard object may be reused by the caller. Keep the run function
@@ -118,9 +117,8 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
     Matching.when(Predicate.isFunction, (decide) => decide),
     Matching.orElse((placement) => () => placement),
   )
-  const queries = Queries.make(spec)
-  const loading = Loader.make(spec, queries)
-  const keys = Keys.make({ spec, queries, owner: () => route })
+  const source = Object.freeze(Queries.sourceOf(spec, emptyLoad))
+  const keys = Keys.make({ spec, source, owner: () => route })
 
   /** The route at a path of a tree, with the routes under it. */
   const mount = (path: string, role: MountRole, children: ReadonlyArray<MountedRoute>, search: ReadonlyArray<SearchSchema>): MountedRoute => {
@@ -131,7 +129,6 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
       transport: spec.ssr && spec.dataSchema
         ? { success: spec.dataSchema, error: spec.errorSchema ?? Schema.Never }
         : undefined,
-      [dataKeyOfMatch]: keys.matchedKey,
       path,
       params: spec.params,
       search: spec.search,
@@ -140,8 +137,7 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
       commitWhen: spec.commit ?? "when-ready",
       // A query's data is kept with its own schema, unless the route names another.
       persists: spec.persist === true,
-      prepareKey: queries.prepareKey,
-      queryOf: queries.queryOf,
+      source,
       placementOf,
       tagsOf: (params: Values, data: unknown, search: Values) => tags({ params, search, data }),
       actionsOf,
@@ -150,7 +146,6 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
       role,
       children,
       guards,
-      [runLoader]: loading.loader,
       ...encoder(path, paramsSchema, search),
     }
   }
@@ -160,7 +155,7 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
     guards,
     params: spec.params,
     search: spec.search,
-    load: (context: LoadContext) => loading.load(context),
+    load: Loader.direct(source),
     cacheKeyResult: keys.cacheKeyResult,
     // The synchronous facade: it throws what the Result says.
     cacheKey: (address: { params: Values; search?: Values; url: URL }) => Result.getOrThrow(keys.cacheKeyResult(address)),

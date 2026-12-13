@@ -1,4 +1,4 @@
-import { Boolean as Bool, Cause, Context, Effect, Fiber, FiberSet, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Fiber, FiberSet, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
 import type { DataKey, NavigationId, ScreenId } from "../../Ids"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
@@ -7,17 +7,18 @@ import type { Redirect } from "../../route/Guards"
 import { redirectIn } from "../screen/Failures"
 import { redirectedAnew } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
-import type { CacheRead } from "../../store/Store"
 import { pageIdentity } from "../screen/Identity"
-import { isPlaceholderAnswer, levelRead } from "../reads/BranchReads"
+import { levelRead } from "../reads/BranchReads"
 import type { ChainLoaded } from "../reads/BranchReads"
+import { Revalidation, type BranchAnswer } from "../reads/Shapes"
 import type { Committing } from "./Commits"
 import type { Restored } from "../history/EntryRetention"
 import type { Expiries } from "./Expiries"
 import { others } from "./Holds"
-import { isScreen, loadedAgain } from "../screen/Parts"
+import { isScreen, loadedAgain, partAt } from "../screen/Parts"
 import * as ScreenViews from "../screen/ScreenViews"
-import type { Found, LayoutScreen, OriginErrorData, Source } from "../screen/State"
+import { layoutsOf } from "../screen/State"
+import type { Found, LayoutScreen, OriginErrorData, ScreenData, Source } from "../screen/State"
 import { EngineConfig } from "../Config"
 import { ScreenState } from "../screen/Screens"
 import { ScreenDrawing } from "../screen/Drawing"
@@ -63,7 +64,7 @@ export interface Destination {
 export type Load = (pageForce: boolean) => Effect.Effect<ChainLoaded>
 
 export const make = Effect.fnUntraced(function*() {
-  const { onScreenReads } = yield* EngineConfig
+  const { server } = yield* EngineConfig
   const { now, publish, publishScreen, publishFailure, screenFibers, shown } = yield* ScreenState
   const { loading, failed, nextScreen } = yield* ScreenNames
   const { prepare, show } = yield* ScreenDrawing
@@ -92,14 +93,44 @@ export const make = Effect.fnUntraced(function*() {
 
   /** Tells whoever asked (a server) which read each level of a screen is drawn with:
    * its layouts that loaded, and its page if it did. */
-  const tellReads = (to: Destination, screenId: ScreenId, chain: ChainLoaded, answer: Option.Option<CacheRead>) =>
+  const tellReads = (to: Destination, screenId: ScreenId, chain: ChainLoaded, answer: Option.Option<BranchAnswer>) =>
     Effect.sync(() => {
-      for (const tell of Option.toArray(onScreenReads)) {
-        tell(screenId, [
+      for (const render of Option.toArray(server)) {
+        render.onScreenReads(screenId, [
           ...chain.reads,
           ...Option.toArray(Option.map(answer, (answer) => levelRead(to.found.route.id, to.pageKey, answer))),
         ])
       }
+    })
+
+  /** A failed confirmation belongs to the match that projected it. Use the live
+   * ancestors, which may have received their own answers while it was pending. */
+  const recheck = (to: Destination, chain: ChainLoaded, at: Found, key: DataKey, page: Option.Option<ScreenId>, source: Source) => {
+    const ancestors = (screen: ScreenData) => Option.map(partAt(screen, at, page), () =>
+      Arr.takeWhile(layoutsOf(screen), (layout) => layout.params !== at.params))
+    const policy = Bool.match(source === "placeholder", {
+      onFalse: () => Revalidation.Refresh(),
+      onTrue: () => Revalidation.Confirm({
+        fail: (error) => Effect.suspend(() => Option.match(ancestors(now().screen), {
+          onNone: () => Effect.void,
+          onSome: (held) => Effect.andThen(prepareError(at, held),
+            publishScreen(to.id, "failed", (state) => Option.map(ancestors(state.screen), (current) => ({
+              screen: failed(to.url, at, error, current),
+            })))),
+        })),
+      }),
+    })
+    return revalidate(at, to.url, page, policy, Option.fromUndefinedOr(chain.early.revalidations.get(key)))
+  }
+
+  const startLayouts = (to: Destination, chain: ChainLoaded) => Effect.andThen(chain.startLayouts,
+    Effect.forEach(chain.recheck, ({ layout, screen, source }) =>
+      recheck(to, chain, layout, screen.key, Option.none(), source), { discard: true }))
+
+  const behindPage = (to: Destination, chain: ChainLoaded, screenId: ScreenId, source: Source) =>
+    Bool.match(loadedAgain[source] || (to.reloads && source === "cache" && !fromRender(to.found, to.url, to.first)), {
+      onTrue: () => recheck(to, chain, to.found, to.pageKey, Option.some(screenId), source),
+      onFalse: () => Effect.void,
     })
 
   /** An immediate commit moves the URL now and loads in place. It loads what a
@@ -129,7 +160,7 @@ export const make = Effect.fnUntraced(function*() {
                     const screen = failed(url, at, error, chain.held)
                     yield* tellReads(to, screen.screenId, chain, Option.none())
                     yield* publishScreen(to.id, "failed", (state) => Option.map(Option.liftPredicate(state.screen, isScreen(loadingId)), () => ({ screen })))
-                    yield* Effect.when(chain.startLayouts, Effect.sync(() => now().screen.screenId === screen.screenId))
+                    yield* Effect.when(startLayouts(to, chain), Effect.sync(() => now().screen.screenId === screen.screenId))
                   }),
               }),
             onSuccess: (answer) =>
@@ -150,7 +181,8 @@ export const make = Effect.fnUntraced(function*() {
                   "screen-publish", to.id, found.route.id,
                 )
                 yield* Effect.when(
-                  Effect.andThen(chain.startLayouts, Effect.andThen(ready.start, to.expiries.catchExpired)),
+                  Effect.andThen(startLayouts(to, chain), Effect.andThen(ready.start,
+                    Effect.andThen(behindPage(to, chain, ready.screen.screenId, answer.source), to.expiries.catchExpired))),
                   Effect.sync(() => published && now().screen.screenId === ready.screen.screenId),
                 )
               }),
@@ -239,7 +271,7 @@ export const make = Effect.fnUntraced(function*() {
                         to.commit(Effect.gen(function*() {
                           const screen = failed(url, at, error, chain.held)
                           yield* tellReads(to, screen.screenId, chain, Option.none())
-                          return { patch: { screen }, after: chain.startLayouts, reason: "failed" }
+                          return { patch: { screen }, after: startLayouts(to, chain), reason: "failed" }
                         })),
                       ),
                   }),
@@ -258,17 +290,14 @@ export const make = Effect.fnUntraced(function*() {
     })
 
   /** Its data and its views are here: the screen it draws. */
-  const arrived = (to: Destination, chain: ChainLoaded, answer: CacheRead, fromEntry: boolean) =>
+  const arrived = (to: Destination, chain: ChainLoaded, answer: BranchAnswer, fromEntry: boolean) =>
     Effect.gen(function*() {
-      const { found, url, pageKey, reloads } = to
+      const { found, url } = to
       const source: Source = Matching.value({ fromEntry, stored: chain.storedByLayout && answer.source === "stale-cache" }).pipe(
         Matching.when({ fromEntry: true }, () => "persisted" as const),
         Matching.when({ stored: true }, () => "stored" as const),
         Matching.orElse(() => answer.source),
       )
-      // A reload checks the browser's cached page behind the drawing. The first
-      // document's own render already fetched its page for this reload.
-      const again = loadedAgain[source] || (reloads && source === "cache" && !fromRender(found, url, to.first))
       const previous = now().screen
       const reason = pageIdentity(previous, to, chain.held)
       const screenId = Bool.match(reason === "reused", { onTrue: () => previous.screenId, onFalse: nextScreen })
@@ -282,26 +311,12 @@ export const make = Effect.fnUntraced(function*() {
         early: chain.early,
       }), "screen-prepare", to.id, found.route.id)
       yield* tellReads(to, ready.screen.screenId, chain, Option.some(answer))
-      const onPlaceholderFailure = (error: OriginErrorData) =>
-        Effect.when(
-          Effect.gen(function*() {
-            yield* prepareError(found, chain.held)
-            const screen = failed(url, found, error, chain.held)
-            yield* publishScreen(to.id, "failed", (state) => Option.map(Option.liftPredicate(state.screen, isScreen(screenId)), () => ({ screen })))
-          }),
-          Effect.sync(() => now().screen.screenId === screenId),
-        )
-      const behind = Bool.match(again, {
-        onTrue: () => revalidate(found, url, screenId, Bool.match(isPlaceholderAnswer(answer), {
-          onTrue: () => onPlaceholderFailure, onFalse: () => undefined,
-        }), chain.early.revalidations.get(pageKey)),
-        onFalse: () => Effect.void,
-      })
       return {
         patch: { screen: ready.screen, source },
         reason,
         after: timing.measure(
-          Effect.andThen(chain.startLayouts, Effect.andThen(ready.start, Effect.andThen(behind, to.expiries.catchExpired))),
+          Effect.andThen(startLayouts(to, chain), Effect.andThen(ready.start,
+            Effect.andThen(behindPage(to, chain, screenId, source), to.expiries.catchExpired))),
           "resources-start", to.id,
         ),
       }

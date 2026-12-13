@@ -4,7 +4,7 @@ import type { InitialDatum } from "../../ServerPayload"
 import type { StoreShape } from "../../store/Store"
 import { remainingAt } from "../../store/Store"
 import { claimSnapshot, decoded } from "../history/Entry"
-import { queryTags, type DataContract } from "../reads/Queries"
+import { answerTags, type DataContract } from "../reads/Queries"
 import type { Received } from "./Arrival"
 
 /** The same rules apply to inline and streamed data. A codec can suspend.
@@ -15,7 +15,7 @@ export const make = Effect.fnUntraced(function*(store: StoreShape) {
   const journal = yield* Effect.serviceOption(JournalWriter)
   const now = () => clock.currentTimeMillisUnsafe()
   const retain = Effect.fnUntraced(function*(
-    key: string, asked: DataContract, received: Received, raw: unknown, version: string, current = () => true,
+    key: string, asked: DataContract, received: Received, raw: unknown, version: string, current: () => boolean,
   ) {
     const { entry, receivedAt } = received
     const codec = asked.source.definition.success
@@ -35,7 +35,7 @@ export const make = Effect.fnUntraced(function*(store: StoreShape) {
       receivedAt: at,
       // Only queries can write durable storage. A loader claims memory alone.
       ...Bool.match("loaderTags" in asked, { onTrue: () => ({}), onFalse: () => ({ schema: codec }) }),
-      tags: queryTags(asked, value),
+      tags: answerTags(asked, value),
       ifVersion: version,
       builtFrom: entry.builtFrom,
     })
@@ -59,12 +59,12 @@ export const make = Effect.fnUntraced(function*(store: StoreShape) {
     yield* Effect.filterOrFail(store.version(key), latest => latest === version)
     yield* Effect.filterOrFail(claimSnapshot(store, key, codec), Boolean)
     yield* owns
-    yield* Effect.filterOrFail(store.revoke(key, version, { ...datum.observes, tags: queryTags(asked, value) }), Boolean)
+    yield* Effect.filterOrFail(store.revoke(key, version, { ...datum.observes, tags: answerTags(asked, value) }), Boolean)
     yield* owns
     return value
   }, Effect.option)
 
-  const failure = Effect.fnUntraced(function*(key: string, asked: DataContract, raw: unknown, version: string, current = () => true) {
+  const failure = Effect.fnUntraced(function*(key: string, asked: DataContract, raw: unknown, version: string, current: () => boolean) {
     const error = yield* decoded(Schema.toCodecJson(asked.source.definition.error), raw)
     const latest = yield* store.version(key)
     return Option.filter(error, () => current() && latest === version)

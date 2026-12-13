@@ -85,7 +85,7 @@ it.each([
   const origin = Query.define("origin", { success: Schema.Number, fetch: () => Effect.succeed(1) })
   const child = Query.define("source", { success: Schema.Number, fetch: () => Effect.orDie(origin.get({})) })
   const parent = Query.define("total", { success: Schema.Number, fetch: () => Effect.orDie(child.get({})) })
-  const page = Route.define({ id: "page", load: () => Route.query(parent, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(parent, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route: page }]),
     pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } } },

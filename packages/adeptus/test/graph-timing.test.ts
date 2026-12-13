@@ -56,7 +56,7 @@ function app(options: { readonly ownerFails?: boolean } = {}) {
   const deferred = Route.define({
     id: "deferred",
     params,
-    load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+    query: ({ params }) => Route.query(ProjectById, { id: params.id }),
     resources: ({ data }) => ({ owner: Route.query(OwnerOf, { id: data.ownerId }) }),
   })
   // (2) The owner as part of the page's data: the commit waits for it.
@@ -70,14 +70,14 @@ function app(options: { readonly ownerFails?: boolean } = {}) {
         return { project, owner }
       }),
   })
-  const layout = Route.define({ id: "layout", params, load: () => Route.query(Viewer, {}) })
-  const criticalLayout = Route.define({ id: "critical-layout", params, load: () => Route.query(Viewer, {}) })
+  const layout = Route.define({ id: "layout", params, query: () => Route.query(Viewer, {}) })
+  const criticalLayout = Route.define({ id: "critical-layout", params, query: () => Route.query(Viewer, {}) })
   // A layout's resource: the layout reads the project (fast), its page the viewer (slow).
-  const viewerPage = Route.define({ id: "viewer-page", params, load: () => Route.query(Viewer, {}) })
+  const viewerPage = Route.define({ id: "viewer-page", params, query: () => Route.query(Viewer, {}) })
   const projectLayout = Route.define({
     id: "project-layout",
     params,
-    load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+    query: ({ params }) => Route.query(ProjectById, { id: params.id }),
     resources: ({ data }) => ({ owner: Route.query(OwnerOf, { id: data.ownerId }) }),
   })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })

@@ -48,10 +48,10 @@ it("A8 conserva la lectura posterior que coincide con el valor optimista", () =>
 it.each(["when-ready", "immediate"] as const)("A9 %s dibuja el optimismo desde el primer Ready", (commit) => run(Effect.gen(function*() {
   const entered = yield* Deferred.make<void>()
   const total = Query.define("qa/total", { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.succeed(1) })
-  const one = Route.define({ id: "one", load: () => Route.query(total, {}),
+  const one = Route.define({ id: "one", query: () => Route.query(total, {}),
     actions: ({ action }) => ({ save: action({ optimistic: ({ data }) => data + 1,
       run: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never) }) }) })
-  const two = Route.define({ id: "two", commit, load: () => Route.query(total, {}) })
+  const two = Route.define({ id: "two", commit, query: () => Route.query(total, {}) })
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: one }, { path: "/two", route: two }]) })
   yield* router.firstScreen
   const action = yield* Effect.forkChild(router.act(one, "save", "/"))

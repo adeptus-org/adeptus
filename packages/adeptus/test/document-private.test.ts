@@ -28,7 +28,7 @@ const appWith = (name: string, policy: string, resources: boolean) => {
   }) })
   const later = Query.define(`${name}/later`, { success: Schema.String, fetch: () => Effect.as(Effect.sleep("20 millis"), "later") })
   const page = Route.define({
-    id: "page", load: () => Route.query(title, {}),
+    id: "page", query: () => Route.query(title, {}),
     // A resource still loading as the first screen goes: its entry follows it.
     resources: () => Object.fromEntries(Option.toArray(Option.as(Option.liftPredicate(resources, Boolean), ["later", Route.query(later, {})] as const))),
   })
@@ -70,7 +70,7 @@ it.each([
       if (outcome === "refused") return yield* Effect.fail("unavailable")
       return Context.empty()
     }))],
-    load: () => Route.query(data, {}),
+    query: () => Route.query(data, {}),
   })
   const app = WebRouter.define({
     router: routerOf([{ path: "/docs", route: page }]),

@@ -37,7 +37,7 @@ const canonicalNumber = (n: number): Option.Option<string> =>
   Option.map(Option.liftPredicate(n, Number.isFinite), (finite) =>
     Bool.match(Object.is(finite, -0), { onTrue: () => "-0", onFalse: () => String(finite) }))
 
-/** The tag every entry of a query answers to, for `invalidate()` and an action's `invalidates`. */
+/** The tag every entry of a query answers to, for `invalidateAll` and an action's `invalidates`. */
 export const tagOf = (name: string) => `query:${name}`
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))

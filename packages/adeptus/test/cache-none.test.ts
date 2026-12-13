@@ -101,7 +101,7 @@ describe("Cache.none", () => {
       const Title = Query.define("cache-none/title", { success: Schema.String, tags: () => [titlesTag], fetch: () => Effect.sync(() => server.title) })
       const page = Route.define({
         id: "page",
-        load: () => Route.query(Title, {}),
+        query: () => Route.query(Title, {}),
         actions: ({ action }) => ({
           rename: action({ run: () => Effect.sync(() => { server.title = "two" }), invalidates: () => [titlesTag] }),
         }),

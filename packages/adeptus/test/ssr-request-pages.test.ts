@@ -17,7 +17,7 @@ class Greeting extends Query.Service<Greeting>()("ssr-request-pages/Greeting", {
   static readonly layer = this.toLayer(Effect.map(I18n, (i18n) => () => Effect.succeed(`${i18n.hello}#${i18n.instance}`)))
 }
 
-const home = Route.define({ id: "home", load: () => Route.query(Greeting, {}) })
+const home = Route.define({ id: "home", query: () => Route.query(Greeting, {}) })
 
 const greetings = new Map([["en", "hello"], ["es", "hola"]])
 const instances = { made: 0 }

@@ -42,8 +42,8 @@ const itemQ = Query.define("test/shipped-decision/item", {
 })
 
 const slug = Schema.Struct({ slug: Schema.String })
-const frame = Route.define({ id: "frame", params: slug, load: ({ params }) => Route.query(itemQ, params) })
-const page = Route.define({ id: "page", params: slug, load: ({ params }) => Route.query(itemQ, params) })
+const frame = Route.define({ id: "frame", params: slug, query: ({ params }) => Route.query(itemQ, params) })
+const page = Route.define({ id: "page", params: slug, query: ({ params }) => Route.query(itemQ, params) })
 const tree = [{ path: "/i/:slug", layout: frame, index: page }] as const
 const App = routerOf(tree)
 const key = itemQ.keyOf({ slug: "a" })!

@@ -1,9 +1,9 @@
 import { Array as Arr, Clock, Context, Effect, Exit, Fiber, Match, MutableHashSet, Option, Scope } from "effect"
 import type { DataKey, RouteId, ScreenId } from "../../core/Ids"
-import * as Query from "../../core/query/Query"
 import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../../core/route/Route"
 import type { AnyRoute, AsLayout, Chain, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
-import { boundResource, queryOfResource, readsOnServer } from "../../core/query/RouteQuery"
+import { readsOnServer } from "../../core/query/RouteQuery"
+import { bindingOf, publish } from "../../core/query/PublishedResource"
 import { makeInitial } from "../../core/router/Router"
 import type { LevelRead } from "../../core/router/reads/Shapes"
 import * as Renderer from "../../core/Renderer"
@@ -16,7 +16,8 @@ import type { Loads } from "../../core/loads/Loads"
 import { LoadDefect, RouteNotFound } from "../../core/errors"
 import type { InvalidRoutes, LoadError } from "../../core/errors"
 import { contractAt } from "../../core/router/reads/Queries"
-import { viewKeys } from "../../core/router/reads/Addresses"
+import { dataKeyOfMatch } from "../../core/cache/CacheKey"
+import { dataKeyOf } from "../../core/router/reads/Addresses"
 import { resourceAnswer } from "../../core/router/screen/Failures"
 import { Screen } from "../../core/router/screen/State"
 import type { FailedScreen, ReadyScreen } from "../../core/router/screen/State"
@@ -45,7 +46,7 @@ import { branchEntry, entryOf, failureOf, onceAnswers, RenderIds, secret, serial
 import type { Queried } from "./RenderPayload"
 import { datumAt, entryAt } from "./PayloadTiming"
 import { loadingResources, writeScreen } from "./RenderScreen"
-import type { DocumentScreen, Drawn, ResourceStates, RouteRegion } from "./RenderScreen"
+import type { DocumentScreen, Drawn, MountedViews, ResourceStates, RouteRegion } from "./RenderScreen"
 import { unlessInterrupted } from "../Request"
 import type { HandlerOptions } from "../HandlerOptions"
 import * as Shell from "./Shell"
@@ -91,7 +92,6 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const tools: Pick<ViewTools, "url" | "href" | "services"> = {
       url, href: hrefIn.bind(undefined, app.tree), services: Context.merge(initialBuiltins, appServices(yield* Effect.context<Reads>())),
     }
-    const dataKey = viewKeys(rootsOf(app.tree))
     type AppScreen = DocumentScreen<ErrorOf<Routes | AsLayout<Layouts>>>
     const builtinsFor = (screen: AppScreen) => {
       const page = screen._tag === "Ready"
@@ -102,14 +102,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Context.make(RouterStatus, staticRouterStatus(page)),
       )
     }
-    /** A screen no router of this request built (only its Loading view is drawn) has no
-     * level to draw a ready view in. */
-    const noServices = (): Context.Context<never> => initialBuiltins
-    const drawViews = (
-      screen: AppScreen, resources: ReadonlyMap<RouteId, ResourceStates> = new Map(),
-      servicesOf: (part: { readonly params: object }) => Context.Context<never> = noServices,
-    ) =>
-      writeScreen(renderer, screen, lookup, fallbacks, tools, render, resources, dataKey, servicesOf).pipe(
+    const drawViews = (screen: AppScreen, mounted: Option.Option<MountedViews>) =>
+      writeScreen(renderer, screen, lookup, fallbacks, tools, render, mounted).pipe(
         Effect.catchCause(unlessInterrupted((cause) =>
           Effect.as(Effect.logWarning("The view could not be drawn on the server.", cause), Option.none<Drawn>()))),
       )
@@ -152,7 +146,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       return Match.valueTags(shell, {
         Marked: (marked) =>
           Effect.map(
-            Option.match(initial, { onNone: () => Effect.succeedNone, onSome: (first) => drawViews(first) }),
+            Option.match(initial, { onNone: () => Effect.succeedNone, onSome: (first) => drawViews(first, Option.none()) }),
             (drawn) => complete(Shell.write(marked, {
               html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
               payload: serializePayload({ ...payload, rendered: Option.isSome(drawn) }),
@@ -164,8 +158,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     }
     // A query or an Effect loader with an explicit public contract.
     const queriedAt = (at: DecodedMatch): Option.Option<Queried> =>
-      Option.map(contractAt(at, url), (query) => ({ at, query }))
-    const keyAt = ({ at }: Queried) => at.route.keyOf(at.params, url, at.search)
+      Option.map(contractAt(at), (query) => ({ at, query }))
+    const keyAt = ({ at }: Queried) => dataKeyOf(at, url)
 
     // The branch's guards, before the first byte and before anything loads: a redirect
     // is a 302; a refusal goes to the client, which shows it (403, or 500 for a defect).
@@ -176,8 +170,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // provided to runs in its own scope, under its own span.
       // Its tree too: what a guard's redirect to a route finds its address in.
       const services = Context.add(appServices(yield* Effect.context<Reads>()), CurrentTree, Option.some<RouteTree>(app.tree))
-      const given = new Map<MountedRoute, Context.Context<never>>()
-      const outcome = yield* runGuards(branch, url, services, undefined, (at, context) => given.set(at.route, context))
+      const { outcome, given } = yield* runGuards(branch, url, services)
       return yield* Match.value(outcome).pipe(
         Match.tag("Redirect", ({ href }) =>
           Effect.succeed(done(new Response(null, { status: 302, headers: { location: new URL(href, url).href } })))),
@@ -233,9 +226,9 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         onNone: () => ambientJournal,
         onSome: (kept) => Journal.fanout(kept, ambientJournal),
       })
-      const router = yield* makeInitial({
-        routes: app.tree,
-        resources: false,
+      const router = yield* makeInitial(app.tree, {
+        prepared: chain,
+        given,
         onResourceStarted: (key, answer) => {
           started.set(key, answer)
           const start = clock.monotonicTimeNanosUnsafe()
@@ -244,7 +237,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           })
         },
         onScreenReads: (screenId, reads) => readsOf.set(screenId, reads),
-      }, given, chain).pipe(
+      }).pipe(
         Effect.provideService(Renderer.Renderer, drawing),
         // Acquire the router's subscriptions in the render scope.
         Effect.provideService(Scope.Scope, routerScope),
@@ -296,18 +289,13 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // fresh, or loaded here and sent later. Browser-only queries have no reservation.
       const resources = Effect.fnUntraced(function*(ready: typeof ReadyScreen.Type): Effect.fn.Return<Beyond> {
         const parts = [...ready.layouts, ready]
-        const asked = parts.flatMap((part) =>
-          Object.entries(part.resources).flatMap(([name, state]) => {
-            const query = queryOfResource(state)
-            return Option.toArray(Option.map(Option.filter(Option.fromUndefinedOr(query), readsOnServer),
-              query => ({ part, name, query })))
-          }))
-        const queries = asked.map(({ query }) => query)
-        yield* tellRedacted(told, queries.filter(secret))
-        const open = asked.filter(({ query }) => !secret(query))
-        // One whose arguments name no entry is left to the client.
-        const keyed = Arr.getSomes(yield* Effect.forEach(open, (one) =>
-          Effect.option(Effect.map(Query.entryKey(one.query.source.definition, one.query.args), (key) => ({ ...one, key })))))
+        const asked = parts.flatMap(part =>
+          Object.entries(part.resources).flatMap(([name, state]) =>
+            Option.toArray(bindingOf(state)).filter(({ query }) => readsOnServer(query))
+              .map(binding => ({ part, name, binding, query: binding.query }))))
+        yield* tellRedacted(told, asked.map(({ query }) => query).filter(secret))
+        // A failed encoder and a deferred declaration have no key to serialize.
+        const keyed = asked.filter(({ query }) => !secret(query)).flatMap(one => Option.toArray(one.binding.key).map(key => ({ ...one, key })))
         const withBranch = new Set(ofBranch.map(({ entry }) => entry.key))
         const news = Arr.dedupeWith(keyed, sameKey).filter(({ key }) => !withBranch.has(key))
         // Answered already, and fresh as it was read: it goes with the screen. The rest
@@ -331,7 +319,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           ...loadingResources(level),
           ...Object.fromEntries(keyed
             .filter(({ part, key }) => part === level && included.has(key))
-            .map(({ name, key, query }) => [name, boundResource(query, { _tag: "Ready", value: included.get(key) })])),
+            .map(({ name, key, binding }) => [name, publish(binding, { _tag: "Ready", value: included.get(key) })])),
         }]))
         const pending = late.map(({ part, name, key, query }): Pending => ({
           bindings: keyed.filter((binding) => binding.key === key).map(({ part, name, query }) => ({ routeId: part.routeId, name, query })),
@@ -340,7 +328,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           elapsed: () => durations.get(key),
           read: resourceAnswer(Option.match(Option.fromNullishOr(started.get(key)), {
             onSome: Fiber.join,
-            onNone: () => router.readResource(part, url, name, query),
+            onNone: () => router.readResource(part, name, key),
           }), part.routeId, query.source.definition),
         }))
         return Beyond.Resources({ entries: entries.map(({ entry }) => entry), pending, states })
@@ -404,7 +392,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const written = yield* Match.valueTags(shell, {
         Marked: (marked) => Effect.gen(function*() {
           const drawn = yield* Option.match(drawable, { onNone: () => Effect.succeedNone, onSome: (states) =>
-            drawViews(screen, states, servicesFor) })
+            drawViews(screen, Option.some({ resources: states, dataKey: router[dataKeyOfMatch], servicesOf: servicesFor })) })
           const regions = Option.match(drawn, { onNone: () => [], onSome: (one) => one.regions })
           return {
             regions,

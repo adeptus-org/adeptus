@@ -10,5 +10,5 @@ export const catalog = Route.define({
   id: "catalog",
   search: catalogSearch,
   // Its list is a query's entry: a server draws it and ships it, and the client adopts it.
-  load: ({ search }) => Route.query(CatalogList, { q: search.q ?? "" }),
+  query: ({ search }) => Route.query(CatalogList, { q: search.q ?? "" }),
 })
