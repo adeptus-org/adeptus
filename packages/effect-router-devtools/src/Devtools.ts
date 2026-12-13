@@ -1,4 +1,4 @@
-import { Boolean as Bool, Clock, Context, Effect, FiberHandle, FiberSet, Layer, MutableRef, Option, Predicate, Semaphore, Stream, String as Str } from "effect"
+import { Boolean as Bool, Clock, Context, Effect, FiberHandle, FiberSet, Layer, Match, MutableRef, Option, Predicate, Semaphore, Stream, String as Str } from "effect"
 import { constVoid } from "effect/Function"
 import { Inspector, Journal, Replay } from "effect-router"
 import * as ChannelProtocol from "./ChannelProtocol"
@@ -8,6 +8,7 @@ import * as Bridge from "./Bridge"
 import * as Changes from "./Changes"
 import * as Channel from "./Channel"
 import * as Picker from "./Picker"
+import * as Highlight from "./Highlight"
 import * as WebMcp from "./WebMcp"
 import * as XrayOverlay from "./XrayOverlay"
 import { captureInstances, instanceElement } from "./CaptureInstances"
@@ -98,6 +99,36 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     let lastPickedRoot: Element | null = null
     let lastPickedElement: Element | null = null
     let lastPickedInfo: ChannelProtocol.PickedElementInfo | null = null
+    let claimed = false
+    let highlightedId: string | undefined
+    const highlight = yield* Highlight.make(document, (handleId, status) => {
+      Bool.match(claimed, {
+        onTrue: () => void run(appTab?.sendVisibility(handleId, status) ?? Effect.void),
+        onFalse: () => panel.setHighlightStatus?.(handleId, status),
+      })
+    })
+    // An ancestor preview never replaces the picked element, which is still
+    // needed to refresh the entire chain after editing props or subscriptions.
+    const clearHighlight = () => {
+      highlightedId = undefined
+      highlight.clear()
+    }
+    const highlightAncestor = (request: ChannelProtocol.HighlightRequest) => Match.valueTags(request, {
+      Clear: clearHighlight,
+      ScrollIntoView: ({ handleId }) => Bool.match(handleId === highlightedId, {
+        onTrue: highlight.scrollIntoView, onFalse: constVoid,
+      }),
+      Show: ({ handleId, preview }) => Option.match(
+        Option.fromUndefinedOr(lastPickedInfo?.ancestors?.find(node => node.id === handleId)),
+        {
+          onNone: clearHighlight,
+          onSome: ancestor => {
+            highlightedId = handleId
+            highlight.show(ancestor, preview, () => Option.getOrUndefined(instanceElement(inspection, handleId)))
+          },
+        },
+      ),
+    })
     const pickerHandle = yield* FiberHandle.make<never>()
     const xrayHandle = yield* FiberHandle.make<never>()
     // A page-side Escape, pick or overlay close must reach both panels.
@@ -128,7 +159,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const pushPicked = (info: ChannelProtocol.PickedElementInfo, focusId?: string) => {
       lastPickedInfo = info
       const selection = { ...info, ...(focusId !== undefined && { focusId }) }
-      panel.setPicked?.(selection)
+      Bool.match(claimed, { onFalse: () => panel.setPicked?.(selection), onTrue: constVoid })
       for (const tab of Option.toArray(Option.fromUndefinedOr(appTab))) void run(tab.sendPicked(selection))
     }
 
@@ -311,6 +342,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       refreshSnapshot,
       requestInstances: () => void run(Effect.map(getInstances, snapshot => panel.setInstances?.(snapshot))),
       revealInstance,
+      highlightAncestor: request => Bool.match(claimed, { onFalse: () => highlightAncestor(request), onTrue: constVoid }),
       setChaosRule: (rule) => update(chaos.setRule(rule)),
       removeChaosRule: (id) => update(chaos.removeRule(id)),
       clearChaosRules: () => update(chaos.clearRules),
@@ -364,6 +396,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           getEvents: () => kept.events,
           getInstances,
           revealInstance,
+          highlightAncestor,
           getHandle: () => MutableRef.get(attached),
           travel,
           resume,
@@ -380,7 +413,20 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           resetTemplateData,
           overrideScreenState,
           onCommandSnapshot: mirrorSnapshot,
-          onClaimedChange: (claimed) => panel.setClaimed?.(claimed),
+          onClaimedChange: active => Bool.match(active !== claimed, {
+            onTrue: () => {
+              claimed = active
+              clearHighlight()
+              // A picker is modal in the app. Never leave it intercepting clicks
+              // after its inspector window has gone away.
+              Bool.match(!active && Option.isSome(FiberHandle.getUnsafe(pickerHandle)), {
+                onTrue: stopPick, onFalse: constVoid,
+              })
+              panel.setPicked?.(null)
+              panel.setClaimed?.(active)
+            },
+            onFalse: constVoid,
+          }),
         })
         appTab = tab
         for (const window of Option.toArray(Option.fromNullOr(view))) {

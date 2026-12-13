@@ -1,9 +1,9 @@
-import { Boolean as Bool, Clock, Effect, Match, MutableRef, Option, PubSub, Result, Schema, Stream } from "effect"
+import { Boolean as Bool, Clock, Effect, Match, MutableRef, Option, PubSub, Result, Schema, Scope, Stream } from "effect"
 import { constVoid } from "effect/Function"
-import type { Scope } from "effect"
 import type { Inspector, Journal } from "effect-router"
 import type { BridgeCommand } from "./BridgeProtocol"
 import { ChannelMessage, DEFAULT_CHANNEL_NAME, type PickedElementInfo, type TabSummary } from "./ChannelProtocol"
+import type { HighlightRequest, HighlightStatus } from "./ChannelProtocol"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
 
 type RouterEvent = Journal.RouterEvent
@@ -107,6 +107,7 @@ export interface AppTabOptions {
   readonly getSummary: () => Effect.Effect<TabSummary>
   readonly getInstances?: Effect.Effect<InstanceSnapshot>
   readonly revealInstance?: (handleId: string) => void
+  readonly highlightAncestor?: (request: HighlightRequest) => void
   readonly getEvents: () => Effect.Effect<ReadonlyArray<RouterEvent>>
   readonly getHandle: () => Option.Option<RouterHandle>
   readonly travel: (seq: number) => void
@@ -140,17 +141,48 @@ export const attachAppTab = (
   readonly sendEvent: (event: RouterEvent) => Effect.Effect<void>
   readonly sendSnapshot: (snapshot: RouterInspectionSnapshot) => Effect.Effect<void>
   readonly sendPicked: (info: PickedElementInfo) => Effect.Effect<void>
+  readonly sendVisibility: (handleId: string, status: HighlightStatus) => Effect.Effect<void>
   readonly dockBack: Effect.Effect<void>
 }, never, Scope.Scope> =>
   Effect.gen(function*() {
+    const scope = yield* Scope.Scope
     const claimants = MutableRef.make(new Set<string>())
     const updateClaimed = () => options.onClaimedChange(MutableRef.get(claimants).size > 0)
+    // Only the last inspector to interact controls the app. Closing it restores
+    // the previous inspector without retaining DOM nodes or component data.
+    const targets = new Map<string, Extract<HighlightRequest, { _tag: "Show" }>>()
+    const owner = () => Array.from(targets.keys()).at(-1)
+    const releaseHighlight = (popoutId: string) => {
+      const active = owner() === popoutId
+      targets.delete(popoutId)
+      Bool.match(active, {
+        onTrue: () => options.highlightAncestor?.(Array.from(targets.values()).at(-1) ?? { _tag: "Clear" }),
+        onFalse: constVoid,
+      })
+    }
+    const highlight = (popoutId: string, request: HighlightRequest) => Match.valueTags(request, {
+      Show: target => {
+        targets.delete(popoutId)
+        targets.set(popoutId, target)
+        options.highlightAncestor?.(target)
+      },
+      ScrollIntoView: target => Bool.match(owner() === popoutId, {
+        onTrue: () => options.highlightAncestor?.(target), onFalse: constVoid,
+      }),
+      Clear: () => releaseHighlight(popoutId),
+    })
+    const sendVisibility = (handleId: string, status: HighlightStatus) =>
+      Option.match(Option.fromUndefinedOr(owner()), {
+        onNone: () => Effect.void,
+        onSome: popoutId => port.send({ _tag: "AncestorVisibility", tabId: options.tabId, popoutId, handleId, status }),
+      })
 
     const announce: Effect.Effect<void> = Effect.flatMap(options.getSummary(), (tab) => port.send({ _tag: "Hello", tab }))
     const sendEvent = (event: RouterEvent) => port.send({ _tag: "Event", tabId: options.tabId, event })
     const sendSnapshot = (snapshot: RouterInspectionSnapshot) => port.send({ _tag: "Snapshot", tabId: options.tabId, snapshot })
     const sendPicked = (info: PickedElementInfo) => port.send({ _tag: "ElementPicked", tabId: options.tabId, info })
     const dockBack = Effect.gen(function*() {
+      targets.clear()
       MutableRef.set(claimants, new Set())
       updateClaimed()
       yield* port.send({ _tag: "DockBack", tabId: options.tabId })
@@ -215,6 +247,7 @@ export const attachAppTab = (
           },
           PopoutRelease: ({ popoutId }) => {
             return Effect.sync(() => {
+              releaseHighlight(popoutId)
               const next = new Set(MutableRef.get(claimants))
               next.delete(popoutId)
               MutableRef.set(claimants, next)
@@ -237,6 +270,11 @@ export const attachAppTab = (
             Effect.flatMap(options.getInstances ?? Effect.succeed(null), (snapshot) =>
               port.send({ _tag: "InstanceResponse", tabId, popoutId, snapshot })),
           RevealInstance: ({ handleId }) => Effect.sync(() => options.revealInstance?.(handleId)),
+          HighlightAncestor: ({ popoutId, request }) => Effect.when(
+            Effect.sync(() => highlight(popoutId, request)),
+            Effect.sync(() => MutableRef.get(claimants).has(popoutId)),
+          ),
+          AncestorVisibility: () => Effect.void,
           InstanceResponse: () => Effect.void,
           DiffRequest: ({ requestId, fromSeq, toSeq }) => {
             const diffs = Option.match(options.getHandle(), {
@@ -255,7 +293,13 @@ export const attachAppTab = (
                 ),
             })
           },
-          Command: ({ command }) => runCommand(command),
+          // A when-ready navigation can be held indefinitely. Keep processing
+          // highlights, releases and Lab controls while the router is waiting.
+          Command: ({ command }) => Match.value(command).pipe(
+            Match.tag("Navigate", "Reload", "Back", "Forward", navigation =>
+              Effect.asVoid(Effect.forkIn(runCommand(navigation), scope, { startImmediately: true }))),
+            Match.orElse(runCommand),
+          ),
           Hello: () => Effect.void,
           Bye: () => Effect.void,
           DockBack: () => Effect.void,
@@ -273,7 +317,7 @@ export const attachAppTab = (
     yield* announce
     yield* Effect.addFinalizer(() => port.send({ _tag: "Bye", tabId: options.tabId }))
 
-    return { tabId: options.tabId, announce, sendEvent, sendSnapshot, sendPicked, dockBack }
+    return { tabId: options.tabId, announce, sendEvent, sendSnapshot, sendPicked, sendVisibility, dockBack }
   })
 
 export interface PopoutCallbacks {
@@ -285,6 +329,7 @@ export interface PopoutCallbacks {
   readonly onImpacted: (keys: ReadonlyArray<string>) => void
   readonly onInstances?: (snapshot: InstanceSnapshot | null) => void
   readonly onPicked?: ((info: PickedElementInfo) => void) | undefined
+  readonly onVisibility?: (handleId: string, status: HighlightStatus) => void
   readonly onDockBack: () => void
 }
 
@@ -304,6 +349,7 @@ export const attachPopout = (
   readonly requestDiff: (fromSeq: number, toSeq: number) => Effect.Effect<void>
   readonly requestInstances: Effect.Effect<void>
   readonly revealInstance: (handleId: string) => Effect.Effect<void>
+  readonly highlightAncestor: (request: HighlightRequest) => Effect.Effect<void>
   readonly requestSimulate: (keys: ReadonlyArray<string>) => Effect.Effect<void>
   readonly release: Effect.Effect<void>
   readonly getSelectedTabId: () => string | undefined
@@ -364,7 +410,9 @@ export const attachPopout = (
           Hello: ({ tab }) =>
             Effect.gen(function*() {
               const wasSameDisconnected = tab.tabId === selectedTabId && !connected
-              const shouldAutoReconnect = !connected && selectedTabId !== undefined && tabs.size === 0
+              // While discovering tabs, another app can answer before the opener.
+              // Only replace a missing target after a real disconnection.
+              const shouldAutoReconnect = !connected && lastSeen !== undefined && tabs.size === 0
               tabs.set(tab.tabId, tab)
               const follow = followFocused && tab.focused && tab.tabId !== selectedTabId
               yield* Bool.match(selectedTabId === undefined || shouldAutoReconnect || wasSameDisconnected || follow, {
@@ -425,6 +473,12 @@ export const attachPopout = (
           RequestHistory: () => Effect.void,
           InstanceRequest: () => Effect.void,
           RevealInstance: () => Effect.void,
+          HighlightAncestor: () => Effect.void,
+          AncestorVisibility: ({ tabId, popoutId, handleId, status }) =>
+            whenSelected(tabId, Effect.when(
+              Effect.sync(() => callbacks.onVisibility?.(handleId, status)),
+              Effect.sync(() => popoutId === options.popoutId && connected),
+            )),
           InstanceResponse: ({ tabId, popoutId, snapshot }) =>
             whenSelected(tabId, Effect.when(
               Effect.sync(() => callbacks.onInstances?.(snapshot)),
@@ -449,6 +503,8 @@ export const attachPopout = (
         notifyTabs()
       },
       sendCommand,
+      highlightAncestor: request => withSelected(tabId =>
+        port.send({ _tag: "HighlightAncestor", tabId, popoutId: options.popoutId, request })),
       requestDiff,
       requestInstances: Effect.suspend(() =>
         Option.match(Option.fromUndefinedOr(selectedTabId), {

@@ -1,0 +1,128 @@
+// Exercise native HTTP caching without request interception. Playwright routing
+// would turn off Chromium's own HTTP cache and invalidate this experiment.
+import assert from "node:assert/strict"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { chromium, webkit } from "playwright"
+import { createServer } from "vite-plus"
+
+const root = fileURLToPath(new URL("../", import.meta.url))
+const cacheDir = await mkdtemp(join(tmpdir(), "orbit-cache-"))
+
+async function exercise(engine, address) {
+  // Ephemeral WebKit contexts can disable the HTTP cache entirely. Each
+  // engine gets a new, isolated on-disk profile removed with the Vite cache.
+  const browser = await engine.launchPersistentContext(join(cacheDir, engine.name()), {
+    viewport: { width: 1360, height: 910 },
+  })
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    page.setDefaultTimeout(9000)
+    const ssr = await page.goto(new URL("/cache", address).href, { timeout: 35000 })
+    assert.match(await ssr.text(), /data-cache-run="twice"/)
+    await page.locator("html[data-app-ready]").waitFor()
+    const lab = page.locator(".cache-lab")
+    const latest = lab.locator(".cache-trace tbody tr").first()
+    const value = (name) => latest.locator(`[data-cache-value="${name}"]`).textContent()
+    const settled = () => page.locator('.cache-lab[aria-busy="false"]').waitFor()
+    const click = async (attr, id) => {
+      await lab.locator(`[data-${attr}="${id}"]`).click()
+      await settled()
+    }
+    const policy = (id) => click("policy", id)
+    const action = (id) => click("cache-action", id)
+    let total = 0
+    const query = async (mode = "once") => {
+      total += mode === "twice" ? 2 : 1
+      await click("cache-run", mode)
+      await latest.getByRole("button", { name: "Detalles de lectura " + total, exact: true }).waitFor()
+      assert.equal(await lab.getByRole("alert").count(), 0)
+    }
+    const outcome = () => latest.locator(".probe-outcome").textContent()
+    await query("twice")
+    const validation = await value("origin")
+    assert.equal(await value("response"), "200")
+    assert.equal(validation, "304")
+    await policy("public")
+    await query("twice")
+    assert.equal(await value("origin"), "—")
+    await action("publish")
+    await query()
+    assert.equal(await value("version"), "v1")
+    await lab.getByLabel("Modo de solicitud").selectOption("reload")
+    await query()
+    assert.equal(await value("version"), "v2")
+    await lab.getByLabel("Modo de solicitud").selectOption("default")
+    await policy("vary")
+    await query()
+    await lab.getByRole("button", { name: "EN", exact: true }).click()
+    await query()
+    await lab.getByText(/North station/).waitFor()
+    await lab.getByRole("button", { name: "ES", exact: true }).click()
+    await query()
+    await lab.getByText(/Estación norte/).waitFor()
+    await policy("no-store")
+    await query("twice")
+    assert.equal(await value("origin"), "200")
+    await click("target", "proxy")
+    await policy("no-cache")
+    await query("twice")
+    assert.equal(await outcome(), "REVALIDATED")
+    assert.equal(await value("origin"), "304")
+    await policy("private")
+    await query("twice")
+    assert.equal(await outcome(), "BYPASS")
+    await policy("s-maxage")
+    await query("twice")
+    assert.equal(await outcome(), "HIT")
+    await lab.getByLabel("Modo de solicitud").selectOption("min-fresh=30")
+    await policy("public")
+    await query("twice")
+    assert.equal(await outcome(), "REVALIDATED")
+    await lab.getByLabel("Modo de solicitud").selectOption("default")
+    await policy("vary")
+    await query()
+    await lab.getByRole("button", { name: "EN", exact: true }).click()
+    await query()
+    assert.equal(await outcome(), "MISS")
+    await lab.getByText(/North station/).waitFor()
+    await lab.getByRole("button", { name: "ES", exact: true }).click()
+    await query()
+    assert.equal(await outcome(), "HIT")
+    await policy("stale-if-error")
+    await query()
+    await action("fail")
+    // The actual Cache-Control lifetime is one second.
+    await new Promise((resolve) => setTimeout(resolve, 1150))
+    await query()
+    assert.equal(await value("origin"), "503")
+    assert.equal(await value("response"), "200")
+    assert.equal(await outcome(), "STALE-IF-ERROR")
+    await action("recover")
+    await page.setViewportSize({ width: 375, height: 812 })
+    await lab.getByRole("combobox", { name: "Política de respuesta" }).selectOption("no-cache")
+    await query("twice")
+    assert.equal(await outcome(), "REVALIDATED")
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await action("reset")
+    assert.equal(await latest.count(), 0)
+    assert.deepEqual(errors, [])
+    console.log(engine.name(), "HTTP cache, origin 304, shared proxy and stale-if-error passed")
+  } finally {
+    await browser.close()
+  }
+}
+
+let server
+try {
+  server = await createServer({ root, cacheDir, server: { port: 5488, open: false, watch: null }, logLevel: "error" })
+  await server.listen()
+  for (const engine of [chromium, webkit]) await exercise(engine, server.resolvedUrls.local[0])
+} finally {
+  await server?.close()
+  await rm(cacheDir, { recursive: true, force: true })
+}

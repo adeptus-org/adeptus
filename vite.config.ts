@@ -5,7 +5,7 @@ export default defineConfig({
   check: { fmt: false },
   lint: { options: { typeAware: true, typeCheck: true } },
   test: {
-    include: ["packages/*/test/**/*.test.ts", "examples/{playground,market,weather}/test/**/*.test.ts"],
+    include: ["packages/*/test/**/*.test.ts", "examples/{playground,market,weather,orbit}/test/**/*.test.ts"],
     environment: "node",
   },
 })

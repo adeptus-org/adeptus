@@ -5,7 +5,7 @@ import { Inspector } from "effect-router"
 import type * as ChannelProtocol from "../ChannelProtocol"
 import type { Child, TemplateElement, TemplateUI } from "effect-router/renderer/template"
 import { Page } from "effect-router/web"
-import { ScrollArea, SegmentedControl, Tabs, Tree } from "effect-router-ui"
+import { ScrollArea, SegmentedControl, Tabs } from "effect-router-ui"
 import { DevtoolsStore } from "../Store"
 import { measurementFields, measurementScope } from "../Measurements"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
@@ -14,6 +14,7 @@ import { drawDetail } from "./DrawDetail"
 import { causeOf, causeView, type CauseViewActions } from "./CauseView"
 import { isInput } from "./DomTargets"
 import { svgIcon } from "./Icons"
+import { AncestorTree, mountIdentity } from "./AncestorTree"
 
 const KIND_COLOR: Record<string, string> = {
   navigation: "var(--k-nav)",
@@ -390,7 +391,7 @@ const renderElementBody = (
   selectedAncestorId: string | undefined,
   snapshot: Inspector.RouterInspectionSnapshot | null,
   inPane: boolean,
-): TemplateElement<never, never> => {
+): TemplateElement<DevtoolsStoreShape, never> => {
   const ancestors = info.ancestors ?? []
   const selected = ancestors.find((a) => a.id === selectedAncestorId) ?? ancestors.at(-1)
   const component = Option.fromUndefinedOr((selected ?? info).component)
@@ -406,58 +407,16 @@ const renderElementBody = (
   const screen = Option.filter(Option.fromUndefinedOr(info.screen), () => selected?.ownsScreen === true)
   const nodeRegions = selected?.regions ?? info.regions ?? Arr.fromNullishOr(info.region)
 
-  return ui.el(
+  const details = ui.el(
     "div",
-    { class: Bool.match(inPane, { onTrue: () => "insp-body", onFalse: () => "xray-card" }) },
-    // 1. Element header
-    ui.el(
-      "div",
-      { class: "el-head" },
-      ui.el("span", { class: "el-tag-pill" }, `<${info.tagName}>`),
-      ui.el("span", { class: "el-sel" }, info.selector),
-      ui.when(!inPane, () =>
-        ui.el(
-          "button",
-          {
-            class: "icon-btn",
-            type: "button",
-            style: "margin-left:auto",
-            title: "Dismiss Element inspector",
-            on: { click: () => store.setPicked(null) },
-          },
-          svgIcon(ui, "close", 13),
-        )),
-    ),
-    // 2. Interactive Ancestor Tree powered by `effect-router-ui` `Tree` (ARIA role="tree" + keyboard nav)
-    ui.when(ancestors.length > 0, () =>
-      Tree.Root(
-        ui,
-        store.ancestorTree,
-        { attrs: { class: "anc-tree", "aria-label": "Component ancestor tree" } },
-        ...ancestors.map((anc, depth) =>
-          Tree.Item(
-            ui,
-            store.ancestorTree,
-            {
-              slotProps: { value: anc.id, parent: ancestors[depth - 1]?.id },
-              attrs: {
-                class: Bool.match(selected?.id === anc.id, { onTrue: () => "anc-row on", onFalse: () => "anc-row" }),
-                style: `padding-left:${8 + depth * 14}px`,
-              },
-            },
-            ui.when(depth > 0, () => ui.el("span", { class: "anc-branch" }, "└")),
-            ui.el("span", { class: "anc-name" }, anc.label),
-            ui.el("span", { class: "anc-kind" }, anc.kind),
-            ui.when(anc.hint !== undefined, () => ui.el("span", { class: "anc-hint" }, anc.hint ?? "")),
-          )),
-      )),
+    { class: "xray-details" },
     // 3. SOURCE
     ui.option(source, (s) => {
       const rk = Inspector.parseReadableKey(s.key)
       const shortSvcs = s.serviceKeys.map((k) => k.slice(k.lastIndexOf("/") + 1))
       return ui.el(
         "div",
-        { class: "xray-sec" },
+        { class: "xray-sec anc-source" },
         ui.el(
           "div",
           { class: "xray-sec-head" },
@@ -501,27 +460,8 @@ const renderElementBody = (
         ),
       )
     }),
-    ui.option(Option.flatMapNullishOr(component, (cmp) => cmp.identity), ({ kind, value, local }) =>
-      ui.el(
-        "div",
-        { class: "xray-sec" },
-        ui.el(
-          "div",
-          { class: "xray-sec-head" },
-          ui.el("span", { class: "xray-sec-title" }, "Mount identity"),
-          ui.el("span", { class: "xray-sec-sub" }, Bool.match(local, {
-            onTrue: () => "Local state", onFalse: () => "No local state",
-          })),
-        ),
-        ui.el("div", { class: "kv-v" }, Match.value(kind).pipe(
-          Match.when("key", () => `Explicit key ${JSON.stringify(value)}`),
-          Match.when("position", () => `Logical position ${value}`),
-          Match.exhaustive,
-        )),
-        ui.when(local && kind === "position", () =>
-          ui.el("p", { class: "measurement-scope", style: "margin:0" },
-            "If items can move, give each a stable key so its state moves with it.")),
-      )),
+    ui.option(Option.flatMapNullishOr(component, (cmp) => cmp.identity), identity =>
+      mountIdentity(ui, selected?.label ?? info.selector, identity)),
     // 4. Render state belongs to the selected screen and its own stream regions.
     ui.when(Option.isSome(screen) || nodeRegions.length > 0, () =>
       ui.el(
@@ -652,6 +592,33 @@ const renderElementBody = (
       )
     }),
   )
+
+  return ui.el(
+    "div",
+    { class: Bool.match(inPane, { onTrue: () => "insp-body", onFalse: () => "xray-card" }) },
+    // 1. Element header
+    ui.el(
+      "div",
+      { class: "el-head" },
+      ui.el("span", { class: "el-tag-pill" }, `<${info.tagName}>`),
+      ui.el("span", { class: "el-sel", title: info.selector }, info.selector),
+      ui.when(inPane, () => ui.el("span", { class: "el-picked" }, "Picked", svgIcon(ui, "scan"))),
+      ui.when(!inPane, () =>
+        ui.el(
+          "button",
+          {
+            class: "icon-btn",
+            type: "button",
+            style: "margin-left:auto",
+            title: "Dismiss Element inspector",
+            on: { click: () => store.setPicked(null) },
+          },
+          svgIcon(ui, "close", 13),
+        )),
+    ),
+    ui.option(Option.fromUndefinedOr(selected), (node) => AncestorTree(ui, { ancestors, selected: node })),
+    details,
+  )
 }
 
 // Journal bursts update only the event label while the user edits an element.
@@ -766,7 +733,6 @@ const InspectedElement = Page.component(
     follows: ({ store }) => ({
       picked: store.picked,
       selectedAncestorId: store.selectedAncestorId,
-      tree: store.ancestorTree.tick,
       snapshot: store.snapshot,
     }),
   },

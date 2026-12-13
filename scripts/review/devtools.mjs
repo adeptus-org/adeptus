@@ -37,6 +37,36 @@ async function until(read, check) {
   assert.fail("Missing expected state " + JSON.stringify(result)?.slice(0, 420))
 }
 
+// Exercise the SDK's document-level hit testing with an actual pointer.
+// Dispatching a synthetic event on the separator misses shadow retargeting.
+async function resizeInspector(popup) {
+  const handle = popup.getByRole("separator", { name: "Resize inspector" })
+  const width = () => popup.locator(".detail-col").evaluate(el => el.getBoundingClientRect().width)
+  const current = () => handle.getAttribute("aria-valuenow").then(Number)
+  await popup.bringToFront()
+  await handle.waitFor()
+  const initial = await until(current, n => n > 0)
+  const before = await width()
+  const { x, y, width: w, height: h } = await handle.boundingBox()
+  const start = x + w / 2
+  const middle = y + h / 2
+  await popup.mouse.move(start, middle)
+  await popup.mouse.down()
+  await popup.mouse.move(start - 120, middle, { steps: 6 })
+  await until(width, n => n > before + 100)
+  await popup.mouse.up()
+  const dragged = await current()
+  assert.ok(dragged < initial)
+  await handle.press("ArrowRight")
+  await until(current, n => n === dragged + 1)
+  await handle.press("ArrowLeft")
+  await until(current, n => n === dragged)
+  await popup.getByRole("tab", { name: "Cache", exact: true }).click()
+  await popup.getByRole("tab", { name: "Timeline", exact: true }).click()
+  await until(current, n => n === dragged)
+  assert.ok(Math.abs(await width() - before - 120) < 2)
+}
+
 let server
 let browser
 try {
@@ -246,6 +276,7 @@ try {
     x.events.filter(e => e._tag === "NavigationStarted").length === 1 &&
     draws(x.events).some(e => e.plan === "adopt"))
   await until(() => popup.locator(".rec-pill").first().textContent(), text => text.trim() === `Recording · ${fresh.events.length}`)
+  await resizeInspector(popup)
   const session = popup.locator(".branch-row").filter({ hasText: "Session & hydration" }).first()
   await session.waitFor()
   assert.equal(await session.getAttribute("aria-expanded"), "false")
@@ -290,15 +321,36 @@ try {
   }
   await selectElement(p.locator("#view h1.hero-city"), el => el.click())
   await until(() => selectedAncestor.allTextContents(), names => names[0] === "AtmosphericStage")
+  const highlight = p.locator("[data-effect-router-highlight]")
+  const expectHighlight = (name, preview) => until(
+    () => highlight.evaluateAll(nodes => nodes.map(node => ({
+      name: node.shadowRoot.querySelector(".tip strong").textContent,
+      preview: node.dataset.preview,
+      visible: node.shadowRoot.querySelector(".box").getClientRects().length > 0,
+    }))),
+    marks => marks.length === 1 && marks[0].name === name && marks[0].preview === String(preview) && marks[0].visible,
+  )
+  await expectHighlight("AtmosphericStage", false)
+  await detail.locator(".anc-name").filter({ hasText: /^CinemaShell$/ }).hover()
+  await expectHighlight("CinemaShell", true)
+  assert.deepEqual(await selectedAncestor.allTextContents(), ["AtmosphericStage"])
   assert.equal(await detail.locator(".el-sel").textContent(), "h1.hero-city")
   assert.equal(await detail.locator(".xray-sec-sub").first().textContent(), "weather-city")
   // Child boxes can be non-empty even when the split panel clips the inspector to zero height.
   assert.ok(await detail.evaluate(el => el.clientHeight > 0 && el.clientHeight >= el.parentElement.clientHeight - 2))
   await detail.locator(".anc-name").filter({ hasText: /^CinemaShell$/ }).click()
   await until(() => selectedAncestor.allTextContents(), names => names[0] === "CinemaShell")
+  await expectHighlight("CinemaShell", false)
   assert.equal(await detail.locator(".xray-sec-sub").first().textContent(), "weather-shell")
-  await detail.locator(".anc-name").filter({ hasText: /^weather-shell$/ }).click()
+  await popup.keyboard.press("ArrowUp")
+  await expectHighlight("weather-shell", true)
+  assert.deepEqual(await selectedAncestor.allTextContents(), ["CinemaShell"])
+  await popup.keyboard.press("Enter")
   await until(() => selectedAncestor.allTextContents(), names => names[0] === "weather-shell")
+  await expectHighlight("weather-shell", false)
+  await popup.keyboard.press("Escape")
+  await highlight.waitFor({ state: "detached" })
+  assert.equal(await detail.getByRole("switch", { name: "Highlight in app" }).getAttribute("aria-checked"), "false")
   const beforePick = p.url()
   await selectElement(p.locator("#view .ui-tab").last(), el => el.evaluate(node => node.click()))
   await until(() => selectedAncestor.allTextContents(), names => names[0] === "ForecastTabsBar")

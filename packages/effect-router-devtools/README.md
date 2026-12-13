@@ -38,6 +38,12 @@ Restart a running Vite process after changing its plugin graph. Keep it on a tru
 - Muting leaves the router journal, MCP reads, time travel and Vitest replay intact. A fresh history request reads the upstream journal again. A filtered recording can omit one end of a span.
 - **Instances** captures mounted routes, guard scopes, templates, components and streams when opened, when changing tabs and on **Refresh**. Branch counts aggregate the latest recorded load for each active route and key, and current stream states. Search reveals matching descendants and their ancestors.
 
+## Inspect an element
+
+Use **Pick** in the drawer or pop-out and select an element in your app. The ancestor tree keeps the original DOM selector at the top. Hover a row or use ↑ and ↓ to preview its bounds in the app. Click a row or press Enter or Space to select it and inspect its data. Escape hides the outline while keeping the selection. Turn **Highlight in app** back on or select a row to show it again. **Scroll into view** locates an offscreen selection without scrolling the app during previews.
+
+A `state` badge marks a component with private local state. **Mount identity** shows its explicit key or logical position among siblings. The renderer consumes the key separately from props. The inspector shows the presence of local state and the values of subscriptions declared in `follows`. The private value of `ui.state.value` stays in the app.
+
 ## MCP and WebMCP
 
 Call `list_tabs` on `/__effect_router/mcp` and supply a `tabId` if several tabs are attached. From `get_trace`, take an event's `operationId` and `origin` (default `client`) to call `get_chain`. An operation may have several observations. Use the returned cursor to page a trace, including unnumbered events.
