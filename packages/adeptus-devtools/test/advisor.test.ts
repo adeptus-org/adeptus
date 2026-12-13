@@ -1,15 +1,15 @@
 import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { NavigationId, ScreenId } from "@adeptus/core"
-import type { Inspector, Journal } from "@adeptus/core"
+import { NavigationId, ScreenId, type Inspector, type Journal } from "@adeptus/core"
+import { Store } from "@adeptus/core/advanced"
 import { analyzeSession } from "../src/Advisor"
 import { buildReproPack, decodeReproPack, InvalidReproPack, parseReproPack } from "../src/ReproPack"
 
 describe("DevTools Advisor (Screen 18)", () => {
   it("flags slow loaders and defects without guessing what legacy draw timings did", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
-      { _tag: "NavigationStarted", seq: 1, at: 1000, navigation: 1 as never, href: "/city/tokyo", kind: "push", by: "user" },
-      { _tag: "LoaderEnded", seq: 2, at: 1260, route: "weather-city" as never, key: "query:weather/city:{\"slug\":\"tokyo\"}", outcome: "success", millis: 260 },
+      { _tag: "NavigationStarted", seq: 1, at: 1000, navigation: NavigationId.make(1), href: "/city/tokyo", kind: "push", by: "user" },
+      { _tag: "LoaderEnded", seq: 2, at: 1260, route: "weather-city", key: Store.DataKey.make("query:weather/city:{\"slug\":\"tokyo\"}"), outcome: "success", millis: 260 },
       { _tag: "RenderPhaseRecorded", seq: 0, at: 1270, phase: "dom-patch", label: "weather-city", millis: 25 },
       { _tag: "RenderPhaseRecorded", seq: 0, at: 1295, phase: "dom-patch", label: "weather-city", millis: 22 },
       { _tag: "RenderPhaseRecorded", seq: 0, at: 1320, phase: "dom-patch", label: "weather-city", millis: 20 },
@@ -17,8 +17,8 @@ describe("DevTools Advisor (Screen 18)", () => {
         _tag: "LoaderEnded",
         seq: 3,
         at: 1340,
-        route: "weather-city" as never,
-        key: "query:weather/air:{\"slug\":\"tokyo\"}",
+        route: "weather-city",
+        key: Store.DataKey.make("query:weather/air:{\"slug\":\"tokyo\"}"),
         outcome: "failure",
         millis: 15,
         cause: [{ kind: "die", message: "TypeError: reading temp of undefined" }],
@@ -90,16 +90,16 @@ describe("DevTools Advisor (Screen 18)", () => {
 
   it("returns empty findings when a navigation is clean", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
-      { _tag: "NavigationStarted", seq: 1, at: 1000, navigation: 1 as never, href: "/", kind: "push", by: "initial" },
-      { _tag: "CacheHit", seq: 2, at: 1002, route: "home" as never, key: "query:home:{}", stale: false },
-      { _tag: "NavigationEnded", seq: 3, at: 1008, navigation: 1 as never, outcome: "committed", screen: "Ready" },
+      { _tag: "NavigationStarted", seq: 1, at: 1000, navigation: NavigationId.make(1), href: "/", kind: "push", by: "initial" },
+      { _tag: "CacheHit", seq: 2, at: 1002, route: "home", key: Store.DataKey.make("query:home:{}"), stale: false },
+      { _tag: "NavigationEnded", seq: 3, at: 1008, navigation: NavigationId.make(1), outcome: "committed", screen: "Ready" },
     ]
     expect(analyzeSession(events, null)).toEqual([])
   })
 
   it("retains the recorded delay after a rule is cleared and never applies new rules retroactively", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
-      { _tag: "LoaderEnded", seq: 1, at: 1828, route: "weather-city", key: "query:weather/city:{\"slug\":\"tokyo\"}", outcome: "success", millis: 828, simulatedMillis: 800 },
+      { _tag: "LoaderEnded", seq: 1, at: 1828, route: "weather-city", key: Store.DataKey.make("query:weather/city:{\"slug\":\"tokyo\"}"), outcome: "success", millis: 828, simulatedMillis: 800 },
     ]
     const snapshot: Inspector.RouterInspectionSnapshot = {
       href: "/city/tokyo",
@@ -116,7 +116,7 @@ describe("DevTools Advisor (Screen 18)", () => {
     expect(findings[0]?.severity).toBe("suggestion")
     expect(findings[0]?.detail).toContain("28ms")
     expect(findings[0]?.detail).toContain("+800ms")
-    const actual: Journal.RouterEvent = { _tag: "LoaderEnded", seq: 2, at: 2030, route: "weather-city", key: "city", outcome: "success", millis: 260 }
+    const actual: Journal.RouterEvent = { _tag: "LoaderEnded", seq: 2, at: 2030, route: "weather-city", key: Store.DataKey.make("city"), outcome: "success", millis: 260 }
     expect(analyzeSession([actual], snapshot)[0]?.severity).toBe("problem")
     expect(analyzeSession([...events, actual], snapshot)[0]?.targetSeq).toBe(2)
   })
@@ -129,8 +129,8 @@ describe("ReproPack redaction and round-trip (Screen 20)", () => {
         _tag: "LoaderEnded",
         seq: 1,
         at: 100,
-        route: "profile" as never,
-        key: "query:user:{}",
+        route: "profile",
+        key: Store.DataKey.make("query:user:{}"),
         outcome: "success",
         millis: 12,
         data: { name: "Ada", email: "ada@example.com", nested: { token: "secret-123", password: "pw" } },

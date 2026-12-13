@@ -1,5 +1,6 @@
 import { Schema } from "effect"
-import { NavigationId, RouteId, RunId, ScreenId } from "../Ids"
+import { DataKey, NavigationId, RouteId, RunId, ScreenId } from "../Ids"
+import { ExpiryBatch } from "../cache/CacheContract"
 import { NavigationKind } from "../Navigation"
 
 /**
@@ -70,8 +71,8 @@ export const ScreenIdentityRecorded = Schema.TaggedStruct("ScreenIdentityRecorde
   screenId: ScreenId,
   previousRoute: Schema.NullOr(RouteId),
   nextRoute: Schema.NullOr(RouteId),
-  previousKey: Schema.NullOr(Schema.String),
-  nextKey: Schema.NullOr(Schema.String),
+  previousKey: Schema.NullOr(DataKey),
+  nextKey: Schema.NullOr(DataKey),
   reason: ScreenReason,
 })
 
@@ -83,7 +84,7 @@ export type Outcome = typeof Outcome.Type
 export const LoaderStarted = Schema.TaggedStruct("LoaderStarted", {
   ...told,
   route: RouteId,
-  key: Schema.String,
+  key: DataKey,
 })
 
 /** Structured summary of an Effect `Cause` reason (typed failure, unexpected defect, or fiber interruption). */
@@ -105,10 +106,36 @@ export const SimulatedWait = Schema.Struct({
 })
 export type SimulatedWait = typeof SimulatedWait.Type
 
+/** A response status observed by an adapter. A failed Fetch may have no response. */
+export const HttpStatus = Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 599 }))
+
+/** A standalone HTTP observation, separate from the router's query cache.
+ * Only the reporting adapter can attest to an origin response or reuse. */
+export const HttpObservation = Schema.Struct({
+  route: RouteId,
+  cacheLayer: Schema.Literals(["browser", "proxy"]),
+  fetchStatus: HttpStatus,
+  originStatus: Schema.NullOr(HttpStatus),
+  representation: Schema.Literals(["new", "reused", "unobserved"]),
+})
+export type HttpObservation = typeof HttpObservation.Type
+
+export const HttpReadRecorded = Schema.TaggedStruct("HttpReadRecorded", {
+  ...told,
+  ...HttpObservation.fields,
+})
+
+/** Evidence supplied by a single producing read, when observed. */
+export const ReadDetails = Schema.Struct({
+  fetchStatus: Schema.optionalKey(HttpStatus),
+})
+export type ReadDetails = typeof ReadDetails.Type
+
 export const LoaderEnded = Schema.TaggedStruct("LoaderEnded", {
   ...told,
+  ...ReadDetails.fields,
   route: RouteId,
-  key: Schema.String,
+  key: DataKey,
   outcome: Outcome,
   millis: Schema.Number,
   /** Observed portion of millis spent waiting on injected delays or holds. */
@@ -144,15 +171,14 @@ export const ActionRun = Schema.TaggedStruct("ActionRun", {
 /** Keys the store made old together: by name (`explicit`) or through what they were built from. */
 export const KeysExpired = Schema.TaggedStruct("KeysExpired", {
   ...told,
-  cause: Schema.Literals(["explicit", "dependency"]),
-  keys: Schema.Array(Schema.String),
+  ...ExpiryBatch.fields,
 })
 
 /** A route's data read was satisfied by the cache without calling its loader. */
 export const CacheHit = Schema.TaggedStruct("CacheHit", {
   ...told,
   route: RouteId,
-  key: Schema.String,
+  key: DataKey,
   stale: Schema.Boolean,
 })
 
@@ -175,7 +201,7 @@ export type OptimisticPhase = typeof OptimisticPhase.Type
 export const OptimisticUpdated = Schema.TaggedStruct("OptimisticUpdated", {
   ...told,
   run: RunId,
-  key: Schema.String,
+  key: DataKey,
   phase: OptimisticPhase,
   depth: Schema.Int,
   epoch: Schema.Int,
@@ -211,7 +237,7 @@ export const OmissionReason = Schema.Literals(["no-store", "encode"])
 
 export const LateEntrySettled = Schema.TaggedStruct("LateEntrySettled", {
   ...told,
-  key: Schema.String,
+  key: DataKey,
   query: Schema.String,
   outcome: LateEntryOutcome,
   /** Client-side reservation time. Never add this to the server's read time. */
@@ -256,6 +282,7 @@ export const RouterPhaseRecorded = Schema.TaggedStruct("RouterPhaseRecorded", {
 /** A resource's source is distinct from a level loader. No serialized keys or answers. */
 export const ResourceReadRecorded = Schema.TaggedStruct("ResourceReadRecorded", {
   ...sample,
+  ...ReadDetails.fields,
   route: RouteId,
   resource: Schema.String,
   query: Schema.String,
@@ -319,6 +346,7 @@ export const RouterEvent = Schema.Union([
   RouterPhaseRecorded,
   ResourceReadRecorded,
   ScreenIdentityRecorded,
+  HttpReadRecorded,
   TransportRecorded,
   RenderPhaseRecorded,
 ])

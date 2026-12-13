@@ -1,6 +1,9 @@
-import { Effect, Match, Option, Schema } from "effect"
+import { Boolean as Bool, Effect, Match, Option, Schema } from "effect"
+import { Http } from "@adeptus/devtools"
+import { cacheLab } from "../routes"
+import { evidence } from "./evidence"
 import type { Page } from "@adeptus/core/web"
-import { Language, Mode, Operation, Policy, ProxyMode, Report, Sample, Target, prefix } from "./catalog"
+import { Language, Mode, Operation, Policy, ProxyMode, Report, Sample, Target, attemptHeader, prefix } from "./catalog"
 
 const Settings = Schema.Struct({ policy: Policy, mode: Mode, directive: ProxyMode, target: Target, language: Language })
 export type Settings = typeof Settings.Type
@@ -32,39 +35,72 @@ const read = <A>(response: Response, schema: Schema.Codec<A>) =>
     Effect.mapError(() => new ProbeError({ message: "El laboratorio devolvió una respuesta inesperada." })),
   )
 
-const control = Effect.fn("Orbit.cache.control")(function* (path: string, method: "POST" | "GET") {
-  const response = yield* request(prefix + path, { method, cache: "no-store" })
-  if (!response.ok) return yield* new ProbeError({ message: "La sesión expiró. Reinicia la prueba para crear otra." })
-  return yield* read(response, Report)
+const control = Effect.fn("Orbit.cache.control")(function* (path: string, options: RequestInit) {
+  const response = yield* request(prefix + path, { ...options, cache: "no-store" })
+  return yield* Bool.match(response.ok, {
+    onTrue: () => read(response, Report),
+    onFalse: () => Effect.fail(new ProbeError({ message: "La sesión expiró. Reinicia la prueba para crear otra." })),
+  })
 })
 
 const trace = Effect.fn("Orbit.cache.read")(function* (before: Report, settings: Settings) {
   const { target, policy, mode, language, directive } = settings
   const url = `${prefix}/${before.id}/${target}/${policy}`
+  const attempt = { [attemptHeader]: crypto.randomUUID() }
   const start = performance.now()
   const response = yield* request(url, {
-    cache: target === "browser" ? mode : "default",
+    cache: Bool.match(target === "browser", { onTrue: () => mode, onFalse: () => "default" }),
     headers: {
+      ...attempt,
       "accept-language": language,
-      ...(target === "proxy" && directive !== "default" ? { "cache-control": directive } : {}),
+      ...(target === "proxy" && directive !== "default" && { "cache-control": directive }),
     },
   })
-  const body = response.status === 200 ? yield* read(response, Sample) : null
+  const body = yield* Bool.match(response.status === 200, {
+    onTrue: () => read(response, Sample),
+    onFalse: () => Effect.succeed(null),
+  })
   const duration = performance.now() - start
   // Observe the origin separately. Browsers may expose HTTP 200 for a 304 or
   // return a stale body while a later background validation hits the server.
-  if (target === "browser" && policy === "stale-while-revalidate") yield* Effect.sleep("120 millis")
-  const report = yield* control("/" + before.id, "GET")
-  const origin = report.reads > before.reads && report.last?.policy === policy ? report.last : null
+  yield* Effect.when(
+    Effect.sleep("120 millis"),
+    Effect.succeed(target === "browser" && policy === "stale-while-revalidate"),
+  )
+  const observed = yield* Effect.option(control("/" + before.id, { method: "GET", headers: attempt }))
+  const report = Option.getOrElse(
+    Option.filter(observed, (report) => report.id === before.id),
+    () => ({
+      ...before,
+      receipt: null,
+    }),
+  )
+  const { origin, representation } = evidence(settings, before, report, response)
+  const observation =
+    import.meta.env.DEV &&
+    Http.record({
+      route: cacheLab.id,
+      cacheLayer: target,
+      fetchStatus: response.status,
+      originStatus: origin?.status ?? null,
+      representation,
+    })
+  yield* observation || Effect.void
   const outcome =
     response.headers.get("x-orbit-proxy") ??
-    Match.value(origin?.status).pipe(
-      Match.when(304, () => "Revalidada"),
-      Match.when(503, () => (response.status === 200 ? "Copia anterior" : "Fallo")),
-      Match.when(200, () =>
-        body && body.version !== report.version && policy !== "immutable" ? "Copia anterior" : "Red",
+    Match.value(representation).pipe(
+      Match.when(
+        () => !response.ok,
+        () => "Fallo",
       ),
-      Match.orElse(() => (response.ok ? "Sin lectura" : "Sin respuesta")),
+      Match.when(
+        () => origin?.status === 304,
+        () => "Revalidada",
+      ),
+      Match.when("reused", () => "Reutilizada"),
+      Match.when("new", () => "Nueva"),
+      Match.when("unobserved", () => "Sin evidencia"),
+      Match.exhaustive,
     )
   const headers = Array.from(response.headers.entries()).filter(([name]) =>
     [
@@ -81,7 +117,21 @@ const trace = Effect.fn("Orbit.cache.read")(function* (before: Report, settings:
   )
   return {
     report,
-    item: { ...settings, body, url, headers, origin, outcome, status: response.status, duration },
+    item: {
+      target,
+      policy,
+      mode,
+      language,
+      directive,
+      body,
+      url,
+      headers,
+      origin,
+      representation,
+      outcome,
+      status: response.status,
+      duration,
+    },
   }
 })
 
@@ -112,11 +162,11 @@ export const run = (state: Page.LocalState<Model>, action: Action) =>
     const model = state.value
     yield* state.update((current) => ({ ...current, busy: true, error: "" }))
     const start = yield* Option.match(Option.fromNullishOr(model.report), {
-      onNone: () => control("", "POST"),
+      onNone: () => control("", { method: "POST" }),
       onSome: (report) => Effect.succeed(report),
     })
     if (Schema.is(Operation)(action)) {
-      const report = yield* control(`/${start.id}/${action}`, "POST")
+      const report = yield* control(`/${start.id}/${action}`, { method: "POST" })
       return yield* state.update((current) => ({ ...current, report }))
     }
     let before = start

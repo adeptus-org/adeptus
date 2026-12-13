@@ -51,6 +51,10 @@ const fields = new Set([
   "lastSequence",
   "missing",
   "elapsedMs",
+  "cacheLayer",
+  "fetchStatus",
+  "originStatus",
+  "representation",
 ])
 
 /** Session-local aliases. Bound the index even for long-running SSR processes. */

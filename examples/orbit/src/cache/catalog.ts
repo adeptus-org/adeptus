@@ -119,19 +119,26 @@ export const Sample = Schema.Struct({
 })
 export type Sample = typeof Sample.Type
 
+// The attempt token travels only in request headers, never in URLs, Vary,
+// stored representations or the model. A receipt is scoped to its experiment.
+export const attemptHeader = "x-orbit-attempt"
+export const issuedHeader = "x-orbit-issued"
+export const Receipt = Schema.Struct({
+  read: Schema.Natural,
+  target: Target,
+  policy: Policy,
+  language: Language,
+  status: Schema.Literals([200, 304, 503]),
+  tag: Schema.String,
+  modified: Schema.String,
+})
+export type Receipt = typeof Receipt.Type
 export const Report = Schema.Struct({
   id: Id,
   version: Schema.Int,
   failed: Schema.Boolean,
-  reads: Schema.Int,
-  last: Schema.NullOr(
-    Schema.Struct({
-      policy: Policy,
-      status: Schema.Literals([200, 304, 503]),
-      tag: Schema.String,
-      modified: Schema.String,
-    }),
-  ),
+  reads: Schema.Natural,
+  receipt: Schema.NullOr(Receipt),
 })
 export type Report = typeof Report.Type
 

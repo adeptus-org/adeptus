@@ -50,7 +50,7 @@ it("A3 tiene en cuenta el tag invalidado durante la primera carga", () => run(Ef
     yield* Deferred.await(gate)
     return value
   })
-  const reading = yield* Effect.forkChild(store.read("k", { force: false, staleMillis: 10_000, tags: () => ["rows"], load }))
+  const reading = yield* Effect.forkChild(store.read(Store.DataKey.make("k"), { force: false, staleMillis: 10_000, tags: () => ["rows"], load }))
   yield* Deferred.await(entered)
   server.value = 1
   yield* store.expire(["rows"])
@@ -99,7 +99,7 @@ it("P1 al cerrar el último consumidor se olvidan sus tags", () => Effect.runPro
   Effect.scoped(Effect.gen(function*() {
     const store = yield* Store.fromPorts
     const observe = store.retainWhile((key) => key === "item")
-    yield* Effect.scoped(Effect.andThen(observe, store.read("item", {
+    yield* Effect.scoped(Effect.andThen(observe, store.read(Store.DataKey.make("item"), {
       load: Effect.succeed(1), tags: () => ["lista"], staleMillis: 0, force: false,
     })))
     // Otra pantalla empieza a observar la misma clave, antes de leer su valor.
@@ -112,7 +112,7 @@ it("P2 una lectura fallida ya no aparece entre las cargas en vuelo", () => Effec
   Effect.scoped(Effect.gen(function*() {
     const store = yield* Store.fromPorts
     const { current } = yield* Cache.Cache
-    const failed = yield* Effect.exit(store.read("fallida", {
+    const failed = yield* Effect.exit(store.read(Store.DataKey.make("fallida"), {
       load: Effect.fail("fin"), staleMillis: 0, force: false,
     }))
     expect(Exit.isFailure(failed)).toBe(true)
@@ -127,7 +127,7 @@ it("preserves an invalidation while the producer outlives its last reader", () =
   const entered = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
   const source = { value: 0 }
-  const read = store.read("quantity", { force: false, staleMillis: 0, load: Effect.gen(function*() {
+  const read = store.read(Store.DataKey.make("quantity"), { force: false, staleMillis: 0, load: Effect.gen(function*() {
     const value = source.value
     yield* Deferred.succeed(entered, undefined)
     yield* Deferred.await(release)

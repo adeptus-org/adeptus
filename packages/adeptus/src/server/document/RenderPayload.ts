@@ -1,4 +1,5 @@
 import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Filter, MutableHashSet, Option, Record, Schema } from "effect"
+import type { DataKey } from "../../core/Ids"
 import { RenderId } from "../../renderer/Markers"
 import { inScript } from "../../renderer/Html"
 import { queryNameOfKey } from "../../core/query/Key"
@@ -65,7 +66,7 @@ export const failureOf = (query: DataContract, error: unknown): Effect.Effect<Op
   ))
 
 export const entryOf = (
-  key: string, query: DataContract, lifetime: Store.Lifetime, result: ShippedEntry["result"], builtFrom: ReadonlyArray<string>,
+  key: DataKey, query: DataContract, lifetime: Store.Lifetime, result: ShippedEntry["result"], builtFrom: ReadonlyArray<string>,
 ): ShippedEntry => ({
   key,
   query: query.source.definition.name,
@@ -78,7 +79,7 @@ type EncodedRead = { readonly entry: PreparedEntry; readonly data: unknown }
 
 /** Prepare the encoded value now and keep the read's timing until the document is emitted. */
 export const shipped = (
-  key: string, query: DataContract, answer: Pick<Store.CacheRead, "data" | "lifetime" | "at" | "builtFrom">,
+  key: DataKey, query: DataContract, answer: Pick<Store.CacheRead, "data" | "lifetime" | "at" | "builtFrom">,
 ): Effect.Effect<Option.Option<EncodedRead>> =>
   Effect.map(successOf(query, answer.data), Option.map((result) => ({
     entry: { ...entryOf(key, query, answer.lifetime, result, answer.builtFrom), at: answer.at },
@@ -99,7 +100,7 @@ export const sharedReads = (reads: ReadonlyArray<LevelRead>) => {
 type SharedReads = ReturnType<typeof sharedReads>
 
 export const branchEntry = (reads: SharedReads) =>
-  ({ key, query }: { readonly key: string; readonly query: DataContract }) =>
+  ({ key, query }: { readonly key: DataKey; readonly query: DataContract }) =>
     Option.match(Option.filter(Record.get(reads, key), ([first]) => first.keep), {
       onNone: () => Effect.succeedNone,
       onSome: ([first]) => shipped(key, query, first),
@@ -107,7 +108,7 @@ export const branchEntry = (reads: SharedReads) =>
 
 /** Exact keys known to be in the first payload even if a view cannot be drawn. */
 export const disclosedKeys = (payload: Pick<ServerPayload, "entries" | "pending">) =>
-  new Set([...payload.entries, ...payload.pending].map(({ key }) => key))
+  new Set<string>([...payload.entries, ...payload.pending].map(({ key }) => key))
 
 /** Only arguments already visible in this document can cross the wire. */
 export const observations = (inputs: ReadonlyArray<string>, disclosed: ReadonlySet<string>): Pick<InitialDatum, "observes"> => {

@@ -19,7 +19,7 @@ const settle = Effect.sleep("30 millis")
 
 it("keeps generation counters only for pending optimistic changes", () => Effect.runPromise(Effect.gen(function*() {
   const state = yield* Optimism.overlays
-  yield* Effect.forEach(Array.from({ length: 32 }, (_, n) => String(n)), Optimism.arrived(state))
+  yield* Effect.forEach(Array.from({ length: 32 }, (_, n) => Store.DataKey.make(String(n))), Optimism.arrived(state))
   expect(HashMap.size(yield* Ref.get(state.epochs))).toBe(0)
 })))
 

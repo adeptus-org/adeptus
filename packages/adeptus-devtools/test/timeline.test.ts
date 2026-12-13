@@ -24,6 +24,29 @@ const draw = {
 } as const
 
 describe("Timeline", () => {
+  it("keeps standalone HTTP evidence searchable without stretching the navigation or inventing idle work", () => {
+    const read: typeof Journal.HttpReadRecorded.Type = {
+      _tag: "HttpReadRecorded", seq: 0, at: 700, route: "lab", cacheLayer: "browser",
+      fetchStatus: 200, originStatus: 304, representation: "reused",
+    }
+    const events: Journal.RouterEvent[] = [
+      { _tag: "NavigationStarted", seq: 1, at: 100, navigation: first, kind: "push", href: "/", by: "initial" },
+      { _tag: "NavigationEnded", seq: 2, at: 110, navigation: first, outcome: "committed" },
+      read,
+      { ...read, at: 4700, originStatus: null, representation: "unobserved" },
+      { ...read, at: 5000, cacheLayer: "proxy", originStatus: 503 },
+    ]
+    const groups = buildGroups(events.map(entry))
+    expect(groups.map(g => [g.verb, g.items.length])).toEqual([["PUSH", 2], ["HTTP", 2], ["HTTP", 1]])
+    expect(visibleGroups(groups, new Set(["cache"]), "originStatus=304")[0].visible.map(e => e.raw)).toEqual([read])
+    const { traces } = timelineModel(visibleGroups(groups, new Set(["navigation", "cache"]), ""), {
+      spans: true, sharedScale: true, searching: false, collapsedGroups: new Set(),
+    })
+    expect(traces.map(({ trace }) => Option.getOrThrow(trace).scale)).toEqual([10, 4000, 0])
+    expect(Option.getOrThrow(traces[1].trace).gaps).toEqual([])
+    expect(traces[1].messages).toEqual(Option.none())
+  })
+
   it("keeps live channels on their own clock across attempts, navigations and remounts", () => {
     const sse: typeof Journal.TransportRecorded.Type = {
       _tag: "TransportRecorded", seq: 0, route: "control", scopeId: 7, channelId: 2, transport: "sse", attempt: 1,

@@ -262,6 +262,12 @@ const row = (ui: Tools, item: Row, selected: boolean) => {
   )
 }
 
+const representation: Record<Row["representation"], string> = {
+  new: "Nueva",
+  reused: "Reutilizada",
+  unobserved: "Sin evidencia suficiente",
+}
+
 const detail = (ui: Tools, item: Row) =>
   ui.el(
     "div",
@@ -280,6 +286,8 @@ const detail = (ui: Tools, item: Row) =>
       {},
       ui.el("dt", {}, "GET"),
       ui.el("dd", {}, item.url),
+      ui.el("dt", {}, "Representación"),
+      ui.el("dd", { "data-cache-representation": item.representation }, representation[item.representation]),
       ui.when(item.policy === "vary", () =>
         ui.fragment(ui.el("dt", {}, "Accept-Language"), ui.el("dd", {}, item.language)),
       ),
@@ -294,11 +302,10 @@ const detail = (ui: Tools, item: Row) =>
     ui.el(
       "p",
       {},
-      Bool.match(item.target === "proxy", {
-        onTrue: () => "El proxy evalúa x-orbit-policy. El navegador recibe no-store para aislar esa medición.",
-        onFalse: () =>
-          "Origen muestra la última lectura observada. Un guion indica que no vimos una lectura durante la medición.",
-      }),
+      "Origen muestra la respuesta registrada para este intento. Un guion indica que no se pudo confirmar una petición al origen.",
+      ui.when(item.target === "proxy", () =>
+        ui.text(" El proxy evalúa x-orbit-policy. El navegador recibe no-store para aislar esa medición."),
+      ),
     ),
   )
 

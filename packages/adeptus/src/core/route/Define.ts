@@ -1,4 +1,4 @@
-import { Boolean as Bool, Duration, Effect, Match as Matching, Option, Predicate, Result, Schema } from "effect"
+import { Duration, Effect, Match as Matching, Option, Predicate, Result, Schema } from "effect"
 import type { Layer } from "effect"
 import { dataKeyOfMatch } from "../cache/CacheKey"
 import * as Query from "../query/Query"
@@ -121,15 +121,9 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
   const queries = Queries.make(spec)
   const loading = Loader.make(spec, queries)
   const keys = Keys.make({ spec, queries, owner: () => route })
-  const atAddress = Keys.addressKey(spec.id)
 
   /** The route at a path of a tree, with the routes under it. */
   const mount = (path: string, role: MountRole, children: ReadonlyArray<MountedRoute>, search: ReadonlyArray<SearchSchema>): MountedRoute => {
-    // Without a key: the address the route itself matched. A layout matches only its
-    // prefix, so its pages, and their queries, never change what it is.
-    const ownSegments = Bool.match(path === "/", { onTrue: () => 1, onFalse: () => path.split("/").length })
-    const atPrefix = (url: URL) => `${spec.id}:${url.pathname.split("/").slice(0, ownSegments).join("/") || "/"}`
-    const unkeyed = Bool.match(role === "Page", { onTrue: () => atAddress, onFalse: () => atPrefix })
     return {
       id: spec.id,
       descriptor: route,
@@ -151,7 +145,7 @@ export function define(options: Omit<ErasedSpec, "load"> & { readonly load?: Era
       placementOf,
       tagsOf: (params: Values, data: unknown, search: Values) => tags({ params, search, data }),
       actionsOf,
-      keyOf: keys.keyWith(unkeyed),
+      keyOf: keys.forMount(path, role),
       resourcesOf: resources,
       role,
       children,

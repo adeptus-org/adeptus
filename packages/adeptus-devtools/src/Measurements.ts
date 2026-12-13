@@ -2,6 +2,7 @@ import { Match, Option } from "effect"
 import { constUndefined } from "effect/Function"
 import type { Journal } from "@adeptus/core"
 import type { TimelineEntry } from "./Store"
+import { querySource } from "./TraceDetails"
 
 /** Keep the sampled operation and the limits of the measurement together. */
 const phaseScope: Record<Journal.RouterPhase, string> = {
@@ -59,6 +60,10 @@ export const measurementScope = Match.type<Journal.RouterEvent>().pipe(
   Match.tags({
     RouterPhaseRecorded: (event) => phaseScope[event.phase],
     ScreenIdentityRecorded: (event) => screenScope[event.reason],
+    HttpReadRecorded: ({ originStatus }) => Option.match(Option.fromNullOr(originStatus), {
+      onNone: () => "No matching origin response was observed. Only explicit evidence can establish reuse.",
+      onSome: () => "Fetch reports the response delivered to the caller. The origin status is independently observed for this request.",
+    }),
     TransportRecorded: ({ phase }) => Match.value(phase).pipe(
       Match.when("open", () => "Time to open this connection attempt, outside navigation timing."),
       Match.when("closed", () => "Time since opening, or since the attempt started if it never opened. Includes idle time."),
@@ -66,7 +71,10 @@ export const measurementScope = Match.type<Journal.RouterEvent>().pipe(
       Match.when("gap", () => "Missing sequence numbers at receipt. A later replay can fill this range."),
       Match.orElse(() => "Connection attempt, outside navigation timing."),
     ),
-    ResourceReadRecorded: () => "Time for this resource read. Concurrent reads may share work or overlap other phases.",
+    ResourceReadRecorded: ({ source }) => Match.value(source).pipe(
+      Match.when("network", () => "This resource read ran the query producer. Fetch can return a cached response. Its status alone cannot establish an origin request."),
+      Match.orElse(() => "How the router satisfied this resource read. Concurrent reads may share work or overlap other phases."),
+    ),
     RenderPhaseRecorded: (event) => renderScope[event.phase],
     LateEntrySettled: (event) => [
       streamScope(event),
@@ -78,6 +86,12 @@ export const measurementScope = Match.type<Journal.RouterEvent>().pipe(
     "Logical commit of the router state. Initial DOM adoption or resource delivery may follow."),
   Match.orElse(constUndefined),
 )
+
+const fetchFields = (status: typeof Journal.LoaderEnded.Type.fetchStatus) =>
+  Option.match(Option.fromUndefinedOr(status), {
+    onNone: () => ({}),
+    onSome: (code) => ({ "Fetch status": code, "origin status": "unobserved" }),
+  })
 
 const sampleFields = Match.type<Journal.RouterEvent>().pipe(
   Match.tags({
@@ -101,8 +115,12 @@ const sampleFields = Match.type<Journal.RouterEvent>().pipe(
       // The common inspector already shows route and the timed opening span.
       "elapsed (ms)": Match.value(event.phase).pipe(Match.when("open", constUndefined), Match.orElse(() => event.elapsedMs)),
     }),
-    ResourceReadRecorded: ({ navigation, fiberId, outcome, resource, query, source, forced, storable, stale }) => ({
-      navigation, fiber: fiberId, outcome, resource, query, source, forced, storable, stale,
+    HttpReadRecorded: ({ cacheLayer, fetchStatus, originStatus, representation }) => ({
+      "HTTP cache": cacheLayer, "Fetch status": fetchStatus, "origin status": originStatus ?? "unobserved", representation,
+    }),
+    ResourceReadRecorded: ({ navigation, fiberId, outcome, resource, query, source, forced, storable, stale, fetchStatus }) => ({
+      navigation, fiber: fiberId, outcome, resource, query, "query source": querySource(source), forced, storable, stale,
+      ...fetchFields(fetchStatus),
     }),
     RenderPhaseRecorded: (event) => ({
       navigation: event.navigation,
@@ -116,8 +134,8 @@ const sampleFields = Match.type<Journal.RouterEvent>().pipe(
       "ref changes": event.refChanges,
     }),
     HydrationDecided: ({ reason, entries, pending }) => ({ decision: reason, entries, pending }),
-    LoaderEnded: ({ outcome, simulatedMillis }) => ({
-      outcome,
+    LoaderEnded: ({ outcome, simulatedMillis, fetchStatus }) => ({
+      outcome, ...fetchFields(fetchStatus),
       simulated: Option.match(Option.fromUndefinedOr(simulatedMillis), {
         onSome: (ms) => `${ms}ms`,
         onNone: constUndefined,

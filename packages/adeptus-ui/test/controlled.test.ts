@@ -35,3 +35,17 @@ export function controlContracts(unit: SegmentedControlHandle<"C" | "F">) {
   // @ts-expect-error An id belongs to the instance for its full lifetime.
   unit.render({ id: "other" }, () => "C")
 }
+
+it("renders local controls for two SSR instances with independent ids and values", () => {
+  const ui = Page.ui(Context.empty())
+  const panel = (id: string, checked: boolean) => {
+    const toggle = Switch.local({ id, checked })
+    expect(toggle.instance.id).toBe(id)
+    return toggle.render({ checked }, () => Switch.Root(ui, toggle))
+  }
+  const markup = ui.el("main", {}, panel("first", false), panel("second", true))
+  const html = htmlOf(Result.getOrThrow(describe(markup, {
+    render: Option.none(), cache: Option.none(), prefix: "",
+  })).node)
+  expect(html.match(/aria-checked="(true|false)"/g)).toEqual(['aria-checked="false"', 'aria-checked="true"'])
+})

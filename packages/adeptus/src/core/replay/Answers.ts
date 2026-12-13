@@ -1,5 +1,6 @@
 import { Context, Option } from "effect"
 import type { Schema } from "effect"
+import type { DataKey } from "../Ids"
 import type { Outcome } from "../journal/Event"
 
 /**
@@ -15,7 +16,7 @@ export interface RecordedAnswer {
 }
 
 export interface RecordedAnswers {
-  readonly next: (key: string) => Option.Option<RecordedAnswer>
+  readonly next: (key: DataKey) => Option.Option<RecordedAnswer>
 }
 
 export const none: RecordedAnswers = { next: () => Option.none() }

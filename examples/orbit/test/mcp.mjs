@@ -11,14 +11,22 @@ const call = toolsAt(base)
 const reads = (events) => events.filter((event) => event._tag === "ResourceReadRecorded")
 const screens = (events) => events.filter((event) => event._tag === "ScreenIdentityRecorded")
 const describe = (events) => ({
-  screens: screens(events).map((e) => `${e.previousScreenId} → ${e.screenId} (${e.reason})`).join(", "),
+  screens: screens(events)
+    .map((e) => `${e.previousScreenId} → ${e.screenId} (${e.reason})`)
+    .join(", "),
   cache: events
     .filter((event) => event._tag === "CacheHit")
     .map((event) => event.route)
     .join(", "),
   resources: reads(events)
-    .map(({ resource, source, outcome, storable }) =>
-      [resource, source, outcome, ...(storable === false ? ["no-store"] : [])].join("/"),
+    .map(({ resource, source, outcome, fetchStatus, storable }) =>
+      [
+        resource,
+        source,
+        outcome,
+        ...(fetchStatus ? [fetchStatus] : []),
+        ...(storable === false ? ["no-store"] : []),
+      ].join("/"),
     )
     .join(" → "),
   patches: events
@@ -36,6 +44,42 @@ async function until(label, read, accept) {
     await sleep(120)
   } while (performance.now() < deadline)
   assert.fail(`${label} not observed. ${JSON.stringify(last.events ? describe(last.events) : last).slice(0, 900)}`)
+}
+
+// The router cancels the form navigation. Playwright can keep waiting for
+// it before resolving a second locator, so use the same visible button twice.
+async function verifyRefreshes(page, trace, cursor) {
+  const button = page.getByRole("button", { name: "Actualizar pases" })
+  await button.scrollIntoViewIfNeeded()
+  const box = await button.boundingBox()
+  assert.ok(box)
+  const seen = new Set()
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    const result = await until(
+      "passes refresh and DOM delivery",
+      () => trace(cursor),
+      ({ events }) => {
+        const read = reads(events).find((e) => e.resource === "passes" && e.source === "network")
+        return read?.operationId && events.some((e) => e.phase === "dom-patch" && e.operationId === read.operationId)
+      },
+    )
+    const { events } = result
+    const action = events.find((e) => e._tag === "ActionRun" && e.status === "pending")
+    const expiration = events.find((e) => e._tag === "KeysExpired")
+    const read = reads(events).find((e) => e.resource === "passes" && e.source === "network")
+    assert.ok(action?.operationId && expiration?.operationId)
+    assert.deepEqual(expiration.parentIds, [action.operationId])
+    assert.deepEqual(read.parentIds, [expiration.operationId])
+    assert.equal(read.fetchStatus, 200)
+    for (const id of [action.operationId, expiration.operationId, read.operationId]) {
+      assert.ok(!seen.has(id), "Repeated saves must start independent chains")
+      seen.add(id)
+    }
+    cursor = result.cursor
+  }
+  console.log("Two independent action → expiration → passes → DOM chains")
+  return cursor
 }
 
 async function exerciseChannels(page) {
@@ -57,7 +101,11 @@ async function exerciseChannels(page) {
     control("ws", "online", "Simular corte", "offline").then(() => channel("ws", "online").waitFor()),
   ])
   await control("sse", "paused", "Reanudar", "online")
-  await until("replay burst in Orbit", () => stat("Recuperadas"), (n) => n >= 12)
+  await until(
+    "replay burst in Orbit",
+    () => stat("Recuperadas"),
+    (n) => n >= 12,
+  )
   await control("sse", "online", "Pausar", "paused")
   await control("ws", "online", "Pausar", "paused")
   return { before, replayed: await stat("Recuperadas"), missing: await stat("Perdidas") }
@@ -82,8 +130,16 @@ async function verifyTransportTrace(trace, network, { before, replayed, missing 
   const totals = {}
   for (const [transport, frames] of Object.entries(network)) {
     const events = recorded(result.events, transport)
-    assert.ok(events.every((e) => e.route === "orbit-shell" && e.seq === 0 && Number.isInteger(e.scopeId) && Number.isInteger(e.channelId)))
-    assert.equal(new Set(events.map((e) => e.channelId)).size, 1, "Transport channel must survive navigation and retries")
+    assert.ok(
+      events.every(
+        (e) => e.route === "orbit-shell" && e.seq === 0 && Number.isInteger(e.scopeId) && Number.isInteger(e.channelId),
+      ),
+    )
+    assert.equal(
+      new Set(events.map((e) => e.channelId)).size,
+      1,
+      "Transport channel must survive navigation and retries",
+    )
     assert.deepEqual(
       events.filter((e) => e.phase !== "activity" && e.phase !== "gap").map((e) => [e.phase, e.attempt]),
       [
@@ -109,8 +165,14 @@ async function verifyTransportTrace(trace, network, { before, replayed, missing 
   }
   const sse = recorded(result.events, "sse")
   const recovered = sse.filter((e) => e.phase === "activity" && e.attempt === 2)
-  assert.ok(recovered.some((e) => e.messages > 1), "Replay must be aggregated")
-  assert.equal(recovered.reduce((total, e) => total + (e.replayed ?? 0), 0), replayed)
+  assert.ok(
+    recovered.some((e) => e.messages > 1),
+    "Replay must be aggregated",
+  )
+  assert.equal(
+    recovered.reduce((total, e) => total + (e.replayed ?? 0), 0),
+    replayed,
+  )
   assert.ok(missing > 0)
   const gaps = sse.filter((e) => e.phase === "gap")
   assert.equal(gaps.length, 1)
@@ -124,21 +186,27 @@ async function verifyTransportTrace(trace, network, { before, replayed, missing 
 // A short successful response makes EventSource reconnect by itself. This
 // follows a different path from interrupting and restarting a channel fiber.
 async function verifyNativeReconnect(page, trace) {
-  await page.route("**/orbit/telemetry?*", (route) =>
-    route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 100\n\n: end\n\n" }),
+  await page.route(
+    "**/orbit/telemetry?*",
+    (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 100\n\n: end\n\n" }),
     { times: 1 },
   )
   await page.locator('[data-channel="sse"]').getByRole("button", { name: "Reanudar", exact: true }).click()
   const { events } = await until(
     "automatic EventSource retry",
     () => trace(0),
-    ({ events }) => events.some((e) => e._tag === "TransportRecorded" && e.transport === "sse" &&
-      e.attempt === 4 && e.phase === "activity"),
+    ({ events }) =>
+      events.some(
+        (e) => e._tag === "TransportRecorded" && e.transport === "sse" && e.attempt === 4 && e.phase === "activity",
+      ),
   )
   const feed = events.filter((e) => e._tag === "TransportRecorded" && e.transport === "sse")
   assert.equal(new Set(feed.map((e) => e.channelId)).size, 1)
   assert.deepEqual(
-    feed.filter((e) => e.attempt >= 3).slice(0, 5).map((e) => e.phase),
+    feed
+      .filter((e) => e.attempt >= 3)
+      .slice(0, 5)
+      .map((e) => e.phase),
     ["reconnecting", "open", "closed", "reconnecting", "open"],
   )
 }
@@ -190,6 +258,15 @@ try {
       reads(events).some((e) => e.resource === "passes" && e.source === "stream" && e.outcome === "success"),
   )
   console.log(initial, describe(terra.events))
+  assert.ok(
+    reads(terra.events)
+      .filter((e) => e.source === "stream")
+      .every((e) => !("fetchStatus" in e)),
+  )
+  const hydration = terra.events.find((e) => e._tag === "HydrationDecided" && e.adopted)
+  const initialNavigation = terra.events.find((e) => e._tag === "NavigationStarted" && e.origin !== "server")
+  assert.ok(hydration.operationId)
+  assert.deepEqual(initialNavigation.parentIds, [hydration.operationId])
   const [monitor] = screens(terra.events)
   assert.equal(monitor.reason, "initial")
   assert.equal(monitor.previousKey, null)
@@ -251,7 +328,8 @@ try {
     console.log(href, describe(next.events))
     return next
   }
-  const fault = await navigate("fault", aura.cursor)
+  const refreshed = await verifyRefreshes(page, trace, aura.cursor)
+  const fault = await navigate("fault", refreshed)
   // Both routes read Mission. Sharing that key cannot keep a different page mounted.
   const [replaced] = screens(fault.events)
   assert.equal(replaced.reason, "route-changed")
@@ -259,15 +337,21 @@ try {
   assert.ok(replaced.screenId > retained.screenId)
   assert.equal(replaced.previousKey, replaced.nextKey)
   assert.equal(await canvas.evaluate((el) => el.isConnected), false)
-  assert.ok(reads(fault.events).some((e) => e.resource === "thermal" && e.outcome === "failure"))
+  assert.ok(
+    reads(fault.events).some((e) => e.resource === "thermal" && e.outcome === "failure" && e.fetchStatus === 503),
+  )
   assert.ok(
     ["attitude", "spectrum"].every((name) =>
-      reads(fault.events).some((e) => e.resource === name && e.outcome === "success"),
+      reads(fault.events).some((e) => e.resource === name && e.outcome === "success" && e.fetchStatus === 200),
     ),
   )
   const reverse = await navigate("reverse", fault.cursor)
   const settled = reads(reverse.events).filter((e) => e.route === "streaming" && e.outcome === "success")
-  assert.ok(["attitude", "thermal", "spectrum"].every((resource) => settled.some((e) => e.resource === resource)))
+  assert.ok(
+    ["attitude", "thermal", "spectrum"].every((resource) =>
+      settled.some((e) => e.resource === resource && e.fetchStatus === 200),
+    ),
+  )
   assert.ok(
     settled.some((e) => e.resource === "spectrum" && e.storable === false),
     "Spectrum must remain no-store",

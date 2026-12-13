@@ -24,7 +24,7 @@ export const uncovered = (events: ReadonlyArray<RouterEvent>, start: number): Re
     let initial: Interval | undefined
     let first: number | undefined
     for (const e of events) {
-      if (e._tag === "TransportRecorded" || (e.origin ?? "client") !== origin) continue
+      if (e._tag === "TransportRecorded" || e._tag === "HttpReadRecorded" || (e.origin ?? "client") !== origin) continue
       first ??= e.at
       if (e._tag === "NavigationStarted") {
         initial = undefined

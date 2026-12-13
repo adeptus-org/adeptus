@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import type { Inspector } from "@adeptus/core"
+import { NavigationId, type Inspector } from "@adeptus/core"
+import { Store } from "@adeptus/core/advanced"
 import { Panel } from "../src"
 
 const sampleSnapshot: Inspector.RouterInspectionSnapshot = {
@@ -34,9 +35,9 @@ describe("@adeptus/devtools (@adeptus/ui powered)", () => {
         recording: () => {},
       }, { open: true, mode: "popout" })
 
-      panel.event({ _tag: "NavigationStarted", seq: 1, at: 100, navigation: 1 as never, href: "/projects/42/edit", kind: "push", by: "initial", origin: "server" })
-      panel.event({ _tag: "LoaderEnded", seq: 2, at: 185, route: "project" as never, key: "query:demo/ProjectById:{\"id\":\"42\"}", outcome: "success", millis: 85, origin: "server" })
-      panel.event({ _tag: "NavigationEnded", seq: 3, at: 190, navigation: 1 as never, outcome: "committed", screen: "Ready", origin: "server" })
+      panel.event({ _tag: "NavigationStarted", seq: 1, at: 100, navigation: NavigationId.make(1), href: "/projects/42/edit", kind: "push", by: "initial", origin: "server" })
+      panel.event({ _tag: "LoaderEnded", seq: 2, at: 185, route: "project", key: Store.DataKey.make("query:demo/ProjectById:{\"id\":\"42\"}"), outcome: "success", millis: 85, origin: "server" })
+      panel.event({ _tag: "NavigationEnded", seq: 3, at: 190, navigation: NavigationId.make(1), outcome: "committed", screen: "Ready", origin: "server" })
       panel.snapshot(sampleSnapshot)
 
       yield* Effect.promise(() => new Promise((r) => setTimeout(r, 30)))
@@ -112,8 +113,8 @@ describe("@adeptus/devtools (@adeptus/ui powered)", () => {
         _tag: "LoaderEnded",
         seq: 3,
         at: 1120,
-        route: "project.edit" as never,
-        key: "query:demo/Project:{\"id\":\"42\"}",
+        route: "project.edit",
+        key: Store.DataKey.make("query:demo/Project:{\"id\":\"42\"}"),
         outcome: "failure",
         millis: 120,
         cause: [{ kind: "fail", tag: "ProjectNotFound", message: "Project 42 does not exist" }],

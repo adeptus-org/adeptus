@@ -1,4 +1,5 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match as Matching, Option, Schema } from "effect"
+import * as FetchStatus from "../../inspector/FetchStatus"
 import * as Query from "../../query/Query"
 import { fromPorts } from "../../store/Store"
 import { cacheFailureOwner, cacheOwner } from "../../cache/CacheKey"
@@ -25,6 +26,7 @@ export const make = Effect.gen(function*() {
   const { generation } = yield* Lifetimes
   const { runLoad, branchesOf, borrow } = yield* BranchServices
   const journal = yield* JournalWriter
+  const observe = yield* FetchStatus.loader
   const answers = yield* RecordedAnswers
   const chaos = yield* RouterChaos
   /** Reads a key through the store, with the loader's services and an abort
@@ -139,10 +141,13 @@ export const make = Effect.gen(function*() {
       load: (signal) => {
         loaded = true
         const effect = recorded(signal)
-        return journal.loader(found.route.id, key, codec)((onWait) => Bool.match(chaos.enabled, {
-          onFalse: () => effect,
-          onTrue: () => chaos.intercept("loader", found.route.id, key, onWait)(effect),
-        }))
+        return journal.loader({ route: found.route.id, key }, codec)(({ wait, report }) => {
+          const work = Bool.match(chaos.enabled, {
+            onFalse: () => effect,
+            onTrue: () => chaos.intercept("loader", found.route.id, key, wait)(effect),
+          })
+          return observe(work, report)
+        })
       },
       schema: codec,
       failure: Option.getOrUndefined(query),

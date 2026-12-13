@@ -2,6 +2,7 @@
 import { Array as Arr, Effect, Option } from "effect"
 import { constVoid } from "effect/Function"
 import type { Inspector } from "@adeptus/core"
+import { Store } from "@adeptus/core/advanced"
 import { Inspect } from "@adeptus/core/renderer/template"
 import { describe, expect, it, vi } from "vitest"
 import { captureInstances, instanceElement } from "../src/CaptureInstances"
@@ -48,11 +49,12 @@ describe("Mounted instances", () => {
         routeId: "weather", getData: props, getOriginalData: props, hasDataOverride: () => false,
         setData: constVoid, resetData: constVoid, getParams: props, getSearch: props, redraw: constVoid,
       })
+      const sydney = Store.DataKey.make("sydney")
       const snapshot = captureInstances(inspect, router, [
-        { _tag: "LoaderStarted", seq: 3, at: 3, route: "weather", key: "sydney" },
-        { _tag: "LoaderEnded", seq: 4, at: 4, route: "weather", key: "zurich", outcome: "failure", millis: 1 },
-        { _tag: "LoaderEnded", seq: 5, at: 5, origin: "server", route: "weather", key: "sydney", outcome: "success", millis: 1 },
-        { _tag: "LoaderEnded", seq: 6, at: 6, route: "shell", key: "shell", outcome: "interrupted", millis: 1 },
+        { _tag: "LoaderStarted", seq: 3, at: 3, route: "weather", key: sydney },
+        { _tag: "LoaderEnded", seq: 4, at: 4, route: "weather", key: Store.DataKey.make("zurich"), outcome: "failure", millis: 1 },
+        { _tag: "LoaderEnded", seq: 5, at: 5, origin: "server", route: "weather", key: sydney, outcome: "success", millis: 1 },
+        { _tag: "LoaderEnded", seq: 6, at: 6, route: "shell", key: Store.DataKey.make("shell"), outcome: "interrupted", millis: 1 },
       ], 10)
       expect(props).not.toHaveBeenCalled()
       expect(JSON.stringify(snapshot)).not.toContain("sensitive")

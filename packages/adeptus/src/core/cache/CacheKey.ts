@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import { DataKey } from "../Ids"
 import { cacheFailureOwner, cacheOwner } from "./CacheContract"
 import type { Codec, ReadOptions } from "./CacheContract"
 
@@ -15,7 +16,7 @@ export class InvalidCacheWrite extends Schema.TaggedError<InvalidCacheWrite>()("
 /** A cache entry's runtime evidence stays with its key all the way to a typed mutation. */
 export class CacheKey<in out A> {
   private constructor(
-    readonly name: string,
+    readonly name: DataKey,
     owner: object,
     readonly schema: Schema.Codec<unknown, unknown> | undefined,
     private readonly decode: (value: unknown) => Effect.Effect<A>,
@@ -25,12 +26,12 @@ export class CacheKey<in out A> {
 
   static fromSchema<S extends Schema.Codec<unknown, unknown>>(name: string, schema: S): CacheKey<S["Type"]> {
     const decode = Schema.decodeUnknownEffect(Schema.toType(schema))
-    return new CacheKey(name, schema.ast, schema, (value) =>
+    return new CacheKey(DataKey.make(name), schema.ast, schema, (value) =>
       decode(value).pipe(Effect.catch((issue) => Effect.die(new InvalidCacheWrite({ key: name, issue: issue.message })))))
   }
 
   /** A loader without a codec owns its entries exclusively; its descriptor witnesses A. */
-  static fromRoute(name: string, descriptor: object): CacheKey<unknown> {
+  static fromRoute(name: DataKey, descriptor: object): CacheKey<unknown> {
     return new CacheKey(name, descriptor, undefined, Effect.succeed)
   }
 

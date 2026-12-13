@@ -1,10 +1,12 @@
-import { Effect, Option } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { Page } from "@adeptus/core/web"
 import { SegmentedControl } from "@adeptus/ui"
-import { Controls, type Metric } from "./controls"
 import { vehicle } from "./data"
 import { icon } from "./graphics"
 import { OrbitLive, type Sample, type SatelliteId } from "./live"
+
+const Metric = Schema.Literals(["signal", "latency", "rate"])
+type Metric = typeof Metric.Type
 
 const series = {
   signal: { label: "Señal", unit: "dBm", color: "#b19bff", step: 8 },
@@ -12,7 +14,7 @@ const series = {
   rate: { label: "Descarga", unit: "Mbps", color: "#64dfb8", step: 10 },
 } satisfies Record<Metric, object>
 
-const graph = (ui: Page.TemplateUI, samples: readonly Sample[], metric: Metric) => {
+const graph = (ui: Page.TemplateUI, samples: readonly Sample[], metric: Metric, gradient: string) => {
   const { step, color, label, unit } = series[metric]
   const values = samples.map((sample) => sample[metric])
   const bottom = Math.floor(Math.min(...values) / step) * step
@@ -42,7 +44,7 @@ const graph = (ui: Page.TemplateUI, samples: readonly Sample[], metric: Metric) 
           {},
           ui.svg(
             "linearGradient",
-            { id: "plot-fill", x1: 0, x2: 0, y1: 0, y2: 1 },
+            { id: gradient, x1: 0, x2: 0, y1: 0, y2: 1 },
             ui.svg("stop", { offset: "0%", "stop-color": color, "stop-opacity": 0.38 }),
             ui.svg("stop", { offset: "100%", "stop-color": color, "stop-opacity": 0.01 }),
           ),
@@ -57,7 +59,7 @@ const graph = (ui: Page.TemplateUI, samples: readonly Sample[], metric: Metric) 
             "stroke-dasharray": "3 4",
           }),
         ),
-        ui.svg("polygon", { points: "0,120 " + points + " 600,120", fill: "url(#plot-fill)" }),
+        ui.svg("polygon", { points: "0,120 " + points + " 600,120", fill: `url(#${gradient})` }),
         ui.svg("polyline", {
           points,
           fill: "none",
@@ -76,66 +78,73 @@ const graph = (ui: Page.TemplateUI, samples: readonly Sample[], metric: Metric) 
     ),
   )
 }
-export const Telemetry = Page.component(
-  {
-    name: "Telemetry",
-    uses: { controls: Controls, live: OrbitLive },
-    follows: ({ live }) => ({ history: live.history }),
-    state: (): Metric => "signal",
-  },
-  (props: { id: SatelliteId }, { controls: { metric } }, ui, { history }) => {
-    const selected = ui.state.value
-    const samples = history[props.id]
-    const last = samples[samples.length - 1]
-    const item = (value: Metric) =>
-      SegmentedControl.Item(
-        ui,
-        metric,
-        {
-          slotProps: { value },
-          attrs: { class: "metric-choice" },
-        },
-        series[value].label,
-      )
-    return ui.el(
-      "section",
-      { class: "card telemetry" },
-      ui.el(
-        "div",
-        { class: "card-header" },
-        ui.el(
-          "h2",
-          {},
-          "Telemetría",
-          ui.el("span", { class: "slash" }, "/"),
-          ui.el("span", { class: "muted" }, vehicle[props.id].name),
-        ),
-        metric.render(
+
+export const telemetry = (controlId: string) =>
+  Page.component(
+    {
+      name: "Telemetry",
+      uses: { live: OrbitLive },
+      follows: ({ live }) => ({ history: live.history }),
+      state: () => {
+        const selected = Metric.make("signal")
+        return { metric: SegmentedControl.local<Metric>({ id: controlId, value: selected }), selected }
+      },
+    },
+    (props: { id: SatelliteId }, _, ui, { history }) => {
+      const { metric, selected } = ui.state.value
+      const samples = history[props.id]
+      const last = samples[samples.length - 1]
+      const item = (value: Metric) =>
+        SegmentedControl.Item(
+          ui,
+          metric,
           {
-            value: selected,
-            onValueChange: (next) => {
-              for (const value of Option.toArray(Option.fromNullOr(next))) Effect.runSync(ui.state.set(value))
-            },
+            slotProps: { value },
+            attrs: { class: "metric-choice" },
           },
-          () =>
-            SegmentedControl.Root(
-              ui,
-              metric,
-              { attrs: { class: "metric-switch", "aria-label": "Métrica" } },
-              item("signal"),
-              item("latency"),
-              item("rate"),
-            ),
+          series[value].label,
+        )
+      return ui.el(
+        "section",
+        { class: "card telemetry" },
+        ui.el(
+          "div",
+          { class: "card-header" },
+          ui.el(
+            "h2",
+            {},
+            "Telemetría",
+            ui.el("span", { class: "slash" }, "/"),
+            ui.el("span", { class: "muted" }, vehicle[props.id].name),
+          ),
+          metric.render(
+            {
+              value: selected,
+              onValueChange: (next) => {
+                for (const value of Option.toArray(Option.fromNullOr(next))) {
+                  Effect.runSync(ui.state.update((state) => ({ ...state, selected: value })))
+                }
+              },
+            },
+            () =>
+              SegmentedControl.Root(
+                ui,
+                metric,
+                { attrs: { class: "metric-switch", "aria-label": "Métrica" } },
+                item("signal"),
+                item("latency"),
+                item("rate"),
+              ),
+          ),
         ),
-      ),
-      ui.el(
-        "div",
-        { class: "reading" },
-        ui.el("strong", { "data-reading": selected }, last[selected]),
-        ui.el("span", {}, series[selected].unit),
-        ui.el("span", { class: "battery" }, icon(ui, "bolt", 14), last.battery, "% batería"),
-      ),
-      graph(ui, samples, selected),
-    )
-  },
-)
+        ui.el(
+          "div",
+          { class: "reading" },
+          ui.el("strong", { "data-reading": selected }, last[selected]),
+          ui.el("span", {}, series[selected].unit),
+          ui.el("span", { class: "battery" }, icon(ui, "bolt", 14), last.battery, "% batería"),
+        ),
+        graph(ui, samples, selected, `${controlId}-plot-fill`),
+      )
+    },
+  )

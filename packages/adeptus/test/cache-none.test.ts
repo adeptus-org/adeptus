@@ -12,6 +12,7 @@ const run = <A>(program: Effect.Effect<A, unknown, Store.Store | Store.Ports | S
     Effect.provide(Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(Store.none))),
   ))
 
+const k = Store.DataKey.make("k")
 const options = { staleMillis: 60_000, force: false }
 
 describe("Cache.none", () => {
@@ -20,15 +21,15 @@ describe("Cache.none", () => {
       const store = yield* Store.Store
       const loads = MutableRef.make(0)
       const load = Effect.sync(() => MutableRef.incrementAndGet(loads))
-      const first = yield* store.read("k", { ...options, load })
-      const second = yield* store.read("k", { ...options, load })
+      const first = yield* store.read(k, { ...options, load })
+      const second = yield* store.read(k, { ...options, load })
       expect([first.data, second.data]).toEqual([1, 2])
       expect(first).toMatchObject({ source: "network", keep: false, storable: true, lifetime: { freshFor: 60_000, usableFor: null } })
-      expect(Option.isNone(store.peek("k"))).toBe(true)
-      expect(store.knows("k")).toBe(false)
-      expect(yield* store.holds("k")).toBe(false)
+      expect(Option.isNone(store.peek(k))).toBe(true)
+      expect(store.knows(k)).toBe(false)
+      expect(yield* store.holds(k)).toBe(false)
       // What its response said of its timing travels with the answer.
-      const noStore = yield* store.read("k", { ...options, load, freshness: () => Freshness.fromHeaders(new Headers({ "cache-control": "no-store" })) })
+      const noStore = yield* store.read(k, { ...options, load, freshness: () => Freshness.fromHeaders(new Headers({ "cache-control": "no-store" })) })
       expect(noStore.storable).toBe(false)
     })))
 
@@ -38,8 +39,8 @@ describe("Cache.none", () => {
       const gate = yield* Deferred.make<void>()
       const loads = MutableRef.make(0)
       const load = Effect.andThen(Deferred.await(gate), Effect.sync(() => MutableRef.incrementAndGet(loads)))
-      const a = yield* Effect.forkChild(store.read("k", { ...options, load }))
-      const b = yield* Effect.forkChild(store.read("k", { ...options, load }))
+      const a = yield* Effect.forkChild(store.read(k, { ...options, load }))
+      const b = yield* Effect.forkChild(store.read(k, { ...options, load }))
       yield* Effect.yieldNow
       yield* Deferred.succeed(gate, undefined)
       expect([(yield* Fiber.join(a)).data, (yield* Fiber.join(b)).data]).toEqual([1, 1])
@@ -55,9 +56,9 @@ describe("Cache.none", () => {
         if (n === 1) yield* Deferred.await(gate)
         return n
       })
-      const reading = yield* Effect.forkChild(store.read("k", { ...options, load }))
+      const reading = yield* Effect.forkChild(store.read(k, { ...options, load }))
       yield* Effect.yieldNow
-      yield* store.expire(["k"])
+      yield* store.expire([k])
       yield* Deferred.succeed(gate, undefined)
       expect((yield* Fiber.join(reading)).data).toBe(2)
     })))
@@ -67,8 +68,8 @@ describe("Cache.none", () => {
       const store = yield* Store.Store
       const watching = yield* Scope.make()
       yield* store.retainWhile((key) => key === "shown").pipe(Scope.provide(watching))
-      yield* store.read("shown", { ...options, load: Effect.succeed(1), tags: () => ["family"] })
-      yield* store.read("hidden", { ...options, load: Effect.succeed(1), tags: () => ["family"] })
+      yield* store.read(Store.DataKey.make("shown"), { ...options, load: Effect.succeed(1), tags: () => ["family"] })
+      yield* store.read(Store.DataKey.make("hidden"), { ...options, load: Effect.succeed(1), tags: () => ["family"] })
       const events = yield* store.expirations
       expect([...yield* store.expire(["family"])].sort()).toEqual(["hidden", "shown"])
       expect((yield* PubSub.take(events)).keys).toEqual(["family", "shown", "hidden"])
@@ -84,9 +85,10 @@ describe("Cache.none", () => {
     run(Effect.gen(function*() {
       const store = yield* Store.Store
       const gate = yield* Deferred.make<void>()
-      const first = yield* Effect.forkChild(store.read("shared", { ...options, schema: Schema.Number, load: Effect.as(Deferred.await(gate), 1) }))
+      const shared = Store.DataKey.make("shared")
+      const first = yield* Effect.forkChild(store.read(shared, { ...options, schema: Schema.Number, load: Effect.as(Deferred.await(gate), 1) }))
       yield* Effect.yieldNow
-      const second = yield* Effect.exit(store.read("shared", { ...options, schema: Schema.String, load: Effect.succeed("one") }))
+      const second = yield* Effect.exit(store.read(shared, { ...options, schema: Schema.String, load: Effect.succeed("one") }))
       expect(Exit.isFailure(second) && Exit.hasDies(second)).toBe(true)
       yield* Deferred.succeed(gate, undefined)
       expect((yield* Fiber.join(first)).data).toBe(1)

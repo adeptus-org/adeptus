@@ -6,7 +6,6 @@ import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Inspector, Journal, Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
-import { carryOperation, operations } from "../src/core/journal/Operations"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
@@ -129,28 +128,6 @@ describe("the router's journal", () => {
       expect(chain.filter(e => e._tag === "ActionRun" && e.status === "pending")).toEqual([save])
       expect(chain.filter(e => e._tag === "KeysExpired")).toHaveLength(1)
     }
-  })
-
-  it("tracks fan-in per key, with complete isolation between writers and no context wrappers when disabled", () => {
-    const writer = operations(true)
-    const other = operations(true)
-    const message = Effect.runSync(writer.start(Effect.sync(() => carryOperation({}))))
-    const a = writer.expiration(message)!
-    const b = writer.expiration({})!
-    expect(a.parentIds).toHaveLength(1)
-    expect(other.expiration(message)?.parentIds).toEqual([])
-    const during = writer.refresh([{ keys: ["a", "both"], operation: a }, { keys: ["b", "both"], operation: b }])
-    const read = (key: string) => Effect.runSync(during(key)(Effect.sync(writer.current)))
-    expect(read("a")?.parentIds).toEqual([a.operationId])
-    expect(read("b")?.parentIds).toEqual([b.operationId])
-    expect(read("both")?.parentIds).toEqual([a.operationId, b.operationId])
-    expect(read("a")).toBe(read("a"))
-    const disabled = operations(false)
-    const work = Effect.succeed(1)
-    expect(disabled.start(work)).toBe(work)
-    expect(disabled.load("a")(work)).toBe(work)
-    expect(disabled.refresh()("a")(work)).toBe(work)
-    expect(disabled.expiration(message)).toBeUndefined()
   })
 
   it("every event encodes to JSON and decodes back", async () => {

@@ -1,9 +1,10 @@
 import { Boolean as Bool, Context, Effect, Exit, Match, Option, Tracer } from "effect"
 import type { Clock, Fiber } from "effect"
+import * as FetchStatus from "./FetchStatus"
 import type { NavigationId } from "../Ids"
-import type { ResourceReadRecorded } from "../journal/Event"
+import type { ReadDetails, ResourceReadRecorded } from "../journal/Event"
 import type { RouterJournal } from "../journal/Journal"
-import { currentOperation } from "../journal/Operations"
+import { currentOperation } from "../journal/OperationContext"
 import { outcomeOf } from "../journal/Writer"
 import type { Arrival } from "../router/firstscreen/Arrival"
 import type { Loads } from "../router/reads/Loads"
@@ -11,7 +12,7 @@ import type { ResourceRead } from "../router/resources/ResourceReads"
 import type { State } from "../router/screen/State"
 
 type Sample = typeof ResourceReadRecorded.Type
-type Detail = Pick<Sample, "source" | "outcome" | "forced" | "storable" | "stale">
+type Detail = ReadDetails & Pick<Sample, "source" | "outcome" | "forced" | "storable" | "stale">
 
 const sharedSource = { network: "shared", stored: "storage", cache: "cache", "stale-cache": "stale-cache" } as const
 
@@ -56,10 +57,10 @@ export const resourceTiming = (clock: Clock.Clock, journal: RouterJournal) =>
           load: (signal, force) => Effect.withFiber((producer) => {
             produced = true
             const at = clock.monotonicTimeNanosUnsafe()
-            return Effect.onExit(entry.load(signal, force), (exit) => Effect.sync(() => {
+            return FetchStatus.capture(entry.load(signal, force), (exit, details) => Effect.sync(() => {
               const freshness = Option.getOrUndefined(entry.freshness())
               record(name, entry, navigation, {
-                source: "network", outcome: outcomeOf(exit), forced: force,
+                source: "network", outcome: outcomeOf(exit), forced: force, ...details,
                 ...(freshness && { storable: freshness.keep }),
               }, producer, at)
             }))

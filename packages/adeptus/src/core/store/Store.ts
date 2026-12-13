@@ -6,6 +6,7 @@ import { reader } from "./Read"
 import { Store } from "./Service"
 import type { StoreShape } from "./Service"
 
+export { DataKey } from "../Ids"
 export { InvalidCacheWrite, key } from "../cache/CacheKey"
 export type { CacheKey } from "../cache/CacheKey"
 export { CacheRead, CacheSource, IncompatibleLoadFailure, Lifetime, ReadTiming, remainingAt, SnapshotStamp, spent, VersionToken } from "../cache/CacheContract"

@@ -7,7 +7,7 @@ import { transportName } from "./TraceDetails"
 
 interface NavGroup {
   readonly id: string
-  readonly live: boolean
+  readonly independent: boolean
   readonly verb: string
   readonly href: string
   readonly by?: string | undefined
@@ -45,20 +45,26 @@ const connectionOutcome = Match.type<typeof Journal.TransportRecorded.Type.phase
 )
 
 interface Address {
-  readonly live?: TimelineEntry["groupHeader"]
+  readonly independent?: TimelineEntry["groupHeader"]
   readonly origin: string
   readonly key: string
   readonly result?: Result | undefined
 }
 
 const address: (raw: TimelineEntry["raw"]) => Address = Match.type<TimelineEntry["raw"]>().pipe(
+  // Manual HTTP probes belong to their own series. They can run long after
+  // the navigation committed or concurrently with the next one.
+  Match.when({ _tag: "HttpReadRecorded" }, ({ origin = "client", cacheLayer, route }) => {
+    const key = `${origin}:http:${cacheLayer}:${route}`
+    return { origin: key, key, independent: { verb: "HTTP", href: `${route} · ${cacheLayer}` } }
+  }),
   // A connection can outlive several navigations. Partition both the owner
   // and the fallback lane so an unrelated draw still goes to its navigation.
   Match.when({ _tag: "TransportRecorded" }, (event) => {
     const { origin = "client", transport, scopeId, channelId, route, phase } = event
     const key = `${origin}:live:${transport}:${scopeId}:${channelId}:${route}`
     return {
-      origin: key, key, live: { verb: transportName(event), href: `${route} · scope #${scopeId}` },
+      origin: key, key, independent: { verb: transportName(event), href: `${route} · scope #${scopeId}` },
       result: connectionOutcome(phase),
     }
   }),
@@ -82,8 +88,8 @@ export const buildGroups = (entries: ReadonlyArray<TimelineEntry>) => {
   const owners = new Map<string, NavGroup>()
   const latest = new Map<string, NavGroup>()
 
-  const open = (entry: TimelineEntry, { origin, key, live }: Address) => {
-    const header = entry.groupHeader ?? live
+  const open = (entry: TimelineEntry, { origin, key, independent }: Address) => {
+    const header = entry.groupHeader ?? independent
     // A client's preparation samples can precede INITIAL. Carry those samples
     // into the navigation without consuming any preceding server trace.
     const previous = Option.filter(Option.fromUndefinedOr(latest.get(origin)), (group) =>
@@ -91,7 +97,7 @@ export const buildGroups = (entries: ReadonlyArray<TimelineEntry>) => {
     const initial = Option.getOrUndefined(previous)
     const group: NavGroup = {
       id: `grp-${key}-${entry.seq}-${entry.at}`,
-      live: live !== undefined,
+      independent: independent !== undefined,
       verb: header?.verb ?? "SESSION",
       href: header?.href ?? "/",
       by: header?.by,
@@ -125,7 +131,7 @@ export const buildGroups = (entries: ReadonlyArray<TimelineEntry>) => {
     group.items.push(entry)
     group.endAt = Math.max(group.endAt, entry.at)
     // An orphan result can be shown in a session but must not close it.
-    const result = (owner ?? target.live) && target.result
+    const result = (owner ?? target.independent) && target.result
     group.outcome = result?.outcome ?? group.outcome
     group.outcomeLabel = result?.outcomeLabel ?? group.outcomeLabel
   }

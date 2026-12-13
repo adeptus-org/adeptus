@@ -2,7 +2,7 @@
 import { Clock, Context, Deferred, Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Journal, Query, Route, ScreenId, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import { Navigation, Store } from "../src/advanced"
 import type { RouterEvent } from "../src/core/journal/Event"
 import { RouterJournal } from "../src/core/journal/Journal"
 import type { State } from "../src/core/router/screen/State"
@@ -95,7 +95,7 @@ it("names the page and layout resources that arrived and counts only template bi
 const initial = {
   screen: {
     _tag: "Ready", routeId: "city", screenId: ScreenId.make(1), href: "/city?token=private",
-    key: "private key", data: "private data", params: {}, search: { token: "private" }, layouts: [],
+    key: Store.DataKey.make("private key"), data: "private data", params: {}, search: { token: "private" }, layouts: [],
     resources: { air: { _tag: "Loading" }, extended: { _tag: "Loading" } },
   },
   actions: {}, runs: [], pending: null, origin: null, linkFailure: null, source: "network",

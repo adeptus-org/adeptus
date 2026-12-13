@@ -2,7 +2,7 @@ import { Cause, Clock, Effect, Exit, Match, Option } from "effect"
 import { inputsOfRead } from "../../core/cache/CacheContract"
 import type { LoadError } from "../../core/errors"
 import type { OmissionReason } from "../../core/journal/Event"
-import type { RouteId } from "../../core/Ids"
+import type { DataKey, RouteId } from "../../core/Ids"
 import { allowsNoStore, type AnyRouteQuery } from "../../core/query/RouteQuery"
 import type { ResourceState } from "../../core/route/Route"
 import { resourceFailure } from "../../core/router/screen/Failures"
@@ -14,7 +14,7 @@ import { encodedSuccess, entryOf, failureOf, observations, shipped, SPENT } from
 /** A resource of the first screen that the server loads: a query's entry. */
 export interface Pending {
   readonly bindings: ReadonlyArray<{ readonly routeId: RouteId; readonly name: string; readonly query: AnyRouteQuery }>
-  readonly key: string
+  readonly key: DataKey
   readonly query: AnyRouteQuery
   /** Elapsed milliseconds for reads already started alongside the route. */
   readonly elapsed: () => number | undefined

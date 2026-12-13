@@ -106,11 +106,12 @@ it("concurrent readers with different schemas receive values of their own type",
   const store = yield* Caches.make
   const entered = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
-  const n = yield* Effect.forkChild(store.read("shared", { ...timing, schema: Schema.Number,
+  const key = Store.DataKey.make("shared")
+  const n = yield* Effect.forkChild(store.read(key, { ...timing, schema: Schema.Number,
     load: Effect.as(Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(release)), 12),
   }))
   yield* Deferred.await(entered)
-  const s = yield* Effect.forkChild(store.read("shared", { ...timing, schema: Schema.String, load: Effect.succeed("twelve") }), { startImmediately: true })
+  const s = yield* Effect.forkChild(store.read(key, { ...timing, schema: Schema.String, load: Effect.succeed("twelve") }), { startImmediately: true })
   yield* Deferred.succeed(release, undefined)
   expect((yield* Fiber.join(n)).data).toBe(12)
   expect((yield* Fiber.join(s)).data).toBe("twelve")
@@ -120,9 +121,10 @@ it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable e
   const writer = yield* Caches.make
   const cold = yield* Caches.make
   const opts = { ...timing, schema: Schema.String, tags: () => ["catalog"] }
-  yield* writer.read("item", { ...opts, load: Effect.succeed("old") })
+  const item = Store.DataKey.make("item")
+  yield* writer.read(item, { ...opts, load: Effect.succeed("old") })
   yield* cold.expire([name])
-  const next = yield* cold.read("item", { ...opts, load: Effect.succeed("new") })
+  const next = yield* cold.read(item, { ...opts, load: Effect.succeed("new") })
   expect(next).toMatchObject({ data: "new", source: "network" })
 })))
 

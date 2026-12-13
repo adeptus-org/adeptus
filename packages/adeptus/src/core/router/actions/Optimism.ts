@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, Match, Option, Ref, Semaphore } from "effect"
 import { Navigation } from "../../Navigation"
-import type { RunId, ScreenId } from "../../Ids"
+import type { DataKey, RunId, ScreenId } from "../../Ids"
 import { pageOf } from "../screen/Parts"
 import { layoutsOf } from "../screen/State"
 import type { Part } from "../screen/State"
@@ -41,7 +41,7 @@ export const make = Effect.fnUntraced(function*() {
   // One change of the overlays at a time: each reads what the screen shows and redraws it.
   const lock = yield* Semaphore.make(1)
 
-  const partsOf = (key: string): ReadonlyArray<Shown> => {
+  const partsOf = (key: DataKey): ReadonlyArray<Shown> => {
     const screen = now().screen
     return [
       ...layoutsOf(screen).map((part): Shown => ({ part, page: Option.none() })),
@@ -54,7 +54,7 @@ export const make = Effect.fnUntraced(function*() {
 
   /** `data` on each part of the key that shows what `from` says: what it shows otherwise
    * is newer, and stays. */
-  const show = (key: string, from: (shown: Shown) => boolean, data: unknown) =>
+  const show = (key: DataKey, from: (shown: Shown) => boolean, data: unknown) =>
     Effect.suspend(() => {
       const url = new URL(now().screen.href, backend.currentUrl())
       return Effect.forEach(
@@ -66,7 +66,7 @@ export const make = Effect.fnUntraced(function*() {
 
   /** The key's overlay, while no load reached it and a part still shows it: one a
    * newer load replaced is over, whatever value it brought. */
-  const liveOverlay = (key: string) =>
+  const liveOverlay = (key: DataKey) =>
     Effect.gen(function*() {
       const epoch = epochIn(yield* Ref.get(epochs), key)
       return Option.filter(HashMap.get(yield* Ref.get(overlays), key), (overlay) =>
@@ -76,7 +76,7 @@ export const make = Effect.fnUntraced(function*() {
   /** Shows the change over the key's data, on every part that shows it. Nothing on
    * screen shows the key: nothing to change. A change that throws is a defect of the
    * action that made it, and nothing is shown. */
-  const apply = (id: RunId, key: string, change: (data: unknown) => unknown) =>
+  const apply = (id: RunId, key: DataKey, change: (data: unknown) => unknown) =>
     lock.withPermits(1)(Effect.gen(function*() {
       const live = yield* liveOverlay(key)
       const epoch = epochIn(yield* Ref.get(epochs), key)
@@ -98,7 +98,7 @@ export const make = Effect.fnUntraced(function*() {
    * none of them, what the parts showed before. A part a load reached meanwhile shows
    * something newer, and keeps it. Once none is pending, the key's overlay goes: what
    * it shows stays until a load replaces it. */
-  const settle = (id: RunId, key: string, how: Settle) =>
+  const settle = (id: RunId, key: DataKey, how: Settle) =>
     lock.withPermits(1)(Effect.gen(function*() {
       const mine = Option.filter(HashMap.get(yield* Ref.get(overlays), key), (overlay) => overlay.changes.some((change) => change.id === id))
       const epoch = epochIn(yield* Ref.get(epochs), key)

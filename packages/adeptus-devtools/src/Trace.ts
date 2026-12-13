@@ -4,7 +4,7 @@ import { constVoid } from "effect/Function"
 import { uncovered, type TraceGap } from "./TraceGaps"
 import { formatMs, parseReadableKey } from "./TraceLabels"
 import {
-  actionTone, drawDetails, loadTone, navigationTone, optimisticTone, phaseTitle, resourceDetails,
+  actionTone, drawDetails, httpDetails, loadTone, navigationTone, optimisticTone, phaseTitle, querySource, resourceDetails,
   resourceKind, resourceTone, screenTitle, streamDetails, transportDetails, type Kind, type Tone,
 } from "./TraceDetails"
 
@@ -70,6 +70,7 @@ const loadFields = (end: typeof Journal.LoaderEnded.Type, relMs: number, start?:
   return {
     kind: "load", label: end.route, key: end.key, route: end.route, tone: loadTone[end.outcome],
     chips: [chip("loader"), chip(parseReadableKey(end.key).name),
+      ...Option.toArray(Option.fromUndefinedOr(end.fetchStatus)).map(code => chip(`Fetch ${code}`)),
       ...Option.toArray(simulation).map(ms => chip(`${formatMs(ms)} simulated`))],
     startMs: Bool.match(start !== undefined, {
       onTrue: () => relMs,
@@ -229,6 +230,12 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
           .filter(Predicate.isString).filter(Boolean).map(chip),
         durationMs: e.millis, barLabel: formatMs(e.millis),
       }),
+      HttpReadRecorded: e => {
+        const { title, origin, body, tone } = httpDetails(e)
+        add(`http-${spans.length}`, {
+          kind: "cache", label: title, route: e.route, tone, chips: [chip(origin), chip(body)],
+        })
+      },
       TransportRecorded: e => {
         const { title, tone, details, millis = 0 } = transportDetails(e)
         add(`transport-${e.scopeId}-${e.channelId}-${spans.length}`, {
@@ -239,7 +246,7 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
       },
       ResourceReadRecorded: e => add(`resource-${e.resource}-${spans.length}`, {
         kind: resourceKind(e), label: e.resource, route: e.route, tone: resourceTone[e.outcome],
-        chips: ["resource", ...resourceDetails(e), e.route].map(chip),
+        chips: ["resource", querySource(e.source), ...resourceDetails(e), e.route].map(chip),
         durationMs: e.millis, barLabel: durationOrOffset(e.millis),
       }),
       RenderPhaseRecorded: e => add(`phase-${e.seq}-${e.phase}-${e.at}-${spans.length}`, {

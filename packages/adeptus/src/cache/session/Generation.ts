@@ -17,7 +17,7 @@ import * as Mutations from "./Mutations"
 import * as Durable from "../Persistence"
 import { entryOf, touchedAt, withReads } from "./State"
 import * as Writes from "./Writes"
-import { transferOperation } from "../../core/journal/Operations"
+import { transferOperation } from "../../core/journal/OperationEnvelope"
 import { SessionInputs } from "./Inputs"
 
 // One session's cache, put together: its entries in memory (`Entries`) and what forgets

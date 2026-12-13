@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect } from "effect"
 import { type Journal, NavigationId, ScreenId } from "@adeptus/core"
+import { Store } from "@adeptus/core/advanced"
 import { expect, it, vi } from "vitest"
 import { Panel } from "../src"
 import { Kind } from "../src/Rows"
@@ -17,7 +18,7 @@ it("shows the published screen and explains which page key changed in the inspec
     panel.event({
       _tag: "ScreenIdentityRecorded", seq: 0, at: 4, navigation, reason: "key-changed",
       previousScreenId: ScreenId.make(2), screenId: ScreenId.make(3),
-      previousRoute: "monitor", nextRoute: "monitor", previousKey: "sat:aura", nextKey: "sat:terra",
+      previousRoute: "monitor", nextRoute: "monitor", previousKey: Store.DataKey.make("sat:aura"), nextKey: Store.DataKey.make("sat:terra"),
     })
     panel.event({ _tag: "NavigationEnded", seq: 2, at: 6, navigation, outcome: "committed", screen: "Ready" })
     yield* Effect.promise(() => vi.waitFor(() => {
@@ -129,7 +130,7 @@ it("refreshes Advisor and disconnected status without visiting the waterfall aga
     yield* Effect.promise(() => vi.waitFor(() => expect(shadow.querySelector(".lost-banner")).toBeNull()))
     expect(shadow.querySelector(".span-row")).toBe(row)
     expect(rebind).not.toHaveBeenCalled()
-    panel.event({ _tag: "LoaderEnded", seq: 3, at: 310, route: "city", key: "city", outcome: "success", millis: 300 })
+    panel.event({ _tag: "LoaderEnded", seq: 3, at: 310, route: "city", key: Store.DataKey.make("city"), outcome: "success", millis: 300 })
     yield* Effect.promise(() => vi.waitFor(() => {
       expect(shadow.querySelectorAll(".span-row")).toHaveLength(2)
       expect(shadow.querySelector(".advisor-drawer")?.textContent).toContain("city")
@@ -145,7 +146,7 @@ it("shows a deliberate omission without a failure badge and separates SSR work f
     }, { open: false, mode: "docked" })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
     const late = {
-      _tag: "LateEntrySettled", seq: 1, at: 107, key: "query:orbit/spectrum:{}", query: "orbit/spectrum", millis: 7,
+      _tag: "LateEntrySettled", seq: 1, at: 107, key: Store.DataKey.make("query:orbit/spectrum:{}"), query: "orbit/spectrum", millis: 7,
     } as const
     panel.event({ ...late, outcome: "omitted", reason: "no-store", serverMillis: 260 })
     yield* Effect.promise(() => vi.waitFor(() => {
@@ -191,7 +192,7 @@ it("shows every unattributed interval and the distinct steps of initial adoption
     })
     panel.event({
       _tag: "ResourceReadRecorded", seq: 0, at: 1100, navigation, route: "weather-city", query: "weather/air",
-      source: "network", resource: "air", millis: 10, outcome: "success", forced: true, storable: false, fiberId: 16,
+      source: "network", resource: "air", fetchStatus: 200, millis: 10, outcome: "success", forced: true, storable: false, fiberId: 16,
     })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
     yield* Effect.promise(() => vi.waitFor(() => {
@@ -211,7 +212,8 @@ it("shows every unattributed interval and the distinct steps of initial adoption
     }))
     const resource = Array.from(shadow.querySelectorAll<HTMLElement>(".span-row"))
       .find((row) => row.querySelector(".span-name")?.textContent === "air")
-    expect(resource?.textContent).toContain("network")
+    expect(resource?.textContent).toContain("query producer")
+    expect(resource?.textContent).toContain("Fetch 200")
     expect(resource?.textContent).toContain("no-store")
     resource?.click()
     yield* Effect.promise(() => vi.waitFor(() => {
@@ -233,7 +235,7 @@ it("keeps measured delay, render counters and navigation headers visible togethe
     const navigation = NavigationId.make(2)
     panel.event({ _tag: "NavigationStarted", seq: 1, at: 100, navigation, href: "/city/lima", kind: "push", by: "user" })
     panel.event({
-      _tag: "LoaderEnded", seq: 2, at: 340, route: "weather-city", key: "city", outcome: "success",
+      _tag: "LoaderEnded", seq: 2, at: 340, route: "weather-city", key: Store.DataKey.make("city"), outcome: "success",
       millis: 240, simulatedMillis: 180,
       simulatedWaits: [{ ruleId: "city-latency", kind: "delay", millis: 180 }],
     })
@@ -303,4 +305,36 @@ it("folds adjacent DOM work, reveals search hits and preserves the unfiltered se
     button(".fold-all").click()
     yield* wait(() => expect(shadow.querySelector(".span-row")).toBeNull())
     expect(shadow.querySelector(".draw-value")?.textContent).toBe("291")
+  }))))
+
+it("shows the response delivered by Fetch separately from the matched origin and representation", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const panel = yield* Panel.mount(document, {
+      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+    }, { open: true, mode: "popout" })
+    const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+    const read: typeof Journal.HttpReadRecorded.Type = {
+      _tag: "HttpReadRecorded", at: 1, seq: 0, route: "lab", cacheLayer: "browser",
+      fetchStatus: 200, originStatus: 304, representation: "reused",
+    }
+    panel.event(read)
+    panel.event({ ...read, at: 4000, originStatus: null, representation: "unobserved" })
+    yield* Effect.promise(() => vi.waitFor(() => {
+      const rows = shadow.querySelectorAll(".span-row")
+      expect(rows).toHaveLength(2)
+      expect(rows[0].textContent).toContain("Fetch 200")
+      expect(rows[0].textContent).toContain("Origin 304")
+      expect(rows[1].textContent).toContain("Origin unobserved")
+      expect(shadow.querySelector(".grp-ms")).toBeNull()
+    }))
+    shadow.querySelector<HTMLButtonElement>(".span-row")!.click()
+    yield* Effect.promise(() => vi.waitFor(() => {
+      const fields = Object.fromEntries(Array.from(shadow.querySelectorAll(".kv-grid .kv-k"), (label) => [
+        label.textContent, label.nextElementSibling?.textContent,
+      ]))
+      expect(fields).toMatchObject({
+        "HTTP cache": "browser", "Fetch status": "200", "origin status": "304", representation: "reused",
+      })
+      expect(shadow.querySelector(".measurement-scope")?.textContent).toContain("independently observed")
+    }))
   }))))

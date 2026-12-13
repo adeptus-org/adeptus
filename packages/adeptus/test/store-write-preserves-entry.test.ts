@@ -30,7 +30,7 @@ it("a write waiting on its version keeps the schema a read installed meanwhile",
   yield* Deferred.await(inside)
   // Installs the key's schema and starts a load that never answers.
   const reader = yield* Effect.forkChild(
-    store.read("counter", { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.never }),
+    store.read(counter.name, { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.never }),
     { startImmediately: true },
   )
   yield* Deferred.succeed(release, undefined)

@@ -3,6 +3,7 @@ import type { Journal } from "@adeptus/core"
 import { Page } from "@adeptus/core/web"
 import { addRule, choices, linked, ruleLabel, sameRule, type Policy, type Rule } from "../RecordingPolicy"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
+import { operationLabels } from "./OperationLabels"
 import { htmlElement } from "./DomTargets"
 import { selectTimelineEntry } from "./TimelineNotices"
 
@@ -143,25 +144,17 @@ export const eventActions = (
             ui.el(
               "div",
               { class: "causal-steps" },
-              ...connected.map((row) => {
-                const raw = row.raw
-                const detail = Option.match(
-                  Option.liftPredicate(raw, (e) => "_tag" in e),
-                  {
-                    onNone: () => "",
-                    onSome: (e) => [e.parentIds?.join(", "), e.operationId].filter(Boolean).join(" → "),
-                  },
-                )
+              ...operationLabels(connected).map(({ row, full, short }) => {
                 return ui.el(
                   "button",
                   {
                     type: "button",
-                    title: [linkLabel(row),row.row.title, detail].join(" · "),
+                    title: [linkLabel(row), row.row.title, full].join(" · "),
                     "aria-pressed": String(row.raw === entry.raw),
                     on: { click: () => follow(row) },
                   },
-                  ui.el("span", {}, [row.row.title,row.row.badge].filter(Boolean).join(" · ")),
-                  ui.el("small", {}, [detail,linkLabel(row)].filter(Boolean).join("  /  ")),
+                  ui.el("span", {}, [row.row.title, row.row.badge].filter(Boolean).join(" · ")),
+                  ui.el("small", {}, [short, linkLabel(row)].filter(Boolean).join("  /  ")),
                 )
               }),
             ),

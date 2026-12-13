@@ -143,7 +143,7 @@ export const make = Effect.fnUntraced(function*() {
         Effect.andThen(Deferred.await(owner.ready), decideAttempt(request, id, attempt, initial)),
       )).pipe(Effect.onError((cause) => Effect.andThen(stopped(id)(Exit.failCause(cause)), Scope.close(attempt, Exit.failCause(cause)))))
       // The history can run these callbacks later, on another fiber.
-      const resume = journal.operations.resume(journal.operations.current())
+      const resume = journal.operations.resume(yield* journal.operations.current)
       /** A decision that draws nothing of its own: its attempt ends here. */
       const undrawn = (decided: Decision): Effect.Effect<Decision> =>
         Effect.as(Effect.andThen(ended(id, "cancelled"), Scope.close(attempt, Exit.interrupt())), decided)

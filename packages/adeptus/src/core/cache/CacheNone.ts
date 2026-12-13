@@ -2,7 +2,7 @@ import { Clock, Effect, MutableRef, Option, PubSub, Schedule } from "effect"
 import type { Scope } from "effect"
 import type { CacheShape } from "./CachePort"
 import { generation, IDLE_MILLIS } from "./CacheNoneSession"
-import { carryOperation } from "../journal/Operations"
+import { carryOperation } from "../journal/OperationEnvelope"
 import type { ExpiryBatch } from "./CacheContract"
 
 /**

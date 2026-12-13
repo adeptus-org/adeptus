@@ -29,6 +29,18 @@ export const app = WebRouter.define({
 })
 ```
 
+### How loaders share data
+
+Omit `key` when defining a loader. Adeptus derives the cache entry from the data source.
+
+- A page with an Effect loader uses its route ID, pathname and search string. The URL fragment has no effect.
+- A layout with an Effect loader uses its route ID and matched path prefix. Navigating between children or changing the search string reuses the layout entry.
+- A `Route.query` loader uses the query name and its schema-encoded arguments in canonical order. Two routes reading the same query with the same arguments share one entry. TypeScript rejects a separate route `key` here.
+
+An Effect loader can override `key` when the URL and the data vary independently. For example, a page can ignore `?tab=` if the tab only changes presentation. Include every input that changes the data. Routes that share an entry must also share its data contract.
+
+Low-level `Store.read` calls in `@adeptus/core/advanced` take a `DataKey`. For a query, get it with `yield* query.keyOfEffect(args)`. Route definitions need no conversion.
+
 ## Local component state
 
 Declare a component once at module scope. Each occurrence gets its own model, even when two siblings receive identical props.
@@ -54,6 +66,28 @@ const Counters = Page.component({ uses: {} }, (_props, _services, ui) =>
 Within a mounted parent, the renderer matches the component definition and its place in the template. An empty `ui.when` keeps the places after it stable. In a changing list, give each row a stable key, as in `cities.map(city => Counter(ui, { key: city.slug }))`. Keys are unique among siblings and belong to the renderer. Changing a key starts a fresh mount. Removing a row discards its state, even if the same key returns later.
 
 Keep the initializer pure and deterministic. Server rendering and hydration initialize separately. Use `Page.ref` for resources that need a browser element and cleanup.
+
+### Own an imperative object for one element
+
+Use `Page.elementResource` when a ref needs to share its acquired value with subsequent draws or a sibling's event handler. Allocate one handle per element in `state`. This example assumes an application function `mountMap(canvas)` that returns a map with `select`, `reset` and `destroy` methods.
+
+```ts
+const MapPanel = Page.component({
+  state: () => Page.elementResource<HTMLCanvasElement>()(canvas =>
+    Effect.acquireRelease(
+      Effect.sync(() => mountMap(canvas)),
+      map => Effect.sync(() => map.destroy()),
+    )),
+}, (props: { city: string }, _, ui) => {
+  const scene = ui.state.value
+  return ui.el("section", {},
+    ui.el("canvas", { ref: scene.bind(map => map.select(props.city)) }),
+    ui.el("button", { type: "button", on: { click: () => scene.use(map => map.reset()) } }, "Reset"),
+  )
+})
+```
+
+Acquisition runs on the client in the element's ref scope. An asynchronous acquisition receives the latest committed draw when ready. Later commits reuse the same object. `use` runs a synchronous command only while the resource is available. It drops early or late commands. Removing the element interrupts pending acquisition and closes the scope. [Órbita's map](../../examples/orbit/src/map.ts) shows a lazy import and keyed component lifetime.
 
 ## Server rendering and hydration
 
@@ -97,6 +131,8 @@ export const { handleRequest, dispose } = mount("/_data", HttpRouter.toWebHandle
 Export these beside `render` in the server entry. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
 
 When an API already exists, call `fromHttpApi(ctx, client.catalog.get({ params, responseMode: "decoded-and-response" }))` in the query fetcher. Map client failures to the query error schema. Use `freshness: "http"` to follow standard cache headers. A download can use a regular link to an `HttpRouter` or `HttpApiBuilder` endpoint.
+
+With a recording journal, `Query.endpoint` and `withFetchOptions` (including `fromHttpApi`) can supply `fetchStatus` on the producing loader or resource read. It records the status exposed by a single instrumented Fetch attempt, including an HTTP error before decoding. A cache hit, nested query, aborted request without a response or multiple attempts supply no status for the outer read. This observation leaves freshness, request headers and cancellation unchanged.
 
 `routerPlugin()` reserves `/api` and `/_data` before static assets, including paths ending in `.pdf` or `.json`. Set `apiPrefixes` to replace that list. Set `ssr: false` to serve documents through the Vite SPA fallback. The plugin retires services after their last response completes on reload or shutdown. Other hosts should call `dispose()` when shutting down.
 

@@ -25,7 +25,7 @@ const messageSum = Option.makeReducer(Num.ReducerSum)
  * query restores the reader's place. Only record departures from defaults. */
 export const timelineModel = (groups: ReturnType<typeof visibleGroups>, options: TimelineOptions) => {
   const { searching, collapsedGroups } = options
-  const shared = groups.filter((group) => !group.live).reduce((max, g) => Math.max(max, g.endAt - g.startAt), 0)
+  const shared = groups.filter((group) => !group.independent).reduce((max, g) => Math.max(max, g.endAt - g.startAt), 0)
   const keyFor = Bool.match(searching, {
     onTrue: () => (key: string) => `search:${key}`,
     onFalse: () => (key: string) => key,
@@ -44,11 +44,11 @@ export const timelineModel = (groups: ReturnType<typeof visibleGroups>, options:
           const key = keyFor(`${branch.key}:${compact}`)
           return { ...branch, key, compact, closed: compact !== collapsedGroups.has(key) }
         })
-        const scale = Bool.match(options.sharedScale && !grp.live, { onTrue: () => shared, onFalse: () => collapsed.totalMs })
+        const scale = Bool.match(options.sharedScale && !grp.independent, { onTrue: () => shared, onFalse: () => collapsed.totalMs })
         return Option.some({ branches, gaps: collapsed.gaps, scale, ticks: rulerTicks(scale) })
       },
     })
-    const messages = Bool.match(grp.live, {
+    const messages = Bool.match(grp.independent, {
       onTrue: () => messageSum.combineAll(Iterable.map(raw, windowMessages)),
       onFalse: () => messageSum.initialValue,
     })

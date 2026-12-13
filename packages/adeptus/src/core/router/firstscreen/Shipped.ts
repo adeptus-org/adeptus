@@ -1,7 +1,7 @@
 import { Boolean as Bool, Context, Effect, Layer, Match, Option } from "effect"
 import type { Stream } from "effect"
 import { JournalWriter } from "../../journal/Writer"
-import type { InitialDatum, ReceivedLate, ShippedEntry } from "../../ServerPayload"
+import type { InitialDatum, ReceivedLate, ServerPayload, ShippedEntry } from "../../ServerPayload"
 import { fromPorts } from "../../store/Store"
 import * as Adoption from "./Adoption"
 import { firstRead, missing, type LateDecision } from "./Arrival"
@@ -19,7 +19,7 @@ export interface Hydrate {
   readonly render?: string
   /** Entries the server is still loading, sent later in `late`: the screen waits for
    * them instead of asking for them, until `late` ends. */
-  readonly pending?: ReadonlyArray<{ readonly key: string; readonly query: string }>
+  readonly pending?: ServerPayload["pending"]
   /** Each with when it arrived, if the page said: from when the router took it otherwise. */
   readonly late?: Stream.Stream<ReceivedLate>
   /** The `no-store` answers the server drew the first screen with

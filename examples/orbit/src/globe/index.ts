@@ -16,8 +16,6 @@ interface Options {
   readonly vehicles: Vehicles
   readonly selected: Satellite
   readonly onSelect: (id: Satellite) => void
-  readonly paused?: boolean
-  readonly paths?: boolean
 }
 
 const start = { yaw: 0.12, pitch: 0.36, scale: 1 }
@@ -34,8 +32,8 @@ export const mountGlobe = (canvas: HTMLCanvasElement, options: Options): Globe =
   const { signal } = controls
   let view = { ...start }
   let selected = options.selected
-  let paused = options.paused ?? false
-  let paths = options.paths ?? true
+  let paused = false
+  let paths = true
   let width = 0
   let height = 0
   let ratio = 1

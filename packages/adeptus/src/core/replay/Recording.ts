@@ -1,4 +1,5 @@
 import { Array as Arr, Match, Option, Schema } from "effect"
+import type { DataKey } from "../Ids"
 import { RouterEvent } from "../journal/Event"
 import type { RecordedAnswer } from "./Answers"
 
@@ -37,7 +38,7 @@ export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
 
 /** What each loader answered, by key, in the order it answered. */
 export const answersOf = (recording: Recording): ReadonlyMap<string, ReadonlyArray<RecordedAnswer>> => {
-  const byKey = new Map<string, Array<RecordedAnswer>>()
+  const byKey = new Map<DataKey, Array<RecordedAnswer>>()
   for (const event of recording.events) {
     if (event._tag !== "LoaderEnded") continue
     const answers = byKey.get(event.key) ?? []
@@ -71,6 +72,7 @@ export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<strin
       RouterPhaseRecorded: (e) => `router ${e.phase}${e.label ? " " + e.label : ""}`,
       ResourceReadRecorded: (e) => `resource ${e.route} ${e.resource} ${e.source} ${e.outcome}`,
       ScreenIdentityRecorded: (e) => `screen ${e.reason} ${e.previousScreenId} -> ${e.screenId}`,
+      HttpReadRecorded: (e) => `http ${e.route} ${e.cacheLayer} ${e.fetchStatus} ${e.representation}`,
       TransportRecorded: (e) => `transport ${e.route} ${e.transport} ${e.phase}`,
       RenderPhaseRecorded: (e) => `phase ${e.phase} ${e.label}`,
     }))

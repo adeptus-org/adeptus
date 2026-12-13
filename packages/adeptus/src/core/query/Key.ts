@@ -1,5 +1,6 @@
 import { Array as Arr, Boolean as Bool, Effect, Exit, Match, Option, Order, Predicate, Schema } from "effect"
 import { synchronousExit } from "../effect/synchronous"
+import { DataKey } from "../Ids"
 import { InvalidQueryArgs } from "../errors"
 import type { Metadata } from "./Types"
 
@@ -56,18 +57,18 @@ export const queryNameOfKey = (key: string): Option.Option<string> => {
  * and written canonically. What every reader of an entry uses, a route or `get`. Fails
  * with `InvalidQueryArgs` when they do not encode: they name no entry, and nothing
  * may fall back to another (the query's own tag would be every entry of it). */
-export const entryKey = (definition: Metadata, args: unknown): Effect.Effect<string, InvalidQueryArgs> =>
+export const entryKey = (definition: Metadata, args: unknown): Effect.Effect<DataKey, InvalidQueryArgs> =>
   Schema.encodeUnknownEffect(Schema.toCodecJson(definition.args))(args).pipe(
     Effect.mapError((error) => new InvalidQueryArgs({ query: definition.name, issue: error.message })),
     Effect.flatMap((encoded) =>
       Option.match(canonical(encoded), {
         onNone: () => Effect.fail(new InvalidQueryArgs({ query: definition.name, issue: "not JSON" })),
-        onSome: (text) => Effect.succeed(`${tagOf(definition.name)}:${text}`),
+        onSome: (text) => Effect.succeed(DataKey.make(`${tagOf(definition.name)}:${text}`)),
       })
     ),
   )
 
 /** The synchronous adapter returns null if the arguments are invalid or encoding
  * suspends. entryKey exposes the full effectful contract. */
-export const keyOf = (definition: Metadata, args: unknown): string | null =>
-  Exit.match(synchronousExit(entryKey(definition, args)), { onSuccess: (key): string | null => key, onFailure: () => null })
+export const keyOf = (definition: Metadata, args: unknown): DataKey | null =>
+  Exit.match(synchronousExit(entryKey(definition, args)), { onSuccess: (key): DataKey | null => key, onFailure: () => null })

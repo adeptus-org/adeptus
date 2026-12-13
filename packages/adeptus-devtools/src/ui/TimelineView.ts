@@ -286,7 +286,7 @@ const Waterfall = Page.component(
                     messageCount(n),
                     ui.when(grp.visible.length < grp.items.length, () => ui.text(" · channel total")),
                   )),
-                  ui.when(!grp.live, () => ui.el(
+                  ui.when(!grp.independent, () => ui.el(
                     "span",
                     { class: "grp-ms", title: "From operation start to completion, excluding later activity" },
                     Option.match(Option.fromUndefinedOr(timing.elapsed), { onNone: () => "—", onSome: timeLabel }),

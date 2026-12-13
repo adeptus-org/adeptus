@@ -1,4 +1,5 @@
 import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Fiber, FiberMap, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
+import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
 import { IncompatibleLoadFailure } from "../cache/CacheContract"
 
@@ -22,19 +23,19 @@ export const BeforeRefresh = Context.Reference<Option.Option<WeakSet<Fiber.Fiber
 /** The loads of one session. */
 export interface LoadSession {
   /** The load of the key in flight, if one is. */
-  readonly inFlight: (key: string) => Effect.Effect<Option.Option<Fiber.Fiber<Landed, unknown>>>
+  readonly inFlight: (key: DataKey) => Effect.Effect<Option.Option<Fiber.Fiber<Landed, unknown>>>
   /** Whether a load of the key is in flight, as it is now. */
-  readonly loading: (key: string) => boolean
+  readonly loading: (key: DataKey) => boolean
   /** How many loads run now, those replaced still ending included. */
   readonly size: () => number
   /** Producers already running when a refresh begins, even if another reader joins later. */
   readonly pending: () => WeakSet<Fiber.Fiber<unknown, unknown>>
   /** Starts the load of a key, in place of one in flight: `begin` runs first, in the
    * same step that makes the load the key's, and its result is the load's input. */
-  readonly start: <A>(key: string, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) => Effect.Effect<Fiber.Fiber<Landed, unknown>>
+  readonly start: <A>(key: DataKey, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) => Effect.Effect<Fiber.Fiber<Landed, unknown>>
   /** Waits for a key's load. One replaced by a forced read is followed to the load
    * that replaced it. */
-  readonly await: (key: string, fiber: Fiber.Fiber<Landed, unknown>, failureOwner: object | undefined) => Effect.Effect<Landed, unknown>
+  readonly await: (key: DataKey, fiber: Fiber.Fiber<Landed, unknown>, failureOwner: object | undefined) => Effect.Effect<Landed, unknown>
   /** Ends every load in flight, and waits for each to end, its finalizers included:
    * again, until none is left, also one a load's finalizer started as it ended. */
   readonly interruptAll: Effect.Effect<void>
@@ -42,7 +43,7 @@ export interface LoadSession {
 
 /** The loads of one session, for as long as the scope lasts: closing it ends them. */
 export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.gen(function*() {
-  const loads = yield* FiberMap.make<string, Landed, unknown>()
+  const loads = yield* FiberMap.make<DataKey, Landed, unknown>()
   const failureOwners = new WeakMap<Fiber.Fiber<Landed, unknown>, object>()
   // Every load still running, also one another load of its key replaced, which the
   // map no longer names but may still be running its finalizers. The set lets go of
@@ -54,7 +55,7 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
   const endingLoads = MutableRef.make(0)
 
   const start = Effect.fnUntraced(
-    function*<A>(key: string, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) {
+    function*<A>(key: DataKey, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) {
       const registered = yield* Deferred.make<void>()
       const begun = yield* begin
       // The loader can wake another fiber as its very first instruction. Publish
@@ -70,7 +71,7 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
     Effect.uninterruptible,
   )
 
-  const awaitLoad = (key: string, fiber: Fiber.Fiber<Landed, unknown>, failureOwner: object | undefined): Effect.Effect<Landed, unknown> =>
+  const awaitLoad = (key: DataKey, fiber: Fiber.Fiber<Landed, unknown>, failureOwner: object | undefined): Effect.Effect<Landed, unknown> =>
     Effect.flatMap(Fiber.await(fiber), (exit) =>
       Bool.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
         onFalse: () =>

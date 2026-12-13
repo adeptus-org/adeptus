@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { RouteId } from "./Ids"
+import { DataKey, RouteId } from "./Ids"
 import { OmissionReason, RouterEvent } from "./journal/Event"
 import { Lifetime } from "./store/Store"
 
@@ -14,7 +14,7 @@ import { Lifetime } from "./store/Store"
  * (`ServerPayload.render`), so one from another render is never adopted.
  */
 export const ShippedEntry = Schema.Struct({
-  key: Schema.String,
+  key: DataKey,
   query: Schema.String,
   /** How much longer it is fresh, and may be drawn at all, from when the server sent
    * it: the response's own timing (an HTTP `max-age`, say), not the query's default. */
@@ -47,7 +47,7 @@ export type ShippedEntry = typeof ShippedEntry.Type
  * query returns what its user may see.
  */
 export const InitialDatum = Schema.Struct({
-  key: Schema.String,
+  key: DataKey,
   query: Schema.String,
   value: Schema.Unknown,
   /** Whether its response let anybody keep it (absent: `no-store`): what the page's
@@ -90,7 +90,7 @@ export const ServerPayload = Schema.Struct({
   /** The entries the server is still loading for this screen (its resources that are
    * queries). Each late frame supplies an answer or signals an omission, so
    * the client can start its read without waiting for unrelated resources. */
-  pending: Schema.Array(Schema.Struct({ key: Schema.String, query: Schema.String })),
+  pending: Schema.Array(Schema.Struct({ key: DataKey, query: Schema.String })),
   /** The `no-store` answers the drawn screen was rendered with (`InitialDatum`): for
    * the first decision of this document only, taken by one router at most. A payload
    * without them is still one. */

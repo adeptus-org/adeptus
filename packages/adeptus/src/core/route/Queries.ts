@@ -1,4 +1,5 @@
 import { Effect, Option, Result } from "effect"
+import type { DataKey } from "../Ids"
 import type { InvalidQueryArgs } from "../errors"
 import * as Query from "../query/Query"
 import { isRouteQuery } from "../query/RouteQuery"
@@ -33,12 +34,12 @@ export const make = (spec: Pick<ErasedSpec, "load">) => {
   // A match owns its descriptor and encoded key, including effectful argument codecs.
   // Invalid arguments remember their failure too: no subsequent cache lookup can
   // turn the address's display name into a query entry.
-  const resolved = new WeakMap<AnyRouteQuery, Result.Result<string, InvalidQueryArgs>>()
+  const resolved = new WeakMap<AnyRouteQuery, Result.Result<DataKey, InvalidQueryArgs>>()
   /** The entry's key as it was prepared, if it was. */
-  const prepared = (query: AnyRouteQuery): Option.Option<Result.Result<string, InvalidQueryArgs>> =>
+  const prepared = (query: AnyRouteQuery): Option.Option<Result.Result<DataKey, InvalidQueryArgs>> =>
     Option.fromUndefinedOr(resolved.get(query))
   /** The entry's key: as it was prepared, or encoded now. */
-  const encodedKey = (query: AnyRouteQuery): Effect.Effect<string, InvalidQueryArgs> =>
+  const encodedKey = (query: AnyRouteQuery): Effect.Effect<DataKey, InvalidQueryArgs> =>
     Option.match(prepared(query), {
       onNone: () => Query.entryKey(query.source.definition, query.args),
       onSome: Effect.fromResult,

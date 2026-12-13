@@ -106,7 +106,7 @@ it("a suspended private decode cannot revoke a stored value after its last conse
 it("drops a buffered frame when the initial screen never binds its resource", () =>
   Effect.runPromise(Effect.gen(function*() {
     const shipped = yield* Shipped.make()
-    const key = "unbound"
+    const key = Store.DataKey.make("unbound")
     const query = "test/unbound"
     yield* shipped.reserve(key, query)
     yield* shipped.arrive(key, {
@@ -164,7 +164,7 @@ it("both readers refuse an entry if a newer value is written while decoding", ()
 it("shares a shipped failure only with matching error contracts and assigns each reader its own route id", () =>
   Effect.runPromise(Effect.gen(function*() {
     const name = "test/shared-late/failure"
-    const key = "shared"
+    const key = Store.DataKey.make("shared")
     const decoding = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
     const error = Schema.String.pipe(Schema.decodeTo(Schema.String, {

@@ -1,8 +1,8 @@
 import { Context, Effect, FiberSet, Layer, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
 import { Navigation } from "../../Navigation"
-import type { ScreenId } from "../../Ids"
-import { operationOf } from "../../journal/Operations"
+import { DataKey, ScreenId } from "../../Ids"
+import { operationOf } from "../../journal/OperationEnvelope"
 import { JournalWriter } from "../../journal/Writer"
 import { fromPorts } from "../../store/Store"
 import { boundResource } from "../../query/RouteQuery"
@@ -39,7 +39,7 @@ export const make = Effect.fnUntraced(function*() {
   /** A part of the screen as a key's new value leaves it: its data, if the key is
    * its own (its resources then follow from the data, bound again), and each of its
    * resources that reads the key. None if nothing of it changed. */
-  const told = <P extends Part>(part: P, key: string, data: unknown, raw: unknown, plans: ReadonlyMap<object, BindingUpdate>) => {
+  const told = <P extends Part>(part: P, key: DataKey, data: unknown, raw: unknown, plans: ReadonlyMap<object, BindingUpdate>) => {
     const owner = mounted.get(part.params)
     const arrived = Array.from(owner?.resources ?? [])
       .filter(([name, entry]) =>
@@ -55,7 +55,7 @@ export const make = Effect.fnUntraced(function*() {
     return Option.map(Option.liftPredicate({ ...part, resources }, () => arrived.length > 0), (part) => ({ part, jobs: [] }))
   }
 
-  const onChange = Effect.fn("Router.onChange")(function*(key: string) {
+  const onChange = Effect.fn("Router.onChange")(function*(key: DataKey) {
     for (const held of Option.toArray(store.peek(key))) {
       // What the screen shows of it: with the optimistic changes still pending over this
       // very value, which a screen just drawn catches up with too.
@@ -86,7 +86,7 @@ export const make = Effect.fnUntraced(function*() {
   }, Effect.scoped)
   // An asynchronous argument encoder for one key must not block subsequent writes
   // (including a newer value for that key). Screen work starts immediately.
-  const followChange = (key: string) => FiberSet.run(screenFibers, onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
+  const followChange = (key: DataKey) => FiberSet.run(screenFibers, onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
   /** Tells a screen just committed of what its keys hold now: its data, its layouts'
    * and its resources'. A key that did not change since it was read changes nothing. */
   const catchUp = (screen: ScreenData) => {
@@ -95,7 +95,8 @@ export const make = Effect.fnUntraced(function*() {
     return Effect.forEach(keys, followChange, { discard: true })
   }
   const changes = yield* store.changes
-  yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(PubSub.take(changes), (key) => Effect.andThen(arrived(key), followChange(key))))), scope)
+  const changed = Effect.map(PubSub.take(changes), (name) => DataKey.make(name))
+  yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(changed, (key) => Effect.andThen(arrived(key), followChange(key))))), scope)
   yield* store.retainWhile(visibleKey)
 
   return { catchUp }

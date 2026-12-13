@@ -19,6 +19,11 @@ import { Schema } from "effect"
 export const RouteId = Schema.String
 export type RouteId = typeof RouteId.Type
 
+/** The serializable name of a data entry. Routes and queries derive it.
+ * A CacheKey additionally carries the contract needed to mutate the entry. */
+export const DataKey = Schema.String.pipe(Schema.brand("DataKey"))
+export type DataKey = typeof DataKey.Type
+
 /**
  * A screen the router shows: another for each screen drawn, the later the greater,
  * and the same while one is updated in place (its data loaded again, its query

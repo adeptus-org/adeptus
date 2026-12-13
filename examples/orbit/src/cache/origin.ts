@@ -1,5 +1,7 @@
 import { Boolean as Bool, Match, Option } from "effect"
-import { policies, type Language, type Operation, type Policy, type Report, type Sample } from "./catalog"
+import { issuedHeader, policies, type Operation, type Receipt, type Report, type Sample } from "./catalog"
+
+export type Probe = Pick<Receipt, "policy" | "language" | "target"> & { readonly attempt: Option.Option<string> }
 
 export type Validators = { readonly tag?: string; readonly modified?: string }
 export interface Reply<Status extends number = 200 | 304 | 503> {
@@ -22,7 +24,17 @@ const unchanged = (validators: Validators, headers: Record<string, string>, ambi
   })
 
 export const createOrigin = (id: string, created: number) => {
-  let report: Report = { id, version: 1, failed: false, reads: 0, last: null }
+  let report: Report = { id, version: 1, failed: false, reads: 0, receipt: null }
+  // Keep independent receipts for interleaved foreground and background reads.
+  // Eviction loses evidence, never assigns another request's response.
+  let receipts: ReadonlyArray<{ key: string; receipt: Receipt }> = []
+  const observe = (attempt: Option.Option<string>): Report => ({
+    ...report,
+    receipt: Option.match(attempt, {
+      onNone: () => null,
+      onSome: (key) => receipts.find((item) => item.key === key)?.receipt ?? null,
+    }),
+  })
   const start = Math.floor(created / 1000) * 1000 - 120_000
   let modified = start
   let ambiguous = false
@@ -43,7 +55,8 @@ export const createOrigin = (id: string, created: number) => {
     return report
   }
 
-  const read = (policy: Policy, language: typeof Language.Type, validators: Validators, now: number): Reply => {
+  const read = ({ policy, language, target, attempt }: Probe, validators: Validators, now: number): Reply => {
+    const ordinal = report.reads + 1
     const frozen = policy === "immutable"
     const version = frozen ? 1 : report.version
     const locale = policy === "vary" ? language : "es"
@@ -69,17 +82,30 @@ export const createOrigin = (id: string, created: number) => {
       ),
       Match.orElse((): Reply => ({
         status: 200,
-        headers,
+        // Only a fresh body gets a new marker. A 304 must preserve the one
+        // cached alongside the representation it validated.
+        headers: Bool.match(target === "browser", {
+          onTrue: () => ({ ...headers, [issuedHeader]: String(ordinal) }),
+          onFalse: () => headers,
+        }),
         body: { version, station: locale === "en" ? "North station" : "Estación norte", signal: -72 + (version % 11) },
       })),
     )
-    report = {
-      ...report,
-      reads: report.reads + 1,
-      last: { policy, status: reply.status, tag: validators.tag ?? "", modified: validators.modified ?? "" },
+    report = { ...report, reads: ordinal }
+    for (const key of Option.toArray(attempt)) {
+      const receipt = {
+        read: ordinal,
+        target,
+        policy,
+        language,
+        status: reply.status,
+        tag: validators.tag ?? "",
+        modified: validators.modified ?? "",
+      }
+      receipts = [{ key, receipt }, ...receipts].slice(0, 30)
     }
     return reply
   }
-  return { command, read, report: () => report }
+  return { command, read, observe, report: () => report }
 }
 export type Origin = ReturnType<typeof createOrigin>

@@ -1,4 +1,5 @@
 import { Array as Arr, Boolean as Bool, Clock, Context, Effect, MutableRef, Option, Ref } from "effect"
+import type { DataKey } from "../Ids"
 import * as Freshness from "../cache/Freshness"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { Fetch, Metadata } from "./Types"
@@ -69,7 +70,7 @@ const hearing = (): Hearing => ({
 })
 
 /** The loads of one read of `key`, each attempt heard by itself. */
-export const timedLoad = (key: string, timing: LoadTiming): TimedLoad => {
+export const timedLoad = (key: DataKey, timing: LoadTiming): TimedLoad => {
   const latest = MutableRef.make(hearing())
   const freshness = (heard: Hearing) => {
     const said = MutableRef.get(heard.said)

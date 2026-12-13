@@ -3,7 +3,7 @@ import { KeyValueStore } from "effect/persistence"
 import { expect, expectTypeOf, it } from "vite-plus/test"
 import { Journal, Query, Route, Router, type ErrorOf } from "../src"
 import { Navigation } from "../src/advanced"
-import { RunId } from "../src/core/Ids"
+import { DataKey, RunId } from "../src/core/Ids"
 import { ServerPayload, ServerRouter, serializePayload } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { memoryCache, storeLayer } from "./support/defaults"
@@ -67,16 +67,18 @@ it("uses the public error codec for domain failures and sends redirects as HTTP"
 
 it("keeps app values, private keys, service names and trace fields out of an SSR timeline", () => {
   const secret = "private-value"
+  const privateKey = DataKey.make(secret)
+  const publicKey = DataKey.make("public")
   const fields = { route: "page", at: 1, traceId: secret, spanId: secret, operationId: secret, parentIds: [secret + "-parent"] }
   const text = serializePayload({
     href: "/", identity: "", status: 200, screen: "Ready", rendered: true, routeId: "page",
-    render: "r", entries: [], pending: [{ key: "public", query: "detail" }],
+    render: "r", entries: [], pending: [{ key: publicKey, query: "detail" }],
     journal: [
-      { ...fields, seq: 1, _tag: "LoaderStarted", key: secret },
-      { ...fields, seq: 2, _tag: "LoaderEnded", key: secret, data: secret, outcome: "success", millis: 42 },
+      { ...fields, seq: 1, _tag: "LoaderStarted", key: privateKey },
+      { ...fields, seq: 2, _tag: "LoaderEnded", key: privateKey, data: secret, outcome: "success", millis: 42 },
       { ...fields, seq: 3, _tag: "ScopeChanged", action: "opened", services: [secret] },
       { ...fields, seq: 4, _tag: "GuardEvaluated", href: "/", outcome: "redirect", target: secret },
-      { ...fields, seq: 5, _tag: "CacheHit", stale: false, key: "public" },
+      { ...fields, seq: 5, _tag: "CacheHit", stale: false, key: publicKey },
       { ...fields, seq: 6, _tag: "ActionRun", run: RunId.make(1), status: "pending", intent: "save", href: "/", fields: { password: secret } },
     ],
   })

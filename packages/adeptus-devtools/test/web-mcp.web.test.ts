@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Match, Option } from "effect"
 import { Journal, NavigationId, RouteId, ScreenId } from "@adeptus/core"
+import { Store } from "@adeptus/core/advanced"
 import { Dom } from "@adeptus/core/web"
 import { describe, expect, it, vi } from "vitest"
 import * as Devtools from "../src/Devtools"
@@ -23,7 +24,7 @@ const record = (journal: Journal.RouterJournal) => {
     by: "user", kind: "push", navigation: NavigationId.make(1),
   })
   journal.record({
-    _tag: "LoaderEnded", at: 2, seq: 2, route: RouteId.make("account"), key: "query:secret",
+    _tag: "LoaderEnded", at: 2, seq: 2, route: RouteId.make("account"), key: Store.DataKey.make("query:secret"),
     outcome: "failure", millis: 1, cause: [{ kind: "fail", tag: "Secret", message: "Alice" }],
   })
 }
@@ -64,7 +65,7 @@ describe("WebMCP", () => {
       Object.defineProperty(owner, "modelContext", { value: host })
       const journal = yield* WebMcp.makeJournal(owner)
       const route = "account"
-      const key = "private-input"
+      const key = Store.DataKey.make("private-input")
       const sample: typeof Journal.ScreenIdentityRecorded.Type = {
         _tag: "ScreenIdentityRecorded", seq: 0, at: 2, navigation: NavigationId.make(1),
         previousScreenId: ScreenId.make(1), screenId: ScreenId.make(2), reason: "initial",

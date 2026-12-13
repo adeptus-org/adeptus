@@ -1,5 +1,5 @@
 import { Array as Arr, Clock, Context, Effect, Exit, Fiber, Match, MutableHashSet, Option, Scope } from "effect"
-import type { RouteId, ScreenId } from "../../core/Ids"
+import type { DataKey, RouteId, ScreenId } from "../../core/Ids"
 import * as Query from "../../core/query/Query"
 import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../../core/route/Route"
 import type { AnyRoute, AsLayout, Chain, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
@@ -215,11 +215,11 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const drawing: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
       // The resources that are queries start as soon as their route's data is here,
       // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
-      const started = new Map<string, Fiber.Fiber<Store.CacheRead, typeof LoadError.Type>>()
+      const started = new Map<DataKey, Fiber.Fiber<Store.CacheRead, typeof LoadError.Type>>()
       // The resource can finish while a slower layout is still loading. Time its
       // fiber, not the later join that writes the document.
       const clock = yield* Clock.Clock
-      const durations = new Map<string, number>()
+      const durations = new Map<DataKey, number>()
       // The read each level of a screen was decided with, by screen: the one drawn says
       // what each of its entries holds, for how long, and which nobody may keep.
       const readsOf = new Map<ScreenId, ReadonlyArray<LevelRead>>()
@@ -312,7 +312,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         const news = Arr.dedupeWith(keyed, sameKey).filter(({ key }) => !withBranch.has(key))
         // Answered already, and fresh as it was read: it goes with the screen. The rest
         // goes later, as its read ends.
-        const answered = (key: string) =>
+        const answered = (key: DataKey) =>
           Effect.flatMap(Clock.currentTimeMillis, (now) =>
             Effect.sync(() =>
               Option.flatMap(Option.flatMapNullishOr(Option.fromNullishOr(started.get(key)), (fiber) => fiber.pollUnsafe()), (exit) =>

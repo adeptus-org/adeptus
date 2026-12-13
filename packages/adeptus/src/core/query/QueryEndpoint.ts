@@ -1,4 +1,5 @@
 import { Boolean as Bool, Clock, Effect, Match, Schema } from "effect"
+import * as FetchStatus from "../inspector/FetchStatus"
 import { InvalidDeclaration } from "../errors"
 import { holdsRedacted } from "../redacted"
 import type { Fetcher, Source } from "./Types"
@@ -38,10 +39,11 @@ export function endpoint<Args, A, E, Acquire, Run>(
     fetch: Effect.fnUntraced(function*(args, ctx) {
       const encoded = yield* Schema.encodeEffect(argsJson)(args).pipe(Effect.mapError(onTransportError))
       const url = path + "?" + new URLSearchParams({ args: encoded })
+      const send = FetchStatus.observe(yield* Effect.context<never>(), fetch)
       const started = yield* Clock.currentTimeNanos
       const { response, body } = yield* Effect.tryPromise({
         try: async (signal) => {
-          const response = await fetch(url, {
+          const response = await send(url, {
             headers: { accept: "application/json" }, method: "GET", mode: "same-origin",
             credentials: "same-origin", redirect: "error", cache: ctx.cache, signal: AbortSignal.any([ctx.signal, signal]),
           })

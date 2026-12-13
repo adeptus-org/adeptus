@@ -1,4 +1,5 @@
 import { Boolean as Bool, Effect, HashMap, Layer, Ref, Schedule, Scope } from "effect"
+import { DataKey } from "../../core/Ids"
 import { retainedInputs, visibleReads } from "./Dependencies"
 import { SessionEntries } from "./Entries"
 import { SessionInputs } from "./Inputs"
@@ -24,7 +25,7 @@ const start = Effect.gen(function*() {
     // An entry stays while something of it is going on, it was used lately, or a
     // consumer still shows it.
     const stays = (key: string, active: ReadonlySet<string>) =>
-      readers.has(key) || busy.has(key) || loads().loading(key) ||
+      readers.has(key) || busy.has(key) || loads().loading(DataKey.make(key)) ||
       at - (access.get(key) ?? 0) < IDLE_MILLIS || retained(key) || active.has(key)
     const kept = yield* Ref.updateAndGet(state, (s) => {
       const active = retainedInputs(s, retained)

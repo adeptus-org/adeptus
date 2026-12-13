@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, MutableRef, Option, Predicate } from "effect"
 import { Navigation } from "../../Navigation"
-import type { ScreenId } from "../../Ids"
+import type { DataKey, ScreenId } from "../../Ids"
 import type { MountedRoute } from "../../route/Route"
 import { isRouteQuery } from "../../query/RouteQuery"
 import type { CacheRead, Codec, Lifetime } from "../../store/Store"
@@ -27,7 +27,7 @@ export type Retained = Pick<CacheRead, "data" | "storable" | "lifetime" | "at">
 /** What an entry kept of a screen, drawn again on a return to it: the page's data,
  * already stale, and its resources' values by the key each is read under now. */
 export interface Restored {
-  readonly key: string
+  readonly key: DataKey
   readonly answer: CacheRead
   readonly resources: ReadonlyMap<string, unknown>
 }
@@ -105,7 +105,7 @@ export const make = Effect.fnUntraced(function*() {
   })
 
   /** The page's data, kept if its route persists and the screen still shows it. */
-  const persistData = Effect.fn("Router.persistData")(function*(found: Found, url: URL, screenId: ScreenId, key: string, answer: Retained) {
+  const persistData = Effect.fn("Router.persistData")(function*(found: Found, url: URL, screenId: ScreenId, key: DataKey, answer: Retained) {
     const href = address(url)
     const shows = Option.exists(pageOf(now().screen), (page) => page.key === key && page.screenId === screenId)
     for (const schema of Option.toArray(Option.filter(persistedCodecOf(found, url), () => shows))) {

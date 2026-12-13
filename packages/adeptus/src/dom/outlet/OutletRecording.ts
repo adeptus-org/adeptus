@@ -1,6 +1,6 @@
 import { Boolean as Bool, type Clock } from "effect"
 import type { RouterEvent } from "../../core/journal/Event"
-import { operationOf } from "../../core/journal/Operations"
+import { operationOf } from "../../core/journal/OperationEnvelope"
 import type { RouterJournal } from "../../core/journal/Journal"
 import type { State } from "../../core/router/screen/State"
 

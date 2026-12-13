@@ -4,9 +4,13 @@ import type { Pass } from "./data"
 import { Fleet } from "./fleet"
 import { icon, utc } from "./graphics"
 import { OrbitLive } from "./live"
-import { MapPanel } from "./map"
+import { mapPanel } from "./map"
 import { monitor } from "./routes"
-import { Telemetry } from "./telemetry"
+import { telemetry } from "./telemetry"
+
+// Declare each panel once with its own stable server/client control id.
+const MapPanel = mapPanel("orbit-lines")
+const Telemetry = telemetry("monitor-metric")
 
 const Playback = Page.component(
   {

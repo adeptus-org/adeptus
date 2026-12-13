@@ -18,7 +18,7 @@ interface RefreshOptions {
   readonly keys?: ReadonlySet<string>
   readonly force: boolean
   readonly except?: ReadonlySet<string>
-  readonly batch?: Batch | undefined
+  readonly batch: Batch
 }
 
 /** What is on screen, loaded again behind what it shows. */
@@ -37,7 +37,7 @@ export const make = Effect.fnUntraced(function*() {
    * on purpose): the whole screen is always loaded so. */
   const refreshScreen = Effect.fn("Router.refreshScreen")(function*({ keys, force, except, batch }: RefreshOptions) {
     const forced = keys === undefined || force
-    const once = newRefresh(batch)
+    const once = yield* newRefresh(batch)
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
     const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]

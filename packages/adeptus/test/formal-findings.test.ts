@@ -5,7 +5,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { afterEach, expect, it } from "vitest"
 import { Route, Router } from "../src"
-import { Navigation, Renderer } from "../src/advanced"
+import { Navigation, Renderer, Store } from "../src/advanced"
 import * as Caches from "../src/cache"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
@@ -19,9 +19,10 @@ it("a read that joined a load in flight gets a load made after an expire", () =>
   const answer = yield* Deferred.make<string>()
   let loads = 0
   const load = Effect.suspend(() => ++loads === 1 ? Deferred.await(answer) : Effect.succeed("new title"))
-  const navigation = yield* Effect.forkChild(store.read("projects", { staleMillis: 60_000, force: false, load }))
+  const projects = Store.DataKey.make("projects")
+  const navigation = yield* Effect.forkChild(store.read(projects, { staleMillis: 60_000, force: false, load }))
   yield* Effect.yieldNow
-  yield* store.expire(["projects"])
+  yield* store.expire([projects])
   yield* Deferred.succeed(answer, "old title")
   expect(yield* Fiber.join(navigation)).toMatchObject({ data: "new title", source: "network" })
   expect(loads).toBe(2)
