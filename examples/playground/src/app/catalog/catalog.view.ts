@@ -1,6 +1,6 @@
 import { Effect } from "effect"
-import { LinkStatus } from "adeptus"
-import { Page } from "adeptus/web"
+import { LinkStatus } from "@adeptus/core"
+import { Page } from "@adeptus/core/web"
 import { project } from "../projects/routes"
 import { heading, projectArt } from "../ui/template"
 import { catalog } from "./routes"

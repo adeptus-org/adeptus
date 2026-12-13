@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { Effect, Match, Option, Schema } from "effect"
 import { describe, expect, it, vi } from "vitest"
-import { Inspector, NavigationId } from "adeptus"
-import { Dom } from "adeptus/web"
+import { Inspector, NavigationId } from "@adeptus/core"
+import { Dom } from "@adeptus/core/web"
 import { Devtools } from "../src"
 import * as Bridge from "../src/Bridge"
 import { BRIDGE_EVENTS } from "../src/BridgeProtocol"

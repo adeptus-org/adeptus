@@ -1,6 +1,6 @@
 # Adeptus documentation site
 
-This site is an application built with the local `adeptus` package. Each guide has a shareable URL and an HTML document that can be read before the browser starts JavaScript.
+This site is an application built with the local `@adeptus/core` package. Each guide has a shareable URL and an HTML document that can be read before the browser starts JavaScript.
 
 ## Run locally
 

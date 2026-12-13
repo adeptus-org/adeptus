@@ -1,4 +1,4 @@
-import { Route } from "adeptus"
+import { Route } from "@adeptus/core"
 import { InboxOf } from "./queries"
 
 /** The inbox of whoever is signed in (the panel switches Alice and Bob). Its query's

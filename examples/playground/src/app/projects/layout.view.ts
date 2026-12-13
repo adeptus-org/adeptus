@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { backLink, projectArt } from "../ui/template"
 import { project, projectEdit, projectLayout, projectOwner } from "./routes"
 

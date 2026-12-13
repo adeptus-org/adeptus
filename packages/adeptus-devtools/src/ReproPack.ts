@@ -1,6 +1,6 @@
 import { Boolean as Bool, DateTime, Effect, Match, Predicate, Schema } from "effect"
 import { identity } from "effect/Function"
-import { Inspector, Journal } from "adeptus"
+import { Inspector, Journal } from "@adeptus/core"
 
 const REDACTED_KEYS = new Set(["email", "token", "password", "passwd", "secret", "authorization", "apikey", "api_key", "cookie"])
 

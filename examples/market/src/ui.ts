@@ -1,7 +1,7 @@
 import { Effect } from "effect"
-import { LinkStatus } from "adeptus"
-import type { ErrorViewProps, ViewTools } from "adeptus/web"
-import { Page } from "adeptus/web"
+import { LinkStatus } from "@adeptus/core"
+import type { ErrorViewProps, ViewTools } from "@adeptus/core/web"
+import { Page } from "@adeptus/core/web"
 import type { MarketError } from "./market"
 import { catalog } from "./routes"
 

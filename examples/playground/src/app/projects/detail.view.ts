@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { SubmitStatus, Page } from "adeptus/web"
+import { SubmitStatus, Page } from "@adeptus/core/web"
 import { project } from "./routes"
 import type { ProjectSection } from "./routes"
 

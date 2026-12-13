@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 
 export interface CurveCapture {
   readonly temps: ReadonlyArray<number>

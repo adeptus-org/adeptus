@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "effect": "4.2.0",
-    "adeptus": "0.1.0"
+    "@adeptus/core": "0.1.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.10",

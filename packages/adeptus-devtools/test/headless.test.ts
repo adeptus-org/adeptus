@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Journal, RunId } from "adeptus"
+import { Journal, RunId } from "@adeptus/core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Headless from "../src/Headless"
 import { batchSize, RunBatch, RunPage } from "../src/RunProtocol"

@@ -1,6 +1,6 @@
 import { Boolean as Bool, Clock, Effect, Match, MutableRef, Option, PubSub, Result, Schema, Scope, Stream } from "effect"
 import { constVoid } from "effect/Function"
-import type { Inspector, Journal } from "adeptus"
+import type { Inspector, Journal } from "@adeptus/core"
 import type { BridgeCommand } from "./BridgeProtocol"
 import { ChannelMessage, DEFAULT_CHANNEL_NAME, type PickedElementInfo, type TabSummary } from "./ChannelProtocol"
 import type { HighlightRequest, HighlightStatus } from "./ChannelProtocol"

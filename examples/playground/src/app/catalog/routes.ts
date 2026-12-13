@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Route } from "adeptus"
+import { Route } from "@adeptus/core"
 import { CatalogList } from "./queries"
 
 /** The catalog's query, typed: `/?q=atlas`. Its link is `app.href(catalog, { search: { q } })`,

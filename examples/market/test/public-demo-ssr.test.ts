@@ -3,7 +3,7 @@ import { parseHTML } from "./support/html"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import template from "../index.html?raw"
 import { render } from "../src/entry.server"
-import { LateEntry, ServerPayload } from "adeptus/server"
+import { LateEntry, ServerPayload } from "@adeptus/core/server"
 import { apiOrigin, trade, wireResponse } from "./support/coinbase"
 
 const origin = "https://demo.test"

@@ -1,4 +1,4 @@
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { type Packet, type Scenario } from "./data"
 import { icon, type Icon, utc } from "./graphics"
 import { streaming } from "./routes"

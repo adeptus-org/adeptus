@@ -1,7 +1,7 @@
-import { Accordion, SegmentedControl, Slider, Tabs, Tooltip, type TooltipHandle } from "adeptus-ui"
-import type { Child } from "adeptus/renderer/template"
+import { Accordion, SegmentedControl, Slider, Tabs, Tooltip, type TooltipHandle } from "@adeptus/ui"
+import type { Child } from "@adeptus/core/renderer/template"
 import { Option } from "effect"
-import { Navigator, Page } from "adeptus/web"
+import { Navigator, Page } from "@adeptus/core/web"
 import { atmosphereCanvasRef } from "../canvas/atmosphere"
 import { tempCurveRef } from "../canvas/curve"
 import {

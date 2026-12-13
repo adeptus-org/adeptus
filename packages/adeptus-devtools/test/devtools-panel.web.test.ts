@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Option } from "effect"
 import { describe, expect, it, vi } from "vitest"
-import { NavigationId, RouteId, type Inspector } from "adeptus"
+import { NavigationId, RouteId, type Inspector } from "@adeptus/core"
 import { Panel } from "../src"
 
 const panelRoot = () => Option.getOrThrow(Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot))

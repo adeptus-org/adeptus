@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Query, Route, Router } from "adeptus"
+import { Query, Route, Router } from "@adeptus/core"
 import { Article } from "./article-model"
 import { articles } from "./articles"
 

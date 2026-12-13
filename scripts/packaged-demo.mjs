@@ -25,7 +25,7 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
     })
     const pkgPath = join(directory, "package.json")
     const project = JSON.parse(await readFile(pkgPath, "utf8"))
-    assert.ok(project.dependencies["adeptus"], `${name} must declare adeptus`)
+    assert.ok(project.dependencies["@adeptus/core"], `${name} must declare @adeptus/core`)
     for (const script of scripts) assert.ok(project.scripts[script], `${name} has no ${script} script`)
     // Test the same browser tooling as the workspace. A fresh install of a
     // moving range may resolve Playwright ahead of its matching core package.
@@ -33,21 +33,21 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
       project.devDependencies.playwright = playwright
     }
     const archives = new Map()
-    const packages = { ...siblings, adeptus: tarball }
+    const packages = { ...siblings, "@adeptus/core": tarball }
     // A local deploy may only supply the core tarball. Pack the optional
     // workspaces used by this app so npm never substitutes a registry copy.
-    for (const name of ["adeptus-ui", "adeptus-devtools"]) {
+    for (const folder of ["adeptus-ui", "adeptus-devtools"]) {
+      const cwd = fileURLToPath(new URL(`../packages/${folder}/`, import.meta.url))
+      const { name, version } = JSON.parse(await readFile(join(cwd, "package.json"), "utf8"))
       if (packages[name] || !Object.hasOwn(project.dependencies, name)) continue
-      const cwd = fileURLToPath(new URL(`../packages/${name}/`, import.meta.url))
-      const { version } = JSON.parse(await readFile(join(cwd, "package.json"), "utf8"))
       execFileSync(process.execPath, [vp, "pm", "pack", "--pack-destination", directory], { cwd, stdio: "inherit" })
-      packages[name] = join(directory, name + "-" + version + ".tgz")
+      packages[name] = join(directory, folder + "-" + version + ".tgz")
     }
     for (const [dependency, path] of Object.entries(packages)) {
       if (!Object.hasOwn(project.dependencies, dependency)) continue
       assert.ok(path.endsWith(".tgz"), `Expected a local .tgz package for ${dependency}`)
       const archive = await readFile(path)
-      const filename = dependency === "adeptus" ? "framework.tgz" : `${dependency}.tgz`
+      const filename = dependency === "@adeptus/core" ? "framework.tgz" : `${dependency.replace(/^@/, "").replace("/", "-")}.tgz`
       project.dependencies[dependency] = "file:" + filename
       archives.set(dependency, "sha512-" + createHash("sha512").update(archive).digest("base64"))
       await writeFile(join(directory, filename), archive)

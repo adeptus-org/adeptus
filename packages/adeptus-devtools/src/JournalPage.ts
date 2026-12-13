@@ -1,5 +1,5 @@
 import { Boolean as Bool, Option } from "effect"
-import type { Journal } from "adeptus"
+import type { Journal } from "@adeptus/core"
 
 type RouterEvent = Journal.RouterEvent
 

@@ -1,4 +1,4 @@
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { backLink, heading } from "../ui/template"
 import { activity } from "./routes"
 

@@ -4,10 +4,10 @@ import { MarketDetails, MarketTrades } from "../src/data"
 import { detailView } from "../src/detail.view"
 import { detail } from "../src/routes"
 import { units, usd, utc } from "../src/ui"
-import { ResourceState } from "adeptus"
-import { ViewRenderer } from "adeptus/renderer"
-import { renderer as templates } from "adeptus/renderer/template"
-import type { ReadyProps, View, ViewTools } from "adeptus/web"
+import { ResourceState } from "@adeptus/core"
+import { ViewRenderer } from "@adeptus/core/renderer"
+import { renderer as templates } from "@adeptus/core/renderer/template"
+import type { ReadyProps, View, ViewTools } from "@adeptus/core/web"
 
 const DetailProps = Schema.Struct({ data: MarketDetails, trades: ResourceState(MarketTrades.success) })
 type DetailProps = typeof DetailProps.Type

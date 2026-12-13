@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Match, Option } from "effect"
 import { constUndefined } from "effect/Function"
-import type { Inspector, Journal } from "adeptus"
+import type { Inspector, Journal } from "@adeptus/core"
 import type { TimelineEntry } from "./Store"
 
 const phases = {

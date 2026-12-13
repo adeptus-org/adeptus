@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Route } from "adeptus"
+import { Route } from "@adeptus/core"
 
 const trail = Route.define({
   id: "trail",

@@ -12,7 +12,7 @@ La bolsa usa una cookie propia de la tienda. El navegador envía sus cambios al 
 
 ## Ejecutar
 
-Supply es un proyecto del workspace que declara `adeptus` como dependencia. Instala las dependencias y compila el framework siguiendo el README de la raíz. Desde este directorio, inicia la tienda con Vite+.
+Supply es un proyecto del workspace que declara `@adeptus/core` como dependencia. Instala las dependencias y compila el framework siguiendo el README de la raíz. Desde este directorio, inicia la tienda con Vite+.
 
 ```sh
 SUPPLY_LOCAL_API=1 npm run dev

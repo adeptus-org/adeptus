@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Match, Option } from "effect"
-import type { Inspector, Journal } from "adeptus"
-import type { Inspect } from "adeptus/renderer/template"
+import type { Inspector, Journal } from "@adeptus/core"
+import type { Inspect } from "@adeptus/core/renderer/template"
 import type { InstanceNode, InstanceSnapshot } from "./InstanceSnapshot"
 
 type Level = Inspector.RouterInspectionSnapshot["levels"][number]

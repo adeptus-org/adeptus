@@ -1,7 +1,7 @@
 import { Effect, FiberSet, Layer, Match, Option, Ref, Schema, SubscriptionRef } from "effect"
-import { Cache as CachePort, Loads, Navigation, Store } from "adeptus/advanced"
-import * as Cache from "adeptus/cache"
-import { BrowserNavigation, NavigationMode } from "adeptus/web"
+import { Cache as CachePort, Loads, Navigation, Store } from "@adeptus/core/advanced"
+import * as Cache from "@adeptus/core/cache"
+import { BrowserNavigation, NavigationMode } from "@adeptus/core/web"
 import { atlasId, ProjectId } from "../app/projects/domain"
 import { ProjectById } from "../app/projects/queries"
 import { project } from "../app/projects/routes"
@@ -23,7 +23,7 @@ const PREFERENCE_KEY = "adeptus:commit"
 export const navigationMode: NavigationMode = kept(PREFERENCE_KEY, NavigationMode, "auto")
 
 // What the router's cache keeps: a router keeps nothing unless the app composes a
-// cache from `adeptus/cache`, and the panel chooses which.
+// cache from `@adeptus/core/cache`, and the panel chooses which.
 const STORAGE_KEY = "adeptus:storage"
 const Storage = Schema.Literals(["none", "memory", "session", "local"])
 type Storage = typeof Storage.Type

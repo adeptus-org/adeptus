@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Journal } from "adeptus"
+import { Journal } from "@adeptus/core"
 
 export const RunId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,96}$/))
 export const batchSize = 512

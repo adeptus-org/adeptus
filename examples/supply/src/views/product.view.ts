@@ -1,6 +1,6 @@
 import { Effect, Option } from "effect"
-import { Page, RouterStatus } from "adeptus/web"
-import type { ViewTools } from "adeptus/web"
+import { Page, RouterStatus } from "@adeptus/core/web"
+import type { ViewTools } from "@adeptus/core/web"
 import { CloseProductLink } from "../components/close-product-link"
 import { productCarousel } from "../components/product-carousel"
 import { ProductGallery } from "../components/product-gallery"

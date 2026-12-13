@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { resolve, join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { build, preview } from "vite"
-import { routerPlugin } from "adeptus/vite"
+import { routerPlugin } from "@adeptus/core/vite"
 import { wireResponse } from "../../examples/market/test/support/coinbase.ts"
 
 const loopback = "127.0.0.1"

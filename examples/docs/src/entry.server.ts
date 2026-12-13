@@ -1,11 +1,11 @@
 import { Effect, Layer, Option } from "effect"
-import { Session } from "adeptus"
-import { escapeAttribute, escapeText } from "adeptus/renderer"
-import { DocumentShell, ServerRouter } from "adeptus/server"
+import { Session } from "@adeptus/core"
+import { escapeAttribute, escapeText } from "@adeptus/core/renderer"
+import { DocumentShell, ServerRouter } from "@adeptus/core/server"
 import { app } from "./app"
 import { articles } from "./articles"
 import { articleHref, headFor } from "./paths"
-import * as Templates from "adeptus/renderer/template"
+import * as Templates from "@adeptus/core/renderer/template"
 
 export const pagePaths = ["/", ...articles.map(({ slug }) => articleHref(slug))]
 

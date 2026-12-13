@@ -128,7 +128,7 @@ try {
     console.log("Native WebMCP registered the four read-only tools and returned a linked trace")
   }
   const legacy = await p.evaluate(() => performance.getEntriesByType("resource")
-    .filter(e => e.name.includes("/adeptus/dist/devtools/")).map(e => e.name))
+    .filter(e => e.name.includes("/@adeptus/core/dist/devtools/")).map(e => e.name))
   assert.deepEqual(legacy, [], "Core must not load a second panel")
   const click = selector => dt.locator(selector).first().click()
   const trace = async (args = {}) => await rpc("get_trace", args)
@@ -379,11 +379,11 @@ try {
   // The private Route.tree brand belongs to the module instance that created
   // the app. Resolve the handler and its services in that same SSR graph.
   const { Effect, Layer } = await server.ssrLoadModule("effect")
-  const { Session } = await server.ssrLoadModule("adeptus")
-  const Cache = await server.ssrLoadModule("adeptus/cache")
-  const Templates = await server.ssrLoadModule("adeptus/renderer/template")
-  const { DocumentShell, ServerRouter } = await server.ssrLoadModule("adeptus/server")
-  const Headless = await server.ssrLoadModule("adeptus-devtools/headless")
+  const { Session } = await server.ssrLoadModule("@adeptus/core")
+  const Cache = await server.ssrLoadModule("@adeptus/core/cache")
+  const Templates = await server.ssrLoadModule("@adeptus/core/renderer/template")
+  const { DocumentShell, ServerRouter } = await server.ssrLoadModule("@adeptus/core/server")
+  const Headless = await server.ssrLoadModule("@adeptus/devtools/headless")
   const {app} = await server.ssrLoadModule("/src/app.ts")
   const {weatherReads} = await server.ssrLoadModule("/src/data.server.ts")
   const render = ServerRouter.handler(app, { cache: Cache.memory, requestLayer: () => weatherReads })

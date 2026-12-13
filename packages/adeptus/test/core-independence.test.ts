@@ -1,5 +1,5 @@
-// The core (`adeptus`, `/web`, `/server`, and every other entry) never imports
-// the retaining cache (`adeptus/cache`): a router that keeps nothing ships none
+// The core (`@adeptus/core`, `/web`, `/server`, and every other entry) never imports
+// the retaining cache (`@adeptus/core/cache`): a router that keeps nothing ships none
 // of it. Checked on the sources, with the toolchain's parser (oxc) reading each module: every
 // import (static, side-effect, dynamic, a re-export, whatever its quotes) outside
 // `src/cache` resolves outside it, by path or by the package's name.
@@ -39,18 +39,18 @@ const importsOf = (file: string) => importsIn(file, readFileSync(file, "utf8"))
 
 /** Whether a module named from `file` is the retaining cache. */
 const isCache = (file: string, specifier: string) => {
-  if (!specifier.startsWith(".")) return specifier === "adeptus/cache" || specifier.startsWith("adeptus/cache/")
+  if (!specifier.startsWith(".")) return specifier === "@adeptus/core/cache" || specifier.startsWith("@adeptus/core/cache/")
   const target = resolve(dirname(file), specifier)
   return target === cache || target.startsWith(cache + "/")
 }
 
 it("reads imports however they are written", () => {
   const sample = join(src, "sample.ts")
-  const written = `import './cache/Memory'\nexport * from "./cache"\nconst lazy = () => import('adeptus/cache')\ntype Adapter = import('adeptus/cache').Adapter\n`
+  const written = `import './cache/Memory'\nexport * from "./cache"\nconst lazy = () => import('@adeptus/core/cache')\ntype Adapter = import('@adeptus/core/cache').Adapter\n`
   expect(importsIn(sample, written).map((specifier) => isCache(sample, specifier))).toEqual([true, true, true, true])
 })
 
-it("no module outside adeptus/cache imports it", () => {
+it("no module outside @adeptus/core/cache imports it", () => {
   const offending = filesIn(src)
     .filter((file) => !file.startsWith(cache + "/"))
     .flatMap((file) => importsOf(file).filter((specifier) => isCache(file, specifier)).map((specifier) => `${relative(src, file)} -> ${specifier}`))

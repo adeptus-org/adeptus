@@ -1,7 +1,7 @@
 import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { NavigationId, ScreenId } from "adeptus"
-import type { Inspector, Journal } from "adeptus"
+import { NavigationId, ScreenId } from "@adeptus/core"
+import type { Inspector, Journal } from "@adeptus/core"
 import { analyzeSession } from "../src/Advisor"
 import { buildReproPack, decodeReproPack, InvalidReproPack, parseReproPack } from "../src/ReproPack"
 

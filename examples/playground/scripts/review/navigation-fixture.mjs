@@ -1,7 +1,7 @@
 import { Context, Deferred, Effect, Layer } from "effect"
-import { Route, Router, Session } from "adeptus"
-import { Navigation, Store } from "adeptus/advanced"
-import * as Cache from "adeptus/cache"
+import { Route, Router, Session } from "@adeptus/core"
+import { Navigation, Store } from "@adeptus/core/advanced"
+import * as Cache from "@adeptus/core/cache"
 
 const mode = new URL(location.href).searchParams.get("mode")
 Effect.runFork(Effect.gen(function*() {

@@ -1,7 +1,7 @@
 import { Boolean as Bool, Effect, Match, Option } from "effect"
 import { constVoid } from "effect/Function"
 import type { Scope } from "effect"
-import type { Inspect } from "adeptus/renderer/template"
+import type { Inspect } from "@adeptus/core/renderer/template"
 
 type Inspection = Inspect.Inspection
 

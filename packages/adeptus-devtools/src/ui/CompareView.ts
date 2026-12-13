@@ -1,7 +1,7 @@
 import { Boolean as Bool, Match, Option } from "effect"
-import { Inspector } from "adeptus"
-import type { Journal } from "adeptus"
-import type { TemplateElement, TemplateUI } from "adeptus/renderer/template"
+import { Inspector } from "@adeptus/core"
+import type { Journal } from "@adeptus/core"
+import type { TemplateElement, TemplateUI } from "@adeptus/core/renderer/template"
 import { renderStats } from "../RenderStats"
 import { percentage, timeLabel, timelineTiming } from "../TimelineTiming"
 

@@ -1,6 +1,6 @@
 import type { Article } from "./article-model"
 
-const clientEntry = (http: boolean) => `import { NavigationUnsupported, start } from "adeptus/web"
+const clientEntry = (http: boolean) => `import { NavigationUnsupported, start } from "@adeptus/core/web"
 import { app } from "./app"${http ? '\nimport { Title, titleEndpoint } from "./title"' : ""}
 
 const mounted = start(app, {
@@ -19,14 +19,14 @@ if (import.meta.hot) {
 }`
 
 const serverEntry = (http: boolean) => `import { Effect, Layer } from "effect"
-import { Session } from "adeptus"
-import * as Templates from "adeptus/renderer/template"
-import { DocumentShell, ServerRouter } from "adeptus/server"
+import { Session } from "@adeptus/core"
+import * as Templates from "@adeptus/core/renderer/template"
+import { DocumentShell, ServerRouter } from "@adeptus/core/server"
 import { app } from "./app"${
   http
     ? `
 import { HttpRouter } from "effect/http"
-import { mount, queryRoute } from "adeptus/server/http"
+import { mount, queryRoute } from "@adeptus/core/server/http"
 import { Title, titleEndpoint } from "./title"
 
 const reads = Title.toLayer(() => Effect.succeed("Trail notes"))
@@ -64,7 +64,7 @@ export const production: ReadonlyArray<Article> = [
         body: "Use the quick start’s dependencies and folder structure in a fresh copy of the app. This guide replaces the app with two pages, `/` and `/map`. The title is essential, so its query belongs in `load`. Every field the success or error schema encodes can reach the browser, including fields the template never displays.",
         file: "src/title.ts",
         code: `import { Effect, Schema } from "effect"
-import { Query } from "adeptus"
+import { Query } from "@adeptus/core"
 
 export const Title = Query.define("trails/Title", {
   success: Schema.String,
@@ -77,8 +77,8 @@ export const Title = Query.define("trails/Title", {
         body: "Place the report in `resources` so the visitor can open the map while it loads. A query resource can arrive later in the same response. A plain Effect resource runs in the browser. The artificial delay here makes the two stages easy to see.",
         file: "src/app.ts",
         code: `import { Effect, Schema } from "effect"
-import { Query, Route, Router } from "adeptus"
-import { Page, WebRouter } from "adeptus/web"
+import { Query, Route, Router } from "@adeptus/core"
+import { Page, WebRouter } from "@adeptus/core/web"
 import { Title } from "./title"
 
 const Report = Query.define("trails/Report", {
@@ -169,7 +169,7 @@ export const app = WebRouter.define({
         body: "Use the project’s Vite 8 and Vite+ installation. The plugin loads `src/entry.server.ts` for document requests during development and uses the built server entry during preview. The nonce placeholder in the production build pairs with `scriptNonce` in the handler. Adeptus generates a fresh value for each document and sets the script policy.",
         file: "vite.config.ts",
         code: `import { defineConfig } from "vite-plus"
-import { routerPlugin } from "adeptus/vite"
+import { routerPlugin } from "@adeptus/core/vite"
 
 export default defineConfig(({ command, isSsrBuild }) => ({
   html: { cspNonce: command === "build" ? "__ROUTER_NONCE__" : undefined },
@@ -200,7 +200,7 @@ curl -NsS http://localhost:5174/`,
         body: "Start with the two-page example in Server rendering. Replace the three files below and leave `src/app.ts` unchanged. The title now comes from a `Query.Service`. Both environments know the argument, result and error types. Only the server needs to know how to read the title.",
         file: "src/title.ts",
         code: `import { Schema } from "effect"
-import { Query } from "adeptus"
+import { Query } from "@adeptus/core"
 
 export class Title extends Query.Service<Title>()("trails/Title", {
   success: Schema.String,
@@ -243,7 +243,7 @@ curl -i http://localhost:5174/_data/missing`,
       {
         id: "existing-api",
         title: "Connect an existing HttpApi",
-        body: 'If you already have a generated Effect client, use `fromHttpApi` from `adeptus/http` inside the query fetcher. Pass the query context and a client call with `responseMode: "decoded-and-response"`. This forwards cancellation and lets the query inspect response freshness. Use `freshness: "http"` for HTTP caching rules. For a direct FetchHttpClient call, use `withFetchOptions(ctx, call)` and record the headers with `ctx.respond(new Headers(response.headers))`.',
+        body: 'If you already have a generated Effect client, use `fromHttpApi` from `@adeptus/core/http` inside the query fetcher. Pass the query context and a client call with `responseMode: "decoded-and-response"`. This forwards cancellation and lets the query inspect response freshness. Use `freshness: "http"` for HTTP caching rules. For a direct FetchHttpClient call, use `withFetchOptions(ctx, call)` and record the headers with `ctx.respond(new Headers(response.headers))`.',
       },
     ],
   },
@@ -260,7 +260,7 @@ curl -i http://localhost:5174/_data/missing`,
         body: "Start with a fresh copy of the [server-rendered trail app](/docs/server-rendering). Keep its app, title query, HTML and Vite configuration. Add a shared schema for a public display setting and an opaque identity. This example uses a fixed demo account. Your login system supplies the real identity.\n\nThe browser can read everything in the configuration. Keep tokens, session cookies and private account fields on the server.",
         file: "src/config.ts",
         code: `import { Schema } from "effect"
-import { PublicConfig } from "adeptus/web"
+import { PublicConfig } from "@adeptus/core/web"
 
 export class TrailConfig extends PublicConfig.Service<TrailConfig>()(
   "trails/Config",
@@ -276,9 +276,9 @@ export class TrailConfig extends PublicConfig.Service<TrailConfig>()(
         body: "Replace the server entry. The config sends a public identifier to the browser. `Session.fixed` tells the server renderer whose data it has. In a private app, derive this value from the authenticated request and include the tenant when accounts span organizations. Check access for each query and write in your own backend.",
         file: "src/entry.server.ts",
         code: `import { Effect, Layer } from "effect"
-import { Session } from "adeptus"
-import { DocumentShell, ServerRouter } from "adeptus/server"
-import * as Templates from "adeptus/renderer/template"
+import { Session } from "@adeptus/core"
+import { DocumentShell, ServerRouter } from "@adeptus/core/server"
+import * as Templates from "@adeptus/core/renderer/template"
 import { app } from "./app"
 import { TrailConfig } from "./config"
 
@@ -301,9 +301,9 @@ export function render(request: Request, template: string) {
         body: "Read the settings before mounting. The initial identity must agree with the document for the router to adopt its session data. Connect `changeAccount` to your host’s account-change callback after the server confirms the switch. The empty string denotes the anonymous session.\n\nA change interrupts pending loads and partitions cached data and history by identity. It does not perform login or sign-out. A browser refresh starts from the identity sent by the server again.",
         file: "src/entry.client.ts",
         code: `import { Effect, SubscriptionRef } from "effect"
-import { Session } from "adeptus"
-import * as Cache from "adeptus/cache"
-import { PublicConfig, start } from "adeptus/web"
+import { Session } from "@adeptus/core"
+import * as Cache from "@adeptus/core/cache"
+import { PublicConfig, start } from "@adeptus/core/web"
 import { app } from "./app"
 import { TrailConfig } from "./config"
 
@@ -349,11 +349,11 @@ npm exec -- vp preview --port 4174 --strictPort`,
       {
         id: "host-node",
         title: "Serve the built app on Node",
-        body: "This Node 24 example handles the trail app’s generated JavaScript and CSS, documents and optional HTTP endpoint. It serves only files listed in the build directory. For a larger app, serve assets from a static host with the correct content types. Keep `adeptus`, `effect` and the Vite 8 peer installed at runtime because this adapter imports `adeptus/vite`.",
+        body: "This Node 24 example handles the trail app’s generated JavaScript and CSS, documents and optional HTTP endpoint. It serves only files listed in the build directory. For a larger app, serve assets from a static host with the correct content types. Keep `@adeptus/core`, `effect` and the Vite 8 peer installed at runtime because this adapter imports `@adeptus/core/vite`.",
         file: "server.mjs",
         code: `import { readdir, readFile } from "node:fs/promises"
 import { createServer } from "node:http"
-import { dispatch, requestOf, send } from "adeptus/vite"
+import { dispatch, requestOf, send } from "@adeptus/core/vite"
 import * as entry from "./dist/server/entry.server.js"
 
 const shell = await readFile("dist/client/index.html", "utf8")

@@ -1,6 +1,6 @@
 import { Boolean as Bool } from "effect"
-import { Dialog, SegmentedControl, Switch } from "adeptus-ui"
-import { Page } from "adeptus/web"
+import { Dialog, SegmentedControl, Switch } from "@adeptus/ui"
+import { Page } from "@adeptus/core/web"
 import { ShellControls } from "../controls"
 import { CITIES, describeWeather, formatTemp, type CitySummary } from "../domain"
 import { city, overview, shell } from "../routes"

@@ -1,5 +1,5 @@
 /** The cache port: what a router asks of where it keeps answers, and what a load
- * brings back to it. Its implementations (`CacheNone`, `adeptus/cache`) and the
+ * brings back to it. Its implementations (`CacheNone`, `@adeptus/core/cache`) and the
  * store read it; the facade `Cache` adds the default layer. */
 import { Context } from "effect"
 import type { Effect, Option, PubSub, Scope } from "effect"
@@ -114,7 +114,7 @@ export interface CacheEvents {
   readonly retainWhile: (holds: (key: string) => boolean) => Effect.Effect<void, never, Scope.Scope>
 }
 
-/** The cache port: its four faces, one service. An adapter (`adeptus/cache`)
+/** The cache port: its four faces, one service. An adapter (`@adeptus/core/cache`)
  * implements all of them; code that needs one face is typed by that face alone. */
 export interface CachePort extends CacheReads, CacheWrites, CacheHydration, CacheEvents {}
 

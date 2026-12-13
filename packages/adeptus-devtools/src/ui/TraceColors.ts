@@ -1,5 +1,5 @@
 import { Match } from "effect"
-import type { Inspector, Journal } from "adeptus"
+import type { Inspector, Journal } from "@adeptus/core"
 import type * as Rows from "../Rows"
 
 export const KIND_META: ReadonlyArray<{ readonly kind: Rows.Kind; readonly label: string; readonly color: string }> = [

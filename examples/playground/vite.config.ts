@@ -1,7 +1,7 @@
 import { defineConfig } from "vite-plus"
 import type { ViteDevServer } from "vite"
-import { requestOf, send } from "adeptus/vite"
-import { devtoolsBridge } from "adeptus-devtools/vite"
+import { requestOf, send } from "@adeptus/core/vite"
+import { devtoolsBridge } from "@adeptus/devtools/vite"
 import { activityApi } from "./src/playground/backend/activity"
 import { memoryCatalog, projectsApi } from "./src/playground/backend/projects"
 

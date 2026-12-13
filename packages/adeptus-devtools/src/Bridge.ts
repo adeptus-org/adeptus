@@ -1,7 +1,7 @@
 import { Boolean as Bool, Effect, Match, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
-import { Inspector, Journal } from "adeptus"
-import type { Inspect } from "adeptus/renderer/template"
+import { Inspector, Journal } from "@adeptus/core"
+import type { Inspect } from "@adeptus/core/renderer/template"
 import { BRIDGE_EVENTS, BridgeCommand, BridgeFrame } from "./BridgeProtocol"
 
 type RouterEvent = Journal.RouterEvent

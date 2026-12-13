@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Navigator, Page } from "adeptus/web"
+import { Navigator, Page } from "@adeptus/core/web"
 import { productTile } from "../components/product-tile"
 import type { Catalog, ProductSummary } from "../domain/data"
 import { stickers } from "../routes"

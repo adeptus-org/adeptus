@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Inspector, Journal } from "adeptus"
+import { Inspector, Journal } from "@adeptus/core"
 import { BridgeCommand } from "./BridgeProtocol"
 import { InstanceSnapshot } from "./InstanceSnapshot"
 

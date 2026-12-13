@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, SubscriptionRef } from "effect"
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { analyzeSession } from "../Advisor"
 import type { AdvisorFinding, FindingSeverity } from "../Advisor"
 import { DevtoolsStore } from "../Store"

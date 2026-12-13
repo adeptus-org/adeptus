@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { fileURLToPath } from "node:url"
 import { build, createServer as createVite } from "vite"
-import { requestOf, send } from "adeptus/vite"
+import { requestOf, send } from "@adeptus/core/vite"
 
 const route = "/public-demo/item/BTC-USD"
 // A fresh run needs a document request even after Market's client router has mounted.

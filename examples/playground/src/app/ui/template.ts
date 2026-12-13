@@ -1,5 +1,5 @@
 import type { Option } from "effect"
-import type { Page } from "adeptus/web"
+import type { Page } from "@adeptus/core/web"
 import type { ProjectCard } from "../projects/domain"
 
 type El = Page.TemplateUI["el"]

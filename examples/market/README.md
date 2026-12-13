@@ -1,6 +1,6 @@
 # Market
 
-Aplicación de mercados construida con el paquete `adeptus`. La lista y las fichas obtienen datos de Coinbase Exchange. La vista en vivo abre su WebSocket al montarse.
+Aplicación de mercados construida con el paquete `@adeptus/core`. La lista y las fichas obtienen datos de Coinbase Exchange. La vista en vivo abre su WebSocket al montarse.
 
 El [catálogo local](http://localhost:5176/public-demo/) y la [ficha BTC-USD](http://localhost:5176/public-demo/item/BTC-USD) se sirven con `npm run dev:ssr`. La ficha entrega el resumen por SSR y envía las operaciones en la misma respuesta al completarse la lectura.
 

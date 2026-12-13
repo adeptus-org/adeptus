@@ -1,5 +1,5 @@
 import { defineConfig } from "vite-plus"
-import { routerPlugin } from "adeptus/vite"
+import { routerPlugin } from "@adeptus/core/vite"
 
 export default defineConfig(({ command, isSsrBuild, isPreview }) => ({
   html: { cspNonce: command === "build" ? "__ROUTER_NONCE__" : undefined },

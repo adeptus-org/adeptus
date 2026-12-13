@@ -1,7 +1,7 @@
 import { Boolean as Bool, Match, Option } from "effect"
 import { constVoid } from "effect/Function"
-import { Inspector } from "adeptus"
-import type { Journal } from "adeptus"
+import { Inspector } from "@adeptus/core"
+import type { Journal } from "@adeptus/core"
 
 type Milestone = {
   readonly kind: "start" | "commit" | "end" | "hydration" | "adoption"

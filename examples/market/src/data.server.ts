@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
-import { Query } from "adeptus"
-import { withFetchOptions } from "adeptus/http"
+import { Query } from "@adeptus/core"
+import { withFetchOptions } from "@adeptus/core/http"
 import { failure, featuredMarkets, Market, MarketError, MarketId, MarketStats, Trade } from "./market"
 
 import { MarketList, MarketDetail, MarketTrades, marketStatsTag } from "./data"

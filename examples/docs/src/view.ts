@@ -1,5 +1,5 @@
-import type { Page } from "adeptus/web"
-import type { Child } from "adeptus/renderer/template"
+import type { Page } from "@adeptus/core/web"
+import type { Child } from "@adeptus/core/renderer/template"
 import { articles, type Article } from "./articles"
 import { groups } from "./article-model"
 import trailSource from "./trail.ts?raw"

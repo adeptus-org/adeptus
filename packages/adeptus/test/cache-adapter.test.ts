@@ -1,5 +1,5 @@
-// A cache of the app's own, written against the public API alone: `adeptus` and
-// `adeptus/advanced`. It keeps what is set or updated by key, typed by the key
+// A cache of the app's own, written against the public API alone: `@adeptus/core` and
+// `@adeptus/core/advanced`. It keeps what is set or updated by key, typed by the key
 // and checked against the contract its reader claimed, over the cache that keeps
 // nothing for everything else.
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect"

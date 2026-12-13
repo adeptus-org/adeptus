@@ -1,6 +1,6 @@
 /**
- * Declarative DevTools for `adeptus`, built with `adeptus/renderer/template`
- * (`Page.component`, `SubscriptionRef`) and `adeptus-ui` headless primitives
+ * Declarative DevTools for `@adeptus/core`, built with `@adeptus/core/renderer/template`
+ * (`Page.component`, `SubscriptionRef`) and `@adeptus/ui` headless primitives
  * (`Tabs`, `SegmentedControl`, `Switch`).
  */
 export * as Devtools from "./Devtools"

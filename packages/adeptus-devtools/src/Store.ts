@@ -3,7 +3,7 @@ import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Match, Option, S
 import { makeAncestorSelection } from "./AncestorSelection"
 import { constUndefined, constVoid } from "effect/Function"
 import type { Scope } from "effect"
-import type { Inspector, Journal } from "adeptus"
+import type { Inspector, Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "./ChannelProtocol"
 import * as Rows from "./Rows"
 import {
@@ -20,7 +20,7 @@ import {
   Tabs,
   Toolbar,
   Tree,
-} from "adeptus-ui"
+} from "@adeptus/ui"
 import type {
   AccordionHandle,
   CommandHandle,
@@ -35,7 +35,7 @@ import type {
   TabsHandle,
   ToolbarHandle,
   TreeHandle,
-} from "adeptus-ui"
+} from "@adeptus/ui"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
 import { makeRenderStateControls } from "./RenderStateControls"
 

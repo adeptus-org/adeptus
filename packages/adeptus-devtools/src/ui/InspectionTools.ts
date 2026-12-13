@@ -1,6 +1,6 @@
 import { Boolean as Bool, Effect, Option, SubscriptionRef } from "effect"
-import type { Child, TemplateUI } from "adeptus/renderer/template"
-import { Toolbar } from "adeptus-ui"
+import type { Child, TemplateUI } from "@adeptus/core/renderer/template"
+import { Toolbar } from "@adeptus/ui"
 import type { DevtoolsStoreShape } from "../Store"
 import { svgIcon } from "./Icons"
 

@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Query } from "adeptus"
+import { Query } from "@adeptus/core"
 import { ProjectApi } from "../api"
 
 /** The inbox of whoever is signed in. Its arguments say nothing of who: the router

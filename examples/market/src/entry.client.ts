@@ -1,5 +1,5 @@
-import * as Cache from "adeptus/cache"
-import { NavigationUnsupported, start } from "adeptus/web"
+import * as Cache from "@adeptus/core/cache"
+import { NavigationUnsupported, start } from "@adeptus/core/web"
 import { marketClient } from "./data"
 import { app } from "./app"
 

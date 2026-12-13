@@ -1,6 +1,6 @@
 import { Array as Arr, Number as Num, Option, Predicate } from "effect"
 import { constUndefined, constVoid } from "effect/Function"
-import type { Journal } from "adeptus"
+import type { Journal } from "@adeptus/core"
 
 type PhaseEvent = typeof Journal.RenderPhaseRecorded.Type
 type Phase = PhaseEvent["phase"]

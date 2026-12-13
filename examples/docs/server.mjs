@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url"
-import { startSsr } from "adeptus/vite"
+import { startSsr } from "@adeptus/core/vite"
 
 const server = await startSsr({
   root: fileURLToPath(new URL(".", import.meta.url)),

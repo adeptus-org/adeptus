@@ -7,7 +7,7 @@
     "src",
     "index.html",
     "tsconfig.json",
-    "adeptus-0.1.0.tgz"
+    "adeptus-core-0.1.0.tgz"
   ],
   "scripts": {
     "dev": "vp dev",
@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "adeptus": "file:./adeptus-0.1.0.tgz",
+    "@adeptus/core": "file:./adeptus-core-0.1.0.tgz",
     "effect": "4.2.0"
   },
   "devDependencies": {

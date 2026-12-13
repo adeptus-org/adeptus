@@ -42,7 +42,7 @@ export type AnyReadyProps = Renderer.AnyReadyProps<ViewTools>
 export type AnyFrameProps = Renderer.AnyFrameProps<ViewTools>
 
 /** The renderer of an app on the web, as a service the outlet and a server's render ask
- * for: the router's templates (`adeptus/renderer/template`'s `layer`, which
+ * for: the router's templates (`@adeptus/core/renderer/template`'s `layer`, which
  * `WebRouter.platform` gives by default) or another
  * (`Layer.succeed(ViewRenderer, renderer)`, at a mount or for a request). */
 /** What draws views in a document and writes them on a server. */

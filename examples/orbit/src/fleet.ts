@@ -1,5 +1,5 @@
 import { Boolean as Bool } from "effect"
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { vehicle } from "./data"
 import { icon } from "./graphics"
 import { ids, OrbitLive, type Sample, type SatelliteId } from "./live"

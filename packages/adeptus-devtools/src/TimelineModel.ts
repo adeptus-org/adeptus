@@ -1,5 +1,5 @@
 import { Boolean as Bool, Option } from "effect"
-import { Inspector } from "adeptus"
+import { Inspector } from "@adeptus/core"
 import { journalEvents, type visibleGroups } from "./TimelineGroups"
 import { rulerTicks, timelineTiming } from "./TimelineTiming"
 import { traceBranches } from "./TraceBranches"

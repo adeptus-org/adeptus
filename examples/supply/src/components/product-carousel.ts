@@ -1,6 +1,6 @@
 import { Effect } from "effect"
-import { Page } from "adeptus/web"
-import type { ViewTools } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
+import type { ViewTools } from "@adeptus/core/web"
 import type { Catalog } from "../domain/data"
 import { closeOnEscape, type UI } from "../views/shared"
 

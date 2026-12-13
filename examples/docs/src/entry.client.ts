@@ -1,6 +1,6 @@
 import { Effect } from "effect"
-import * as Cache from "adeptus/cache"
-import { NavigationUnsupported, start } from "adeptus/web"
+import * as Cache from "@adeptus/core/cache"
+import { NavigationUnsupported, start } from "@adeptus/core/web"
 import { app } from "./app"
 import { startInteractions, updateTrail } from "./interactions"
 import { headFor } from "./paths"

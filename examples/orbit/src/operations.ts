@@ -1,5 +1,5 @@
 import { Boolean as Bool, Option, Predicate } from "effect"
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { OrbitLive, type Channel } from "./live"
 import { icon, utc } from "./graphics"
 import { operations } from "./routes"

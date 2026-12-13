@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { Boolean as Bool, Match, Option, Schema } from "effect"
-import { Replay } from "adeptus"
+import { Replay } from "@adeptus/core"
 import { BridgeCommand } from "../BridgeProtocol"
 import type { BridgeTab } from "./BridgeSessions"
 

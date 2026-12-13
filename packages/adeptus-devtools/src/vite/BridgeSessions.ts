@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { Boolean as Bool, Match, Option, Schema } from "effect"
 import { constFalse, constVoid } from "effect/Function"
-import { Inspector, Journal, type Replay } from "adeptus"
+import { Inspector, Journal, type Replay } from "@adeptus/core"
 import { BRIDGE_EVENTS, BridgeFrame, type BridgeCommand } from "../BridgeProtocol"
 import { journalEvents, journalPage } from "../JournalPage"
 

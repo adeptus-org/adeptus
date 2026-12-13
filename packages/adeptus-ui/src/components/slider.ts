@@ -1,6 +1,6 @@
 import { slider, type SliderOptions } from "@ui-sdk/core/slider"
-import type { Attributes, Child } from "adeptus/renderer/template"
-import type { Page } from "adeptus/web"
+import type { Attributes, Child } from "@adeptus/core/renderer/template"
+import type { Page } from "@adeptus/core/web"
 import { createParts, makePrimitive, partEl, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type SliderHandle<V extends number | number[] = number | number[]> = PrimitiveHandle<typeof slider, V>

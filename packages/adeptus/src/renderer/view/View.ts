@@ -225,7 +225,7 @@ export type ErrorViewProps<E, T extends ViewTools = ViewTools> = T & ErrorData<E
  * writes for an imperative view. */
 export type Draw<Props> = (props: Props) => NodeOf<Props>
 
-/** Which renderer describes a view: the family's own name (`adeptus/template`). */
+/** Which renderer describes a view: the family's own name (`@adeptus/core/template`). */
 export const RendererFamily = Schema.NonEmptyString.pipe(Schema.brand("RendererFamily"))
 export type RendererFamily = typeof RendererFamily.Type
 

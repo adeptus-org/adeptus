@@ -1,4 +1,4 @@
-import { Route, Router } from "adeptus"
+import { Route, Router } from "@adeptus/core"
 import { activity } from "./activity/routes"
 import { catalog } from "./catalog/routes"
 import { inbox } from "./inbox/routes"

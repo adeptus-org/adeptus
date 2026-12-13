@@ -1,6 +1,6 @@
 import { Layer, type SubscriptionRef } from "effect"
-import { Session } from "adeptus"
-import { start } from "adeptus/web"
+import { Session } from "@adeptus/core"
+import { start } from "@adeptus/core/web"
 import { app, browserReads } from "./account.ts"
 
 /** The host's login code updates this reference when the signed-in account changes. */

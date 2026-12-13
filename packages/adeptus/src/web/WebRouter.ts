@@ -79,7 +79,7 @@ export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
   readonly base?: URL
   /** The router's cache: one that keeps nothing by default. Built anew for each
    * platform, over the loads in flight the platform adds (`Loads`, which a cache may
-   * need). To keep what is read, one of `adeptus/cache` (`Cache.memory`,
+   * need). To keep what is read, one of `@adeptus/core/cache` (`Cache.memory`,
    * `Cache.sessionStorage`, ...). What it fails with and what else it needs are the
    * platform's. */
   readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
@@ -89,7 +89,7 @@ export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
    * a test. When given, `navigationMode` says nothing. */
   readonly navigation?: Layer.Layer<Navigation.Navigation, NavigationUnsupported, never>
   /** What draws the views: the router's templates by default
-   * (`adeptus/renderer/template`'s `layer`), or another library's. */
+   * (`@adeptus/core/renderer/template`'s `layer`), or another library's. */
   readonly views?: Layer.Layer<ViewRenderer>
 }
 

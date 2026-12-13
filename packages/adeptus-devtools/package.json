@@ -1,7 +1,10 @@
 {
-  "name": "adeptus-devtools",
+  "name": "@adeptus/devtools",
   "version": "0.1.0",
-  "description": "Declarative DevTools for adeptus built with adeptus/renderer/template and adeptus-ui.",
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Declarative DevTools for Adeptus built with @adeptus/core/renderer/template and @adeptus/ui.",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -31,8 +34,8 @@
   },
   "peerDependencies": {
     "effect": "^4.2.0",
-    "adeptus": "0.1.0",
-    "adeptus-ui": "0.1.0",
+    "@adeptus/core": "0.1.0",
+    "@adeptus/ui": "0.1.0",
     "vite": "^8.0.0"
   },
   "peerDependenciesMeta": {
@@ -43,8 +46,8 @@
   "devDependencies": {
     "@types/node": "^24.2.0",
     "effect": "4.2.0",
-    "adeptus": "0.1.0",
-    "adeptus-ui": "0.1.0",
+    "@adeptus/core": "0.1.0",
+    "@adeptus/ui": "0.1.0",
     "happy-dom": "^21.0.4",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",

@@ -12,7 +12,7 @@ export const interfaces: ReadonlyArray<Article> = [
         title: "Give each row a counter",
         body: "Start with the Quick start project. Keep its HTML and client entry. Add this file next to `src/app.ts`. Define the component once at module scope so each draw refers to the same definition. Each mounted copy gets its own count.\n\n`state.value` is a snapshot for this draw. Return an Effect from an event handler and Adeptus runs it. Use `state.update` to work from the latest value, or `state.set` to replace it. Keep the initializer deterministic because the server and browser each run it.",
         file: "src/vote.ts",
-        code: `import { Page } from "adeptus/web"
+        code: `import { Page } from "@adeptus/core/web"
 
 export const Vote = Page.component(
   { name: "Vote", state: () => 0 },
@@ -34,7 +34,7 @@ export const Vote = Page.component(
         title: "Keep votes when the order changes",
         body: "The board owns the sort order. Each `Vote` owns a count. Pass the current template’s `ui` as the first argument when drawing a component. By default Adeptus matches siblings by definition and position. A stable `key` lets a row move within its parent. Use a unique ID among siblings.\n\nThe renderer consumes `key`. Pass the ID separately if the component needs it. Changing a key creates a fresh mount, and removing the row discards its state.",
         file: "src/board.ts",
-        code: `import { Page } from "adeptus/web"
+        code: `import { Page } from "@adeptus/core/web"
 import { Vote } from "./vote"
 
 type Project = { id: string, title: string }
@@ -61,8 +61,8 @@ export const Board = Page.component(
         body: "Replace `src/app.ts` with this module. `Page.template` gives the ready view a typed `page.data`. The template and its components return a tree of elements. Use `ui.el(tag, attributes, ...children)` for HTML, `ui.svg` for SVG, and `ui.when(condition, draw)` for conditional children.",
         file: "src/app.ts",
         code: `import { Effect } from "effect"
-import { Route, Router } from "adeptus"
-import { Page, WebRouter } from "adeptus/web"
+import { Route, Router } from "@adeptus/core"
+import { Page, WebRouter } from "@adeptus/core/web"
 import { Board } from "./board"
 
 const home = Route.define({
@@ -98,7 +98,7 @@ export const app = WebRouter.define({
         body: 'For code that needs a real element, declare a `Page.ref` outside the draw function. In `src/board.ts`, import `watchWidth` from `./width` and change the wrapper to `ui.el("div", { ref: watchWidth() }, …)`. Resize the window and inspect the wrapper’s `data-narrow` attribute.\n\nRefs only run in the browser. The element’s scope releases the observer on removal. To restart the behavior when an input changes, use the second type parameter of `Page.ref` to declare a capture and pass that input to the binding.',
         file: "src/width.ts",
         code: `import { Effect } from "effect"
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 
 export const watchWidth = Page.ref<HTMLDivElement>()(element =>
   Effect.acquireRelease(
@@ -118,13 +118,13 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
   {
     slug: "ui",
     title: "Headless UI",
-    summary: "Use adeptus-ui to connect a keyboard-accessible switch in a layout to a project list on its child page.",
+    summary: "Use @adeptus/ui to connect a keyboard-accessible switch in a layout to a project list on its child page.",
     group: "Guides",
     sections: [
       {
         id: "install-ui",
         title: "Install the UI package",
-        body: "[Download Adeptus UI](/downloads/adeptus-ui-0.1.0.tgz) and place the archive next to your Quick start app’s `package.json`. The package shares the app’s copies of `adeptus` and `effect`. You can import one control from a subpath such as `adeptus-ui/switch`, or several from `adeptus-ui`.",
+        body: "[Download Adeptus UI](/downloads/adeptus-ui-0.1.0.tgz) and place the archive next to your Quick start app’s `package.json`. The package shares the app’s copies of `@adeptus/core` and `effect`. You can import one control from a subpath such as `@adeptus/ui/switch`, or several from `@adeptus/ui`.",
         file: "Terminal",
         code: `npm install ./adeptus-ui-0.1.0.tgz`,
       },
@@ -134,7 +134,7 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
         body: "A switch has a handle that connects its parts and manages event listeners. Create it in an Effect layer. The layout will own that layer, so the switch can survive a child navigation and release its resources when the layout closes. Give each control an ID that stays the same across server rendering and hydration.\n\nHere the source of truth is a `SubscriptionRef`. The switch callback writes to it synchronously. The switch and the list both subscribe to the same value.",
         file: "src/controls.ts",
         code: `import { Context, Effect, Layer, SubscriptionRef } from "effect"
-import { Switch } from "adeptus-ui/switch"
+import { Switch } from "@adeptus/ui/switch"
 
 const makeFilters = Effect.gen(function* () {
   const archived = yield* SubscriptionRef.make(false)
@@ -158,8 +158,8 @@ export class Filters extends Context.Service<
         title: "Draw the switch and the list",
         body: "`uses` names the service to resolve. `follows` selects the refs that trigger a redraw and passes their values to the fourth argument. Wrap all parts of the controlled switch in `toggle.render` so they see the same checked state. The text gives the switch its accessible name.\n\nUse `attrs` for HTML attributes, including classes, and `slotProps` for a part’s own inputs, such as the value of a tab. For a switch that owns its state, use `defaultChecked` and follow `toggle.tick` to redraw after internal changes.",
         file: "src/views.ts",
-        code: `import { Switch } from "adeptus-ui/switch"
-import { Page } from "adeptus/web"
+        code: `import { Switch } from "@adeptus/ui/switch"
+import { Page } from "@adeptus/core/web"
 import { Filters } from "./controls"
 
 const subscription = {
@@ -193,8 +193,8 @@ export const Projects = Page.component(
         title: "Provide the layer above both consumers",
         body: "Replace the app module with this code. Only a layout can declare `provides`. The layout draws the filter next to its outlet. The index route supplies the list inside that outlet. Keep the Quick start browser entry.",
         file: "src/app.ts",
-        code: `import { Route, Router } from "adeptus"
-import { Page, WebRouter } from "adeptus/web"
+        code: `import { Route, Router } from "@adeptus/core"
+import { Page, WebRouter } from "@adeptus/core/web"
 import { Filters } from "./controls"
 import { FilterSwitch, Projects } from "./views"
 import "./filters.css"
@@ -226,7 +226,7 @@ export const app = WebRouter.define({
         title: "Style the checked state",
         body: "Import the base CSS before your styles. Style the control with its ARIA state so the visual indicator and the accessible state stay in sync. Run `npm run dev`, press Tab to focus Show archived, then press Space. The thumb should move, `aria-checked` should become `true`, and Beacon should appear. A second press hides it.",
         file: "src/filters.css",
-        code: `@import "adeptus-ui/layer.css";
+        code: `@import "@adeptus/ui/layer.css";
 
 .filter {
   display: inline-flex;
@@ -264,7 +264,7 @@ export const app = WebRouter.define({
       {
         id: "install-devtools",
         title: "Install the inspector",
-        body: "[Download DevTools](/downloads/adeptus-devtools-0.1.0.tgz) and [download Adeptus UI](/downloads/adeptus-ui-0.1.0.tgz). Place both archives next to the Quick start app’s `package.json`. If your app already uses `adeptus-ui`, keep it in runtime dependencies and omit its archive from this command.",
+        body: "[Download DevTools](/downloads/adeptus-devtools-0.1.0.tgz) and [download Adeptus UI](/downloads/adeptus-ui-0.1.0.tgz). Place both archives next to the Quick start app’s `package.json`. If your app already uses `@adeptus/ui`, keep it in runtime dependencies and omit its archive from this command.",
         file: "Terminal",
         code: `npm install -D ./adeptus-ui-0.1.0.tgz ./adeptus-devtools-0.1.0.tgz`,
       },
@@ -274,7 +274,7 @@ export const app = WebRouter.define({
         body: "The browser panel works on its own. Add the plugin for a separate inspector window, remote commands and MCP. This configuration serves a client-only app. For an existing SSR app, keep the other configuration and put `devtoolsBridge()` before `routerPlugin()` in the plugins array. Restart Vite after changing plugins.\n\nKeep the server on a trusted development host. Anyone who can reach the bridge may be able to read the journal, navigate connected tabs or invalidate data.",
         file: "vite.config.ts",
         code: `import { defineConfig } from "vite-plus"
-import { devtoolsBridge } from "adeptus-devtools/vite"
+import { devtoolsBridge } from "@adeptus/devtools/vite"
 
 export default defineConfig({
   optimizeDeps: { exclude: ["@ui-sdk/core"] },
@@ -287,8 +287,8 @@ export default defineConfig({
         body: "Use the same root selector for the app and inspector. Pass Vite’s hot channel to connect the bridge. Keep any existing `provide`, `cache` or `hydrate` options in the call to `start`. Dispose the mount when Vite replaces this module.",
         file: "src/entry.client.ts",
         code: `/// <reference types="vite/client" />
-import { Devtools } from "adeptus-devtools"
-import { start } from "adeptus/web"
+import { Devtools } from "@adeptus/devtools"
+import { start } from "@adeptus/core/web"
 import { app } from "./app"
 
 const running = await start(app, {
@@ -320,7 +320,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
       {
         id: "automation",
         title: "Read a trace from a tool",
-        body: "The Agent tab shows the MCP endpoint, normally `/__adeptus/mcp`. Call `list_tabs` first. If several tabs are open, pass the selected `tabId` to `get_trace`. Use its cursor for the next read and pass a recorded `operationId` and `origin` to `get_chain` for related events.\n\nFor server or test recordings, import `adeptus-devtools/headless` in the Node process and enable `devtoolsBridge({ headless: { token } })`. The token authorizes ingestion only. Keep it in the server environment. See `examples/weather/vite.config.ts` for the receiver and `scripts/review/devtools.mjs` for a producer that records an SSR request.",
+        body: "The Agent tab shows the MCP endpoint, normally `/__adeptus/mcp`. Call `list_tabs` first. If several tabs are open, pass the selected `tabId` to `get_trace`. Use its cursor for the next read and pass a recorded `operationId` and `origin` to `get_chain` for related events.\n\nFor server or test recordings, import `@adeptus/devtools/headless` in the Node process and enable `devtoolsBridge({ headless: { token } })`. The token authorizes ingestion only. Keep it in the server environment. See `examples/weather/vite.config.ts` for the receiver and `scripts/review/devtools.mjs` for a producer that records an SSR request.",
       },
     ],
   },

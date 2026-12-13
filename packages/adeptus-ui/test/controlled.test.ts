@@ -1,6 +1,6 @@
 import { Context, Effect, Option, Result } from "effect"
-import { Page } from "adeptus/web"
-import { describe, htmlOf } from "adeptus/renderer/template"
+import { Page } from "@adeptus/core/web"
+import { describe, htmlOf } from "@adeptus/core/renderer/template"
 import { expect, it, vi } from "vitest"
 import { Slider, Switch, Tabs, type SegmentedControlHandle } from "../src/index"
 
