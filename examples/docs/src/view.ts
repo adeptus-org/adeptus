@@ -7,72 +7,73 @@ import { articleHref } from "./paths"
 
 type El = Page.TemplateUI["el"]
 
-const icons: Record<string, string> = {
-  "quick-start": "quick",
-  routes: "routes",
-  navigation: "navigation",
-  "data-loading": "data",
-  actions: "forms",
-  "server-rendering": "server",
-  "api-reference": "api",
-  concepts: "book",
-  examples: "overview",
-  components: "components",
-  devtools: "terminal",
-  ui: "ui",
-  cache: "cache",
-  errors: "alert",
-  http: "globe",
-  testing: "check",
-  sessions: "user",
-  deployment: "launch",
-}
-
-const groupLabels = {
-  "Start here": "Getting started",
-  Guides: "Guides",
-  Production: "Production",
-  Reference: "Reference",
+const groupIcons = {
+  "Getting started": "book",
+  Architecture: "components",
+  Routing: "routes",
+  "Data and forms": "data",
+  "User interface": "ui",
+  "Server and HTTP": "server",
+  Development: "terminal",
+  Reference: "api",
 }
 
 function icon(el: El, name: string) {
   return el("span", { class: "icon", style: `--icon:url('/icons.svg#${name}')`, "aria-hidden": "true" })
 }
 
-function navigation(el: El, current: string) {
-  const item = (href: string, slug: string, label: string, symbol: string) =>
+function searchTrigger(el: El) {
+  return el(
+    "button",
+    {
+      type: "button",
+      class: "search-trigger enhanced",
+      "data-search-open": true,
+      "aria-label": "Search documentation",
+      "aria-haspopup": "dialog",
+    },
+    icon(el, "search"),
+    el("span", { class: "search-label" }, "Search docs…"),
     el(
-      "a",
-      { class: "side-link", href, "aria-current": current === slug ? "page" : undefined },
-      icon(el, symbol),
-      label,
-    )
+      "kbd",
+      { "aria-hidden": "true" },
+      el("span", { class: "shortcut-mac" }, "⌘"),
+      el("span", { class: "shortcut-ctrl" }, "Ctrl"),
+      " K",
+    ),
+  )
+}
+
+function navigation(el: El, current: string) {
+  const activeGroup = articles.find((article) => article.slug === current)?.group ?? groups[0]
   return el(
     "nav",
     { class: "sidebar-nav", "aria-label": "Documentation pages" },
     ...groups.map((group) =>
       el(
-        "div",
-        { class: "nav-group" },
-        el("h2", {}, groupLabels[group]),
-        ...(group === "Start here" ? [item("/", "overview", "Overview", "overview")] : []),
-        ...articles
-          .filter((article) => article.group === group)
-          .map((article) => item(articleHref(article.slug), article.slug, article.title, icons[article.slug])),
+        "details",
+        { class: "nav-group", open: group === activeGroup ? true : undefined },
+        el("summary", {}, icon(el, groupIcons[group]), group, icon(el, "chevron")),
+        el(
+          "div",
+          { class: "group-links" },
+          ...articles
+            .filter((article) => article.group === group)
+            .map(({ slug, title }) =>
+              el(
+                "a",
+                {
+                  class: "side-link",
+                  href: articleHref(slug),
+                  "aria-current": current === slug ? "page" : undefined,
+                },
+                title,
+              ),
+            ),
+        ),
       ),
     ),
-    el(
-      "div",
-      { class: "nav-group resources" },
-      el("h2", {}, "Resources"),
-      el(
-        "a",
-        { class: "side-link", href: "https://effect.website/docs/" },
-        icon(el, "book"),
-        "Effect docs",
-        icon(el, "external"),
-      ),
-    ),
+    el("a", { class: "mobile-effect-link", href: "https://effect.website/docs/" }, "Effect docs", icon(el, "external")),
   )
 }
 
@@ -81,9 +82,14 @@ function header(el: El, current: string) {
     "header",
     { class: "masthead" },
     el(
-      "a",
-      { class: "wordmark", href: "/", "aria-label": "Adeptus overview" },
-      el("img", { src: "/adeptus.svg", alt: "Adeptus", width: 144, height: 40 }),
+      "div",
+      { class: "brand" },
+      el(
+        "a",
+        { class: "wordmark", href: "/", "aria-label": "Adeptus overview" },
+        el("img", { src: "/adeptus.svg", alt: "Adeptus", width: 144, height: 40 }),
+      ),
+      ...(current === "overview" ? [] : [el("span", { class: "version" }, "v0.1.0")]),
     ),
     el(
       "nav",
@@ -91,7 +97,7 @@ function header(el: El, current: string) {
       el(
         "a",
         {
-          href: articleHref("quick-start"),
+          href: articleHref("introduction"),
           class: ["overview", "examples", "api-reference"].includes(current) ? "" : "selected",
         },
         "Documentation",
@@ -106,25 +112,17 @@ function header(el: El, current: string) {
     el(
       "div",
       { class: "header-tools" },
-      el(
-        "button",
-        {
-          type: "button",
-          class: "search-trigger enhanced",
-          "data-search-open": true,
-          "aria-label": "Search documentation",
-          "aria-haspopup": "dialog",
-        },
-        icon(el, "search"),
-        el("span", { class: "search-label" }, "Search docs…"),
-        el(
-          "kbd",
-          { "aria-hidden": "true" },
-          el("span", { class: "shortcut-mac" }, "⌘"),
-          el("span", { class: "shortcut-ctrl" }, "Ctrl"),
-          " K",
-        ),
-      ),
+      searchTrigger(el),
+      ...(current === "overview"
+        ? []
+        : [
+            el(
+              "a",
+              { class: "effect-link", href: "https://effect.website/docs/" },
+              "Effect docs",
+              icon(el, "external"),
+            ),
+          ]),
       el(
         "button",
         {
@@ -173,7 +171,7 @@ function searchDialog(el: El) {
   )
 }
 
-function shell(el: El, slug: string, title: string, group: string, ...content: Child[]) {
+function shell(el: El, slug: string, ...content: Child[]) {
   return el(
     "div",
     { class: "docs-shell" },
@@ -182,37 +180,8 @@ function shell(el: El, slug: string, title: string, group: string, ...content: C
     el(
       "div",
       { class: "workspace" },
-      el(
-        "aside",
-        { class: "sidebar" },
-        navigation(el, slug),
-        el(
-          "div",
-          { class: "version" },
-          el("span", { class: "version-dot" }),
-          "adeptus",
-          el("span", { class: "version-number" }, "v0.1.0"),
-        ),
-      ),
-      el(
-        "main",
-        { id: "content", tabindex: -1 },
-        el(
-          "div",
-          { class: "page-wrap" },
-          el(
-            "nav",
-            { class: "breadcrumb", "aria-label": "Breadcrumb" },
-            icon(el, "book"),
-            el("a", { href: "/" }, "Docs"),
-            icon(el, "chevron"),
-            el("span", {}, group),
-            icon(el, "chevron"),
-            el("span", { "aria-current": "page" }, title),
-          ),
-          ...content,
-        ),
-      ),
+      el("aside", { class: "sidebar" }, searchTrigger(el), navigation(el, slug)),
+      el("main", { id: "content", tabindex: -1, class: "page-wrap" }, ...content),
     ),
     searchDialog(el),
   )
@@ -260,13 +229,51 @@ function codeBlock(el: El, file: string, code: string) {
         el("span", { "aria-live": "polite" }, "Copy"),
       ),
     ),
-    el("pre", { tabindex: 0 }, el("code", {}, ...codeTokens(el, code))),
+    el(
+      "pre",
+      { tabindex: 0, "aria-label": file },
+      el(
+        "span",
+        { class: "line-numbers", "aria-hidden": "true" },
+        code
+          .split("\n")
+          .map((_, i) => i + 1)
+          .join("\n"),
+      ),
+      el("code", {}, ...codeTokens(el, code)),
+    ),
+  )
+}
+
+function trailControls(el: El) {
+  return el(
+    "div",
+    { class: "trail-controls enhanced" },
+    el("label", { for: "trail-url" }, "URL path"),
+    el("input", {
+      type: "text",
+      id: "trail-url",
+      value: "/trails/Calima?view=map",
+      spellcheck: false,
+      autocomplete: "off",
+    }),
+    el(
+      "div",
+      { class: "samples" },
+      ...[
+        ["Map", "/trails/Calima?view=map"],
+        ["Notes", "/trails/Tatacoa?view=notes"],
+        ["Invalid", "/trails/Calima?view=list"],
+        ["No match", "/places/Calima"],
+      ].map(([label, path]) => el("button", { type: "button", "data-trail": path }, label)),
+    ),
+    el("output", { for: "trail-url", id: "trail-result", "aria-live": "polite" }),
   )
 }
 
 const collections = [
-  { title: "Getting started", icon: "book", links: ["quick-start", "concepts", "routes"] },
-  { title: "Building your app", icon: "components", links: ["data-loading", "actions", "components"] },
+  { title: "Getting started", icon: "book", links: ["introduction", "quick-start", "directory-structure"] },
+  { title: "Building your app", icon: "components", links: ["routes", "data-loading", "actions"] },
   { title: "Going to production", icon: "launch", links: ["server-rendering", "testing", "deployment"] },
 ]
 
@@ -346,29 +353,7 @@ export function overview(el: El) {
               el("code", {}, "tree.match"),
               " decodes a path and its search parameters. Try a different trail name or switch the view.",
             ),
-            el(
-              "div",
-              { class: "enhanced" },
-              el("label", { for: "trail-url" }, "URL path"),
-              el("input", {
-                type: "text",
-                id: "trail-url",
-                value: "/trails/Calima?view=map",
-                spellcheck: false,
-                autocomplete: "off",
-              }),
-              el(
-                "div",
-                { class: "samples" },
-                ...[
-                  ["Map", "/trails/Calima?view=map"],
-                  ["Notes", "/trails/Tatacoa?view=notes"],
-                  ["Invalid", "/trails/Calima?view=list"],
-                  ["No match", "/places/Calima"],
-                ].map(([label, path]) => el("button", { type: "button", "data-trail": path }, label)),
-              ),
-              el("output", { for: "trail-url", id: "trail-result", "aria-live": "polite" }),
-            ),
+            trailControls(el),
             el("a", { class: "learn", href: articleHref("routes") }, "Read the routing guide", icon(el, "arrow")),
           ),
           codeBlock(el, "trail.ts", trailSource.trim()),
@@ -385,16 +370,30 @@ export function overview(el: El) {
   )
 }
 
+function sectionView(el: El, section: Article["sections"][number]) {
+  const { id, title, body, code, file, note, demo, subsection } = section
+  return el(
+    "section",
+    { id, class: subsection ? "doc-section subsection" : "doc-section" },
+    el(subsection ? "h3" : "h2", {}, el("a", { href: `#${id}` }, title)),
+    ...body.split(/\n\s*\n/).map((paragraph) => el("p", {}, ...inline(el, paragraph))),
+    ...(code ? [codeBlock(el, file ?? "TypeScript", code)] : []),
+    ...(demo === "route" ? [trailControls(el)] : []),
+    ...(note ? [el("aside", { class: "note" }, icon(el, "book"), el("p", {}, ...inline(el, note)))] : []),
+  )
+}
+
 export function articlePage(el: El, article: Article) {
   const index = articles.findIndex((item) => item.slug === article.slug)
   const previous = articles[index - 1]
   const next = articles[index + 1]
-  const sectionLinks = () => article.sections.map((section) => el("a", { href: `#${section.id}` }, section.title))
+  const sectionLinks = () =>
+    article.sections.map(({ id, title, subsection }) =>
+      el("a", { href: `#${id}`, class: subsection ? "nested" : undefined }, title),
+    )
   return shell(
     el,
     article.slug,
-    article.title,
-    groupLabels[article.group],
     el(
       "div",
       { class: "article-layout" },
@@ -404,6 +403,23 @@ export function articlePage(el: El, article: Article) {
         el(
           "header",
           { class: "article-header" },
+          el(
+            "div",
+            { class: "article-meta" },
+            el("span", { class: "article-group" }, article.group),
+            el(
+              "button",
+              {
+                type: "button",
+                class: "copy-page enhanced",
+                "data-copy-page": article.slug,
+                title: "Copy page as Markdown",
+                "aria-label": "Copy page as Markdown",
+              },
+              icon(el, "copy"),
+              el("span", { "aria-live": "polite" }, "Copy page"),
+            ),
+          ),
           el("h1", { tabindex: -1, "data-router-focus": true }, article.title),
           el("p", { class: "lead" }, ...inline(el, article.summary)),
         ),
@@ -413,15 +429,7 @@ export function articlePage(el: El, article: Article) {
           el("summary", {}, "On this page", icon(el, "down")),
           el("nav", { "aria-label": "Article sections" }, ...sectionLinks()),
         ),
-        ...article.sections.map((section) =>
-          el(
-            "section",
-            { id: section.id, class: "doc-section" },
-            el("h2", {}, el("a", { href: `#${section.id}` }, section.title)),
-            ...section.body.split(/\n\s*\n/).map((paragraph) => el("p", {}, ...inline(el, paragraph))),
-            ...(section.code ? [codeBlock(el, section.file ?? "TypeScript", section.code)] : []),
-          ),
-        ),
+        ...article.sections.map((section) => sectionView(el, section)),
         el(
           "nav",
           { class: "pager", "aria-label": "Adjacent pages" },
@@ -456,8 +464,6 @@ export function notFound(el: El) {
   return shell(
     el,
     "not-found",
-    "Page not found",
-    "Documentation",
     el(
       "section",
       { class: "missing" },

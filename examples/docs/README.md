@@ -11,7 +11,7 @@ npm ci
 npm run dev:docs
 ```
 
-Open [the documentation](http://localhost:5178/) or jump to [the quick start](http://localhost:5178/docs/quick-start).
+Open [the introduction](http://localhost:5178/docs) or jump to [the quick start](http://localhost:5178/docs/quick-start).
 
 ## Build the static site
 
@@ -29,6 +29,6 @@ The development server and static build run [downloads.mjs](downloads.mjs). It p
 
 ## Edit the guides
 
-The [article index](src/articles.ts) assembles [getting started](src/introduction.ts), [routing](src/routing.ts), [UI and DevTools](src/interfaces.ts), [production](src/production.ts), [examples](src/examples.ts) and the API reference. Quick start reads the actual starter files using Vite’s raw imports. Each article has a slug, title, summary, navigation group and sections. Section IDs are part of shareable URLs. The sidebar, on-page contents, search results, adjacent-page links and build path list read from this collection.
+The [article index](src/articles.ts) assembles the [introduction](src/welcome.ts), [quick start and concepts](src/introduction.ts), [directory structure](src/structure.ts), [request lifecycle](src/lifecycle.ts), [services and layers](src/services.ts), [routing](src/routing.ts), [UI and DevTools](src/interfaces.ts), [production](src/production.ts), [examples](src/examples.ts) and the API reference. Quick start reads the actual starter files using Vite’s raw imports. Each article has a slug, title, summary, navigation group and sections. Set `subsection: true` to nest a heading under the previous section in the article and its table of contents. Keep section IDs stable because readers can link directly to them. The sidebar, on-page contents, search results, adjacent-page links and build path list read from this collection.
 
 The [route tree](src/paths.ts) assigns addresses and loads articles by slug. The [web app](src/app.ts) connects those routes to [page templates](src/view.ts). The [server entry](src/entry.server.ts) renders the same app that the [browser entry](src/entry.client.ts) hydrates.

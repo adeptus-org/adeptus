@@ -5,7 +5,7 @@ export const interfaces: ReadonlyArray<Article> = [
     slug: "components",
     title: "Components and state",
     summary: "Build a voting board, reverse its rows, and keep each vote with the right project.",
-    group: "Guides",
+    group: "User interface",
     sections: [
       {
         id: "local-state",
@@ -57,6 +57,7 @@ export const Board = Page.component(
       },
       {
         id: "page-template",
+        subsection: true,
         title: "Connect the board to route data",
         body: "Replace `src/app.ts` with this module. `Page.template` gives the ready view a typed `page.data`. The template and its components return a tree of elements. Use `ui.el(tag, attributes, ...children)` for HTML, `ui.svg` for SVG, and `ui.when(condition, draw)` for conditional children.",
         file: "src/app.ts",
@@ -89,6 +90,7 @@ export const app = WebRouter.define({
       },
       {
         id: "verify-state",
+        subsection: true,
         title: "Check which state survives",
         body: "Run `npm run dev`. Vote twice for Atlas, then choose Reverse order. Atlas moves to second place with two votes. Beacon still has zero. Reset Atlas to change only its count.\n\nReloading starts a new board. Use local state for temporary interaction, a route’s search fields for shareable selections, and an action for votes that must reach a server.",
       },
@@ -119,7 +121,7 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
     slug: "ui",
     title: "Headless UI",
     summary: "Use @adeptus/ui to connect a keyboard-accessible switch in a layout to a project list on its child page.",
-    group: "Guides",
+    group: "User interface",
     sections: [
       {
         id: "install-ui",
@@ -155,6 +157,7 @@ export class Filters extends Context.Service<
       },
       {
         id: "follow-changes",
+        subsection: true,
         title: "Draw the switch and the list",
         body: "`uses` names the service to resolve. `follows` selects the refs that trigger a redraw and passes their values to the fourth argument. Wrap all parts of the controlled switch in `toggle.render` so they see the same checked state. The text gives the switch its accessible name.\n\nUse `attrs` for HTML attributes, including classes, and `slotProps` for a part’s own inputs, such as the value of a tab. For a switch that owns its state, use `defaultChecked` and follow `toggle.tick` to redraw after internal changes.",
         file: "src/views.ts",
@@ -190,6 +193,7 @@ export const Projects = Page.component(
       },
       {
         id: "provide-controls",
+        subsection: true,
         title: "Provide the layer above both consumers",
         body: "Replace the app module with this code. The layout draws the switch beside its outlet and shares `Filters.layer` with the index page inside it. A page can also own a service. For one instance per project, use `provides: ({ params }) => Editor.layer(params.id)` on a page that declares an `id` parameter. Changing tabs via search fields keeps the editor. Navigating to another project creates a new one. Keep the Quick start browser entry.",
         file: "src/app.ts",
@@ -259,17 +263,18 @@ export const app = WebRouter.define({
     slug: "devtools",
     title: "DevTools",
     summary: "Inspect a component, trace a navigation, and check which tab is connected to the development server.",
-    group: "Guides",
+    group: "Development",
     sections: [
       {
         id: "install-devtools",
-        title: "Install the inspector",
+        title: "Set up the inspector",
         body: "[Download DevTools](/downloads/adeptus-devtools-0.1.0.tgz) and [download Adeptus UI](/downloads/adeptus-ui-0.1.0.tgz). Place both archives next to the Quick start app’s `package.json`. If your app already uses `@adeptus/ui`, keep it in runtime dependencies and omit its archive from this command.",
         file: "Terminal",
         code: `npm install -D ./adeptus-ui-0.1.0.tgz ./adeptus-devtools-0.1.0.tgz`,
       },
       {
         id: "vite-bridge",
+        subsection: true,
         title: "Add the Vite bridge",
         body: "The browser panel works on its own. Add the plugin for a separate inspector window, remote commands and MCP. This configuration serves a client-only app. For an existing SSR app, keep the other configuration and put `devtoolsBridge()` before `routerPlugin()` in the plugins array. Restart Vite after changing plugins.\n\nKeep the server on a trusted development host. Anyone who can reach the bridge may be able to read the journal, navigate connected tabs or invalidate data.",
         file: "vite.config.ts",
@@ -283,6 +288,7 @@ export default defineConfig({
       },
       {
         id: "client-layer",
+        subsection: true,
         title: "Mount the panel in development",
         body: "Use the same root selector for the app and inspector. Pass Vite’s hot channel to connect the bridge. Keep any existing `provide`, `cache` or `hydrate` options in the call to `start`. Dispose the mount when Vite replaces this module.",
         file: "src/entry.client.ts",
@@ -302,23 +308,25 @@ import.meta.hot?.dispose(() => running.dispose())`,
       },
       {
         id: "inspect",
-        title: "Inspect a mounted component",
+        title: "Inspect a running app",
         body: "Run `npm run dev` and open the launcher in the page. Choose Pick and select a control in the app. Move through its ancestors with the arrow keys and press Enter to inspect one. Open Instances to find the active routes, templates and components.\n\nOn the voting board from Components and state, pick a vote button. The Vote component’s mount identity shows the project key. The state badge indicates private local state. DevTools shows the values of `follows` subscriptions and keeps `ui.state.value` private.",
       },
       {
         id: "timeline",
+        subsection: true,
         title: "Trace a slow navigation",
         body: "Open Timeline and follow a link in a multi-page app. Select an event and choose Isolate chain to follow related operations within the recording. Compare when the destination committed with when the DOM changed. A later streamed resource may arrive after both events.\n\nInspect the source of a read before counting requests. A network event measures a fetcher call, which can still use the browser cache. Hide filters the view. Mute also removes future matches from this panel’s recording and trace export.",
       },
       {
         id: "bridge-check",
-        title: "Check a bridge connection",
+        title: "Connect an external tool",
         body: "With the app open, use the URL printed by Vite. The tabs endpoint lists connected browser sessions. An empty list means the bridge is running but has no connected tab. Check the development flag and hot channel. A 404 or HTML response usually means the plugin is missing or the request reached another server.",
         file: "Terminal",
         code: `curl http://localhost:5173/__adeptus/devtools/tabs`,
       },
       {
         id: "automation",
+        subsection: true,
         title: "Read a trace from a tool",
         body: "The Agent tab shows the MCP endpoint, normally `/__adeptus/mcp`. Call `list_tabs` first. If several tabs are open, pass the selected `tabId` to `get_trace`. Use its cursor for the next read and pass a recorded `operationId` and `origin` to `get_chain` for related events.\n\nFor server or test recordings, import `@adeptus/devtools/headless` in the Node process and enable `devtoolsBridge({ headless: { token } })`. The token authorizes ingestion only. Keep it in the server environment. See `examples/weather/vite.config.ts` for the receiver and `scripts/review/devtools.mjs` for a producer that records an SSR request.",
       },

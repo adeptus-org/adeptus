@@ -5,12 +5,12 @@ export const routing: ReadonlyArray<Article> = [
     slug: "routes",
     title: "Route definitions",
     summary: "Build a project page and an editor that share a layout. Give every tab a URL you can bookmark.",
-    group: "Guides",
+    group: "Routing",
     sections: [
       {
         id: "decode-the-url",
         title: "Decode path and search parameters",
-        body: "Use a copy of the [Quick start](/docs/quick-start) app. This guide and the next five turn it into a project editor. At `/projects/atlas?tab=notes`, the path selects Atlas and the search field selects a tab. The schema gives TypeScript the two possible tab names and checks them when someone follows a link. Omit `tab` to open the overview.",
+        body: "Use a copy of the [Quick start](/docs/quick-start) app. This guide and the next five turn it into a project editor.\n\nAt `/projects/atlas?tab=notes`, the path selects Atlas and the search field selects a tab. The schema gives TypeScript the two possible tab names and checks them when someone follows a link. Omit `tab` to open the overview.",
         file: "src/project.ts",
         code: `import { Effect, Schema } from "effect"
 import { Route } from "@adeptus/core"
@@ -61,7 +61,7 @@ export const edit = Route.define({ id: "edit", params })`,
       {
         id: "build-a-link",
         title: "Build and check a URL",
-        body: "Use `tree.href` for known values. For user input that may fail encoding, use `tree.hrefResult` to inspect the result or `tree.link` in an Effect. The reverse operation, `tree.match`, checks a URL without running guards or loaders. Try `?tab=typo` for `Invalid`, or `/other` for `NotFound`. To run this check, add `import './links'` to the browser entry and inspect the console. Continue to [Navigation](/docs/navigation) to render the pages.",
+        body: "Use `tree.href` for known values. For user input that may fail encoding, use `tree.hrefResult` to inspect the result or `tree.link` in an Effect. The reverse operation, `tree.match`, checks a URL without running guards or loaders. Try `?tab=typo` for `Invalid`, or `/other` for `NotFound`.\n\nTo run this check, add `import './links'` to the browser entry and inspect the console. Continue to [Navigation](/docs/navigation) to render the pages.",
         file: "src/links.ts · optional check",
         code: `import { Effect } from "effect"
 import { project } from "./project"
@@ -86,11 +86,11 @@ console.log(editor, match._tag) // /projects/atlas/edit Matched`,
     title: "Navigation",
     summary:
       "Connect the routes to views, keep the project navigation in place and decide when the address bar changes.",
-    group: "Guides",
+    group: "Routing",
     sections: [
       {
         id: "follow-a-link",
-        title: "Give the layout real links",
+        title: "Navigate between child pages",
         body: "Continue with the tree from [Route definitions](/docs/routes). Build ordinary anchors with `page.href` so visitors can copy a URL or open it in another tab. Mark one child element with `data-router-outlet`. Adeptus draws the overview or editor there and can keep the layout mounted when the project ID stays the same.",
         file: "src/layout.ts",
         code: `import { Page } from "@adeptus/core/web"
@@ -116,6 +116,7 @@ export const layout = Page.template(shell, (page, { el }) => {
       },
       {
         id: "read-the-tab",
+        subsection: true,
         title: "Render the selected tab",
         body: "Read the decoded search field in the template. Changing the tab changes the URL, so the browser can restore it on Back or a reload. The editor starts with a heading. In [Actions and forms](/docs/actions) you’ll replace it with a working form.",
         file: "src/views.ts",
@@ -136,6 +137,7 @@ export const editor = Page.template(edit, (page, { el }) =>
       },
       {
         id: "connect-the-pages",
+        subsection: true,
         title: "Register the views",
         body: "Replace the starter’s app module. Each key in `pages` corresponds to a route ID, including the layout and the redirect. Keep the starter’s browser entry. Open `/`, follow Notes, then Edit, then go Back. You should be at `/projects/atlas?tab=notes` again.",
         file: "src/app.ts",
@@ -166,6 +168,7 @@ export const app = WebRouter.define({
       },
       {
         id: "show-feedback",
+        subsection: true,
         title: "Show feedback on the link",
         body: "During a deferred navigation, the source element can receive `data-navigation`. Quick transitions skip the pending mark. A stable `data-router-link` lets a browser ref distinguish two links to the same address when subscribing with `tools.linkState`. Add these styles to a stylesheet loaded by the app.",
         file: "CSS",
@@ -201,7 +204,7 @@ export function openNotes(id: string) {
     slug: "data-loading",
     title: "Data loading",
     summary: "Load the project first, stream its notes independently and reuse typed reads across routes.",
-    group: "Guides",
+    group: "Data and forms",
     sections: [
       {
         id: "define-a-query",
@@ -231,6 +234,7 @@ export const ProjectById = Query.define("projects/ById", {
       },
       {
         id: "defer-a-resource",
+        subsection: true,
         title: "Give slow data its own query",
         body: "Append a second query. The delay simulates a slow notes service. A named resource lets the title appear while the notes are still loading. Each resource gets its own loading, success and failure states.",
         file: "src/queries.ts · append",
@@ -263,6 +267,7 @@ export const project = Route.define({
       },
       {
         id: "render-the-resource",
+        subsection: true,
         title: "Render the resource",
         body: "Replace just the detail view. Open `/projects/atlas?tab=notes` directly and watch the heading appear before the note. The region can also receive server-streamed updates. If a note fails, the project and its editor remain usable.",
         file: "src/views.ts · replace detail",
@@ -306,7 +311,7 @@ export const project = Route.define({
     slug: "cache",
     title: "Caching and invalidation",
     summary: "Choose which reads to reuse, decide how long they stay fresh and refresh just the data a write changes.",
-    group: "Guides",
+    group: "Data and forms",
     sections: [
       {
         id: "enable-reuse",
@@ -333,6 +338,7 @@ whenStale: "wait",`,
       },
       {
         id: "http-freshness",
+        subsection: true,
         title: "Use the response’s cache policy",
         body: 'A query without `staleTime` defaults to HTTP freshness. A custom fetcher should forward the supplied `signal` and `cache` to fetch and call `respond(response)`. With `freshness: "http"`, `max-age=60` and `Age: 20` leave 40 seconds of freshness. Set `staleTime` alongside that mode for a fallback when the response has no timing. A reported `no-store` prevents reuse in cache and history even with a custom duration.',
       },
@@ -360,6 +366,7 @@ export const ProjectList = Query.define("projects/List", {
       },
       {
         id: "history-and-session",
+        subsection: true,
         title: "Restore history for the right session",
         body: "Set `persist: true` on a route to save eligible query data and resources in its history entry. Reload can show the snapshot while refreshing. A link opened in another tab has its own entry. For a signed-in app, use a public, opaque session identifier that matches the server. Updating the identity rotates the store and drops mismatched snapshots. Keep credentials out of the identifier and query arguments.",
         file: "src/entry.client.ts · session-aware variant",
@@ -386,7 +393,7 @@ export const changeAccount = (id: string) =>
     slug: "actions",
     title: "Actions and forms",
     summary: "Rename a project with a typed form, show the change while saving and recover from a refused write.",
-    group: "Guides",
+    group: "Data and forms",
     sections: [
       {
         id: "define-an-action",
@@ -409,6 +416,7 @@ export const renameForm = FormAction.define({
       },
       {
         id: "attach-an-action",
+        subsection: true,
         title: "Update the editor route",
         body: "Replace `edit` before the tree declaration. The editor now reads the same project as the detail page. While saving, `optimistic` changes the visible title. A failure rolls that change back. Success expires the edited project so readers see the new value. Omitting `invalidates` reloads the whole screen after success.",
         file: "src/routes.ts · replace edit",
@@ -483,6 +491,7 @@ const track = Page.ref<HTMLFormElement>()((form, tools) =>
       },
       {
         id: "call-from-code",
+        subsection: true,
         title: "Run the same action from code",
         body: "Use the handle returned by `start` to run an intent from a command. Pass the route, intent, target URL and raw form fields. Await the result or catch a rejection in the caller. The editor’s submit button tracks only submissions it initiated.",
         file: "src/entry.client.ts · after start",
@@ -520,6 +529,7 @@ export function handleEdits(write: Write) {
       },
       {
         id: "verify-native-post",
+        subsection: true,
         title: "Verify both submission paths",
         body: "Try the server-rendered form with JavaScript disabled. A successful native POST redirects with HTTP 303. Invalid input returns an editable 422 response showing only the public fields listed in `fields`. With JavaScript enabled, the contract decodes success or a declared error without adding a history entry. A transport failure can surface as `FormRequestError`. See `examples/playground/src/entry.server.ts` for an implementation with request services.",
       },
@@ -530,7 +540,7 @@ export function handleEdits(write: Write) {
     title: "Errors and loading",
     summary:
       "Show progress where people are waiting. Distinguish a bad link from a missing project or a failed request.",
-    group: "Guides",
+    group: "Data and forms",
     sections: [
       {
         id: "choose-placement",
@@ -561,6 +571,7 @@ export const notFound = Page.screen((_, { el }) =>
       },
       {
         id: "retry",
+        subsection: true,
         title: "Offer a retry when it can help",
         body: "A failed typed read arrives as `LoadFailed`, with the original error in `error.error`. An invalid address fails before loading. Render a link back to a known page in both cases. Use `ui.option` to add a retry button only when the router supplies a callback.",
         file: "src/screens.ts · append",
@@ -584,6 +595,7 @@ export const notFound = Page.screen((_, { el }) =>
       },
       {
         id: "register-screens",
+        subsection: true,
         title: "Connect the screens to the app",
         body: "Import the screens and replace just the app definition. Keep the existing imports and `Projects` service. A particular page can override `loading` or `error` in its own `views`. A view module that could not load needs the app-wide fallback, since its page code may be unavailable.",
         file: "src/app.ts · replace app",

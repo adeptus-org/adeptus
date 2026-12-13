@@ -12,7 +12,7 @@ export default defineConfig({
         const missingPage = resolve(server.config.root, server.config.build.outDir, "404.html")
         server.middlewares.use((request, _response, next) => {
           const url = new URL(request.url ?? "/", "http://localhost")
-          if (url.pathname === "/" || /^\/docs\/[\w-]+\/?$/u.test(url.pathname)) {
+          if (url.pathname === "/" || /^\/docs(?:\/[\w-]+)?\/?$/u.test(url.pathname)) {
             request.url = url.pathname.replace(/\/$/u, "") + "/index.html" + url.search
           }
           next()
