@@ -24,7 +24,7 @@ const screenScope: Record<Journal.ScreenReason, string> = {
   initial: "The router published the first page for this document.",
   reload: "A reload starts a new screen even when the page key stays the same.",
   "route-changed": "The destination uses a different page route.",
-  guard: "The page guard acquired a new scope. The previous view cannot keep its services.",
+  "scope-changed": "The decoded page parameters changed. The previous view cannot keep its services.",
   "key-changed": "The page query key changed. Local component state belongs to the previous screen.",
   "same-address": "The route reopened at the same path and search.",
   "path-changed": "The path changed on this route. Only a search change can keep the screen.",

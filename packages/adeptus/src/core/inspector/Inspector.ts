@@ -39,6 +39,7 @@ export const RouteLevelInfo = Schema.Struct({
   kind: Schema.Literals(["layout", "page"]),
   key: Schema.String,
   guarded: Schema.Boolean,
+  scoped: Schema.Boolean,
   serviceKeys: Schema.Array(Schema.String),
 })
 export type RouteLevelInfo = typeof RouteLevelInfo.Type

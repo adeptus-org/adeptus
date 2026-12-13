@@ -42,10 +42,7 @@ export const LayoutScreen = Schema.Struct({
   data: Schema.Unknown,
   /** Its resources, each with its own state, as a page's. */
   resources: Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
-  /** Whether its level holds services of its own (its guards', what it provides): a
-   * scope kept for its params and query, renewed when they change. Such a layout is
-   * the same layout only for the same params and query, so no view outlives what it
-   * was handed (`sameLayout`). */
+  /** A layout with a Layer must also match its decoded params to keep its services. */
   scoped: Schema.Boolean,
 })
 export type LayoutScreen = typeof LayoutScreen.Type

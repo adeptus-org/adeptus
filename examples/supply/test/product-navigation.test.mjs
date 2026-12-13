@@ -520,6 +520,10 @@ test("the product sheet keeps its reading position through a variant, starts ove
   const page = await shopper(t, { reducedMotion: "reduce", viewport: { width: 900, height: 420 } })
   await visit(page, "/products/mile-marker-tee")
   await productData(page, "mile-marker-tee", "Mile Marker Tee")
+  // Let the initial canonical replace finish before measuring a user navigation.
+  const size = (name) => url(`/products/mile-marker-tee?Size=${name}`)
+  await page.waitForURL(size("Small"))
+  await page.evaluate(() => document.fonts.ready)
   const sheet = page.locator(".sy-product-outlet")
   const scrolled = () => sheet.evaluate((node) => Math.round(node.scrollTop))
   // Tall enough to scroll in this window: the sheet scrolls by itself, not the page.
@@ -528,9 +532,18 @@ test("the product sheet keeps its reading position through a variant, starts ove
     node.scrollTop = 120
   })
   // Another size of the same object: the same screen, where the reader was.
-  await panel(page, "mile-marker-tee").locator('a.sy-option:not([aria-current="true"])').first().click()
-  await page.waitForURL(/Size=/)
-  assert.equal(await scrolled(), 120)
+  const choose = async (name, activate) => {
+    const option = panel(page, "mile-marker-tee").getByRole("link", { name, exact: true })
+    await activate(option)
+    await page.waitForURL(size(name))
+    await page.waitForFunction(() => !window.navigation?.transition)
+    assert.equal(await option.getAttribute("aria-current"), "true")
+    assert.equal(await scrolled(), 120)
+  }
+  await choose("Medium", (option) => option.click())
+  await choose("Large", (option) => option.press("Enter"))
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Large")
+  await choose("Medium", (option) => option.evaluate((link) => link.click()))
   // Another object: its sheet starts at its top.
   await page.evaluate(() => {
     const link = Object.assign(document.createElement("a"), {
@@ -545,6 +558,7 @@ test("the product sheet keeps its reading position through a variant, starts ove
   assert.equal(await scrolled(), 0)
   // Back to the first: where its entry was left.
   await page.goBack()
+  await page.waitForURL(size("Medium"))
   await productData(page, "mile-marker-tee", "Mile Marker Tee")
   await page.waitForFunction(() => Math.round(document.querySelector(".sy-product-outlet").scrollTop) === 120)
 })

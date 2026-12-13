@@ -54,17 +54,18 @@ it("reads a single canonical store entry for the route and Query.get with an asy
 class Needed extends Context.Service<Needed, string>()("effectful-address/Needed") {}
 class Given extends Context.Service<Given, string>()("effectful-address/Given") {}
 
-it("requires the possible guard inputs and provides only services guaranteed by the guard list", () => {
-  const give = Route.guard(Effect.map(Needed, (text) => Context.make(Given, text)))
-  const requireGiven = Route.guard(Effect.map(Given, () => Context.empty()))
-  const withGuards = (guards: ReadonlyArray<typeof give>) =>
-    Route.define({ id: "guards", guards, load: () => Effect.service(Given) })
-  const reused = withGuards([give])
-  const empty = withGuards([])
-  const tuple = Route.define({ id: "ordered", guards: [give, requireGiven], load: () => Effect.service(Given) })
+it("keeps possible Layer inputs and discharges only guaranteed outputs", () => {
+  const give = Layer.effect(Given, Effect.map(Needed, text => text))
+  const withLayer = (provides: typeof give | typeof Layer.empty) =>
+    Route.define({ id: "layers", provides, load: () => Effect.service(Given) })
+  const reused = withLayer(give)
+  const empty = withLayer(Layer.empty)
+  const ordered = Route.define({ id: "ordered", provides: give, load: () => Effect.service(Given) })
+  const early = Route.define({ id: "early", guard: () => Effect.asVoid(Given), provides: give })
   expectTypeOf<ServicesOf<typeof reused>>().toEqualTypeOf<Needed | Given>()
   expectTypeOf<ServicesOf<typeof empty>>().toEqualTypeOf<Needed | Given>()
-  expectTypeOf<ServicesOf<typeof tuple>>().toEqualTypeOf<Needed>()
+  expectTypeOf<ServicesOf<typeof ordered>>().toEqualTypeOf<Needed>()
+  expectTypeOf<ServicesOf<typeof early>>().toEqualTypeOf<Needed | Given>()
 })
 
 export function rejectQueryCodecServices() {

@@ -24,9 +24,6 @@ export {
   Values,
 } from "./core/route/Route"
 export type {
-  AnyGuard,
-  Guard,
-  GuardContext,
   ActionFailureOf,
   ActionResultOf,
   ActionsOf,

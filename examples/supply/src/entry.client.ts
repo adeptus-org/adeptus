@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect"
 import { Session } from "@adeptus/core"
+import * as Cache from "@adeptus/core/cache"
 import { PublicConfig, start } from "@adeptus/core/web"
 import { Transport } from "./api/client"
 import { app } from "./app"
@@ -11,6 +12,7 @@ const config = Effect.runSync(PublicConfig.read(SupplyConfig))
 const mounted = start(app, {
   root: "#view",
   hydrate: true,
+  cache: Cache.memory,
   provide: Layer.mergeAll(
     Layer.succeed(Transport, {
       origin: config.apiOrigin,

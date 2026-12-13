@@ -10,7 +10,7 @@ import { others, release } from "./Holds"
 import type { Found, ScreenData, State } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
 import { NavigationOperations } from "./Operations"
-import { Guarding } from "../session/Branches"
+import { BranchAccess } from "../session/Branches"
 import { ScreenFollowing } from "../resources/Following"
 import { PendingCatchUp } from "../actions/Optimism"
 import { ActionRuns } from "../actions/Runs"
@@ -36,7 +36,7 @@ export const make = Effect.fnUntraced(function*() {
   const { now, publishScreen, publishWith, shown, screenFibers } = yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
-  const { isGuarded, branchesOf, mountBranches } = yield* Guarding
+  const { isOpen, branchesOf, mountBranches } = yield* BranchAccess
   const following = yield* ScreenFollowing
   const optimism = yield* PendingCatchUp
   const runs = yield* ActionRuns
@@ -55,10 +55,10 @@ export const make = Effect.fnUntraced(function*() {
       Effect.as(abortAttempt(request.info, href), "superseded" as const),
     )
 
-    /** Drawn: mount the guarded levels and catch up changes before announcing the commit. */
+    /** Drawn: mount the open levels and catch up changes before announcing the commit. */
     const syncScreen = Effect.fnUntraced(function*(patch: Publication["patch"]) {
       const depth = branch.findIndex((at) => at.route.id === patch.screen.routeId)
-      const visible = Arr.findLast(branch.slice(0, depth + 1), isGuarded)
+      const visible = Arr.findLast(branch.slice(0, depth + 1), isOpen)
       yield* mountBranches(Option.match(visible, { onNone: () => [], onSome: branchesOf }), id)
       // What was written to the screen's keys while the navigation waited for the
       // rest of it (a slower layout, its views) was told to no screen: it reaches

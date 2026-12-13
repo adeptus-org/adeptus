@@ -66,7 +66,11 @@ Abre **Menu → Network lab**, selecciona un perfil y abre una ficha por primera
 | Limited bandwidth                                |                    300 ms | Bloques de 512 bytes a 4 KiB/s por respuesta |
 | Service unavailable                              |                    100 ms | HTTP 503                                     |
 
-El perfil se guarda en cookies de la sesión. La opción **Apply to product images too** extiende el perfil a las siguientes peticiones de imágenes. El documento, el código del cliente y los controles del laboratorio siguen disponibles para recuperar la tienda. La query de producto usa la política HTTP de la API, `Cache-Control: private, no-store`. El catálogo y la bolsa tienen un `staleTime` de 30 segundos. Las miniaturas se construyen con los resúmenes del catálogo. En una ráfaga de selecciones, los GET de productos anteriores pueden completar su transferencia. El panel presenta únicamente el destino que siga seleccionado.
+El perfil se guarda en cookies de la sesión. La opción **Apply to product images too** extiende el perfil a las siguientes peticiones de imágenes. El documento, el código del cliente y los controles del laboratorio siguen disponibles para recuperar la tienda.
+
+La caché del servidor vive durante la petición SSR. El navegador puede reutilizar el catálogo completo durante 30 segundos (`Cache-Control: private, max-age=30`). Con esos datos, el cliente puede mostrar una colección, categoría o búsqueda mientras espera la confirmación de la API. El resultado filtrado, la ficha de producto y la bolsa usan `private, no-store`, así que cada nueva consulta pasa por el perfil de red activo.
+
+Las miniaturas se construyen con los resúmenes del catálogo. En una ráfaga de selecciones, los GET de productos anteriores pueden completar su transferencia. El panel presenta únicamente el destino que siga seleccionado.
 
 En DevTools, filtra por el dominio de la API para ver los GET del carrusel. Cada respuesta pública expone en `Server-Timing` la demora artificial añadida. La duración observada en el navegador incluye la red y el procesamiento. Para comparar frameworks, ambos frontends pueden consumir esta misma API con el mismo perfil y recorrido. Cloudflare puede atender ambos Workers desde el mismo centro de datos. El sitio público de Shopify tiene su propia infraestructura y otros recursos.
 

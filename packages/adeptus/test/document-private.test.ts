@@ -1,7 +1,7 @@
 // A document drawn with a read nobody may keep (`no-store`), or one whose late entries
 // nobody knows yet, goes `private, no-store` whatever the app's headers ask, and the
 // handler says so in the log. One drawn with reads that may be kept keeps the app's.
-import { Context, Effect, Logger, Option, Schema } from "effect"
+import { Effect, Logger, Option, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
 import { ServerRouter } from "../src/server"
@@ -64,12 +64,11 @@ it.each([
   })
   const page = Route.define({
     id: "page",
-    guards: [Route.guard(Effect.gen(function*() {
+    guard: () => Effect.gen(function*() {
       if (outcome === "open" || outcome === "redirect" || outcome === "refused") yield* Effect.orDie(observed.get({}))
       if (outcome === "redirect") return yield* Route.redirect("/next")
       if (outcome === "refused") return yield* Effect.fail("unavailable")
-      return Context.empty()
-    }))],
+    }),
     query: () => Route.query(data, {}),
   })
   const app = WebRouter.define({

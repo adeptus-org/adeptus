@@ -37,7 +37,7 @@ Restart a running Vite process after changing its plugin graph. Keep it on a tru
 - **Isolate chain** follows recorded links in both directions within a single origin and recording. It also works for samples with `seq: 0`. A submission starts with the pending `ActionRun`. Legacy recordings and adapters that discard links can leave steps unconnected.
 - Choose a tag, phase, key or scalar event field in the inspector. **Hide** removes matching rows from view. **Mute** excludes future matches from this panel's recording and trace download. **Isolate** shows just the matches. Remove a rule above the timeline to stop applying it. Search also accepts `field=value`.
 - Muting leaves the router journal, MCP reads, time travel and Vitest replay intact. A fresh history request reads the upstream journal again. A filtered recording can omit one end of a span.
-- **Instances** captures mounted routes, guard scopes, templates, components and streams when opened, when changing tabs and on **Refresh**. Branch counts aggregate the latest recorded load for each active route and key, and current stream states. Search reveals matching descendants and their ancestors.
+- **Instances** captures mounted routes, Layer scopes, templates, components and streams when opened, when changing tabs and on **Refresh**. Branch counts aggregate the latest recorded load for each active route and key, and current stream states. Search reveals matching descendants and their ancestors.
 
 ## Distinguish query reuse from HTTP validation
 

@@ -11,8 +11,8 @@ import * as XrayOverlay from "../src/XrayOverlay"
 const snapshot: Inspector.RouterInspectionSnapshot = {
   href: "/city/quito", screen: "Ready", optimistic: [], held: [], rules: [],
   levels: [
-    { routeId: "shell", kind: "layout", key: "cities", guarded: false, serviceKeys: [] },
-    { routeId: "city", kind: "page", key: "city:quito", guarded: true, serviceKeys: ["prefs"] },
+    { routeId: "shell", kind: "layout", key: "cities", guarded: false, scoped: false, serviceKeys: [] },
+    { routeId: "city", kind: "page", key: "city:quito", guarded: true, scoped: true, serviceKeys: ["prefs"] },
   ],
   cache: [{
     key: "city:quito", stale: false, freshLeftMillis: 12, usableLeftMillis: 13,

@@ -21,7 +21,7 @@ const globe = () =>
 const mountGlobe = vi.fn((_canvas: HTMLCanvasElement) => globe())
 vi.mock("../src/globe", () => ({ mountGlobe }))
 
-const shell = Route.define({ id: "shell", provides: [OrbitLive.layer] })
+const shell = Route.define({ id: "shell", provides: OrbitLive.layer })
 const panels = Route.define({ id: "panels" })
 class Lab extends Router.Service<Lab>()(
   "test/orbit/Panels",

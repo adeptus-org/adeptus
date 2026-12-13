@@ -57,7 +57,7 @@ export const NavigationEnded = Schema.TaggedStruct("NavigationEnded", {
 
 /** Why a navigation kept or replaced the mounted page. */
 export const ScreenReason = Schema.Literals([
-  "initial", "reload", "route-changed", "guard", "key-changed", "same-address",
+  "initial", "reload", "route-changed", "scope-changed", "key-changed", "same-address",
   "path-changed", "layouts-changed", "reused", "loading", "arrived", "failed",
   "invalid", "not-found", "screen-changed",
 ])
@@ -182,7 +182,7 @@ export const CacheHit = Schema.TaggedStruct("CacheHit", {
   stale: Schema.Boolean,
 })
 
-/** A route's guards ran (or were reused from an already-mounted layout). */
+/** A guard ran, or the server renderer reused its decision for the same request. */
 export const GuardOutcomeKind = Schema.Literals(["allow", "redirect", "refuse", "reused"])
 export type GuardOutcomeKind = typeof GuardOutcomeKind.Type
 
@@ -218,7 +218,7 @@ export const HydrationDecided = Schema.TaggedStruct("HydrationDecided", {
   pending: Schema.Int,
 })
 
-/** A guarded route level's scope was opened, reused, or closed. */
+/** A layout or page Layer was opened, reused, or closed. */
 export const ScopeAction = Schema.Literals(["opened", "reused", "closed"])
 export type ScopeAction = typeof ScopeAction.Type
 

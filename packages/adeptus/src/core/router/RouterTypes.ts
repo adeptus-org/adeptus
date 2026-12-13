@@ -71,10 +71,8 @@ export interface Drawing<Rt extends AnyRoute> {
   readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
   /** Re-read only the mounted resources bound to this query key. */
   readonly retryResource: (key: string) => Effect.Effect<void>
-  /** The services a part of the screen on display (a layout or its page) is drawn
-   * with: the app's, what the guards of its branch gave, and what its layouts and
-   * itself provide. None for a part this session did not mount. They last as long
-   * as the part stays on screen. */
+  /** A mounted layout or page sees application services and the Layers from
+   * its ancestors through its own level. A past screen has no live context. */
   readonly servicesOf: (part: { readonly params: object }) => Option.Option<Context.Context<never>>
   /** The app's own services: what a view of a state with no level is drawn with (a
    * route still loading, one that failed, an address no route has). */

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { chromium, webkit } from "playwright"
+import { PAYLOAD_ID } from "@adeptus/core/server"
 import { startSupply } from "../server.mjs"
 
 let shop, browser
@@ -60,6 +61,23 @@ async function pressInDrawer(page, selector) {
   await page.mouse.click(x, y)
 }
 
+test("a renewed bag keeps the same hydration identity across documents and unrelated cookie changes", async (t) => {
+  const page = await shopper(t, { javaScriptEnabled: false })
+  const context = page.context()
+  const setCookie = (name, value) => context.addCookies([{ name, value, url: shop.origin }])
+  const identity = async () => JSON.parse(await page.locator(`script#${PAYLOAD_ID}`).textContent()).identity
+  await setCookie("sy_bag", "invalid")
+  await page.goto(url("/products/relay-radio"))
+  const before = await identity()
+  assert.ok(before)
+  const session = (await context.cookies()).find(({ name }) => name === "sy_bag")
+  assert.notEqual(session.value, "invalid")
+  assert.notEqual(before, session.value)
+  await setCookie("other_app", "private")
+  await page.reload()
+  assert.equal(await identity(), before)
+})
+
 test("direct URLs include their content in the HTML and hydration adopts the no-store product without reading it", async (t) => {
   const direct = await fetch(url("/products/mile-marker-tee?Size=Medium"))
   assert.equal(direct.status, 200)
@@ -78,7 +96,10 @@ test("direct URLs include their content in the HTML and hydration adopts the no-
     assert.equal(response.status, status, path)
     if (path === "/categories/apparel") {
       const html = await response.text()
-      assert.match(html, /data-inventory=/)
+      assert.match(html, /data-catalog-theme="apparel"/)
+      assert.match(html, /class="sy-filters"/)
+      assert.match(html, /href="\/products\/mile-marker-tee"/)
+      assert.doesNotMatch(html, /href="\/products\/relay-radio"/)
       assert.doesNotMatch(html, /data-router-region=/, "a late server patch must not replace the catalog controls")
     } else await response.arrayBuffer()
   }
@@ -101,7 +122,6 @@ test("direct URLs include their content in the HTML and hydration adopts the no-
     if (/\/api\/products\//.test(r.url())) reads.push(r.url())
   })
   await visit(page, "/products/relay-radio")
-  await page.waitForTimeout(200)
   assert.deepEqual(reads, [])
   assert.deepEqual(
     await page.evaluate(() => {
@@ -128,6 +148,10 @@ test("rows, zoom and browser history return the shopper to their catalog", async
   await page.goBack()
   await page.locator('.sy-catalog[data-mode="rows"]').waitFor()
   await page.getByRole("button", { name: "Surface", exact: true }).click()
+  await page.locator('.sy-catalog[data-mode="surface"]').waitFor()
+  // The first ResizeObserver delivery on the visible canvas must keep the
+  // camera restored from rows. A synchronous check can miss that delivery.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   assert.equal(await page.locator('[data-zoom="home"]').textContent(), magnification)
   await page.goForward()
   await page.getByRole("heading", { name: "Relay Radio" }).waitFor()
@@ -163,8 +187,11 @@ test("variant replacement, cart drawer, count and independently rendered cart ag
   await pressInDrawer(page, 'button[aria-label="Increase quantity of Mile Marker Tee"]')
   await page.waitForFunction(() => document.querySelector("[data-bag-count]")?.textContent === "2")
   await page.keyboard.press("Escape")
-  await page.goBack()
-  await page.locator(".sy-catalog").waitFor()
+  // The warm catalog can paint before the layout's no-store cart finishes.
+  const [backCart] = await Promise.all([page.waitForResponse(url("/api/cart")), page.goBack()])
+  await page.locator('.sy-catalog[data-catalog-theme="apparel"]').waitFor()
+  assert.equal((await backCart.json()).quantity, 2)
+  await page.waitForFunction(() => !window.navigation?.transition)
   assert.equal(page.url(), url("/categories/apparel"))
   await visit(page, "/cart")
   await page.waitForFunction(
@@ -216,20 +243,41 @@ test("mobile bag opens over the catalog, closes on Escape and fits the viewport"
 
 test("warm collection projects its catalog before the HTTP confirmation completes", async (t) => {
   const page = await shopper(t)
-  await visit(page, "/")
-  await setProfile(page, "slow")
-  const confirmation = page.waitForResponse((r) => r.url().includes("/api/catalog?collection=field-kit"))
-  let confirmed = false
-  confirmation.then(() => {
-    confirmed = true
+  const reads = []
+  page.on("request", (request) => {
+    if (/\/api\/(catalog|cart)/.test(request.url())) reads.push(request.url())
   })
-  await page.locator(".sy-filters summary").click()
-  await page.locator('.sy-filter-menu a[href="/collections/field-kit"]').click({ noWaitAfter: true })
-  await page.waitForURL(url("/collections/field-kit"))
-  await page.locator('.sy-catalog[data-catalog-theme="field-kit"]').waitFor()
-  assert.equal(confirmed, false)
-  await confirmation
-  await page.locator('[data-inventory="Ready"] .sy-catalog').waitFor()
+  await visit(page, "/")
+  assert.deepEqual(reads, [], "hydrate the catalog and bag from the document")
+  const endpoint = url("/api/catalog?collection=field-kit")
+  const release = Promise.withResolvers()
+  await page.route(endpoint, async (route) => {
+    await release.promise
+    const response = await route.fetch()
+    // A changed inventory proves that the HTTP answer replaces the projection.
+    await route.fulfill({ response, json: { ...(await response.json()), products: [] } })
+  })
+  const catalog = page.locator('.sy-catalog[data-catalog-theme="field-kit"]')
+  try {
+    await page.locator(".sy-filters summary").click()
+    await Promise.all([
+      page.waitForRequest(endpoint),
+      page.locator('.sy-filter-menu a[href="/collections/field-kit"]').click({ noWaitAfter: true }),
+    ])
+    await page.waitForURL(url("/collections/field-kit"))
+    const tiles = catalog.locator(".sy-sheet:not(.sy-mirror) [data-product]")
+    await tiles.first().waitFor()
+    assert.deepEqual(await tiles.evaluateAll((items) => items.map((item) => item.dataset.product)), [
+      "relay-radio",
+      "transit-tote",
+      "mile-marker-tee",
+      "survey-compass",
+    ])
+  } finally {
+    release.resolve()
+    await page.unrouteAll({ behavior: "wait" })
+  }
+  await catalog.getByRole("heading", { name: "No matching objects" }).waitFor()
 })
 
 test("sticker folder, information sheet and theme work from the shell", async (t) => {

@@ -90,8 +90,8 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
     const html = await response.text()
     const selected = html.match(/<button[^>]*aria-selected="true"[^>]*>/g)
     expect(selected).toHaveLength(1)
-    expect(selected?.[0]).toContain('id="weather-forecast-tab-daily"')
-    expect(html).toContain('id="weather-forecast-panel-daily"')
+    expect(selected?.[0]).toContain('id="weather-zurich-forecast-tab-daily"')
+    expect(html).toContain('id="weather-zurich-forecast-panel-daily"')
   })
 
   it("updates the same preferences from the shell controls", async () => {
@@ -138,7 +138,7 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
           expect(controls.accordion.instance.api.getValue()).toEqual(["day-0"])
           controls.accordion.instance.api.setValue(["day-2"])
           expect(controls.accordion.instance.api.getValue()).toEqual(["day-2"])
-        }).pipe(Effect.provide(CityControls.layer)),
+        }).pipe(Effect.provide(CityControls.layer("zurich"))),
       ),
     )
   })

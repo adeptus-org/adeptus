@@ -43,7 +43,7 @@ const CompareTray = Page.component({ uses: { compare: Compare } },
 
 const frame = Query.define("test/component/frame", { success: Schema.Null, fetch: () => Effect.succeed(null) })
 const name = Query.define("test/component/name", { success: Schema.String, fetch: () => Effect.succeed("Tee") })
-const shop = Route.define({ id: "shop", query: () => Route.query(frame, {}), provides: [Compare.layer] })
+const shop = Route.define({ id: "shop", query: () => Route.query(frame, {}), provides: Compare.layer })
 const product = Route.define({ id: "product", query: () => Route.query(name, {}) })
 
 const site = WebRouter.define({

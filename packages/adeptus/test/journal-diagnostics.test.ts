@@ -291,11 +291,11 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     expect(Schema.decodeUnknownSync(codec)(encoded)).toEqual(failEnded)
   })
 
-  it("times each level of a guarded branch separately in ScopeChanged", async () => {
+  it("times each Layer of a branch separately in ScopeChanged", async () => {
     class Parent extends Context.Service<Parent, number>()("diag/Parent") {}
     class Child extends Context.Service<Child, number>()("diag/Child") {}
-    const layout = Route.define({ id: "parent", provides: [Layer.effect(Parent, Effect.as(Effect.sleep("15 millis"), 1))] })
-    const child = Route.define({ id: "child", provides: [Layer.effect(Child, Effect.as(Effect.sleep("7 millis"), 2))] })
+    const layout = Route.define({ id: "parent", provides: Layer.effect(Parent, Effect.as(Effect.sleep("15 millis"), 1)) })
+    const child = Route.define({ id: "child", provides: Layer.effect(Child, Effect.as(Effect.sleep("7 millis"), 2)) })
     const page = Route.define({ id: "page", load: () => Effect.succeed("ready") })
     const routes = Route.tree([{ path: "/", layout, children: [{ path: "child", layout: child, index: page }] }])
     const journal = Effect.runSync(Journal.make())
@@ -311,8 +311,8 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
   })
 
   it("does not record a child scope when a parent guard refuses the branch", async () => {
-    const layout = Route.define({ id: "parent", guards: [Route.guard(Effect.fail("denied"))] })
-    const page = Route.define({ id: "child", guards: [Route.guard(Effect.succeed(Context.empty()))], load: () => Effect.void })
+    const layout = Route.define({ id: "parent", guard: () => Effect.fail("denied") })
+    const page = Route.define({ id: "child", guard: () => Effect.void, provides: Layer.effectDiscard(Effect.void), load: () => Effect.void })
     const routes = Route.tree([{ path: "/", layout, index: page }])
     const journal = Effect.runSync(Journal.make())
     await withServices(journal, Effect.flatMap(Router.make({ routes }), router => router.firstScreen)
@@ -333,7 +333,7 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     const journal = Effect.runSync(Journal.make())
     const layout = Route.define({
       id: "scoped-layout",
-      provides: [ProvidedSvc.layer],
+      provides: ProvidedSvc.layer,
     })
     const page = Route.define({
       id: "scoped-page",

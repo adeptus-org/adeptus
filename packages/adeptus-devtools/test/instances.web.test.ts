@@ -14,8 +14,8 @@ import * as Panel from "../src/Panel"
 const router: Inspector.RouterInspectionSnapshot = {
   href: "/sydney", screen: "Ready", cache: [], optimistic: [], held: [], rules: [],
   levels: [
-    { routeId: "shell", kind: "layout", key: "shell", guarded: true, serviceKeys: ["Preferences"] },
-    { routeId: "weather", kind: "page", key: "sydney", guarded: false, serviceKeys: ["Preferences"] },
+    { routeId: "shell", kind: "layout", key: "shell", guarded: false, scoped: true, serviceKeys: ["Preferences"] },
+    { routeId: "weather", kind: "page", key: "sydney", guarded: true, scoped: false, serviceKeys: ["Preferences"] },
   ],
 }
 const sample: InstanceSnapshot = {
@@ -30,7 +30,7 @@ const sample: InstanceSnapshot = {
 const check = (f: () => void) => Effect.promise(() => vi.waitFor(f, { interval: 10 }))
 
 describe("Mounted instances", () => {
-  it("groups guarded levels and mounted handles without reading editable data", () => {
+  it("groups handles under providers and keeps guard-only levels free of scopes", () => {
     const inspect = Inspect.makeInspection()
     const page = document.body.appendChild(document.createElement("main"))
     const region = page.appendChild(document.createElement("article"))
@@ -60,7 +60,8 @@ describe("Mounted instances", () => {
       expect(JSON.stringify(snapshot)).not.toContain("sensitive")
       const [root] = instanceTree(snapshot.nodes, "zOoM")
       expect(root.health).toEqual({ loading: 1, interrupted: 1, failed: 1, ready: 0, subscriptions: 1, redraws: 1 })
-      expect(root.children[0].node).toMatchObject({ kind: "scope", services: ["Preferences"] })
+      expect(snapshot.nodes.filter(node => node.kind === "scope")).toHaveLength(1)
+      expect(root.children[0].node).toMatchObject({ kind: "scope", name: "Layer scope", services: ["Preferences"] })
       expect(root.children[0].children[0].children[0].children[0].node.id).toBe(cmp.id)
       expect(Option.getOrThrow(instanceElement(inspect, cmp.id))).toBe(region)
       region.remove()

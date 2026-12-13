@@ -16,11 +16,11 @@ export const drawers = (): Drawers => ({ built: [], released: [] })
 
 export const scopesTree = (counted: Drawers) => (held: ReturnType<typeof holder>): AnyTree => {
   let next = 0
-  const drawer = Layer.effect(
+  const drawer = (shop: string) => Layer.effect(
     Drawer,
     Effect.acquireRelease(
       Effect.sync(() => {
-        const one = { id: ++next, shop: "?" }
+        const one = { id: ++next, shop }
         counted.built.push(one)
         return one
       }),
@@ -32,7 +32,7 @@ export const scopesTree = (counted: Drawers) => (held: ReturnType<typeof holder>
     id: "shop",
     params: Schema.Struct({ s: Schema.String }),
     load: () => Effect.void,
-    provides: [drawer],
+    provides: ({ params }) => drawer(params.s),
   })
   const pageOf = (id: string) =>
     Route.define({

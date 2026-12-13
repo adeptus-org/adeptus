@@ -1,6 +1,6 @@
 // The document's first navigation, held by a guard while another page takes the screen:
 // when it goes on, it does not mark that page as pending on its own address.
-import { Context, Deferred, Effect, Fiber, Layer } from "effect"
+import { Deferred, Effect, Fiber, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
@@ -17,7 +17,7 @@ describe("a first navigation a guard holds", () => {
       const slow = yield* Deferred.make<void>()
       const held = Route.define({
         id: "held",
-        guards: [Route.guard(Effect.as(Deferred.await(gate), Context.empty()))],
+        guard: () => Effect.asVoid(Deferred.await(gate)),
         load: () => Effect.as(Deferred.await(slow), "held"),
       })
       const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
@@ -42,7 +42,7 @@ describe("a first navigation a guard holds", () => {
       const slowOther = yield* Deferred.make<void>()
       const held = Route.define({
         id: "held",
-        guards: [Route.guard(Effect.as(Deferred.await(gate), Context.empty()))],
+        guard: () => Effect.asVoid(Deferred.await(gate)),
         load: () => Effect.never,
       })
       const other = Route.define({ id: "other", load: () => Effect.as(Deferred.await(slowOther), "other") })

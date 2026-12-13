@@ -16,15 +16,10 @@ it("holds the mounted layout's service across siblings and releases it after an 
     const entered = yield* Deferred.make<void>()
     const allow = yield* Deferred.make<void>()
     const closed = yield* Deferred.make<void>()
-    const provide = Route.guard(({ scope, branchScope }) => Effect.gen(function*() {
-      expect(yield* Effect.scope).toBe(branchScope)
-      expect(scope).not.toBe(branchScope)
-      const connection = yield* Effect.acquireRelease(
-        Effect.sync(() => { const connection = { open: true }; opened.push(connection); return connection }),
-        (connection) => Effect.andThen(Effect.sync(() => { connection.open = false }), Deferred.succeed(closed, undefined)),
-      )
-      return Context.make(Connection, connection)
-    }))
+    const provides = Layer.effect(Connection, Effect.acquireRelease(
+      Effect.sync(() => { const connection = { open: true }; opened.push(connection); return connection }),
+      connection => Effect.andThen(Effect.sync(() => { connection.open = false }), Deferred.succeed(closed, undefined)),
+    ))
     const left = Route.define({
       id: "a", load: () => Effect.map(Connection, (connection) => connection.open),
     })
@@ -40,7 +35,7 @@ it("holds the mounted layout's service across siblings and releases it after an 
       }),
     })
     const group = Route.define({
-      id: "group", load: () => Effect.void, guards: [provide],
+      id: "group", load: () => Effect.void, provides,
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/group", layout: group, children: [{ path: "a", route: left }, { path: "b", route: right }] }]) })
     yield* router.firstScreen
@@ -68,17 +63,16 @@ it("holds scoped services for a shared resource finishing after its page unmount
     const observed = yield* Deferred.make<boolean>()
     const page = Route.define({
       id: "report",
-      guards: [Route.guard(({ branchScope }) => Effect.gen(function*() {
-        const connection = { open: true }
-        yield* Scope.addFinalizer(branchScope, Effect.andThen(
+      provides: Layer.effect(Connection, Effect.acquireRelease(
+        Effect.sync<Connection["Service"]>(() => ({ open: true })),
+        connection => Effect.andThen(
           Effect.sync(() => { connection.open = false }), Deferred.succeed(closed, undefined),
-        ))
-        return Context.make(Connection, connection)
-      }))],
+        ),
+      )),
       load: () => Effect.succeed("report"),
       resources: () => ({ detail: Route.query(Detail, {}) }),
     })
-    // A query whose fetcher reads a service the branch's guard gives: from the read's
+    // A query whose fetcher reads a service the branch provides: from the read's
     // own context (the branch's), not from its Layer, which has none.
     class Detail extends Query.Service<Detail>()("test/branch/Detail", { success: Schema.String, staleTime: "1 minute" }) {
       static readonly layer = this.toLayer(() => Effect.gen(function*() {
@@ -106,7 +100,7 @@ it("holds a branch's service for a defined query's resource finishing after its 
     const allow = yield* Deferred.make<void>()
     const closed = yield* Deferred.make<void>()
     const observed = yield* Deferred.make<boolean>()
-    // Its fetch reads the connection the branch's guard gives, where it is read.
+    // Its fetch reads the connection the branch provides, where it is read.
     const Detail = Query.define("test/branch/DefinedDetail", {
       success: Schema.String,
       staleTime: "1 minute",
@@ -120,13 +114,12 @@ it("holds a branch's service for a defined query's resource finishing after its 
     })
     const page = Route.define({
       id: "report",
-      guards: [Route.guard(({ branchScope }) => Effect.gen(function*() {
-        const connection = { open: true }
-        yield* Scope.addFinalizer(branchScope, Effect.andThen(
+      provides: Layer.effect(Connection, Effect.acquireRelease(
+        Effect.sync<Connection["Service"]>(() => ({ open: true })),
+        connection => Effect.andThen(
           Effect.sync(() => { connection.open = false }), Deferred.succeed(closed, undefined),
-        ))
-        return Context.make(Connection, connection)
-      }))],
+        ),
+      )),
       load: () => Effect.succeed("report"),
       resources: () => ({ detail: Route.query(Detail, {}) }),
     })
@@ -147,11 +140,11 @@ it("releases a branch whose navigation is superseded inside its guard", () =>
     const closed = yield* Deferred.make<void>()
     const blocked = Route.define({
       id: "blocked", load: () => Effect.void,
-      guards: [Route.guard(Effect.gen(function*() {
+      guard: () => Effect.gen(function*() {
         yield* Effect.acquireRelease(Effect.void, () => Deferred.succeed(closed, undefined))
         yield* Deferred.succeed(entered, undefined)
         return yield* Effect.never
-      }))],
+      }),
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/blocked", route: blocked }]) })
     yield* router.firstScreen
@@ -161,3 +154,64 @@ it("releases a branch whose navigation is superseded inside its guard", () =>
     expect(yield* Fiber.join(pending)).toMatchObject({ _tag: "NavigationAborted" })
     yield* Deferred.await(closed)
   }).pipe(Effect.scoped, Effect.provide(app)), headless)))
+
+it("reruns guards with the attempt scope and the parent Layer without remounting", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const steps: string[] = []
+    const attempts: Scope.Scope[] = []
+    const layout = Route.define({
+      id: "group",
+      guard: () => Effect.gen(function*() {
+        const scope = yield* Effect.scope
+        expect(attempts).not.toContain(scope)
+        attempts.push(scope)
+        steps.push("first")
+      }),
+      provides: Layer.effect(Connection, Effect.gen(function*() {
+        expect(yield* Effect.scope).not.toBe(attempts.at(-1))
+        steps.push("open")
+        return { open: true }
+      })),
+    })
+    const page = Route.define({
+      id: "mixed",
+      guard: () => Effect.gen(function*() {
+        const connection = yield* Connection
+        expect(yield* Effect.scope).toBe(attempts.at(-1))
+        expect(connection.open).toBe(true)
+        steps.push("last")
+      }),
+      load: () => Effect.map(Connection, connection => connection.open),
+      key: () => "mixed",
+    })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout, index: page }]) })
+    yield* router.firstScreen
+    const before = router.snapshot().screen.screenId
+    yield* router.navigate("/?tab=two")
+    expect(steps).toEqual(["first", "open", "last", "first", "last"])
+    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: true })
+    expect(router.snapshot().screen.screenId).toBe(before)
+  }).pipe(Effect.scoped, Effect.provide(app), Effect.provide(headless))))
+
+it("a refused guard stops Layer construction, loads and direct actions", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    class Denied extends Schema.TaggedError<Denied>()("Denied", {}) {}
+    const visited: string[] = []
+    const restricted = Route.define({
+      id: "restricted",
+      guard: () => Effect.gen(function*() {
+        visited.push("guard")
+        return yield* new Denied()
+      }),
+      provides: Layer.effectDiscard(Effect.sync(() => { visited.push("provide") })),
+      load: () => Effect.sync(() => { visited.push("load") }),
+      actions: ({ action }) => ({ edit: action({ run: () => Effect.sync(() => { visited.push("action") }) }) }),
+    })
+    const routes = Route.tree([{ path: "/", route: home }, { path: "/restricted", route: restricted }])
+    const router = yield* Router.make({ routes })
+    yield* router.firstScreen
+    const failure = yield* Effect.flip(router.navigate("/restricted"))
+    expect(failure).toMatchObject({ _tag: "LoadFailed", error: { _tag: "Denied" } })
+    yield* Effect.flip(router.act(restricted, "edit", "/restricted"))
+    expect(visited).toEqual(["guard", "guard"])
+  }).pipe(Effect.scoped, Effect.provide(app), Effect.provide(headless))))

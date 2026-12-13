@@ -143,7 +143,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         onSome: (layer) => Effect.flatMap(
           Layer.buildWithMemoMap(layer(request), memo, scope).pipe(
             Effect.provide(local),
-            // Released after what the guards gave, and after the loads their finalizers
+            // Released after the branch Layers, and after the loads their finalizers
             // started and did not wait for: those use these services too.
             Effect.tap(() => Scope.addFinalizer(scope, store.interruptLoads)),
           ),
@@ -160,7 +160,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     // still closes the scope before the handler hands the response to its caller.
     return yield* Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
       yield* Effect.when(Effect.interrupt, Effect.sync(() => request.signal.aborted))
-      // A guard can be lending its services to a store-owned load. Keep a handle to
+      // A Layer can be lending its services to a store-owned load. Keep a handle to
       // preparation so either interruption can stop the reader and its load together.
       const preparation = yield* Effect.forkChild(prepare)
       const reply = yield* restore(Effect.raceFirst(

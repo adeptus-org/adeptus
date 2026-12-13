@@ -2,7 +2,7 @@ import { Array as Arr, Cause, Duration, Effect, Exit, Match, Option } from "effe
 import type { Context } from "effect"
 import type { RouteId } from "../../Ids"
 import { JournalWriter } from "../../journal/Writer"
-import type { guardLevel } from "../../route/Guards"
+import type { Stopped } from "../../route/Branch"
 
 /** Only the services introduced at this level belong to its event. */
 const added = (before: Context.Context<never>, after: Context.Context<never>) =>
@@ -15,22 +15,11 @@ const added = (before: Context.Context<never>, after: Context.Context<never>) =>
  * Reusing an existing scope has no build time. */
 export const make = Effect.map(JournalWriter, ({ write }) => {
   const closed = (route: RouteId) => write({ _tag: "ScopeChanged", route, action: "closed" })
-  const reused = (route: RouteId, href: string, before: Context.Context<never>, after: Context.Context<never>) =>
-    Effect.andThen(
-      write({ _tag: "ScopeChanged", route, action: "reused", ...added(before, after) }),
-      write({ _tag: "GuardEvaluated", route, href, outcome: "reused" }),
-    )
-  // A session can end while its guard is running. Record the acquired scope even
-  // in that case, without misreporting the interruption as a refusal.
-  const opening = <Services>(
-    route: RouteId, href: string, before: Context.Context<Services>, run: ReturnType<typeof guardLevel<Services>>,
-  ) => Effect.uninterruptibleMask(restore => Effect.gen(function*() {
-    const [duration, result] = yield* Effect.timed(Effect.exit(restore(run)))
-    yield* write({
-      _tag: "ScopeChanged", route, action: "opened", millis: Duration.toMillis(duration),
-      ...Exit.match(result, { onFailure: () => ({}), onSuccess: after => added(before, after) }),
-    })
-    yield* Exit.match(result, {
+  const authorizedOnServer = (route: RouteId, href: string) => write({ _tag: "GuardEvaluated", route, href, outcome: "reused" })
+  const reused = (route: RouteId, before: Context.Context<never>, after: Context.Context<never>) =>
+    write({ _tag: "ScopeChanged", route, action: "reused", ...added(before, after) })
+  const checking = <A, R>(route: RouteId, href: string, run: Effect.Effect<A, Stopped, R>) =>
+    Effect.onExit(run, result => Exit.match(result, {
       onSuccess: () => write({ _tag: "GuardEvaluated", route, href, outcome: "allow" }),
       onFailure: cause => Option.match(Cause.findErrorOption(cause), {
         onNone: () => Effect.void,
@@ -39,8 +28,18 @@ export const make = Effect.map(JournalWriter, ({ write }) => {
           Refused: () => write({ _tag: "GuardEvaluated", route, href, outcome: "refuse" }),
         }),
       }),
+    }))
+  // A session can end during acquisition. Record the acquired scope even
+  // in that case, without misreporting the interruption as a refusal.
+  const opening = <Services, R>(
+    route: RouteId, before: Context.Context<Services>, run: Effect.Effect<Context.Context<Services>, Stopped, R>,
+  ) => Effect.uninterruptibleMask(restore => Effect.gen(function*() {
+    const [duration, result] = yield* Effect.timed(Effect.exit(restore(run)))
+    yield* write({
+      _tag: "ScopeChanged", route, action: "opened", millis: Duration.toMillis(duration),
+      ...Exit.match(result, { onFailure: () => ({}), onSuccess: after => added(before, after) }),
     })
     return yield* result
   }))
-  return { closed, reused, opening }
+  return { closed, authorizedOnServer, reused, checking, opening }
 })

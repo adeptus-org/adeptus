@@ -6,13 +6,13 @@ import type { Found, LayoutScreen, Part, ReadyData, ResourceShown, ScreenData, S
 // The parts of a screen that hold data of their own (its page, its layouts), found and changed.
 
 /** A layout stays mounted while its route and data key stay at the same depth. One
- * whose level holds services stays only for the same params and query too: the
+ * whose level holds services stays only for the same params too: the
  * router keeps that level's scope for them (`Branches`), so a view kept past a new
  * scope would hold services already released. */
-type LayoutIdentity = Pick<LayoutScreen, "routeId" | "key" | "scoped" | "params" | "search">
+type LayoutIdentity = Pick<LayoutScreen, "routeId" | "key" | "scoped" | "params">
 export const sameLayout = (a: LayoutIdentity, b: LayoutIdentity) =>
   a.routeId === b.routeId && a.key === b.key && a.scoped === b.scoped &&
-  (!a.scoped || (Equal.equals(a.params, b.params) && Equal.equals(a.search, b.search)))
+  (!a.scoped || Equal.equals(a.params, b.params))
 export const sameLayouts = Arr.makeEquivalence(sameLayout)
 
 /** The page of a screen that has its data. */

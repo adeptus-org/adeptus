@@ -1,6 +1,5 @@
-// Guards: run before anything of their branch loads, give it services, refuse, or
-// lead elsewhere.
-import { Context, Effect, Exit, Layer, Schema } from "effect"
+// Authorize before opening the layout's Layer or running branch loads.
+import { Context, Effect, Exit, Layer, Option, Schema } from "effect"
 import { parseHTML } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Route, Router } from "../src"
@@ -18,17 +17,19 @@ class Forbidden extends Schema.TaggedError<Forbidden>()("Forbidden", { where: Sc
 
 function app(signedIn: { name: string } | null, refuse: "origin" | "destination" | null = null) {
   const log: Array<string> = []
-  const requireUser = Route.guard(Effect.suspend(() => {
+  const user = Option.fromNullOr(signedIn)
+  const requireAdmin = () => Effect.gen(function*() {
     log.push("guard: user")
-    if (!signedIn) return Route.redirect("/login")
-    return Effect.succeed(Context.make(CurrentUser, signedIn))
-  }))
-  // Uses what the guard before it gave.
-  const requireAdmin = Route.guard(Effect.gen(function*() {
-    const user = yield* CurrentUser
-    log.push(`guard: admin ${user.name}`)
-    if (refuse) return yield* new Forbidden({ where: refuse })
-    return Context.empty()
+    const member = yield* Option.match(user, { onNone: () => Route.redirect("/login"), onSome: Effect.succeed })
+    log.push(`guard: admin ${member.name}`)
+    yield* Option.match(Option.fromNullOr(refuse), {
+      onNone: () => Effect.void,
+      onSome: where => Effect.fail(new Forbidden({ where })),
+    })
+  })
+  const memberLayer = Layer.effect(CurrentUser, Effect.gen(function*() {
+    log.push("acquire")
+    return yield* Effect.fromOption(user, () => new Forbidden({ where: "origin" }))
   }))
   const users = Route.define({
     id: "users",
@@ -46,7 +47,8 @@ function app(signedIn: { name: string } | null, refuse: "origin" | "destination"
   })
   const admin = Route.define({
     id: "admin",
-    guards: [requireUser, requireAdmin],
+    guard: requireAdmin,
+    provides: memberLayer,
     load: () => Effect.sync(() => (log.push("load: admin"), "admin")),
     onLoadError: (error: Forbidden) => error.where,
   })
@@ -64,20 +66,20 @@ const settle = (router: RouterService<AnyRoute>) =>
 const run = <A>(start: string, a: ReturnType<typeof app>, body: (router: RouterService<AnyRoute>, memory: Effect.Success<ReturnType<typeof Navigation.makeMemory>>) => Effect.Effect<A, unknown>) =>
   Effect.runPromise(Effect.gen(function*() {
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`)
-    // No CurrentUser from the app: the guard gives it to its branch.
+    // No CurrentUser from the app: the layout provides it to its branch.
     const router = yield* Router.make({ routes: Route.tree(a.routes) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     yield* settle(router)
     return yield* body(router, memory)
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))))
 
 describe("guards", () => {
-  it("give their branch what it reads with, each guard using what the one before gave", () => {
+  it("run before opening the services a child reads", () => {
     const a = app({ name: "ana" })
     return run("/", a, (router) => Effect.gen(function*() {
       yield* router.navigate("/admin/users")
       const screen = router.snapshot().screen
       expect(screen._tag === "Ready" && screen.data).toBe("users for ana")
-      expect(a.log).toEqual(["guard: user", "guard: admin ana", "load: admin", "load: users"])
+      expect(a.log).toEqual(["guard: user", "guard: admin ana", "acquire", "load: admin", "load: users"])
     }))
   })
 
@@ -85,7 +87,7 @@ describe("guards", () => {
     const a = app({ name: "ana" }, "destination")
     return run("/", a, (router, memory) => Effect.gen(function*() {
       yield* Effect.exit(router.navigate("/admin/users"))
-      expect(a.log.filter((line) => line.startsWith("load"))).toEqual([])
+      expect(a.log).toEqual(["guard: user", "guard: admin ana"])
       const screen = router.snapshot().screen
       expect(screen._tag === "Failed" && screen.routeId).toBe("admin")
       expect(screen._tag === "Failed" && screen.error._tag === "LoadFailed" && screen.error.error).toMatchObject({ _tag: "Forbidden" })
@@ -110,7 +112,7 @@ describe("guards", () => {
       expect(result).toEqual({ _tag: "Committed", href: "/login" })
       expect(memory.entries()).toEqual(["/", "/login"])
       expect(router.snapshot().screen.routeId).toBe("login")
-      expect(a.log.filter((line) => line.startsWith("load"))).toEqual([])
+      expect(a.log).toEqual(["guard: user"])
     }))
   })
 
@@ -124,13 +126,16 @@ describe("guards", () => {
     }))
   })
 
-  it("moving between a layout's children keeps its guards passed; a page's run each time", () => {
+  it("moving between children reruns the guard while retaining the layout service", () => {
     const a = app({ name: "ana" })
     return run("/", a, (router) => Effect.gen(function*() {
       yield* router.navigate("/admin/users")
       yield* router.navigate("/admin/settings")
       yield* router.navigate("/admin/users")
-      expect(a.log.filter((line) => line.startsWith("guard"))).toEqual(["guard: user", "guard: admin ana"])
+      expect(a.log.filter(line => line.startsWith("guard"))).toEqual([
+        "guard: user", "guard: admin ana", "guard: user", "guard: admin ana", "guard: user", "guard: admin ana",
+      ])
+      expect(a.log.filter(line => line === "acquire")).toHaveLength(1)
     }))
   })
 
@@ -139,7 +144,7 @@ describe("guards", () => {
     return run("/", a, (router) => Effect.gen(function*() {
       const exit = yield* Effect.exit(router.act(a.users, "remove", "/admin/users"))
       expect(Exit.isFailure(exit)).toBe(true)
-      expect(a.log).not.toContain("run: remove")
+      expect(a.log).toEqual(["guard: user", "guard: admin ana"])
     }))
   })
 

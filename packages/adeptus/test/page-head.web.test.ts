@@ -46,7 +46,7 @@ const productQ = Query.define("test/page-head/product", {
 const shop = Route.define({
   id: "shop",
   query: () => Route.query(shellQ, {}),
-  provides: [Theme.layer("dark")],
+  provides: Theme.layer("dark"),
 })
 const home = Route.define({
   id: "home",

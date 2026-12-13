@@ -2,7 +2,7 @@ import { Boolean as Bool, Cause, Effect, Match as Matching, Option, Schema } fro
 import type { RouteId } from "../../Ids"
 import * as Query from "../../query/Query"
 import { LoadDefect, LoadFailed } from "../../errors"
-import { Redirect } from "../../route/Guards"
+import { Redirect } from "../../route/Redirect"
 import type { ErrorPlacement } from "../../route/Route"
 import type { Found, LoadErrorData, OriginErrorData } from "./State"
 

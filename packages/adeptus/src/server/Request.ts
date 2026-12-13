@@ -1,5 +1,6 @@
 import { Boolean as Bool, Cause, Context, Effect, Fiber, identity, Option } from "effect"
 import { aborted } from "../core/effect/signals"
+import type { Stopped } from "../core/route/Branch"
 import { Loads } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 
@@ -7,6 +8,11 @@ import * as Store from "../core/store/Store"
 export const CurrentRequest = Context.Reference<Option.Option<Request>>("adeptus/ServerRequest", { defaultValue: () => Option.none() })
 
 export { aborted }
+
+/** Only a typed guard refusal is an access denial. Layer failures and
+ * defects stay server-side, with the same status for documents and forms. */
+export const accessDenied = ({ phase, cause }: Extract<Stopped, { _tag: "Refused" }>) =>
+  phase === "guard" && Cause.hasFails(cause) && !Cause.hasDies(cause)
 
 /** Runs a complete data or action response with a private cache that keeps nothing,
  * and loads of its own. A reader can lend its services to a load's fiber. Interrupt

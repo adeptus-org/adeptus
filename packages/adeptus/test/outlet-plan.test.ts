@@ -88,10 +88,11 @@ describe("which layouts stay", () => {
     expect(keptLayouts([], [layout("app")], views)).toBe(0)
   })
 
-  it("keeps a layout whose level holds services only for the same params and query", () => {
-    // Its level's scope is kept for them: a new query is a new scope, so a new view.
-    expect(keptLayouts([level("app", false, true, { tab: "a" })], [layout("app", "app", "app", true, { tab: "a" })], views)).toBe(1)
-    expect(keptLayouts([level("app", false, true, { tab: "a" })], [layout("app", "app", "app", true, { tab: "b" })], views)).toBe(0)
+  it("keeps a scoped layout across search but replaces it when its params change", () => {
+    const current = level("app", false, true, { tab: "a" })
+    const next = layout("app", "app", "app", true, { tab: "b" })
+    expect(keptLayouts([current], [next], views)).toBe(1)
+    expect(keptLayouts([current], [{ ...next, params: { org: "other" } }], views)).toBe(0)
     // One that holds none stays while its key does, whatever its query.
     expect(keptLayouts([level("app", false, false, { tab: "a" })], [layout("app", "app", "app", false, { tab: "b" })], views)).toBe(1)
   })

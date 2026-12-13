@@ -74,8 +74,8 @@ it("a route's key is a Result for code that will not throw: its three failures b
 it("guards that lead round fail the route with a RedirectLoop, told apart by its tag", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const home = Route.define({ id: "home", load: () => Effect.void })
-    const a = Route.define({ id: "a", load: () => Effect.void, guards: [Route.guard(Route.redirect("/b"))] })
-    const b = Route.define({ id: "b", load: () => Effect.void, guards: [Route.guard(Route.redirect("/a"))] })
+    const a = Route.define({ id: "a", load: () => Effect.void, guard: () => Route.redirect("/b") })
+    const b = Route.define({ id: "b", load: () => Effect.void, guard: () => Route.redirect("/a") })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/a", route: a }, { path: "/b", route: b }]) })
     yield* router.firstScreen
     yield* Effect.exit(router.navigate("/a"))
@@ -111,14 +111,14 @@ it("the store reads one clock, its own, whatever clock the fiber that asks has",
     Effect.provide(Layer.mergeAll(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer())),
   )))
 
-it("a context handed back by a guard never gives its Scope to the loads after it", () =>
+it("a Layer returning its entire context cannot override the loader's Scope", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     class Token extends Context.Service<Token, string>()("audit3/Token") {}
     const events: Array<string> = []
     const page = Route.define({
       id: "page",
-      // A guard that hands back everything it ran with: its Scope and its span too.
-      guards: [Route.guard(() => Effect.map(Effect.context<never>(), (context) => Context.add(context, Token, "t")))],
+      // Intentionally include the Layer's own Scope and span in its output.
+      provides: Layer.effectContext(Effect.map(Effect.context<never>(), context => Context.add(context, Token, "t"))),
       load: () => Effect.gen(function*() {
         yield* Effect.addFinalizer(() => Effect.sync(() => events.push("released")))
         return yield* Token
@@ -129,6 +129,6 @@ it("a context handed back by a guard never gives its Scope to the loads after it
     yield* router.firstScreen
     yield* router.navigate("/page")
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "t" })
-    // With the load, not with the branch the guard's Scope belongs to.
+    // The finalizer belongs to the load and must run before the branch closes.
     expect(events).toEqual(["released"])
   }).pipe(Effect.scoped, Effect.provide(app)), headless)))

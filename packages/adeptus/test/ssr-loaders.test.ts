@@ -34,7 +34,7 @@ it("shares one decoded branch across guards, SSR, initial state and each client 
   })
   const page = Route.define({
     id: "page", params: Schema.Struct({ id }),
-    guards: [Route.guard(Effect.succeed(Context.empty()))],
+    guard: () => Effect.void,
     query: () => Route.query(title, {}),
   })
   const entries = [{ path: "/", layout, children: [{ path: ":id", route: page }] }] as const
@@ -72,7 +72,7 @@ it("shares one decoded branch across guards, SSR, initial state and each client 
 it("requires an explicit transport declaration and retains guard requirements", () => {
   const local = Route.define({
     id: "local", dataSchema: Schema.String, load: () => Effect.service(Client),
-    guards: [Route.guard(Effect.as(Reader, Context.empty()))],
+    guard: () => Effect.asVoid(Reader),
   })
   expectTypeOf<ReadServicesOf<typeof local>>().toEqualTypeOf<Reader>()
   const child = Route.define({ id: "child", ssr: true, dataSchema: Schema.String, load: () => Effect.service(Client) })

@@ -6,8 +6,7 @@ import { buildAction } from "./Actions"
 import type { Actions } from "./Actions"
 import { encoder } from "./Encoder"
 import type { Values } from "./Schemas"
-import { provision } from "./Guards"
-import type { AnyGuard, Guards } from "./Guards"
+import type { MountedProvider } from "./BranchSpec"
 import * as Keys from "./Keys"
 import * as Loader from "./Loader"
 import { RouteDescriptor } from "./Mount"
@@ -16,7 +15,7 @@ import * as Queries from "./Queries"
 import type { ParamsSchema, SearchSchema } from "./Schemas"
 import { routeResources } from "./Shapes"
 import type { DefinedRoute, MountedRoute } from "./Shapes"
-import type { ErasedSpec, Provided, Resources, SourceKind, Steps, WithParams, WithoutParams } from "./Spec"
+import type { ErasedSpec, Resources, RouteOptions, SourceKind } from "./Spec"
 
 // A route's declaration made a descriptor: what an address loads and how, with no
 // address of its own, and what it becomes mounted at a path of a tree.
@@ -49,67 +48,44 @@ const emptyLoad = () => routeQuery(EmptyRouteData, {})
  * ```
  */
 export function define<
-  const S extends ParamsSchema,
   const Id extends string,
   Data,
+  const S extends ParamsSchema | undefined = undefined,
+  const SS extends SearchSchema | undefined = undefined,
   E = never,
   R = never,
   Res extends Resources = {},
   Acts extends Actions = {},
-  const SS extends SearchSchema | undefined = undefined,
-  const G extends Guards = [],
-  const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
+  GE = never,
+  GR = never,
+  P extends Layer.Any = never,
   Kind extends SourceKind = undefined,
 >(
-  spec: WithParams<S, Id, Data, E, R, Res, Acts, SS, G, P, Kind>,
-): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, Steps<G, P>, Provided<P>, Kind extends true | "RouteQuery" ? true : false>
-export function define<
-  const Id extends string,
-  Data,
-  E = never,
-  R = never,
-  Res extends Resources = {},
-  Acts extends Actions = {},
-  const SS extends SearchSchema | undefined = undefined,
-  const G extends Guards = [],
-  const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
-  Kind extends SourceKind = undefined,
->(
-  spec: WithoutParams<Id, Data, E, R, Res, Acts, SS, G, P, Kind>,
-): DefinedRoute<undefined, Id, Data, E, R, Res, Acts, SS, Steps<G, P>, Provided<P>, Kind extends true | "RouteQuery" ? true : false>
-export function define<
-  const S extends ParamsSchema,
-  const Id extends string,
-  Data extends null = null,
-  Res extends Resources = {},
-  Acts extends Actions = {},
-  const SS extends SearchSchema | undefined = undefined,
-  const G extends Guards = [],
-  const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
->(
-  spec: NoLoad<WithParams<S, Id, Data, never, never, Res, Acts, SS, G, P, undefined>>,
-): DefinedRoute<S, Id, Data, never, never, Res, Acts, SS, Steps<G, P>, Provided<P>>
+  spec: RouteOptions<Id, S, SS, Data, E, R, Res, Acts, GE, GR, P, Kind>,
+): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, GE, GR, P, Kind extends true | "RouteQuery" ? true : false>
 export function define<
   const Id extends string,
   Data extends null = null,
+  const S extends ParamsSchema | undefined = undefined,
+  const SS extends SearchSchema | undefined = undefined,
   Res extends Resources = {},
   Acts extends Actions = {},
-  const SS extends SearchSchema | undefined = undefined,
-  const G extends Guards = [],
-  const P extends ReadonlyArray<Layer.Any> = ReadonlyArray<Layer.Any>,
+  GE = never,
+  GR = never,
+  P extends Layer.Any = never,
 >(
-  spec: NoLoad<WithoutParams<Id, Data, never, never, Res, Acts, SS, G, P, undefined>>,
-): DefinedRoute<undefined, Id, Data, never, never, Res, Acts, SS, Steps<G, P>, Provided<P>>
+  spec: NoLoad<RouteOptions<Id, S, SS, Data, never, never, Res, Acts, GE, GR, P, undefined>>,
+): DefinedRoute<S, Id, Data, never, never, Res, Acts, SS, GE, GR, P>
 export function define(options: ErasedSpec): unknown {
   const spec = Object.freeze({ ...options })
   // What the route leaves unsaid, said once.
   const paramsSchema = Option.fromNullishOr(spec.params)
-  // A mutable guard object may be reused by the caller. Keep the run function
-  // whose input and output were counted when this descriptor was declared.
-  // What it provides runs after its guards, as the last steps of its branch: built in
-  // the same scope of its level, with what the guards gave.
-  const guards = Object.freeze([...(spec.guards ?? []), ...(spec.provides ?? []).map(provision)].map((one): AnyGuard =>
-    Object.freeze({ _tag: "Guard", run: one.run.bind(one) })))
+  const guard = Option.fromUndefinedOr(spec.guard)
+  const provides = Option.map(Option.fromUndefinedOr(spec.provides), (source): MountedProvider =>
+    Matching.value(source).pipe(
+      Matching.when(Predicate.isFunction, (factory) => factory),
+      Matching.orElse((layer) => () => layer),
+    ))
   const tags = spec.tags ?? (() => [])
   const resources = spec.resources ?? (() => ({}))
   const actionsOf = Object.freeze({ ...(spec.actions ?? (() => ({})))({ action: buildAction }) })
@@ -145,14 +121,14 @@ export function define(options: ErasedSpec): unknown {
       resourcesOf: resources,
       role,
       children,
-      guards,
+      guard,
+      provides,
       ...encoder(path, paramsSchema, search),
     }
   }
 
   const route = Object.assign(new RouteDescriptor(mount), {
     ...spec,
-    guards,
     params: spec.params,
     search: spec.search,
     load: Loader.direct(source),

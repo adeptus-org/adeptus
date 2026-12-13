@@ -310,8 +310,11 @@ function mountCatalog(
   )
   if (!floor || !world || !sheet) return
 
-  const closing = key === "/" ? Option.getOrUndefined(MutableRef.get(memory.closing)) : undefined
-  MutableRef.set(memory.closing, Option.none())
+  // A product can hand its camera back only to a visible surface. Consume
+  // that handoff on arrival so a later switch from rows keeps the saved zoom.
+  const closing = Option.getOrUndefined(
+    Option.filter(MutableRef.getAndSet(memory.closing, Option.none()), () => key === "/" && mode === "surface"),
+  )
   let returned = false
   const observer = new ResizeObserver(() => {
     paint()

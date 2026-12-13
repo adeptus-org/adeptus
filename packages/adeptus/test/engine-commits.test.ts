@@ -21,7 +21,7 @@ import * as Screens from "../src/core/router/screen/Screens"
 import * as Names from "../src/core/router/screen/ScreenNames"
 import { ScreenState } from "../src/core/router/screen/Screens"
 import { ScreenNames } from "../src/core/router/screen/ScreenNames"
-import { Guarding } from "../src/core/router/session/Branches"
+import { BranchAccess } from "../src/core/router/session/Branches"
 import { drawsNothing } from "./support/headless"
 import * as JournalWriter from "../src/core/journal/Writer"
 
@@ -31,10 +31,10 @@ const url = new URL("https://app.test/missing")
 const standIns = (log: Queue.Queue<string>) => {
   const say = (line: string) => Queue.offer(log, line).pipe(Effect.asVoid)
   return Layer.mergeAll(
-    Layer.succeed(Guarding, {
-      // A commit never guards: it is told what its decision's guards opened.
-      guardBranch: () => Effect.never,
-      isGuarded: () => false,
+    Layer.succeed(BranchAccess, {
+      // The decision has already opened the branch before the commit.
+      openBranch: () => Effect.never,
+      isOpen: () => false,
       branchesOf: () => [],
       mountBranches: (leases, id) => say(`mount ${leases.length} for ${id}`),
     }),

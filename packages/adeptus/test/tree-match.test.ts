@@ -23,7 +23,7 @@ const laterNumber = Schema.String.pipe(Schema.decodeTo(Schema.Finite, {
 }))
 
 class User extends Context.Service<User, string>()("test/tree-match/User") {}
-const signedIn = Route.guard(Effect.sync(() => (counts.guards++, Context.make(User, "ada"))))
+const signedIn = () => Effect.sync(() => { counts.guards++ })
 
 class ByName extends Query.Service<ByName>()("test/tree-match/ByName", { args: { name: countedText }, success: Schema.String }) {
   static readonly layer = this.toLayer(({ name }) => Effect.sync(() => (counts.fetched++, name)))
@@ -32,7 +32,8 @@ class ByName extends Query.Service<ByName>()("test/tree-match/ByName", { args: {
 const team = Route.define({
   id: "team",
   params: Schema.Struct({ team: Schema.String.check(Schema.isMinLength(2)) }),
-  guards: [signedIn],
+  guard: signedIn,
+  provides: Layer.succeed(User, "ada"),
   load: ({ params }) => Effect.sync(() => (counts.loads++, params.team)),
 })
 const member = Route.define({
@@ -68,7 +69,7 @@ const at = (href: string) => Effect.runPromise(tree.match(new URL(href, "https:/
 it("needs nothing to run, and is typed by the tree", () => {
   const matching = tree.match(new URL("https://app.test/"))
   // Each route as the tree holds it, marked with what its place gives it: the team's
-  // guard gives the User to the layout and to the routes under it, and nothing to home.
+  // Layer gives the User to the layout and to the routes under it, and nothing to home.
   type Under<R> = Given<R, User>
   expectTypeOf(matching).toEqualTypeOf<Effect.Effect<TreeMatch<Given<typeof home, never> | Under<typeof team> | Under<typeof issue> | Under<typeof newIssue> | Under<typeof member>, typeof team>>>()
 })

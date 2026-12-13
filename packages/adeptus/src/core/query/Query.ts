@@ -116,7 +116,7 @@ const operations = <Args, A, E, Acquire, Run>(
 /**
  * A query whose fetch is its own: no Layer to provide, no list of queries to keep. Its
  * fetch reads what it needs (`ProjectApi`) from where it is read: a route's load, a
- * resource, `get`, a server's request, with what a guard gave there. That is what the
+ * resource, `get`, a server's request, with the services of that level. That is what the
  * routes that read it, and `get`, ask the app for, beside the store. `args` is a
  * fields record (or any schema), none when left out; `success` is required; `error`
  * defaults to `Schema.Never`. The fetch's arguments are typed by `args`, and what it

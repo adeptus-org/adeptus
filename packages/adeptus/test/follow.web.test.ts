@@ -49,7 +49,7 @@ const app = Effect.gen(function*() {
     ui.el("ul", {}, ...props.names.map((name) =>
       ui.el("li", { key: name, ref: rowRef(name) }, name))))
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-  const shop = Route.define({ id: "shop", search: tab, load: () => Effect.void, provides: [layer] })
+  const shop = Route.define({ id: "shop", search: tab, load: () => Effect.void, provides: layer })
   const item = Route.define({ id: "item", load: () => Effect.succeed(["a", "b"] as ReadonlyArray<string>) })
   const site = WebRouter.define({
     router: routerOf([{ path: "/", route: home }, { path: "/shop", layout: shop, children: [{ path: "item", route: item }] }]),
@@ -105,7 +105,7 @@ it("ends with the element that follows, while its page stays; and with the view,
     yield* w.mounted.close
   })))
 
-it("mounted again and again, only what is on screen follows; a layout drawn again follows its new level's", () =>
+it("follows only the mounted instance across visits and keeps it across search changes", () =>
   Effect.runPromise(Effect.gen(function*() {
     const w = yield* app
     yield* w.settled(3)
@@ -123,16 +123,15 @@ it("mounted again and again, only what is on screen follows; a layout drawn agai
     for (const old of w.made.slice(0, 3)) yield* SubscriptionRef.set(old.open, true)
     yield* Effect.sleep("20 millis")
     expect(w.told.length).toBe(before + 3)
-    // Its query changes: the level is renewed, the layout is drawn again and follows the new one.
-    yield* Effect.exit(w.router.navigate("/shop/item?tab=b"))
-    yield* Effect.promise(() => expect.poll(() => w.made.length).toBe(5))
-    yield* Effect.promise(() => expect.poll(() => w.told.filter((line) => line === "dialog false").length).toBe(5))
-    const renewed = w.told.length
-    // The level that went is followed by nobody; the new one, by what is on screen.
+    // Search does not contribute to the layout's service identity.
+    yield* w.router.navigate("/shop/item?tab=b")
+    expect(w.made).toHaveLength(4)
+    // The new page's rows pick up the open drawer. The same dialog stays subscribed.
+    yield* w.settled(before + 5)
+    expect(w.told.slice(before + 3).toSorted()).toEqual(["row a true", "row b true"])
     yield* SubscriptionRef.set(w.made[3]!.open, false)
-    yield* Effect.sleep("20 millis")
-    expect(w.told.length).toBe(renewed)
-    yield* SubscriptionRef.set(w.made[4]!.open, true)
-    yield* w.settled(renewed + 3)
+    yield* w.settled(before + 8)
+    expect(w.told.slice(before + 5).toSorted()).toEqual(["dialog false", "row a false", "row b false"])
+    expect(w.told.filter(line => line === "dialog false")).toHaveLength(5)
     yield* w.mounted.close
   })))

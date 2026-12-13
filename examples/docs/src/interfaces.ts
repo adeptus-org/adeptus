@@ -191,7 +191,7 @@ export const Projects = Page.component(
       {
         id: "provide-controls",
         title: "Provide the layer above both consumers",
-        body: "Replace the app module with this code. Only a layout can declare `provides`. The layout draws the filter next to its outlet. The index route supplies the list inside that outlet. Keep the Quick start browser entry.",
+        body: "Replace the app module with this code. The layout draws the switch beside its outlet and shares `Filters.layer` with the index page inside it. A page can also own a service. For one instance per project, use `provides: ({ params }) => Editor.layer(params.id)` on a page that declares an `id` parameter. Changing tabs via search fields keeps the editor. Navigating to another project creates a new one. Keep the Quick start browser entry.",
         file: "src/app.ts",
         code: `import { Route, Router } from "@adeptus/core"
 import { Page, WebRouter } from "@adeptus/core/web"
@@ -199,7 +199,7 @@ import { Filters } from "./controls"
 import { FilterSwitch, Projects } from "./views"
 import "./filters.css"
 
-const shell = Route.define({ id: "shell", provides: [Filters.layer] })
+const shell = Route.define({ id: "shell", provides: Filters.layer })
 const list = Route.define({ id: "list" })
 const tree = Route.tree([{ path: "/", layout: shell, index: list }])
 class Site extends Router.Service<Site>()("projects/Site", tree) {}

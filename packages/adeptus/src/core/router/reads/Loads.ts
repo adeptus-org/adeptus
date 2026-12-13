@@ -20,7 +20,7 @@ import type { Found, LoadErrorData } from "../screen/State"
 // How a route's address and a resource's key are read through the store: the one cache.
 
 /** Reads a route's data and its resources' keys through the store, each load with its
- * level's services and the guarded scopes it borrows held until it ends. */
+ * level's services and the scopes it borrows held until it ends. */
 export const make = Effect.gen(function*() {
   const store = yield* fromPorts
   const { generation } = yield* Lifetimes
@@ -180,5 +180,5 @@ export type Loads = Effect.Success<typeof make>
  * the app's loaders, with their services, built for this router only. */
 export class KeyReads extends Context.Service<KeyReads, Loads>()("adeptus/router/KeyReads") {}
 
-/** Every read through this router's store, with the services its guarded levels gave. */
+/** Every read through this router's store, with the services of its branch. */
 export const layer = Layer.effect(KeyReads, make)

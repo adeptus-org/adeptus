@@ -51,7 +51,8 @@ const snapshot = Effect.fnUntraced(function*(servicesFor: (at: Found) => Context
     const owner = liveOwner(part)
     return {
       routeId: part.routeId, kind, key: part.key,
-      guarded: Option.exists(owner, ({ found }) => found.route.guards.length > 0),
+      guarded: Option.exists(owner, ({ found }) => Option.isSome(found.route.guard)),
+      scoped: Option.exists(owner, ({ found }) => Option.isSome(found.route.provides)),
       serviceKeys: Option.match(owner, { onNone: () => [], onSome: ({ found }) => serviceKeysOf(servicesFor(found)) }),
     }
   }

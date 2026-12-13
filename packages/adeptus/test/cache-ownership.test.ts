@@ -1,4 +1,4 @@
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
@@ -83,7 +83,7 @@ it("preserves the owner of a no-store snapshot while the initial guard is waitin
     const key = query.keyOf({})!
     const page = Route.define({
       id: "guarded", query: () => Route.query(query, {}),
-      guards: [Route.guard(Effect.andThen(Deferred.succeed(guardEntered, undefined), Effect.as(Deferred.await(release), Context.empty())))],
+      guard: () => Effect.andThen(Deferred.succeed(guardEntered, undefined), Deferred.await(release)),
     })
     const making = yield* Effect.forkChild(Router.make({
       routes: Route.tree([{ path: "/", route: page }]),

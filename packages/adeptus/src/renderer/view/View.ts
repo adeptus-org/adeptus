@@ -187,8 +187,8 @@ export interface ViewData<in out Params, in out Data, in out Res, in out Search 
   readonly search: Search
   readonly data: Data
   readonly resources: Res
-  /** The services of the level this view is drawn in: the app's, what the guards of
-   * its branch gave, and what its layouts and its own route provide. For a renderer,
+  /** The app's services and the Layers provided by this level and its ancestors.
+   * For a renderer,
    * which hands a component what it declared it uses (`View.component`): their types
    * are the component's to say, so nothing can be read off this one by its type. They
    * last as long as the view is on screen. */

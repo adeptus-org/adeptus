@@ -1,5 +1,5 @@
 // Types only: what a component uses is carried through its template to its route's
-// page, and an app whose layouts do not provide it, and that does not either, does not
+// page, and an app whose routes do not provide it, and that does not either, does not
 // compile where it is mounted. Each way the need could be lost fails closed.
 import { Context, Effect, Layer, type Scope, SubscriptionRef } from "effect"
 import { Route } from "../src"
@@ -35,8 +35,8 @@ const ThemedCard = Page.component({ uses: { theme: Theme } },
 // One that uses nothing is a function of its props.
 const Plain = Page.component({ uses: {} }, (props: { readonly text: string }, _services, ui) => ui.el("p", {}, props.text))
 
-const root = Route.define({ id: "root", load: () => Effect.void, provides: [Theme.layer] })
-const shop = Route.define({ id: "shop", load: () => Effect.void, provides: [CompareOpen.layer] })
+const root = Route.define({ id: "root", load: () => Effect.void, provides: Theme.layer })
+const shop = Route.define({ id: "shop", load: () => Effect.void, provides: CompareOpen.layer })
 const product = Route.define({ id: "product", load: () => Effect.succeed({ name: "Tee" }) })
 const about = Route.define({ id: "about", load: () => Effect.succeed("about") })
 const entries = [{

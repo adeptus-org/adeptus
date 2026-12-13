@@ -10,7 +10,7 @@ const citySearch = Schema.Struct({ tab: Schema.optionalKey(ForecastTab) })
 export const shell = Route.define({
   id: "weather-shell",
   query: () => Route.query(CitiesOverview, {}),
-  provides: [ShellControls.layer],
+  provides: ShellControls.layer,
 })
 
 export const overview = Route.define({
@@ -20,15 +20,11 @@ export const overview = Route.define({
   commit: "when-ready",
 })
 
-export const cityLayout = Route.define({
-  id: "weather-city-layout",
-  provides: [CityControls.layer],
-})
-
 export const city = Route.define({
   id: "weather-city",
   params: cityParams,
   search: citySearch,
+  provides: ({ params }) => CityControls.layer(params.slug),
   query: ({ params }) => Route.query(CityWeatherQuery, params),
   resources: ({ params }) => ({
     extended: Route.query(ExtendedForecastQuery, params),
@@ -58,13 +54,7 @@ export class WeatherRouter extends Router.Service<WeatherRouter>()(
       path: "/",
       layout: shell,
       index: overview,
-      children: [
-        {
-          path: "city",
-          layout: cityLayout,
-          children: [{ path: ":slug", route: city }],
-        },
-      ],
+      children: [{ path: "city/:slug", route: city }],
     },
   ]),
 ) {}

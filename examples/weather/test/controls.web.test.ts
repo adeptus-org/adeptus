@@ -82,3 +82,32 @@ it("navigates once on tab activation, including arrow keys, and follows history"
   await mounted.back()
   await expect.poll(() => selected().textContent).toContain("Por hora")
 })
+
+it("retains the studio on tab changes, resets it for another city and keeps the shell preferences", async () => {
+  const { mounted, inspection, root } = await mountCity()
+  const stage = () => Option.getOrThrow(inspection.inspectElement(root, root.querySelector(".hero-city")!).component)
+  const selected = (selector: string) => root.querySelector(`${selector}[aria-checked=true]`)?.textContent
+  const hour = () => root.querySelector<HTMLInputElement>(".ui-slider input")?.value
+
+  await Effect.runPromise(stage().setFollow("unit", "F"))
+  await Effect.runPromise(stage().setFollow("override", "snow"))
+  await Effect.runPromise(stage().setFollow("hour", 12))
+  await expect.poll(hour).toBe("12")
+  await expect.poll(() => selected(".sim-item")).toBe("Nieve")
+  await expect.poll(() => selected(".seg-item")).toBe("°F")
+
+  await mounted.navigate("/city/zurich?tab=daily")
+  await expect.poll(() => root.querySelector(".ui-tab[aria-selected=true]")?.textContent).toContain("7 días")
+  expect(root.querySelector(".ui-tab[aria-selected=true]")?.id).toBe("weather-zurich-forecast-tab-daily")
+  expect(hour()).toBe("12")
+  expect(selected(".sim-item")).toBe("Nieve")
+
+  await mounted.navigate("/city/sydney")
+  await expect.poll(() => root.querySelector(".hero-city")?.textContent).toContain("Sídney")
+  expect(stage().getFollows()).toMatchObject({ unit: "F", override: "auto", hour: 0 })
+  expect(root.querySelector(".ui-tab[aria-selected=true]")?.id).toBe("weather-sydney-forecast-tab-hourly")
+  expect(hour()).toBe("0")
+  expect(selected(".sim-item")).toBe("Auto")
+  expect(selected(".seg-item")).toBe("°F")
+  expect(root.querySelector(".hero-temp")?.textContent).toContain("°F")
+})

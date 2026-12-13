@@ -99,7 +99,28 @@ Acquisition runs on the client in the element's ref scope. An asynchronous acqui
 
 A route that returns `Route.query(...)` already has a public data contract. For a plain Effect loader, set `ssr: true` and supply `dataSchema` to render on the server and reuse its answer in the browser. Add `errorSchema` to hydrate declared failures. **Any field these schemas encode can reach the browser.** A loader with only `dataSchema` can still share a cache key without publishing its data.
 
-Guards run first. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302 without running the destination.
+Each level authorizes access and builds its Layer before the next level starts. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302 without running the destination.
+
+## Access and route services
+
+`guard` checks access before a route builds services or loads data. It receives the decoded `params` and `search`, plus `url`. Return `Effect.void` to continue, a typed failure to refuse, or `Route.redirect(href)` to redirect. Compose multiple checks with `Effect.gen`. A guard can use services from the app and its ancestors.
+
+A page, index or layout can declare `provides` with one Layer or a factory that receives the decoded path parameters. Compose independent services with `Layer.mergeAll`. Use `Layer.provideMerge` to expose both a service and the dependency you supply to it.
+
+```ts
+const city = Route.define({
+  id: "weather-city",
+  params: Schema.Struct({ slug: CitySlug }),
+  provides: ({ params }) => CityControls.layer(params.slug),
+  query: ({ params }) => Route.query(CityWeatherQuery, params),
+})
+```
+
+A layout shares its services across children. A page keeps its services while its route, session, parent scopes and decoded parameters match. In [Atmósfera](../../examples/weather/src/routes.ts), changing a forecast tab keeps the selected hour. Changing city creates fresh controls and keeps the shell's temperature unit. The guard runs again even when services are reused. Overlapping navigations to the same branch share the Layer used by their in-flight load. A pending action retains its services until it finishes, even if its page unmounts. A submission to an unmounted route gets its own instance.
+
+The data cache has an independent lifetime. Include every input that changes a query result in its arguments. Recreating a Layer alone does not invalidate cached data.
+
+The server builds services per request. A direct POST checks access through the action's owning route. An SSR response ships data, never service instances. Include any parameter that changes a query's result in its arguments so the cache can distinguish the answers.
 
 For nested routes, `tree.href` checks the combined search fields of the layouts and the page. Reuse the same field codec when two levels declare the same name. Use `Route.redirect(tree.href(...))` when a redirect needs the parent layout's search fields.
 
@@ -154,7 +175,7 @@ Use the `cursor` from `get_trace` for the next read of that tab. This includes b
 
 The timeline marks the logical commit, the decision to adopt server HTML and the completed DOM adoption separately. Router phases use Effect spans and fiber IDs. A queue interval runs from scheduling a fiber until it starts executing. It can overlap other work and does not identify what occupied the browser thread. `get_trace` returns `trace.gaps` for complete navigation windows, including the first adoption. It counts concurrent intervals once and leaves time between visits out. `get_bottleneck` reports the longest router phase separately from loads and actions.
 
-`ScreenIdentityRecorded` compares the screen IDs, routes and page keys at publication. A search change can preserve a page and its local state when the path, route, page key and layout scopes stay compatible and the page has no guards. An immediate navigation can publish both a loading screen and its replacement. With hydration disabled, the client skips `HydrationDecided` entirely.
+`ScreenIdentityRecorded` compares the screen IDs, routes and page keys at publication. A search change can preserve a page, its local state, focus and scroll when the path, route, page key and scopes stay compatible. Evaluating a guard does not require a new screen. An immediate navigation can publish both a loading screen and its replacement. With hydration disabled, the client skips `HydrationDecided` entirely.
 
 Custom history adapters using `@adeptus/core/advanced` should await `commit.render` to decide scroll behavior. Its result replaces the former `commit.inPlace` flag. Preserve scroll on `reused`, apply the destination's scroll policy on `replaced` and leave scrolling to the winning navigation on `superseded`.
 

@@ -1,13 +1,13 @@
-import { Array as Arr, Boolean as Bool, Cause, Effect, Match, Option, Predicate, Record as Rec, Result, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Match, Option, Predicate, Record as Rec, Result, Schema } from "effect"
 import type { Context, Scope } from "effect"
 import { InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType } from "../core/route/FormAction"
 import type { Definition } from "../core/route/FormAction"
 import { validateRoutes } from "../core/route/Nodes"
-import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, runGuards } from "../core/route/Route"
+import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, openRequestBranch } from "../core/route/Route"
 import { intentOf } from "../core/route/Actions"
-import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, GuardServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
-import { runRequest, unlessInterrupted } from "./Request"
+import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, LevelServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
+import { accessDenied, runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
 import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
@@ -47,17 +47,17 @@ class Binding<R, Owner extends AnyRoute = AnyRoute> {
 }
 export type { Binding }
 
-/** Each binding runs after the guards of its own branch. For a widened tree
- * without placement information, keep the conservative set of guard inputs. */
-type BranchGuards<Routes, Id, At = Extract<Routes, { readonly id: Id }>> =
-  [At] extends [never] ? GuardServicesOf<Routes>
-    : "~branchGuards" extends keyof At ? At extends { readonly "~branchGuards"?: () => infer Needs } ? Needs : never
-    : GuardServicesOf<Routes>
+/** A binding opens its own branch. Without placement information, keep
+ * the conservative set of inputs for all guards and Layers. */
+type BranchNeeds<Routes, Id, At = Extract<Routes, { readonly id: Id }>> =
+  [At] extends [never] ? LevelServicesOf<Routes>
+    : "~branchNeeds" extends keyof At ? At extends { readonly "~branchNeeds"?: () => infer Needs } ? Needs : never
+    : LevelServicesOf<Routes>
 
 /** Distribute over bindings before subtracting services. A layout above one
  * binding cannot satisfy the requirements of an action on another branch. */
 export type ActionNeeds<Routes, B> = B extends Binding<infer R, infer Owner>
-  ? BranchGuards<Routes, Owner["id"]> | Exclude<R, GivenAt<Routes, Owner["id"]>>
+  ? BranchNeeds<Routes, Owner["id"]> | Exclude<R, GivenAt<Routes, Owner["id"]>>
   : never
 
 // Only dispatch builds this value, from one decoded match after its own guards passed.
@@ -151,7 +151,7 @@ function sameOrigin(request: Request) {
 }
 
 /** The caller owns the store and scope. Registration checks the exact descriptor
- * before its placed guards can supply the services counted by ActionNeeds. */
+ * before its branch Layers can supply the services counted by ActionNeeds. */
 export function dispatcher<Routes extends AnyRoute, Services, Reads, const B extends ReadonlyArray<Binding<unknown>>>(
   tree: RouteTree<Routes, Services, Reads>, bindings: B,
 ): (request: Request) => Effect.Effect<Response, never, ActionNeeds<Routes, B[number]> | Scope.Scope | Ports>
@@ -188,15 +188,15 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
     const at = found.value
     const binding = registered.get(at.route.descriptor)?.get(intent)
     if (binding === undefined) return problem("Unknown action", 404)
-    const context = yield* Effect.context<GuardServicesOf<Routes> | R | Scope.Scope | Ports>()
+    const context = yield* Effect.context<LevelServicesOf<Routes> | R | Scope.Scope | Ports>()
     // A layout action inherits the same guards and services as its enhanced submission.
-    const { outcome: guarded } = yield* runGuards(branch.slice(0, branch.indexOf(at) + 1), url, context)
+    const { outcome } = yield* openRequestBranch(branch.slice(0, branch.indexOf(at) + 1), url, context)
     const enhanced = listed(Accept, request.headers.get("accept")).includes(actionMediaType)
-    return yield* Match.valueTags(guarded, {
+    return yield* Match.valueTags(outcome, {
       Redirect: ({ href }) => Effect.succeed(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(href, request) })),
-      Refused: ({ cause }) => Effect.succeed(Option.match(Cause.findErrorOption(cause), {
-        onSome: () => problem("Access denied", 403),
-        onNone: () => problem("Form submission failed", 500),
+      Refused: failure => Effect.succeed(Bool.match(accessDenied(failure), {
+        onTrue: () => problem("Access denied", 403),
+        onFalse: () => problem("Form submission failed", 500),
       })),
       Open: ({ context }) => binding[execute]({ match: at, context, formData, request }, enhanced),
     })

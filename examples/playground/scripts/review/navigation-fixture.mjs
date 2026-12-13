@@ -1,16 +1,28 @@
-import { Context, Deferred, Effect, Layer } from "effect"
+import { Deferred, Effect, Layer } from "effect"
 import { Route, Router, Session } from "@adeptus/core"
-import { Navigation, Store } from "@adeptus/core/advanced"
+import { Navigation, Renderer, Store } from "@adeptus/core/advanced"
+import * as Templates from "@adeptus/core/renderer/template"
 import * as Cache from "@adeptus/core/cache"
 
 const mode = new URL(location.href).searchParams.get("mode")
+const services = Layer.mergeAll(
+  Session.anonymous,
+  Navigation.layerBrowser(mode),
+  Renderer.headless,
+  Templates.layer,
+  Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))),
+)
+
 Effect.runFork(Effect.gen(function*() {
   const release = yield* Deferred.make()
   const probe = { guarded: 0, requests: 0 }
   const home = Route.define({ id: "home", load: () => Effect.void })
   const target = Route.define({
     id: "target",
-    guards: [Route.guard(Effect.sync(() => { probe.guarded++ }).pipe(Effect.andThen(Deferred.await(release)), Effect.as(Context.empty())))],
+    guard: () => Effect.gen(function*() {
+      probe.guarded++
+      yield* Deferred.await(release)
+    }),
     load: ({ formData }) => Effect.sync(() => { probe.body = formData?.get("color") ?? null }),
   })
   const routes = Route.tree([
@@ -34,4 +46,4 @@ Effect.runFork(Effect.gen(function*() {
   })
   window.postProbe = Object.assign(probe, { release: () => Effect.runPromise(Deferred.succeed(release, undefined)) })
   return yield* Effect.never
-}).pipe(Effect.scoped, Effect.provide(Session.anonymous), Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory)))), Effect.provide(Navigation.layerBrowser(mode))))
+}).pipe(Effect.scoped, Effect.provide(services)))
