@@ -83,8 +83,8 @@ const count = (unit: string, suffix = "") => (n: number): string =>
   `${n} ${unit}${Bool.match(n === 1, { onTrue: () => "", onFalse: () => "s" })}${suffix}`
 
 export const messageCount = count("message")
-const transportNames = { sse: "SSE", websocket: "WebSocket" }
-export const transportName = ({ transport, channelId }: typeof Journal.TransportRecorded.Type) =>
+export const transportNames = { sse: "SSE", websocket: "WebSocket" }
+export const transportName = ({ transport, channelId }: Pick<typeof Journal.TransportRecorded.Type, "transport" | "channelId">) =>
   `${transportNames[transport]} #${channelId}`
 
 // Only setup is a wait. A volume window or a socket's lifetime must never

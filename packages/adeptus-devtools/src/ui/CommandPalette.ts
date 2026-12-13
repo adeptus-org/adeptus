@@ -124,6 +124,13 @@ const PaletteContents = Page.component(
       meta: "routes · scopes · components · streams",
       run: () => Effect.sync(() => store.mainTabs.instance.api.setValue("instances")),
     }
+    const connections: PaletteCommand = {
+      id: "open-connections",
+      icon: "connections",
+      title: "Inspect connections",
+      meta: "SSE · WebSocket",
+      run: () => Effect.sync(() => store.mainTabs.instance.api.setValue("connections")),
+    }
     const reset: PaletteCommand = {
       id: "reset-layout",
       icon: "refresh",
@@ -134,7 +141,7 @@ const PaletteContents = Page.component(
     const grouped = [
       { section: "CACHE", items: cacheCommands(store, snapshot?.cache ?? []) },
       { section: "LAB", items: labCommands(store, networkProfile, snapshot?.rules.length ?? 0) },
-      { section: "GO TO", items: [instances, ...routes, ...recentCommands(store, entries)] },
+      { section: "GO TO", items: [instances, connections, ...routes, ...recentCommands(store, entries)] },
       { section: "LAYOUT", items: [reset] },
     ].filter((group) => group.items.length > 0)
 

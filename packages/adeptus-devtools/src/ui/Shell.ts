@@ -5,6 +5,7 @@ import { Dialog, Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "@a
 import { analyzeSession } from "../Advisor"
 import { DevtoolsStore } from "../Store"
 import type { NetworkProfile, TabId } from "../Store"
+import { ConnectionsView } from "./ConnectionsView"
 import { InstancesTab } from "./Instances"
 import { inspectionTools } from "./InspectionTools"
 import { CommandPalette } from "./CommandPalette"
@@ -18,6 +19,8 @@ import { TimelineView } from "./TimelineView"
 
 const MAIN_TABS: ReadonlyArray<{ readonly id: TabId; readonly label: string; readonly icon: IconName }> = [
   { id: "timeline", label: "Timeline", icon: "timeline" },
+  { id: "navigation", label: "Navigation", icon: "navigate" },
+  { id: "connections", label: "Connections", icon: "connections" },
   { id: "cache", label: "Cache", icon: "cache" },
   { id: "lab", label: "Lab", icon: "lab" },
   { id: "routes", label: "Routes", icon: "routes" },
@@ -477,11 +480,11 @@ const WorkspaceTabs = Page.component(
         attrs: { class: Bool.match(isPopout, { onTrue: () => "ui-tabs-root", onFalse: () => "ui-tabs-root docked" }) },
       },
       WorkspaceBar(ui, {}),
-      Tabs.Panel(
+      ...(["timeline", "navigation"] as const).map(value => Tabs.Panel(
         ui,
         store.mainTabs,
-        { slotProps: { value: "timeline" }, attrs: { class: "ui-tab-panel" } },
-        ui.when(activeTab === "timeline", () =>
+        { slotProps: { value }, attrs: { class: "ui-tab-panel" } },
+        ui.when(activeTab === value, () =>
           Bool.match(isPopout, {
             onTrue: () =>
               Resizable.Root(
@@ -492,7 +495,7 @@ const WorkspaceTabs = Page.component(
                   ui,
                   store.splitPane,
                   { slotProps: { id: "timeline", defaultSize: 75, minSize: 40 }, attrs: { class: "ui-split-panel" } },
-                  TimelineView(ui, {}),
+                  TimelineView(ui, { navigation: value === "navigation" }),
                 ),
                 Resizable.Handle(ui, store.splitPane, {
                   slotProps: { id: "split-handle" },
@@ -509,9 +512,15 @@ const WorkspaceTabs = Page.component(
                   RightInspectorPane(ui, {}),
                 ),
               ),
-            onFalse: () => TimelineView(ui, {}),
+            onFalse: () => TimelineView(ui, { navigation: value === "navigation" }),
           }),
         ),
+      )),
+      Tabs.Panel(
+        ui,
+        store.mainTabs,
+        { slotProps: { value: "connections" }, attrs: { class: "ui-tab-panel col" } },
+        ui.when(activeTab === "connections", () => ConnectionsView(ui, {})),
       ),
       Tabs.Panel(
         ui,

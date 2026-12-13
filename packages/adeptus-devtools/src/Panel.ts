@@ -1,3 +1,4 @@
+import { initialConnections } from "./ConnectionSelection"
 import { RunShell } from "./ui/RunShell"
 import { Boolean as Bool, Clock, Context, Effect, FiberSet, Match, Option, Result, SubscriptionRef } from "effect"
 import { constVoid } from "effect/Function"
@@ -181,6 +182,9 @@ export const mount = (
             e.preventDefault()
             Bool.match(e.repeat, { onTrue: constVoid, onFalse: () => dialog.toggle() })
           }),
+          Match.when(key => key === "Escape" && canTravel(e) && SubscriptionRef.getUnsafe(store.open) &&
+            store.mainTabs.instance.api.getValue() === "connections" && SubscriptionRef.getUnsafe(store.connections).commit !== undefined,
+            () => travel(e, SubscriptionRef.set(store.connections, initialConnections))),
           Match.when(key => key === "Escape" && SubscriptionRef.getUnsafe(store.travelling) !== undefined && canTravel(e),
             () => travel(e, store.travelTo(undefined))),
           Match.when(key => key === "Escape" && canHideHighlight(e), () => {

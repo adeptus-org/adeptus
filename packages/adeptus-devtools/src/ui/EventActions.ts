@@ -3,6 +3,7 @@ import type { Journal } from "@adeptus/core"
 import { Page } from "@adeptus/core/web"
 import { addRule, choices, linked, ruleLabel, sameRule, type Policy, type Rule } from "../RecordingPolicy"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
+import { atCommit, inspectTransport } from "../ConnectionSelection"
 import { operationLabels } from "./OperationLabels"
 import { htmlElement } from "./DomTargets"
 import { selectTimelineEntry } from "./TimelineNotices"
@@ -120,6 +121,14 @@ export const eventActions = (
       ui.el(
         "div",
         { class: "event-tools" },
+        ui.when(store.controls.runId === undefined && event._tag === "TransportRecorded", () =>
+          ui.el("button", {
+            class: "rule-action", type: "button", on: { click: () => inspectTransport(store, entry) },
+          }, "Inspect in Connections")),
+        ui.when(store.controls.runId === undefined && event._tag === "NavigationEnded" && event.outcome === "committed", () =>
+          ui.el("button", {
+            class: "rule-action", type: "button", on: { click: () => atCommit(store, entry) },
+          }, "Connections at commit")),
         rulesFor(ui, store, event),
         ui.when(connected.length > 1, () =>
           ui.el(

@@ -9,5 +9,8 @@ const isHtmlElement = (target: EventTarget | null): target is HTMLElement =>
 export const htmlElement = (target: EventTarget | null): HTMLElement | undefined =>
   Option.getOrUndefined(Option.liftPredicate(target, isHtmlElement))
 
+export const isSelect = (target: EventTarget | null): target is HTMLSelectElement =>
+  isHtmlElement(target) && target.localName === "select"
+
 export const isInput = (target: EventTarget | null): target is HTMLInputElement =>
   isHtmlElement(target) && target.localName === "input"

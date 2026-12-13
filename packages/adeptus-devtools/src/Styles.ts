@@ -1,3 +1,6 @@
+import { connectionStyles } from "./ui/ConnectionStyles"
+import { connectionHistoryStyles } from "./ui/ConnectionHistoryStyles"
+import { connectionInspectorStyles } from "./ui/ConnectionInspectorStyles"
 import { instanceStyles } from "./ui/InstanceStyles"
 import { inspectionStyles } from "./ui/InspectionStyles"
 import { ancestorStyles } from "./ui/AncestorStyles"
@@ -210,11 +213,12 @@ export const devtoolsCss = `${Styles.css}
   .ui-tabs-root.docked .ui-scroll-viewport { overflow-y: visible; }
 }
 .ui-tabs-list-rail {
-  width: 80px; flex-shrink: 0; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--line);
+  width: 90px; flex-shrink: 0; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--line);
   display: flex; flex-direction: column; align-items: center; padding: 12px 4px; gap: 6px; position: relative;
 }
 .rail-tabs { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.dock-tabs { flex-shrink: 0; }
+.dock-tabs { flex-shrink: 0; overflow-x: auto; }
+.dock-tabs .ui-tabs-list-dock { min-width: max-content; }
 .insp-tabs { display: flex; align-items: center; gap: 4px; position: relative; }
 .rail-sep {
   width: 42px; height: 1px; background: var(--line); margin: 6px 0; flex-shrink: 0;
@@ -234,7 +238,7 @@ export const devtoolsCss = `${Styles.css}
 .main-col .scrub-top { grid-column: 1 / -1; min-width: 0; margin-bottom: 0; }
 .main-col .ui-scrub-slider { grid-column: 2; grid-row: 2; padding: 0 3px; }
 .main-col .tick-strip { grid-column: 1; grid-row: 2; overflow-x: auto; }
-.rail-btn { width: 64px; min-height: 60px; justify-content: center; gap: 7px; font-size: 11px; color: var(--text-2); }
+.rail-btn { width: 76px; min-height: 60px; justify-content: center; gap: 7px; font-size: 11px; color: var(--text-2); }
 .rail-btn.on { background: var(--wash-accent); color: var(--accent); box-shadow: none; }
 .inspect-tool { position: relative; --tool-ink: var(--k-guard); }
 .inspect-tool.xray { --tool-ink: var(--k-action); }
@@ -898,5 +902,8 @@ ${timelineStyles}
 ${instanceStyles}
 ${inspectionStyles}
 ${ancestorStyles}
+${connectionStyles}
+${connectionHistoryStyles}
+${connectionInspectorStyles}
 button.inspect-tool:focus-visible { outline-color: var(--tool-ink); outline-offset: -2px; }
 `

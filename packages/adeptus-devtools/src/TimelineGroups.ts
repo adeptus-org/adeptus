@@ -3,6 +3,7 @@ import type { Journal } from "@adeptus/core"
 import type * as Rows from "./Rows"
 import type { TimelineEntry } from "./Store"
 import { matchesEntry } from "./Measurements"
+import { connectionKey } from "./Connections"
 import { transportName } from "./TraceDetails"
 
 interface NavGroup {
@@ -61,8 +62,8 @@ const address: (raw: TimelineEntry["raw"]) => Address = Match.type<TimelineEntry
   // A connection can outlive several navigations. Partition both the owner
   // and the fallback lane so an unrelated draw still goes to its navigation.
   Match.when({ _tag: "TransportRecorded" }, (event) => {
-    const { origin = "client", transport, scopeId, channelId, route, phase } = event
-    const key = `${origin}:live:${transport}:${scopeId}:${channelId}:${route}`
+    const { scopeId, route, phase } = event
+    const key = connectionKey(event)
     return {
       origin: key, key, independent: { verb: transportName(event), href: `${route} · scope #${scopeId}` },
       result: connectionOutcome(phase),
@@ -136,6 +137,24 @@ export const buildGroups = (entries: ReadonlyArray<TimelineEntry>) => {
     group.outcomeLabel = result?.outcomeLabel ?? group.outcomeLabel
   }
   return groups
+}
+
+/** Navigation links remain local to the selected recording. A commit can
+ * survive its start in the retention window, so keep it addressable too. */
+export const navigationGroups = (groups: ReturnType<typeof buildGroups>, focus: TimelineEntry | undefined) => {
+  const navigations = groups.flatMap(group => {
+    const start = group.items.find(e => e.groupHeader?.navId !== undefined)
+    const end = group.items.find(e => "_tag" in e.raw && e.raw._tag === "NavigationEnded")
+    const id = start?.groupHeader?.navId ?? Option.getOrUndefined(Option.map(
+      Option.filter(Option.fromUndefinedOr(end?.raw), e => "_tag" in e && e._tag === "NavigationEnded"),
+      event => event.navigation,
+    ))
+    return Option.toArray(Option.map(Option.fromUndefinedOr(id), navId => ({ group, navId, start, end })))
+  })
+  const current = navigations.find(n => focus && n.group.items.includes(focus)) ?? navigations.at(-1)
+  const commit = Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(current?.end),
+    ({ raw }) => "_tag" in raw && raw._tag === "NavigationEnded" && raw.outcome === "committed"))
+  return { navigations, current, commit }
 }
 
 /** Filters can hide the row that opened a group, never its time origin, outcome
