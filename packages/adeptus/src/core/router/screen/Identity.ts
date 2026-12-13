@@ -1,4 +1,4 @@
-import { Match } from "effect"
+import { Equal, Match, Option } from "effect"
 import type { ScreenReason } from "../../journal/Event"
 import { pathOf } from "../reads/Addresses"
 import { sameLayouts } from "./Parts"
@@ -13,8 +13,8 @@ interface Destination {
   readonly url: URL
 }
 
-/** A query-only change can keep a page's owner. A guard gets a new branch
- * scope even if the data key is stable. Its old view cannot retain those services. */
+/** A query-only change can keep a page's owner. A retained view must
+ * never keep services from a different page or parent scope. */
 export const pageIdentity = (previous: ScreenData, to: Destination, layouts: ReadonlyArray<LayoutScreen>): ScreenReason =>
   Match.value(previous).pipe(
     Match.withReturnType<ScreenReason>(),
@@ -23,11 +23,11 @@ export const pageIdentity = (previous: ScreenData, to: Destination, layouts: Rea
     Match.tag("Ready", (page) => Match.value(page).pipe(
       Match.withReturnType<ScreenReason>(),
       Match.when((page) => page.routeId !== to.found.route.id, () => "route-changed"),
-      Match.when(() => to.found.route.guards.length > 0, () => "guard"),
       Match.when((page) => page.key !== to.pageKey, () => "key-changed"),
       Match.when((page) => pathOf(page.href) === pathOf(to.href), () => "same-address"),
       Match.when((page) => new URL(page.href, to.url).pathname !== to.url.pathname, () => "path-changed"),
       Match.when((page) => !sameLayouts(page.layouts, layouts), () => "layouts-changed"),
+      Match.when(page => Option.isSome(to.found.route.provides) && !Equal.equals(page.params, to.found.params), () => "scope-changed"),
       Match.orElse(() => "reused"),
     )),
     Match.orElse(() => "screen-changed"),

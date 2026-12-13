@@ -1,6 +1,6 @@
-import { Array as Arr, Clock, Context, Effect, Exit, Fiber, Match, MutableHashSet, Option, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Exit, Fiber, Match, MutableHashSet, Option, Scope } from "effect"
 import type { DataKey, RouteId, ScreenId } from "../../core/Ids"
-import { CurrentTree, hrefIn, matchChain, rootsOf, runGuards } from "../../core/route/Route"
+import { CurrentTree, hrefIn, matchChain, rootsOf, openRequestBranch } from "../../core/route/Route"
 import type { AnyRoute, AsLayout, Chain, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
 import { readsOnServer } from "../../core/query/RouteQuery"
 import { bindingOf, publish } from "../../core/query/PublishedResource"
@@ -47,11 +47,11 @@ import type { Queried } from "./RenderPayload"
 import { datumAt, entryAt } from "./PayloadTiming"
 import { loadingResources, writeScreen } from "./RenderScreen"
 import type { DocumentScreen, Drawn, MountedViews, ResourceStates, RouteRegion } from "./RenderScreen"
-import { unlessInterrupted } from "../Request"
+import { accessDenied, unlessInterrupted } from "../Request"
 import type { HandlerOptions } from "../HandlerOptions"
 import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
-import { Beyond, nothingMore, refusalStatus, sameKey, statusOf } from "./ScreenOutcome"
+import { Beyond, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
 
 /**
  * The page for a request, run in the request's scope, with its history and its store.
@@ -161,20 +161,23 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       Option.map(contractAt(at), (query) => ({ at, query }))
     const keyAt = ({ at }: Queried) => dataKeyOf(at, url)
 
-    // The branch's guards, before the first byte and before anything loads: a redirect
-    // is a 302; a refusal goes to the client, which shows it (403, or 500 for a defect).
+    // Authorize and build the branch before the first byte or load. A redirect
+    // is a 302. Guard refusals yield 403 and service failures yield 500.
     type DecodedChain = Pick<Chain, "layouts"> & { readonly page: DecodedMatch }
-    const guarded = Effect.fnUntraced(function*(chain: DecodedChain) {
+    const enter = Effect.fnUntraced(function*(chain: DecodedChain) {
       const branch = [...chain.layouts, chain.page]
       // Without this fiber's Scope and span, as the router keeps them: a load they are
       // provided to runs in its own scope, under its own span.
       // Its tree too: what a guard's redirect to a route finds its address in.
       const services = Context.add(appServices(yield* Effect.context<Reads>()), CurrentTree, Option.some<RouteTree>(app.tree))
-      const { outcome, given } = yield* runGuards(branch, url, services)
+      const { outcome, given } = yield* openRequestBranch(branch, url, services)
       return yield* Match.value(outcome).pipe(
         Match.tag("Redirect", ({ href }) =>
           Effect.succeed(done(new Response(null, { status: 302, headers: { location: new URL(href, url).href } })))),
-        Match.tag("Refused", ({ at, cause }) => clientOnly(refusalStatus(cause), "Failed", at.id, Option.none())),
+        Match.tag("Refused", failure => clientOnly(
+          Bool.match(accessDenied(failure), { onTrue: () => 403, onFalse: () => 500 }),
+          "Failed", failure.at.id, Option.none(),
+        )),
         Match.tag("Open", () => queried(chain, branch, given)),
         Match.exhaustive,
       )
@@ -454,7 +457,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // Its address is decoded, which runs no loader, for its status.
       onSome: ({ page, layouts }) =>
         Match.valueTags(page, {
-          Decoded: (decoded) => guarded({ layouts, page: decoded }),
+          Decoded: (decoded) => enter({ layouts, page: decoded }),
           Invalid: (invalid) => clientOnly(400, "Invalid", invalid.route.id, Option.some({ _tag: "Invalid", routeId: invalid.route.id, error: invalid.error })),
         }),
     })

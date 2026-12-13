@@ -2,7 +2,7 @@ import type { Effect, Result } from "effect"
 import type { InvalidRouteParams, InvalidSearch } from "../errors"
 import type { HrefBuilder, HrefError } from "./Href"
 import type { MountedTree } from "./Mount"
-import type { AnyRoute, GivesOf, GuardServicesOf, ParamsOf, ProvidesOf, ReadServicesOf, SearchOf, ServicesOf } from "./Shapes"
+import type { AnyRoute, GivesOf, LevelServicesOf, ParamsOf, ReadServicesOf, SearchOf, ServicesOf } from "./Shapes"
 
 // What a tree of routes is, as the types see it: its entries, the routes and layouts
 // in it, what they need of the app, the paths checked against the params, and what an
@@ -31,15 +31,15 @@ type ChildOfEntry<E> = "children" extends keyof E ? Extract<E["children"], Reado
 
 /**
  * A route as its tree holds it, marked with the services its place gives it: what the
- * layouts above it give (their guards', what they provide) and, for a layout, its own.
+ * Layers above it provide and what its own Layer provides.
  * What the views of its page may use without the app providing it (`GivenAt`). Types
  * only, as `AsLayout`: the route itself is unchanged, and one not marked is given
  * nothing. Contravariant: a route given more goes where one given less is expected,
  * never the other way.
  */
-export type Given<R, G, Needs = GuardServicesOf<R>> = R & {
+export type Given<R, G, Needs = LevelServicesOf<R>> = R & {
   readonly "~given"?: (given: G) => void
-  readonly "~branchGuards"?: () => Needs
+  readonly "~branchNeeds"?: () => Needs
 }
 
 type DeclaredGiven<R> = R extends unknown
@@ -52,9 +52,9 @@ export type GivenAt<Routes, Id> = Extract<Routes, { readonly id: Id }> extends i
   ? [R] extends [never] ? never : Exclude<DeclaredGiven<R>, MissingGiven<R, DeclaredGiven<R>>>
   : never
 
-/** A server action runs its branch's guards through its owner. Each guard can
+/** A server action runs guards and builds Layers through its owner. Each level can
  * use what a parent gave, but a parent's own requirements stay visible. */
-type BranchNeeds<R, Above, Needs> = Needs | Exclude<GuardServicesOf<R>, Above>
+type BranchNeeds<R, Above, Needs> = Needs | Exclude<LevelServicesOf<R>, Above>
 type Placed<R, Above, Needs, Search> = R extends unknown
   ? Given<R, Above | GivesOf<R>, BranchNeeds<R, Above, Needs>> & ([keyof Search] extends [never] ? {} : { readonly "~layoutSearch"?: () => Search })
   : never
@@ -87,16 +87,16 @@ type EntryNeeds<E> = E extends { readonly route: infer R } ? ServicesOf<R>
       | Exclude<ServicesOf<IndexOfEntry<E>> | EntryNeeds<ChildOfEntry<E>>, GivesOf<L>>
   : never
 
-/** A handler runs guards on every branch. Only a complete branch of public
+/** A handler runs guards and builds Layers on every branch. Only a complete branch of public
  * contracts can also run its loads and resources. Carry those needs to the leaf. */
 type CanRender<R> = [R] extends [{ readonly "~types": { readonly server: false } }] ? false : true
 type LeafReads<R, Given, Loads> = R extends AnyRoute
-  ? Exclude<GuardServicesOf<R>, Given> | (CanRender<R> extends true ? Loads | Exclude<ReadServicesOf<R>, Given> : never)
+  ? Exclude<LevelServicesOf<R>, Given> | (CanRender<R> extends true ? Loads | Exclude<ReadServicesOf<R>, Given> : never)
   : never
 type ServerNeeds<E, Given = never, Loads = never, Enabled extends boolean = true> =
-  E extends RouteEntry ? Enabled extends true ? LeafReads<E["route"], Given, Loads> : Exclude<GuardServicesOf<E["route"]>, Given>
+  E extends RouteEntry ? Enabled extends true ? LeafReads<E["route"], Given, Loads> : Exclude<LevelServicesOf<E["route"]>, Given>
   : E extends LayoutEntry ? LayoutEntry extends E ? unknown
-    : Exclude<GuardServicesOf<E["layout"]>, Given>
+    : Exclude<LevelServicesOf<E["layout"]>, Given>
       | ServerNeeds<
         { path: ""; route: IndexOfEntry<E> } | ChildOfEntry<E>,
         Given | GivesOf<E["layout"]>,
@@ -105,10 +105,9 @@ type ServerNeeds<E, Given = never, Loads = never, Enabled extends boolean = true
       >
   : never
 
-/** What the app provides for a tree: what every route of it needs, but what a layout's
- * guards give the routes under it. */
+/** Services the application must supply after accounting for branch Layers. */
 export type ServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<Entries[number]>
-/** Guards plus the data services for server-renderable branches. */
+/** Guards, Layers and the data services for server-renderable branches. */
 export type ReadServicesIn<Entries extends ReadonlyArray<TreeEntry>> = ServerNeeds<Entries[number]>
 
 type ParamName<Part extends string> = Part extends `:${infer Key}` ? Key : never
@@ -125,19 +124,13 @@ type ParamsAt<Path extends string, Rt> = string extends Path | keyof ParamsOf<Rt
   : [Exclude<PathKeys<Path>, keyof ParamsOf<Rt>> | Exclude<keyof ParamsOf<Rt>, PathKeys<Path>>] extends [never] ? unknown
   : { readonly "the params of its path are not the route's": { readonly path: Path; readonly path_params: PathKeys<Path>; readonly route_params: keyof ParamsOf<Rt> } }
 
-/** Unknown for a route that provides nothing; otherwise what says only a layout holds
- * services: a page is drawn again on each visit and each action, so what it held
- * would not stay. */
-type PageProvides<Rt> = ProvidesOf<Rt> extends readonly [] ? unknown
-  : { readonly "only a layout provides services: move `provides` to a layout above this page": ProvidesOf<Rt> }
-
 type ValidEntry<E, Prefix extends string> = E extends { readonly path: infer P extends string; readonly route: infer R } ?
-  E & { readonly route: R & ParamsAt<Join<Prefix, P>, R> & PageProvides<R> }
+  E & { readonly route: R & ParamsAt<Join<Prefix, P>, R> }
   : E extends { readonly path: infer P extends string; readonly layout: infer L } ?
       & E
       & { readonly layout: L & ParamsAt<Join<Prefix, P>, L> }
       & (Extract<"index" | "children", keyof E> extends never ? { readonly "a layout must declare its index or children": true } : unknown)
-      & (E extends { readonly index: infer I } ? { readonly index: I & ParamsAt<Join<Prefix, P>, I> & PageProvides<I> } : unknown)
+      & (E extends { readonly index: infer I } ? { readonly index: I & ParamsAt<Join<Prefix, P>, I> } : unknown)
       & (E extends { readonly children: infer C } ? { readonly children: ValidEntries<C, Join<Prefix, P>> } : unknown)
   : E
 

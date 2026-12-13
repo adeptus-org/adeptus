@@ -7,8 +7,8 @@ import type { CacheRead } from "../store/Store"
 import type { LevelRead } from "./reads/Shapes"
 import type { LoadErrorData } from "./screen/State"
 
-/** A server has already run the guards and captures the answers for the
- * document. A client can adopt that document and deliver updates to the UI. */
+/** The server already authorized the request and built its branch. These
+ * contexts stay on the server and are reused for the first render. */
 export interface ServerRender {
   readonly prepared: Chain
   readonly given: ReadonlyMap<MountedRoute, Context.Context<never>>

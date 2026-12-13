@@ -1,4 +1,4 @@
-import type { Effect, Layer, Result, Scope } from "effect"
+import type { Effect, Layer, Option, Result, Scope } from "effect"
 import type { DataKey, RouteId } from "../Ids"
 import type { CacheKey, Codec } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
@@ -9,7 +9,7 @@ import type { ResourceState } from "../ResourceState"
 import type { Source } from "./Queries"
 import type { ActionServices, Actions, ActionsFor } from "./Actions"
 import type { Values } from "./Schemas"
-import type { GuardError, Guards, GuardsGive, GuardsNeed, Redirect } from "./Guards"
+import type { MountedGuard, MountedProvider, Provided, RouteError } from "./BranchSpec"
 import type { MountRole, RouteDescriptor } from "./Mount"
 import type { CommitWhen, Decoded, DecodedSearch, ErrorPlacement, ParamsSchema, SearchSchema } from "./Schemas"
 import type { DirectLoad, ResourceServices, ResourceStates, Resources, ServerResourceServices } from "./Spec"
@@ -58,8 +58,8 @@ export interface MountedRoute {
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
   readonly role: MountRole
   readonly children: ReadonlyArray<MountedRoute>
-  /** What runs before the branch loads, in order. */
-  readonly guards: Guards
+  readonly guard: Option.Option<MountedGuard>
+  readonly provides: Option.Option<MountedProvider>
   readonly source: Source
   /** Its address, from its params and `{ search }`, as `HrefArgs` say. */
   readonly link: (...args: ReadonlyArray<unknown>) => Effect.Effect<string, InvalidRouteParams | InvalidSearch>
@@ -68,6 +68,12 @@ export interface MountedRoute {
 
 export type CacheKeyContext<P, S> = { readonly params: P; readonly url: URL } &
   ([keyof S] extends [never] ? { readonly search?: {} } : { readonly search: S })
+
+/** A level cannot satisfy its own guard or Layer dependencies. Only reads and
+ * actions happen after the Layer has provided its services. */
+type External<R> = Exclude<R, Cache | Loads | Scope.Scope>
+type LevelNeeds<GR, P extends Layer.Any> = External<GR | Layer.Services<P>>
+type Needs<R, GR, P extends Layer.Any> = External<Exclude<R, Provided<P>>> | LevelNeeds<GR, P>
 
 export interface DefinedRoute<
   S extends ParamsSchema | undefined,
@@ -78,8 +84,9 @@ export interface DefinedRoute<
   Res extends Resources = {},
   Acts extends Actions = {},
   SS extends SearchSchema | undefined = undefined,
-  G extends Guards = [],
-  P extends ReadonlyArray<Layer.Any> = [],
+  GE = never,
+  GR = never,
+  P extends Layer.Any = never,
   Server extends boolean = true,
 > extends AnyRoute {
   readonly id: Id
@@ -102,30 +109,14 @@ export interface DefinedRoute<
     readonly params: Decoded<S>
     readonly search: DecodedSearch<SS>
     readonly data: Data
-    /** The load's errors and its guards'. Never a redirect: the router follows one, from
-     * a guard or from a load of its own, and no view is told of it. */
-    readonly error: Exclude<E, Redirect> | GuardError<G[number]>
-    /** What the route needs from the app, but what its guards give it and the router's
-     * own store (a load's `Query.get` reads it, and a guard's: one that needs a datum to
-     * decide reads it there), and what the guards themselves need.
-     * Never a `Scope`: the router runs each load, resource, action and guard in one of
-     * its own, closed when it ends. Mounted as a layout, what its guards give reaches
-     * the routes under it too (`ServicesIn`). */
-    readonly services:
-      | Exclude<R | ResourceServices<Res> | ActionServices<Acts>, GuardsGive<G> | Cache | Loads | Scope.Scope>
-      | Exclude<GuardsNeed<G>, Cache | Loads | Scope.Scope>
+    /** Redirects are followed by the router and never reach an error view. */
+    readonly error: RouteError<E, GE, P>
+    readonly services: Needs<R | ResourceServices<Res> | ActionServices<Acts>, GR, P>
     /** Whether the descriptor has a public transport contract. */
     readonly server: Server
-    /** All guards, plus loads and resources for server-renderable routes. */
-    readonly reads:
-      | Exclude<Server extends true ? R | ServerResourceServices<Res> : never, GuardsGive<G> | Cache | Loads | Scope.Scope>
-      | Exclude<GuardsNeed<G>, Cache | Loads | Scope.Scope>
-    /** What its guards give the routes under it. */
-    readonly gives: GuardsGive<G>
-    readonly guardNeeds: Exclude<GuardsNeed<G>, Cache | Loads | Scope.Scope>
-    /** The Layers its level holds (`provides`): already counted in `G`, its branch's
-     * steps; kept apart so a tree can refuse them on a page. */
-    readonly provides: P
+    readonly reads: Needs<Server extends true ? R | ServerResourceServices<Res> : never, GR, P>
+    readonly gives: Provided<P>
+    readonly levelNeeds: LevelNeeds<GR, P>
     readonly actions: Acts
     readonly resources: ResourceStates<Res>
   }
@@ -135,7 +126,7 @@ export type ParamsOf<Rt> = Rt extends { readonly "~types": { readonly params: in
 export type SearchOf<Rt> = Rt extends { readonly "~types": { readonly search: infer S extends Values } } ? S : Values
 export type DataOf<Rt> = Rt extends { readonly "~types": { readonly data: infer D } } ? D : unknown
 export type ErrorOf<Rt> = Rt extends { readonly "~types": { readonly error: infer E } } ? E : unknown
-export type GuardServicesOf<Rt> = Rt extends { readonly "~types": { readonly guardNeeds: infer R } } ? R : unknown
+export type LevelServicesOf<Rt> = Rt extends { readonly "~types": { readonly levelNeeds: infer R } } ? R : unknown
 export type ServicesOf<Rt> = Rt extends { readonly "~types": { readonly services: infer R } } ? R : unknown
 /** What reading a route needs (its guards, loads and resources), without what only its
  * actions use. */
@@ -143,7 +134,5 @@ export type ReadServicesOf<Rt> = Rt extends { readonly "~types": { readonly read
 export type ResourcesOf<Rt> = Rt extends { readonly "~types": { readonly resources: infer X } } ? X : Readonly<Record<string, ResourceState<unknown, unknown>>>
 type DeclaredGives<Rt> = Rt extends { readonly "~types": { readonly gives: infer G } } ? G : never
 type MissingGives<Rt, Possible> = Rt extends unknown ? Exclude<Possible, DeclaredGives<Rt>> : never
-/** The Layers a route's level holds, if any: what only a layout may declare. */
-export type ProvidesOf<Rt> = Rt extends { readonly "~types": { readonly provides: infer P } } ? P : readonly []
 /** Only services provided by every possible descriptor may be removed from a child's requirements. */
 export type GivesOf<Rt> = Exclude<DeclaredGives<Rt>, MissingGives<Rt, DeclaredGives<Rt>>>

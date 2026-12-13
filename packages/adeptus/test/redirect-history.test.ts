@@ -78,7 +78,8 @@ const app = () => {
   const login = Route.define({ id: "login", load: () => Effect.sync(() => (loads.push("login"), "login")) })
   const account = Route.define({
     id: "account",
-    guards: [Route.guard(Effect.andThen(Route.redirect("/login"), Effect.succeed(Context.make(Member, { name: "none" }))))],
+    guard: () => Route.redirect("/login"),
+    provides: Layer.succeed(Member, { name: "none" }),
     load: () => Effect.sync(() => (loads.push("account"), "account")),
   })
   return { loads, routes: Route.tree([{ path: "/", route: home }, { path: "/login", route: login }, { path: "/account", route: account }]) }

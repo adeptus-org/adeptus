@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { after, before, test } from "node:test"
+import { Effect, Schema } from "effect"
+import { Window } from "happy-dom"
+import { PAYLOAD_ID, ServerPayload } from "@adeptus/core/server"
+import { PublicConfig } from "@adeptus/core/web"
 import { createServer } from "vite-plus"
 import { fileURLToPath } from "node:url"
 import { createSupplyBackend } from "../src/server/backend.ts"
@@ -57,7 +61,16 @@ test("a cold PDP renders from the API and establishes its first-party session be
   assert.match(cookie, /; Secure/)
   const html = await response.text()
   assert.match(html, /<h1[^>]*>Relay Radio<\/h1>/)
-  assert.ok(html.includes('name="supply-api-origin" content="' + api + '"'))
+  const { SupplyConfig } = await vite.ssrLoadModule("/src/services/index.ts")
+  const window = new Window({ settings: { disableCSSFileLoading: true, disableJavaScriptFileLoading: true } })
+  t.after(() => window.close())
+  const document = new window.DOMParser().parseFromString(html, "text/html")
+  const config = Effect.runSync(PublicConfig.read(SupplyConfig, { document }))
+  const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(
+    document.getElementById(PAYLOAD_ID).textContent,
+  )
+  assert.ok(payload.identity)
+  assert.deepEqual(config, { apiOrigin: api, network: "real", session: payload.identity })
   const paired = cookie.split(";")[0]
   assert.ok(!html.includes(paired.split("=")[1]))
   // One detail read for the document, before any other request of this test: the
@@ -66,7 +79,10 @@ test("a cold PDP renders from the API and establishes its first-party session be
     reads.filter((r) => new URL(r.url).pathname.startsWith("/api/products/")).map((r) => new URL(r.url).pathname),
     ["/api/products/relay-radio"],
   )
-  assert.match(html, /"initialData":\[\{"key":/)
+  const product = payload.initialData.find((datum) => datum.query === "supply/product")
+  assert.equal(product.value.slug, "relay-radio")
+  assert.equal(product.storable, undefined)
+  assert.ok(!payload.entries.some((entry) => entry.query === "supply/product"))
   assert.equal(reads.find((r) => new URL(r.url).pathname === "/api/cart")?.headers.get("cookie"), paired)
   assert.ok(reads.every((r) => !r.headers.get("cookie")?.includes("other_app")))
   const head = await request("/products/relay-radio", { method: "HEAD", headers: { cookie: paired } })
@@ -76,6 +92,43 @@ test("a cold PDP renders from the API and establishes its first-party session be
   const redirect = await request("/products/digital-gift-card")
   assert.equal(redirect.status, 302)
   assert.equal(new URL(redirect.headers.get("location"), store).searchParams.get("Value"), "$15")
+})
+
+test("a first cart POST needs no document and establishes just the submitting shopper's bag", async (t) => {
+  paths.length = 0
+  const calls = inventory(t)
+  const result = await request("/products/relay-radio", {
+    method: "POST",
+    headers: { origin: store, cookie: "sy_bag=invalid; other_app=private" },
+    body: new URLSearchParams({ slug: "relay-radio", variantId: "signal-orange", quantity: "1", intent: "add" }),
+  })
+  assert.equal(result.status, 303)
+  assert.equal(result.headers.get("location"), "/cart")
+  assert.deepEqual(paths, [])
+  assert.equal(calls.length, 1)
+  const [cookie] = result.headers.getSetCookie()
+  assert.match(cookie, /^sy_bag=[a-f0-9-]{36}; .*HttpOnly.*; Secure$/)
+  const session = cookie.split(";")[0]
+  assert.equal(calls[0].headers.get("cookie"), session)
+  const cart = await request("/api/cart", { headers: { cookie: session } })
+  assert.equal((await cart.json()).quantity, 1)
+  const other = await request("/api/cart")
+  assert.equal((await other.json()).quantity, 0)
+})
+
+test("invalid cart submissions do not write inventory or establish a bag", async (t) => {
+  const calls = inventory(t)
+  for (const quantity of ["", " ", "oops", "-1", "1.5", "100"]) {
+    const result = await request("/products/relay-radio", {
+      method: "POST",
+      headers: { origin: store },
+      body: new URLSearchParams({ slug: "relay-radio", variantId: "signal-orange", quantity, intent: "update" }),
+    })
+    assert.equal(result.status, 422, JSON.stringify(quantity))
+    assert.match(await result.text(), /name="quantity"[^>]*aria-invalid="true"/)
+    assert.equal(result.headers.has("set-cookie"), false)
+    assert.deepEqual(calls, [])
+  }
 })
 
 test("network controls preserve multiple cookies and native cart submissions update the same session", async (t) => {

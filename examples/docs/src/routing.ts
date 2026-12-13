@@ -30,16 +30,14 @@ export const project = Route.define({
       {
         id: "guard-a-route",
         title: "Redirect before loading",
-        body: "Give the home page a guard that sends visitors to Atlas. A guard runs before the branch starts loading. The typed redirect uses the path assigned to `project` in the next step. A server rendering this route returns HTTP 302. The layout and editor need only the project ID for now, so omit their loaders.",
+        body: "Send visitors to Atlas before the branch loads. The redirect uses the path assigned to `project` in the next step and returns HTTP 302 on the server. Use `guard` to validate an address or redirect. It receives the decoded `params`, `search` and the full `url`. A guard can read services from the app and parent layouts. The router checks access before it builds this route’s `provides` layer, even when the next navigation can reuse an existing instance.",
         file: "src/routes.ts",
         code: `import { Route } from "@adeptus/core"
 import { params, project } from "./project"
 
 export const home = Route.define({
   id: "home",
-  guards: [
-    Route.guard(() => Route.redirect(project, { id: "atlas" })),
-  ],
+  guard: () => Route.redirect(project, { id: "atlas" }),
 })
 
 export const shell = Route.define({ id: "shell", params })

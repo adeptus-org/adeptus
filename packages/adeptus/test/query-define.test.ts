@@ -377,7 +377,7 @@ describe("in a router", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))))
   })
 
-  it("reads what a guard gave the branch", async () => {
+  it("reads services from the branch's Layer", async () => {
     class Language extends Context.Service<Language, string>()("query-define/Language") {}
     const Greeting = Query.define("query-define/Greeting", {
       args: { language: Schema.String },
@@ -387,12 +387,12 @@ describe("in a router", () => {
     })
     const greeted = Route.define({
       id: "greeted",
-      guards: [Route.guard(Effect.succeed(Context.make(Language, "es")))],
+      provides: Layer.succeed(Language, "es"),
       query: () => Route.query(Greeting, { language: "es" }),
     })
-    // The guard gives the language: the app is not asked for it.
+    // The page provides the language, so the app doesn't need to.
     const tree = Route.tree([{ path: "/", route: greeted }])
-    // Its routes are marked with what their place gives them: here, the page's own guard's.
+    // Its routes are marked with what their place gives them: here, the page's own Layer.
     expectTypeOf(tree).toEqualTypeOf<import("../src").RouteTree<import("../src").Given<typeof greeted, Language>, never, never, never>>()
     await Effect.runPromise(Effect.provide(Effect.gen(function*() {
       const router = yield* Router.make({ routes: tree })

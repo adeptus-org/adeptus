@@ -1,5 +1,5 @@
 // The eight cases of the Effect 4.2.0 review of 1404368: each one as the app sees it.
-import { Clock, Context, Deferred, Effect, Fiber, Layer, Result, Schema, Stream, SubscriptionRef } from "effect"
+import { Clock, Deferred, Effect, Fiber, Layer, Result, Schema, Stream, SubscriptionRef } from "effect"
 import type { Duration, Scope } from "effect"
 import { parseHTML } from "./support/html"
 import { KeyValueStore } from "effect/persistence"
@@ -58,11 +58,10 @@ describe("a session change whose cleanup fails", () => {
       const inbox = Route.define({
         id: "inbox",
         // Alice's cleanup fails; Bob's does not.
-        guards: [Route.guard(Effect.gen(function*() {
+        provides: Layer.effectDiscard(Effect.gen(function*() {
           const user = yield* SubscriptionRef.get(signedIn)
           yield* Effect.addFinalizer(() => Effect.when(Effect.die("cleanup failed"), Effect.succeed(user === "alice")))
-          return Context.empty()
-        }))],
+        })),
         query: () => Route.query(Inbox, {}),
       })
       const home = Route.define({ id: "home", load: () => Effect.succeed("home") })

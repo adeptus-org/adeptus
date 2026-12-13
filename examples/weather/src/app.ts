@@ -1,6 +1,6 @@
 import { Motion, Page, WebRouter } from "@adeptus/core/web"
 import { city, overview, shell, WeatherRouter } from "./routes"
-import { cityLayoutView, cityView } from "./views/city.view"
+import { cityView } from "./views/city.view"
 import { overviewView } from "./views/overview.view"
 import { errorView, loadingView, notFoundView } from "./views/screens"
 import { shellView } from "./views/shell.view"
@@ -26,10 +26,6 @@ export const app = WebRouter.define({
       views: { ready: overviewView },
       head: Page.head(overview, () => ({ title: "Radar Global · Atmósfera" })),
       transitions: overviewMotion,
-    },
-    "weather-city-layout": {
-      views: { ready: cityLayoutView },
-      transitions: cityMotion,
     },
     "weather-city": {
       views: { ready: cityView },

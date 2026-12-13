@@ -27,7 +27,7 @@ const makeTabSummary = (tabId: string, href: string, focused: boolean): ChannelP
 const makeSnapshot = (href: string): RouterInspectionSnapshot => ({
   href,
   screen: "Ready",
-  levels: [{ routeId: "home", kind: "page", key: "home", guarded: false, serviceKeys: [] }],
+  levels: [{ routeId: "home", kind: "page", key: "home", guarded: false, scoped: false, serviceKeys: [] }],
   routes: [{ id: "home", path: "/" }],
   cache: [{ key: "home", stale: false, freshLeftMillis: 5000, usableLeftMillis: 10000, builtFrom: [], dependents: ["list"], families: [], retained: true, version: "v1" }],
   optimistic: [],

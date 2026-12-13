@@ -1,6 +1,6 @@
-import { addCookie, proxyApi } from "../proxy.ts"
+import { proxyApi } from "../proxy.ts"
 import { render, submit } from "../../src/entry.server"
-import { networkSettings, serveArt, sessionCookie, supplyCookies } from "../../src/server/network.ts"
+import { networkSettings, serveArt } from "../../src/server/network.ts"
 
 interface StorefrontEnv {
   ASSETS: { fetch(request: Request): Promise<Response> }
@@ -31,25 +31,9 @@ async function art(request: Request, env: StorefrontEnv) {
 async function document(request: Request, url: URL, env: StorefrontEnv) {
   const asset = await env.ASSETS.fetch(new Request(new URL("/index.html", url), { signal: request.signal }))
   if (asset.status !== 200) throw new Error("Storefront HTML template unavailable (HTTP " + asset.status + ")")
-  let cookies = supplyCookies(request.headers.get("cookie") ?? "")
-  const fresh = sessionCookie(cookies)
-  if (fresh) {
-    const retained = cookies.split("; ").filter((part) => part && !part.startsWith("sy_bag="))
-    cookies = [fresh.split(";", 1)[0], ...retained].join("; ")
-  }
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cookies))
-  const namespace = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
-  const headers = new Headers(request.headers)
-  headers.set("cookie", cookies)
-  const page = await render(
-    new Request(url, { headers, signal: request.signal }),
-    await asset.text(),
-    namespace,
-    env.API_ORIGIN,
-  )
+  const page = await render(request, await asset.text(), env.API_ORIGIN)
   const reply = new Headers(page.headers)
   reply.set("cache-control", "private, no-store")
-  if (fresh) addCookie(reply, fresh, url)
   if (request.method === "HEAD") await page.body?.cancel()
   return new Response(request.method === "HEAD" ? null : page.body, { status: page.status, headers: reply })
 }

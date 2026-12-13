@@ -45,12 +45,12 @@ export const captureInstances = (
       id, parent, handleId: template?.id, name: level.routeId, kind: level.kind,
       state: loaderState(events, level),
     })
-    parent = Bool.match(level.guarded, {
+    parent = Bool.match(level.scoped, {
       onFalse: () => id,
       onTrue: () => {
         const scope = `scope:${id}`
         nodes.push({
-          id: scope, parent: id, kind: "scope", name: "Guard scope",
+          id: scope, parent: id, kind: "scope", name: "Layer scope",
           services: level.serviceKeys.filter(key => !inherited.has(key)),
         })
         return scope

@@ -51,6 +51,30 @@ test("facet URLs, product data, empty matches and validation use the HTTP contra
   assert.equal(radio.variants[0].stock, 9)
 })
 
+test("only successful catalog reads without filters can be retained for a warm projection", async () => {
+  for (const path of ["catalog", "catalog?network=real"]) {
+    const response = await api(path)
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get("cache-control"), "private, max-age=30")
+    assert.equal(response.headers.get("vary"), "Cookie")
+    assert.equal(cookies(response), "")
+  }
+  for (const [path, status] of [
+    ["catalog?collection=field-kit", 200],
+    ["catalog?q=radio", 200],
+    ["products/relay-radio", 200],
+    ["cart", 200],
+    ["network", 200],
+    ["catalog?collection=missing", 404],
+    ["catalog?network=offline", 503],
+    ["catalog?min=NaN", 400],
+  ]) {
+    const response = await api(path)
+    assert.equal(response.status, status, path)
+    assert.equal(response.headers.get("cache-control"), "private, no-store", path)
+  }
+})
+
 test("the external catalog supports credential-free reads, resource timing and optional network profiles", async () => {
   const service = createSupplyBackend({ defaultProfile: "real" })
   const crossOrigin = (path, init) =>

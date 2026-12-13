@@ -1,4 +1,4 @@
-import { Context, Effect, Schema } from "effect"
+import { Boolean as Bool, Effect, Layer, Schema } from "effect"
 import { Route, Router } from "@adeptus/core"
 import { cartForm } from "./actions/cart"
 import { bagQuery, catalogAt, productQuery } from "./queries"
@@ -14,7 +14,7 @@ export const shell = Route.define({
   id: "shop",
   query: () => Route.query(bagQuery, {}),
   // What the shop's screens share besides its data: held by its level, for every page under it.
-  provides: [BagDrawer.layer, Theme.layer, CatalogLayout.layer, FloorMemory.layer],
+  provides: Layer.mergeAll(BagDrawer.layer, Theme.layer, CatalogLayout.layer, FloorMemory.layer),
   actions: ({ action }) => ({
     add: action({ ...cartForm, invalidates: () => [bagQuery] }),
     update: action({ ...cartForm, invalidates: () => [bagQuery] }),
@@ -38,25 +38,21 @@ export const stickers = Route.define({ id: "stickers", query: () => catalogAt() 
 export const productScene = Route.define({
   id: "product-scene",
   query: () => catalogAt(),
-  provides: [GalleryArtwork.layer],
+  provides: GalleryArtwork.layer,
 })
 export const product = Route.define({
   id: "product",
   params: slug,
-  guards: [
-    Route.guard(({ url }) => {
-      if (
-        url.pathname !== "/products/digital-gift-card" ||
-        url.searchParams.has("Value") ||
-        url.searchParams.has("variant")
-      )
-        return Effect.succeed(Context.empty())
-      const canonical = new URL(url)
-      canonical.searchParams.set("Value", "$15")
-      return Route.redirect(canonical.pathname + canonical.search + canonical.hash)
-    }),
-  ],
   search: Schema.Struct({ Size: optional, Color: optional, Finish: optional, Value: optional, variant: optional }),
+  guard: ({ params, search, url }) =>
+    Bool.match(params.slug === "digital-gift-card" && search.Value === undefined && search.variant === undefined, {
+      onFalse: () => Effect.void,
+      onTrue: () => {
+        const canonical = new URL(url)
+        canonical.searchParams.set("Value", "$15")
+        return Route.redirect(canonical.pathname + canonical.search + canonical.hash)
+      },
+    }),
   commit: "when-ready",
   query: ({ params }) => Route.query(productQuery, params),
 })

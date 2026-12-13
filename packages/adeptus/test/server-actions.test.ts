@@ -1,4 +1,4 @@
-import { Context, Effect, Option, Schema, SchemaGetter } from "effect"
+import { Context, Effect, Layer, Option, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { FormAction, FormRequestError, Query, Route } from "../src"
 import { CurrentRequest, ServerActions } from "../src/server"
@@ -10,11 +10,10 @@ const form = FormAction.define({
 })
 const book = Route.define({
   id: "book", params: Schema.Struct({ id: Schema.NumberFromString }), load: () => Effect.succeed(""),
-  guards: [Route.guard(Effect.gen(function*() {
+  guard: () => Effect.gen(function*() {
     const request = yield* CurrentRequest
     if (!Option.isSome(request) || !request.value.headers.has("x-user")) return yield* Effect.fail("signed out")
-    return Context.empty()
-  }))],
+  }),
   actions: ({ action }) => ({ rename: action({ ...form }), local: action({ run: () => Effect.succeed("local") }) }),
 })
 const tree = Route.tree([{ path: "/books/:id", route: book }])
@@ -127,16 +126,16 @@ it("passes the owner's decoded params and search to its callback exactly once", 
   expect(decoded.mock.calls).toEqual([["42"], ["8"]])
 })
 
-it.each([true, false])("requires action services missing from a possible owner (%s)", async protectedOwner => {
+it.each([true, false])("requires action services missing from a possible owner (%s)", async scopedOwner => {
   class Principal extends Context.Service<Principal, string>()("test/FormAction/Conditional") {}
-  const guarded = Route.define({
-    id: "guarded", load: () => Effect.void, guards: [Route.guard(Effect.succeed(Context.make(Principal, "guard")))],
+  const scoped = Route.define({
+    id: "scoped", load: () => Effect.void, provides: Layer.succeed(Principal, "route"),
     actions: ({ action }) => ({ rename: action({ ...form }) }),
   })
-  const unguarded = Route.define({
+  const unscoped = Route.define({
     id: "open", load: () => Effect.void, actions: ({ action }) => ({ rename: action({ ...form }) }),
   })
-  const owner = protectedOwner ? guarded : unguarded
+  const owner = scopedOwner ? scoped : unscoped
   const serve = ServerActions.handler(Route.tree([{ path: "/", route: owner }]), [
     ServerActions.bind(owner, "rename", form, () => Effect.service(Principal)),
   ])
@@ -146,29 +145,28 @@ it.each([true, false])("requires action services missing from a possible owner (
   }))
   expectTypeOf<Effect.Services<typeof submit>>().toEqualTypeOf<Principal>()
   const response = await Effect.runPromise(Effect.provideService(submit, Principal, "application"))
-  expect(await response.json()).toEqual({ _tag: "Success", value: protectedOwner ? "guard" : "application" })
+  expect(await response.json()).toEqual({ _tag: "Success", value: scopedOwner ? "route" : "application" })
 })
 
-it("uses the request guard's service and releases it when the request disconnects", async () => {
+it("uses the route Layer's service and releases it when the request disconnects", async () => {
   class Principal extends Context.Service<Principal, string>()("test/FormAction/Principal") {}
   class ReadOnly extends Context.Service<ReadOnly, string>()("test/FormAction/Reader") {}
   const started = Promise.withResolvers<string>()
   const closed = vi.fn()
-  const guarded = Route.define({
-    id: "guarded",
-    guards: [Route.guard(Effect.map(Effect.acquireRelease(Effect.succeed("reader"), () => Effect.sync(closed)),
-      reader => Context.make(Principal, reader)))],
+  const scoped = Route.define({
+    id: "scoped",
+    provides: Layer.effect(Principal, Effect.acquireRelease(Effect.succeed("reader"), () => Effect.sync(closed))),
     load: () => Effect.map(ReadOnly, title => title),
     actions: ({ action }) => ({ rename: action({ ...form }) }),
   })
-  const serve = ServerActions.handler(Route.tree([{ path: "/guarded", route: guarded }]), [
-    ServerActions.bind(guarded, "rename", form, () => Effect.gen(function*() {
+  const serve = ServerActions.handler(Route.tree([{ path: "/scoped", route: scoped }]), [
+    ServerActions.bind(scoped, "rename", form, () => Effect.gen(function*() {
       started.resolve(yield* Principal)
       return yield* Effect.never
     })),
   ])
   const cancel = new AbortController()
-  const req = new Request(origin + "/guarded", {
+  const req = new Request(origin + "/scoped", {
     method: "POST", headers: { origin }, body: new URLSearchParams({ title: "Comets", intent: "rename" }), signal: cancel.signal,
   })
   const pending = Effect.runPromiseExit(serve(req))

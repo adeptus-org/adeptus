@@ -123,3 +123,22 @@ it("adopts an SSR Effect loader in memory while persisting only the query", asyn
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(headless, Navigation.layerMemory(url),
     storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))))))
 })
+
+it("checks once before a server load and reuses the decision without reporting a branch scope", async () => {
+  const order: string[] = []
+  const page = Route.define({
+    id: "checked", ssr: true, dataSchema: Schema.String,
+    guard: () => Effect.sync(() => { order.push("check") }),
+    load: () => Effect.sync(() => { order.push("load"); return "ready" }),
+  })
+  const site = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: {
+    checked: { views: { ready: Page.template(page, ({ data }, ui) => ui.el("p", {}, data)) } },
+  } })
+  const handle = served(ServerRouter.handler(site, { includeJournal: true }), shell)
+  const response = await Effect.runPromise(handle(new Request(url)).pipe(Effect.provide(headless)))
+  const payload = decode(payloadText(await response.text()))
+  expect(payload.screen).toBe("Ready")
+  expect(order).toEqual(["check", "load"])
+  expect(payload.journal?.filter(event => event._tag === "GuardEvaluated")).toMatchObject([{ route: "checked", outcome: "reused" }])
+  expect(payload.journal?.some(event => event._tag === "ScopeChanged")).toBe(false)
+})

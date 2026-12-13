@@ -25,7 +25,7 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
 
 it("a layout's view and its page's are handed the same level's services; run changes them from an event", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const shop = Route.define({ id: "shop", load: () => Effect.void, provides: [Drawer.layer] })
+    const shop = Route.define({ id: "shop", load: () => Effect.void, provides: Drawer.layer })
     const item = Route.define({ id: "item", load: () => Effect.succeed("item") })
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const seen: Array<{ readonly where: string; readonly drawer: Drawer["Service"] }> = []

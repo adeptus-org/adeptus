@@ -16,7 +16,7 @@ import {
   type ForecastTab,
   type HourlyPoint,
 } from "../domain"
-import { city, cityLayout, overview } from "../routes"
+import { city, overview } from "../routes"
 import { CityControls } from "../controls"
 import { CityStudio, WeatherPrefs, type AtmosphereOverride } from "../services"
 import { weatherGlyph } from "./icons"
@@ -585,9 +585,6 @@ const skeletonPanel = (ui: Page.TemplateUI, label: string) =>
     ui.el("div", { class: "skeleton-bar short" }),
     ui.el("span", { class: "skeleton-text" }, label),
   )
-
-export const cityLayoutView = Page.template(cityLayout, (_page, ui) =>
-  ui.el("div", { class: "city-layout", "data-router-outlet": "" }))
 
 export const cityView = Page.template(city, (page, ui) => {
   const activeTab: ForecastTab = page.search.tab ?? "hourly"

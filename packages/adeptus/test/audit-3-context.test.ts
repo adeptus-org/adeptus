@@ -1,7 +1,7 @@
 // From the third Effect audit (route-query c4ca881, effect 4.2.0): the context the
 // router captures as it is made holds that fiber's Scope and parent span. Provided to
 // a load, a guard or an action as captured, they took the place of the running fiber's.
-import { Context, Effect, Layer, Option, Schema, Scope, Tracer } from "effect"
+import { Effect, Layer, Option, Schema, Scope, Tracer } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
@@ -71,17 +71,16 @@ it("a guard's span hangs from the navigation that runs it", () =>
     const guarded = Route.define({
       id: "guarded",
       load: () => Effect.void,
-      guards: [Route.guard(() => Effect.gen(function*() {
+      guard: () => Effect.gen(function*() {
         seen.push(namesOver(yield* Effect.currentSpan))
-        return Context.empty()
-      }).pipe(Effect.withSpan("user.guard")))],
+      }).pipe(Effect.withSpan("user.guard")),
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/guarded", route: guarded }]) }).pipe(Effect.withSpan("app.start"))
     yield* router.firstScreen
     yield* router.navigate("/guarded")
     expect(seen).toHaveLength(1)
     expect(seen[0]![0]).toBe("user.guard")
-    expect(seen[0]![1]).toBe("Route.runGuards")
+    expect(seen[0]![1]).toBe("Route.openBranch")
     expect(seen[0]).not.toContain("Router.make")
     expect(seen[0]).not.toContain("app.start")
   }).pipe(Effect.scoped, Effect.provide(app)), headless)))

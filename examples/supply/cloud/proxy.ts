@@ -1,13 +1,10 @@
+import { addCookie } from "../src/server/shopper.ts"
 import { supplyCookies } from "../src/server/network.ts"
 
 export function responseCookies(headers: Headers): string[] {
   // workerd also supports the older getAll API for Set-Cookie.
   if (typeof headers.getSetCookie === "function") return headers.getSetCookie()
   return (headers as Headers & { getAll(key: string): string[] }).getAll("Set-Cookie")
-}
-
-export function addCookie(headers: Headers, value: string, url: URL) {
-  headers.append("Set-Cookie", url.protocol === "https:" && !/;\s*Secure\b/i.test(value) ? value + "; Secure" : value)
 }
 
 export async function proxyApi(request: Request, apiOrigin: string) {

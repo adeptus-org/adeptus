@@ -139,7 +139,8 @@ try {
   })
   await p.locator("#view .air-grid").waitFor({ state: "attached" })
   const adoption = hydration.find(e => e.adopted)
-  assert.equal(adoption.entries + adoption.pending, 5)
+  // Two route queries (cities, city) and two resources (air, extended).
+  assert.equal(adoption.entries + adoption.pending, 4)
   // The same history entry still holds the previous document's resources.
   // A newly streamed answer should satisfy that read without a second GET.
   await p.reload({ timeout: 35000 })

@@ -57,7 +57,7 @@ const board = () => {
         ui.el("form", { method: "post" }, ui.el("input", { type: "hidden", name: "items", value: shown.join(",") }),
           ui.el("button", { name: "intent", value: "save" }, "Save")))
     })
-  const layout = Route.define({ id: "board", query: () => Route.query(Items, {}), provides: [Draft.layer] })
+  const layout = Route.define({ id: "board", query: () => Route.query(Items, {}), provides: Draft.layer })
   const editor = Route.define({
     id: "editor", query: () => Route.query(Items, {}),
     actions: ({ action }) => ({
@@ -163,7 +163,7 @@ it("a component inside another, both following one ref: each is drawn once for a
         drawn.outer++
         return ui.el("p", { "data-outer": "" }, `${label} ${count}: `, Inner(ui, {}))
       })
-    const page = Route.define({ id: "page", load: () => Effect.void, provides: [Counter.layer] })
+    const page = Route.define({ id: "page", load: () => Effect.void, provides: Counter.layer })
     const child = Route.define({ id: "child", load: () => Effect.succeed("child") })
     const site = WebRouter.define({
       router: routerOf([{ path: "/", layout: page, children: [{ path: "c", route: child }] }]),
@@ -205,7 +205,7 @@ it("in a region's kept branch, a component keeps what its refs hold now when its
     const slow = Query.define("test/follows/slow", { success: Schema.String, fetch: () => Deferred.await(gate) })
     const Count = Page.component({ uses: { counter: Counter }, follows: ({ counter }) => ({ count: counter.count }) },
       (_props: {}, _services, ui, { count }) => ui.el("b", { "data-count": "" }, count))
-    const layout = Route.define({ id: "layout", load: () => Effect.void, provides: [Counter.layer] })
+    const layout = Route.define({ id: "layout", load: () => Effect.void, provides: Counter.layer })
     const page = Route.define({
       id: "page", load: () => Effect.succeed("page"),
       resources: () => ({ fast: Route.query(fast, {}), slow: Route.query(slow, {}) }),
@@ -352,7 +352,7 @@ it("a page can project ui.stream into a component that follows refs without losi
 
 it("a server writes it once, with what its refs hold as the request is drawn", async () => {
   const frame = Query.define("test/follows/frame", { success: Schema.Null, fetch: () => Effect.succeed(null) })
-  const layout = Route.define({ id: "layout", query: () => Route.query(frame, {}), provides: [Counter.layer] })
+  const layout = Route.define({ id: "layout", query: () => Route.query(frame, {}), provides: Counter.layer })
   const Count = Page.component({ uses: { counter: Counter }, follows: ({ counter }) => ({ count: counter.count, label: counter.label }) },
     (_props: {}, _services, ui, { count, label }) => ui.el("b", { "data-count": "" }, `${label} ${count}`))
   const child = Route.define({ id: "child", query: () => Route.query(frame, {}) })

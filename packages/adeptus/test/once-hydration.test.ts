@@ -1,6 +1,6 @@
 // One-shot hydration: the no-store answers a server's render drew the first screen with
 // answer that screen's first decision, once, and nothing of them is kept.
-import { Context, Deferred, Effect, Fiber, Layer, Option, Schema, SchemaGetter, Scope, Stream, SubscriptionRef } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Schema, SchemaGetter, Scope, Stream, SubscriptionRef } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { afterEach, describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
@@ -92,7 +92,7 @@ const product = Route.define({
   id: "product",
   params: slug,
   persist: true,
-  guards: [Route.guard(({ url }) => Effect.suspend(() => redirectA && url.pathname === "/p/a" ? Route.redirect("/p/b") : Effect.succeed(Context.empty())))],
+  guard: ({ url }) => Effect.asVoid(Effect.when(Route.redirect("/p/b"), Effect.succeed(redirectA && url.pathname === "/p/a"))),
   query: ({ params }) => Route.query(productQ, params),
 })
 const scene = Route.define({ id: "scene", params: slug, query: ({ params }) => Route.query(productQ, params) })

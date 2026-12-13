@@ -2,7 +2,7 @@ import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Match as 
 import { fromPorts } from "../../store/Store"
 import { ScreenState } from "../screen/Screens"
 import { NavigationOperations } from "./Operations"
-import { Guarding } from "../session/Branches"
+import { BranchAccess } from "../session/Branches"
 import { EntryHistory } from "../history/EntryRetention"
 import { LevelAvailability } from "../reads/Availability"
 import { DestinationExpiries } from "./Expiries"
@@ -31,7 +31,7 @@ export const make = Effect.fnUntraced(function*() {
   const { publishFailure } = yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle } = yield* NavigationOperations
-  const { guardBranch } = yield* Guarding
+  const { openBranch } = yield* BranchAccess
   const entryRetention = yield* EntryHistory
   const availability = yield* LevelAvailability
   const { forBranch } = yield* DestinationExpiries
@@ -134,7 +134,7 @@ export const make = Effect.fnUntraced(function*() {
     // Guards first, outermost to the page: nothing of the branch is read before they
     // let it open. A redirect leads elsewhere; a refusal is a failure of the route
     // whose guard refused.
-    return yield* Matching.valueTags(yield* guardBranch(branch, url, attempt, to.first), {
+    return yield* Matching.valueTags(yield* openBranch(branch, url, attempt, to.first), {
       Open: () => opened(to, keys),
       Refused: (refused) =>
         refusedAt(to, Option.getOrElse(Arr.findFirst(branch, (candidate) => candidate.route === refused.at), () => found), refused.cause),

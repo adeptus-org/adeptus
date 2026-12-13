@@ -14,8 +14,7 @@ cd tear
 npm install
 npx tear test navigation.tear.ts --runs 300
 npx tear test reservations.tear.ts --runs 200
-npx tear test scopes.tear.ts --runs 300          # masks the known bug below
-TEAR_UNMASK=1 npx tear test scopes.tear.ts       # shows it
+npx tear test scopes.tear.ts --runs 300
 npx tear test optimism.tear.ts --runs 200
 ```
 
@@ -30,23 +29,14 @@ Planted bugs (prove the models fail): `--plant-bug` on `navigation.tear.ts`
 (a history that keeps Back/Forward from the router) and `reservations.tear.ts`
 (the end of the response is lost).
 
-## Found: a page's load runs with a `provides` instance the screen does not keep
+## Regression covered by the scope model
 
-`known-bug:load-with-stale-layout-scope` in `scopes.tear.ts`. Shrunk:
+Two navigations to the same shop can join one running load. The navigation
+that commits must display the same Drawer instance that load read. This also
+applies when a visit to another route separates the two attempts.
 
-1. `navigate("/shop/y/a")` (the page's load starts, layout scope #1 built)
-2. `navigate("/shop/y/a")` again (a double click): supersedes 1, builds scope #2,
-   and joins the load already in flight for the same key
-3. that load ends
+Replay the original failure sequence with the invariant enabled:
 
-The screen commits with data computed by `yield* Drawer` = instance #1, which is
-released right after; the layout on screen (and the views and actions drawn under
-it) hold instance #2. Same with `nav A; nav /; nav A` before the first load ends.
-
-It breaks the documented contract of `provides` ("one instance while the layout
-stays on screen, seen by its children's loads and actions"): whatever a load writes
-into, or reads from, its layout's service is not what the screen's actions see.
-Likely cause: loads are shared per key in `core/loads/Loads.ts` and keep the
-context of the reader that started them, while each navigation builds its own
-layout scope. Instance #1 also stays alive after its navigation was aborted, held
-by the orphan load until it ends.
+```sh
+npx tear test scopes.tear.ts --test layout-scopes --replay tpbt1_VFBCVAEBxCHC0aNX9EADAAQHAAAAAQACAAAECwAAAAEAAgAABQsAAAACAQIABwsAtRqjNw
+```

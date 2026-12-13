@@ -30,12 +30,8 @@ function makeApp() {
 
   const guarded = Route.define({
     id: "dashboard",
-    guards: [
-      Route.guard(({ url }) =>
-        url.searchParams.get("deny") === "1"
-          ? Route.redirect("/login")
-          : Effect.succeed(Context.make(Viewer, { name: "Ada" }))),
-    ],
+    guard: ({ url }) => Effect.asVoid(Effect.when(Route.redirect("/login"), Effect.succeed(url.searchParams.get("deny") === "1"))),
+    provides: Layer.succeed(Viewer, { name: "Ada" }),
     query: () => Route.query(DerivedQuery, {}),
     actions: ({ action }) => ({
       bump: action({
@@ -208,7 +204,9 @@ describe("devtools architecture suite", () => {
         expect(roundtripped.routes?.every((r) => typeof r.path === "string")).toBe(true)
         expect(snap.href).toBe("/dashboard")
         expect(snap.screen).toBe("Ready")
-        expect(snap.levels.some((l) => l.routeId === "dashboard" && l.guarded && l.serviceKeys.includes("test/Viewer"))).toBe(true)
+        expect(roundtripped.levels).toContainEqual(expect.objectContaining({
+          routeId: "dashboard", guarded: true, scoped: true, serviceKeys: expect.arrayContaining(["test/Viewer"]),
+        }))
         const derivedEntry = snap.cache.find((c) => c.key.includes("Derived"))
         const baseEntry = snap.cache.find((c) => c.key.includes("Base"))
         expect(derivedEntry).toBeDefined()

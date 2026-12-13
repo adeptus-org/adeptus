@@ -186,15 +186,15 @@ it("lets a requestLayer finalizer read a query, with the request's store still t
 })
 
 it.each(["abort the request", "cancel the reader"] as const)(
-  "%s: a fetch using a guard's service ends, cleanup included, before the guard's service is released",
+  "%s: a fetch cleans up before its page Layer releases the connection",
   async (stop) => {
-    class Connection extends Context.Service<Connection, { open: boolean }>()("ssr-lifetime/GuardConnection") {}
+    class Connection extends Context.Service<Connection, { open: boolean }>()("ssr-lifetime/PageConnection") {}
     const events: Array<string> = []
     const started = Promise.withResolvers<void>()
     const finalized = Promise.withResolvers<void>()
     const released = Promise.withResolvers<void>()
-    const Head = Query.define("ssr-lifetime/GuardHead", { success: Schema.String, fetch: () => Effect.succeed("headline") })
-    const Late = Query.define("ssr-lifetime/GuardLate", {
+    const Head = Query.define("ssr-lifetime/PageHead", { success: Schema.String, fetch: () => Effect.succeed("headline") })
+    const Late = Query.define("ssr-lifetime/PageLate", {
       success: Schema.String,
       fetch: () => Effect.flatMap(Connection, (connection) => Effect.ensuring(
         Effect.andThen(Effect.sync(() => { events.push(`start open=${connection.open}`); started.resolve() }), Effect.never),
@@ -202,16 +202,16 @@ it.each(["abort the request", "cancel the reader"] as const)(
       )),
     })
     const page = Route.define({
-      id: "guarded-late",
-      guards: [Route.guard(() => Effect.map(Effect.acquireRelease(
+      id: "scoped-late",
+      provides: Layer.effect(Connection, Effect.acquireRelease(
         Effect.sync((): { open: boolean } => ({ open: true })),
         (connection) => Effect.sync(() => { connection.open = false; events.push("release"); released.resolve() }),
-      ), (connection) => Context.make(Connection, connection)))],
+      )),
       query: () => Route.query(Head, {}),
       resources: () => ({ late: Route.query(Late, {}) }),
     })
-    const guardedApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { "guarded-late": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
-    const handle = served(ServerRouter.handler(guardedApp, { cache: testCache }), shell)
+    const scopedApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { "scoped-late": { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
+    const handle = served(ServerRouter.handler(scopedApp, { cache: testCache }), shell)
     const controller = new AbortController()
     const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { signal: controller.signal })), headless))
     await started.promise
@@ -396,7 +396,7 @@ it.each(["request", "handler"] as const)("interrupting the %s before headers rel
   const Head = Query.define("ssr-lifetime/GuardPolicyHead", { success: Schema.String, fetch: () => Effect.succeed("ok") })
   const page = Route.define({
     id: "policed",
-    guards: [Route.guard(Effect.as(Effect.orDie(Policy.get({})), Context.empty()))],
+    guard: () => Effect.asVoid(Effect.orDie(Policy.get({}))),
     query: () => Route.query(Head, {}),
   })
   const policedApp = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { policed: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
@@ -455,11 +455,10 @@ it.each(["abort the request", "cancel the reader"] as const)(
     const page = Route.define({
       id: "session-guarded",
       // Run again by the session's change: the second time, it waits on a load.
-      guards: [Route.guard(Effect.gen(function*() {
+      guard: () => Effect.gen(function*() {
         passes += 1
-        if (passes > 1) yield* Effect.orDie(Policy.get({}))
-        return Context.empty()
-      }))],
+        yield* Effect.when(Effect.orDie(Policy.get({})), Effect.succeed(passes > 1))
+      }),
       query: () => Route.query(Head, {}),
       resources: () => ({ late: Route.query(Pending, {}) }),
     })
@@ -514,11 +513,12 @@ it.each(["cold", "stale"])("runs each guard once for a %s streamed resource, inc
   let guards = 0
   const home = Route.define({
     id: "guarded",
-    guards: [Route.guard(Effect.gen(function*() {
-      guards++
-      const request = yield* ServerRouter.CurrentRequest
-      return Context.make(Detail, () => Effect.succeed(Option.getOrThrow(request).headers.get("x-request")!))
-    }))],
+    guard: () => Effect.sync(() => { guards++ }),
+    provides: Layer.effect(Detail, Effect.gen(function*() {
+      const request = yield* Effect.fromOption(yield* ServerRouter.CurrentRequest)
+      const header = yield* Effect.fromOption(Option.fromNullOr(request.headers.get("x-request")))
+      return () => Effect.succeed(header)
+    })),
     query: () => Route.query(Headline, {}),
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
@@ -533,9 +533,9 @@ it.each(["cold", "stale"])("runs each guard once for a %s streamed resource, inc
       }
     }))),
   }), shell)
-  const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { headers: { "x-request": "from guard" } })), headless))
+  const response = await Effect.runPromise(Effect.provide(handle(new Request(url, { headers: { "x-request": "from request" } })), headless))
   const body = await response.text()
-  expect(body).toContain('"value":"from guard"')
+  expect(body).toContain('"value":"from request"')
   expect(body).not.toContain('"value":"old detail"')
   expect(guards).toBe(1)
 })
@@ -544,10 +544,7 @@ it("allocates isolated stores when the ambient runtime has memoized that same la
   const seen: Array<Store.StoreShape> = []
   const home = Route.define({
     id: "isolated",
-    guards: [Route.guard(Effect.map(Store.Store, (store) => {
-      seen.push(store)
-      return Context.empty()
-    }))],
+    guard: () => Effect.map(Store.Store, store => { seen.push(store) }),
     load: () => Effect.succeed("client only"),
   })
   const handle = served(ServerRouter.handler(
@@ -586,27 +583,22 @@ it("renders an initial URL with a BigInt parameter and ships the query value", a
   })
 })
 
-it("keeps the guard's branch scope open for the streamed request", async () => {
+it("keeps the page Layer's scope open for the streamed request", async () => {
   const unblock = Promise.withResolvers<void>()
   const started = Promise.withResolvers<void>()
   let live = false
-  const guarded = Route.define({
-    id: "guarded",
-    guards: [Route.guard(({ scope, branchScope }) => Effect.gen(function*() {
-      expect(scope).toBe(branchScope)
-      expect(yield* Effect.scope).toBe(branchScope)
-      yield* Effect.acquireRelease(
-        Effect.sync(() => { live = true }),
-        () => Effect.sync(() => { live = false }),
-      )
-      return Context.empty()
-    }))],
+  const scoped = Route.define({
+    id: "scoped",
+    provides: Layer.effectDiscard(Effect.acquireRelease(
+      Effect.sync(() => { live = true }),
+      () => Effect.sync(() => { live = false }),
+    )),
     query: () => Route.query(Headline, {}),
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const handle = served(ServerRouter.handler(WebRouter.define({
-    router: routerOf([{ path: "/", route: guarded }]),
-    pages: { guarded: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
+    router: routerOf([{ path: "/", route: scoped }]),
+    pages: { scoped: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
   }), { cache: testCache,
     requestLayer: () => Layer.merge(
       Headline.toLayer(() => Effect.succeed("headline")),

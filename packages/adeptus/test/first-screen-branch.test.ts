@@ -1,6 +1,6 @@
 // The router is handed over at once unless its whole first screen can be drawn without
 // the network: a page at hand under a layout that is not waits for nobody.
-import { Context, Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
@@ -149,7 +149,7 @@ describe("a reload with a mix of server-rendered and locally cached data", () =>
       const page = Route.define({
         id: "page", persist: true, query: () => Route.query(query, {}),
         // The value is equal; the newer store version is the local writer's.
-        guards: [Route.guard(Effect.as(store.set(key, "SSR"), Context.empty()))],
+        guard: () => Effect.asVoid(store.set(key, "SSR")),
       })
       const memory = yield* Navigation.makeMemory("https://app.test/p", { activation: "reload" })
       const router = yield* Router.make({

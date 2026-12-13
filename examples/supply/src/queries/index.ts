@@ -12,7 +12,6 @@ export const catalogQuery: Query.Defined<
   Transport
 > = Query.define("supply/catalog", {
   args: { query: Schema.String },
-  staleTime: "30 seconds",
   success: Catalog,
   error: SupplyError,
   // Client-only instant projection for filtered facets when the full catalog is already cached.
@@ -37,7 +36,6 @@ export const productQuery = Query.define("supply/product", {
 export const bagQuery = Query.define("supply/bag", {
   success: Cart,
   error: SupplyError,
-  staleTime: "30 seconds",
   fetch: (_, ctx) => request("/api/cart", Cart, {}, ctx),
 })
 

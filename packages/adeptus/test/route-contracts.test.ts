@@ -1,9 +1,9 @@
-import { Context, Effect, Layer, Schema, Scope, SubscriptionRef, Tracer } from "effect"
+import { Boolean as Bool, Context, Effect, Layer, Schema, Scope, SubscriptionRef, Tracer } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { Route, Router } from "../src"
 import type { ActionsOf, AnyRoute, ErrorOf, ReadServicesIn, ServicesIn, ServicesOf, TreeEntry } from "../src"
 import { Navigation } from "../src/advanced"
-import type { AnyGuard, GivesOf } from "../src/core/route/Route"
+import type { GivesOf } from "../src/core/route/Route"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 
@@ -13,14 +13,14 @@ class Locale extends Context.Service<Locale, string>()("test/route-contracts/Loc
 it.each([true, false])("only subtracts services guaranteed by every possible parent layout (%s)", restricted => {
   const localized = Route.define({
     id: "localized", load: () => Effect.void,
-    guards: [Route.guard(Effect.succeed(Context.make(Locale, "es")))],
+    provides: Layer.succeed(Locale, "es"),
   })
   const authorized = Route.define({
     id: "authorized", load: () => Effect.void,
-    guards: [Route.guard(Effect.succeed(Context.merge(Context.make(Locale, "es"), Context.make(Permission, true))))],
+    provides: Layer.merge(Layer.succeed(Locale, "es"), Layer.succeed(Permission, true)),
   })
   const leaf = Route.define({
-    id: "leaf", guards: [Route.guard(Effect.as(Locale, Context.empty()))],
+    id: "leaf", guard: () => Effect.asVoid(Locale),
     load: () => Effect.all([Locale, Permission]),
   })
   const entries = [{ path: "/", layout: restricted ? authorized : localized, index: leaf }] as const
@@ -42,11 +42,15 @@ it("keeps the requirements of an erased route unknown", () => {
   expectTypeOf<ReadServicesIn<ReadonlyArray<TreeEntry>>>().toBeUnknown()
 })
 
-it("retains the declared guard implementation when its source object is edited", () => {
-  const source = { ...Route.guard(Effect.succeed(Context.make(Locale, "original"))) }
-  const route = Route.define({ id: "guard", guards: [source], load: () => Effect.service(Locale) })
-  const editable: { run: AnyGuard["run"] } = source
-  editable.run = () => Effect.succeed(Context.empty())
+it("retains the declared guard implementation after the caller edits the options", () => {
+  const options = {
+    id: "guard",
+    guard: (): Effect.Effect<void, string> => Effect.void,
+    provides: Layer.succeed(Locale, "original"),
+    load: () => Effect.service(Locale),
+  }
+  const route = Route.define(options)
+  options.guard = () => Effect.fail("changed")
   return Effect.runPromise(Effect.gen(function*() {
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
     yield* router.firstScreen
@@ -81,8 +85,8 @@ it("retains the action and its run callback chosen by the route", () => {
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/")))))
 })
 
-it("retains possible index and child requirements and omits fiber-local guard outputs", () => {
-  const layout = Route.define({ id: "layout", guards: [Route.guard(Effect.context<Scope.Scope | Tracer.ParentSpan>())], load: () => Effect.void })
+it("retains possible index and child requirements and omits fiber-local Layer outputs", () => {
+  const layout = Route.define({ id: "layout", provides: Layer.effectContext(Effect.context<Scope.Scope | Tracer.ParentSpan>()), load: () => Effect.void })
   const leaf = Route.define({ id: "leaf", load: () => Effect.service(Permission) })
   type Index = { path: string; layout: typeof layout; index?: typeof leaf }
   type Children = { path: string; layout: typeof layout; children?: ReadonlyArray<{ path: string; route: typeof leaf }> }
@@ -91,10 +95,10 @@ it("retains possible index and child requirements and omits fiber-local guard ou
   expectTypeOf<ReadServicesIn<ReadonlyArray<Children>>>().toEqualTypeOf<Tracer.ParentSpan>()
 })
 
-const guard = Route.guard(Effect.gen(function*() {
-  if (!(yield* Permission)) return yield* Effect.fail("denied" as const)
-  return Context.empty()
-}))
+const guard = () => Effect.gen(function*() {
+  const permission = yield* Permission
+  yield* Effect.when(Effect.fail<"denied">("denied"), Effect.succeed(!permission))
+})
 
 const home = Route.define({ id: "home", load: () => Effect.succeed(0) })
 const editable = Route.define({
@@ -123,7 +127,7 @@ export function rejectedContracts(foreign: ActionsOf<typeof editable>["save"]) {
   Route.define(borrowed)
   const routes = Route.tree([{ path: "/", route: home }])
   // @ts-expect-error Only the server's internal constructor can use prepared branch contexts.
-  Router.make({ routes, initialGuards: new Map() })
+  Router.make({ routes, given: new Map() })
 }
 
 it("carries guard dependencies and failures through a route that provides no services", () =>
@@ -131,7 +135,7 @@ it("carries guard dependencies and failures through a route that provides no ser
     const errors: Array<number | "denied"> = []
     const denied = Route.define({
       id: "denied",
-      guards: [guard],
+      guard,
       load: () => Effect.fail(5),
       onLoadError: (error) => {
         expectTypeOf(error).toEqualTypeOf<number | "denied">()
@@ -153,12 +157,15 @@ it("carries guard dependencies and failures through a route that provides no ser
     Layer.succeed(Permission, false), layerMemory, headless, Navigation.layerMemory("https://app.test/"),
   )))))
 
-it("retains the guards that the route declared when the caller changes its tuple", () =>
+it("retains the Layer factory chosen at declaration time", () =>
   Effect.runPromise(Effect.gen(function*() {
-    const provideLocale = Route.guard(Effect.succeed(Context.make(Locale, "es")))
-    const guards: [typeof provideLocale] = [provideLocale]
-    const route = Route.define({ id: "localized", guards, load: () => Effect.map(Locale, (locale) => locale) })
-    guards.pop()
+    const options = {
+      id: "localized",
+      provides: () => Layer.succeed(Locale, "es"),
+      load: () => Effect.map(Locale, locale => locale),
+    }
+    const route = Route.define(options)
+    options.provides = () => Layer.succeed(Locale, "fr")
     expectTypeOf<ServicesOf<typeof route>>().toBeNever()
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
     yield* router.firstScreen
@@ -167,24 +174,22 @@ it("retains the guards that the route declared when the caller changes its tuple
     layerMemory, headless, Navigation.layerMemory("https://app.test/"),
   )))))
 
-it.each([true, false])("only counts services provided by every possible guard (%s)", (both) => {
-  const locale = Route.guard(Effect.succeed(Context.make(Locale, "es")))
-  const permission = Route.guard(Effect.succeed(Context.make(Permission, true)))
-  const combined = Route.guard(Effect.succeed(Context.merge(Context.make(Locale, "es"), Context.make(Permission, true))))
+it.each([true, false])("only counts services provided by every possible Layer (%s)", (both) => {
+  const locale = Layer.succeed(Locale, "es")
+  const permission = Layer.succeed(Permission, true)
+  const combined = Layer.merge(locale, permission)
   const readBoth = () => Effect.all([Locale, Permission])
   const either = both ? locale : permission
-  const mixed = Route.define({ id: "mixed", guards: [either], load: readBoth })
+  const mixed = Route.define({ id: "mixed", provides: either, load: readBoth })
   expectTypeOf<ServicesOf<typeof mixed>>().toEqualTypeOf<Locale | Permission>()
-  const overlapping = Route.define({ id: "overlap", guards: [both ? combined : locale], load: readBoth })
+  const overlapping = Route.define({ id: "overlap", provides: both ? combined : locale, load: readBoth })
   expectTypeOf<ServicesOf<typeof overlapping>>().toEqualTypeOf<Permission>()
-  const subsequent = Route.define({ id: "next", guards: [either, guard], load: () => Effect.void })
-  expectTypeOf<ServicesOf<typeof subsequent>>().toEqualTypeOf<Permission>()
-  const alternatives = both ? [combined] as const : [permission] as const
-  const lists = Route.define({ id: "lists", guards: alternatives, load: readBoth })
-  expectTypeOf<ServicesOf<typeof lists>>().toEqualTypeOf<Locale>()
-  const dynamic = both ? [combined] : []
-  const array = Route.define({ id: "array", guards: dynamic, load: readBoth })
-  expectTypeOf<ServicesOf<typeof array>>().toEqualTypeOf<Locale | Permission>()
+  const early = Route.define({ id: "early", guard, provides: permission, load: () => Effect.void })
+  expectTypeOf<ServicesOf<typeof early>>().toEqualTypeOf<Permission>()
+  const factory = Route.define({ id: "factory", provides: () => Bool.match(both, { onTrue: () => combined, onFalse: () => permission }), load: readBoth })
+  expectTypeOf<ServicesOf<typeof factory>>().toEqualTypeOf<Locale>()
+  const dynamic = Route.define({ id: "dynamic", provides: both ? combined : Layer.empty, load: readBoth })
+  expectTypeOf<ServicesOf<typeof dynamic>>().toEqualTypeOf<Locale | Permission>()
   return Effect.runPromise(Effect.gen(function*() {
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: mixed }]) })
     yield* router.firstScreen

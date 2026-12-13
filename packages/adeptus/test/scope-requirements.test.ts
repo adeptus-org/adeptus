@@ -21,7 +21,7 @@ class Notes extends Query.Service<Notes>()("test/scope/Notes", { success: Schema
 
 const page = Route.define({
   id: "page",
-  guards: [Route.guard(() => Effect.as(held("guard"), Context.empty()))],
+  guard: () => Effect.asVoid(held("guard")),
   load: () => Effect.as(held("load"), "page"),
   resources: () => ({ notes: Route.query(Notes, {}) }),
   actions: ({ action }) => ({ save: action({ run: () => Effect.as(held("action"), "saved") }) }),
@@ -51,7 +51,8 @@ describe("the router's own scopes", () => {
       for (const name of ["guard", "load", "fetch", "action"]) {
         expect(events).toContain(`open ${name}`)
       }
-      // Each closed when its work ended; the guard's when its branch is left.
+      // A guard borrows the attempt's scope, including on direct actions.
+      expect(events.filter(event => event === "close guard")).toHaveLength(2)
       for (const name of ["load", "fetch", "action"]) {
         expect(events).toContain(`close ${name}`)
       }

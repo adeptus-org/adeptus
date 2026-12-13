@@ -1,4 +1,4 @@
-import { DateTime, Option, Schema } from "effect"
+import { Boolean as Bool, DateTime, Option, Schema } from "effect"
 import {
   CartChange,
   Email,
@@ -258,7 +258,18 @@ export function createSupplyBackend({
         if (Option.isNone(input)) throw new HttpError(400, "Enter a valid email address.")
         return json({ subscribed: true })
       }
-      if (path === "/api/catalog" && request.method === "GET") return json(filterCatalog(all, searchParams))
+      if (path === "/api/catalog" && request.method === "GET") {
+        const response = json(filterCatalog(all, searchParams))
+        // Keep the complete catalog for local projections. Each facet still needs a live confirmation.
+        response.headers.set(
+          "Cache-Control",
+          Bool.match(searchParams.size === 0, {
+            onTrue: () => "private, max-age=30",
+            onFalse: () => "private, no-store",
+          }),
+        )
+        return response
+      }
       if (path.startsWith("/api/products/") && request.method === "GET") {
         const product = bySlug.get(path.slice("/api/products/".length))
         if (!product) throw new HttpError(404, "Product not found.")

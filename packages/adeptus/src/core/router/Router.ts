@@ -20,6 +20,7 @@ import * as Generations from "./session/Generations"
 import * as Operations from "./navigation/Operations"
 import * as Owners from "./session/Owners"
 import * as Branches from "./session/Branches"
+import * as Providers from "./session/Providers"
 import * as Loads from "./reads/Loads"
 import * as Shipped from "./firstscreen/Shipped"
 import * as ResourceReads from "./resources/ResourceReads"
@@ -70,7 +71,7 @@ type InitialRouter<R extends Router<AnyRoute>> =
   & Pick<R, "firstScreen" | "redirected" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "subscribe" | "subscribeRenderer" | "link" | "servicesOf" | "services" | typeof dataKeyOfMatch>
   & Pick<Engine<R>, "readResource">
 
-/** Internal SSR entry point. The request owns the prepared guards and their scope. */
+/** Internal SSR entry point. The request owns the already authorized branch and its Layers. */
 export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
   tree: RouteTree<Rt, Services, Reads, Layouts>,
   render: Config.ServerRender,
@@ -144,18 +145,17 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
       }),
     )),
     Layer.provideMerge(JournalWriter.layer),
-    Layer.provideMerge(Branches.registryLayer),
+    Layer.provideMerge(Providers.layer),
   ))
   const { identity } = Context.get(engine, Generations.Lifetimes)
   yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
-  // The app's services: what every route of the tree needs but what their guards give.
+  // The app provides the services left unsatisfied by the tree's Layers.
   // Without this fiber's Scope and span: a load, a guard or an action runs with its own.
   // Its tree too: what a guard's redirect to a route finds its address in.
   const services = Context.add(appServices(yield* context), CurrentTree, Option.some<RouteTree>(tree))
 
-  // The one generic part: guards run with the app's services, and loads with what
-  // they gave. Built here, with this router's branches; every other piece sees them
-  // through `Guarding` and `KeyReads`, apart from the app's services.
+  // The generic context stays with this router's branches. Other pieces use them
+  // through `BranchAccess` and `KeyReads`, apart from the app's services.
   const branches = yield* Branches.make(services).pipe(Effect.provide(engine))
   const pieces = yield* Layer.build(Navigations.layer.pipe(
     Layer.provideMerge(Layer.mergeAll(ExpiredKeys.layer, Optimism.layer, Runs.layer)),
@@ -164,7 +164,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     Layer.provideMerge(Refresh.layer),
     Layer.provideMerge(Resources.layer),
     Layer.provideMerge(Loads.layer),
-    Layer.provideMerge(Branches.guarding(branches)),
+    Layer.provideMerge(Branches.layer(branches)),
     Layer.provideMerge(Layer.succeedContext(engine)),
   ))
   const screens = Context.get(pieces, Screens.ScreenState)
@@ -177,12 +177,12 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   const navigations = Context.get(pieces, Navigations.RouterNavigations)
   const { firstRedirect } = navigations
 
-  // Actions run with what their branch's guards gave: typed by the tree.
+  // Actions receive the services of their own branch.
   // A server's initial render runs no actions, so skip building action machinery there.
   const actions = Option.isSome(server)
     ? Option.none()
     : Option.some(yield* Actions.make({
-      tree, guardBranch: branches.guardBranch,
+      tree, openAction: branches.openAction,
     }).pipe(Effect.provide(pieces)))
 
   // The first screen of the document is numbered before anything can be heard: a

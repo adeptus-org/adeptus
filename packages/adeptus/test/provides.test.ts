@@ -1,4 +1,4 @@
-// What a layout provides: built in its level's scope after its guards, one instance
+// What a layout provides: built in its level's scope after its guard, one instance
 // while the layout stays on screen, seen by its children's loads and actions, released
 // when the layout goes, refused as the route's error when it cannot be built, and on a
 // server held by the request.
@@ -54,7 +54,7 @@ it("one instance while the layout stays, seen by each child's load and action, r
         }) }),
       }),
     })
-    const shop = Route.define({ id: "shop", load: () => Effect.void, provides: [layer] })
+    const shop = Route.define({ id: "shop", load: () => Effect.void, provides: layer })
     const router = yield* Router.make({
       routes: Route.tree([{ path: "/", route: home }, { path: "/shop", layout: shop, children: [{ path: "a", route: a }, { path: "b", route: b }] }]),
     })
@@ -85,7 +85,7 @@ it("one instance while the layout stays, seen by each child's load and action, r
 it("a retained snapshot cannot look up a layout's services after it leaves the screen", () =>
   Effect.runPromise(Effect.gen(function*() {
     const { layer, released } = drawers()
-    const shop = Route.define({ id: "shop", provides: [layer] })
+    const shop = Route.define({ id: "shop", provides: layer })
     const page = Route.define({ id: "item", load: () => Effect.map(Drawer, drawer => drawer.id) })
     const router = yield* Router.make({
       routes: Route.tree([{ path: "/", route: home }, { path: "/shop", layout: shop, index: page }]),
@@ -103,26 +103,24 @@ it("a retained snapshot cannot look up a layout's services after it leaves the s
     expect(lookup()).toEqual([false, false])
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(app, headless)))))
 
-it("is built after the layout's guards, with what they gave", () =>
+it("builds a composed Layer after its layout guard", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const order: Array<string> = []
-    const signIn = Route.guard(Effect.sync(() => {
-      order.push("guard")
-      return Context.make(Viewer, "ada")
-    }))
+    const signIn = () => Effect.sync(() => { order.push("guard") })
+    const viewer = Layer.effect(Viewer, Effect.sync(() => { order.push("user"); return "ada" }))
     const greeting = Layer.effect(Drawer, Effect.map(Viewer, (viewer) => {
       order.push(`provide for ${viewer}`)
       return { id: 1, open: false }
     }))
     const child = Route.define({ id: "child", load: () => Effect.map(Drawer, (drawer) => drawer.id) })
-    const account = Route.define({ id: "account", load: () => Effect.void, guards: [signIn], provides: [greeting] })
+    const account = Route.define({ id: "account", load: () => Effect.void, guard: signIn, provides: greeting.pipe(Layer.provideMerge(viewer)) })
     const router = yield* Router.make({
       routes: Route.tree([{ path: "/", route: home }, { path: "/account", layout: account, children: [{ path: "child", route: child }] }]),
     })
     yield* router.firstScreen
     yield* router.navigate("/account/child")
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: 1 })
-    expect(order).toEqual(["guard", "provide for ada"])
+    expect(order).toEqual(["guard", "user", "provide for ada"])
   }).pipe(Effect.scoped, Effect.provide(app)), headless)))
 
 it("a Layer that cannot be built refuses its branch with its own error, and nothing under it loads", () =>
@@ -133,7 +131,7 @@ it("a Layer that cannot be built refuses its branch with its own error, and noth
     const shop = Route.define({
       id: "shop",
       load: () => Effect.sync(() => { loaded.push("shop") }),
-      provides: [broken],
+      provides: broken,
       onLoadError: (_: Broken) => "destination",
     })
     const router = yield* Router.make({
@@ -153,7 +151,7 @@ it("on a server, is built for the request, read by the page, and released when t
   const label = Query.define("test/provides/label", { success: Schema.String, fetch: () => Effect.map(Drawer, (drawer) => `drawer ${drawer.id}`) })
   const frame = Query.define("test/provides/frame", { success: Schema.Null, fetch: () => Effect.succeed(null) })
   const page = Route.define({ id: "page", query: () => Route.query(label, {}) })
-  const shop = Route.define({ id: "shop", query: () => Route.query(frame, {}), provides: [layer] })
+  const shop = Route.define({ id: "shop", query: () => Route.query(frame, {}), provides: layer })
   const site = WebRouter.define({
     router: routerOf([{ path: "/shop", layout: shop, children: [{ path: "page", route: page }] }]),
     pages: {
@@ -172,9 +170,9 @@ it("on a server, is built for the request, read by the page, and released when t
 
 it("each part on screen is drawn with its level's services: the layout's own, and its page's", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
-    const signIn = Route.guard(Effect.succeed(Context.make(Viewer, "ada")))
+    const viewer = Layer.succeed(Viewer, "ada")
     const child = Route.define({ id: "child", load: () => Effect.succeed("child") })
-    const shop = Route.define({ id: "shop", load: () => Effect.void, guards: [signIn], provides: [Layer.succeed(Drawer, { id: 7, open: false })] })
+    const shop = Route.define({ id: "shop", load: () => Effect.void, provides: Layer.merge(viewer, Layer.succeed(Drawer, { id: 7, open: false })) })
     const router = yield* Router.make({
       routes: Route.tree([{ path: "/", route: home }, { path: "/shop", layout: shop, children: [{ path: "child", route: child }] }]),
     })

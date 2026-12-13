@@ -5,7 +5,7 @@ import { Attitude, Mission, Passes, Scenario, Thermal } from "./data"
 import { OrbitLive, SatelliteId } from "./live"
 import { sensors } from "./timing/resources"
 
-export const shell = Route.define({ id: "orbit-shell", provides: [OrbitLive.layer] })
+export const shell = Route.define({ id: "orbit-shell", provides: OrbitLive.layer })
 export const monitor = Route.define({
   id: "monitor",
   search: Schema.Struct({ sat: Schema.optional(SatelliteId) }),

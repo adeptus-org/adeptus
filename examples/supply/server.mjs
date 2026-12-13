@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto"
 import { createServer } from "node:http"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
-import { serveArt, sessionCookie, supplyCookies } from "./src/server/network.ts"
+import { serveArt } from "./src/server/network.ts"
 import { proxyApi } from "./cloud/proxy.ts"
 import { supplyApiOrigin } from "./cloud/origin.ts"
 
@@ -49,9 +48,8 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
     const method = incoming.method
     const init = { headers, signal: controller.signal, method }
     if (method !== "GET" && method !== "HEAD") Object.assign(init, { body: Readable.toWeb(incoming), duplex: "half" })
-    let request = new Request(url, init)
+    const request = new Request(url, init)
     let result
-    let cookie
     if (url.pathname.startsWith("/api/")) {
       result = await backend(request)
     } else if (method === "GET" && /^\/art\/[a-z0-9-]+\.webp$/.test(url.pathname)) {
@@ -89,17 +87,9 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
       if (!/text\/html|\*\/\*/.test(headers.get("accept") ?? "*/*") || /\.[a-z0-9]+$/i.test(url.pathname))
         result = text("Not found", 404)
       else {
-        const existing = supplyCookies(headers.get("cookie") ?? "")
-        cookie = sessionCookie(existing)
-        if (cookie) headers.set("cookie", [cookie.split(";")[0], existing].filter(Boolean).join("; "))
-        request = new Request(url, { headers, signal: controller.signal })
         const html = vite ? await vite.transformIndexHtml(url.pathname, template) : template
         const { render } = entry ?? (await vite.ssrLoadModule("/src/entry.server.ts"))
-        // An opaque cache namespace for hydration, distinct from the credential accepted by the API.
-        const session = createHash("sha256")
-          .update(headers.get("cookie") ?? "")
-          .digest("hex")
-        result = await render(request, html, session, apiOrigin)
+        result = await render(request, html, apiOrigin ?? origin)
       }
     } else result = text("Method not allowed", 405)
     if (controller.signal.aborted) return
@@ -111,7 +101,6 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
     }
     const setCookies = result.headers.getSetCookie()
     if (setCookies.length) outgoing.setHeader("set-cookie", setCookies)
-    if (cookie) outgoing.setHeader("set-cookie", cookie)
     if (!result.body || method === "HEAD") {
       await result.body?.cancel()
       outgoing.end()

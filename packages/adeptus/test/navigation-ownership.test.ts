@@ -16,7 +16,7 @@ it("settles the logical operation when its redirected destination is superseded"
     id: "slow",
     load: () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
   })
-  const redirect = Route.define({ id: "redirect", guards: [Route.guard(Route.redirect("/slow"))], load: () => Effect.void })
+  const redirect = Route.define({ id: "redirect", guard: () => Route.redirect("/slow"), load: () => Effect.void })
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/other", route: other }, { path: "/redirect", route: redirect }, { path: "/slow", route: target }]) })
     .pipe(Effect.provide(Navigation.layerMemory("https://example.test/")))
   yield* router.firstScreen
@@ -125,7 +125,7 @@ it("completes a public operation when the router scope closes", () => run(Effect
 
 it("settles redirects ending at a local fragment", () => run(Effect.provide(Effect.gen(function*() {
   const redirect = Route.define({
-    id: "anchor", guards: [Route.guard(Route.redirect("/#notes"))], load: () => Effect.void,
+    id: "anchor", guard: () => Route.redirect("/#notes"), load: () => Effect.void,
   })
   const memory = yield* Navigation.makeMemory("https://example.test/")
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/anchor", route: redirect }]) }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))

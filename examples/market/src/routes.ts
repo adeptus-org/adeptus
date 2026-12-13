@@ -15,7 +15,7 @@ export const catalog = Route.define({
 
 const catalogRedirect = <const Id extends string>(id: Id) => Route.define({
   id,
-  guards: [Route.guard(({ url }) => Route.redirect("/public-demo/" + url.search + url.hash))],
+  guard: ({ url }) => Route.redirect("/public-demo/" + url.search + url.hash),
   load: () => Effect.void,
 })
 

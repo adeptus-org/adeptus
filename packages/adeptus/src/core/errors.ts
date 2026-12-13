@@ -307,12 +307,19 @@ export class ActionFailed<E = unknown> extends Schema.TaggedError<ActionFailed<u
 
 export { ActionFailed as ActionFailedSchema }
 
-/** A guard of the action or an enclosing layout refused the submitted operation. */
-export class ActionGuardFailed extends Schema.TaggedError<ActionGuardFailed>()("ActionGuardFailed", {
+const branchFailure = {
   intent: Schema.String,
   routeId: RouteId,
   error: Schema.Unknown,
-}) {
+}
+
+/** A guard of the action or an enclosing layout refused the submitted operation. */
+export class ActionGuardFailed extends Schema.TaggedError<ActionGuardFailed>()("ActionGuardFailed", branchFailure) {
+  override get message() { return messageOf(this.error) }
+}
+
+/** Access was granted but a required route Layer could not be acquired. */
+export class ActionProviderFailed extends Schema.TaggedError<ActionProviderFailed>()("ActionProviderFailed", branchFailure) {
   override get message() { return messageOf(this.error) }
 }
 
@@ -345,9 +352,9 @@ export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefe
 }
 
 /** Why an action failed, as a schema: what decodes it, its expected error `unknown`. */
-export const ActionError = Schema.Union([ActionFailed, InvalidActionInput, ActionDefect, ActionGuardFailed, ActionRedirected])
+export const ActionError = Schema.Union([ActionFailed, InvalidActionInput, ActionDefect, ActionGuardFailed, ActionProviderFailed, ActionRedirected])
 /** Why an action failed, with its own error type: the schema's, typed by the action. */
-export type ActionError<E> = ActionFailed<E> | InvalidActionInput | ActionDefect | ActionGuardFailed | ActionRedirected
+export type ActionError<E> = ActionFailed<E> | Exclude<typeof ActionError.Type, ActionFailed<unknown>>
 
 /**
  * A declaration the types allowed but the framework cannot take: said where the app

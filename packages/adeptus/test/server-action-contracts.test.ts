@@ -53,7 +53,7 @@ it("shares one configured cache across acquisition, guards and actions, isolated
   })
   const read = Effect.orDie(name.get({}))
   const guarded = Route.define({
-    id: "guarded", guards: [Route.guard(Effect.as(read, Context.empty()))],
+    id: "guarded", guard: () => Effect.asVoid(read),
     actions: ({ action }) => ({ save: action({ ...form }) }),
   })
   const site = WebRouter.define({
@@ -119,12 +119,12 @@ it("asks only for the bound branches' external services and keeps requirements s
   class Account extends Context.Service<Account, string>()("actions/Account") {}
   class Viewer extends Context.Service<Viewer, string>()("actions/Viewer") {}
   class Unrelated extends Context.Service<Unrelated, string>()("actions/Unrelated") {}
-  const layout = Route.define({ id: "layout", provides: [Layer.effect(Viewer, Effect.map(Account, id => "viewer " + id))] })
+  const layout = Route.define({ id: "layout", provides: Layer.effect(Viewer, Effect.map(Account, id => "viewer " + id)) })
   const child = Route.define({
-    id: "child", guards: [Route.guard(Effect.as(Viewer, Context.empty()))],
+    id: "child", guard: () => Effect.asVoid(Viewer),
     actions: ({ action }) => ({ save: action({ ...form }) }),
   })
-  const unrelated = Route.define({ id: "unrelated", guards: [Route.guard(Effect.as(Unrelated, Context.empty()))] })
+  const unrelated = Route.define({ id: "unrelated", guard: () => Effect.asVoid(Unrelated) })
   const tree = Route.tree([
     { path: "/", layout, index: child },
     { path: "/other", route: page },
@@ -143,7 +143,7 @@ it("asks only for the bound branches' external services and keeps requirements s
 it("counts layout services and a request-provided document shell in the integrated handler", async () => {
   class Viewer extends Context.Service<Viewer, string>()("actions/ProvidedViewer") {}
   class Writer extends Context.Service<Writer, string>()("actions/Writer") {}
-  const layout = Route.define({ id: "layout", provides: [Layer.succeed(Viewer, "Ada")] })
+  const layout = Route.define({ id: "layout", provides: Layer.succeed(Viewer, "Ada") })
   const site = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: page }]),
     pages: { ...pages, layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("main", {})) } } },
@@ -157,4 +157,75 @@ it("counts layout services and a request-provided document shell in the integrat
   expectTypeOf<Effect.Services<typeof response>>().toEqualTypeOf<Writer>()
   const result = await Effect.runPromise(Effect.provideService(response, Writer, "saved "))
   expect(await result.json()).toEqual({ _tag: "Success", value: "saved Ada" })
+})
+
+it("checks access before acquiring a fresh page service for each SSR request and standalone POST", async () => {
+  class Denied extends Schema.TaggedError<Denied>()("Denied", {}) {}
+  class Draft extends Context.Service<Draft, string>()("test/Request/Draft") {}
+  const opened: string[] = []
+  const closed: string[] = []
+  const checked: number[] = []
+  const editor = Route.define({
+    id: "editor", params: Schema.Struct({ id: Schema.NumberFromString }),
+    guard: ({ params }) => Effect.gen(function*() {
+      checked.push(params.id)
+      yield* Effect.when(Effect.fail(new Denied()), Effect.succeed(params.id === 0))
+    }),
+    provides: ({ params }) => Layer.effect(Draft, Effect.acquireRelease(
+      Effect.sync(() => {
+        const value = params.id.toFixed(0) + "/" + (opened.length + 1)
+        opened.push(value)
+        return value
+      }),
+      value => Effect.sync(() => { closed.push(value) }),
+    )),
+    ssr: true, dataSchema: Schema.String, load: () => Draft,
+    actions: ({ action }) => ({ save: action({ ...form }) }),
+  })
+  const router = routerOf([{ path: "/:id", route: editor }])
+  const site = WebRouter.define({ router, pages: {
+    editor: { views: { ready: Page.template(editor, ({ data }, ui) => ui.el("main", {}, data)) } },
+  } })
+  const render = ServerRouter.handler(site, {})
+  const submit = ServerActions.handler(router.tree, [ServerActions.bind(editor, "save", form, () => Draft)])
+  const get = (id: number) => Effect.runPromise(render(new Request(origin + "/" + id)).pipe(Effect.provide(platform)))
+  const send = (id: number) => Effect.runPromise(submit(new Request(origin + "/" + id, {
+    method: "POST", headers: { origin, accept: "application/vnd.adeptus.action+json" },
+    body: new URLSearchParams({ intent: "save" }),
+  })))
+  const denied = await get(0)
+  await denied.text()
+  expect(denied.status).toBe(403)
+  expect((await send(0)).status).toBe(403)
+  expect(opened).toEqual([])
+  expect(await (await get(42)).text()).toContain("42/1")
+  expect(await (await get(42)).text()).toContain("42/2")
+  expect(await (await send(42)).json()).toEqual({ _tag: "Success", value: "42/3" })
+  expect(await (await send(42)).json()).toEqual({ _tag: "Success", value: "42/4" })
+  expect(checked).toEqual([0, 0, 42, 42, 42, 42])
+  expect(opened).toEqual(["42/1", "42/2", "42/3", "42/4"])
+  expect(closed).toEqual(opened)
+})
+
+it("keeps service failures distinct from access refusals on SSR and POST", async () => {
+  class Offline extends Schema.TaggedError<Offline>()("Offline", {}) {}
+  const editor = Route.define({
+    id: "editor",
+    guard: () => Effect.void,
+    provides: Layer.effectDiscard(Effect.fail(new Offline())),
+    actions: ({ action }) => ({ save: action({ ...form }) }),
+  })
+  const router = routerOf([{ path: "/", route: editor }])
+  const site = WebRouter.define({ router, pages: {
+    editor: { views: { ready: Page.template(editor, (_, ui) => ui.el("main", {}, "editor")) } },
+  } })
+  const render = ServerRouter.handler(site, {})
+  const submit = ServerActions.handler(router.tree, [
+    ServerActions.bind(editor, "save", form, () => Effect.die("must not run")),
+  ])
+  const document = await Effect.runPromise(render(new Request(origin)).pipe(Effect.provide(platform)))
+  const action = await Effect.runPromise(submit(post()))
+  expect(await document.text()).not.toContain("Offline")
+  expect(await action.text()).not.toContain("Offline")
+  expect([document.status, action.status]).toEqual([500, 500])
 })

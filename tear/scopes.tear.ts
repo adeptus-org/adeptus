@@ -1,7 +1,7 @@
 // A layout's own services (`provides`) while navigations into, within, out of and
 // between its scopes race, are redirected into it, or fail: at rest, exactly the
 // scope on screen is alive, and the page on screen was drawn with a live one.
-import { assert, choice, expect, host, knownBug, test, type Choice } from "@anomaly/tear/mbt"
+import { assert, choice, expect, host, test, type Choice } from "@anomaly/tear/mbt"
 import { drain, RouterApp, type View } from "./support/app"
 import { drawers, scopesTree, type Drawers } from "./support/scopes"
 
@@ -73,9 +73,6 @@ export default test<Act, { sent: number }, { app: typeof scopesHost }>({
     const inShop = v.screen.layouts.includes("shop")
     expect(v.live.length, "only-the-scope-on-screen-lives").toEqual(inShop ? 1 : 0)
     if (v.screen.tag === "Ready" && typeof v.screen.data === "number" && v.source === "network") {
-      // Found by this model: a second navigation joins the first one's load, which
-      // ran with a layout instance the screen does not keep (see README).
-      if (!v.live.includes(v.screen.data) && !process.env.TEAR_UNMASK) knownBug("load-with-stale-layout-scope")
       assert(v.live.includes(v.screen.data), "page-drawn-with-live-scope", `page read drawer ${v.screen.data}, live ${JSON.stringify(v.live)}`)
     }
   },

@@ -199,7 +199,7 @@ it("redirects to a route where the router's tree mounts it, typed by the route, 
     const guarded = Route.define({
       id: "guarded",
       params,
-      guards: [Route.guard(({ url }) => Route.redirect(login, { search: { next: url.pathname } }))],
+      guard: ({ url }) => Route.redirect(login, { search: { next: url.pathname } }),
       load: () => Effect.succeed("guarded"),
     })
     // @ts-expect-error `login`'s query has no `back`.
@@ -227,7 +227,7 @@ it("redirects to a route where the router's tree mounts it, typed by the route, 
 it("a redirect to a route the tree does not mount is a bug of the app's: a defect, not a navigation", () =>
   Effect.runPromise(Effect.gen(function*() {
     const elsewhere = Route.define({ id: "elsewhere", load: () => Effect.void })
-    const lost = Route.define({ id: "lost", guards: [Route.guard(Route.redirect(elsewhere))], load: () => Effect.void })
+    const lost = Route.define({ id: "lost", guard: () => Route.redirect(elsewhere), load: () => Effect.void })
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: catalog }, { path: "/lost", route: lost }]) })
       .pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))

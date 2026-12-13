@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Record as Rec, Ref, Result, Schema, Scope } from "effect"
 import { Navigation } from "../../Navigation"
 import { fromPorts } from "../../store/Store"
-import { ActionDefect, ActionFailed, ActionGuardFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
+import { ActionDefect, ActionFailed, ActionGuardFailed, ActionProviderFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
 import { RunId } from "../../Ids"
 import { formFields, matchChain, prepareFormAction, rootsOf, selectRoute } from "../../route/Route"
 import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, BuiltAction, IntentOf, RouteTree, Values } from "../../route/Route"
@@ -36,12 +36,12 @@ interface ActionRuntime<Tree extends AnyRoute> {
   readonly runAction_: (effect: Effect.Effect<unknown>) => void
 }
 
-/** Runs the actions sent from the screen: each through its branch's guards first, with
- * the services they give, its optimistic change shown and taken back if it fails. */
+/** Runs the actions sent from the screen: each authorized by its guards and run
+ * with the services its Layers provide, its optimistic change shown and taken back if it fails. */
 export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, Layouts extends AnyRoute>(deps: {
   readonly tree: RouteTree<Rt, unknown, unknown, Layouts>
-  /** The one generic piece: guards run with the app's services, whose context the action runs with. */
-  readonly guardBranch: Effect.Success<ReturnType<typeof Branches.make<Services>>>["guardBranch"]
+  /** Actions run with the services of their authorized branch. */
+  readonly openAction: Effect.Success<ReturnType<typeof Branches.make<Services>>>["openAction"]
 }): Effect.fn.Return<
   ActionRuntime<Rt | AsLayout<Layouts>>,
   never,
@@ -59,7 +59,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   const refreshing = yield* Refreshing
   const { visibleKeys } = yield* KeysShown
   const shipped = yield* ShippedAnswers
-  const { guardBranch } = deps
+  const { openAction } = deps
   /** After a save: what a server's render was still sending of the keys it made old is
    * older, and the screen loads again behind what it shows. */
   const refreshBehind = (expired: ReadonlySet<string>) => Effect.suspend(() =>
@@ -167,8 +167,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
       })
     )
 
-    /** The action itself, once its branch's guards let it through: with what they
-     * gave over the app's services. */
+    /** Run the action with its level's services after authorization. */
     const run = (context: Context.Context<Services>) =>
       Effect.gen(function*() {
         yield* Result.match(at.prepared, { onSuccess: () => Effect.void, onFailure: ({ cause }) => fail(new ActionDefect({ intent, cause })) })
@@ -254,7 +253,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
       // The guards of its route's branch first, as a navigation to it would run them:
       // an action sent straight to a guarded address is refused, or led elsewhere,
       // before its input is read or its effect runs.
-      return yield* Matching.valueTags(yield* guardBranch(branch, url, actionScope, false), {
+      return yield* Matching.valueTags(yield* openAction(branch, url, actionScope), {
         Open: ({ context }) => run(context),
         Redirect: (redirect) =>
           Effect.andThen(
@@ -266,7 +265,11 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
           ),
         Refused: (refused) =>
           fail(Option.match(Cause.findErrorOption(refused.cause), {
-            onSome: (error): ActionError<E> => new ActionGuardFailed({ intent, routeId: refused.at.id, error }),
+            onSome: (error): ActionError<E> => Matching.value(refused.phase).pipe(
+              Matching.when("guard", () => new ActionGuardFailed({ intent, routeId: refused.at.id, error })),
+              Matching.when("provides", () => new ActionProviderFailed({ intent, routeId: refused.at.id, error })),
+              Matching.exhaustive,
+            ),
             onNone: (): ActionError<E> => new ActionDefect({ intent, cause: refused.cause }),
           })),
       })
