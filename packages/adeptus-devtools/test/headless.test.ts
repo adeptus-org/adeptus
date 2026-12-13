@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Journal, RunId } from "@adeptus/core"
+import { Journal, NavigationId, RunId, ScreenId } from "@adeptus/core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Headless from "../src/Headless"
 import { batchSize, RunBatch, RunPage } from "../src/RunProtocol"
@@ -31,6 +31,11 @@ const sensitive: ReadonlyArray<Journal.RouterEvent> = [
   {
     _tag: "RenderPhaseRecorded", seq: 0, at: 5, phase: "dom-patch", label: "private-label", millis: 2,
     plan: "update", patches: 12, mutations: 0,
+  },
+  {
+    _tag: "ScreenIdentityRecorded", seq: 0, at: 6, navigation: NavigationId.make(2),
+    previousRoute: "weather", nextRoute: "weather", previousScreenId: ScreenId.make(2), screenId: ScreenId.make(3),
+    previousKey: "private-city", nextKey: "private-other", reason: "key-changed",
   },
 ]
 const record = (events: ReadonlyArray<Journal.RouterEvent>) => Effect.gen(function*() {
@@ -73,6 +78,7 @@ describe("Headless router journal", () => {
     expect(batch.events[2]).toMatchObject({ key: "key-1", outcome: "failure", parentIds: ["op-1"] })
     expect(batch.events[3]).toMatchObject({ keys: ["key-1", "key-2"] })
     expect(batch.events[4]).toMatchObject({ patches: 12, mutations: 0, label: "dom-patch" })
+    expect(batch.events[5]).toMatchObject({ previousKey: "key-1", nextKey: "key-2", reason: "key-changed" })
     expect(Headless.popoutUrl(options)).toBe("http://localhost:5173/__adeptus/devtools/popout?run=ssr-weather")
     expect(sensitive[2]).toMatchObject({ key: "private-city", error: "private-error" })
   })

@@ -70,6 +70,7 @@ export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<strin
       ModuleLoaded: (e) => `module ${e.route}`,
       RouterPhaseRecorded: (e) => `router ${e.phase}${e.label ? " " + e.label : ""}`,
       ResourceReadRecorded: (e) => `resource ${e.route} ${e.resource} ${e.source} ${e.outcome}`,
+      ScreenIdentityRecorded: (e) => `screen ${e.reason} ${e.previousScreenId} -> ${e.screenId}`,
       TransportRecorded: (e) => `transport ${e.route} ${e.transport} ${e.phase}`,
       RenderPhaseRecorded: (e) => `phase ${e.phase} ${e.label}`,
     }))

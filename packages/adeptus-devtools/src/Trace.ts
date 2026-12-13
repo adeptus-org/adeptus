@@ -5,7 +5,7 @@ import { uncovered, type TraceGap } from "./TraceGaps"
 import { formatMs, parseReadableKey } from "./TraceLabels"
 import {
   actionTone, drawDetails, loadTone, navigationTone, optimisticTone, phaseTitle, resourceDetails,
-  resourceKind, resourceTone, streamDetails, transportDetails, type Kind, type Tone,
+  resourceKind, resourceTone, screenTitle, streamDetails, transportDetails, type Kind, type Tone,
 } from "./TraceDetails"
 
 export { formatMs, formatHrefSegments, parseReadableKey, shortenId, type HrefSegment, type ReadableKey } from "./TraceLabels"
@@ -103,6 +103,9 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
 
     Match.valueTags(event, {
       NavigationStarted: constVoid,
+      ScreenIdentityRecorded: e => add(`screen-${e.navigation}-${e.screenId}-${spans.length}`, {
+        kind: "navigation", label: screenTitle(e), chips: [chip(e.reason)], route: e.nextRoute ?? undefined,
+      }),
       NavigationEnded: e => add(`nav-${e.seq}`, {
         kind: "navigation",
         label: Bool.match(e.outcome === "committed", { onTrue: () => "commit", onFalse: () => e.outcome }),

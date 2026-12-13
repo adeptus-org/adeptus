@@ -19,6 +19,24 @@ const phaseScope: Record<Journal.RouterPhase, string> = {
   "hydration-check": "Time spent checking whether the server document can be adopted. The DOM adoption runs separately.",
 }
 
+const screenScope: Record<Journal.ScreenReason, string> = {
+  initial: "The router published the first page for this document.",
+  reload: "A reload starts a new screen even when the page key stays the same.",
+  "route-changed": "The destination uses a different page route.",
+  guard: "The page guard acquired a new scope. The previous view cannot keep its services.",
+  "key-changed": "The page query key changed. Local component state belongs to the previous screen.",
+  "same-address": "The route reopened at the same path and search.",
+  "path-changed": "The path changed on this route. Only a search change can keep the screen.",
+  "layouts-changed": "The page no longer has the same layouts and scopes.",
+  reused: "Only the search changed. The page kept its screen ID and mounted components can keep local state.",
+  loading: "The router published a loading screen while the page prepares.",
+  arrived: "The ready page replaced its loading screen.",
+  failed: "The router published an error screen.",
+  invalid: "The route could not decode the address.",
+  "not-found": "No route matched the address.",
+  "screen-changed": "The previous screen had no ready page to reuse.",
+}
+
 const renderScope: Record<Journal.RenderPhase, string> = {
   "dom-patch": "Synchronous outlet work, excluding browser paint.",
   "view-transition": "Time until the view transition update callback finishes. This includes the outlet draw and excludes the rest of the animation.",
@@ -40,6 +58,7 @@ const streamScope = Match.type<Extract<Journal.RouterEvent, { readonly _tag: "La
 export const measurementScope = Match.type<Journal.RouterEvent>().pipe(
   Match.tags({
     RouterPhaseRecorded: (event) => phaseScope[event.phase],
+    ScreenIdentityRecorded: (event) => screenScope[event.reason],
     TransportRecorded: ({ phase }) => Match.value(phase).pipe(
       Match.when("open", () => "Time to open this connection attempt, outside navigation timing."),
       Match.when("closed", () => "Time since opening, or since the attempt started if it never opened. Includes idle time."),
@@ -63,6 +82,12 @@ export const measurementScope = Match.type<Journal.RouterEvent>().pipe(
 const sampleFields = Match.type<Journal.RouterEvent>().pipe(
   Match.tags({
     NavigationStarted: ({ navigation }) => ({ navigation }),
+    ScreenIdentityRecorded: (event) => ({
+      navigation: event.navigation, reason: event.reason,
+      "previous screen": event.previousScreenId, "next screen": event.screenId,
+      "previous route": event.previousRoute ?? "—", "next route": event.nextRoute ?? "—",
+      "previous key": event.previousKey ?? "—", "next key": event.nextKey ?? "—",
+    }),
     NavigationEnded: ({ navigation, outcome }) => ({ navigation, outcome }),
     OptimisticUpdated: ({ phase }) => ({ phase }),
     RouterPhaseRecorded: ({ navigation, fiberId, phase, label }) => ({

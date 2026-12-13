@@ -9,7 +9,9 @@ const base = new URL(process.env.ORBIT_URL ?? "http://localhost:5180")
 const call = toolsAt(base)
 
 const reads = (events) => events.filter((event) => event._tag === "ResourceReadRecorded")
+const screens = (events) => events.filter((event) => event._tag === "ScreenIdentityRecorded")
 const describe = (events) => ({
+  screens: screens(events).map((e) => `${e.previousScreenId} → ${e.screenId} (${e.reason})`).join(", "),
   cache: events
     .filter((event) => event._tag === "CacheHit")
     .map((event) => event.route)
@@ -188,6 +190,32 @@ try {
       reads(events).some((e) => e.resource === "passes" && e.source === "stream" && e.outcome === "success"),
   )
   console.log(initial, describe(terra.events))
+  const [monitor] = screens(terra.events)
+  assert.equal(monitor.reason, "initial")
+  assert.equal(monitor.previousKey, null)
+  assert.ok(monitor.nextKey)
+
+  // Selecting another satellite changes a deferred query, keeping the Mission page.
+  const canvas = await page.locator(".planet canvas").elementHandle()
+  const selection = "/?sat=aura"
+  assert.equal((await call("navigate", { tabId, href: selection })).status, "dispatched")
+  await page.waitForURL(new URL(selection, base).href)
+  const aura = await until(
+    selection,
+    () => trace(terra.cursor),
+    ({ events }) =>
+      events.some((e) => e._tag === "NavigationEnded" && e.outcome === "committed") &&
+      reads(events).some((e) => e.resource === "passes" && e.outcome === "success"),
+  )
+  console.log(selection, describe(aura.events))
+  const [retained] = screens(aura.events)
+  assert.equal(screens(aura.events).length, 1)
+  assert.equal(retained.reason, "reused")
+  assert.equal(retained.previousScreenId, monitor.screenId)
+  assert.equal(retained.screenId, monitor.screenId)
+  assert.equal(retained.previousKey, monitor.nextKey)
+  assert.equal(retained.nextKey, monitor.nextKey)
+  assert.equal(await canvas.evaluate((el) => el.isConnected), true)
 
   const navigate = async (mode, cursor) => {
     const href = "/streaming?mode=" + mode
@@ -223,7 +251,14 @@ try {
     console.log(href, describe(next.events))
     return next
   }
-  const fault = await navigate("fault", terra.cursor)
+  const fault = await navigate("fault", aura.cursor)
+  // Both routes read Mission. Sharing that key cannot keep a different page mounted.
+  const [replaced] = screens(fault.events)
+  assert.equal(replaced.reason, "route-changed")
+  assert.equal(replaced.previousScreenId, retained.screenId)
+  assert.ok(replaced.screenId > retained.screenId)
+  assert.equal(replaced.previousKey, replaced.nextKey)
+  assert.equal(await canvas.evaluate((el) => el.isConnected), false)
   assert.ok(reads(fault.events).some((e) => e.resource === "thermal" && e.outcome === "failure"))
   assert.ok(
     ["attitude", "spectrum"].every((name) =>

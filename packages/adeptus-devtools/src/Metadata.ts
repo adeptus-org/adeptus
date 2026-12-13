@@ -71,6 +71,7 @@ const aliasesFor = (prefix: string) => {
 
 export const makeMetadata = () => {
   const alias = aliasesFor("key")
+  const pageKey = (key: string | null) => Option.getOrNull(Option.map(Option.fromNullOr(key), alias))
   const operation = aliasesFor("op")
   return (event: Journal.RouterEvent): Journal.RouterEvent => {
     const safe = Object.fromEntries(Object.entries(event).filter(([field]) => fields.has(field)))
@@ -83,6 +84,14 @@ export const makeMetadata = () => {
       ...(event._tag === "KeysExpired" && { cause: event.cause }),
       ...("href" in event && { href: "/" }),
       ...("key" in event && { key: alias(event.key) }),
+      ...(event._tag === "ScreenIdentityRecorded" && {
+        reason: event.reason,
+        previousScreenId: event.previousScreenId,
+        previousRoute: event.previousRoute,
+        nextRoute: event.nextRoute,
+        previousKey: pageKey(event.previousKey),
+        nextKey: pageKey(event.nextKey),
+      }),
       ...("keys" in event && { keys: event.keys.map(alias) }),
       ...(event._tag === "HydrationDecided" && { render: "ssr", reason: "redacted" }),
       ...(event._tag === "RenderPhaseRecorded" && { label: event.phase }),

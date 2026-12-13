@@ -1,6 +1,9 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, FiberSet, Iterable, Layer, Match as Matching, MutableRef, Option, Ref, Result, Scope, SubscriptionRef } from "effect"
 import { match } from "../../route/Route"
 import type { Chain, MountedRoute } from "../../route/Route"
+import type { NavigationId } from "../../Ids"
+import type { ScreenReason } from "../../journal/Event"
+import * as RouterTiming from "../../inspector/RouterTiming"
 import { RouterJournal } from "../../journal/Journal"
 import { carryOperation } from "../../journal/Operations"
 import { freezeState } from "./Freeze"
@@ -10,6 +13,8 @@ import type { FailedNavigationState, ScreenData, State } from "./State"
 /** A change worked out from the state it changes: what it says besides, and its patch
  * (None: no change). */
 export type Changed<A> = readonly [said: A, patch: Option.Option<Partial<State>>]
+
+export type ScreenPatch = Partial<State> & Pick<State, "screen">
 
 /** The router's state and who draws it: the one SubscriptionRef it is kept in, and the
  * drawers called synchronously on each change. */
@@ -131,8 +136,24 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
 
   const publishWith = (change: (state: State) => Option.Option<Partial<State>>) =>
     modify((state): Changed<void> => [undefined, change(state)])
+  // Inspect only changes that passed the publisher's ownership checks, while
+  // the previous screen and its replacement are known in the same atomic step.
+  const { screen: observer } = yield* RouterTiming.make
+  const publishScreen = (navigation: NavigationId, reason: ScreenReason, change: (state: State) => Option.Option<ScreenPatch>) => {
+    const apply = Option.match(observer, {
+      onNone: () => change,
+      onSome: (record) => (state: State) => Option.map(change(state), (patch) => {
+        record(navigation, reason, state.screen, patch.screen)
+        return patch
+      }),
+    })
+    // This also gates late arrivals and failures from the previous screen.
+    return publishWith((state) => Bool.match(Ref.getUnsafe(shown) === navigation, {
+      onTrue: () => apply(state), onFalse: Option.none,
+    }))
+  }
   const publish = (patch: Partial<State>) => publishWith(() => Option.some(patch))
-  return { drawers, forScreen, screenFibers, shown, ref, now, modify, publishWith, publish, publishFailure }
+  return { drawers, forScreen, screenFibers, shown, ref, now, modify, publishWith, publishScreen, publish, publishFailure }
 })
 
 export type Screens = Effect.Success<ReturnType<typeof make>>

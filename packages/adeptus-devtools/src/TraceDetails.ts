@@ -22,6 +22,12 @@ export const navigationTone = Match.type<typeof Journal.NavigationEnded.Type.out
   Match.orElse((): Tone => "muted"),
 )
 
+export const screenTitle = ({ previousScreenId, screenId }: typeof Journal.ScreenIdentityRecorded.Type) =>
+  Bool.match(previousScreenId === screenId, {
+    onTrue: () => `Screen #${screenId}`,
+    onFalse: () => `Screen #${previousScreenId} → #${screenId}`,
+  })
+
 export const phaseTitle: Record<Journal.RouterPhase, string> = {
   "ssr-seed": "Read SSR data and reserve streams",
   "first-screen-check": "Check history and cache",

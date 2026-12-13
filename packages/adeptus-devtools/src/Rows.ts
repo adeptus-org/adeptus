@@ -2,7 +2,7 @@ import { Boolean as Bool, Match, Option } from "effect"
 import type { Journal } from "@adeptus/core"
 import {
   actionTone, drawDetails, guardTone, loadTone, navigationTone, optimisticTone,
-  phaseTitle, resourceDetails, resourceKind, resourceTone, streamDetails, transportDetails, Kind, Tone,
+  phaseTitle, resourceDetails, resourceKind, resourceTone, screenTitle, streamDetails, transportDetails, Kind, Tone,
 } from "./TraceDetails"
 
 type RouterEvent = Journal.RouterEvent
@@ -41,6 +41,10 @@ const scopeTitle = { opened: "route scope acquired", reused: "layout scope kept"
 export const rowOf = (event: RouterEvent, starts: Starts): Row =>
   Match.valueTags(event, {
     NavigationStarted: (e): Row => ({ kind: "navigation", tag: "nav", title: e.href, badge: e.kind, detail: `#${e.navigation}`, tone: "neutral", origin: e.origin }),
+    ScreenIdentityRecorded: (e): Row => ({
+      kind: "navigation", tag: "screen", title: screenTitle(e), badge: e.reason,
+      detail: e.nextRoute ?? e.previousRoute ?? "", tone: "neutral", origin: e.origin,
+    }),
     NavigationEnded: (e): Row => {
       const millis = elapsed(starts.navigation(e.navigation), e.at)
       const took = Option.match(Option.fromUndefinedOr(millis), { onNone: () => "", onSome: (ms) => ` · ${ms}ms` })

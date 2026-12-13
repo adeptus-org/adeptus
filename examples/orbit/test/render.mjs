@@ -63,6 +63,7 @@ async function measure(browser, mode) {
     assert.ok(events.some((event) => event._tag === "NavigationEnded" && event.outcome === "committed"))
     assert.ok(!events.some((event) => event.outcome === "failure" || event.outcome === "failed"))
     if (mode === "csr") {
+      assert.deepEqual(hydration, [], "Explicit CSR skips hydration entirely")
       assert.deepEqual(alerts, [], "Intentional CSR must not report a failed hydration")
       assert.deepEqual(patches, [])
       assert.ok(!html.includes("data-packet="))

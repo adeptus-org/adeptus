@@ -54,6 +54,27 @@ export const NavigationEnded = Schema.TaggedStruct("NavigationEnded", {
   screen: Schema.optionalKey(Schema.String),
 })
 
+/** Why a navigation kept or replaced the mounted page. */
+export const ScreenReason = Schema.Literals([
+  "initial", "reload", "route-changed", "guard", "key-changed", "same-address",
+  "path-changed", "layouts-changed", "reused", "loading", "arrived", "failed",
+  "invalid", "not-found", "screen-changed",
+])
+export type ScreenReason = typeof ScreenReason.Type
+
+/** The two sides of an actual publication. Only a Ready screen has a page key. */
+export const ScreenIdentityRecorded = Schema.TaggedStruct("ScreenIdentityRecorded", {
+  ...told,
+  navigation: NavigationId,
+  previousScreenId: ScreenId,
+  screenId: ScreenId,
+  previousRoute: Schema.NullOr(RouteId),
+  nextRoute: Schema.NullOr(RouteId),
+  previousKey: Schema.NullOr(Schema.String),
+  nextKey: Schema.NullOr(Schema.String),
+  reason: ScreenReason,
+})
+
 /** How a load or a run ended. */
 export const Outcome = Schema.Literals(["success", "failure", "interrupted"])
 export type Outcome = typeof Outcome.Type
@@ -297,6 +318,7 @@ export const RouterEvent = Schema.Union([
   ModuleLoaded,
   RouterPhaseRecorded,
   ResourceReadRecorded,
+  ScreenIdentityRecorded,
   TransportRecorded,
   RenderPhaseRecorded,
 ])

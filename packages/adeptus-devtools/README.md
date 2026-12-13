@@ -32,6 +32,7 @@ Restart a running Vite process after changing its plugin graph. Keep it on a tru
 
 ## Inspect a recording
 
+- **Screen** marks an actual publication. Select the row to compare screen IDs, routes and page query keys. Search for `reason=key-changed` to find state resets or `reason=reused` to see search changes that kept the screen. A dash means the route or page key was absent. WebMCP and headless runs use the same key aliases as the cache events.
 - Select a span or event to highlight its causal chain. Select a step for its payload. The small operation labels show parents on the left and their child on the right. Multiple parents can contribute to one refresh.
 - **Isolate chain** follows recorded links in both directions within a single origin and recording. It also works for samples with `seq: 0`. A submission starts with the pending `ActionRun`. Legacy recordings and adapters that discard links can leave steps unconnected.
 - Choose a tag, phase, key or scalar event field in the inspector. **Hide** removes matching rows from view. **Mute** excludes future matches from this panel's recording and trace download. **Isolate** shows just the matches. Remove a rule above the timeline to stop applying it. Search also accepts `field=value`.

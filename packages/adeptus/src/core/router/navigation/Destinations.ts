@@ -7,7 +7,7 @@ import { EntryHistory } from "../history/EntryRetention"
 import { LevelAvailability } from "../reads/Availability"
 import { DestinationExpiries } from "./Expiries"
 import { ScreenDrawing } from "../screen/Drawing"
-import { CommitSteps } from "./Commits"
+import { CommitSteps, terminal } from "./Commits"
 import { Redirecting } from "./Redirects"
 import { ScreenArrivals } from "./Arrivals"
 import { ChainReads } from "../reads/BranchReads"
@@ -53,9 +53,9 @@ export const make = Effect.fnUntraced(function*() {
           return cancel
         }),
       onFalse: () =>
-        Effect.andThen(
+        Effect.as(
           Effect.ignore(prepare({ routeIds: [at.route.id], state: "error" })),
-          Effect.sync(() => to.commit({ screen: failed(to.url, at, error, []) }, Effect.void, false)),
+          to.commit(terminal("failed", () => failed(to.url, at, error, []))),
         ),
     })
   }

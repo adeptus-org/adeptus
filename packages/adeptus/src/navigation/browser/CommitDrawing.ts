@@ -21,11 +21,11 @@ export const make = Effect.fnUntraced(function*() {
       // Nothing to draw. A redirect of a URL that has moved (Back, a reload): the
       // navigation to where it leads, anew, takes this entry's place.
       onNone: () => Effect.andThen(Effect.sync(() => { for (const { again } of redirectOf(decided)) runner.fork(again) }), scrolled(event)),
-      onSome: (commit) => Effect.andThen(Effect.provideService(commit.render, DrawingNavigation, Option.some(drawing)), Bool.match(commit.inPlace, {
-        // The same screen, updated: the page stays where the reader left it.
-        onTrue: () => Effect.void,
-        onFalse: () => scrolled(event),
-      })),
+      onSome: (commit) => Effect.flatMap(
+        Effect.provideService(commit.render, DrawingNavigation, Option.some(drawing)),
+        // Only a new screen takes the scroll. A superseded render owns neither.
+        (outcome) => Bool.match(outcome === "replaced", { onTrue: () => scrolled(event), onFalse: () => Effect.void }),
+      ),
     })
   /** The handler an event draws what was decided with. */
   const commitHandler = (decided: Option.Option<Decision>, event: NavigateEvent, drawing: Drawing) =>

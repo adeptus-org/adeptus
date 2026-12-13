@@ -73,7 +73,7 @@ export const makeMemory = (
       const fiber = runner.start(request)
       runner.fork(Effect.flatMap(Fiber.join(fiber), (decided) =>
         Match.value(decided).pipe(
-          Match.tag("Commit", ({ render }) => Effect.andThen(Effect.andThen(Effect.sync(commit), Deferred.succeed(committed, undefined)), render)),
+          Match.tag("Commit", ({ render }) => Effect.andThen(Effect.andThen(Effect.sync(commit), Deferred.succeed(committed, undefined)), Effect.asVoid(render))),
           Match.tag("Cancel", () => Effect.void),
           // This history holds nothing to carry it out in: the navigation there, anew.
           Match.tag("Redirect", ({ again }) => Effect.sync(() => void runner.fork(again))),

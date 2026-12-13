@@ -5,6 +5,7 @@ import { expect, it } from "vitest"
 import { Journal, NavigationId, Query, Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
 import * as Cache from "../src/cache"
+import type { ServerPayload } from "../src/core/ServerPayload"
 import { RouterInspector } from "../src/core/inspector/Inspector"
 import { measurements } from "../src/core/inspector/Measurements"
 import * as RouterTiming from "../src/core/inspector/RouterTiming"
@@ -84,6 +85,37 @@ it("leaves work untouched without both a journal and an active inspector", () =>
       expect(timing.scheduled(work, "session-queue", "session-sync")).toBe(work)
     }
   })))
+
+const otherSession = JSON.stringify({
+  render: "first", identity: "other", href: "/", status: 200, screen: "Ready",
+  routeId: "home", rendered: true, entries: [], pending: [],
+} satisfies ServerPayload)
+const shipped = `<script type="application/json" id="router-state">${otherSession}</script>`
+
+it.each([
+  { options: {}, html: "", reasons: [] },
+  { options: { hydrate: false }, html: "", reasons: [] },
+  { options: { hydrate: false }, html: shipped, reasons: [] },
+  { options: { hydrate: true }, html: "", reasons: ["no-payload"] },
+  { options: { hydrate: "custom-state" }, html: shipped, reasons: ["no-payload"] },
+  { options: { hydrate: true }, html: shipped, reasons: ["session-mismatch"] },
+])("records a hydration decision only when requested with $options (case %#)", ({ options, html, reasons }) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const home = Route.define({ id: "home" })
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", route: home }]),
+      pages: { home: { views: { ready: Page.template(home, (_, ui) => ui.el("p", {}, "Home")) } } },
+    })
+    document.body.innerHTML = `<main></main>${html}`
+    const events: Array<RouterEvent> = []
+    yield* Layer.build(WebRouter.layer(app, { root: "main", ...options }).pipe(
+      Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/") })),
+      Layer.provide(Layer.merge(headless, capture(events))),
+    ))
+    const decisions = events.filter(e => e._tag === "HydrationDecided")
+    expect(decisions.map(e => e.reason)).toEqual(reasons)
+    expect(decisions.every(e => !e.adopted)).toBe(true)
+  }))))
 
 it("attributes SSR startup and the next cached navigation without changing the router journal sequence", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
