@@ -122,7 +122,7 @@ it("attributes SSR startup and the next cached navigation without changing the r
     const city = Query.define("test/timing/city", { success: Schema.String, fetch: () => Effect.succeed("Zurich") })
     const route = Route.define({
       id: "weather", search: Schema.Struct({ tab: Schema.optionalKey(Schema.String) }),
-      load: () => Route.query(city, {}),
+      query: () => Route.query(city, {}),
     })
     const app = WebRouter.define({
       router: routerOf([{ path: "/", route }]),

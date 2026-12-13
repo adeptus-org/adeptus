@@ -1,6 +1,7 @@
 import { Context, Effect } from "effect"
 import type { DataKey } from "../Ids"
-import type { CacheRead, ReadOptions } from "../cache/CacheContract"
+import type { VersionedRead } from "../cache/CacheLookup"
+import type { ReadOptions } from "../cache/CacheContract"
 import type { CacheShape } from "../cache/CachePort"
 import type { Loads } from "../loads/Loads"
 
@@ -11,7 +12,7 @@ export interface StoreOperations extends Omit<CacheShape, "current" | "rotate"> 
    * the load's own error; a defect stays a defect. Its error is `unknown` and not the
    * `E` of the `load` given: a load is shared, so a reader may be handed the failure
    * of the load another reader of the key started, which is typed by that reader's. */
-  readonly read: (key: DataKey, options: ReadOptions) => Effect.Effect<CacheRead, unknown>
+  readonly read: (key: DataKey, options: ReadOptions) => Effect.Effect<VersionedRead, unknown>
   /** Ends every load in flight, and waits for each to end, its finalizers included:
    * again, until none is left, also one a load's finalizer started as it ended. The
    * store stays as it was otherwise: what it holds, and later reads, which load again.

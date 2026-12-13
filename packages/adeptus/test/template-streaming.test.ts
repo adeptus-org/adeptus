@@ -25,7 +25,7 @@ it("streams two aliases of a query from its decoded answer without constructing 
   })
   const route = Route.define({
     id: "project",
-    load: () => Route.query(project, {}),
+    query: () => Route.query(project, {}),
     resources: () => ({ count: Route.query(count, {}), second: Route.query(count, {}) }),
   })
   const ready = Page.template(route, (page, ui) => {
@@ -80,12 +80,12 @@ it("composes the page, frame and layout and routes reverse-order results to thei
   })
   const layout = Route.define({
     id: "outer",
-    load: () => Route.query(root, {}),
+    query: () => Route.query(root, {}),
     resources: () => ({ info: Route.query(late, {}) }),
   })
   const page = Route.define({
     id: "detail",
-    load: () => Route.query(root, {}),
+    query: () => Route.query(root, {}),
     resources: () => ({ info: Route.query(early, {}), shared: Route.query(late, {}) }),
   })
   const branches = {
@@ -133,7 +133,7 @@ it("writes loading, invalid, not-found and typed error views with the status and
   const gated = Query.define("screens/failed", {
     success: Schema.String, error: Schema.String, fetch: () => Effect.fail("missing"),
   })
-  const failing = Route.define({ id: "item", params: Schema.Struct({ id: Schema.FiniteFromString }), load: () => Route.query(gated, {}) })
+  const failing = Route.define({ id: "item", params: Schema.Struct({ id: Schema.FiniteFromString }), query: () => Route.query(gated, {}) })
   const client = Route.define({ id: "client", load: () => Effect.succeed("only on the client") })
   const app = WebRouter.define({
     router: routerOf([{ path: "/items/:id", route: failing }, { path: "/client", route: client }]),
@@ -172,8 +172,8 @@ it.each(["success", "failure"] as const)("uses the mounted resource's %s codec i
     success: negative, error: negative,
     fetch: () => Effect.andThen(Deferred.await(gate), outcome === "success" ? Effect.succeed(-4) : Effect.fail(-8)),
   })
-  const first = Route.define({ id: "positive", load: () => Route.query(title, {}), resources: () => ({ score: Route.query(original, {}) }) })
-  const second = Route.define({ id: "negative", load: () => Route.query(title, {}), resources: () => ({ score: Route.query(mounted, {}) }) })
+  const first = Route.define({ id: "positive", query: () => Route.query(title, {}), resources: () => ({ score: Route.query(original, {}) }) })
+  const second = Route.define({ id: "negative", query: () => Route.query(title, {}), resources: () => ({ score: Route.query(mounted, {}) }) })
   const ready = Page.template(first, (props, ui) => ui.el("main", {}, ui.stream(props.resources.score, {
     loading: () => "pending", ready: (value) => ui.el("b", {}, value),
     error: (error) => ui.el("i", {}, error._tag === "LoadFailed" ? error.error : error._tag),
@@ -206,7 +206,7 @@ it("checks a shared streamed failure against the error schema of each region", a
     success: Schema.String, error: Schema.Number, fetch: () => Effect.die("should share the original fetch"),
   })
   const route = Route.define({
-    id: "detail", load: () => Route.query(title, {}),
+    id: "detail", query: () => Route.query(title, {}),
     resources: () => ({ text: Route.query(source, {}), count: Route.query(other, {}) }),
   })
   const ready = Page.template(route, ({ resources }, ui) => ui.el("article", {},
@@ -247,7 +247,7 @@ it("renders the same resource value it encoded if a concurrent write lands durin
   const key = detail.keyOf({})!
   const options = { lifetime: { freshFor: 60_000, usableFor: null } }
   const route = Route.define({
-    id: "snapshot", load: () => Route.query(title, {}),
+    id: "snapshot", query: () => Route.query(title, {}),
     resources: () => ({ detail: Route.query(detail, {}) }),
   })
   const ready = Page.template(route, (props, ui) => ui.el("article", {}, ui.stream(props.resources.detail, {
@@ -288,7 +288,7 @@ it("signals a deliberate omission without a value or a patch and leaves actual d
     fetch: () => Effect.as(Deferred.await(gate), "invalid-for-wire"),
   })
   const page = Route.define({
-    id: "restricted", load: () => Route.query(root, {}),
+    id: "restricted", query: () => Route.query(root, {}),
     resources: () => ({ private: Route.query(uncacheable, {}), invalid: Route.query(unencodable, {}) }),
   })
   const ready = Page.template(page, (props, ui) => {
@@ -312,7 +312,7 @@ it("renders the public defect from hydration and logs the original server cause"
   const broken = Query.define("defect/details", {
     success: Schema.String, fetch: () => Effect.die(new Error(diagnostic)),
   })
-  const page = Route.define({ id: "broken", load: () => Route.query(broken, {}) })
+  const page = Route.define({ id: "broken", query: () => Route.query(broken, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route: page }]),
     pages: { broken: { views: {

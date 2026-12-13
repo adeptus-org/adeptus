@@ -16,7 +16,7 @@ const url = "https://renderer.test/"
 const title = Query.define("server-view/title", { success: Schema.String, fetch: () => Effect.succeed("Inventory") })
 
 it("interrupts an asynchronous view renderer when its request aborts before the first byte", async () => {
-  const route = Route.define({ id: "inventory", load: () => Route.query(title, {}) })
+  const route = Route.define({ id: "inventory", query: () => Route.query(title, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route }]),
     pages: { inventory: { views: { ready: ({ document, data }) => document.createTextNode(data) } } },
@@ -47,7 +47,7 @@ it("round-trips renderer-selected region ids as HTML attributes on late patches"
     fetch: () => Effect.as(Deferred.await(gate), 4),
   })
   const route = Route.define({
-    id: "inventory", load: () => Route.query(title, {}),
+    id: "inventory", query: () => Route.query(title, {}),
     resources: () => ({ quantity: Route.query(quantity, {}) }),
   })
   const app = WebRouter.define({

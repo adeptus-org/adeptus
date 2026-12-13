@@ -5,6 +5,6 @@ import { InboxOf } from "./queries"
  * arguments say nothing of who: the router keeps each session's entries apart. */
 export const inbox = Route.define({
   id: "inbox",
-  load: () => Route.query(InboxOf, {}),
+  query: () => Route.query(InboxOf, {}),
   commit: "immediate",
 })

@@ -29,12 +29,13 @@ export const resourceTiming = (clock: Clock.Clock, journal: RouterJournal) =>
     }
     const record = (
       name: string, read: ResourceRead, navigation: NavigationId | undefined, detail: Detail,
-      fiber?: Fiber.Fiber<unknown, unknown>, start?: bigint,
+      timing: Option.Option<{ readonly fiber: Fiber.Fiber<unknown, unknown>; readonly start: bigint }>,
     ) => {
+      const fiber = Option.getOrUndefined(Option.map(timing, sample => sample.fiber))
       const span = fiber && Option.getOrUndefined(Context.getOption(fiber.context, Tracer.ParentSpan))
-      const elapsed = Option.match(Option.fromUndefinedOr(start), {
+      const elapsed = Option.match(timing, {
         onNone: () => 0n,
-        onSome: (at) => clock.monotonicTimeNanosUnsafe() - at,
+        onSome: ({ start }) => clock.monotonicTimeNanosUnsafe() - start,
       })
       journal.record({
         _tag: "ResourceReadRecorded", seq: 0, at: clock.currentTimeMillisUnsafe(),
@@ -47,7 +48,7 @@ export const resourceTiming = (clock: Clock.Clock, journal: RouterJournal) =>
         ...detail,
       })
     }
-    const read = (name: string, entry: ResourceRead, forced: boolean, early = false) => {
+    const read = (name: string, entry: ResourceRead, forced: boolean, early: boolean) => {
       const navigation = navigationOf(early)
       return Effect.withFiber((reader) => {
         const started = clock.monotonicTimeNanosUnsafe()
@@ -62,7 +63,7 @@ export const resourceTiming = (clock: Clock.Clock, journal: RouterJournal) =>
               record(name, entry, navigation, {
                 source: "network", outcome: outcomeOf(exit), forced: force, ...details,
                 ...(freshness && { storable: freshness.keep }),
-              }, producer, at)
+              }, Option.some({ fiber: producer, start: at }))
             }))
           }),
         }, forced).pipe(Effect.onExit((exit) => Bool.match(produced, {
@@ -73,7 +74,7 @@ export const resourceTiming = (clock: Clock.Clock, journal: RouterJournal) =>
               source: sharedSource[answer?.source ?? "network"],
               outcome: outcomeOf(exit), forced,
               ...(answer && { storable: answer.storable, stale: answer.lifetime.freshFor <= 0 }),
-            }, reader, started)
+            }, Option.some({ fiber: reader, start: started }))
           }),
         })))
       })
@@ -83,17 +84,17 @@ export const resourceTiming = (clock: Clock.Clock, journal: RouterJournal) =>
         const navigation = navigationOf(false)
         const started = clock.monotonicTimeNanosUnsafe()
         const heard = (outcome: Detail["outcome"]) =>
-          Effect.sync(() => record(name, entry, navigation, { source: "stream", outcome }, fiber, started))
+          Effect.sync(() => record(name, entry, navigation, { source: "stream", outcome }, Option.some({ fiber, start: started })))
         return Effect.tap(wait, (arrival) => Match.value(arrival).pipe(
           Match.tag("Missing", "Expired", () => Effect.void),
           Match.tag("Failed", () => heard("failure")),
           Match.tag("Once", () => Effect.sync(() =>
-            record(name, entry, navigation, { source: "stream", outcome: "success", storable: false }, fiber, started))),
+            record(name, entry, navigation, { source: "stream", outcome: "success", storable: false }, Option.some({ fiber, start: started })))),
           Match.tag("Adopted", "Delivered", () => heard("success")),
           Match.exhaustive,
         ))
       })
     const held = (name: string, entry: ResourceRead, source: "history" | "ssr" | "cache", stale: boolean) =>
-      record(name, entry, navigationOf(true), { source, outcome: "success", stale })
+      record(name, entry, navigationOf(true), { source, outcome: "success", stale }, Option.none())
     return { read, stream, held }
   }

@@ -37,34 +37,31 @@ export const ShippedEntry = Schema.Struct({
 export type ShippedEntry = typeof ShippedEntry.Type
 
 
-/**
- * The answer a layout or page of the first screen read and nobody may keep (`no-store`),
- * shipped once for the screen the server drew with it: its key, its query, and its value
- * encoded with the query's `success` codec. It is not an entry of the store: the client
- * draws that first screen with it, and the next visit asks the network.
- *
- * Whatever `success` encodes reaches the browser, also fields no view draws: a route's
- * query returns what its user may see.
- */
-export const InitialDatum = Schema.Struct({
-  key: DataKey,
-  query: Schema.String,
-  value: Schema.Unknown,
-  /** Whether its response let anybody keep it (absent: `no-store`): what the page's
-   * history entry may keep of it. */
-  storable: Schema.optionalKey(Schema.Boolean),
-  /** The time it had left as the render sent it, for one its response let be kept:
-   * what the page's history entry keeps it for. */
-  lifetime: Schema.optionalKey(Lifetime),
-  /** As in ShippedEntry, when a storable answer aged before delivery. */
-  becameStale: Schema.optionalKey(Schema.Literal(true)),
-  /** One-screen invalidations. Exact keys already occur elsewhere in this document.
-   * For other inputs only the query definition name crosses the wire. */
-  observes: Schema.optionalKey(Schema.Struct({
-    keys: Schema.optionalKey(Schema.Array(Schema.String)),
-    queries: Schema.optionalKey(Schema.Array(Schema.String)),
-  })),
-})
+/** Exact keys that already occur in this document, and only query names for
+ * other inputs. Both kinds of first-screen answer can observe invalidations. */
+const Observes = Schema.optionalKey(Schema.Struct({
+  keys: Schema.optionalKey(Schema.Array(Schema.String)),
+  queries: Schema.optionalKey(Schema.Array(Schema.String)),
+}))
+const datum = { key: DataKey, query: Schema.String, value: Schema.Unknown, observes: Observes }
+
+/** A first-screen answer the server did not keep. Only an explicitly storable
+ * answer carries a remaining lifetime for history. A no-store answer is drawn
+ * once, without writing to history or the store. */
+export const InitialDatum = Schema.Union([
+  Schema.Struct({
+    ...datum,
+    storable: Schema.Literal(true),
+    lifetime: Lifetime,
+    becameStale: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.Struct({
+    ...datum,
+    storable: Schema.optionalKey(Schema.Never),
+    lifetime: Schema.optionalKey(Schema.Never),
+    becameStale: Schema.optionalKey(Schema.Never),
+  }),
+])
 export type InitialDatum = typeof InitialDatum.Type
 
 /**
@@ -118,7 +115,7 @@ export const LateEntry = Schema.Struct({
     // Neither variant can be a stored entry in the initial payload.
     result: Schema.Union([
       ShippedEntry.fields.result,
-      Schema.TaggedStruct("Once", { value: Schema.Unknown, observes: InitialDatum.fields.observes }),
+      Schema.TaggedStruct("Once", { value: Schema.Unknown, observes: Observes }),
       Schema.TaggedStruct("Omitted", { reason: OmissionReason }),
     ]),
   }),

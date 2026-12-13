@@ -27,7 +27,7 @@ const inboxApp = Effect.gen(function*() {
   class Inbox extends Query.Service<Inbox>()("test/session-web/Inbox", { success: Schema.String, staleTime: "1 minute" }) {
     static readonly layer = this.toLayer(() => Effect.map(SubscriptionRef.get(signedIn), (user) => `inbox of ${user}`))
   }
-  const inbox = Route.define({ id: "inbox", load: () => Route.query(Inbox, {}) })
+  const inbox = Route.define({ id: "inbox", query: () => Route.query(Inbox, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route: inbox }]),
     pages: { inbox: { views: { ready: (props) => props.document.createTextNode(props.data) } } },

@@ -93,19 +93,19 @@ const product = Route.define({
   params: slug,
   persist: true,
   guards: [Route.guard(({ url }) => Effect.suspend(() => redirectA && url.pathname === "/p/a" ? Route.redirect("/p/b") : Effect.succeed(Context.empty())))],
-  load: ({ params }) => Route.query(productQ, params),
+  query: ({ params }) => Route.query(productQ, params),
 })
-const scene = Route.define({ id: "scene", params: slug, load: ({ params }) => Route.query(productQ, params) })
-const sceneIndex = Route.define({ id: "sceneIndex", params: slug, load: ({ params }) => Route.query(productQ, params) })
-const twice = Route.define({ id: "twice", params: slug, load: ({ params }) => Route.query(syncQ, params) })
-const twiceIndex = Route.define({ id: "twiceIndex", params: slug, load: ({ params }) => Route.query(syncQ, params) })
-const framed = Route.define({ id: "framed", params: slug, load: ({ params }) => Route.query(shellQ, params) })
-const framedIndex = Route.define({ id: "framedIndex", params: slug, load: ({ params }) => Route.query(productQ, params) })
+const scene = Route.define({ id: "scene", params: slug, query: ({ params }) => Route.query(productQ, params) })
+const sceneIndex = Route.define({ id: "sceneIndex", params: slug, query: ({ params }) => Route.query(productQ, params) })
+const twice = Route.define({ id: "twice", params: slug, query: ({ params }) => Route.query(syncQ, params) })
+const twiceIndex = Route.define({ id: "twiceIndex", params: slug, query: ({ params }) => Route.query(syncQ, params) })
+const framed = Route.define({ id: "framed", params: slug, query: ({ params }) => Route.query(shellQ, params) })
+const framedIndex = Route.define({ id: "framedIndex", params: slug, query: ({ params }) => Route.query(productQ, params) })
 
 const withResources = Route.define({
   id: "withResources",
   params: slug,
-  load: ({ params }) => Route.query(productQ, params),
+  query: ({ params }) => Route.query(productQ, params),
   resources: ({ params }) => ({ same: Route.query(productQ, params), extra: Route.query(extraQ, params) }),
 })
 
@@ -334,7 +334,7 @@ describe("the resources of a screen drawn with one-shot data", () => {
       const page = Route.define({
         id: "productPage",
         params: slug,
-        load: ({ params }) => Route.query(productQ, params),
+        query: ({ params }) => Route.query(productQ, params),
         resources: ({ data }) => ({ extra: Route.query(extraQ, { slug: data.slug }) }),
       })
       const key = extraQ.keyOf({ slug: "a" })!

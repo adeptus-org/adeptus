@@ -1,8 +1,8 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Equal, Exit, Layer, MutableRef, Option, RcMap, Ref, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, MutableRef, Option, RcMap, Ref, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
-import { runGuards } from "../../route/Route"
+import { guardLevel } from "../../route/Guards"
 import type { GuardedRoute } from "../../route/Route"
-import { JournalWriter } from "../../journal/Writer"
+import * as GuardRecording from "./GuardRecording"
 import { address } from "../reads/Addresses"
 import { EngineConfig } from "../Config"
 import { Lifetimes } from "./Generations"
@@ -37,13 +37,22 @@ export const make = Effect.fnUntraced(function*<Services>(
   services: Context.Context<Services>,
 ) {
   const branchRegistry = yield* BranchRegistry
-  const { initialGuards } = yield* EngineConfig
+  const { server } = yield* EngineConfig
+  const initialGuards = Option.map(server, render => render.given)
   const { now, shown } = yield* ScreenState
   const { generation } = yield* Lifetimes
   const { liveOwner } = yield* Owners
-  const journal = yield* JournalWriter
-  const guarded = new WeakMap<GuardedRoute, Context.Context<Services>>()
-  const servicesFor = (at: Found) => guarded.get(at) ?? services
+  const recording = yield* GuardRecording.make
+  // Only levels that passed are visible to loads and commits. RcMap owns the
+  // leases. This index only relates each match to what its guards supplied.
+  interface Level {
+    readonly context: Context.Context<Services>
+    readonly leases: ReadonlyArray<Scope.Closeable>
+  }
+  const levels = new WeakMap<GuardedRoute, Level>()
+  const servicesFor = (at: Found) => levels.get(at)?.context ?? services
+  const branchesOf = (at: GuardedRoute) => levels.get(at)?.leases ?? []
+  const isGuarded = (at: GuardedRoute) => levels.has(at)
   /** A level's load, in a scope of its own closed when it ends, with an abort signal
    * for it and what its branch's guards gave. The one place the loader's erased
    * requirements meet their services: the tree typed each loader by the app's services
@@ -52,8 +61,6 @@ export const make = Effect.fnUntraced(function*<Services>(
     Effect.scoped(Effect.flatMap(Effect.abortSignal, (signal) =>
       load(signal) as Effect.Effect<unknown, unknown, Services | Scope.Scope>).pipe(Effect.provide(servicesFor(at))))
 
-  const branches = new WeakMap<GuardedRoute, ReadonlyArray<Scope.Closeable>>()
-  const branchesOf = (at: GuardedRoute) => branches.get(at) ?? []
   const borrow = (leases: ReadonlyArray<Scope.Closeable>) =>
     Effect.forEach(leases, (scope) => RcMap.get(branchRegistry, scope), { discard: true })
 
@@ -65,90 +72,49 @@ export const make = Effect.fnUntraced(function*<Services>(
         Option.filter((owner) =>
           owner.found.route === at.route && Equal.equals(layout.params, at.params) && Equal.equals(layout.search, at.search)
         ),
-        Option.filter((owner) => {
-          const prior = branchesOf(owner.found)
-          return prior.length === parents.length + 1 && parents.every((parent, i) => parent === prior[i])
-        }),
-        Option.flatMap((owner) =>
-          Option.map(Arr.last(branchesOf(owner.found)), (scope) => ({ scope, context: servicesFor(owner.found) }))
-        ),
+        Option.flatMap(owner => Option.fromUndefinedOr(levels.get(owner.found))),
+        Option.filter(({ leases }) =>
+          leases.length === parents.length + 1 && parents.every((parent, i) => parent === leases[i])),
+        Option.flatMap(level => Option.map(Arr.last(level.leases), scope => ({ scope, level }))),
       ))
 
-  const guardBranch = Effect.fnUntraced(function*(branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) {
-    const reused = new Map<GuardedRoute, Context.Context<Services>>()
-    const reuse = <A>(at: Found, context: Context.Context<Services>, then: A) => {
-      reused.set(at, context)
-      return then
-    }
-    /** A guarded level's own scope, held by this attempt, under its parents'. Reused
-     * only under the same parent services: two concurrent attempts for a fresh match
-     * get independent scopes. */
-    const newlyOpened = new Set<GuardedRoute>()
-    const guardedUnder = (at: Found, parents: ReadonlyArray<Scope.Closeable>): Effect.Effect<ReadonlyArray<Scope.Closeable>> =>
-      Effect.gen(function*() {
-        const own = yield* Option.match(shownGuard(at, parents), {
-          onNone: () =>
-            Effect.gen(function*() {
-              const created = yield* Scope.make()
-              newlyOpened.add(at)
-              yield* Scope.addFinalizer(created, journal.write({ _tag: "ScopeChanged", route: at.route.id, action: "closed" }))
-              return created
-            }),
-          onSome: (shown) => Effect.sync(() => reuse(at, shown.context, shown.scope)),
-        })
-        yield* RcMap.get(branchRegistry, own).pipe(Scope.provide(attempt))
-        return [...parents, own]
-      })
-    /** The scopes a level's guards run under, its own last: its parents', and one
-     * of its own if it has guards. */
-    const scopesOf = (at: Found, parents: ReadonlyArray<Scope.Closeable>): Effect.Effect<ReadonlyArray<Scope.Closeable>> =>
-      // What a server's render already acquired for the first screen is used as it is.
-      Option.match(Option.filter(Option.flatMap(initialGuards, (given) => Option.fromUndefinedOr(given.get(at.route))), () => initial), {
-        onSome: (context) => Effect.sync(() => reuse(at, Context.merge(services, context), parents)),
-        onNone: () =>
-          Bool.match(at.route.guards.length > 0, {
-            onTrue: () => guardedUnder(at, parents),
-            onFalse: () => Effect.succeed(parents),
-          }),
-      })
-    yield* Effect.reduce(branch, (): ReadonlyArray<Scope.Closeable> => [], (parents, at) =>
-      Effect.tap(scopesOf(at, parents), (parents) => Effect.sync(() => branches.set(at, parents))))
-    const guardsStart = yield* Clock.currentTimeMillis
-    const outcome = yield* runGuards(branch, url, services, (at) => reused.get(at),
-      (at, context) => guarded.set(at, context),
-      (at) => branchesOf(at).at(-1),
-    ).pipe(Scope.provide(attempt))
-    const guardsMillis = Math.max(0, (yield* Clock.currentTimeMillis) - guardsStart)
+  /** Lease each scope as its guards are reached. A refusal or redirect ends the
+   * traversal before any children acquire a scope. */
+  const guardBranch = Effect.fn("Route.runGuards")(function*(branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) {
     const href = address(url)
-    const guardedLevels = branch.filter((at) => at.route.guards.length > 0)
-    if (guardedLevels.length > 0) {
-      let prevKeys = new Set<string>(Array.from(services.mapUnsafe.keys()))
-      for (const at of guardedLevels) {
-        const levelCtx = guarded.get(at)
-        const added = levelCtx !== undefined
-          ? Array.from(levelCtx.mapUnsafe.keys()).filter((k) => !prevKeys.has(k))
-          : []
-        if (levelCtx !== undefined) prevKeys = new Set<string>(Array.from(levelCtx.mapUnsafe.keys()))
-        const action = Bool.match(newlyOpened.has(at), { onTrue: () => "opened" as const, onFalse: () => "reused" as const })
-        yield* journal.write({
-          _tag: "ScopeChanged",
-          route: at.route.id,
-          action,
-          ...(action === "opened" ? { millis: guardsMillis } : {}),
-          ...(added.length > 0 ? { services: added } : {}),
-        })
-      }
-      if (outcome._tag === "Open") {
-        for (const at of guardedLevels) {
-          yield* journal.write({ _tag: "GuardEvaluated", route: at.route.id, href, outcome: reused.has(at) ? "reused" : "allow" })
-        }
-      } else if (outcome._tag === "Redirect") {
-        yield* journal.write({ _tag: "GuardEvaluated", route: outcome.at.id, href, outcome: "redirect", target: outcome.href })
-      } else {
-        yield* journal.write({ _tag: "GuardEvaluated", route: outcome.at.id, href, outcome: "refuse" })
-      }
+    const first = Option.filter(initialGuards, () => initial)
+    const step = (parent: Level, at: Found) => {
+      const reuse = (level: Level) => Effect.as(recording.reused(at.route.id, href, parent.context, level.context), level)
+      const open = Effect.fnUntraced(function*() {
+        const scope = yield* Scope.make()
+        yield* Scope.addFinalizer(scope, recording.closed(at.route.id))
+        yield* RcMap.get(branchRegistry, scope)
+        const context = yield* recording.opening(at.route.id, href, parent.context,
+          guardLevel(at, url, parent.context, scope))
+        return { context, leases: [...parent.leases, scope] }
+      })
+      const guarded = () => Option.match(shownGuard(at, parent.leases), {
+        onNone: open,
+        onSome: ({ scope, level }) => Effect.andThen(RcMap.get(branchRegistry, scope), reuse(level)),
+      })
+      // A server's render already acquired each level in the request's scope.
+      const provided = Option.flatMap(first, given => Option.fromUndefinedOr(given.get(at.route)))
+      const next = Option.match(provided, {
+        onSome: context => {
+          const level = { context: Context.merge(services, context), leases: parent.leases }
+          return Bool.match(at.route.guards.length > 0, { onTrue: () => reuse(level), onFalse: () => Effect.succeed(level) })
+        },
+        onNone: () => Bool.match(at.route.guards.length > 0, { onTrue: guarded, onFalse: () => Effect.succeed(parent) }),
+      })
+      return Effect.tap(next, level => Effect.sync(() => levels.set(at, level)))
     }
-    return outcome
+    return yield* Effect.reduce(branch, (): Level => ({ context: services, leases: [] }), step).pipe(
+      Effect.match({
+        onSuccess: ({ context }): GuardOutcome<Services> => ({ _tag: "Open", context }),
+        onFailure: stopped => stopped,
+      }),
+      Scope.provide(attempt),
+    )
   })
 
   const closing = (scope: Option.Option<Scope.Closeable>, exit: Exit.Exit<unknown, unknown>) =>
@@ -174,7 +140,7 @@ export const make = Effect.fnUntraced(function*<Services>(
     })
   }))
 
-  return { guarded, servicesFor, runLoad, branchesOf, borrow, guardBranch, mountBranches }
+  return { isGuarded, servicesFor, runLoad, branchesOf, borrow, guardBranch, mountBranches }
 })
 
 export type Branches<Services> = Effect.Success<ReturnType<typeof make<Services>>>
@@ -202,7 +168,7 @@ export const guarding = <Services>(branches: Branches<Services>) =>
   Layer.mergeAll(
     Layer.succeed(Guarding, {
       guardBranch: branches.guardBranch,
-      isGuarded: (at) => branches.guarded.has(at),
+      isGuarded: branches.isGuarded,
       branchesOf: branches.branchesOf,
       mountBranches: branches.mountBranches,
     }),

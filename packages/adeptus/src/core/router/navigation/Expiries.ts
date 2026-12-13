@@ -2,7 +2,7 @@ import { Boolean as Bool, Context, Effect, Layer, MutableRef, Option, PubSub } f
 import type { Expiration } from "../../journal/Operations"
 import { ExpiriesHeard } from "../resources/ExpiredKeys"
 import type { ExpiredBefore } from "../resources/ExpiredKeys"
-import { Refreshing } from "../resources/Refresh"
+import { Refresh, Refreshing } from "../resources/Refresh"
 import { Lifetimes } from "../session/Generations"
 import type { Found } from "../screen/State"
 
@@ -62,7 +62,7 @@ export const make = Effect.fnUntraced(function*() {
         const keys = new Set(expired)
         const batch = causes.splice(0)
         expired.clear()
-        return Effect.asVoid(Effect.forkIn(refreshBehind({ keys, force: true, batch }), generation().scope))
+        return Effect.asVoid(Effect.forkIn(refreshBehind(Refresh.Keys({ keys, force: true, batch })), generation().scope))
       },
     })),
   )

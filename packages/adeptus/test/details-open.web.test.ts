@@ -29,7 +29,7 @@ it("preserves user-opened <details> and focus inside it across hydration and in-
     const catalog = Route.define({
       id: "catalog",
       search: Schema.Struct({ min: Schema.optionalKey(Schema.String) }),
-      load: () => Route.query(query, {}),
+      query: () => Route.query(query, {}),
     })
     const app = WebRouter.define({
       router: routerOf([{ path: "/", route: catalog }]),
@@ -102,7 +102,7 @@ it("still respects explicit `open` transitions when the template declares `open`
     const route = Route.define({
       id: "controlled",
       search: Schema.Struct({ expanded: Schema.optionalKey(Schema.String) }),
-      load: ({ search }) => Route.query(query, { expanded: search.expanded ?? "no" }),
+      query: ({ search }) => Route.query(query, { expanded: search.expanded ?? "no" }),
     })
     const app = WebRouter.define({
       router: routerOf([{ path: "/", route }]),

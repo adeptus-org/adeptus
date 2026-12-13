@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, Match, Option, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Match, Option, Schema } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { afterEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from "vitest"
 import { Journal, Query, Route, Router } from "../src"
@@ -39,7 +39,7 @@ describe("query endpoints", () => {
     vi.stubGlobal("fetch", send)
     const detail = Route.define({
       id: "detail", params: Schema.Struct({ id: Schema.NumberFromString }),
-      load: ({ params }) => Route.query(Detail, { id: params.id }),
+      query: ({ params }) => Route.query(Detail, { id: params.id }),
     })
     const local = Route.define({ id: "local", load: () => Effect.succeed("local") })
     const routes = Route.tree([{ path: "/detail/:id", route: detail }, { path: "/local", route: local }])
@@ -144,6 +144,59 @@ describe("query endpoints", () => {
       expect(Option.isNone(store.peek(key))).toBe(true)
       expect(yield* Detail.get(args)).toBe("3")
     }).pipe(Effect.provide(Detail.toLayer(remote.fetch)), Effect.provide(layerMemory)))
+  })
+
+  it("keeps the server's no-store bound through a wrapped respond and a parent query", async () => {
+    const send = vi.fn(async () => Response.json("private", { headers: { "x-router-lifetime": "null" } }))
+    vi.stubGlobal("fetch", send)
+    const wrapped = Detail.toLayer((args, ctx) =>
+      remote.fetch(args, { ...ctx, respond: (response) => ctx.respond(response) }))
+    const summary = Query.define("transport/summary", {
+      args: { id: Schema.Number }, success: Schema.String, error: Schema.String, staleTime: "1 hour",
+      fetch: (args) => Detail.get(args).pipe(Effect.catchTag("InvalidQueryArgs", Effect.die)),
+    })
+    await Effect.runPromise(Effect.gen(function*() {
+      const store = yield* Store.Store
+      const args = { id: 7 }
+      expect(yield* summary.get(args)).toBe("private")
+      expect(Option.isNone(store.peek(yield* Detail.keyOfEffect(args)))).toBe(true)
+      expect(Option.isNone(store.peek(yield* summary.keyOfEffect(args)))).toBe(true)
+      expect(yield* summary.get(args)).toBe("private")
+      expect(send).toHaveBeenCalledTimes(2)
+    }).pipe(Effect.provide(wrapped), Effect.provide(layerMemory)))
+  })
+
+  it("isolates late remote restrictions from a newer attempt for the same key", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json("fresh", { headers: { "x-router-lifetime": '{"freshFor":30000,"usableFor":30000}' } }))
+      .mockResolvedValueOnce(Response.json("private", { headers: { "x-router-lifetime": "null" } })))
+    await Effect.runPromise(Effect.gen(function*() {
+      const args = { id: 7 }
+      const timed = Query.timedLoad(yield* Detail.keyOfEffect(args), Query.queryTiming(Detail.definition))
+      const entered = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const request = (respond: Query.Fetch["respond"]) => remote.fetch(args, {
+        signal: new AbortController().signal, cache: "default", respond: response => respond(response),
+      })
+      const first = yield* Effect.forkChild(timed.attempt((respond) =>
+        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)), Effect.andThen(request(respond)))))
+      yield* Deferred.await(entered)
+      expect(yield* timed.attempt(request)).toBe("fresh")
+      const policy = Option.getOrThrow(timed.freshness())
+      expect(policy.keep).toBe(true)
+      expect(policy.freshFor).toBeGreaterThan(0)
+      expect(policy.freshFor).toBeLessThanOrEqual(30000)
+      yield* Deferred.succeed(release, undefined)
+      expect(yield* Fiber.join(first)).toBe("private")
+      expect(Option.getOrThrow(timed.freshness())).toEqual(policy)
+    }))
+  })
+
+  it("accepts a plain HTTP callback when fetching directly without a Store", async () => {
+    expectTypeOf<Query.Fetch["respond"]>().toEqualTypeOf<(response: Response | Headers) => void>()
+    vi.stubGlobal("fetch", async () => Response.json("one shot", { headers: { "x-router-lifetime": "null" } }))
+    const direct = remote.fetch({ id: 7 }, { signal: new AbortController().signal, cache: "default", respond: vi.fn() })
+    expect(await Effect.runPromise(direct)).toBe("one shot")
   })
 
   it("isolates concurrent readers of the same key even when one disconnects", async () => {

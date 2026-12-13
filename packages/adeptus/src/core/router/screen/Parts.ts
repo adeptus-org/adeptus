@@ -75,4 +75,5 @@ export const loadedAgain: { readonly [S in Source]: boolean } = {
   "stale-cache": true,
   stored: true,
   persisted: true,
+  placeholder: true,
 }

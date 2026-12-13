@@ -36,13 +36,16 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
       })
       // What its own load brought must be of its own type, whatever the cache does with it.
       yield* fitting(name, options, data)
-      const heard = MutableRef.get(report)
-      const reads = Option.getOrElse(Option.map(heard, (report) => report.reads), (): ReadonlyMap<string, string> => new Map())
-      // What the attempt's response said, or the read's own word when it says nothing.
-      const freshness = Option.orElse(Option.flatMapNullishOr(heard, (report) => report.freshness), () => Option.fromNullishOr(options.freshness))
-      const said = Option.flatMap(freshness, (freshness) => freshness())
-      const inputs = Option.getOrUndefined(Option.flatMapNullishOr(heard, (report) => report.inputs))
-      const taken = yield* cache.commit(name, options, { data, from, retries, reads, inputs, said })
+      // All observations belong to the same attempt. Untimed loads can
+      // supply their own timing through the advanced Store API.
+      const observed = Option.match(MutableRef.get(report), {
+        onSome: ({ reads, inputs, freshness }) => ({ reads, inputs, said: freshness }),
+        onNone: () => ({
+          reads: new Map<string, string>(),
+          said: Option.flatMap(Option.fromUndefinedOr(options.freshness), (freshness) => freshness()),
+        }),
+      })
+      const taken = yield* cache.commit(name, options, { data, from, retries, ...observed })
       return yield* Option.match(taken, {
         onSome: Effect.succeed,
         onNone: () => Effect.flatMap(cache.begin(name, () => loads.loading(name)), (from) => attempt(name, options, from, retries + 1)),
@@ -56,15 +59,16 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
   const fromNetwork = Effect.fnUntraced(function*(name: DataKey, options: ReadOptions): Effect.fn.Return<VersionedRead, unknown> {
       const running = yield* loads.inFlight(name)
       const earlier = yield* BeforeRefresh
-      const joined = Option.filter(running, (fiber) => !Option.exists(earlier, (set) => set.has(fiber)) && (!options.force || cache.joinable(name)))
-      const fiber = yield* Option.match(joined, {
+      const joined = Option.filter(running, ({ fiber }) => !Option.exists(earlier, (set) => set.has(fiber)) && (!options.force || cache.joinable(name)))
+      const failureOwner = Option.fromUndefinedOr(options[cacheFailureOwner])
+      const producer = yield* Option.match(joined, {
         onSome: Effect.succeed,
         onNone: () => loads.start(name, cache.begin(name, () => loads.loading(name)), (from) => load(name, options, from), {
-          failureOwner: options[cacheFailureOwner],
-          onLoad: options.onLoad,
+          failureOwner,
+          onLoad: Option.fromUndefinedOr(options.onLoad),
         }),
       })
-      const result = yield* loads.await(name, fiber, options[cacheFailureOwner])
+      const result = yield* producer.await(failureOwner)
       // The load is shared: its answer may be of another read's type.
       const misfit = yield* Option.match(Option.fromNullishOr(options.schema), {
         onNone: () => Effect.succeedNone,

@@ -127,7 +127,7 @@ export const readsCount = (length: LengthOf): ReadServicesOf<typeof withDelivery
 // @ts-expect-error A resource's input still has to match the source schema.
 Route.query(LengthOf, { title: 42 }, { delivery: "hydrate-no-store" })
 // @ts-expect-error The initial delivery policy is restricted to deferred resources.
-Route.define({ id: "not-a-resource", load: () => Route.query(OwnerOfExtras, {}, { delivery: "client" }) })
+Route.define({ id: "not-a-resource", query: () => Route.query(OwnerOfExtras, {}, { delivery: "client" }) })
 
 // @ts-expect-error A policy must name a supported delivery mode.
 Route.query(OwnerOfExtras, {}, { delivery: "once" })
@@ -136,7 +136,7 @@ Route.query(OwnerOfExtras, {}, {})
 // @ts-expect-error A single literal cannot be combined with a second policy.
 Route.query(OwnerOfExtras, {}, { delivery: "client", hydrateNoStore: true })
 // @ts-expect-error Hydration consent only applies to deferred resources.
-Route.define({ id: "not-a-resource-either", load: () => Route.query(OwnerOfExtras, {}, { delivery: "hydrate-no-store" }) })
+Route.define({ id: "not-a-resource-either", query: () => Route.query(OwnerOfExtras, {}, { delivery: "hydrate-no-store" }) })
 
 // A runtime policy may still read on the server. Only a statically known
 // SSR opt-out can remove the service from the server's requirements.
@@ -145,7 +145,7 @@ export function checkDynamicDelivery(delivery: ResourceDelivery, owner: OwnerOfE
   const route = Route.define({ id: "dynamic-delivery", resources: () => ({ owner: resource }) })
   const required: ReadServicesOf<typeof route> = owner
   // @ts-expect-error A dynamic policy is also restricted to deferred resources.
-  Route.define({ id: "dynamic-loader", load: () => resource })
+  Route.define({ id: "dynamic-loader", query: () => resource })
   return required
 }
 
@@ -182,7 +182,7 @@ export const extrasResources: ResourcesOf<typeof withExtras>["length"]["_tag"] =
 Route.define({
   id: "persisted",
   params,
-  load: ({ params }) => Route.query(ItemById, { id: params.id }),
+  query: ({ params }) => Route.query(ItemById, { id: params.id }),
   resources: ({ data }) => ({ length: Route.query(LengthOf, { title: String(data) }) }),
   persist: true,
 })
@@ -536,20 +536,20 @@ class ItemById extends Query.Service<ItemById>()("types/ItemById", {
 }) {}
 export function checkRouteQuery() {
   // params is typed by the route's own schema, the arguments by the query's.
-  const read = Route.define({ id: "read", params, load: ({ params }) => Route.query(ItemById, { id: params.id }) })
+  const read = Route.define({ id: "read", params, query: ({ params }) => Route.query(ItemById, { id: params.id }) })
   const data: [DataOf<typeof read>] extends [typeof Item.Type] ? true : false = true
   const error: [ErrorOf<typeof read>] extends [QueryMissing] ? true : false = true
   const services: [ServicesOf<typeof read>] extends [ItemById] ? true : false = true
   // @ts-expect-error The route's params have no `misspelled`.
-  Route.define({ id: "misspelled", params, load: ({ params }) => Route.query(ItemById, { id: params.misspelled }) })
+  Route.define({ id: "misspelled", params, query: ({ params }) => Route.query(ItemById, { id: params.misspelled }) })
   // @ts-expect-error The query's args want a ProjectId, not any string.
-  Route.define({ id: "unbranded", params, load: ({ params }) => Route.query(ItemById, { id: String(params.id) }) })
+  Route.define({ id: "unbranded", params, query: ({ params }) => Route.query(ItemById, { id: String(params.id) }) })
   // @ts-expect-error The query's args have no `slug`.
-  Route.define({ id: "extra", params, load: ({ params }) => Route.query(ItemById, { id: params.id, slug: "x" }) })
+  Route.define({ id: "extra", params, query: ({ params }) => Route.query(ItemById, { id: params.id, slug: "x" }) })
   // @ts-expect-error The key is the query's entry.
-  Route.define({ id: "keyed", params, load: ({ params }) => Route.query(ItemById, { id: params.id }), key: () => "x" })
+  Route.define({ id: "keyed", params, query: ({ params }) => Route.query(ItemById, { id: params.id }), key: () => "x" })
   // @ts-expect-error How long it is fresh is the query's staleTime.
-  Route.define({ id: "timed", params, load: ({ params }) => Route.query(ItemById, { id: params.id }), staleTime: "1 second" })
+  Route.define({ id: "timed", params, query: ({ params }) => Route.query(ItemById, { id: params.id }), staleTime: "1 second" })
   return [data, error, services]
 }
 
@@ -557,7 +557,7 @@ const NamedItem = Query.define("types/named-item", { args: { id: Schema.Number }
 
 // Keep data, errors and services identical so the delivery policy alone decides assignability.
 const annotated: RouteQuery<string, never, never> = Route.query(NamedItem, { id: 1 })
-export const automaticLoad = Route.define({ id: "automatic-load", load: () => annotated })
+export const automaticLoad = Route.define({ id: "automatic-load", query: () => annotated })
 export const defaultDelivery: "auto" = annotated.delivery
 // @ts-expect-error An explicit RouteQuery annotation cannot erase the client policy to allow it in load.
 export const widenedQuery: RouteQuery<string, never, never> = Route.query(NamedItem, { id: 1 }, { delivery: "client" })
@@ -681,6 +681,6 @@ export function startWithCache(catalog: Layer.Layer<Catalog>, kv: Layer.Layer<Kv
 const movedItem = Route.define({
   id: "moved-item",
   guards: [Route.guard(Effect.as(Effect.orDie(NamedItem.get({ id: 1 })), Context.empty()))],
-  load: () => Route.query(NamedItem, { id: 1 }),
+  query: () => Route.query(NamedItem, { id: 1 }),
 })
 export const guardReadsAsksNothing: [ServicesOf<typeof movedItem>] extends [never] ? true : false = true

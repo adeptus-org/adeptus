@@ -25,7 +25,7 @@ const home = Route.define({ id: "home", load: () => Effect.succeed("shop home") 
 const product = Route.define({
   id: "product",
   params: sku,
-  load: ({ params }) => Route.query(Price, { sku: params.sku }),
+  query: ({ params }) => Route.query(Price, { sku: params.sku }),
   actions: ({ action }) => ({ buy: action({ run: ({ params }) => Effect.succeed(`bought ${params.sku}`) }) }),
 })
 const users = Route.define({

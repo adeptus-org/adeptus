@@ -38,7 +38,7 @@ const team = Route.define({
 const member = Route.define({
   id: "member",
   params: Schema.Struct({ team: Schema.String, name: Schema.String }),
-  load: ({ params }) => (counts.described++, Route.query(ByName, { name: params.name })),
+  query: ({ params }) => (counts.described++, Route.query(ByName, { name: params.name })),
 })
 const issue = Route.define({
   id: "issue",

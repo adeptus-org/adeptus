@@ -26,7 +26,7 @@ it("no-store holds over an explicit staleTime: not in memory, the history entry 
         respond(policy("no-store"))
         return "VALOR_QA_42"
       }) })
-    const route = Route.define({ id: "page", persist: true, load: () => Route.query(query, {}) })
+    const route = Route.define({ id: "page", persist: true, query: () => Route.query(query, {}) })
     const history = yield* Navigation.makeMemory(url)
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
       Effect.provideService(Navigation.Navigation, history.backend), Effect.provide(Store.ports(Caches.layer)))
@@ -62,7 +62,7 @@ it("the first screen drawn with the render's answer keeps its time to live in th
       respond(policy("max-age=60"))
       return ++reads.count
     }) })
-    const route = Route.define({ id: "page", persist: true, load: () => Route.query(query, {}) })
+    const route = Route.define({ id: "page", persist: true, query: () => Route.query(query, {}) })
     const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: {
       page: { views: { ready: Page.template(route, (p, ui) => ui.el("b", {}, String(p.data))) } },
     } })
@@ -88,7 +88,7 @@ it("the entry's copy expires counted from the read, not after its encoder", () =
       respond(limit)
       return 1
     }) })
-    const route = Route.define({ id: "page", persist: true, load: () => Route.query(query, {}) })
+    const route = Route.define({ id: "page", persist: true, query: () => Route.query(query, {}) })
     const history = yield* Navigation.makeMemory(url)
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
       Effect.provideService(Navigation.Navigation, history.backend))
@@ -115,7 +115,7 @@ it("an older encoder that ends after a later read writes nothing and draws nothi
       else respond(policy("no-store"))
       return count.reads
     }) })
-    const route = Route.define({ id: "page", persist: true, load: () => Route.query(query, {}) })
+    const route = Route.define({ id: "page", persist: true, query: () => Route.query(query, {}) })
     const history = yield* Navigation.makeMemory(url)
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
       Effect.provideService(Navigation.Navigation, history.backend))
@@ -139,7 +139,7 @@ it("a write the entry cannot keep takes the router's older copy away", () =>
       respond(policy("max-age=60"))
       return ++count.reads
     }) })
-    const route = Route.define({ id: "page", persist: true, load: () => Route.query(query, {}) })
+    const route = Route.define({ id: "page", persist: true, query: () => Route.query(query, {}) })
     const history = yield* Navigation.makeMemory(url)
     // As a browser over its quota: the second answer does not fit in the entry.
     const backend: typeof history.backend = {
@@ -170,7 +170,7 @@ it("a resource snapshot expires counted from the read before encoding the page",
     const detail = Query.define("qa/detail-ttl", { success: Schema.Number, fetch: () => Effect.succeed(7) })
     const key = yield* query.keyOfEffect({})
     const keyDetail = yield* detail.keyOfEffect({})
-    const route = Route.define({ id: "page", persist: true, load: () => Route.query(query, {}), resources: () => ({ detail: Route.query(detail, {}) }) })
+    const route = Route.define({ id: "page", persist: true, query: () => Route.query(query, {}), resources: () => ({ detail: Route.query(detail, {}) }) })
     const history = yield* Navigation.makeMemory(url)
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]), hydrate: { identity: "", receivedAt: start,
       initialData: [{ key, query: query.definition.name, value: 1, storable: true, lifetime: { freshFor: 60000, usableFor: null } }],

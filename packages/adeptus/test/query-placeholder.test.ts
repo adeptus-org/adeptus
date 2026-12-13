@@ -1,10 +1,11 @@
 // C17: Query.placeholder projects provisional client-only data from cached queries while
 // confirming in the background, never enters the cache, transitions to Failed if fetch
 // fails, and is never used during SSR.
-import { Deferred, Effect, Layer, Option, Schema } from "effect"
+import { Deferred, Effect, Layer, Option, Schema, Stream } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
+import { CommitWhen } from "../src/core/route/Schemas"
 import * as Caches from "../src/cache"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
@@ -42,11 +43,11 @@ it("commits immediately with placeholder data, does not cache it, and updates in
       fetch: () => Effect.andThen(Deferred.succeed(fetchStarted, undefined), Deferred.await(confirm)),
     })
 
-    const home = Route.define({ id: "home", load: () => Route.query(allCatalog, {}) })
+    const home = Route.define({ id: "home", query: () => Route.query(allCatalog, {}) })
     const collection = Route.define({
       id: "collection",
       params: Schema.Struct({ slug: Schema.String }),
-      load: ({ params }) => Route.query(byCollection, params),
+      query: ({ params }) => Route.query(byCollection, params),
     })
     const routes = Route.tree([
       { path: "/", route: home },
@@ -81,7 +82,7 @@ it("commits immediately with placeholder data, does not cache it, and updates in
     expect(Option.isSome(router.store.peek(collectionKey))).toBe(true)
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.ports(Caches.memory), Navigation.layerMemory("https://app.test/"), headless)))))
 
-it("transitions to Failed when background confirmation fails after showing placeholder", () =>
+it.each(CommitWhen.literals)("transitions to Failed when background confirmation fails after showing placeholder (%s)", (commit) =>
   Effect.runPromise(Effect.gen(function*() {
     const confirm = yield* Deferred.make<void>()
 
@@ -101,11 +102,12 @@ it("transitions to Failed when background confirmation fails after showing place
       fetch: ({ slug }) => Effect.andThen(Deferred.await(confirm), Effect.fail(new NotFound({ slug }))),
     })
 
-    const home = Route.define({ id: "home", load: () => Route.query(allCatalog, {}) })
+    const home = Route.define({ id: "home", query: () => Route.query(allCatalog, {}) })
     const collection = Route.define({
       id: "collection",
+      commit,
       params: Schema.Struct({ slug: Schema.String }),
-      load: ({ params }) => Route.query(byCollection, params),
+      query: ({ params }) => Route.query(byCollection, params),
     })
     const routes = Route.tree([
       { path: "/", route: home },
@@ -116,16 +118,50 @@ it("transitions to Failed when background confirmation fails after showing place
     yield* router.firstScreen
 
     yield* router.navigate("/collections/missing")
-    expect(router.snapshot().screen._tag).toBe("Ready")
+    yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.routeId === collection.id))
+    expect(router.snapshot().source).toBe("placeholder")
 
     // Confirm fails with NotFound -> screen transitions to Failed instead of keeping the placeholder.
     yield* Deferred.succeed(confirm, undefined)
-    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Failed"))
+    yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Failed"))
     const screen = router.snapshot().screen
     expect(screen._tag).toBe("Failed")
     if (screen._tag === "Failed" && screen.error._tag === "LoadFailed") {
       expect(screen.error.error).toBeInstanceOf(NotFound)
     }
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.ports(Caches.memory), Navigation.layerMemory("https://app.test/"), headless)))))
+
+it.each(CommitWhen.literals)("a layout whose placeholder fails confirmation shows its own error inside the confirmed ancestors (%s)", (commit) =>
+  Effect.runPromise(Effect.gen(function*() {
+    const started = yield* Deferred.make<void>()
+    const confirm = yield* Deferred.make<string, NotFound>()
+    const detail = Query.define("test/placeholder/layout", {
+      success: Schema.String,
+      error: NotFound,
+      placeholder: () => Option.some("provisional"),
+      fetch: () => Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(confirm)),
+    })
+    const home = Route.define({ id: "home", load: () => Effect.void })
+    const outer = Route.define({ id: "outer", load: () => Effect.succeed("confirmed") })
+    const inner = Route.define({ id: "inner", query: () => Route.query(detail, {}) })
+    const page = Route.define({ id: "page", commit, load: () => Effect.succeed("page") })
+    const routes = Route.tree([
+      { path: "/", route: home },
+      { path: "/catalog", layout: outer, children: [{ path: "detail", layout: inner, index: page }] },
+    ])
+    const router = yield* Router.make({ routes })
+    yield* router.firstScreen
+    yield* router.navigate("/catalog/detail")
+    yield* Deferred.await(started)
+    expect(router.snapshot().screen).toMatchObject({
+      _tag: "Ready", layouts: [{ data: "confirmed" }, { data: "provisional" }],
+    })
+    yield* Deferred.fail(confirm, new NotFound({ slug: "detail" }))
+    yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Failed"))
+    expect(router.snapshot().screen).toMatchObject({
+      _tag: "Failed", routeId: "inner", layouts: [{ routeId: "outer", data: "confirmed" }],
+      error: { _tag: "LoadFailed", routeId: "inner", error: { _tag: "NotFound", slug: "detail" } },
+    })
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.ports(Caches.memory), Navigation.layerMemory("https://app.test/"), headless)))))
 
 it("never uses placeholder during SSR: always awaits the authoritative fetch", async () => {
@@ -143,7 +179,7 @@ it("never uses placeholder during SSR: always awaits the authoritative fetch", a
   const collection = Route.define({
     id: "collection",
     params: Schema.Struct({ slug: Schema.String }),
-    load: ({ params }) => Route.query(byCollection, params),
+    query: ({ params }) => Route.query(byCollection, params),
   })
   const app = WebRouter.define({
     router: routerOf([{ path: "/collections/:slug", route: collection }]),

@@ -25,7 +25,7 @@ it("a query names every entry of it; a query with its arguments, that entry alon
     })
     const page = Route.define({
       id: "page",
-      load: () => Route.query(list, {}),
+      query: () => Route.query(list, {}),
       resources: () => ({ one: Route.query(detail, { id: 1 }), two: Route.query(detail, { id: 2 }) }),
       actions: ({ action }) => ({
         // One entry: the detail of 1.

@@ -92,7 +92,7 @@ export const generation = (now: () => number, retained: (key: string) => boolean
 
   const session: CacheSession = {
     lookup: (key, options) => Effect.as(checkReader(key, options), Lookup.Network()),
-    begin: (key, producing = () => readers.has(key)) => Effect.sync(() => {
+    begin: (key, producing) => Effect.sync(() => {
       const tick = MutableRef.incrementAndGet(ticks)
       begun.set(key, { tick, producing })
       return tick

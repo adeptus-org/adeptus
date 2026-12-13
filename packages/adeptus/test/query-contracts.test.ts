@@ -24,6 +24,10 @@ it("preserves the argument, error and service types at each query entry point", 
     }),
   })
   expectTypeOf(entry).toMatchTypeOf<Query.Any>()
+  expectTypeOf(entry.invalidate).parameters.toEqualTypeOf<[value: { readonly name: string }]>()
+  expectTypeOf(entry.invalidateAll).toMatchTypeOf<Effect.Effect<void, never, Store.Ports>>()
+  // @ts-expect-error Lifetime is owned by the fetcher and cannot be disabled by a caller.
+  Query.read(entry.definition, { name: "alice" }, () => Effect.succeed(0), { force: false, lends: false })
   const args = { name: "alice" }
   const raw = Effect.flatMap(entry.fetcher, (fetch) => fetch(args, options))
   expectTypeOf<Effect.Services<typeof raw>>().toEqualTypeOf<Database | Scope.Scope>()
@@ -115,7 +119,7 @@ it("claims a no-store hydration value before later writes can reach the mounted 
   Effect.runPromise(Effect.gen(function*() {
     const query = Query.define("test/contracts/once", { success: Schema.Number, fetch: () => Effect.succeed(99) })
     const key = yield* query.keyOfEffect({})
-    const routes = Route.tree([{ path: "/", route: Route.define({ id: "number", load: () => Route.query(query, {}) }) }])
+    const routes = Route.tree([{ path: "/", route: Route.define({ id: "number", query: () => Route.query(query, {}) }) }])
     const router = yield* Router.make({ routes, hydrate: {
       entries: [], identity: "", initialData: [{ key, query: query.definition.name, value: 5 }],
     } })
@@ -133,9 +137,9 @@ it("does not pass the layout's decoded no-store answer to an incompatible page u
     const numbers = Query.define(name, { success: Schema.Number, fetch: () => Effect.succeed(99) })
     const words = Query.define(name, { success: Schema.String, fetch: () => Effect.succeed("client") })
     const key = yield* numbers.keyOfEffect({})
-    const layout = Route.define({ id: "layout", load: () => Route.query(numbers, {}) })
+    const layout = Route.define({ id: "layout", query: () => Route.query(numbers, {}) })
     let resourcesCalled = false
-    const page = Route.define({ id: "page", load: () => Route.query(words, {}), resources: () => {
+    const page = Route.define({ id: "page", query: () => Route.query(words, {}), resources: () => {
       resourcesCalled = true
       return {}
     } })
@@ -153,7 +157,7 @@ it("refuses a history snapshot before seeding a key already owned by another cod
   Effect.runPromise(Effect.gen(function*() {
     const query = Query.define("test/contracts/seed", { success: Schema.Number, fetch: () => Effect.succeed(99) })
     const key = yield* query.keyOfEffect({})
-    const routes = Route.tree([{ path: "/", route: Route.define({ id: "number", persist: true, load: () => Route.query(query, {}) }) }])
+    const routes = Route.tree([{ path: "/", route: Route.define({ id: "number", persist: true, query: () => Route.query(query, {}) }) }])
     const store = yield* Store.Store
     yield* store.set(Store.key(key, Schema.String), "owned")
     const version = yield* store.version(key)

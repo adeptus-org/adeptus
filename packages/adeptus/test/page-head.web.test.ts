@@ -45,17 +45,17 @@ const productQ = Query.define("test/page-head/product", {
 
 const shop = Route.define({
   id: "shop",
-  load: () => Route.query(shellQ, {}),
+  query: () => Route.query(shellQ, {}),
   provides: [Theme.layer("dark")],
 })
 const home = Route.define({
   id: "home",
-  load: () => Route.query(shellQ, {}),
+  query: () => Route.query(shellQ, {}),
 })
 const product = Route.define({
   id: "product",
   params: Schema.Struct({ slug: Schema.String }),
-  load: ({ params }) => Route.query(productQ, params),
+  query: ({ params }) => Route.query(productQ, params),
 })
 
 const site = WebRouter.define({

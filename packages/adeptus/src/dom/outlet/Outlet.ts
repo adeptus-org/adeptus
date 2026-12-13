@@ -5,7 +5,6 @@ import type { ServerPayload } from "../../core/ServerPayload"
 import type { RouteId } from "../../core/Ids"
 import { recording, type Work } from "./OutletRecording"
 import { ScreenInspection } from "./ScreenInspection"
-import { rootsOf } from "../../core/route/Route"
 import type { AnyRoute, AsLayout, ErrorOf } from "../../core/route/Route"
 import type { Views } from "../DomView"
 import { lookupFor } from "../../screen/view/ViewRegistry"
@@ -17,7 +16,7 @@ import type { PageInfo } from "../../renderer/view/View"
 import type { ScreenShown } from "../view/ViewStatus"
 import { makeRouterServices } from "../view/RouterServices"
 import { toolsFor } from "../view/ViewTools"
-import { viewKeys } from "../../core/router/reads/Addresses"
+import { dataKeyOfMatch } from "../../core/cache/CacheKey"
 import type { Router } from "../../core/router/Router"
 import type { LayoutScreen, RouterState } from "../../core/router/screen/State"
 import { detached } from "../../core/effect/services"
@@ -72,7 +71,7 @@ export interface OutletOptions<E = unknown> extends Fallbacks<E> {
  * server's own, one per request, or the page's. Nothing of it reads the global scope.
  */
 export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L extends AnyRoute = never>(
-  router: Pick<Router<NoInfer<R> | AsLayout<L>>, "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "subscribe" | "link" | "snapshot" | "store" | "servicesOf" | "services">,
+  router: Pick<Router<NoInfer<R> | AsLayout<L>>, "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "subscribe" | "subscribeRenderer" | "link" | "snapshot" | "store" | "servicesOf" | "services" | typeof dataKeyOfMatch>,
   outlet: HTMLElement,
   views: Views<R>,
   options: OutletOptions<ErrorOf<NoInfer<R> | AsLayout<NoInfer<L>>>>,
@@ -89,7 +88,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     const run = yield* detached(FiberSet.makeRuntime<never>())
     /** A warning for the app's developer, through the app's `Logger`. */
     const warn = (message: string) => void run(Effect.logWarning(message))
-    const dataKey = viewKeys(rootsOf(router.tree))
+    const dataKey = router[dataKeyOfMatch]
     const reload = () => void run(router.reload)
     const builtin = makeRouterServices<Rt>(router, dom.base)
     const routerWithBuiltins = { ...router, services: Context.merge(builtin.context, router.services) }
@@ -194,7 +193,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
               standIn: false,
               node: renderer.mount(view, {
                 ...withChildSlot(tools(under.href, own), "outlet"),
-                dataKey: dataKey(layout, new URL(under.href, dom.base())),
+                dataKey: dataKey(layout),
                 params: layout.params,
                 search: layout.search,
                 data: layout.data,
@@ -418,7 +417,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     follow(router.snapshot())
     // Followed until the scope ends, and no longer by the time the document is emptied.
     yield* Effect.acquireRelease(
-      Effect.sync(() => router.subscribe(follow, { render: true })),
+      Effect.sync(() => router.subscribeRenderer(follow)),
       (stop) => Effect.sync(stop),
     )
 })

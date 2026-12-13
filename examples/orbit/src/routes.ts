@@ -10,7 +10,7 @@ export const monitor = Route.define({
   id: "monitor",
   search: Schema.Struct({ sat: Schema.optional(SatelliteId) }),
   // Selection only changes the pass feed. A stable page key keeps the camera and row state.
-  load: () => Route.query(Mission, {}),
+  query: () => Route.query(Mission, {}),
   persist: true,
   commit: "when-ready",
   resources: ({ search }) => ({ passes: Route.query(Passes, { id: search.sat ?? "aura" }) }),
@@ -29,7 +29,7 @@ export const streaming = Route.define({
     mode: Schema.optional(Scenario),
     run: Run,
   }),
-  load: () => Route.query(Mission, {}),
+  query: () => Route.query(Mission, {}),
   resources: ({ search }) => sensors({ mode: search.mode ?? "normal", run: search.run ?? "1" }),
 })
 export const regions = Route.define({
@@ -39,7 +39,7 @@ export const regions = Route.define({
     order: Schema.optional(Schema.Literals(["parent", "child", "fault"])),
     run: Run,
   }),
-  load: () => Route.query(Mission, {}),
+  query: () => Route.query(Mission, {}),
   resources: ({ search }) => {
     const mode = ({ parent: "normal", child: "reverse", fault: "fault" } as const)[search.order ?? "child"]
     const args = { mode, run: "r" + (search.run ?? "1") }

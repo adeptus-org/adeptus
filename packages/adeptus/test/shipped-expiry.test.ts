@@ -53,7 +53,7 @@ it("the hydrated page answers its tag on the first screen", () => Effect.runProm
     const familyTag = Query.tag("family")
     const count = Query.define("qa/count", { success: Schema.Number, tags: () => [familyTag], fetch: () => Effect.succeed(source.value) })
     const key = yield* count.keyOfEffect({})
-    const page = Route.define({ id: "page", load: () => Route.query(count, {}), actions: ({ action }) => ({
+    const page = Route.define({ id: "page", query: () => Route.query(count, {}), actions: ({ action }) => ({
       save: action({ run: () => Effect.sync(() => { source.value = 2 }), invalidates: () => [familyTag] })
     }) })
     const router = yield* Router.make({
@@ -75,7 +75,7 @@ it("revalidates a shipped resource whose reuse window ended before hydration", (
       return 2
     }) })
     const page = Route.define({
-      id: "page", load: () => Route.query(head, {}), resources: () => ({ detail: Route.query(detail, {}) }),
+      id: "page", query: () => Route.query(head, {}), resources: () => ({ detail: Route.query(detail, {}) }),
     })
     const router = yield* Router.make({
       routes: Route.tree([{ path: "/", route: page }]),

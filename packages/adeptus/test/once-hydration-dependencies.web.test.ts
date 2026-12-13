@@ -43,7 +43,7 @@ for (const exposure of ["private", "layout", "resource"] as const) {
       }),
     })
     const page = Route.define({
-      id: "product", load: () => Route.query(projected, {}),
+      id: "product", query: () => Route.query(projected, {}),
       ...(exposure === "resource" ? { resources: () => ({ information: Route.query(source, selected) }) } : {}),
     })
     const neutral = Query.define("once/projection/layout", {
@@ -51,7 +51,7 @@ for (const exposure of ["private", "layout", "resource"] as const) {
       staleTime: "1 hour", fetch: () => Effect.succeed({ price: 0, note: "Layout" }),
     })
     const layout = Route.define({
-      id: "layout", load: () => Route.query(exposure === "layout" ? source : neutral, exposure === "layout" ? selected : { id: "public-layout" }),
+      id: "layout", query: () => Route.query(exposure === "layout" ? source : neutral, exposure === "layout" ? selected : { id: "public-layout" }),
     })
     const away = Route.define({ id: "away", load: () => Effect.succeed("Away") })
     const site = WebRouter.define({

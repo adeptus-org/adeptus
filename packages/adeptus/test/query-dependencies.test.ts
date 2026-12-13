@@ -111,7 +111,7 @@ describe("what an entry was built from", () => {
     const page = Route.define({
       id: "p",
       params: Schema.Struct({ id: Schema.String }),
-      load: ({ params }) => Route.query(a.ProjectWithOwner, { id: params.id }),
+      query: ({ params }) => Route.query(a.ProjectWithOwner, { id: params.id }),
     })
     await run(a, Effect.gen(function*() {
       const memory = yield* Navigation.makeMemory("https://app.test/p/1")

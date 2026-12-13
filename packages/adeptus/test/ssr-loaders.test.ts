@@ -35,7 +35,7 @@ it("shares one decoded branch across guards, SSR, initial state and each client 
   const page = Route.define({
     id: "page", params: Schema.Struct({ id }),
     guards: [Route.guard(Effect.succeed(Context.empty()))],
-    load: () => Route.query(title, {}),
+    query: () => Route.query(title, {}),
   })
   const entries = [{ path: "/", layout, children: [{ path: ":id", route: page }] }] as const
   const tree = Route.tree(entries)
@@ -82,7 +82,7 @@ it("requires an explicit transport declaration and retains guard requirements", 
   const blockedParent = Route.tree([{ path: "/", layout: child, index: privateChild }])
   expectTypeOf<ReadServicesOfTree<typeof blockedParent>>().toBeNever()
   const query = Query.define("test/ssr-loaders/remote", { success: Schema.String, fetch: () => Effect.service(Reader) })
-  const remote = Route.define({ id: "remote", load: () => Route.query(query, {}) })
+  const remote = Route.define({ id: "remote", query: () => Route.query(query, {}) })
   expectTypeOf<ReadServicesOf<typeof remote>>().toEqualTypeOf<Reader>()
   // @ts-expect-error Failure transport requires an explicit SSR declaration.
   Route.define({ id: "bad", errorSchema: Schema.String, load: () => Effect.fail("private") })

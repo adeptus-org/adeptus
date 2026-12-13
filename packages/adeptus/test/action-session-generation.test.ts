@@ -34,7 +34,7 @@ const accountPage = (identity: SubscriptionRef.SubscriptionRef<string>) =>
 
 it("discards a deferred publication before it changes either run index", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const screens = yield* Screens.make([], new URL("https://app.test/")).pipe(Effect.provide(ScreenNames.layer))
+    const screens = yield* Screens.make(new URL("https://app.test/"), Option.none()).pipe(Effect.provide(ScreenNames.layer))
     const before = screens.now()
     const waiting = yield* Deferred.make<void>()
     const resume = yield* Deferred.make<void>()

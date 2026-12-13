@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Record as Rec, Ref, Schema, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Record as Rec, Ref, Result, Schema, Scope } from "effect"
 import { Navigation } from "../../Navigation"
 import { fromPorts } from "../../store/Store"
 import { ActionDefect, ActionFailed, ActionGuardFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
@@ -18,7 +18,7 @@ import { ActionRuns } from "./Runs"
 import { JournalWriter } from "../../journal/Writer"
 import { ChaosError, RouterChaos } from "../../inspector/Chaos"
 import { Lifetimes } from "../session/Generations"
-import { Refreshing } from "../resources/Refresh"
+import { Refresh, Refreshing } from "../resources/Refresh"
 import { KeysShown } from "../resources/KeysShown"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import type { ActionRunData, Found } from "../screen/State"
@@ -63,7 +63,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   /** After a save: what a server's render was still sending of the keys it made old is
    * older, and the screen loads again behind what it shows. */
   const refreshBehind = (expired: ReadonlySet<string>) => Effect.suspend(() =>
-    Effect.andThen(shipped.releaseExpired(visibleKeys()), refreshing.refreshBehind({ force: true, except: expired, batch: [] })))
+    Effect.andThen(shipped.releaseExpired(visibleKeys()), refreshing.refreshBehind(Refresh.AllExcept({ except: expired }))))
   const routes = rootsOf(deps.tree)
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()
@@ -84,13 +84,19 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   }
   // A form may target any action in this tree. A typed request additionally checks
   // the exact route descriptor before allowing the action's result and error out.
-  function actionAt(url: URL, intent: string): Effect.Effect<Option.Option<Selected<unknown, ActionErrorOf<Tree>, Services | Scope.Scope>>>
-  function actionAt<R extends Tree, K extends IntentOf<R>>(url: URL, intent: K, route: R): Effect.Effect<Option.Option<Selected<ActionResultOf<R, K>, ActionFailureOf<R, K>, Services | Scope.Scope>>>
-  function actionAt(url: URL, intent: string, route?: Tree): Effect.Effect<Option.Option<Selected<unknown, unknown, unknown>>> {
+  type ByAddress = { readonly _tag: "ByAddress" }
+  type ByRoute<R> = { readonly _tag: "ByRoute"; readonly route: R }
+  function actionAt(url: URL, intent: string, target: ByAddress): Effect.Effect<Option.Option<Selected<unknown, ActionErrorOf<Tree>, Services | Scope.Scope>>>
+  function actionAt<R extends Tree, K extends IntentOf<R>>(url: URL, intent: K, target: ByRoute<R>): Effect.Effect<Option.Option<Selected<ActionResultOf<R, K>, ActionFailureOf<R, K>, Services | Scope.Scope>>>
+  function actionAt(url: URL, intent: string, target: ByAddress | ByRoute<Tree>): Effect.Effect<Option.Option<Selected<unknown, unknown, unknown>>> {
+    const accepts = Matching.valueTags(target, {
+      ByAddress: () => (_at: Found) => true,
+      ByRoute: ({ route }) => (at: Found) => at.route.descriptor === route,
+    })
     return Effect.map(matchChain(routes, url), (chain) =>
       Option.flatMap(Option.flatMap(chain, branchOf), (branch) =>
         Arr.findLast(branch, (at, index) =>
-          Option.filter(Rec.get(at.route.actionsOf, intent), () => route === undefined || at.route.descriptor === route).pipe(
+          Option.filter(Rec.get(at.route.actionsOf, intent), () => accepts(at)).pipe(
             Option.map((action) => ({ at, action, branch: branch.slice(0, index + 1) })),
           ))))
   }
@@ -165,7 +171,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
      * gave over the app's services. */
     const run = (context: Context.Context<Services>) =>
       Effect.gen(function*() {
-        yield* Option.match(at.keyError, { onNone: () => Effect.void, onSome: ({ cause }) => fail(new ActionDefect({ intent, cause })) })
+        yield* Result.match(at.prepared, { onSuccess: () => Effect.void, onFailure: ({ cause }) => fail(new ActionDefect({ intent, cause })) })
         // The action's schema may be asynchronous, and needs no services.
         const prepared = yield* prepareFormAction(action, { url, intent, fields, params: at.params, search: at.search, formData }).pipe(
           Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message, issues: validationIssues(error.issue) }))),
@@ -287,9 +293,9 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     })
 
   const submit = (url: URL, intent: string, form: FormData, source: unknown) =>
-    run(url, intent, form, actionAt(url, intent), source)
+    run(url, intent, form, actionAt(url, intent, { _tag: "ByAddress" }), source)
   const act = <R extends Tree, K extends IntentOf<R>>(url: URL, intent: K, form: FormData, route: R) =>
-    run(url, intent, form, actionAt(url, intent, route), null)
+    run(url, intent, form, actionAt(url, intent, { _tag: "ByRoute", route }), null)
 
   return { hasAction, submit, act, runAction_ }
 })

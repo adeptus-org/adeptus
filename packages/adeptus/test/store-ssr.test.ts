@@ -30,8 +30,8 @@ it("time to live runs while the layout loads", async () => {
     success: Schema.String,
     fetch: () => Deferred.await(landed).pipe(Effect.andThen(Effect.sleep(1200)), Effect.as("layout")),
   })
-  const page = Route.define({ id: "page", load: () => Route.query(title, {}) })
-  const layout = Route.define({ id: "layout", load: () => Route.query(slower, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(title, {}) })
+  const layout = Route.define({ id: "layout", query: () => Route.query(slower, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: page }]),
     pages: {
@@ -98,8 +98,8 @@ it("the first document carries a resource that already ended", async () => {
     success: Schema.String,
     fetch: () => Deferred.await(ready).pipe(Effect.andThen(Effect.sleep(20)), Effect.as("layout")),
   })
-  const page = Route.define({ id: "page", load: () => Route.query(title, {}), resources: () => ({ detail: Route.query(detail, {}) }) })
-  const layout = Route.define({ id: "layout", load: () => Route.query(slower, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(title, {}), resources: () => ({ detail: Route.query(detail, {}) }) })
+  const layout = Route.define({ id: "layout", query: () => Route.query(slower, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: page }]),
     pages: {
@@ -117,7 +117,7 @@ it("the cache and requestLayer share one acquisition per request", async () => {
   const acquisitions: number[] = []
   const common = Layer.effectDiscard(Effect.sync(() => { acquisitions.push(1) }))
   const title = Query.define("qa/common", { success: Schema.String, fetch: () => Effect.succeed("ok") })
-  const page = Route.define({ id: "page", load: () => Route.query(title, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(title, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route: page }]),
     pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, p.data)) } } },

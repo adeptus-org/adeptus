@@ -1,6 +1,5 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, FiberSet, Iterable, Layer, Match as Matching, MutableRef, Option, Ref, Result, Scope, SubscriptionRef } from "effect"
-import { match } from "../../route/Route"
-import type { Chain, MountedRoute } from "../../route/Route"
+import type { Chain } from "../../route/Route"
 import type { NavigationId } from "../../Ids"
 import type { ScreenReason } from "../../journal/Event"
 import * as RouterTiming from "../../inspector/RouterTiming"
@@ -18,7 +17,7 @@ export type ScreenPatch = Partial<State> & Pick<State, "screen">
 
 /** The router's state and who draws it: the one SubscriptionRef it is kept in, and the
  * drawers called synchronously on each change. */
-export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRoute>, initialUrl: URL, prepared?: Option.Option<Chain>) {
+export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Option.Option<Chain>) {
   // Called synchronously on each change: a renderer that draws inside the commit
   // must find the screen drawn when it returns, which a Stream's subscriber, a
   // fiber, cannot do.
@@ -49,7 +48,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   // The router's state: one SubscriptionRef, the only place it is kept.
   const ref = yield* SubscriptionRef.make(freezeState({
     // The screen a document starts on, before anything of it is loaded.
-    screen: Option.match(prepared ? Option.map(prepared, chain => chain.page) : yield* match(routes, initialUrl), {
+    screen: Option.match(Option.map(prepared, chain => chain.page), {
       onNone: () => notFound(initialUrl),
       onSome: (found) => Matching.valueTags(found, {
         Decoded: (found): ScreenData => loading(initialUrl, found),
@@ -96,7 +95,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
    * changes (None: no change), draws what it made, and gives what the change says
    * besides. Read and written apart, two changes at once could each write over the
    * other's. */
-  const update = Effect.fnUntraced(function*<A>(change: (state: State) => readonly [A, Option.Option<State>], afterDraw?: (result: A) => Effect.Effect<void>) {
+  const update = Effect.fnUntraced(function*<A>(change: (state: State) => readonly [A, Option.Option<State>], afterDraw: Option.Option<(result: A) => Effect.Effect<void>>) {
     const [said, changed, retired] = yield* SubscriptionRef.modifySome(ref, (state) => {
       const [said, next] = change(state)
       // Another screen: its own owner, in the same step that makes it the state.
@@ -117,25 +116,28 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
     const drawn = yield* Bool.match(changed, { onTrue: () => drawNow, onFalse: () => Effect.succeed(nothingDrawn) })
     // A renderer failure does not roll back the published state: its resource
     // bindings must still start their deliveries before we propagate that failure.
-    yield* Option.match(Option.fromUndefinedOr(afterDraw), { onNone: () => Effect.void, onSome: (after) => after(said) })
+    yield* Option.match(afterDraw, { onNone: () => Effect.void, onSome: (after) => after(said) })
     yield* Effect.forEach(drawn.observers, (error) => Effect.logError("Router observer failed", error), { discard: true })
     yield* Option.match(drawn.render, { onNone: () => Effect.void, onSome: (cause) => Effect.failCause(cause) })
     return said
   })
-  const modify = <A>(change: (state: State) => Changed<A>, afterDraw?: (result: A) => Effect.Effect<void>) =>
+  const patchState = <A>(change: (state: State) => Changed<A>, afterDraw: Option.Option<(result: A) => Effect.Effect<void>>) =>
     update((state) => {
       const [said, patch] = change(state)
       return [said, Option.map(patch, (patch) => ({ ...state, ...patch }))]
     }, afterDraw)
 
+  const modify = <A>(change: (state: State) => Changed<A>, afterDraw: (result: A) => Effect.Effect<void>) =>
+    patchState(change, Option.some(afterDraw))
+
   const publishFailure = (patch: Partial<State> & Pick<FailedNavigationState, "linkFailure">) =>
-    update((state) => {
+    update<FailedNavigationState>((state) => {
       const publication = { ...state, ...patch }
       return [publication, Option.some(publication)]
-    })
+    }, Option.none())
 
   const publishWith = (change: (state: State) => Option.Option<Partial<State>>) =>
-    modify((state): Changed<void> => [undefined, change(state)])
+    patchState<void>((state): Changed<void> => [undefined, change(state)], Option.none())
   // Inspect only changes that passed the publisher's ownership checks, while
   // the previous screen and its replacement are known in the same atomic step.
   const { screen: observer } = yield* RouterTiming.make
@@ -162,4 +164,4 @@ export type Screens = Effect.Success<ReturnType<typeof make>>
  * `Router.make` builds it, nothing outside the package provides it. */
 export class ScreenState extends Context.Service<ScreenState, Screens>()("adeptus/router/ScreenState") {}
 
-export const layer = (routes: ReadonlyArray<MountedRoute>, initialUrl: URL, prepared?: Option.Option<Chain>) => Layer.effect(ScreenState, make(routes, initialUrl, prepared))
+export const layer = (initialUrl: URL, prepared: Option.Option<Chain>) => Layer.effect(ScreenState, make(initialUrl, prepared))

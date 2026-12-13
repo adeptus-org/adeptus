@@ -1,7 +1,7 @@
-import { Clock, Effect, Option, Schema } from "effect"
+import { Clock, Effect, Option, Ref, Schema } from "effect"
 import { Lifetime, remainingAt } from "../cache/CacheContract"
-import { directivesOf, Seconds } from "../cache/Freshness"
-import type { Fetch } from "./Types"
+import { combined, directivesOf, Seconds } from "../cache/Freshness"
+import { markNoStore, NoStoreSeen, QueryAttempt } from "./ReadPolicy"
 
 /** The server's Store and HTTP caches have separate reuse policies. The former
  * sends a relative lifetime, or JSON null for a result nobody may retain. */
@@ -12,13 +12,13 @@ const decodeAge = Schema.decodeUnknownOption(Seconds)
 
 /** Charge elapsed request time and intermediary Age once, without assuming that
  * the two clocks agree. Even an intermediary can tighten the policy to no-store. */
-export const restrictLifetime = Effect.fnUntraced(function*(respond: Fetch["respond"], headers: Headers, started: bigint) {
+export const restrictLifetime = Effect.fnUntraced(function*(headers: Headers, started: bigint) {
   const lifetime = yield* decodeLifetime(headers.get(lifetimeHeader))
   const age = Option.getOrElse(decodeAge(headers.get("age")), () => 0) * 1000
   const elapsed = Number((yield* Clock.currentTimeNanos) - started) / 1_000_000 + age
   const reusable = Option.filter(Option.fromNullOr(lifetime), () =>
     !directivesOf(headers.get("cache-control") ?? "").has("no-store"))
-  respond.restrict?.(Option.match(reusable, {
+  const limit = Option.match(reusable, {
     onNone: () => ({ freshFor: 0, staleFor: 0, keep: false }),
     onSome: (limit) => {
       const { freshFor, usableFor } = remainingAt(limit, 0, elapsed)
@@ -28,5 +28,12 @@ export const restrictLifetime = Effect.fnUntraced(function*(respond: Fetch["resp
       })
       return { freshFor, staleFor, keep: true }
     },
-  }))
+  })
+  yield* Effect.when(Effect.map(NoStoreSeen, markNoStore), Effect.succeed(!limit.keep))
+  // Direct calls still validate the transport contract. Only a timed read
+  // has a Store entry whose lifetime needs to be bounded.
+  yield* Option.match(yield* Effect.serviceOption(QueryAttempt), {
+    onNone: () => Effect.void,
+    onSome: ({ remote }) => Ref.update(remote, (prior) => combined(prior, Option.some(limit))),
+  })
 })

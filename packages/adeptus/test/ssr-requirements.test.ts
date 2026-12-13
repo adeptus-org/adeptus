@@ -13,7 +13,7 @@ import { testCache } from "./support/defaults"
 import { headless } from "./support/headless"
 
 class Headline extends Query.Service<Headline>()("ssr-requirements/Headline", { success: Schema.String }) {}
-const page = Route.define({ id: "home", load: () => Route.query(Headline, {}) })
+const page = Route.define({ id: "home", query: () => Route.query(Headline, {}) })
 const site = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { home: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } })
 
 /** A request Layer built over the request's own store and history: it says which it got. */
@@ -48,7 +48,7 @@ class Reader extends Context.Service<Reader, string>()("ssr-requirements/Reader"
 // A route whose action writes through a service only the browser has.
 const editable = Route.define({
   id: "editable",
-  load: () => Route.query(Headline, {}),
+  query: () => Route.query(Headline, {}),
   actions: ({ action }) => ({ save: action({ run: () => Effect.flatMap(Writes, (writes) => writes.save) }) }),
 })
 const drawing = served(ServerRouter.handler(WebRouter.define({ router: routerOf([{ path: "/", route: editable }]), pages: { editable: { views: { ready: ({ document, data }) => document.createTextNode(data) } } } }), { cache: testCache,

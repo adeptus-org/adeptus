@@ -56,7 +56,7 @@ it("a no-store response opted into route.persist is absent from the browser entr
   class Account extends Query.Service<Account>()("review/Account", { success: Schema.String }) {
     static readonly layer = this.toLayer((_, { respond }) => Effect.sync(() => { respond(new Headers({ "cache-control": "no-store" })); return secret }))
   }
-  const route = Route.define({ id: "account", persist: true, load: () => Route.query(Account, {}) })
+  const route = Route.define({ id: "account", persist: true, query: () => Route.query(Account, {}) })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
   const memory = yield* Navigation.makeMemory("https://app.test/")
   const cache = yield* Caches.make
@@ -135,7 +135,7 @@ it("on a cold reload, a resource found only in durable storage is also revalidat
   yield* previousTab.read(Detail.keyOf({})!, { ...readOptions, load: Effect.succeed("old resource"), schema: Schema.String })
   const page = Route.define({
     id: "feed", persist: true,
-    load: () => Route.query(Feed, {}),
+    query: () => Route.query(Feed, {}),
     resources: () => ({ detail: Route.query(Detail, {}) }),
   })
   const memory = yield* Navigation.makeMemory("https://app.test/feed", { activation: "reload" })

@@ -119,9 +119,9 @@ it("keeps the layout, and its key, while its pages change", () =>
 class Title extends Query.Service<Title>()("tree/Title", { args: { id: Schema.String }, success: Schema.String }) {
   static readonly layer = this.toLayer(({ id }) => Effect.succeed(`title ${id}`))
 }
-const titled = Route.define({ id: "titled", params, load: ({ params }) => Route.query(Title, { id: params.id }) })
-const titledIndex = Route.define({ id: "titled-index", params, load: ({ params }) => Route.query(Title, { id: params.id }) })
-const titledEdit = Route.define({ id: "titled-edit", params, load: ({ params }) => Route.query(Title, { id: params.id }) })
+const titled = Route.define({ id: "titled", params, query: ({ params }) => Route.query(Title, { id: params.id }) })
+const titledIndex = Route.define({ id: "titled-index", params, query: ({ params }) => Route.query(Title, { id: params.id }) })
+const titledEdit = Route.define({ id: "titled-edit", params, query: ({ params }) => Route.query(Title, { id: params.id }) })
 
 /** The pages of the apps below: the index draws a link to the editor, as its app mounts it. */
 const linkingPages = {

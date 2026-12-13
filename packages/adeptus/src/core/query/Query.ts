@@ -1,8 +1,10 @@
 import { argumentCodec } from "./Arguments"
-import { Boolean as Bool, Context, Duration, Effect, Fiber, FiberSet, Layer, Match, Option, Predicate, Ref, Schema, Tracer } from "effect"
+import { Boolean as Bool, Context, Duration, Effect, Fiber, FiberSet, Layer, Match, Option, Schema, Tracer } from "effect"
 import { Scope } from "effect"
+import { constTrue } from "effect/Function"
 import { entryKey, keyOf, tagOf } from "./Key"
-import { Reads, queryTiming, revalidating, shorterLifetime, timedLoad } from "./Timing"
+import { fresh, fromLayer, fromReader, inFetchSpan, readEntry, type ReadOwner } from "./Read"
+export { read, checkedFailure, QueryContractMismatch } from "./Read"
 export { entryKey, keyOf, tagOf } from "./Key"
 export { QueryTag, tag } from "./Tag"
 export type { ParameterizedTag } from "./Tag"
@@ -12,9 +14,7 @@ import type { FreshnessMode } from "../cache/Freshness"
 import type { ArgsSchema, Defined, Definition, Fetch, Fetcher, NoServices, Placeholder, Query } from "./Types"
 export type { Any, ArgsSchema, Defined, Definition, Fetch, Fetcher, Metadata, NoServices, Placeholder, PlaceholderPeek, Query, Source } from "./Types"
 import { QueryLayerClosed } from "../errors"
-import { fromPorts, remainingAt } from "../store/Store"
-import { inputsOfRead } from "../cache/CacheContract"
-import { cacheOwner } from "../cache/CacheKey"
+import { fromPorts } from "../store/Store"
 import { Cache } from "../cache/CachePort"
 import { Loads } from "../loads/Loads"
 
@@ -40,119 +40,9 @@ export type { Endpoint } from "./QueryEndpoint"
  * }
  * ```
  *
- * A route reads one with `load: ({ params }) => Route.query(ProjectById, { id: params.id })`;
+ * A route reads one with `query: ({ params }) => Route.query(ProjectById, { id: params.id })`;
  * any other code with `ProjectById.get({ id })`, and makes it old with `invalidate`.
  */
-
-/** A stored fetch continues its reader's trace; a direct, untraced invocation starts its own. */
-const inFetchSpan = <A, E, R>(job: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Effect.serviceOption(Tracer.ParentSpan), Option.match({
-    onNone: () => Effect.withSpan(job, "Query.fetch"),
-    onSome: (span) => Effect.withParentSpan(job, span),
-  }))
-
-/** Reads an entry through the store, with a fetcher and what a fetch is handed: what
- * `get` does, and the router for a route that reads a query. */
-export const read = Effect.fnUntraced(function*<Args, A, E, R>(
-  definition: Definition<Args, A, E>,
-  args: NoInfer<Args>,
-  fetcher: Fetcher<NoInfer<Args>, NoInfer<A>, NoInfer<E>, R>,
-  options: {
-    readonly force: boolean
-    /** get waits for a second read when the first only found a stale candidate. */
-    readonly freshOnly?: boolean
-    readonly signal?: AbortSignal
-    readonly cache?: RequestCache
-    /** Whether a load this read starts runs on this read's services (a query made with
-     * `define`), which it then lends until the load ends. */
-    readonly lends?: boolean
-  } = { force: false },
-) {
-    const store = yield* fromPorts
-    const key = yield* entryKey(definition, args)
-    const reads = yield* Reads
-    const timed = timedLoad(key, queryTiming(definition))
-    // The reader's services, for a fetch that reads them where it is read (`define`):
-    // what the types asked the read for. Without its Scope and its span: the load runs
-    // in one of its own, and goes on for the other readers if this one leaves.
-    const services = Context.omit(Tracer.ParentSpan)(yield* Effect.context<Exclude<R, Scope.Scope>>())
-    // A load this read starts runs with this read's services, which the read's own
-    // scope may release (a Layer it was provided). It lends them to the fiber that
-    // runs that load: a read that leaves waits for that fiber to end before it goes,
-    // its every attempt (one made old in flight starts again in it) and its
-    // finalizers included, also when the store has since given the key to another
-    // load or the session has moved to another store. What the load uses is released
-    // after its last use, and the readers that joined it get its answer. A read that
-    // only joined a load lends nothing, and leaves at once.
-    // The store tells this read of the fiber as it starts it, before anything can
-    // interrupt the read in between.
-    const borrowers = new Set<Fiber.Fiber<unknown, unknown>>()
-    const got = yield* Effect.onInterrupt(store.read(key, {
-      staleMillis: definition.staleMillis,
-      force: options.force,
-      schema: definition.success,
-      [cacheOwner]: definition.success.ast,
-      freshness: timed.freshness,
-      tags: () => [tagOf(definition.name), ...definition.tags(args)],
-      // The fetch's own signal, aborted when the fetch ends or is interrupted. A query
-      // built from others (its fetcher `get`s them) is told when they change. Each
-      // attempt is timed by its own response: one the store drops and loads again
-      // leaves nothing of what it said.
-      onLoad: (fiber) => borrowers.add(fiber),
-      load: timed.attempt((respond) =>
-        Effect.flatMap(Effect.abortSignal, (own) =>
-          fetcher(args, {
-            signal: AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]),
-            cache: options.cache ?? revalidating(options.force || store.knows(key)),
-            respond,
-          })).pipe(
-          Effect.scoped,
-          inFetchSpan,
-          Effect.updateContext((own: Context.Context<never>) => Context.merge(services, own)),
-        )),
-    }).pipe(Effect.catch((error) => checkedFailure(definition, error))), () => Effect.when(Effect.forEach(borrowers, (fiber) => Fiber.await(fiber), { discard: true }), Effect.sync(() => options.lends !== false)))
-    // Told to a load that listens: which entry it read, and whether it may be kept.
-    if (Option.isSome(reads) && (!options.freshOnly || got.source === "network" || got.source === "cache")) {
-      // A legacy adapter may return a value without its revision. Even an
-      // equal value can have been rewritten. Watch for future changes using
-      // the current stamp, while bounding the parent's reuse window to zero.
-      const version = got.version ?? (yield* store.version(key))
-      yield* Ref.update(reads.value, (seen) => {
-        // A result that used two revisions of a child must retry. Keeping the
-        // first revision detects that change when the parent commits.
-        const previous = seen.get(key)
-        return new Map(seen).set(key, {
-          keep: (previous?.keep ?? true) && got.storable,
-          stamped: previous?.stamped !== false && got.version !== undefined,
-          version: previous?.version ?? version,
-          inputs: [...new Set([...(previous?.inputs ?? []), ...inputsOfRead(got)])],
-          lifetime: Option.match(Option.fromUndefinedOr(previous), {
-            onNone: () => got.lifetime,
-            onSome: (previous) => shorterLifetime(remainingAt(previous.lifetime, previous.at, got.at), got.lifetime),
-          }),
-          at: got.at,
-        })
-      })
-    }
-    const data = yield* Schema.decodeUnknownEffect(Schema.toType(definition.success))(got.data).pipe(
-      Effect.catch((issue) => Effect.die(new QueryContractMismatch({ query: definition.name, channel: "success", issue: issue.message }))),
-    )
-    return { ...got, data }
-  })
-
-/** A shared cache entry has a different contract than the query that read it. */
-export class QueryContractMismatch extends Schema.TaggedError<QueryContractMismatch>()("QueryContractMismatch", {
-  query: Schema.String,
-  channel: Schema.Literals(["success", "error"]),
-  issue: Schema.String,
-}) {}
-
-/** A reader may join another producer's load. Only its own declared error can leave this boundary. */
-export const checkedFailure = <E>(definition: { readonly name: string; readonly error: Schema.Codec<E, unknown> }, error: unknown) =>
-  Schema.decodeUnknownEffect(Schema.toType(definition.error))(error).pipe(
-    Effect.catch((issue) => Effect.die(new QueryContractMismatch({ query: definition.name, channel: "error", issue: issue.message }))),
-    Effect.flatMap(Effect.fail),
-  )
 
 /** The options every query takes, besides how it fetches. */
 interface Options<Args, Success extends NoServices, Error> {
@@ -197,7 +87,7 @@ const definitionOf = <Args extends NoServices | Readonly<Record<PropertyKey, NoS
 const operations = <Args, A, E, Acquire, Run>(
   definition: Definition<Args, A, E>,
   fetcher: Effect.Effect<Fetcher<NoInfer<Args>, NoInfer<A>, NoInfer<E>, Run>, never, Acquire>,
-  lends: boolean,
+  owner: ReadOwner,
 ) => ({
   definition,
   args: definition.args,
@@ -206,23 +96,19 @@ const operations = <Args, A, E, Acquire, Run>(
   fetcher,
   get: Effect.fnUntraced(function*(value: Args) {
     const fetch = yield* fetcher
-    const got = yield* read(definition, value, fetch, { force: false, lends, freshOnly: true })
+    const got = yield* readEntry(definition, value, fetch, { force: false, owner, accepts: fresh })
     // Held past its time (or from the storage): a screen draws it and loads behind
     // it, but `get` answers what is fresh, so it waits for that load.
-    return yield* Bool.match(got.source === "network" || got.source === "cache", {
+    return yield* Bool.match(fresh(got.source), {
       onTrue: () => Effect.succeed(got.data),
-      onFalse: () => Effect.map(read(definition, value, fetch, { force: true, lends }), (again) => again.data),
+      onFalse: () => Effect.map(readEntry(definition, value, fetch, { force: true, owner, accepts: constTrue }), (again) => again.data),
     })
   }),
-  invalidate: Effect.fnUntraced(function*(value?: Args) {
-    const store = yield* fromPorts
-    // Without arguments, every entry of the query: they all answer to its tag.
-    const target = yield* Option.match(Option.liftPredicate(value, Predicate.isNotUndefined), {
-      onNone: () => Effect.succeed(tagOf(definition.name)),
-      onSome: (given) => entryKey(definition, given),
-    })
-    yield* store.expire([target])
+  invalidate: Effect.fnUntraced(function*(value: Args) {
+    const key = yield* entryKey(definition, value)
+    yield* (yield* fromPorts).expire([key])
   }),
+  invalidateAll: Effect.flatMap(fromPorts, store => store.expire([tagOf(definition.name)])),
   keyOfEffect: (value: Args) => entryKey(definition, value),
   keyOf: (value: Args) => keyOf(definition, value),
 })
@@ -266,7 +152,7 @@ export const define = <
   },
 ): Defined<Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"], R> => ({
   name,
-  ...operations(definitionOf(name, options), Effect.succeed(options.fetch), true),
+  ...operations(definitionOf(name, options), Effect.succeed(options.fetch), fromReader),
 })
 
 /**
@@ -308,7 +194,7 @@ export const Service = <Self>() =>
   const Base = Context.Service<Self, Bound>()(name)
   // Its fetcher is its Layer's, which awaits the fetches under way before it releases
   // what it acquired: a read lends nothing.
-  const ops = operations(definition, Effect.service(Base), false)
+  const ops = operations(definition, Effect.service(Base), fromLayer)
   class QueryClass extends Base {
     static readonly definition = definition
     static readonly args = definition.args
@@ -368,6 +254,7 @@ export const Service = <Self>() =>
     static readonly fetcher = ops.fetcher
     static readonly get = ops.get
     static readonly invalidate = ops.invalidate
+    static readonly invalidateAll = ops.invalidateAll
     static readonly keyOfEffect = ops.keyOfEffect
     static readonly keyOf = ops.keyOf
   }

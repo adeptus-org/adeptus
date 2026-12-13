@@ -210,7 +210,7 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     const key = Effect.runSync(Query.entryKey(streamQuery.definition, { id: "ssr" }))
     const page = Route.define({
       id: "page",
-      load: () => Route.query(streamQuery, { id: "ssr" }),
+      query: () => Route.query(streamQuery, { id: "ssr" }),
     })
     const tree = Route.tree([{ path: "/", route: page }])
 
@@ -289,6 +289,37 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
 
     const encoded = JSON.parse(JSON.stringify(Schema.encodeSync(codec)(failEnded!)))
     expect(Schema.decodeUnknownSync(codec)(encoded)).toEqual(failEnded)
+  })
+
+  it("times each level of a guarded branch separately in ScopeChanged", async () => {
+    class Parent extends Context.Service<Parent, number>()("diag/Parent") {}
+    class Child extends Context.Service<Child, number>()("diag/Child") {}
+    const layout = Route.define({ id: "parent", provides: [Layer.effect(Parent, Effect.as(Effect.sleep("15 millis"), 1))] })
+    const child = Route.define({ id: "child", provides: [Layer.effect(Child, Effect.as(Effect.sleep("7 millis"), 2))] })
+    const page = Route.define({ id: "page", load: () => Effect.succeed("ready") })
+    const routes = Route.tree([{ path: "/", layout, children: [{ path: "child", layout: child, index: page }] }])
+    const journal = Effect.runSync(Journal.make())
+    await withServices(journal, Effect.gen(function*() {
+      const first = yield* Effect.forkScoped(Effect.flatMap(Router.make({ routes }), router => router.firstScreen)
+        .pipe(Effect.provide(Navigation.layerMemory("https://app.test/child"))))
+      yield* TestClock.adjust("25 millis")
+      yield* Fiber.join(first)
+    }))
+    const opened = Effect.runSync(journal.events).flatMap(event =>
+      event._tag === "ScopeChanged" && event.action === "opened" ? [[event.route, event.millis]] : [])
+    expect(opened).toEqual([["parent", 15], ["child", 7]])
+  })
+
+  it("does not record a child scope when a parent guard refuses the branch", async () => {
+    const layout = Route.define({ id: "parent", guards: [Route.guard(Effect.fail("denied"))] })
+    const page = Route.define({ id: "child", guards: [Route.guard(Effect.succeed(Context.empty()))], load: () => Effect.void })
+    const routes = Route.tree([{ path: "/", layout, index: page }])
+    const journal = Effect.runSync(Journal.make())
+    await withServices(journal, Effect.flatMap(Router.make({ routes }), router => router.firstScreen)
+      .pipe(Effect.provide(Navigation.layerMemory("https://app.test/"))))
+    const events = Effect.runSync(journal.events)
+    expect(events.filter(event => event._tag === "GuardEvaluated")).toMatchObject([{ route: "parent", outcome: "refuse" }])
+    expect(events.filter(event => event._tag === "ScopeChanged" && event.route === "child")).toEqual([])
   })
 
   it("records Layer build timing and provided service keys on ScopeChanged", async () => {

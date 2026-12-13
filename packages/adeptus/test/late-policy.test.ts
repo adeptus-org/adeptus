@@ -1,4 +1,4 @@
-import { Deferred, Effect, Schema, SchemaGetter } from "effect"
+import { Deferred, Effect, Schema, SchemaGetter, SchemaIssue } from "effect"
 import { expect, it } from "vitest"
 import { Query, ResourceDelivery, Route } from "../src"
 import { LateEntry, ServerPayload, ServerRouter } from "../src/server"
@@ -29,10 +29,42 @@ it("accepts only the three delivery modes and normalizes the default", () => {
   expect(Route.query(title, {}, { delivery: "auto" }).delivery).toBe("auto")
 })
 
+it.each(["auto", "client"] as const)("prepares each %s resource only on its reading side", async (delivery) => {
+  let encodes = 0
+  let fetches = 0
+  const term = Schema.String.pipe(Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform(value => value),
+    encode: SchemaGetter.transformEffect(value => Effect.suspend(() => {
+      encodes++
+      return encodes === 3 ? Effect.fail(new SchemaIssue.InvalidValue({ message: "unexpected re-encoding" })) : Effect.succeed(value)
+    })),
+  }))
+  const detail = Query.define("policies/detail", {
+    args: { term }, success: Schema.String,
+    fetch: () => Effect.sync(() => {
+      fetches++
+      return "detail-from-server"
+    }),
+  })
+  const route = Route.define({
+    id: "report", query: () => Route.query(title, {}),
+    resources: () => ({ detail: Route.query(detail, { term: "ok" }, { delivery }) }),
+  })
+  const ready = Page.template(route, (page, ui) => ui.el("div", {}, ui.stream(page.resources.detail, branches)))
+  const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { report: { views: { ready } } } })
+  const handle = served(ServerRouter.handler(app, { cache: memoryCache }), shell)
+  const response = await Effect.runPromise(Effect.provide(handle(request()), headless))
+  const html = await response.text()
+  expect(response.status).toBe(200)
+  expect({ encodes, fetches, shipped: html.includes("detail-from-server") }).toEqual(
+    delivery === "client" ? { encodes: 0, fetches: 0, shipped: false } : { encodes: 1, fetches: 1, shipped: true },
+  )
+})
+
 it("finishes the document with a loading region without starting, requiring or reserving the client service", async () => {
   class Local extends Query.Service<Local>()("policies/local", { success: Schema.String }) {}
   const route = Route.define({
-    id: "client", load: () => Route.query(title, {}),
+    id: "client", query: () => Route.query(title, {}),
     resources: () => ({ local: Route.query(Local, {}, { delivery: "client" }) }),
   })
   const ready = Page.template(route, (page, ui) => ui.el("div", {}, ui.stream(page.resources.local, branches)))
@@ -62,7 +94,7 @@ it("releases a mixed key without its value while unrelated work is still pending
     success: Schema.String, fetch: () => Effect.as(Deferred.await(gate), "unrelated"),
   })
   const route = Route.define({
-    id: "mixed", load: () => Route.query(title, {}),
+    id: "mixed", query: () => Route.query(title, {}),
     resources: () => ({
       explicitlyAllowed: Route.query(privateRead, {}, { delivery: "hydrate-no-store" }),
       ordinary: Route.query(privateRead, {}, { delivery: "auto" }),
@@ -115,7 +147,7 @@ it("reports codec failure separately even for a no-store resource with explicit 
     }),
   })
   const route = Route.define({
-    id: "broken", load: () => Route.query(title, {}),
+    id: "broken", query: () => Route.query(title, {}),
     resources: () => ({ value: Route.query(restricted, {}, { delivery: "hydrate-no-store" }) }),
   })
   const ready = Page.template(route, (page, ui) => ui.el("div", {}, ui.stream(page.resources.value, branches)))

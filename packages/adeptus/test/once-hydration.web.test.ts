@@ -33,7 +33,7 @@ const productQ = Query.define("once/dom/product", {
 const product = Route.define({
   id: "product",
   params: Schema.Struct({ slug: Schema.String }),
-  load: ({ params }) => Route.query(productQ, params),
+  query: ({ params }) => Route.query(productQ, params),
 })
 const app = WebRouter.define({
   router: routerOf([{ path: "/p/:slug", route: product }]),

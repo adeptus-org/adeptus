@@ -6,7 +6,7 @@ import type { Definition } from "../core/route/FormAction"
 import { validateRoutes } from "../core/route/Nodes"
 import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, runGuards } from "../core/route/Route"
 import { intentOf } from "../core/route/Actions"
-import type { ActionFields, AnyRoute, DecodedMatch, FormContract, FormFields, GivenAt, GivesOf, GuardServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
+import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, GuardServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
 import { runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
 import type { Ports } from "../core/store/Store"
@@ -14,7 +14,7 @@ import { escapeAttribute, escapeText } from "../renderer/Html"
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
 interface GuardedAddress {
-  readonly match: DecodedMatch
+  readonly match: DecodedAddress
   readonly context: Context.Context<never>
   readonly formData: FormData
   readonly request: Request
@@ -190,7 +190,7 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
     if (binding === undefined) return problem("Unknown action", 404)
     const context = yield* Effect.context<GuardServicesOf<Routes> | R | Scope.Scope | Ports>()
     // A layout action inherits the same guards and services as its enhanced submission.
-    const guarded = yield* runGuards(branch.slice(0, branch.indexOf(at) + 1), url, context)
+    const { outcome: guarded } = yield* runGuards(branch.slice(0, branch.indexOf(at) + 1), url, context)
     const enhanced = listed(Accept, request.headers.get("accept")).includes(actionMediaType)
     return yield* Match.valueTags(guarded, {
       Redirect: ({ href }) => Effect.succeed(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(href, request) })),

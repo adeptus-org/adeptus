@@ -1,8 +1,6 @@
 import { Effect, Match, Option, Predicate, Schema } from "effect"
 import type { Scope } from "effect"
-import { constVoid } from "effect/Function"
 import type { InvalidQueryArgs } from "../errors"
-import type { ResourceState } from "../ResourceState"
 import * as Query from "./Query"
 import type { QueryTag } from "./Tag"
 import type { Cache } from "../cache/CachePort"
@@ -16,7 +14,7 @@ export type ResourceDelivery = typeof ResourceDelivery.Type
 
 /**
  * A route's data read from a query: the query and the arguments one address asks it
- * with. What a route's `load` may return: the key, the freshness and the tags are then
+ * with. What a route's `query` returns: the key, the freshness and the tags are then
  * the query's, never the route's.
  */
 export interface QueryBinding<A, E, R> {
@@ -50,24 +48,8 @@ export type AnyRouteQuery = QueryBinding<unknown, unknown, unknown>
 export const readsOnServer = (query: AnyRouteQuery) => query.delivery !== "client"
 export const allowsNoStore = (query: AnyRouteQuery) => query.delivery === "hydrate-no-store"
 
-// Keep the exact query selected for this published state, including its codecs and
-// arguments. A later render may reuse a template or the route may rebind the name.
-type Shown = ResourceState<unknown, unknown>
-const boundQueries = new WeakMap<Shown, AnyRouteQuery>()
-const freezeError = Match.type<Shown>().pipe(
-  Match.tag("Failed", ({ error }) => Object.freeze(error)),
-  Match.orElse(constVoid),
-)
-export const boundResource = (query: AnyRouteQuery, state: Shown): Shown => {
-  // Freeze only the router's tags and fields. The application's payload keeps its own contract.
-  freezeError(state)
-  boundQueries.set(state, query)
-  return Object.freeze(state)
-}
-export const queryOfResource = (state: Shown) => boundQueries.get(state)
-
 /**
- * The data of a route, read from a query: `load: ({ params }) => Route.query(ProjectById, { id: params.id })`.
+ * The data of a route, read from a query: `query: ({ params }) => Route.query(ProjectById, { id: params.id })`.
  * Its context types `params` and `search` with the route's own schemas, and the
  * arguments are checked against the query's `args` schema. Building it runs nothing:
  * the router reads which entry an address needs before any load, and reads it through
@@ -96,7 +78,7 @@ export function query<Args, A, E, Acquire, Run>(
     tags: () => source.definition.tags(args),
     placeholder: (peek) => Option.flatMap(Option.fromUndefinedOr(source.definition.placeholder), placeholder => placeholder({ args, peek })),
     fetch: (options) => Effect.flatMap(source.fetcher, (fetcher) => fetcher(args, options)),
-    read: () => Effect.flatMap(source.fetcher, (fetcher) => Query.read(source.definition, args, fetcher, { force: false, lends: true })),
+    read: () => Effect.flatMap(source.fetcher, (fetcher) => Query.read(source.definition, args, fetcher)),
   }
 }
 
@@ -109,7 +91,7 @@ export const isRouteQuery = (value: unknown): value is AnyRouteQuery =>
  * entry; or a typed `QueryTag` (`Query.tag(...)`). Plain strings are refused so a typo
  * never fails silently.
  */
-export type Invalidated = QueryTag | AnyRouteQuery | { readonly definition: Query.Metadata; readonly invalidate: (args?: never) => unknown }
+export type Invalidated = QueryTag | AnyRouteQuery | Pick<Query.Any, "definition" | "invalidateAll">
 
 /** The key or the tag an action named: what the store is told is old. */
 export const invalidatedName = (named: Invalidated): Effect.Effect<string, InvalidQueryArgs> =>

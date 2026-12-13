@@ -1,4 +1,6 @@
-import { Context, MutableRef, Option } from "effect"
+import { Context, MutableRef, Option, type Ref } from "effect"
+import type { Lifetime } from "../cache/CacheContract"
+import type { Freshness } from "../cache/Freshness"
 
 /**
  * Where the reads of a scope say they saw a response nobody may keep (`no-store`):
@@ -13,3 +15,22 @@ export const NoStoreSeen = Context.Reference<Option.Option<MutableRef.MutableRef
 export const markNoStore = (seen: Option.Option<MutableRef.MutableRef<boolean>>) => {
   for (const flag of Option.toArray(seen)) MutableRef.set(flag, true)
 }
+
+/** What a load read of one entry: whether it may be kept, its version then, and the
+ * time its answer had left when it was read. */
+export interface Read {
+  /** The inputs observed by this very response, possibly through other queries. */
+  readonly inputs: ReadonlyArray<string>
+  readonly keep: boolean
+  readonly version: string
+  readonly lifetime: Lifetime
+  /** When `lifetime` was told, by this machine's clock. */
+  readonly at: number
+}
+
+/** Every timed invocation provides fresh collectors. Child fetches inherit them
+ * until a nested Store read starts its own attempt. Direct calls have no Store. */
+export class QueryAttempt extends Context.Service<QueryAttempt, {
+  readonly reads: Ref.Ref<ReadonlyMap<string, Read>>
+  readonly remote: Ref.Ref<Option.Option<Freshness>>
+}>()("adeptus/QueryAttempt") {}

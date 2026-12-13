@@ -1,7 +1,7 @@
-import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Fiber, FiberMap, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
+import { Boolean as Bool, Context, Deferred, Effect, Exit, Fiber, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
 import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
-import { IncompatibleLoadFailure } from "../cache/CacheContract"
+import * as Producers from "./Producers"
 
 // The loads in flight, by key: one per key, shared by every reader of it, going on
 // when its readers stop waiting, and ended with the session that started it.
@@ -10,9 +10,9 @@ import { IncompatibleLoadFailure } from "../cache/CacheContract"
 export interface Starting {
   /** Its failure is typed by this reader's schema: a reader with another owner does
    * not take it as its own (`IncompatibleLoadFailure`). */
-  readonly failureOwner?: object | undefined
+  readonly failureOwner: Option.Option<object>
   /** Told of the fiber the load runs in as it starts, before anything else can happen. */
-  readonly onLoad?: ((fiber: Fiber.Fiber<unknown, unknown>) => void) | undefined
+  readonly onLoad: Option.Option<(fiber: Fiber.Fiber<unknown, unknown>) => void>
 }
 
 /** A refresh can only share work that began after the change it is refreshing. */
@@ -23,7 +23,7 @@ export const BeforeRefresh = Context.Reference<Option.Option<WeakSet<Fiber.Fiber
 /** The loads of one session. */
 export interface LoadSession {
   /** The load of the key in flight, if one is. */
-  readonly inFlight: (key: DataKey) => Effect.Effect<Option.Option<Fiber.Fiber<Landed, unknown>>>
+  readonly inFlight: (key: DataKey) => Effect.Effect<Option.Option<Producers.Producer>>
   /** Whether a load of the key is in flight, as it is now. */
   readonly loading: (key: DataKey) => boolean
   /** How many loads run now, those replaced still ending included. */
@@ -32,10 +32,7 @@ export interface LoadSession {
   readonly pending: () => WeakSet<Fiber.Fiber<unknown, unknown>>
   /** Starts the load of a key, in place of one in flight: `begin` runs first, in the
    * same step that makes the load the key's, and its result is the load's input. */
-  readonly start: <A>(key: DataKey, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) => Effect.Effect<Fiber.Fiber<Landed, unknown>>
-  /** Waits for a key's load. One replaced by a forced read is followed to the load
-   * that replaced it. */
-  readonly await: (key: DataKey, fiber: Fiber.Fiber<Landed, unknown>, failureOwner: object | undefined) => Effect.Effect<Landed, unknown>
+  readonly start: <A>(key: DataKey, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) => Effect.Effect<Producers.Producer>
   /** Ends every load in flight, and waits for each to end, its finalizers included:
    * again, until none is left, also one a load's finalizer started as it ended. */
   readonly interruptAll: Effect.Effect<void>
@@ -43,8 +40,7 @@ export interface LoadSession {
 
 /** The loads of one session, for as long as the scope lasts: closing it ends them. */
 export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.gen(function*() {
-  const loads = yield* FiberMap.make<DataKey, Landed, unknown>()
-  const failureOwners = new WeakMap<Fiber.Fiber<Landed, unknown>, object>()
+  const scope = yield* Scope.Scope
   // Every load still running, also one another load of its key replaced, which the
   // map no longer names but may still be running its finalizers. The set lets go of
   // each as it ends.
@@ -53,6 +49,9 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
   // finalizer reading another key, say, is ended too, at once: else the finalizer
   // that waits for it would wait for ever, and the load ending with it.
   const endingLoads = MutableRef.make(0)
+  const accepting = () => scope.state._tag !== "Closed" && MutableRef.get(endingLoads) === 0
+  const live = () => Bool.match(scope.state._tag === "Closed", { onTrue: () => [], onFalse: () => running })
+  const producers = Producers.make(accepting)
 
   const start = Effect.fnUntraced(
     function*<A>(key: DataKey, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) {
@@ -60,46 +59,35 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
       const begun = yield* begin
       // The loader can wake another fiber as its very first instruction. Publish
       // ownership before running user code, so that fiber can already interrupt it.
-      const fiber = yield* FiberMap.run(loads, key, Effect.andThen(Deferred.await(registered), run(begun)))
-      for (const owner of Option.toArray(Option.fromNullishOr(starting.failureOwner))) failureOwners.set(fiber, owner)
-      FiberSet.addUnsafe(running, fiber)
-      starting.onLoad?.(fiber)
-      yield* Effect.when(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.sync(() => MutableRef.get(endingLoads) > 0))
+      const fiber = yield* FiberSet.run(running, Effect.andThen(Deferred.await(registered), () => run(begun)))
+      const producer = producers.install(key, fiber, starting.failureOwner)
+      // A failed registration must leave neither a running loader nor a key
+      // waiting forever for a gate its caller will never open.
+      yield* Option.match(starting.onLoad, {
+        onNone: () => Effect.void,
+        onSome: (register) => Effect.sync(() => register(fiber)).pipe(Effect.onError(() => Fiber.interrupt(fiber))),
+      })
+      // A cleanup can start its own load. Let it enter with the borrowed
+      // services still alive, then interrupt it so the cleanup can finish.
+      yield* Effect.when(Effect.forkIn(Fiber.interrupt(fiber), scope), Effect.sync(() => !accepting()))
       yield* Deferred.succeed(registered, undefined)
-      return fiber
+      return producer
     },
     Effect.uninterruptible,
   )
 
-  const awaitLoad = (key: DataKey, fiber: Fiber.Fiber<Landed, unknown>, failureOwner: object | undefined): Effect.Effect<Landed, unknown> =>
-    Effect.flatMap(Fiber.await(fiber), (exit) =>
-      Bool.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
-        onFalse: () =>
-          Bool.match(failureOwner !== undefined && failureOwners.get(fiber) !== failureOwner, {
-            onTrue: () => Effect.catch(exit, () => Effect.die(new IncompatibleLoadFailure({ key }))),
-            onFalse: () => exit,
-          }),
-        onTrue: () =>
-          Effect.flatMap(FiberMap.get(loads, key), (next) =>
-            Option.match(Option.filter(next, (other) => other !== fiber), {
-              onNone: () => exit,
-              onSome: (other) => awaitLoad(key, other, failureOwner),
-            })),
-      }))
-
   const endAll: Effect.Effect<void> = Effect.suspend(() =>
-    Bool.match(Iterable.isEmpty(running), {
+    Bool.match(Iterable.isEmpty(live()), {
       onTrue: () => Effect.void,
       onFalse: () => Effect.andThen(FiberSet.clear(running), endAll),
     }))
 
   return {
-    inFlight: (key) => FiberMap.get(loads, key),
-    loading: (key) => FiberMap.hasUnsafe(loads, key),
-    size: () => Iterable.size(running),
-    pending: () => new WeakSet(running),
+    inFlight: (key) => Effect.sync(() => producers.get(key)),
+    loading: producers.has,
+    size: () => Iterable.size(live()),
+    pending: () => new WeakSet(live()),
     start,
-    await: awaitLoad,
     interruptAll: Effect.acquireUseRelease(
       Effect.sync(() => MutableRef.update(endingLoads, (n) => n + 1)),
       () => endAll,

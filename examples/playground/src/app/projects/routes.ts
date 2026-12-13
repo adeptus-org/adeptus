@@ -29,7 +29,7 @@ export const project = Route.define({
   // by the route's schema and `{ id }` by the query's `args`; the router infers
   // Project and ProjectFailure from the query. No key, no staleTime and no tags here:
   // they are the query's.
-  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
 
   // What the page's forms send. <form method="post"> with <button name="intent"
   // value="favorite">: the router runs this instead of navigating.
@@ -70,7 +70,7 @@ export const renameForm = FormAction.define({
 export const projectEdit = Route.define({
   id: "project-edit",
   params: projectParams,
-  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
   persist: true,
   onLoadError: (error) => error.presentation,
   actions: ({ action }) => ({
@@ -90,7 +90,7 @@ export const projectEdit = Route.define({
 export const projectOwner = Route.define({
   id: "project-owner",
   params: projectParams,
-  load: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
+  query: ({ params }) => Route.query(ProjectWithOwner, { id: params.id }),
   onLoadError: (error) => error.presentation,
 })
 
@@ -103,6 +103,6 @@ export const projectOwner = Route.define({
 export const projectLayout = Route.define({
   id: "project-layout",
   params: projectParams,
-  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
   onLoadError: (error) => error.presentation,
 })

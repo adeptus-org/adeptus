@@ -56,7 +56,7 @@ class ProjectDetail extends Query.Service<ProjectDetail>()("test/composite/Proje
 const detail = Route.define({
   id: "detail",
   params: Schema.Struct({ id: Schema.String }),
-  load: ({ params }) => Route.query(ProjectDetail, { id: params.id }),
+  query: ({ params }) => Route.query(ProjectDetail, { id: params.id }),
 })
 const routes = [{ path: "/projects/:id", route: detail }] as const
 const app = WebRouter.define({ router: routerOf(routes), pages: { detail: { views: { ready: (props) => props.document.createTextNode(`${props.data.title} by ${props.data.owner}`) } } } })

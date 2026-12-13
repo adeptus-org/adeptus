@@ -2,7 +2,7 @@ import { Boolean as Bool, Effect, Fiber, Result, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
 import type { Timing } from "../../inspector/RouterTiming"
 import type { ViewUnavailable } from "../../errors"
-import type { CacheRead } from "../../store/Store"
+import type { BranchAnswer } from "../reads/Shapes"
 import type { ChainLoaded } from "../reads/BranchReads"
 import type { Drawing } from "./Drawing"
 import type { Found, OriginErrorData } from "./State"
@@ -22,7 +22,7 @@ export interface Views {
 
 /** What a navigation draws: the page's data with its views, or the level that failed
  * and why (its load, or views that could not be had). */
-export type Drawable = Result.Result<CacheRead, { readonly at: Found; readonly error: OriginErrorData }>
+export type Drawable = Result.Result<BranchAnswer, { readonly at: Found; readonly error: OriginErrorData }>
 
 /** A view's failure, once it is known; never, if it is had. */
 export const failureOf = (prepared: Prepared): Effect.Effect<ViewUnavailable> =>

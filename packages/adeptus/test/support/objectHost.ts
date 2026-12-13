@@ -3,9 +3,10 @@
 // small as a test needs: it reads the router and the views table the same way the
 // DOM's outlet does (the screen's state, `lookupFor`, each route's slots).
 import { Context, Effect, Option } from "effect"
-import { hrefIn, rootsOf } from "../../src/core/route/Route"
+import { hrefIn } from "../../src/core/route/Route"
 import type { AnyRoute, RouteTree } from "../../src/core/route/Route"
-import { viewKeys } from "../../src/core/router/reads/Addresses"
+import { dataKeyOfMatch } from "../../src/core/cache/CacheKey"
+import type { ViewKey } from "../../src/core/router/reads/Addresses"
 import type { RouterState } from "../../src/core/router/screen/State"
 import { pageInfoOf } from "../../src/renderer/view/View"
 import type { Host, View, ViewTools } from "../../src/renderer/view/View"
@@ -44,10 +45,10 @@ const drawn = <P extends ObjectTools>(view: View<P>, props: P): ObjectNode =>
 
 /** The screen the router shows, drawn by this host: each layout around its page. */
 export const objectOutlet = <R extends AnyRoute>(
-  router: { readonly tree: RouteTree<R>; readonly snapshot: () => RouterState<R> },
+  router: { readonly tree: RouteTree<R>; readonly snapshot: () => RouterState<R>; readonly [dataKeyOfMatch]: ViewKey },
   views: Views<R, ObjectTools>,
 ) => Effect.map(lookupFor(router.tree, views), (lookup) => {
-  const dataKey = viewKeys(rootsOf(router.tree))
+  const dataKey = router[dataKeyOfMatch]
   const tools = (href: string, child: ObjectNode): ObjectTools => ({
     url: new URL(href, "https://host.test/"),
     signal: new AbortController().signal,
@@ -67,12 +68,11 @@ export const objectOutlet = <R extends AnyRoute>(
   return (): ObjectNode => {
     const screen = router.snapshot().screen
     if (screen._tag !== "Ready") return node(screen._tag.toLowerCase())
-    const url = new URL(screen.href, "https://host.test/")
     const page = Option.match(Option.flatMap(ready(screen.routeId), (slot) => slot.now()), {
       onNone: () => nothing,
       onSome: (view) => drawn(view, {
         ...tools(screen.href, nothing),
-        dataKey: dataKey(screen, url), params: screen.params, search: screen.search,
+        dataKey: dataKey(screen), params: screen.params, search: screen.search,
         data: screen.data, resources: screen.resources, services: Context.empty(), under: pageInfoOf(screen), onUpdate: () => undefined,
       }),
     })
@@ -82,7 +82,7 @@ export const objectOutlet = <R extends AnyRoute>(
         onNone: () => inside,
         onSome: (view) => drawn(view, {
           ...tools(screen.href, inside),
-          dataKey: dataKey(layout, url), params: layout.params, search: layout.search,
+          dataKey: dataKey(layout), params: layout.params, search: layout.search,
           data: layout.data, resources: layout.resources, services: Context.empty(), under: pageInfoOf(screen), onUpdate: () => undefined,
         }),
       }), page)

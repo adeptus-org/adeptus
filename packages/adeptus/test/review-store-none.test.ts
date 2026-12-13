@@ -62,7 +62,7 @@ it("A4 invalidar la hija refresca al padre visible", () => run(Effect.gen(functi
   const server = { value: 1 }
   const leaf = Query.define("qa/leaf", { success: Schema.Number, fetch: () => Effect.sync(() => server.value) })
   const parent = Query.define("qa/parent", { success: Schema.Number, fetch: () => Effect.orDie(leaf.get({})) })
-  const page = Route.define({ id: "page", load: () => Route.query(parent, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(parent, {}) })
   const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
   yield* router.firstScreen
   server.value = 2
@@ -179,7 +179,7 @@ it("pins the metadata of a late commit to the session that began the load", () =
   Effect.gen(function*() {
     const cache = yield* Cache.Cache
     const previous = cache.current()
-    const from = yield* previous.begin("item")
+    const from = yield* previous.begin("item", () => true)
     yield* cache.rotate("next")
     yield* previous.commit("item", {
       load: Effect.succeed(1), tags: () => ["previous"], staleMillis: 0, force: false,

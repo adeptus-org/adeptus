@@ -24,7 +24,7 @@ const accountQ = Query.define("retention/once/account", {
       return { name: "from the network" }
     }),
 })
-const account = Route.define({ id: "account", load: () => Route.query(accountQ, {}) })
+const account = Route.define({ id: "account", query: () => Route.query(accountQ, {}) })
 const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
 const routes = Route.tree([{ path: "/account", route: account }, { path: "/other", route: other }])
 

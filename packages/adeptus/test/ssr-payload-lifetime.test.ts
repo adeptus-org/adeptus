@@ -6,7 +6,7 @@ import { Store } from "../src/advanced"
 import { Lifetime } from "../src/core/cache/CacheContract"
 import { ViewRenderer } from "../src/renderer"
 import { renderer } from "../src/renderer/template"
-import { ServerPayload, ServerRouter } from "../src/server"
+import { InitialDatum, ServerPayload, ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { memoryCache } from "./support/defaults"
 import { payloadText } from "./support/html"
@@ -18,12 +18,24 @@ const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))
 const request = () => new Request("https://app.test/")
 
+it("accepts a lifetime only with an explicit storable first-screen answer", () => {
+  const raw = { key: "product", query: "product", value: 12, observes: { keys: ["price"] } }
+  const lifetime = { freshFor: 0, usableFor: null }
+  const accepts = Schema.is(InitialDatum)
+  expect(accepts(raw)).toBe(true)
+  expect(accepts({ ...raw, storable: true, lifetime, becameStale: true })).toBe(true)
+  expect(accepts({ ...raw, storable: true })).toBe(false)
+  expect(accepts({ ...raw, lifetime })).toBe(false)
+  expect(accepts({ ...raw, becameStale: true })).toBe(false)
+  expect(accepts({ ...raw, storable: false, lifetime })).toBe(false)
+})
+
 it.each([["none", Store.none], ["memory", memoryCache]] as const)("charges time spent drawing the document to its TTL (%s)", async (_, cache) => {
   const q = Query.define("document/value", { success: Schema.Number, fetch: (_, { respond }) => Effect.sync(() => {
     respond(new Headers({ "cache-control": "max-age=1, must-revalidate" }))
     return 42
   }) })
-  const page = Route.define({ id: "page", load: () => Route.query(q, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(q, {}) })
   const app = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: {
     page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, String(p.data))) } },
   } })
@@ -42,8 +54,8 @@ it.each(["max-age=0, must-revalidate", "no-store"])("honors each reader's policy
     respond(new Headers({ "cache-control": headers.shift() ?? policy }))
     return 42
   }) })
-  const layout = Route.define({ id: "layout", load: () => Route.query(q, {}) })
-  const page = Route.define({ id: "page", load: () => Route.query(q, {}) })
+  const layout = Route.define({ id: "layout", query: () => Route.query(q, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(q, {}) })
   const app = WebRouter.define({ router: routerOf([{ path: "/", layout, index: page }]), pages: {
     layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("main", { "data-router-outlet": "" })) } },
     page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, String(p.data))) } },
@@ -63,7 +75,7 @@ it("round-trips infinite freshness (and load-free layouts) through JSON without 
     staleTime: Duration.infinity,
     fetch: () => Effect.succeed("evergreen"),
   })
-  const page = Route.define({ id: "page", load: () => Route.query(q, {}) })
+  const page = Route.define({ id: "page", query: () => Route.query(q, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: page }]),
     pages: {

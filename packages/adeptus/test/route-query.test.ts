@@ -75,7 +75,7 @@ const detail = Route.define({
   id: "detail",
   params,
   search: Schema.Struct({ open: Schema.optional(Schema.String) }),
-  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
   onLoadError: (error) => error.presentation,
   resources: () => ({ notes: Route.query(notes.query, {}), members: Route.query(members.query, {}) }),
   persist: true,
@@ -89,7 +89,7 @@ const detail = Route.define({
 const editor = Route.define({
   id: "editor",
   params,
-  load: ({ params }) => Route.query(ProjectById, { id: params.id }),
+  query: ({ params }) => Route.query(ProjectById, { id: params.id }),
   actions: ({ action }) => ({
     rename: action({
       input: Schema.Struct({ title: Schema.String }),
@@ -98,7 +98,7 @@ const editor = Route.define({
     }),
   }),
 })
-const layout = Route.define({ id: "layout", params, load: ({ params }) => Route.query(ProjectById, { id: params.id }) })
+const layout = Route.define({ id: "layout", params, query: ({ params }) => Route.query(ProjectById, { id: params.id }) })
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 const routes = Route.tree([{ path: "/", route: home }, { path: "/projects/:id", layout: layout, index: detail, children: [{ path: "edit", route: editor }] }])
 type R = typeof home | typeof layout | typeof detail | typeof editor

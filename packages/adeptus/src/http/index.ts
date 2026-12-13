@@ -32,7 +32,7 @@ export const fromHttpApi = Effect.fnUntraced(function*<A, E, R>(
   const [data, response] = yield* withFetchOptions(ctx, call)
   const headers = new Headers(response.headers)
   yield* Bool.match(headers.has(lifetimeHeader), {
-    onTrue: () => restrictLifetime(ctx.respond, headers, started),
+    onTrue: () => restrictLifetime(headers, started),
     onFalse: () => Effect.sync(() => ctx.respond(headers)),
   })
   return data

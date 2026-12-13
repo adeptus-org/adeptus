@@ -191,7 +191,7 @@ it("refreshes a layout query by tag after its page commits", () =>
       return resource && resource._tag === "Ready" && resource.value === label ? true : false
     })))
     yield* shown("value-1")
-    yield* Label.invalidate()
+    yield* Label.invalidateAll
     yield* Deferred.await(armed)
     yield* Deferred.succeed(gate, undefined)
     yield* shown("value-2")
@@ -304,7 +304,7 @@ it("a no-store refresh delivers data and its resources to both levels reading th
     class Copy extends Query.Service<Copy>()("regression/copy", { success: Schema.String, freshness: "http" }) {}
     let value = "public"
     const label = () => Route.query(Label, { id: "extra" })
-    const part = (id: string) => Route.define({ id, load: () => Route.query(Copy, {}),
+    const part = (id: string) => Route.define({ id, query: () => Route.query(Copy, {}),
       resources: ({ data }): Record<string, ReturnType<typeof label>> => data === "private" ? { label: label() } : {},
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout: part("group"), children: [{ path: "leaf", route: part("leaf") }] }]) })
@@ -320,6 +320,55 @@ it("a no-store refresh delivers data and its resources to both levels reading th
     expect(Option.isNone(router.store.peek(Copy.keyOf({})!))).toBe(true)
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://app.test/leaf")))), headless)))
 
+it("a delayed no-store layout binding cannot roll its page back after a newer shared response", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const started = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>()
+    const release = yield* Deferred.make<void>()
+    const id = Schema.String.pipe(Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transform(value => value),
+      encode: SchemaGetter.transformEffect(Effect.fnUntraced(function*(value) {
+        if (value === "older") {
+          yield* Deferred.succeed(started, yield* Effect.fiber)
+          yield* Deferred.await(release)
+        }
+        return value
+      })),
+    }))
+    let version = "first"
+    const copy = Query.define("regression/shared-copy", {
+      success: Schema.String, freshness: "http",
+      fetch: (_, { respond }) => Effect.sync(() => {
+        respond(new Headers({ "cache-control": "no-store" }))
+        return version
+      }),
+    })
+    const detail = Query.define("regression/shared-detail", {
+      args: { id }, success: Schema.String, fetch: ({ id }) => Effect.succeed(id),
+    })
+    const query = () => Route.query(copy, {})
+    const resources = ({ data }: { readonly data: string }) => ({ detail: Route.query(detail, { id: data }) })
+    const layout = Route.define({ id: "group", query, resources })
+    const page = Route.define({ id: "leaf", query, resources,
+      actions: ({ action }) => ({ save: action({ run: () => Effect.void }) }),
+    })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout, index: page }]) })
+    const ready = (value: string) => Stream.runHead(Stream.filter(router.changes, ({ screen }) =>
+      screen._tag === "Ready" && [screen, ...screen.layouts].every(part =>
+        part.data === value && part.resources.detail._tag === "Ready" && part.resources.detail.value === value)))
+    yield* ready("first")
+    version = "older"
+    yield* router.act(page, "save", "/")
+    const plan = yield* Deferred.await(started)
+    version = "newer"
+    yield* router.act(page, "save", "/")
+    yield* ready("newer")
+    yield* Deferred.succeed(release, undefined)
+    yield* Fiber.await(plan)
+    const expected = { data: "newer", resources: { detail: { _tag: "Ready", value: "newer" } } }
+    expect(router.snapshot().screen).toMatchObject({ ...expected, layouts: [expected] })
+    expect(Option.isNone(router.store.peek(copy.keyOf({})!))).toBe(true)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://test/"), layerMemory, headless)))))
+
 it("a failing renderer cannot strand the resource it was just told is loading", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
     const label = (id: string) => Route.query(Label, { id })
@@ -330,12 +379,12 @@ it("a failing renderer cannot strand the resource it was just told is loading", 
       .pipe(Effect.provide(yield* Layer.build(Label.toLayer(({ id }) => Effect.succeed(id)))))
     yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready"))
     let failed = false
-    const unwatch = router.subscribe(({ screen }) => {
+    const unwatch = router.subscribeRenderer(({ screen }) => {
       if (!failed && screen._tag === "Ready" && screen.resources.label?._tag === "Loading") {
         failed = true
         throw new Error("broken loading component")
       }
-    }, { render: true })
+    })
     yield* router.store.set(Store.key("document", Schema.String), "changed")
     yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" &&
       screen.resources.label?._tag === "Ready" && screen.resources.label.value === "changed"))
@@ -361,7 +410,7 @@ it("a late no-store binding plan cannot replace a newer response while its own p
     class Copy extends Query.Service<Copy>()("regression/private-copy", { success: Schema.String, freshness: "http" }) {}
     class Detail extends Query.Service<Detail>()("regression/private-detail", { args: { id }, success: Schema.String }) {}
     let version = "first"
-    const route = Route.define({ id: "leaf", load: () => Route.query(Copy, {}),
+    const route = Route.define({ id: "leaf", query: () => Route.query(Copy, {}),
       actions: ({ action }) => ({ save: action({ run: () => Effect.void }) }),
       resources: ({ data }) => ({ detail: Route.query(Detail, { id: data }) }),
     })

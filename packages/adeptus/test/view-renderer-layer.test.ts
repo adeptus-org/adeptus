@@ -35,7 +35,7 @@ it("installs Effect UI through a layer, hydrates its own HTML and updates the sa
   const title = Query.define("view-renderer/title", {
     staleTime: "1 minute", success: Schema.String, fetch: () => Effect.sync(fetched),
   })
-  const route = Route.define({ id: "detail", load: () => Route.query(title, {}) })
+  const route = Route.define({ id: "detail", query: () => Route.query(title, {}) })
   const adopted = vi.fn()
   const disposed = vi.fn()
 
@@ -123,7 +123,7 @@ it("ships late query data when the selected SSR renderer supplies HTML without s
     success: Schema.Array(Schema.Int), fetch: () => Effect.as(Deferred.await(release), [17]),
   })
   const route = Route.define({
-    id: "market", load: () => Route.query(summary, {}), resources: () => ({ trades: Route.query(trades, {}) }),
+    id: "market", query: () => Route.query(summary, {}), resources: () => ({ trades: Route.query(trades, {}) }),
   })
   const ready: Page.View<typeof route> = (page) => page.document.createElement("h1")
   const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { market: { views: { ready } } } })

@@ -1,65 +1,45 @@
-import { Effect, Option, Result } from "effect"
-import type { DataKey } from "../Ids"
-import type { InvalidQueryArgs } from "../errors"
+import { Cause, Effect, Match, Option, Result } from "effect"
+import { identity } from "effect/Function"
+import type { DataKey, RouteId } from "../Ids"
+import { LoadDefect } from "../errors"
 import * as Query from "../query/Query"
-import { isRouteQuery } from "../query/RouteQuery"
 import type { AnyRouteQuery } from "../query/RouteQuery"
-import type { Values } from "./Schemas"
-import type { ErasedSpec } from "./Spec"
+import type { ErasedSpec, LoadContext, QueryContext } from "./Spec"
 
-// Which query's entry an address of a route reads, for a route whose data is a query's:
-// asked of its `load`, which only says it, before any load. Asked once per address (its
-// decoded params, which a navigation keeps). An Effect it returns instead is let go
-// unrun: it runs only to load.
-
-export const make = (spec: Pick<ErasedSpec, "load">) => {
-  const never = new AbortController().signal
-  /** The query an address reads, asked anew. */
-  const describe = (params: Values, url: URL, search: Values): Option.Option<AnyRouteQuery> =>
-    Option.filter(Option.liftThrowable(spec.load)({ params, search, url, signal: never }), isRouteQuery)
-
-  const asked = new WeakMap<object, Map<string, Option.Option<AnyRouteQuery>>>()
-  /** The query an address reads, asked once for its params and address. */
-  const queryAt = (params: Values, url: URL, search: Values = {}): Option.Option<AnyRouteQuery> => {
-    const byHref = asked.get(params) ?? new Map<string, Option.Option<AnyRouteQuery>>()
-    asked.set(params, byHref)
-    return Option.getOrElse(Option.fromUndefinedOr(byHref.get(url.href)), () => {
-      // A description that throws as it is built says nothing here: run, it is a defect.
-      const found = describe(params, url, search)
-      byHref.set(url.href, found)
-      return found
-    })
-  }
-
-  // A match owns its descriptor and encoded key, including effectful argument codecs.
-  // Invalid arguments remember their failure too: no subsequent cache lookup can
-  // turn the address's display name into a query entry.
-  const resolved = new WeakMap<AnyRouteQuery, Result.Result<DataKey, InvalidQueryArgs>>()
-  /** The entry's key as it was prepared, if it was. */
-  const prepared = (query: AnyRouteQuery): Option.Option<Result.Result<DataKey, InvalidQueryArgs>> =>
-    Option.fromUndefinedOr(resolved.get(query))
-  /** The entry's key: as it was prepared, or encoded now. */
-  const encodedKey = (query: AnyRouteQuery): Effect.Effect<DataKey, InvalidQueryArgs> =>
-    Option.match(prepared(query), {
-      onNone: () => Query.entryKey(query.source.definition, query.args),
-      onSome: Effect.fromResult,
-    })
-  /** Encodes the key of the entry an address reads, before it is read; says why its
-   * arguments name none, if they do not. */
-  const prepareKey = (params: Values, url: URL, search: Values): Effect.Effect<Option.Option<InvalidQueryArgs>> =>
-    Option.match(queryAt(params, url, search), {
-      onNone: () => Effect.succeedNone,
-      onSome: (query) =>
-        Effect.map(Effect.result(encodedKey(query)), (key) => {
-          resolved.set(query, key)
-          return Result.getFailure(key)
-        }),
-    })
-  /** The query an address reads, unless its arguments were found to name no entry. */
-  const queryOf = (params: Values, url: URL, search: Values): Option.Option<AnyRouteQuery> =>
-    Option.filter(queryAt(params, url, search), (query) => Option.match(prepared(query), { onNone: () => true, onSome: Result.isSuccess }))
-
-  return { describe, queryAt, prepared, encodedKey, prepareKey, queryOf }
+interface Loader {
+  readonly _tag: "Effect"
+  readonly load: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
 }
 
-export type Queries = ReturnType<typeof make>
+/** Pick the route's source at declaration, before there is any request to run. */
+export type Source = Loader | { readonly _tag: "Query"; readonly query: (address: QueryContext) => AnyRouteQuery }
+
+export const sourceOf = (spec: ErasedSpec, empty: () => AnyRouteQuery): Source =>
+  Option.match(Option.fromUndefinedOr(spec.load), {
+    onSome: (load): Source => ({ _tag: "Effect", load }),
+    onNone: (): Source => ({ _tag: "Query", query: spec.query ?? empty }),
+  })
+
+interface PreparedQuery {
+  readonly _tag: "Query"
+  readonly query: AnyRouteQuery
+  readonly key: DataKey
+}
+
+/** One match owns its description and encoding, including a failed attempt.
+ * Neither the route nor a query shared by several matches owns it. */
+export type Prepared = Result.Result<Loader | PreparedQuery, LoadDefect>
+
+export const prepare = (source: Source, address: QueryContext, routeId: RouteId): Effect.Effect<Prepared> =>
+  Match.valueTags(source, {
+    Effect: (loader) => Effect.succeed(Result.succeed(loader)),
+    Query: ({ query }) => Effect.try({ try: () => query(address), catch: identity }).pipe(
+      Effect.flatMap((asked) => Effect.map(Query.entryKey(asked.source.definition, asked.args),
+        (key): PreparedQuery => ({ _tag: "Query", query: asked, key }))),
+      Effect.mapError((error) => new LoadDefect({ routeId, cause: Cause.die(error) })),
+      Effect.result,
+    ),
+  })
+
+export const bindingOf = (prepared: Prepared) =>
+  Option.filter(Result.getSuccess(prepared), (source) => source._tag === "Query")

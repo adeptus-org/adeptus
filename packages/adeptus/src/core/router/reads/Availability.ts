@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Effect, Layer, Option } from "effect"
+import { Boolean as Bool, Context, Effect, Layer, Option, Result } from "effect"
 import { fromPorts } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
 import { storageCodecOf, contractAt } from "./Queries"
@@ -24,23 +24,23 @@ export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"
 
   /** Whether a read of the level finds something to draw without loading: memory (an
    * ordinary loader's too), or the storage its query is kept in. */
-  const held = (at: Found, url: URL) => Option.match(at.keyError, {
-    onSome: () => Effect.succeed(false),
-    onNone: () => store.holds(dataKeyOf(at, url), Option.getOrUndefined(storageCodecOf(at, url))),
+  const held = (at: Found, url: URL) => Result.match(at.prepared, {
+    onFailure: () => Effect.succeed(false),
+    onSuccess: () => store.holds(dataKeyOf(at, url), Option.getOrUndefined(storageCodecOf(at))),
   })
 
   /** Whether a server's render answered the level for the first screen with what it
    * draws as it is: its `no-store` answer, or its failure. */
   const answered = (at: Found, url: URL) => {
     const key = dataKeyOf(at, url)
-    return Option.exists(contractAt(at, url), (asked) => Option.isSome(shipped.onceOf(key, asked)) || Option.isSome(shipped.failureOf(key, asked, at.route.id)))
+    return Option.exists(contractAt(at), (asked) => Option.isSome(shipped.onceOf(key, asked)) || Option.isSome(shipped.failureOf(key, asked, at.route.id)))
   }
 
   /** Whether a page keeps what it shows through a reload, and loads behind it. */
   const keepsThroughReload = (page: Found, url: URL) =>
     Bool.match(page.route.persists, { onTrue: () => held(page, url), onFalse: () => Effect.succeed(false) })
 
-  const fromRender = (at: Found, url: URL, first: boolean) => first && Option.exists(contractAt(at, url), (asked) => shipped.wasShipped(dataKeyOf(at, url), asked))
+  const fromRender = (at: Found, url: URL, first: boolean) => first && Option.exists(contractAt(at), (asked) => shipped.wasShipped(dataKeyOf(at, url), asked))
 
   /** Whether the activation forces the level's read to the network. Not a level of the
    * document's first screen that its own render shipped: that is the network's answer

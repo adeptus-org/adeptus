@@ -4,28 +4,17 @@
  * a `Router.Service` gives. `Router.make` builds one.
  */
 import type { Context, Effect, Fiber, Option, Stream } from "effect"
-import type { CacheRead, StoreShape } from "../store/Store"
-import type { DataKey, ScreenId } from "../Ids"
+import type { StoreShape } from "../store/Store"
+import type { dataKeyOfMatch } from "../cache/CacheKey"
+import type { ViewKey } from "./reads/Addresses"
 import type { ActionError, NavigationAborted, RouteNotFound } from "../errors"
-import type { LevelRead } from "./reads/Shapes"
 import type { Hydrate } from "./firstscreen/Shipped"
-import type { Committed, DocumentLoad, LinkFailure, LinkState, LoadErrorData, OriginError, Pending, RouterState } from "./screen/State"
+import type { Committed, DocumentLoad, LinkFailure, LinkState, OriginError, Pending, RouterState } from "./screen/State"
 import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../route/Route"
 
 export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> {
   /** The app's routes, each at its path (`Route.tree`). */
   readonly routes: RouteTree<Rt, Services, Reads, Layouts>
-  /** Whether a screen's resources are delivered to it. Defaults to true; a server
-   * that renders the first screen leaves them to the client, and only starts those
-   * that are queries, into its store, as soon as their route's data is here. */
-  readonly resources?: boolean
-  /** Told of each resource's load started before its screen commits, with the fiber
-   * of its answer: a server ships that answer instead of loading it again. */
-  readonly onResourceStarted?: (key: DataKey, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void
-  /** Told, as a Ready or Failed screen is decided, of the read each of its levels that
-   * loaded was drawn with (outermost first): a server ships those answers, with the
-   * time each had left, and the `no-store` ones the screen it drew read. */
-  readonly onScreenReads?: (screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void
   /** Entries a server's render shipped (`ServerPayload.entries`): those the first
    * screen reads are put in the store as answers of the network, before it is
    * decided, so it is drawn from them at once. */
@@ -71,12 +60,14 @@ export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = Rou
 /** What a renderer asks of a router besides: the state inside a commit, what a link
  * and a resource show, and fibers that live as long as the screen. */
 export interface Drawing<Rt extends AnyRoute> {
+  /** The write capability of a mounted page or layout, for its renderer. */
+  readonly [dataKeyOfMatch]: ViewKey
   /** The state now, for a renderer that has to draw inside the commit. */
   readonly snapshot: () => RouterState<Rt>
-  readonly subscribe: (listener: (state: RouterState<Rt>) => void, options?: {
-    /** A renderer's synchronous drawing is part of a successful commit. */
-    readonly render?: boolean
-  }) => () => void
+  /** Observers cannot cause a successful commit to fail. */
+  readonly subscribe: (listener: (state: RouterState<Rt>) => void) => () => void
+  /** A renderer's synchronous drawing is part of the commit. */
+  readonly subscribeRenderer: (render: (state: RouterState<Rt>) => void) => () => void
   readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
   /** Re-read only the mounted resources bound to this query key. */
   readonly retryResource: (key: string) => Effect.Effect<void>

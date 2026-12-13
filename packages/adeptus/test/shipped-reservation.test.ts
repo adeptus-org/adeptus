@@ -7,6 +7,32 @@ import * as Shipped from "../src/core/router/firstscreen/Shipped"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 
+it.each(["no-stream", "no-render", "eof"] as const)("falls back once when late delivery is unavailable (%s)", mode =>
+  Effect.runPromise(Effect.gen(function*() {
+    let fetches = 0
+    let subscriptions = 0
+    const cover = Query.define("test/incomplete/cover", {
+      success: Schema.String, fetch: () => Effect.sync(() => { fetches++; return "client" }),
+    })
+    const key = yield* cover.keyOfEffect({})
+    const page = Route.define({
+      id: "books", load: () => Effect.succeed("books"), resources: () => ({ cover: Route.query(cover, {}) }),
+    })
+    const router = yield* Router.make({
+      routes: Route.tree([{ path: "/", route: page }]),
+      hydrate: {
+        identity: "", entries: [], pending: [{ key, query: cover.definition.name }],
+        ...(mode !== "no-render" && { render: "books" }),
+        ...(mode !== "no-stream" && { late: Stream.suspend(() => { subscriptions++; return Stream.empty }) }),
+      },
+    })
+    const ready = yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) =>
+      screen._tag === "Ready" && screen.resources.cover._tag === "Ready"))
+    expect(Option.getOrThrow(ready).screen).toMatchObject({ resources: { cover: { value: "client" } } })
+    expect(fetches).toBe(1)
+    expect(subscriptions).toBe(mode === "eof" ? 1 : 0)
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(headless, layerMemory, Navigation.layerMemory("https://app.test/"))))))
+
 it("two bindings share a late entry being decoded when the first screen finishes", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const decoding = yield* Deferred.make<void>()
@@ -70,14 +96,14 @@ const reservation = Effect.gen(function*() {
     fetch: () => Effect.succeed("client"),
   })
   const key = query.keyOf({})!
-  yield* shipped.reserve(key, query.definition.name)
+  yield* shipped.reserve(key, query.definition.name, Effect.succeed(true))
   const arrive = shipped.arrive(key, {
     entry: { key, query: "test/shared-late/detail", lifetime: { freshFor: 60_000, usableFor: null }, result: { _tag: "Success", value: "server" } },
     receivedAt: Option.none(),
   })
   const asked = Route.query(query, {})
   assert(isRouteQuery(asked))
-  const read = shipped.bindShipped(key, asked, "books")
+  const read = shipped.bindShipped(key, asked, "books", () => true)
   return { key, query, read, arrive, decoding, release, stopped, shipped }
 })
 
@@ -87,7 +113,7 @@ it("a suspended private decode cannot revoke a stored value after its last conse
     const store = yield* Store.Store
     yield* shipped.endReservations
     yield* store.adopt(key, "previous", { lifetime: { freshFor: 60_000, usableFor: null }, schema: query.definition.success })
-    yield* shipped.reserve(key, query.definition.name)
+    yield* shipped.reserve(key, query.definition.name, Effect.succeed(true))
     let active = true
     const read = shipped.bindShipped(key, Route.query(query, {}, { delivery: "hydrate-no-store" }), "books", () => active)
     yield* shipped.arrive(key, {
@@ -108,7 +134,7 @@ it("drops a buffered frame when the initial screen never binds its resource", ()
     const shipped = yield* Shipped.make()
     const key = Store.DataKey.make("unbound")
     const query = "test/unbound"
-    yield* shipped.reserve(key, query)
+    yield* shipped.reserve(key, query, Effect.succeed(true))
     yield* shipped.arrive(key, {
       entry: { key, query, lifetime: { freshFor: 0, usableFor: 0 }, result: { _tag: "Once", value: "server" } },
       receivedAt: Option.none(),
@@ -176,14 +202,14 @@ it("shares a shipped failure only with matching error contracts and assigns each
     const text = Route.query(source, {})
     const other = Route.query(numbers, {})
     const shipped = yield* Shipped.make()
-    yield* shipped.reserve(key, name)
+    yield* shipped.reserve(key, name, Effect.succeed(true))
     yield* shipped.arrive(key, {
       receivedAt: Option.none(), entry: { key, query: name, lifetime: { freshFor: 10, usableFor: null }, result: { _tag: "Failure", error: "offline" } },
     })
-    const first = yield* Effect.forkChild(shipped.bindShipped(key, text, "layout"), { startImmediately: true })
+    const first = yield* Effect.forkChild(shipped.bindShipped(key, text, "layout", () => true), { startImmediately: true })
     yield* Deferred.await(decoding)
-    const second = yield* Effect.forkChild(shipped.bindShipped(key, text, "page"), { startImmediately: true })
-    expect(yield* shipped.bindShipped(key, other, "numbers")).toEqual({ _tag: "Missing" })
+    const second = yield* Effect.forkChild(shipped.bindShipped(key, text, "page", () => true), { startImmediately: true })
+    expect(yield* shipped.bindShipped(key, other, "numbers", () => true)).toEqual({ _tag: "Missing" })
     yield* Deferred.succeed(release, undefined)
     expect(yield* Fiber.join(first)).toMatchObject({ _tag: "Failed", error: { error: "offline", routeId: "layout" } })
     expect(yield* Fiber.join(second)).toMatchObject({ _tag: "Failed", error: { error: "offline", routeId: "page" } })
@@ -202,12 +228,12 @@ it("a render entry naming a different query cannot satisfy the reservation for t
     const asked = Route.query(source, {})
     const key = yield* source.keyOfEffect({})
     const shipped = yield* Shipped.make()
-    yield* shipped.reserve(key, source.definition.name)
-    expect(yield* shipped.bindShipped(key, Route.query(other, {}), "other")).toEqual({ _tag: "Missing" })
+    yield* shipped.reserve(key, source.definition.name, Effect.succeed(true))
+    expect(yield* shipped.bindShipped(key, Route.query(other, {}), "other", () => true)).toEqual({ _tag: "Missing" })
     yield* shipped.arrive(key, {
       receivedAt: Option.none(), entry: { key, query: other.definition.name, lifetime: { freshFor: 10, usableFor: null }, result: { _tag: "Success", value: 3 } },
     })
     yield* shipped.releaseReserved
-    expect(yield* shipped.bindShipped(key, asked, "page")).toEqual({ _tag: "Missing" })
+    expect(yield* shipped.bindShipped(key, asked, "page", () => true)).toEqual({ _tag: "Missing" })
     expect((yield* Store.Store).peek(key)).toEqual(Option.none())
   }).pipe(Effect.provide(layerMemory))))

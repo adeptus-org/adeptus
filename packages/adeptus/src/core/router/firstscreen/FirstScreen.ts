@@ -36,7 +36,7 @@ export const make = Effect.fnUntraced(function*(
   yield* Effect.addFinalizer(() => Effect.andThen(Effect.sync(shippedFirst.end), Deferred.interrupt(firstDrawn)))
 
   const request = { ...ownRequest(backend.activation()), url: initialUrl, initial: true }
-  const first = decideAs(request, firstId, "initial", chain).pipe(
+  const first = decideAs(request, firstId, "initial", Effect.succeed(chain)).pipe(
     Effect.flatMap(rendering),
     // The server's no-store answers were for this decision alone: they go however it ends.
     Effect.onExit((exit) => Effect.gen(function*() {

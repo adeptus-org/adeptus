@@ -108,7 +108,7 @@ export const make = Effect.fnUntraced(function*() {
   const persistData = Effect.fn("Router.persistData")(function*(found: Found, url: URL, screenId: ScreenId, key: DataKey, answer: Retained) {
     const href = address(url)
     const shows = Option.exists(pageOf(now().screen), (page) => page.key === key && page.screenId === screenId)
-    for (const schema of Option.toArray(Option.filter(persistedCodecOf(found, url), () => shows))) {
+    for (const schema of Option.toArray(Option.filter(persistedCodecOf(found), () => shows))) {
       yield* retain(href, "data", screenId, schema, answer, (own, snapshot) =>
         Option.match(snapshot, {
           onSome: (snapshot) => Option.some({ ...own, data: { href, key, ...snapshot } }),
@@ -152,8 +152,8 @@ export const make = Effect.fnUntraced(function*() {
   const fromEntry = Effect.fn("Router.fromEntry")(function*(found: Found, url: URL, entryState: unknown) {
     const own = ownState(entryState)
     const key = dataKeyOf(found, url)
-    const byHttp = Option.match(queryAt(found, url), { onNone: () => found.route.freshness, onSome: (asked) => asked.source.definition.freshness }) === "http"
-    const kept = Option.all({ schema: persistedCodecOf(found, url), kept: Option.fromUndefinedOr(own.data) }).pipe(
+    const byHttp = Option.match(queryAt(found), { onNone: () => found.route.freshness, onSome: (asked) => asked.source.definition.freshness }) === "http"
+    const kept = Option.all({ schema: persistedCodecOf(found), kept: Option.fromUndefinedOr(own.data) }).pipe(
       // Taken for another session: never drawn for this one.
       Option.filter(() => mine(own)),
       Option.filter(({ kept }) => kept.href === address(url) && kept.key === key),

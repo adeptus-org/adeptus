@@ -40,7 +40,7 @@ function fixture() {
   const item = Route.define({
     id: "item",
     params: Schema.Struct({ n: Schema.FiniteFromString }),
-    load: ({ params }) => Route.query(ItemById, { n: params.n }),
+    query: ({ params }) => Route.query(ItemById, { n: params.n }),
     resources: ({ params }) => ({
       details: Route.query(DetailsOf, { n: params.n }),
       broken: Route.query(BrokenOf, { n: params.n }),
@@ -53,7 +53,7 @@ function fixture() {
   const itemEdit = Route.define({
     id: "item-edit",
     params: Schema.Struct({ n: Schema.FiniteFromString }),
-    load: ({ params }) => Route.query(ItemById, { n: params.n }),
+    query: ({ params }) => Route.query(ItemById, { n: params.n }),
   })
   const fresh = Route.define({ id: "new-item", load: () => slow("new") })
   const queries = Layer.mergeAll(

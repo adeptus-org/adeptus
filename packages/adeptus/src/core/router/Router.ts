@@ -5,13 +5,14 @@ import type { Loads as InFlight } from "../loads/Loads"
 import type { Renderer } from "../Renderer"
 import type { CacheRead } from "../store/Store"
 import { SessionIdentity } from "../Session"
-import type { AnyRouteQuery } from "../query/RouteQuery"
+import type { DataKey } from "../Ids"
 import { appServices } from "../effect/services"
 import { type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
 import { changesFragment, Navigation } from "../Navigation"
 import { CurrentTree, matchChain, rootsOf, selectRoute } from "../route/Route"
 import { validateRoutes } from "../route/Nodes"
-import { address } from "./reads/Addresses"
+import { dataKeyOfMatch } from "../cache/CacheKey"
+import { address, viewKeys } from "./reads/Addresses"
 import { linkState } from "./screen/LinkStates"
 import * as Screens from "./screen/Screens"
 import * as ScreenNames from "./screen/ScreenNames"
@@ -46,7 +47,7 @@ import type { LevelRead } from "./reads/Shapes"
 import { formOf, intentOf } from "../route/Actions"
 import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, State } from "./screen/State"
 
-import type { AnyRoute, ErrorOf, AsLayout, Chain, MountedRoute, RouteTree } from "../route/Route"
+import type { AnyRoute, ErrorOf, AsLayout, RouteTree } from "../route/Route"
 
 export type { LevelRead }
 export type { Drawing, FirstScreenHost, Navigator, RouterOf, RouterOptions } from "./RouterTypes"
@@ -62,18 +63,18 @@ type Platform = Navigation | Cache | InFlight | SessionIdentity | Renderer | Sco
 export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
   options: RouterOptions<Rt, Services, Reads, Layouts>,
 ): Effect.Effect<RouterOf<Rt, Services, Reads, Layouts>, InvalidRoutes, Platform | Services> =>
-  Effect.map(makeEngine(options, Effect.context<Services>()), ({ router }) => router)
+  Effect.map(makeEngine(options.routes, Effect.context<Services>(),
+    Config.Startup.Client({ hydrate: Option.fromUndefinedOr(options.hydrate) })), ({ router }) => router)
 
 type InitialRouter<R extends Router<AnyRoute>> =
-  & Pick<R, "firstScreen" | "redirected" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "subscribe" | "link" | "servicesOf" | "services">
+  & Pick<R, "firstScreen" | "redirected" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "subscribe" | "subscribeRenderer" | "link" | "servicesOf" | "services" | typeof dataKeyOfMatch>
   & Pick<Engine<R>, "readResource">
 
 /** Internal SSR entry point. The request owns the prepared guards and their scope. */
 export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
-  options: RouterOptions<Rt, Services, Reads, Layouts>,
-  given: ReadonlyMap<MountedRoute, Context.Context<never>>,
-  prepared: Chain,
-): Effect.Effect<InitialRouter<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | Reads> => Effect.map(makeEngine(options, Effect.context<Reads>(), Option.some(given), prepared), ({ router, readResource }) => ({
+  tree: RouteTree<Rt, Services, Reads, Layouts>,
+  render: Config.ServerRender,
+): Effect.Effect<InitialRouter<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | Reads> => Effect.map(makeEngine(tree, Effect.context<Reads>(), Config.Startup.Server(render)), ({ router, readResource }) => ({
   readResource,
   firstScreen: router.firstScreen,
   redirected: router.redirected,
@@ -87,7 +88,9 @@ export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extend
   forward: router.forward,
   urlAt: router.urlAt,
   subscribe: router.subscribe,
+  subscribeRenderer: router.subscribeRenderer,
   link: router.link,
+  [dataKeyOfMatch]: router[dataKeyOfMatch],
   servicesOf: router.servicesOf,
   services: router.services,
 }))
@@ -95,19 +98,18 @@ export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extend
 interface Engine<R> {
   readonly router: R
   readonly readResource: (
-    part: { readonly routeId: string; readonly params: object }, url: URL, name: string, query: AnyRouteQuery,
+    part: { readonly routeId: string; readonly params: object }, name: string, key: DataKey,
   ) => Effect.Effect<CacheRead, LoadErrorData>
 }
 
 const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute, R>(
-  options: RouterOptions<Rt, Services, Reads, Layouts>,
+  tree: RouteTree<Rt, Services, Reads, Layouts>,
   context: Effect.Effect<Context.Context<R>, never, R>,
-  initialGuards: Option.Option<ReadonlyMap<MountedRoute, Context.Context<never>>> = Option.none(),
-  prepared?: Chain,
+  start: Config.Startup,
 ): Effect.fn.Return<Engine<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | R> {
   // An intent names one action on a branch: a form says no route, and an action's
   // state is told by address and intent. Refused before anything starts.
-  const routes = rootsOf(options.routes)
+  const routes = rootsOf(tree)
   yield* Effect.fromResult(validateRoutes(routes))
   const backend = yield* Navigation
   const store = yield* fromPorts
@@ -116,13 +118,17 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   const session = yield* SessionIdentity
   const initialUrl = backend.currentUrl()
   // One decode per activation: hydration, availability and guards must see the same inputs.
-  const initial = prepared ? Option.some(prepared) : yield* matchChain(routes, initialUrl)
+  const server = Option.liftPredicate(start, Config.Startup.$is("Server"))
+  const initial = yield* Option.match(server, {
+    onNone: () => matchChain(routes, initialUrl),
+    onSome: ({ prepared }) => Effect.succeedSome(prepared),
+  })
   /** Whether an address is the router's: of this origin, and of one of its routes. */
   const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
   // The engine's own services, built once for this router and only here: every piece
   // reads the same state, and nothing outside the package can provide another.
   const engine = yield* Layer.build(Layer.mergeAll(Owners.layer, Availability.layer, EntryRetention.layer).pipe(
-    Layer.provideMerge(Screens.layer(routes, initialUrl, initial)),
+    Layer.provideMerge(Screens.layer(initialUrl, initial)),
     Layer.provideMerge(Layer.mergeAll(
       ScreenNames.layer,
       Generations.layer(yield* session.current),
@@ -134,10 +140,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
         routes,
         initialUrl,
         claims,
-        delivers: options.resources !== false,
-        initialGuards,
-        onResourceStarted: Option.fromUndefinedOr(options.onResourceStarted),
-        onScreenReads: Option.fromUndefinedOr(options.onScreenReads),
+        server,
       }),
     )),
     Layer.provideMerge(JournalWriter.layer),
@@ -148,7 +151,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   // The app's services: what every route of the tree needs but what their guards give.
   // Without this fiber's Scope and span: a load, a guard or an action runs with its own.
   // Its tree too: what a guard's redirect to a route finds its address in.
-  const services = Context.add(appServices(yield* context), CurrentTree, Option.some<RouteTree>(options.routes))
+  const services = Context.add(appServices(yield* context), CurrentTree, Option.some<RouteTree>(tree))
 
   // The one generic part: guards run with the app's services, and loads with what
   // they gave. Built here, with this router's branches; every other piece sees them
@@ -168,8 +171,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   const { drawers, ref, now } = screens
   const operations = Context.get(pieces, Operations.NavigationOperations)
   const { fork } = operations
-  const { liveOwner } = Context.get(pieces, Owners.Owners)
-  const { resourceRead } = Context.get(pieces, ResourceReads.ResourceReading)
+  const { liveOwner, shownOwner } = Context.get(pieces, Owners.Owners)
   const loads = Context.get(pieces, Loads.KeyReads)
   const resources = Context.get(pieces, Resources.ScreenResources)
   const navigations = Context.get(pieces, Navigations.RouterNavigations)
@@ -177,10 +179,10 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
 
   // Actions run with what their branch's guards gave: typed by the tree.
   // A server's initial render runs no actions, so skip building action machinery there.
-  const actions = Option.isSome(initialGuards)
+  const actions = Option.isSome(server)
     ? Option.none()
     : Option.some(yield* Actions.make({
-      tree: options.routes, guardBranch: branches.guardBranch,
+      tree, guardBranch: branches.guardBranch,
     }).pipe(Effect.provide(pieces)))
 
   // The first screen of the document is numbered before anything can be heard: a
@@ -210,7 +212,8 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   const timing = yield* RouterTiming.make
   const links = Context.get(engine, JournalWriter.JournalWriter).operations
   const startup = links.resume(links.startup)
-  for (const payload of Option.toArray(Option.fromUndefinedOr(options.hydrate))) {
+  const hydrate = Option.flatMap(Option.liftPredicate(start, Config.Startup.$is("Client")), client => client.hydrate)
+  for (const payload of Option.toArray(hydrate)) {
     yield* timing.measure(Hydration.make(Option.some(payload), initial).pipe(Effect.provide(pieces)), "ssr-seed", firstId).pipe(startup)
   }
   const firstDrawn = yield* FirstScreen.make(firstId, initial, timing).pipe(Effect.provide(pieces), startup)
@@ -237,17 +240,19 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
 
   const parseUrl = Option.liftThrowable((raw: string) => new URL(raw, backend.currentUrl()))
 
+  const subscribe = (renders: boolean) => (listener: (state: RouterState<Rt | AsLayout<Layouts>>) => void) => {
+    const draw = (state: State) => listener(typed(state))
+    drawers.set(draw, renders)
+    return () => drawers.delete(draw)
+  }
   const router = stampOperation<RouterOf<Rt, Services, Reads, Layouts>>({
-    tree: options.routes,
+    tree,
     // The state, read typed by the routes (see `typed`).
     state: Effect.map(SubscriptionRef.get(ref), typed),
     changes: Stream.map(SubscriptionRef.changes(ref), typed),
     snapshot: () => typed(now()),
-    subscribe: (drawer, options) => {
-      const draw = (state: State) => drawer(typed(state))
-      drawers.set(draw, options?.render === true)
-      return () => drawers.delete(draw)
-    },
+    subscribe: subscribe(false),
+    subscribeRenderer: subscribe(true),
     navigate: Effect.fn("Router.navigate")(function*(raw: string, { history = "push", key }: {
       readonly key?: string
       readonly history?: "push" | "replace"
@@ -276,7 +281,8 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     urlAt: backend.urlAt,
     reload: Effect.sync(() => backend.reload({})),
     retryResource: resources.retryResource,
-    servicesOf: (part) => Option.map(liveOwner(part), (owner): Context.Context<never> => branches.servicesFor(owner.found)),
+    [dataKeyOfMatch]: viewKeys((part) => Option.map(shownOwner(now().screen, part), (owner) => owner.found)),
+    servicesOf: (part) => Option.map(shownOwner(now().screen, part), (owner): Context.Context<never> => branches.servicesFor(owner.found)),
     services,
     link: linkState(backend.currentUrl),
     submit: Effect.fnUntraced(function*(raw, formData, source = null) {
@@ -298,11 +304,16 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     stateAt: (seq) => Option.map(inspection.stateAt(seq), typed),
   }, links.startup)
   yield* timing.measure(inspection.attach(router), "inspector-attach", firstId)
-  const readResource: Engine<typeof router>["readResource"] = (part, url, name, query) =>
-    Option.match(Option.filter(liveOwner(part), (owner) => owner.found.route.id === part.routeId), {
-      onNone: () => Effect.die(new ResourceWithoutOwner({ routeId: part.routeId, name })),
-      onSome: ({ found }) => Effect.flatMap(resourceRead(found, url, name, query), (read) => loads.readKey(read, Option.exists(store.peek(read.key), (held) => held.stale))),
-    })
+  const readResource: Engine<typeof router>["readResource"] = (part, name, key) =>
+    liveOwner(part).pipe(
+      Option.filter(owner => owner.found.route.id === part.routeId),
+      Option.flatMap(owner => Option.fromUndefinedOr(owner.resources.get(name))),
+      Option.filter(read => read.key === key && Option.isNone(read.keyError)),
+      Option.match({
+        onNone: () => Effect.die(new ResourceWithoutOwner({ routeId: part.routeId, name })),
+        onSome: read => loads.readKey(read, Option.exists(store.peek(key), held => held.stale)),
+      }),
+    )
   return { router, readResource }
 })
 

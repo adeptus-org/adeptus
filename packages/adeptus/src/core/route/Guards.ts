@@ -106,24 +106,16 @@ export interface GuardedRoute {
   readonly search: Values
 }
 
-/**
- * Runs the guards of a branch (its layouts, outermost first, then its page), each with
- * what the ones before it gave over `start`. `reuse` gives what a route's guards gave
- * before, when it may be kept (a layout that stays, for the same session): its guards
- * do not run again. `passed` is told what each route's guards gave, for that reuse.
- */
-export const runGuards = Effect.fn("Route.runGuards")(function*<Services>(
-  branch: ReadonlyArray<GuardedRoute>,
+/** Evaluate just this level, with its parent's services. A router lends this
+ * level its own scope. A server request uses its request scope throughout. */
+export const guardLevel = Effect.fnUntraced(function*<Services>(
+  at: GuardedRoute,
   url: URL,
   start: Context.Context<Services>,
-  reuse: (at: GuardedRoute) => Context.Context<Services> | undefined = () => undefined,
-  passed: (at: GuardedRoute, context: Context.Context<Services>) => void = () => undefined,
-  scopeFor: (at: GuardedRoute) => Scope.Scope | undefined = () => undefined,
-): Effect.fn.Return<GuardOutcome<Services>, never, Scope.Scope> {
+  branchScope: Scope.Scope,
+) {
   const scope = yield* Effect.scope
-  /** One guard, with what the ones before it gave. Fails with how the branch ends,
-   * if it does not pass. */
-  const guarding = (at: GuardedRoute, branchScope: Scope.Scope) => (context: Context.Context<Services>, one: AnyGuard) => {
+  return yield* Effect.reduce(at.route.guards, () => start, (context, one) => {
     // GuardsNeed checks declaration order. After mounting, the heterogeneous list
     // erases R, but this context includes everything the preceding guards supplied.
     const run = one.run({ scope, branchScope, url, params: at.params, search: at.search }) as
@@ -137,19 +129,25 @@ export const runGuards = Effect.fn("Route.runGuards")(function*<Services>(
         onFalse: () => Effect.fail(stopped(at.route, cause)),
       }),
     }))
-  }
-  /** A route's guards, in order: or what they gave before, when it may be kept. */
-  const through = (context: Context.Context<Services>, at: GuardedRoute) =>
-    Option.match(Option.fromNullishOr(reuse(at)), {
-      onSome: (kept) => Effect.succeed(kept),
-      onNone: () => Effect.reduce(at.route.guards, () => context, guarding(at, scopeFor(at) ?? scope)),
-    }).pipe(Effect.tap((given) => Effect.sync(() => passed(at, given))))
-  return yield* Effect.reduce(branch, () => start, through).pipe(
-    Effect.match({
-      onSuccess: (context): GuardOutcome<Services> => ({ _tag: "Open", context }),
-      onFailure: (outcome) => outcome,
-    }),
-  )
+  })
+})
+
+/** Run a request's guards once for the branch. The renderer passes the services
+ * each level received to the first screen, without running its providers again. */
+export const runGuards = Effect.fn("Route.runGuards")(function*<Services>(
+  branch: ReadonlyArray<GuardedRoute>,
+  url: URL,
+  start: Context.Context<Services>,
+) {
+  const scope = yield* Effect.scope
+  const given = new Map<MountedRoute, Context.Context<Services>>()
+  const outcome = yield* Effect.reduce(branch, () => start, (context, at) =>
+    Effect.tap(guardLevel(at, url, context, scope), next => Effect.sync(() => given.set(at.route, next)))
+  ).pipe(Effect.match({
+    onSuccess: (context): GuardOutcome<Services> => ({ _tag: "Open", context }),
+    onFailure: stopped => stopped,
+  }))
+  return { outcome, given }
 })
 
 /** How a guard that did not pass ends its branch: led elsewhere, if it failed with a

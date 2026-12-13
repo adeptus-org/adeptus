@@ -26,7 +26,7 @@ it("only the first router in a document consumes its buffered no-store resource"
   })
   const book = Route.define({
     id: "book",
-    load: () => Route.query(title, {}),
+    query: () => Route.query(title, {}),
     resources: () => ({ cover: Route.query(cover, {}, { delivery: "hydrate-no-store" }) }),
   })
   const ready = Page.template(book, (page, ui) => ui.el("main", {}, ui.stream(page.resources.cover, {

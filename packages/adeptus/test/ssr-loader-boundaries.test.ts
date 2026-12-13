@@ -102,7 +102,7 @@ it("adopts an SSR Effect loader in memory while persisting only the query", asyn
   const name = Query.define("ssr-boundaries/name", {
     success: Schema.String, staleTime: "1 minute", fetch: () => Effect.succeed("durable-value"),
   })
-  const child = Route.define({ id: "child", load: () => Route.query(name, {}) })
+  const child = Route.define({ id: "child", query: () => Route.query(name, {}) })
   const site = WebRouter.define({ router: routerOf([{ path: "/", layout, index: child }]), pages: {
     parent: { views: { ready: Page.template(layout, (_, ui) => ui.el("section", { "data-router-outlet": "" })) } },
     child: { views: { ready: Page.template(child, (p, ui) => ui.el("h1", {}, p.data)) } },

@@ -1,24 +1,22 @@
-import type { Effect, Layer, Option, Result, Scope } from "effect"
+import type { Effect, Layer, Result, Scope } from "effect"
 import type { DataKey, RouteId } from "../Ids"
 import type { CacheKey, Codec } from "../store/Store"
-import type { dataKeyOfMatch } from "../cache/CacheKey"
 import type { Cache } from "../cache/CachePort"
 import type { AsyncQueryKey, HrefEncoderError, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, QueryKeyDefect } from "../errors"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { Loads } from "../loads/Loads"
 import type { ResourceState } from "../ResourceState"
-import type { AnyRouteQuery } from "../query/RouteQuery"
+import type { Source } from "./Queries"
 import type { ActionServices, Actions, ActionsFor } from "./Actions"
 import type { Values } from "./Schemas"
 import type { GuardError, Guards, GuardsGive, GuardsNeed, Redirect } from "./Guards"
 import type { MountRole, RouteDescriptor } from "./Mount"
 import type { CommitWhen, Decoded, DecodedSearch, ErrorPlacement, ParamsSchema, SearchSchema } from "./Schemas"
-import type { LoadContext, ResourceServices, ResourceStates, Resources, ServerResourceServices } from "./Spec"
+import type { DirectLoad, ResourceServices, ResourceStates, Resources, ServerResourceServices } from "./Spec"
 
 // What a route is once declared, and once mounted: the shapes the router, the tree and
 // the views read, and the types read off them.
 
-export const runLoader = Symbol("runRouteLoader")
 /** The resources declared by this descriptor. */
 export const routeResources = Symbol("routeResources")
 
@@ -43,7 +41,6 @@ export interface MountedRoute {
   readonly dataSchema?: Codec
   /** The public wire contract of an opted-in Effect loader. */
   readonly transport?: { readonly success: Codec; readonly error: Codec }
-  readonly [dataKeyOfMatch]: (name: DataKey, params: Values, url: URL, search: Values) => CacheKey<unknown>
   readonly descriptor: AnyRoute
   /** Its whole path, the layouts' above it included. */
   readonly path: string
@@ -63,14 +60,10 @@ export interface MountedRoute {
   readonly children: ReadonlyArray<MountedRoute>
   /** What runs before the branch loads, in order. */
   readonly guards: Guards
-  /** The query an address reads its data from, when the route's `load` returns one
-   * (`Route.query`): asked of the load without running anything. Null otherwise. */
-  readonly prepareKey: (params: Values, url: URL, search: Values) => Effect.Effect<Option.Option<InvalidQueryArgs>>
-  readonly queryOf: (params: Values, url: URL, search: Values) => Option.Option<AnyRouteQuery>
+  readonly source: Source
   /** Its address, from its params and `{ search }`, as `HrefArgs` say. */
   readonly link: (...args: ReadonlyArray<unknown>) => Effect.Effect<string, InvalidRouteParams | InvalidSearch>
   readonly hrefResult: (...args: ReadonlyArray<unknown>) => Result.Result<string, InvalidRouteParams | InvalidSearch | HrefEncoderError>
-  readonly [runLoader]: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
 }
 
 export type CacheKeyContext<P, S> = { readonly params: P; readonly url: URL } &
@@ -92,8 +85,8 @@ export interface DefinedRoute<
   readonly id: Id
   readonly params: S
   readonly search: SS
-  /** Loads the data: the route's loader, or its query's `get`. */
-  readonly load: (context: LoadContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<Data, E, R>
+  /** Runs the route's loader or query fetcher directly, outside the router's store. */
+  readonly load: (context: DirectLoad<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<Data, E, R>
   /** The key for this route's data, for synchronous codecs: its query's entry, its own
    * `key`, or else the address it was loaded at. Throws what `cacheKeyResult` says:
    * AsyncQueryKey if the query arguments require asynchronous encoding,

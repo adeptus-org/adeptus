@@ -2,7 +2,8 @@ import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema } fr
 import type { Scope } from "effect"
 import type { AnyRoute, Resources, ResourceState } from "../../core/route/Route"
 import { routeResources } from "../../core/route/Route"
-import { isRouteQuery, queryOfResource } from "../../core/query/RouteQuery"
+import { isRouteQuery } from "../../core/query/RouteQuery"
+import { bindingOf } from "../../core/query/PublishedResource"
 import { LoadFailed } from "../../core/errors"
 import type { DescribedView, ServerProps } from "../view/View"
 import type { ReadyProps, ViewTools } from "../../dom/DomView"
@@ -206,11 +207,14 @@ const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>)
   // Standalone renderer calls supply their own props and use the declared route.
   let contracts: Resources | undefined
   const refs = Object.freeze(Record.map(props.resources ?? {}, (state: State, name) => new ResourceRef(name, state, () => {
-    const bound = queryOfResource(state)
-    if (bound) return bound.source.definition
-    contracts ??= route[routeResources]({ data: props.data, params: props.params, search: props.search })
-    const resource = contracts[name]
-    return isRouteQuery(resource) ? resource.source.definition : undefined
+    return Option.match(bindingOf(state), {
+      onSome: ({ query }) => query.source.definition,
+      onNone: () => {
+        contracts ??= route[routeResources]({ data: props.data, params: props.params, search: props.search })
+        return Option.getOrUndefined(Option.map(Option.liftPredicate(contracts[name], isRouteQuery),
+          resource => resource.source.definition))
+      },
+    })
   })))
   // Record.map preserves every key, but its return type describes a homogeneous record.
   // Each key keeps its own state and the success/error codecs of that state's bound query.

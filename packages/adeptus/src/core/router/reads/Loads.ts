@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match as Matching, Option, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match as Matching, Option, Result, Schema } from "effect"
 import * as FetchStatus from "../../inspector/FetchStatus"
 import * as Query from "../../query/Query"
 import { fromPorts } from "../../store/Store"
@@ -7,7 +7,7 @@ import type { CacheRead } from "../../store/Store"
 import { runLoader } from "../../route/Route"
 import { dataKeyOf } from "./Addresses"
 import { asLoadError } from "../screen/Failures"
-import type { KeyRead } from "./Shapes"
+import { ReadContract, type KeyRead } from "./Shapes"
 import { dataCodecOf, queryAt, queryTags } from "./Queries"
 import { Lifetimes, owned } from "../session/Generations"
 import { BranchServices } from "../session/Branches"
@@ -41,25 +41,29 @@ export const make = Effect.gen(function*() {
     // In a scope of its own, closed when the load ends: what the loader acquires is
     // released then, not when the router stops, and its signal is aborted with it.
     const task = runLoad(found, (signal) => read.load(signal, force))
-    const failure = Option.fromUndefinedOr(read.failure)
-    const contract = Option.match(read.schema, {
-      onNone: () => found.route.descriptor,
-      onSome: (codec) => codec.ast,
-    })
     // A plain loader's dataSchema validates its shared memory key. Only a query opts its value into storage.
-    const claim = Option.match(Option.filter(read.schema, () => Option.isNone(failure)), {
-      onNone: () => Effect.void,
-      onSome: (codec) => store.claim(read.key, contract, codec),
+    const { claim, evidence, checkFailure } = ReadContract.$match(read.contract, {
+      Query: ({ definition }) => ({
+        claim: Effect.void,
+        evidence: { [cacheOwner]: definition.success.ast, schema: definition.success },
+        checkFailure: (error: unknown) => Query.checkedFailure(definition, error),
+      }),
+      Loader: ({ schema }) => ({
+        claim: Option.match(schema, {
+          onNone: () => Effect.void,
+          onSome: (codec) => store.claim(read.key, codec.ast, codec),
+        }),
+        evidence: {
+          [cacheOwner]: Option.match(schema, { onNone: () => found.route.descriptor, onSome: (codec) => codec.ast }),
+          [cacheFailureOwner]: found.route.descriptor,
+        },
+        checkFailure: (error: unknown) => Effect.fail(error),
+      }),
     })
     return Effect.andThen(claim, store.read(read.key, {
       staleMillis: read.staleMillis,
       force,
-      schema: Option.getOrUndefined(Option.map(failure, (query) => query.success)),
-      [cacheOwner]: contract,
-      [cacheFailureOwner]: Option.match(failure, {
-        onNone: () => found.route.descriptor,
-        onSome: () => undefined,
-      }),
+      ...evidence,
       freshness: read.freshness,
       tags: read.tags,
       // A shared Store load may outlive its first reader. Hold the services
@@ -72,11 +76,7 @@ export const make = Effect.gen(function*() {
       Effect.catch((error) =>
         Matching.value(error).pipe(
           Matching.when(Schema.is(ChaosError), Effect.die),
-          Matching.orElse((err) =>
-            Option.match(failure, {
-              onNone: () => Effect.fail(err),
-              onSome: (query) => Query.checkedFailure(query, err),
-            })),
+          Matching.orElse(checkFailure),
         )),
       Effect.catchCause(asLoadError(found.route.id)),
     )
@@ -85,7 +85,7 @@ export const make = Effect.gen(function*() {
   const read = (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean): Effect.Effect<CacheRead, LoadErrorData> => {
     // A route that reads a query reads its entry as any data, with the query's timing,
     // tags and schema: the store is the one cache.
-    const asked = queryAt(found, url)
+    const asked = queryAt(found)
     const query = Option.map(asked, (asked) => asked.source.definition)
     const key = dataKeyOf(found, url)
     // Each load timed by itself: by what its response says (for a route that goes by
@@ -97,7 +97,7 @@ export const make = Effect.gen(function*() {
     }))
     // A load of data memory has held is a revalidation.
     const cache = Query.revalidating(force || store.knows(key))
-    const codec = dataCodecOf(found, url)
+    const codec = dataCodecOf(found)
     /** What a replay recorded for this key, as its loader answered it then: in as long. */
     const recorded = (signal: AbortSignal) =>
       Option.match(answers.next(key), {
@@ -120,7 +120,7 @@ export const make = Effect.gen(function*() {
       })
     const call = (signal: AbortSignal) =>
       timed.attempt((respond) =>
-        found.route[runLoader]({
+        runLoader(found.prepared, {
           params: found.params,
           search: found.search,
           url,
@@ -133,7 +133,7 @@ export const make = Effect.gen(function*() {
     return readKey({
       owner: found,
       key,
-      keyError: found.keyError,
+      keyError: Result.getFailure(found.prepared),
       staleMillis: Option.match(query, { onNone: () => found.route.staleMillis, onSome: (query) => query.staleMillis }),
       // What it reads (a load of its own, or a query built from others): the store
       // hears it, so a later change to one of them makes this old, and it is
@@ -149,8 +149,10 @@ export const make = Effect.gen(function*() {
           return observe(work, report)
         })
       },
-      schema: codec,
-      failure: Option.getOrUndefined(query),
+      contract: Option.match(query, {
+        onNone: () => ReadContract.Loader({ schema: codec }),
+        onSome: (definition) => ReadContract.Query({ definition }),
+      }),
       freshness: timed.freshness,
       // What the data answers to besides its key, for an action's `invalidates`. A
       // query's entries answer to the query (`invalidate()`) and to its own tags.
@@ -176,10 +178,7 @@ export type Loads = Effect.Success<typeof make>
 
 /** How the engine reads a key or an address through the store: the one piece that runs
  * the app's loaders, with their services, built for this router only. */
-export class KeyReads extends Context.Service<KeyReads, {
-  readonly readKey: (read: KeyRead, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
-  readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
-}>()("adeptus/router/KeyReads") {}
+export class KeyReads extends Context.Service<KeyReads, Loads>()("adeptus/router/KeyReads") {}
 
 /** Every read through this router's store, with the services its guarded levels gave. */
 export const layer = Layer.effect(KeyReads, make)

@@ -35,7 +35,7 @@ class ItemById extends Query.Service<ItemById>()("test/ssr-errors/ItemById", {
 const item = Route.define({
   id: "item",
   params: Schema.Struct({ id: Schema.String }),
-  load: ({ params }) => Route.query(ItemById, { id: params.id }),
+  query: ({ params }) => Route.query(ItemById, { id: params.id }),
   onLoadError: () => "destination",
 })
 const routes = [{ path: "/items/:id", route: item }] as const

@@ -16,7 +16,7 @@ import { NavigationOperations } from "./Operations"
 export const MAX_REDIRECTS = 5
 
 export const make = Effect.fnUntraced(function*() {
-  const { claims, initialGuards } = yield* EngineConfig
+  const { claims, server: render } = yield* EngineConfig
   /** Where a guard or loader led the document's first screen instead, if one did. */
   const firstRedirect = MutableRef.make(Option.none<string>())
   const moves = yield* HistoryMoves
@@ -30,7 +30,7 @@ export const make = Effect.fnUntraced(function*() {
       const first = request.initial === true
       // SSR returns Location. A second navigation would run a different branch
       // with the first request's services and transport permissions.
-      const server = first && Option.isSome(initialGuards)
+      const server = first && Option.isSome(render)
       if (first) MutableRef.set(firstRedirect, Option.some(server ? to.href : address(to)))
       // The navigation that asked is told once, when the redirect's is drawn.
       yield* redirect(request.info, address(to), redirects)

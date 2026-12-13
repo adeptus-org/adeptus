@@ -1,40 +1,33 @@
-import { Effect, Match as Matching, Option } from "effect"
-import { isRouteQuery } from "../query/RouteQuery"
+import { Effect, Match, Result } from "effect"
+import { constVoid } from "effect/Function"
+import * as Query from "../query/Query"
 import type { AnyRouteQuery } from "../query/RouteQuery"
-import type { Queries } from "./Queries"
-import type { ErasedSpec, LoadContext } from "./Spec"
+import type { Prepared, Source } from "./Queries"
+import type { DirectLoad, LoadContext } from "./Spec"
 
-// How a route loads its data: its own Effect, or a query's fetcher, handed what a
-// loader is. The router reads a query through the store under the entry's key, with
-// the query's timing.
+/** Only the real execution supplies HTTP capabilities and cancellation. */
+const fetch = (query: AnyRouteQuery, { signal, cache, respond }: LoadContext) =>
+  query.fetch({ signal, cache, respond })
 
-export const make = (spec: Pick<ErasedSpec, "load">, queries: Pick<Queries, "queryAt" | "encodedKey">) => {
-  const fetching = (query: AnyRouteQuery, context: LoadContext) =>
-    Effect.gen(function*() {
-      // Arguments that name no entry (a check the types could not make) are a bug of
-      // the route's: a defect, never a read of another entry.
-      yield* Effect.orDie(queries.encodedKey(query))
-      return yield* query.fetch({
-        signal: context.signal,
-        cache: context.cache ?? "default",
-        respond: context.respond ?? (() => undefined),
-      })
-    })
+/** A router read uses the query prepared for this match. */
+export const runLoader = (prepared: Prepared, context: LoadContext) =>
+  Result.match(prepared, {
+    onFailure: Effect.fail,
+    onSuccess: (source) => Match.valueTags(source, {
+      Effect: ({ load }) => load(context),
+      Query: ({ query }) => fetch(query, context),
+    }),
+  })
 
-  /** What a `load` said, run: its query fetched, or its own Effect. */
-  const run = (source: ReturnType<ErasedSpec["load"]>, context: LoadContext): Effect.Effect<unknown, unknown, unknown> =>
-    Matching.value(source).pipe(
-      Matching.when(isRouteQuery, (query) => fetching(query, context)),
-      Matching.orElse((effect) => effect),
-    )
-
-  /** The router's loader: the query the address was found to read, or the route's `load`. */
-  const loader = (context: LoadContext): Effect.Effect<unknown, unknown, unknown> =>
-    run(Option.getOrElse(queries.queryAt(context.params, context.url, context.search), () => spec.load(context)), context)
-
-  /** The descriptor's own `load`: a query's is its `get`, what reads the cache,
-   * fetching when it must. */
-  const load = (context: LoadContext): Effect.Effect<unknown, unknown, unknown> => Effect.suspend(() => run(spec.load(context), context))
-
-  return { loader, load }
-}
+/** Direct calls to a descriptor don't have a router or a prepared match. */
+export const direct = (source: Source) => (input: DirectLoad) => Effect.suspend(() => {
+  const { params, search, url, signal, cache = "default", formData = null, respond = constVoid } = input
+  const context = { params, search, url, signal, cache, formData, respond }
+  return Match.valueTags(source, {
+    Effect: ({ load }) => load(context),
+    Query: ({ query }) => {
+      const asked = query({ params, search, url })
+      return Effect.flatMap(Effect.orDie(Query.entryKey(asked.source.definition, asked.args)), () => fetch(asked, context))
+    },
+  })
+})

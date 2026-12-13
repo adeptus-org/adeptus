@@ -36,7 +36,7 @@ function makeApp() {
           ? Route.redirect("/login")
           : Effect.succeed(Context.make(Viewer, { name: "Ada" }))),
     ],
-    load: () => Route.query(DerivedQuery, {}),
+    query: () => Route.query(DerivedQuery, {}),
     actions: ({ action }) => ({
       bump: action({
         optimistic: ({ data }) => data + 100,

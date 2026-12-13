@@ -7,7 +7,7 @@ import type { DecodedMatch } from "../../core/route/Route"
 import type { DataContract } from "../../core/router/reads/Queries"
 import type { LevelRead } from "../../core/router/reads/Shapes"
 import { LateEntry, ServerPayload } from "../../core/ServerPayload"
-import { sharedTiming, type PreparedDatum, type PreparedEntry } from "./PayloadTiming"
+import { prepareDatum, type PreparedDatum, type PreparedEntry } from "./PayloadTiming"
 import type { InitialDatum, ShippedEntry } from "../../core/ServerPayload"
 import * as Store from "../../core/store/Store"
 import { holdsRedacted } from "../../core/redacted"
@@ -136,8 +136,8 @@ export const onceAnswers = Effect.fnUntraced(function*(
         const encoded = yield* encodedSuccess(query, first.data)
         const now = yield* Clock.currentTimeMillis
         return Option.map(encoded, value => ({
-          datum: { key: first.key, query: query.source.definition.name, value, ...sharedTiming(readers, now) },
-          inputs: Arr.dedupe(readers.flatMap(read => read.inputs ?? [])),
+          datum: prepareDatum({ key: first.key, query: query.source.definition.name, value }, readers, now),
+          inputs: Arr.dedupe(readers.flatMap(read => read.inputs)),
         }))
       }),
     })

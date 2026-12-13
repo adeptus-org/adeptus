@@ -8,7 +8,7 @@ export const catalog = Route.define({
   id: "market-catalog",
   search: Schema.Struct({ q: Schema.optional(Schema.String) }),
   // All filters use the same remote list. The projection is synchronous in the view.
-  load: () => Route.query(MarketList, {}),
+  query: () => Route.query(MarketList, {}),
   persist: true,
   commit: "immediate",
 })
@@ -22,7 +22,7 @@ const catalogRedirect = <const Id extends string>(id: Id) => Route.define({
 export const detail = Route.define({
   id: "market-detail",
   params,
-  load: ({ params }) => Route.query(MarketDetail, params),
+  query: ({ params }) => Route.query(MarketDetail, params),
   resources: ({ data }) => ({ trades: Route.query(MarketTrades, { id: data.market.id }) }),
   persist: true,
   actions: ({ action }) => ({

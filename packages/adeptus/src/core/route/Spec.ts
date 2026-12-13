@@ -13,11 +13,16 @@ import type { CommitWhen, DecodedSearch, ErrorPlacement, ParamsSchema, SearchSch
 // What a route is declared with: what its load is handed, where its data comes from,
 // and its options, typed by the overloads of `define` and erased once they are checked.
 
-export interface LoadContext<Params extends Values = Values, Search extends Values = Values> {
+/** An address is all a route can use to choose a query. */
+export interface QueryContext<Params extends Values = Values, Search extends Values = Values> {
   readonly params: Params
   /** The query, decoded with the route's `search` schema: `{}` without one. */
   readonly search: Search
   readonly url: URL
+}
+
+/** The execution context a loader receives when the router reads its data. */
+export interface LoadContext<Params extends Values = Values, Search extends Values = Values> extends QueryContext<Params, Search> {
   /** The load's own: aborted when the load ends, and when it is interrupted (the
    * router stops, the session changes). A load is shared by every navigation that
    * asks for the same route and params, so a navigation that is replaced does
@@ -25,16 +30,20 @@ export interface LoadContext<Params extends Values = Values, Search extends Valu
    * of its own, closed when it ends: what it acquires is released then. */
   readonly signal: AbortSignal
   /** The body of a submitted form (POST). A GET form puts its fields in `url`. */
-  readonly formData?: FormData | null
+  readonly formData: FormData | null
   /** For `fetch(url, { cache })`: `no-cache` when the router loads it again behind
    * what it shows, so the browser's HTTP cache asks the server (a conditional
    * request with the ETag, a 304 when nothing changed) instead of answering with
    * the copy that is stale. `default` otherwise. */
-  readonly cache?: RequestCache
+  readonly cache: RequestCache
   /** Hands the router the response, for a route with `freshness: "http"`: its
    * `Cache-Control` and `Age` decide how long the data is fresh. */
-  readonly respond?: (response: Response | Headers) => void
+  readonly respond: (response: Response | Headers) => void
 }
+
+/** Outside the router, the caller can supply its own HTTP options. */
+export type DirectLoad<Params extends Values = Values, Search extends Values = Values> =
+  QueryContext<Params, Search> & Pick<LoadContext, "signal"> & Partial<Pick<LoadContext, "formData" | "cache" | "respond">>
 
 // Resources -------------------------------------------------------------------
 
@@ -70,17 +79,11 @@ export type ServerResourceServices<Res> = ResourceServices<{
  * one's: another tab, or a link to the same address, starts from the network. */
 export type Persist = boolean
 
-/** Where a route's data comes from, and what says what it is and how long it is
- * fresh: its `load`, which returns either an Effect of its own (with the route's key,
- * tags and timing) or a query's entry (`Route.query`), whose cache says all three, so
- * the route says none of them.
- *
- * The function itself must do nothing but say which: the router calls it to learn
- * whether an address reads a query's entry before it loads anything, and calls it
- * again to load. The work goes inside the Effect it returns (`Effect.suspend`,
- * `Effect.gen`), never in its body. */
+/** A query supplies its own timing, cache key and transport contract. An
+ * Effect loader gains a transport contract only with explicit SSR opt-in. */
 export type SourceKind = "RouteQuery" | boolean | undefined
 type EffectSource<Params extends Values, Search extends Values, Data, E, R> = {
+  readonly query?: never
   readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
   /** Override the derived identity only when several addresses share the
    * same data. A page defaults to its id, pathname and search. A layout uses
@@ -113,13 +116,14 @@ type DataSource<Params extends Values, Search extends Values, Data, E, R, Kind e
     readonly errorSchema?: Schema.Codec<E, unknown>
   }
   | {
+    readonly load?: never
     readonly errorSchema?: never
     readonly ssr?: never
     /** The data, read from a query (its entry in the store): `({ params }) => Route.query(ProjectById, { id: params.id })`,
      * a description of which entry an address reads. The router asks it before any
      * load (to key the data, share one fetch, ship it from a server), so it runs
      * nothing: `Route.query` only builds the pair. */
-    readonly load: (context: LoadContext<Params, Search>) => RouteQuery<Data, E, R> & { readonly _tag: Kind }
+    readonly query: (context: QueryContext<Params, Search>) => RouteQuery<Data, E, R> & { readonly _tag: Kind }
     readonly dataSchema?: never
     readonly key?: never
     readonly tags?: never
@@ -218,7 +222,8 @@ export interface ErasedSpec {
   readonly id: RouteId
   readonly params?: ParamsSchema
   readonly search?: SearchSchema
-  readonly load: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown> | AnyRouteQuery
+  readonly query?: (context: QueryContext) => AnyRouteQuery
+  readonly load?: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
   readonly key?: (context: { readonly params: Values; readonly search: Values; readonly url: URL }) => string
   readonly actions?: (builder: ActionBuilder<Values, unknown, Values>) => ActionsFor<Values, unknown, Values>
   readonly tags?: (context: { readonly params: Values; readonly search: Values; readonly data: unknown }) => ReadonlyArray<string>

@@ -15,7 +15,11 @@ it.each(["initial", "immediate"] as const)("retains data and resource claims dur
     const resourceReady = yield* Deferred.make<void>()
     const detail = Query.define("ownership/slow-layout", {
       success: Schema.Number, freshness: "http",
-      fetch: (_, { respond }) => Effect.sync(() => { respond(new Headers({ "cache-control": "no-store" })); return 7 }),
+      fetch: (_, { respond }) => Effect.withFiber(fiber => Effect.sync(() => {
+        Deferred.doneUnsafe(resourceReady, Effect.asVoid(Fiber.await(fiber)))
+        respond(new Headers({ "cache-control": "no-store" }))
+        return 7
+      })),
     })
     const page = Route.define({
       id: "page", commit: "immediate", key: () => "page-data", freshness: "http",
@@ -26,7 +30,6 @@ it.each(["initial", "immediate"] as const)("retains data and resource claims dur
     const other = Route.define({ id: "other", load: () => Effect.void })
     const router = yield* Router.make({
       routes: Route.tree([{ path: "/other", route: other }, { path: "/", layout, children: [{ path: "page", route: page }] }]),
-      onResourceStarted: (_, answer) => { Deferred.doneUnsafe(resourceReady, Effect.asVoid(Effect.orDie(Fiber.join(answer)))) },
     }).pipe(Effect.provide(Navigation.layerMemory(mode === "initial" ? "https://app.test/page" : "https://app.test/other")))
     if (mode === "immediate") {
       yield* router.firstScreen
@@ -79,7 +82,7 @@ it("preserves the owner of a no-store snapshot while the initial guard is waitin
     const query = Query.define("ownership/guarded", { success: Schema.Number, fetch: () => Effect.succeed(0) })
     const key = query.keyOf({})!
     const page = Route.define({
-      id: "guarded", load: () => Route.query(query, {}),
+      id: "guarded", query: () => Route.query(query, {}),
       guards: [Route.guard(Effect.andThen(Deferred.succeed(guardEntered, undefined), Effect.as(Deferred.await(release), Context.empty())))],
     })
     const making = yield* Effect.forkChild(Router.make({
@@ -109,7 +112,7 @@ it.each(["cache", "history", "once", "success", "failure"] as const)(
       fetch: () => Effect.sync(() => ++fetches),
     })
     const page = Route.define({
-      id: "page", load: () => Route.query(value, { rank: 0 }), persist: true,
+      id: "page", query: () => Route.query(value, { rank: 0 }), persist: true,
       actions: ({ action }) => ({ save: action({
         optimistic: ({ data }) => { patches++; return data + 1 },
         run: () => Effect.sync(() => ++mutations),

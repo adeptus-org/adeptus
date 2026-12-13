@@ -104,7 +104,7 @@ const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, 
   "a route whose data is the query": (source) =>
     Effect.gen(function*() {
       const Feed = feedOf(source, "route-data")
-      const page = Route.define({ id: "page", load: () => Route.query(Feed, {}) })
+      const page = Route.define({ id: "page", query: () => Route.query(Feed, {}) })
       const router = yield* routerOf(Route.tree([{ path: "/", route: home }, { path: "/page", route: page }]), Feed.layer)
       return { key: yield* Feed.keyOfEffect({}), read: router.navigate("/page"), unsaid: 0 }
     }),
