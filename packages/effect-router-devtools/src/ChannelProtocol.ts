@@ -151,6 +151,16 @@ export const PickedElementInfo = Schema.Struct({
 })
 export type PickedElementInfo = typeof PickedElementInfo.Type
 
+/** Transient inspector traffic. Only the app has access to a mount's live element. */
+export const HighlightRequest = Schema.Union([
+  Schema.TaggedStruct("Show", { handleId: Schema.String, preview: Schema.Boolean }),
+  Schema.TaggedStruct("ScrollIntoView", { handleId: Schema.String }),
+  Schema.TaggedStruct("Clear", {}),
+])
+export type HighlightRequest = typeof HighlightRequest.Type
+export const HighlightStatus = Schema.Literals(["visible", "above", "below", "outside", "unavailable"])
+export type HighlightStatus = typeof HighlightStatus.Type
+
 /**
  * Typed wire protocol over BroadcastChannel between app tabs and pop-out devtools windows.
  * Every message is a Schema.TaggedStruct so encoding/decoding across windows is strict.
@@ -184,6 +194,8 @@ export const ChannelMessage = Schema.Union([
   Schema.TaggedStruct("InstanceRequest", destination),
   Schema.TaggedStruct("InstanceResponse", { ...destination, snapshot: Schema.NullOr(InstanceSnapshot) }),
   Schema.TaggedStruct("RevealInstance", { tabId: Schema.String, handleId: Schema.String }),
+  Schema.TaggedStruct("HighlightAncestor", { ...destination, request: HighlightRequest }),
+  Schema.TaggedStruct("AncestorVisibility", { ...destination, handleId: Schema.String, status: HighlightStatus }),
   /** Pop-out requests a state diff between two sequence numbers on a tab. */
   Schema.TaggedStruct("DiffRequest", {
     popoutId: Schema.String,

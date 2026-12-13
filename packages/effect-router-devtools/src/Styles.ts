@@ -1,5 +1,6 @@
 import { instanceStyles } from "./ui/InstanceStyles"
 import { inspectionStyles } from "./ui/InspectionStyles"
+import { ancestorStyles } from "./ui/AncestorStyles"
 import * as Styles from "./BaseStyles"
 import { drawStyles } from "./ui/DrawStyles"
 import { timelineStyles } from "./ui/TimelineStyles"
@@ -10,7 +11,7 @@ import { timelineStyles } from "./ui/TimelineStyles"
  */
 export const devtoolsCss = `${Styles.css}
 
-:host {
+:host, [data-effect-router-devtools] {
   font-family: var(--sans);
   color: var(--text);
   font-size: 12px;
@@ -334,6 +335,8 @@ export const devtoolsCss = `${Styles.css}
   content: ""; position: absolute; inset: 0 -3px;
 }
 .ui-split-handle:hover,
+.ui-split-handle:active,
+.ui-split-handle[data-hovering],
 .ui-split-handle[data-dragging] { background: rgba(138,180,255,.22); border-left-color: var(--accent); }
 
 /* effect-router-ui ScrollArea */
@@ -371,7 +374,7 @@ export const devtoolsCss = `${Styles.css}
 }
 
 /* ── Interaction states & motion (design/motion.css) ───────────────────────── */
-:host {
+:host, [data-effect-router-devtools] {
   --dur-instant: 60ms;
   --dur-fast: 120ms;
   --dur-base: 180ms;
@@ -893,5 +896,6 @@ ${drawStyles}
 ${timelineStyles}
 ${instanceStyles}
 ${inspectionStyles}
+${ancestorStyles}
 button.inspect-tool:focus-visible { outline-color: var(--tool-ink); outline-offset: -2px; }
 `

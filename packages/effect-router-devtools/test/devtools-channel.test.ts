@@ -1,7 +1,8 @@
 // Deterministic Effect tests for the BroadcastChannel multi-tab & pop-out protocol
 // using Channel.makeMemoryHub (exact Schema encode/decode across isolated peers).
-import { Effect, Exit, Option, Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { Deferred, Effect, Exit, Option, Scope } from "effect"
+import { constVoid } from "effect/Function"
+import { describe, expect, it, vi } from "vitest"
 import { Inspector, NavigationId, type Journal } from "effect-router"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
 import * as Channel from "../src/Channel"
@@ -35,6 +36,63 @@ const makeSnapshot = (href: string): RouterInspectionSnapshot => ({
 })
 
 describe("devtools BroadcastChannel protocol", () => {
+  it("targets one app and one inspector without re-inspecting the router on hover or scroll", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const hub = yield* Channel.makeMemoryHub
+      const highlight = vi.fn()
+      const visibility = vi.fn()
+      const inspect = vi.fn(() => makeSnapshot("/"))
+      const navigating = yield* Deferred.make<void>()
+      const commit = yield* Deferred.make<void>()
+      const app = (tabId: string) => Channel.attachAppTab(hub.peer(), {
+        tabId, getSummary: () => Effect.succeed(makeTabSummary(tabId, "/", false)),
+        getEvents: () => Effect.succeed([]),
+        getHandle: () => Option.some({
+          inspect: Effect.sync(inspect), invalidate: () => Effect.void, reload: Effect.void,
+          navigate: () => Effect.andThen(Deferred.succeed(navigating, undefined), Deferred.await(commit)),
+        }),
+        travel: constVoid, resume: constVoid, onClaimedChange: constVoid,
+        highlightAncestor: request => highlight(tabId, request),
+      })
+      const popout = (popoutId: string) => Channel.attachPopout(hub.peer(), {
+        onTabsChanged: constVoid, onHistory: constVoid, onEvent: constVoid, onSnapshot: constVoid,
+        onDiff: constVoid, onImpacted: constVoid, onDockBack: constVoid,
+        onVisibility: (id, status) => visibility(popoutId, id, status),
+      }, { popoutId, initialTabId: "a" })
+      const check = (assertion: () => void) => Effect.promise(() => vi.waitFor(assertion, { interval: 10 }))
+      const a = yield* app("a")
+      yield* app("b")
+      const first = yield* popout("first")
+      const second = yield* popout("second")
+      const show = { _tag: "Show", handleId: "row", preview: true } as const
+      yield* first.highlightAncestor(show)
+      yield* check(() => expect(highlight).toHaveBeenCalledExactlyOnceWith("a", show))
+      inspect.mockClear()
+      yield* a.sendVisibility("row", "above")
+      yield* check(() => expect(visibility).toHaveBeenCalledExactlyOnceWith("first", "row", "above"))
+      yield* second.highlightAncestor({ _tag: "Clear" })
+      yield* second.highlightAncestor({ _tag: "ScrollIntoView", handleId: "row" })
+      yield* first.highlightAncestor({ _tag: "ScrollIntoView", handleId: "row" })
+      yield* check(() => expect(highlight).toHaveBeenLastCalledWith("a", { _tag: "ScrollIntoView", handleId: "row" }))
+      expect(highlight).toHaveBeenCalledTimes(2)
+      expect(inspect).not.toHaveBeenCalled()
+      const other = { ...show, handleId: "counter", preview: false }
+      yield* second.highlightAncestor(other)
+      yield* check(() => expect(highlight).toHaveBeenLastCalledWith("a", other))
+      yield* second.release
+      yield* check(() => expect(highlight).toHaveBeenLastCalledWith("a", show))
+      // Releasing the window must not wait for the pending route's precommit.
+      yield* first.sendCommand({ _tag: "Navigate", href: "/slow" })
+      yield* Deferred.await(navigating)
+      yield* first.selectTab("b")
+      yield* check(() => expect(highlight).toHaveBeenLastCalledWith("a", { _tag: "Clear" }))
+      yield* Deferred.succeed(commit, undefined)
+      yield* first.highlightAncestor(show)
+      yield* check(() => expect(highlight).toHaveBeenLastCalledWith("b", show))
+      yield* first.release
+      yield* check(() => expect(highlight).toHaveBeenLastCalledWith("b", { _tag: "Clear" }))
+    }))))
+
   it("discovers multiple tabs, claims/releases, backfills history, runs remote commands, and recovers from connection loss", async () => {
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const hub = yield* Channel.makeMemoryHub

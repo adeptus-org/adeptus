@@ -1,0 +1,89 @@
+import { Boolean as Bool, Effect } from "effect"
+import { Page } from "effect-router/web"
+import { OrbitLive } from "./live"
+import { icon, utc, type Icon } from "./graphics"
+import { cacheLab, monitor, operations, shell, streaming } from "./routes"
+
+const connect = Page.ref<HTMLDivElement>()(() => Effect.flatMap(OrbitLive, (live) => live.connect))
+const LiveIndicator = Page.component(
+  {
+    name: "LiveIndicator",
+    uses: { live: OrbitLive },
+    follows: ({ live }) => ({ link: live.link }),
+  },
+  (props: { href: string }, _, ui, { link }) =>
+    ui.el(
+      "a",
+      {
+        class: "connection",
+        href: props.href,
+        "data-router-link": "connections",
+        "data-state": link.sse,
+        title: "Ver conexiones SSE y WebSocket",
+      },
+      ui.el("span", { class: "orb-led" }),
+      ui.el(
+        "span",
+        {},
+        { online: "En vivo", paused: "En pausa", connecting: "Conectando", offline: "Sin señal" }[link.sse],
+      ),
+      ui.el(
+        "time",
+        {},
+        Bool.match(link.sequence > 0, { onTrue: () => utc(link.sequence * 1000), onFalse: () => "--:--:--" }),
+        " UTC",
+      ),
+    ),
+)
+
+export const shellView = Page.template(shell, (page, ui) => {
+  const home = page.href(monitor)
+  const ops = page.href(operations)
+  const tab = (id: string, href: string, symbol: Icon, text: string) =>
+    ui.el(
+      "a",
+      { href, "data-router-link": id, "aria-current": page.under.routeId === id ? "page" : undefined },
+      icon(ui, symbol, 16),
+      text,
+    )
+  return ui.el(
+    "div",
+    { class: "orbit", ref: connect() },
+    ui.el(
+      "header",
+      { class: "topbar" },
+      ui.el(
+        "div",
+        { class: "wrap topbar-inner" },
+        ui.el(
+          "a",
+          { class: "logotype", href: home, "data-router-link": "home" },
+          ui.el("img", { src: "/orbit.svg", alt: "", width: 38, height: 38 }),
+          "Órbita",
+        ),
+        ui.el(
+          "nav",
+          { "aria-label": "Principal" },
+          tab(monitor.id, home, "monitor", "Monitor"),
+          tab(operations.id, ops, "waves", "Operaciones"),
+          tab(streaming.id, page.href(streaming), "streams", "Streaming"),
+          tab(cacheLab.id, page.href(cacheLab), "db", "Caché HTTP"),
+        ),
+        LiveIndicator(ui, { href: ops }),
+      ),
+    ),
+    ui.el("main", { class: "wrap", "data-router-outlet": "" }),
+    ui.el(
+      "footer",
+      { class: "wrap orbit-foot" },
+      ui.el("span", {}, "Órbita · Simulador de misión"),
+      ui.el("a", { href: ops, "data-router-link": "diagnostics" }, "Estado de los enlaces ", icon(ui, "arrow", 14)),
+    ),
+  )
+})
+export const heading = (ui: Page.TemplateUI, title: string, caption: string) =>
+  ui.el(
+    "div",
+    { class: "orb-heading" },
+    ui.el("div", {}, ui.el("h1", { tabindex: -1, "data-router-focus": "" }, title), ui.el("p", {}, caption)),
+  )

@@ -1,0 +1,85 @@
+import { Boolean as Bool, Match, Option } from "effect"
+import { policies, type Language, type Operation, type Policy, type Report, type Sample } from "./catalog"
+
+export type Validators = { readonly tag?: string; readonly modified?: string }
+export interface Reply<Status extends number = 200 | 304 | 503> {
+  readonly status: Status
+  readonly headers: Record<string, string>
+  readonly body?: Sample
+}
+
+const utc = (time: number) => new Date(time).toUTCString()
+
+/** If-None-Match wins over If-Modified-Since on GET. Our opaque tags contain no commas. */
+const unchanged = (validators: Validators, headers: Record<string, string>, ambiguous: boolean) =>
+  Option.match(Option.fromUndefinedOr(validators.tag), {
+    onSome: (list) =>
+      list.split(",").some((item) => item.trim() === "*" || item.trim().replace(/^W\//, "") === headers.etag),
+    onNone: () =>
+      !ambiguous &&
+      validators.modified !== undefined &&
+      Date.parse(validators.modified) >= Date.parse(headers["last-modified"]),
+  })
+
+export const createOrigin = (id: string, created: number) => {
+  let report: Report = { id, version: 1, failed: false, reads: 0, last: null }
+  const start = Math.floor(created / 1000) * 1000 - 120_000
+  let modified = start
+  let ambiguous = false
+
+  const command = (action: typeof Operation.Type, now: number) => {
+    report = Match.value(action).pipe(
+      Match.when("publish", () => {
+        const second = Math.floor(now / 1000) * 1000
+        // A second edit within one HTTP-date must not yield an incorrect 304.
+        ambiguous = second === modified
+        modified = second
+        return { ...report, version: report.version + 1 }
+      }),
+      Match.when("fail", () => ({ ...report, failed: true })),
+      Match.when("recover", () => ({ ...report, failed: false })),
+      Match.exhaustive,
+    )
+    return report
+  }
+
+  const read = (policy: Policy, language: typeof Language.Type, validators: Validators, now: number): Reply => {
+    const frozen = policy === "immutable"
+    const version = frozen ? 1 : report.version
+    const locale = policy === "vary" ? language : "es"
+    const headers: Record<string, string> = { date: utc(now) }
+    const { control } = policies[policy]
+    Bool.match(control.length > 0, {
+      onTrue: () => {
+        headers["cache-control"] = control
+      },
+      onFalse: () => {
+        if (policy === "expires") headers.expires = utc(now + 15_000)
+      },
+    })
+    if (policy !== "no-store") headers["last-modified"] = utc(frozen ? start : modified)
+    if (policy !== "no-store" && policy !== "modified") headers.etag = `"orbit-${locale}-${version}"`
+    if (policy === "vary") headers.vary = "Accept-Language"
+
+    const reply = Match.value(report.failed).pipe(
+      Match.when(true, (): Reply => ({ status: 503, headers: { "cache-control": "no-store" } })),
+      Match.when(
+        () => unchanged(validators, headers, !frozen && ambiguous),
+        (): Reply => ({ status: 304, headers }),
+      ),
+      Match.orElse((): Reply => ({
+        status: 200,
+        headers,
+        body: { version, station: locale === "en" ? "North station" : "Estación norte", signal: -72 + (version % 11) },
+      })),
+    )
+    report = {
+      ...report,
+      reads: report.reads + 1,
+      last: { policy, status: reply.status, tag: validators.tag ?? "", modified: validators.modified ?? "" },
+    }
+    return reply
+  }
+  return { command, read, report: () => report }
+}
+export type Origin = ReturnType<typeof createOrigin>

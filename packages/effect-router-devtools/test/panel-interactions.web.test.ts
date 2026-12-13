@@ -14,6 +14,7 @@ const controls = (): DevtoolsControls => ({
   recording: vi.fn(),
   setChaosRule: vi.fn(),
   togglePick: vi.fn(),
+  highlightAncestor: vi.fn(),
   toggleXray: vi.fn(),
   overrideScreenState: vi.fn(),
   overrideRegionState: vi.fn(),
@@ -185,6 +186,52 @@ describe("DevTools panel interactions", () => {
       expect(store.ancestorTree.instance.api.getValue()).toBeNull()
     }))))
 
+  it.each(["docked", "popout"] as const)("previews without changing the pinned ancestor and locates it in %s mode", mode =>
+    withPanel(async (panel, shadow, actions) => {
+      const page = pick("live")
+      const info = {
+        ...page, focusId: "counter", ancestors: [
+          ...page.ancestors ?? [],
+          { id: "row", label: "Row", kind: "component", ownsScreen: false, regions: [] },
+          { id: "counter", label: "Counter", kind: "component", ownsScreen: false, regions: [] },
+        ],
+      } satisfies ChannelProtocol.PickedElementInfo
+      const rows = () => Array.from(shadow.querySelectorAll<HTMLElement>('.anc-tree[aria-label="Component ancestor tree"] .anc-row'))
+      const show = (handleId: string, preview: boolean) => eventually(() =>
+        expect(actions.highlightAncestor).toHaveBeenLastCalledWith({ _tag: "Show", handleId, preview }))
+      const clear = () => eventually(() => expect(actions.highlightAncestor).toHaveBeenLastCalledWith({ _tag: "Clear" }))
+      panel.setPicked?.(info)
+      await show("counter", false)
+      await eventually(() => expect(rows()).toHaveLength(3))
+      rows()[1].dispatchEvent(new Event("pointermove"))
+      await show("row", true)
+      expect(rows()[2].classList.contains("on")).toBe(true)
+      rows()[1].dispatchEvent(new Event("pointerleave"))
+      await show("counter", false)
+      rows()[2].focus()
+      press(rows()[2], "ArrowUp")
+      await eventually(() => expect(shadow.activeElement).toBe(rows()[1]))
+      await show("row", true)
+      expect(rows()[2].getAttribute("aria-selected")).toBe("true")
+      press(rows()[1], "Enter")
+      await show("row", false)
+      await eventually(() => expect(rows()[1].classList.contains("on")).toBe(true))
+      panel.setHighlightStatus?.("row", "below")
+      await eventually(() => expect(shadow.querySelector(".anc-locate")?.textContent).toContain("below"))
+      panel.setHighlightStatus?.("counter", "visible")
+      shadow.querySelector<HTMLButtonElement>(".anc-locate button")!.click()
+      await eventually(() => expect(actions.highlightAncestor).toHaveBeenLastCalledWith({ _tag: "ScrollIntoView", handleId: "row" }))
+      press(rows()[1], "Escape")
+      await clear()
+      expect(rows()[1].classList.contains("on")).toBe(true)
+      shadow.querySelector<HTMLButtonElement>(".anc-toggle")!.click()
+      await show("row", false)
+      rows()[0].click()
+      await show("page", false)
+      panel.setPicked?.(null)
+      await clear()
+    }, mode))
+
   it("explains identity for the selected mount and suggests keys only for positional local state", () =>
     withPanel(async (panel, shadow) => {
       const page = pick("live")
@@ -202,6 +249,8 @@ describe("DevTools panel interactions", () => {
       const body = () => shadow.querySelector(".insp-body")?.textContent
       focus("Counter")
       await eventually(() => expect(body()).toContain("Logical position 2"))
+      expect(shadow.querySelectorAll(".anc-state")).toHaveLength(2)
+      expect(shadow.querySelector(".anc-key")?.textContent).toBe('"quito"')
       expect(body()).toContain("Local state")
       expect(body()).toContain("stable key")
       focus("Row")

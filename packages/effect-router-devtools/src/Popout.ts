@@ -66,6 +66,7 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
     vitestTest: (use) => use(Replay.toVitest(buildRecording())),
     requestInstances: () => runCmd(controller?.requestInstances),
     revealInstance: id => runCmd(controller?.revealInstance(id)),
+    highlightAncestor: request => runCmd(controller?.highlightAncestor(request)),
     refreshSnapshot: () => send({ _tag: "RequestSnapshot" }),
     setChaosRule: rule => send({ _tag: "SetChaosRule", rule }),
     removeChaosRule: id => send({ _tag: "RemoveChaosRule", id }),
@@ -94,18 +95,21 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
     setTemplateData: (handleId, data) => send({ _tag: "SetTemplateData", handleId, data }),
     resetTemplateData: handleId => send({ _tag: "ResetTemplateData", handleId }),
     overrideScreenState: (handleId, mode) => send({ _tag: "OverrideScreenState", handleId, mode }),
-  }, { mode: "popout", open: true })
+  }, { mode: "popout", open: true, standalone: true })
 
   const feed = yield* popoutFeed(panel, options.initialTabId)
   let selected = options.initialTabId
   controller = yield* Channel.attachPopout(port, {
     onTabsChanged: (tabs, selectedTabId, connected, lastSeen) => {
+      Bool.match(!connected || selectedTabId !== selected, {
+        onTrue: () => panel.setPicked?.(null),
+        onFalse: constVoid,
+      })
       Bool.match(selectedTabId === selected, {
         onTrue: constVoid,
         onFalse: () => {
           keptEvents = []
           diffCache.clear()
-          panel.setPicked?.(null)
           selected = selectedTabId
         },
       })
@@ -129,6 +133,7 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
       panel.impacted(keys)
     },
     onInstances: snapshot => panel.setInstances?.(snapshot),
+    onVisibility: (handleId, status) => panel.setHighlightStatus?.(handleId, status),
     onPicked: (info) => {
       panel.setPicked?.(info)
     },
@@ -140,6 +145,23 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
     initialTabId: options.initialTabId,
     followFocused: options.followFocused,
   })
+  // A navigation may skip beforeunload. Post the release synchronously before
+  // the browser freezes the document, then reclaim on a back/forward restore.
+  const session = controller
+  for (const view of Option.toArray(Option.fromNullOr(document.defaultView))) {
+    const onHide = () => Effect.runSync(session.release)
+    const onShow = (event: PageTransitionEvent) => {
+      for (const tab of Option.toArray(Option.filter(Option.fromUndefinedOr(session.getSelectedTabId()), () => event.persisted))) {
+        runCmd(session.selectTab(tab))
+      }
+    }
+    view.addEventListener("pagehide", onHide)
+    view.addEventListener("pageshow", onShow)
+    yield* Effect.addFinalizer(() => Effect.sync(() => {
+      view.removeEventListener("pagehide", onHide)
+      view.removeEventListener("pageshow", onShow)
+    }))
+  }
 })
 
 const paintDarkShell = (doc: Document, title: string) => {

@@ -1,0 +1,116 @@
+.monitor-grid {display:grid;grid-template-columns:minmax(0,2.04fr) minmax(364px,1fr);gap:20px}
+.planet {overflow:hidden;position:relative;isolation:isolate;background:#0e101f;min-height:clamp(438px,32.5vw,516px);border-color:#34344e}
+.planet.expanded {position:fixed;z-index:20;inset:0;border:0;border-radius:0;min-height:0}
+body:has(.expanded) {overflow:hidden}
+.planet canvas {position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.planet canvas:active {cursor:grabbing}
+.planet::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to top,#090b18dd,transparent 22%),radial-gradient(ellipse 34% 50% at 0 0,#0d0f20aa,transparent)}
+.planet :is(.map-label,.map-actions,.map-upper,.map-toolbox,.orbit-facts) {position:absolute;z-index:1}
+.map-label {top:22px;left:26px;pointer-events:none;text-shadow:0 1px 6px #0c0e1c}
+.map-code {font:11px var(--mono);color:#b8a3ff;letter-spacing:.065em}
+.orbit h2.map-name {font-size:27px;font-weight:560;letter-spacing:-.04em;margin:4px 0}
+.map-label p {color:#aaaec4;font:12px var(--mono)}
+.map-upper,.map-toolbox {right:20px}
+.map-upper {top:20px}
+.orbit .map-button,.map-toolbox {display:grid;place-items:center;background:#171929d9;border:1px solid #ffffff21;border-radius:9px;backdrop-filter:blur(10px)}
+.map-toolbox {top:50%;transform:translateY(-50%);overflow:hidden}
+.orbit .map-button {width:35px;height:35px;color:#d5d7ee}
+.orbit .map-toolbox .map-button {border-radius:0;border:none;backdrop-filter:none;background:transparent}
+.orbit .map-toolbox button+button {border-top:1px solid #ffffff15}
+.orbit .map-button:hover {background-color:#363750}
+.map-actions {bottom:20px;right:20px;display:flex;align-items:center;gap:9px;font-size:12px;color:#c4c6d5}
+.map-actions .map-button {margin-left:10px}
+.orbit .tracks {position:relative;width:30px;height:17px;background:#333649;border-radius:24px}
+.tracks-knob {position:absolute;display:block;top:3px;left:3px;width:11px;height:11px;border-radius:50%;background:white;transition:left .16s}
+.orbit .tracks[aria-checked=true] {background:#9373f4}
+.tracks[aria-checked=true] .tracks-knob {left:16px}
+.orbit-facts {bottom:21px;left:26px;display:flex;gap:clamp(16px,2vw,36px);pointer-events:none}
+.orbit-facts dt {color:#adb1c7;font-size:12px;margin-bottom:3px}
+.orbit-facts dd {font:14px var(--mono)}
+.fleet {display:flex;flex-direction:column;padding:16px 12px 12px}
+.fleet .card-header {padding:0 11px 14px;border-bottom:1px solid #242734}
+.count {font-size:12px;background:#242736;color:#ccd0e1;padding:3px 7px;border-radius:6px;font-variant-numeric:tabular-nums}
+.fleet .sat-list {display:grid;grid-template-rows:repeat(6,1fr);flex:1;gap:3px;margin-top:9px}
+.sat-row {display:flex;align-items:center;border:1px solid transparent;border-radius:10px;min-height:56px;padding-right:6px}
+.sat-row:hover {background:#1b1f2c}
+.sat-row[data-active=true] {background:linear-gradient(110deg,#2b2543,#221f36);border-color:#5b4b89}
+.sat-row a {display:flex;align-items:center;gap:12px;flex:1;height:100%;padding:4px 10px}
+.sat-meta {display:grid;gap:2px}
+.sat-meta strong,.passes strong {font-size:14px;font-weight:550;letter-spacing:-.01em}
+.sat-meta small {color:var(--muted);font-size:11.5px}
+.sat-signal {margin-left:auto;color:#c5cbdb;display:flex;align-items:center;gap:6px;font:12px var(--mono)}
+.sat-signal svg {color:var(--green);stroke-width:2.6}
+.sat-signal[data-status=degraded] svg {color:#ffb675}
+.orbit .star-btn {width:32px;height:36px;display:grid;place-items:center;color:#666d87}
+.star-btn:hover {color:#c5c8db}
+.star-btn[aria-pressed=true] svg {color:#ffce79;fill:currentColor}
+.telemetry,.pass-card {padding:20px 23px}
+.slash {color:#44495f;font-weight:400}
+.metric-switch {display:flex;background:#0c0f16;border:1px solid #242835;padding:3px;border-radius:9px;align-items:center}
+.orbit .metric-choice {height:27px;padding:0 13px;border-radius:6px;font-weight:500;font-size:12px;color:var(--muted)}
+.orbit .metric-choice[aria-checked=true] {background:#302945;color:#d5c6ff}
+.orbit .metric-choice:hover {color:var(--text)}
+.reading {display:flex;align-items:baseline;gap:7px;margin:7px 0 20px;color:#acb0c6}
+.reading strong {font-size:32px;letter-spacing:-.045em;font-weight:500;line-height:1.25;color:var(--text);font-variant-numeric:tabular-nums}
+.reading .battery {display:flex;align-items:center;gap:5px;font-size:12px;margin-left:auto}
+.battery svg {color:var(--green)}
+.chart {display:grid;grid-template-columns:37px 1fr;margin:0 8px 29px 0;height:126px;font:11px var(--mono);color:#8e95ab}
+.scale-y,.scale-x {display:flex;justify-content:space-between}
+.scale-y {flex-direction:column;margin-block:-7px}
+.scale-x {position:absolute;top:calc(100% + 11px);width:100%}
+.chart-plot {position:relative}
+.chart-plot svg {position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.chart-tip {position:absolute;right:-4px;border-radius:50%;width:8px;height:8px;box-shadow:0 0 0 5px #ac95ff28;transform:translateY(-50%)}
+.pass-card .passes {margin-top:12px}
+@media (prefers-reduced-motion:no-preference) {
+  .pass-card [data-router-action="pending"] svg {animation:refresh-passes 900ms linear infinite}
+}
+@keyframes refresh-passes {to {transform:rotate(1turn)}}
+.passes li {display:flex;align-items:center;gap:12px;min-height:53px}
+.passes li+li {border-top:1px solid #252935}
+.passes .dish {background:#232238;color:#b19bff;width:30px;height:30px;display:grid;place-items:center;border-radius:8px}
+.passes strong {font-size:13px;flex:1}
+.pass-length {color:var(--muted);font-size:12px}
+.passes time {color:#d8dbee;font:12px var(--mono)}
+@media(max-width:1100px) {
+  .monitor-grid {grid-template-columns:minmax(0,1.65fr) minmax(332px,1fr);gap:15px}
+  .sat-row a {gap:8px;padding:4px 6px}
+  .telemetry,.pass-card {padding:18px}
+  .orbit .metric-choice {padding:0 9px}
+  .map-actions span:not(.tracks-knob) {display:none}
+}
+@media(max-width:840px) {
+  .monitor-grid {grid-template-columns:minmax(0,1fr)}
+  .fleet .sat-list {grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto}
+  .planet {min-height:385px}
+  .map-actions span:not(.tracks-knob) {display:inline}
+}
+@media(max-width:680px) {
+  .fleet .sat-list {grid-template-columns:100%;gap:1px}
+  .sat-row a {gap:11px}
+  .planet {min-height:355px}
+  .map-label {top:13px;left:16px}
+  .orbit h2.map-name {font-size:21px;margin:0}
+  .map-label p,.map-code {font-size:10px}
+  .map-upper,.map-toolbox,.map-actions {right:10px}
+  .map-upper {top:10px}
+  .map-actions {bottom:10px;gap:0}
+  .map-actions span:not(.tracks-knob) {display:none}
+  .map-toolbox {top:46%}
+  .orbit-facts {left:15px;bottom:11px;gap:14px}
+  .orbit-facts dt {font-size:10px}
+  .orbit-facts dd {font-size:11px}
+  .telemetry .card-header {flex-wrap:wrap}
+  .telemetry,.pass-card {padding:16px}
+  .chart {height:103px}
+  .chart,.passes time {font-size:10px}
+  .passes li {gap:9px}
+  .reading {margin-top:14px}
+  .reading strong {font-size:28px}
+}
+@media(max-width:360px) {
+  .orbit-facts div:last-child {display:none}
+  .sat-meta strong {font-size:12px}
+  .sat-meta small,.sat-signal {font-size:10px}
+  .sat-row a {padding:3px;gap:6px}
+}

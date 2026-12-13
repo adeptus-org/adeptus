@@ -33,6 +33,7 @@ export interface Panel {
   readonly setInspectionTools?: (tools: InspectionTools) => void
   readonly setPicking?: (picking: boolean) => void
   readonly setPicked?: (info: ChannelProtocol.PickedElementInfo | null) => void
+  readonly setHighlightStatus?: (handleId: string, status: ChannelProtocol.HighlightStatus) => void
   readonly setTravelling?: (seq: number | undefined) => void
 }
 
@@ -40,6 +41,8 @@ export interface PanelOptions {
   readonly size?: number | undefined
   readonly open?: boolean | undefined
   readonly mode?: "docked" | "popout" | undefined
+  /** Only enable for a pop-out that owns the entire document and its styles. */
+  readonly standalone?: boolean | undefined
 }
 
 const profileOf = (snapshot: Inspector.RouterInspectionSnapshot): NetworkProfile => {
@@ -63,8 +66,8 @@ const ownsKeys = (event: KeyboardEvent) => event.composedPath().some((target) =>
 })
 
 /**
- * Mounts the declarative `effect-router-ui` DevTools shell inside a Shadow DOM host,
- * wired to `DevtoolsStore` (`SubscriptionRef`s + scoped `Tabs` / `SegmentedControl` / `Switch`).
+ * Embedded panels isolate their styles in a shadow root. A dedicated window
+ * already owns its document, so SDK hit testing can see its actual elements.
  */
 export const mount = (
   document: Document,
@@ -111,11 +114,16 @@ export const mount = (
       return []
     }
 
-    const { shadow } = yield* Effect.acquireRelease(
+    const { surface } = yield* Effect.acquireRelease(
       Effect.sync(() => {
         const host = document.createElement("div")
         host.setAttribute("data-effect-router-devtools", "")
-        const shadow = host.attachShadow({ mode: "open" })
+        // Resizable tests event.target and elementFromPoint at document level.
+        // Across a shadow boundary both resolve to the host instead of the handle.
+        const surface = Bool.match(mode === "popout" && options.standalone === true, {
+          onTrue: () => host,
+          onFalse: () => host.attachShadow({ mode: "open" }),
+        })
         const style = document.createElement("style")
         style.textContent = devtoolsCss
         const container = document.createElement("div")
@@ -127,7 +135,7 @@ export const mount = (
           },
           onFalse: constVoid,
         })
-        shadow.append(style, container)
+        surface.append(style, container)
         document.body.append(host)
 
         const controller = new AbortController()
@@ -163,6 +171,9 @@ export const mount = (
           void run(action)
         }
         const canTravel = (e: KeyboardEvent) => !dialog.isOpen() && !ownsKeys(e)
+        const canHideHighlight = (e: KeyboardEvent) =>
+          !dialog.isOpen() && store.hasActiveHighlight() &&
+          (!ownsKeys(e) || e.composedPath().some(node => htmlElement(node)?.classList.contains("anc-tree")))
         const onKeyDown = (e: KeyboardEvent) => Match.value(e.key).pipe(
           Match.when(() => controls.runId !== undefined || e.defaultPrevented || e.isComposing || SubscriptionRef.getUnsafe(store.claimed), constVoid),
           Match.when(key => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && key.toLowerCase() === "k" &&
@@ -172,13 +183,17 @@ export const mount = (
           }),
           Match.when(key => key === "Escape" && SubscriptionRef.getUnsafe(store.travelling) !== undefined && canTravel(e),
             () => travel(e, store.travelTo(undefined))),
+          Match.when(key => key === "Escape" && canHideHighlight(e), () => {
+            e.preventDefault()
+            void run(store.setHighlightEnabled(false))
+          }),
           Match.when(key => (key === "ArrowLeft" || key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.shiftKey &&
             (e.altKey || mode === "popout") && SubscriptionRef.getUnsafe(store.open) && canTravel(e),
             key => travel(e, store.stepTravel(Bool.match(key === "ArrowLeft", { onTrue: () => -1, onFalse: () => 1 })))),
           Match.orElse(constVoid),
         )
         document.addEventListener("keydown", onKeyDown)
-        return { host, shadow, controller, onKeyDown }
+        return { host, surface, controller, onKeyDown }
       }),
       ({ host, controller, onKeyDown }) =>
         Effect.sync(() => {
@@ -245,12 +260,13 @@ export const mount = (
           Option.getOrUndefined(Option.map(Option.fromUndefinedOr(cur), entry => ({ ...entry })))))
       },
       setPicking: (active) => void run(SubscriptionRef.set(store.picking, active)),
+      setHighlightStatus: (handleId, status) => void run(store.setHighlightStatus(handleId, status)),
       setPicked: (info) => {
         // The renderer reuses the scrolling containers. Reveal the new
         // selection's header, preserving the reading position on live edits.
         Bool.match(info?.focusId !== undefined || (info !== null && !info.ancestors?.length), {
           onTrue: () => {
-            for (const viewport of shadow.querySelectorAll(
+            for (const viewport of surface.querySelectorAll(
               ".xray-card, .detail-col .ui-scroll-viewport, .ui-tabs-root.docked .ui-tab-panel:has(.main-col)",
             )) viewport.scrollTop = 0
           },

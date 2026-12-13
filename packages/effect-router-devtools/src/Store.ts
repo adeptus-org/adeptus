@@ -1,5 +1,6 @@
 import { accepts, initialPolicy, type Policy } from "./RecordingPolicy"
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Match, Option, Predicate, Schedule, Schema, ScopedRef, String as Str, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Match, Option, Schedule, Schema, ScopedRef, String as Str, SubscriptionRef } from "effect"
+import { makeAncestorSelection } from "./AncestorSelection"
 import { constUndefined, constVoid } from "effect/Function"
 import type { Scope } from "effect"
 import type { Inspector, Journal } from "effect-router"
@@ -114,6 +115,7 @@ export interface DevtoolsControls {
   readonly vitestTest?: ((use: (code: string) => void) => void) | undefined
   readonly requestInstances?: () => void
   readonly revealInstance?: (handleId: string) => void
+  readonly highlightAncestor?: (request: ChannelProtocol.HighlightRequest) => void
   readonly refreshSnapshot?: (() => void) | undefined
   readonly setChaosRule?: ((rule: Inspector.ChaosRule) => void) | undefined
   readonly removeChaosRule?: ((id: string) => void) | undefined
@@ -153,6 +155,14 @@ export interface DevtoolsStoreShape {
   readonly impactedKeys: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
   readonly picked: SubscriptionRef.SubscriptionRef<ChannelProtocol.PickedElementInfo | null>
   readonly selectedAncestorId: SubscriptionRef.SubscriptionRef<string | undefined>
+  readonly previewAncestorId: SubscriptionRef.SubscriptionRef<string | null>
+  readonly highlightEnabled: SubscriptionRef.SubscriptionRef<boolean>
+  readonly highlightStatus: SubscriptionRef.SubscriptionRef<ChannelProtocol.HighlightStatus>
+  readonly hasActiveHighlight: () => boolean
+  readonly setHighlightStatus: (id: string, status: ChannelProtocol.HighlightStatus) => Effect.Effect<void>
+  readonly previewAncestor: (id: string | null) => Effect.Effect<void>
+  readonly setHighlightEnabled: (enabled: boolean) => Effect.Effect<void>
+  readonly scrollToAncestor: Effect.Effect<void>
   readonly picking: SubscriptionRef.SubscriptionRef<boolean>
   readonly xrayActive: SubscriptionRef.SubscriptionRef<boolean>
   readonly replayInfo: SubscriptionRef.SubscriptionRef<{ readonly filename: string; readonly createdAt: string; readonly count: number } | undefined>
@@ -280,7 +290,6 @@ export const makeStore = (options: {
     )
     const impactedKeys = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
     const picked = yield* SubscriptionRef.make<ChannelProtocol.PickedElementInfo | null>(null)
-    const selectedAncestorId = yield* SubscriptionRef.make<string | undefined>(undefined)
     const picking = yield* SubscriptionRef.make(false)
     const xrayActive = yield* SubscriptionRef.make(false)
     const replayInfo = yield* SubscriptionRef.make<{ readonly filename: string; readonly createdAt: string; readonly count: number } | undefined>(undefined)
@@ -402,7 +411,7 @@ export const makeStore = (options: {
       },
     })
     const tabPopover = yield* Popover.make()
-    const splitPane = yield* Resizable.make({ orientation: "horizontal" })
+    const splitPane = yield* Resizable.make({ orientation: "horizontal", autoSaveId: "effect-router:devtools:inspector" })
     const topToolbar = yield* Toolbar.make({ orientation: "horizontal" })
     const scrubToolbar = yield* Toolbar.make({ orientation: "horizontal" })
     const scrubSlider = yield* Slider.make({
@@ -424,11 +433,8 @@ export const makeStore = (options: {
     const timelineScroll = yield* ScrollArea.make()
     const inspectorScroll = yield* ScrollArea.make()
     const cacheAccordion = yield* Accordion.make({ multiple: true })
-    const ancestorTree = yield* Tree.make({
-      mode: "single",
-      onValueChange: value => Effect.runSync(SubscriptionRef.set(
-        selectedAncestorId, Option.getOrUndefined(Option.liftPredicate(value, Predicate.isString)),
-      )),
+    const { syncAncestors, ...selection } = yield* makeAncestorSelection({
+      open, claimed, picking, travelling, mainTabs, inspectorTabs, controls: options.controls, mode: options.mode,
     })
     const routeTree = yield* Tree.make({ mode: "single" })
     const separator = yield* Separator.make({ orientation: "horizontal" })
@@ -553,21 +559,16 @@ export const makeStore = (options: {
     })
 
     const setPicked = Effect.fnUntraced(function*(info: ChannelProtocol.PickedElementInfo | null) {
-      const prevSel = yield* SubscriptionRef.get(selectedAncestorId)
       yield* renderStates.update(info)
       yield* SubscriptionRef.set(picked, info)
       yield* SubscriptionRef.set(picking, false)
+      yield* syncAncestors(info)
       Option.match(Option.fromNullOr(info), {
-        onSome: picked => {
-          const ancestors = picked.ancestors ?? []
-          const preferred = picked.focusId ?? prevSel
-          const nextSel = ancestors.find(a => a.id === preferred)?.id ?? ancestors.at(-1)?.id
-          ancestorTree.instance.api.setValue(nextSel ?? null)
+        onSome: () => {
           mainTabs.instance.api.setValue("timeline")
           inspectorTabs.instance.api.setValue("element")
         },
         onNone: () => {
-          ancestorTree.instance.api.setValue(null)
           inspectorTabs.instance.api.setValue("event")
         },
       })
@@ -599,7 +600,7 @@ export const makeStore = (options: {
       now,
       impactedKeys,
       picked,
-      selectedAncestorId,
+      ...selection,
       picking,
       xrayActive,
       replayInfo,
@@ -641,7 +642,6 @@ export const makeStore = (options: {
       timelineScroll,
       inspectorScroll,
       cacheAccordion,
-      ancestorTree,
       routeTree,
       separator,
       ingestEvent,

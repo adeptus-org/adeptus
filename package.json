@@ -14,7 +14,8 @@
     "examples/market/cloud",
     "examples/supply",
     "examples/supply/cloud/*",
-    "examples/weather"
+    "examples/weather",
+    "examples/orbit"
   ],
   "scripts": {
     "prepare": "vp run build:framework",
@@ -24,7 +25,7 @@
     "test:memory": "EFFECT_ROUTER_TEST_CACHE=memory vp test run",
     "typecheck": "tsc --noEmit && vp run --filter effect-router --filter effect-router-ui --filter effect-router-devtools --filter '@effect-router-example/*' typecheck",
     "check": "vp run lint --quiet && vp run typecheck && vp test run",
-    "lint": "vp lint vite.config.ts packages examples/docs examples/playground examples/market examples/supply scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs",
+    "lint": "vp lint vite.config.ts packages examples/docs examples/orbit examples/playground examples/market examples/supply scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs",
     "fmt": "vp fmt",
     "dev": "vp -C examples/playground dev",
     "dev:docs": "vp -C examples/docs run dev",
@@ -53,7 +54,10 @@
     "qa:compare": "node scripts/comparison/run.mjs",
     "qa:compare:live": "node scripts/comparison/live.mjs",
     "qa:compare:remix": "node scripts/comparison/run.mjs remix",
-    "qa:compare:remix:live": "node scripts/comparison/live.mjs remix"
+    "qa:compare:remix:live": "node scripts/comparison/live.mjs remix",
+    "dev:orbit": "vp -C examples/orbit run dev",
+    "dev:orbit:csr": "vp -C examples/orbit run dev:csr",
+    "qa:orbit": "vp -C examples/orbit run test:browser"
   },
   "devDependencies": {
     "@types/node": "^24.12.0",

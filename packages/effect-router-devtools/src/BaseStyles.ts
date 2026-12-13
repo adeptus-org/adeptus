@@ -3,7 +3,7 @@
  * Isolated inside a ShadowRoot (docked) or dedicated pop-out document.
  */
 export const css = `
-:host {
+:host, [data-effect-router-devtools] {
   all: initial;
   --bg: #0E0F12;
   --surface: #15171C;

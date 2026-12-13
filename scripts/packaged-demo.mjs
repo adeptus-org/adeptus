@@ -11,7 +11,7 @@ const vp = join(dirname(require.resolve("vite-plus/package.json")), "bin/vp")
 const workspace = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"))
 const excluded = new Set(["node_modules", "dist", ".vp", ".vite", ".vite-temp", ".wrangler", ".cloudflare", ".DS_Store"])
 export const demos = ["docs", "playground", "market", "supply"]
-export const examples = [...demos, "weather"]
+export const examples = [...demos, "weather", "orbit"]
 
 /** Install the selected archives as an external consumer, then run the example's own scripts. */
 export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, playwright } = {}) {

@@ -43,6 +43,7 @@ npm run dev --workspace effect-router
 | --- | --- | --- | --- |
 | [Playground](examples/playground/) | Typed navigation, nested layouts and actions on your own copy of the catalog | `npm run dev:ssr` | [Project catalog](https://effect-router-playground.yo-617.workers.dev/) |
 | [Market](examples/market/) | Live market data, server rendering, and streamed resources | `npm run dev:ssr --workspace @effect-router-example/market` | [Markets](https://effect-router-market.yo-617.workers.dev/public-demo/) |
+| [Órbita](examples/orbit/README.md) | Compare SSR and CSR, reorder streamed responses, test HTTP caches and edit shared state over WebSockets alongside SSE telemetry | `npm run dev:orbit` | [Local monitor](http://localhost:5180/) |
 | [Switchyard Supply](examples/supply/README.md) | A catalog and carousel, hydration, and an external API on Cloudflare | `npm run dev:supply` | [Product page](https://effect-router-supply.yo-617.workers.dev/products/survey-compass) |
 | [Documentation](examples/docs/) | Prerendered guides and client-side navigation | `npm run dev:docs` | [Quick start](https://effect-router-docs.yo-617.workers.dev/docs/quick-start) |
 
@@ -63,6 +64,7 @@ Use `docs`, `market`, `playground` or `supply` as the first argument. The comman
 npm run e2e
 npm run qa:public
 npm run qa:stream
+npm run qa:orbit
 npm run qa:supply
 ```
 
