@@ -1,5 +1,6 @@
 import { Effect, Option } from "effect"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
+import { causalChain } from "../src/core/journal/CausalChain"
 import { DataKey } from "../src/core/Ids"
 import { operations } from "../src/core/journal/Operations"
 import { carryOperation, operationOf, resumeStartup, stampOperation, transferOperation } from "../src/core/journal/OperationEnvelope"
@@ -42,6 +43,29 @@ it("allocates one operation for concurrent readers and a separate one for the ne
     expect(nested.parentIds).toEqual([shared.operationId])
     const next = yield* begin
     expect((yield* next(key)(current)).operationId).not.toBe(shared.operationId)
+  })))
+
+it("isolates writers and their recorded chains when an app fixes Math.random", () => {
+  using _random = vi.spyOn(Math, "random").mockReturnValue(0)
+  Effect.runSync(Effect.gen(function*() {
+    const one = yield* operations(true)
+    const two = yield* operations(true)
+    const first = present(yield* one.start(one.current))
+    const second = present(yield* two.start(two.current))
+    const event = { _tag: "CacheHit", seq: 1, at: 0, route: "page", key, stale: false } as const
+    const a = { ...event, ...first }
+    const b = { ...event, ...second }
+    expect(causalChain([a, b], a)).toEqual([a])
+    expect(yield* one.start(two.current)).toBeUndefined()
+  }))
+})
+
+it("cannot resume a copied operation using the recorded ID alone", () =>
+  Effect.runSync(Effect.gen(function*() {
+    const writer = yield* operations(true)
+    const original = present(writer.startup)
+    expect(yield* writer.resume(original)(writer.current)).toBe(original)
+    expect(yield* writer.resume({ ...original })(writer.current)).toBeUndefined()
   })))
 
 it("joins only matching expirations, in order, without duplicates or foreign parents", () =>
