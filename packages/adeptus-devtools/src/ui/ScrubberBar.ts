@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option } from "effect"
-import { Page } from "adeptus/web"
-import { Slider, Toolbar } from "adeptus-ui"
+import { Page } from "@adeptus/core/web"
+import { Slider, Toolbar } from "@adeptus/ui"
 import { DevtoolsStore } from "../Store"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
 import { buildGroups } from "../TimelineGroups"

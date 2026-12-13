@@ -1,9 +1,9 @@
 import { Boolean as Bool, Clock, Effect, Fiber, Option, String as Str } from "effect"
 import { constVoid } from "effect/Function"
 import type { Scope } from "effect"
-import { Inspector, Replay } from "adeptus"
+import { Inspector, Replay } from "@adeptus/core"
 import * as ChannelProtocol from "./ChannelProtocol"
-import type { Journal } from "adeptus"
+import type { Journal } from "@adeptus/core"
 import * as Channel from "./Channel"
 import * as Panel from "./Panel"
 import { popoutFeed } from "./PopoutFeed"
@@ -17,7 +17,7 @@ export interface PopoutOptions {
 }
 
 /**
- * Mounts the full-window declarative `adeptus-ui` pop-out DevTools connected to
+ * Mounts the full-window declarative `@adeptus/ui` pop-out DevTools connected to
  * all same-origin app tabs over the BroadcastChannel API.
  */
 export const mountPopout = (

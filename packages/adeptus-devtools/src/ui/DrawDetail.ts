@@ -1,6 +1,6 @@
 import { Option } from "effect"
-import type { Journal } from "adeptus"
-import type { Child, TemplateUI } from "adeptus/renderer/template"
+import type { Journal } from "@adeptus/core"
+import type { Child, TemplateUI } from "@adeptus/core/renderer/template"
 import { measurementFields, measurementScope } from "../Measurements"
 import { svgIcon } from "./Icons"
 

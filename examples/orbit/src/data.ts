@@ -1,5 +1,5 @@
 import { Layer, Schema } from "effect"
-import { Query } from "adeptus"
+import { Query } from "@adeptus/core"
 import { SatelliteId } from "./live/protocol"
 
 export const vehicle = {

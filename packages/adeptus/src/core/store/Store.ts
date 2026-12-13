@@ -53,7 +53,7 @@ export const provide = (store: StoreShape) =>
 export const layer: Layer.Layer<Store, never, Ports> = Layer.effect(Store, fromPorts)
 
 /** The ports a router reads through: the cache given, and the loads in flight the
- * framework adds under it (a cache that coordinates with them, `adeptus/cache`'s,
+ * framework adds under it (a cache that coordinates with them, `@adeptus/core/cache`'s,
  * needs them). What the cache fails with is theirs; what else it needs, theirs too. */
 export const ports = <E, R>(cache: Layer.Layer<Cache, E, R>): Layer.Layer<Ports, E, Exclude<R, Loads.Loads>> =>
   cache.pipe(Layer.provideMerge(Loads.layer))

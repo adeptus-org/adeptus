@@ -1,4 +1,4 @@
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import type { Cart } from "../domain/data"
 import { checkout } from "../routes"
 import { formatPrice, giftFor, type UI } from "./shared"

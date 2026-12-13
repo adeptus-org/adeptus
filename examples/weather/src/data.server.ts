@@ -1,6 +1,6 @@
 import { Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse, type UrlParams } from "effect/http"
-import { withFetchOptions } from "adeptus/http"
+import { withFetchOptions } from "@adeptus/core/http"
 import {
   AirQuality,
   aqiCategory,

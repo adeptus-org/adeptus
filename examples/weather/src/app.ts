@@ -1,4 +1,4 @@
-import { Motion, Page, WebRouter } from "adeptus/web"
+import { Motion, Page, WebRouter } from "@adeptus/core/web"
 import { city, overview, shell, WeatherRouter } from "./routes"
 import { cityLayoutView, cityView } from "./views/city.view"
 import { overviewView } from "./views/overview.view"

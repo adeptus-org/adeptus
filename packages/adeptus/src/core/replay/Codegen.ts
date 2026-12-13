@@ -34,9 +34,9 @@ import { Effect, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Journal, Replay, Router, Session, Store } from "adeptus"
-import { Navigation, Renderer } from "adeptus/advanced"
-import { Cache } from "adeptus/cache"
+import { Journal, Replay, Router, Session, Store } from "@adeptus/core"
+import { Navigation, Renderer } from "@adeptus/core/advanced"
+import { Cache } from "@adeptus/core/cache"
 import { ${routesExport} } from ${JSON.stringify(routesImport)}
 
 const recordedJson = ${encoded} as const

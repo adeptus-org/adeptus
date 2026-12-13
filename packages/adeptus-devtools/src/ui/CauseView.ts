@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Filter, Match, Option } from "effect"
-import type { Journal } from "adeptus"
-import type { TemplateElement, TemplateUI } from "adeptus/renderer/template"
+import type { Journal } from "@adeptus/core"
+import type { TemplateElement, TemplateUI } from "@adeptus/core/renderer/template"
 import type { TimelineEntry } from "../Store"
 import { svgIcon } from "./Icons"
 

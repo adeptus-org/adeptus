@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, Predicate, type Scope } from "effect"
 import { constVoid } from "effect/Function"
-import { Inspector, type Journal } from "adeptus"
-import { Inspect } from "adeptus/renderer/template"
+import { Inspector, type Journal } from "@adeptus/core"
+import { Inspect } from "@adeptus/core/renderer/template"
 import type { PickedAncestor, PickedElementInfo, PickedLevelSource } from "./ChannelProtocol"
 
 type RouterEvent = Journal.RouterEvent

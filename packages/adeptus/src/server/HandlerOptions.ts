@@ -34,7 +34,7 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
   readonly config?: ConfigInput | ((request: Request) => ConfigInput)
   /** The cache each request reads through: built anew for every request, over the
    * loads in flight the handler adds (`Loads`, which a cache may need). One that keeps
-   * nothing by default; `Cache.memory` of `adeptus/cache` keeps what one request
+   * nothing by default; `Cache.memory` of `@adeptus/core/cache` keeps what one request
    * reads for the rest of it. One that fails to be built answers the request with a
    * 500; what else it needs, the handler needs. */
   readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>

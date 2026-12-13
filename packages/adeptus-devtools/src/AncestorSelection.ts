@@ -1,6 +1,6 @@
 import { Boolean as Bool, Effect, Option, Predicate, Stream, SubscriptionRef } from "effect"
 import { constVoid } from "effect/Function"
-import { Tree } from "adeptus-ui"
+import { Tree } from "@adeptus/ui"
 import type { HighlightRequest, HighlightStatus, PickedElementInfo } from "./ChannelProtocol"
 import type { DevtoolsStoreShape } from "./Store"
 

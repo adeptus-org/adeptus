@@ -5,9 +5,9 @@ import { TestClock } from "effect/testing"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { MarketDetail, MarketFeed, MarketList, MarketTrades } from "../src/data"
 import { fetchList, marketReads, MarketById, StatsByMarket } from "../src/data.server"
-import { Store } from "adeptus/advanced"
+import { Store } from "@adeptus/core/advanced"
 import { marketIds, product, stats, trade } from "./support/coinbase"
-import * as Cache from "adeptus/cache"
+import * as Cache from "@adeptus/core/cache"
 
 afterEach(() => vi.unstubAllGlobals())
 const id = "BTC-USD"

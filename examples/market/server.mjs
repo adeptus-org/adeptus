@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url"
-import { startSsr as serve } from "adeptus/vite"
+import { startSsr as serve } from "@adeptus/core/vite"
 
 const root = fileURLToPath(new URL(".", import.meta.url))
 export const startSsr = (port) => serve({ root, port, apiPrefixes: ["/public-demo/_data"] })

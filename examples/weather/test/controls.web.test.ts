@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { Effect, Layer, Option } from "effect"
-import { Navigation } from "adeptus/advanced"
-import { Inspect } from "adeptus/renderer/template"
-import { start } from "adeptus/web"
+import { Navigation } from "@adeptus/core/advanced"
+import { Inspect } from "@adeptus/core/renderer/template"
+import { start } from "@adeptus/core/web"
 import { afterEach, expect, it, onTestFinished, vi } from "vitest"
 import { app } from "../src/app"
 import { weatherReads } from "../src/data.server"

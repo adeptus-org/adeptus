@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import type { Cart } from "../domain/data"
 import { BagDrawer } from "../services"
 import { cartView } from "../views/cart.view"

@@ -1,6 +1,6 @@
 import { Match, Option } from "effect"
 import { constUndefined } from "effect/Function"
-import type { Journal } from "adeptus"
+import type { Journal } from "@adeptus/core"
 import type { TimelineEntry } from "./Store"
 
 /** Keep the sampled operation and the limits of the measurement together. */

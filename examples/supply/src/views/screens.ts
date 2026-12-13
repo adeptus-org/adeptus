@@ -1,5 +1,5 @@
-import { Page } from "adeptus/web"
-import type { ErrorViewProps, ViewTools } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
+import type { ErrorViewProps, ViewTools } from "@adeptus/core/web"
 import type { SupplyError } from "../api/client"
 
 export const loadingScreen = Page.screen<ViewTools>((_, { el }) =>

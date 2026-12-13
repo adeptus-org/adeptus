@@ -1,6 +1,6 @@
 import { Cause, Match } from "effect"
-import { Page } from "adeptus/web"
-import type { ErrorViewProps } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
+import type { ErrorViewProps } from "@adeptus/core/web"
 import type { ProjectFailure } from "./domain"
 import { errorScreen } from "../ui/template"
 

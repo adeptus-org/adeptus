@@ -4,11 +4,11 @@ This package owns the docked inspector, pop-out, picker, redraw overlay, browser
 
 ## Add the panel
 
-From an Adeptus checkout, run `npm ci` and `npm run dev:docs`. The [DevTools guide](http://localhost:5178/docs/devtools) includes the local `adeptus-devtools` and `adeptus-ui` archives. Install both alongside `adeptus` and `effect`. Transport schemas are available through `BridgeProtocol` and `ChannelProtocol` from this package. The framework keeps `Inspector.RegionOverrideMode` for the renderer.
+From an Adeptus checkout, run `npm ci` and `npm run dev:docs`. The [DevTools guide](http://localhost:5178/docs/devtools) includes the local `@adeptus/devtools` and `@adeptus/ui` archives. Install both alongside `@adeptus/core` and `effect`. Transport schemas are available through `BridgeProtocol` and `ChannelProtocol` from this package. The framework keeps `Inspector.RegionOverrideMode` for the renderer.
 
 ```ts
-import { Devtools } from "adeptus-devtools"
-import { start } from "adeptus/web"
+import { Devtools } from "@adeptus/devtools"
+import { start } from "@adeptus/core/web"
 
 const mounted = start(app, {
   root: "#view",
@@ -18,12 +18,12 @@ const mounted = start(app, {
 })
 ```
 
-Remove the old `routerPlugin({ devtools })` option. Import `devtoolsBridge`, `attachDevtoolsBridge` and `createBridgeStore` from `adeptus-devtools/vite`. Install the bridge before the SSR handler for the pop-out, command endpoints and MCP.
+Remove the old `routerPlugin({ devtools })` option. Import `devtoolsBridge`, `attachDevtoolsBridge` and `createBridgeStore` from `@adeptus/devtools/vite`. Install the bridge before the SSR handler for the pop-out, command endpoints and MCP.
 
 ```ts
 import { defineConfig } from "vite-plus"
-import { routerPlugin } from "adeptus/vite"
-import { devtoolsBridge } from "adeptus-devtools/vite"
+import { routerPlugin } from "@adeptus/core/vite"
+import { devtoolsBridge } from "@adeptus/devtools/vite"
 
 export default defineConfig({ plugins: [devtoolsBridge(), routerPlugin()] })
 ```
@@ -56,7 +56,7 @@ Set a private server-side token and opt into `devtoolsBridge({ headless: { token
 
 ```ts
 import { Effect } from "effect"
-import * as Headless from "adeptus-devtools/headless"
+import * as Headless from "@adeptus/devtools/headless"
 
 const options = {
   url: "http://localhost:5173",

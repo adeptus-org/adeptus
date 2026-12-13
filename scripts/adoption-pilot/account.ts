@@ -1,6 +1,6 @@
 import { Schema } from "effect"
-import { FormAction, Query, Route, Router } from "adeptus"
-import { Page, WebRouter } from "adeptus/web"
+import { FormAction, Query, Route, Router } from "@adeptus/core"
+import { Page, WebRouter } from "@adeptus/core/web"
 
 const profileTag = Query.tag("profile")
 const Profile = Schema.Struct({ name: Schema.String })

@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
-import type { Inspector, Journal } from "adeptus"
+import type { Inspector, Journal } from "@adeptus/core"
 import { expect, it, vi } from "vitest"
 import { popoutFeed } from "../src/PopoutFeed"
 

@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Match, Option, Schema } from "effect"
-import { Inspector, Journal } from "adeptus"
+import { Inspector, Journal } from "@adeptus/core"
 
 type Events = ReadonlyArray<Journal.RouterEvent>
 export interface TraceSource {

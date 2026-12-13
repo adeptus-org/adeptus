@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Array as Arr, Effect, Option } from "effect"
 import { constVoid } from "effect/Function"
-import type { Journal } from "adeptus"
+import type { Journal } from "@adeptus/core"
 import { describe, expect, it, vi } from "vitest"
 import * as Panel from "../src/Panel"
 

@@ -1,5 +1,5 @@
 import { Match, Option } from "effect"
-import type { Journal } from "adeptus"
+import type { Journal } from "@adeptus/core"
 import type * as Rows from "./Rows"
 import type { TimelineEntry } from "./Store"
 import { matchesEntry } from "./Measurements"

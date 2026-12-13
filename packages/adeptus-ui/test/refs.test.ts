@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { Context, Effect } from "effect"
-import { Route, Router } from "adeptus"
-import { Navigation } from "adeptus/advanced"
-import { Page, WebRouter, start } from "adeptus/web"
+import { Route, Router } from "@adeptus/core"
+import { Navigation } from "@adeptus/core/advanced"
+import { Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it } from "vitest"
 import { Button, resolvePart } from "../src/index"
 

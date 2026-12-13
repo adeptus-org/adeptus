@@ -42,8 +42,8 @@ try {
   const installed = join(consumer, "node_modules", manifest.name)
   assert.ok(!existsSync(join(installed, "src")), "the package is built JavaScript and declarations")
   const dist = join(installed, "dist")
-  assert.ok(!("./devtools" in manifest.exports), "the DevTools panel only ships in adeptus-devtools")
-  assert.ok(!existsSync(join(dist, "devtools.js")), "no retired DevTools entry ships in adeptus")
+  assert.ok(!("./devtools" in manifest.exports), "the DevTools panel only ships in @adeptus/devtools")
+  assert.ok(!existsSync(join(dist, "devtools.js")), "no retired DevTools entry ships in @adeptus/core")
   const chunks = (await readdir(dist, { recursive: true })).filter(name => name.endsWith(".js"))
   const sources = await Promise.all(chunks.map(name => readFile(join(dist, name), "utf8")))
   assert.ok(sources.some(source => /from\s*["']effect(?:["']|\/)/u.test(source)), "the generated JavaScript imports Effect")
@@ -103,9 +103,11 @@ try {
   // Build in peer order, once per QA run. The standalone router consumer above
   // must still work without either of these optional packages.
   const siblings = {}
-  for (const name of ["adeptus-ui", "adeptus-devtools"]) {
-    const destination = join(sandbox, name)
-    const archive = await pack(join(dirname(framework), name), destination)
+  for (const folder of ["adeptus-ui", "adeptus-devtools"]) {
+    const directory = join(dirname(framework), folder)
+    const { name } = JSON.parse(await readFile(join(directory, "package.json"), "utf8"))
+    const destination = join(sandbox, folder)
+    const archive = await pack(directory, destination)
     siblings[name] = join(destination, archive)
   }
   const playwright = require("playwright/package.json").version

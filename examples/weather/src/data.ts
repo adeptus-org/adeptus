@@ -1,5 +1,5 @@
 import { Layer, Schema } from "effect"
-import { Query } from "adeptus"
+import { Query } from "@adeptus/core"
 import { AirQuality, CitySlug, CitySummary, CityWeather, ExtendedForecast, WeatherError } from "./domain"
 
 export class CitiesOverview extends Query.Service<CitiesOverview>()("weather/cities", {

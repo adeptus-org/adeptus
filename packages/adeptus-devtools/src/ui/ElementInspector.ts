@@ -1,11 +1,11 @@
 import { eventActions } from "./EventActions"
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, Predicate, String as Str } from "effect"
 import { constVoid } from "effect/Function"
-import { Inspector } from "adeptus"
+import { Inspector } from "@adeptus/core"
 import type * as ChannelProtocol from "../ChannelProtocol"
-import type { Child, TemplateElement, TemplateUI } from "adeptus/renderer/template"
-import { Page } from "adeptus/web"
-import { ScrollArea, SegmentedControl, Tabs } from "adeptus-ui"
+import type { Child, TemplateElement, TemplateUI } from "@adeptus/core/renderer/template"
+import { Page } from "@adeptus/core/web"
+import { ScrollArea, SegmentedControl, Tabs } from "@adeptus/ui"
 import { DevtoolsStore } from "../Store"
 import { measurementFields, measurementScope } from "../Measurements"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
@@ -641,7 +641,7 @@ export const InspectedEvent = Page.component(
   },
 )
 
-/** Right Inspector Pane in Pop-out mode: uses `adeptus-ui` `Tabs` for `Element | Event #N`. */
+/** Right Inspector Pane in Pop-out mode: uses `@adeptus/ui` `Tabs` for `Element | Event #N`. */
 export const RightInspectorPane = Page.component(
   {
     uses: { store: DevtoolsStore },

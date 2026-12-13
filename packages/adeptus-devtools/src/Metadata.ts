@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect"
-import { Journal } from "adeptus"
+import { Journal } from "@adeptus/core"
 
 const decode = Schema.decodeUnknownSync(Journal.RouterEvent)
 

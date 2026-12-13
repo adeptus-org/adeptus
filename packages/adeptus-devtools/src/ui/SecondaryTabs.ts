@@ -1,9 +1,9 @@
 import { toolLabels } from "../McpTools"
 import { Array as Arr, Boolean as Bool, DateTime, Effect, Option, SubscriptionRef } from "effect"
-import { Inspector } from "adeptus"
-import type { TemplateUI } from "adeptus/renderer/template"
-import { Page } from "adeptus/web"
-import { Accordion, Tree } from "adeptus-ui"
+import { Inspector } from "@adeptus/core"
+import type { TemplateUI } from "@adeptus/core/renderer/template"
+import { Page } from "@adeptus/core/web"
+import { Accordion, Tree } from "@adeptus/ui"
 import { buildReproPack, decodeReproPack } from "../ReproPack"
 import { DevtoolsStore } from "../Store"
 import type { NetworkProfile } from "../Store"
@@ -18,7 +18,7 @@ const cacheState = (entry: Inspector.CacheEntryInfo, elapsed: number) => {
   return { liveFresh, isStale: entry.stale || liveFresh <= 0 }
 }
 
-/** Cache tab: retained entries powered by `adeptus-ui` `Accordion`. */
+/** Cache tab: retained entries powered by `@adeptus/ui` `Accordion`. */
 export const CacheTab = Page.component(
   {
     uses: { store: DevtoolsStore },

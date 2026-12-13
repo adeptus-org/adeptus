@@ -1,6 +1,6 @@
 import { DateTime, Option, Schema, SubscriptionRef } from "effect"
 import { constVoid } from "effect/Function"
-import { Replay } from "adeptus"
+import { Replay } from "@adeptus/core"
 import type { DevtoolsStoreShape } from "../Store"
 import { htmlElement } from "./DomTargets"
 

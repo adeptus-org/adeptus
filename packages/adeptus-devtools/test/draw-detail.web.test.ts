@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect } from "effect"
-import { NavigationId, ScreenId } from "adeptus"
+import { NavigationId, ScreenId } from "@adeptus/core"
 import { expect, it, vi } from "vitest"
 import { Panel } from "../src"
 

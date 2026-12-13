@@ -1,6 +1,6 @@
 import { Boolean as Bool, Effect, Option, Predicate, type Scope } from "effect"
 import { constVoid } from "effect/Function"
-import { Journal } from "adeptus"
+import { Journal } from "@adeptus/core"
 import { journalPage } from "./JournalPage"
 import { makeMetadata } from "./Metadata"
 import { readQuery, readTools } from "./Queries"

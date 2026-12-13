@@ -3,7 +3,7 @@
 import { Deferred, Effect, Exit, Option, Scope } from "effect"
 import { constVoid } from "effect/Function"
 import { describe, expect, it, vi } from "vitest"
-import { Inspector, NavigationId, type Journal } from "adeptus"
+import { Inspector, NavigationId, type Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
 import * as Channel from "../src/Channel"
 

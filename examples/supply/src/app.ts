@@ -1,4 +1,4 @@
-import { Motion, Page, WebRouter } from "adeptus/web"
+import { Motion, Page, WebRouter } from "@adeptus/core/web"
 import { shellHead, shellView } from "./components/shell"
 import {
   about,

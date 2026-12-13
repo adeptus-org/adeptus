@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
-import { Route, Router } from "adeptus"
-import { Page, WebRouter } from "adeptus/web"
+import { Route, Router } from "@adeptus/core"
+import { Page, WebRouter } from "@adeptus/core/web"
 
 const home = Route.define({ id: "home" })
 const trail = Route.define({

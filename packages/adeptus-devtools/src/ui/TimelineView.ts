@@ -1,11 +1,11 @@
 import { linked, visibleByPolicy } from "../RecordingPolicy"
 import { filterStrip } from "./EventActions"
 import { Array as Arr, Boolean as Bool, Effect, Option, SubscriptionRef } from "effect"
-import { Inspector } from "adeptus"
-import type { Journal } from "adeptus"
+import { Inspector } from "@adeptus/core"
+import type { Journal } from "@adeptus/core"
 import * as Rows from "../Rows"
-import { Page } from "adeptus/web"
-import { ScrollArea, SegmentedControl } from "adeptus-ui"
+import { Page } from "@adeptus/core/web"
+import { ScrollArea, SegmentedControl } from "@adeptus/ui"
 import { AdvisorDrawer, ConnectionBanner } from "./TimelineNotices"
 import { renderStats } from "../RenderStats"
 import { timelineModel } from "../TimelineModel"
@@ -76,7 +76,7 @@ const toggle =
     return next
   }
 
-/** Main Trace v2 + Raw Events Timeline powered by `adeptus-ui` `SegmentedControl`. */
+/** Main Trace v2 + Raw Events Timeline powered by `@adeptus/ui` `SegmentedControl`. */
 const Waterfall = Page.component(
   {
     uses: { store: DevtoolsStore },
@@ -232,7 +232,7 @@ const Waterfall = Page.component(
         ),
       ),
       filterStrip(ui, store, policy),
-      // Scrollable timeline groups powered by `adeptus-ui` `ScrollArea`
+      // Scrollable timeline groups powered by `@adeptus/ui` `ScrollArea`
       ScrollArea.Root(
         ui,
         store.timelineScroll,

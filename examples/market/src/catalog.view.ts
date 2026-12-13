@@ -1,4 +1,4 @@
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { catalog, detail, live } from "./routes"
 import { marketHeading, marketLink } from "./ui"
 

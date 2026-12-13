@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { Array as Arr, Effect, Option } from "effect"
 import { constVoid } from "effect/Function"
-import type { Inspector } from "adeptus"
-import { Inspect } from "adeptus/renderer/template"
+import type { Inspector } from "@adeptus/core"
+import { Inspect } from "@adeptus/core/renderer/template"
 import { describe, expect, it, vi } from "vitest"
 import { captureInstances, instanceElement } from "../src/CaptureInstances"
 import * as Channel from "../src/Channel"

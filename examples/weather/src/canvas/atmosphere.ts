@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import type { Atmosphere } from "../domain"
 
 export interface AtmosphereCanvasCapture {

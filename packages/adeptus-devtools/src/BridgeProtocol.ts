@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Inspector } from "adeptus"
+import { Inspector } from "@adeptus/core"
 
 const { ChaosRule, RegionOverrideMode } = Inspector
 

@@ -1,4 +1,4 @@
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { DevtoolsStore } from "../Store"
 import { InspectedEvent } from "./ElementInspector"
 import { TimelineView } from "./TimelineView"

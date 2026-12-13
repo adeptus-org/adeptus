@@ -6,7 +6,7 @@ import { drawStyles } from "./ui/DrawStyles"
 import { timelineStyles } from "./ui/TimelineStyles"
 
 /**
- * Combines the core DevTools stylesheet with styles for `adeptus-ui` headless
+ * Combines the core DevTools stylesheet with styles for `@adeptus/ui` headless
  * primitives (`Tabs`, `SegmentedControl`, `Switch`, `Slider`, `Accordion`, `Tooltip`).
  */
 export const devtoolsCss = `${Styles.css}

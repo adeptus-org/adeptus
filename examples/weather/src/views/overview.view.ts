@@ -1,4 +1,4 @@
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { atmosphereCanvasRef } from "../canvas/atmosphere"
 import { describeWeather, formatTemp, formatWind, type CitySummary } from "../domain"
 import { city, overview } from "../routes"

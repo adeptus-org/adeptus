@@ -1,7 +1,7 @@
 import { Effect, Exit, Iterable, Option, Scope } from "effect"
 import type * as ChannelProtocol from "./ChannelProtocol"
-import { SegmentedControl } from "adeptus-ui"
-import type { SegmentedControlHandle } from "adeptus-ui"
+import { SegmentedControl } from "@adeptus/ui"
+import type { SegmentedControlHandle } from "@adeptus/ui"
 import type { DevtoolsControls } from "./Store"
 
 type Override = ChannelProtocol.PickedRegionInfo["override"]

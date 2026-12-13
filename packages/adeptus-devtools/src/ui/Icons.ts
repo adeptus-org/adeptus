@@ -1,4 +1,4 @@
-import type { TemplateElement, TemplateUI } from "adeptus/renderer/template"
+import type { TemplateElement, TemplateUI } from "@adeptus/core/renderer/template"
 
 export type IconName =
   | "target"

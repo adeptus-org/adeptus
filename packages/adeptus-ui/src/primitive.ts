@@ -10,8 +10,8 @@ import {
   yieldToAuthor,
 } from "@ui-sdk/core/renderer"
 import { Effect, Option } from "effect"
-import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "adeptus/renderer/template"
-import { Page } from "adeptus/web"
+import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "@adeptus/core/renderer/template"
+import { Page } from "@adeptus/core/web"
 import { handoff, type PrimitiveHandle } from "./handle"
 export { makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 

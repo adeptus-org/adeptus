@@ -1,4 +1,4 @@
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import { backLink, skeleton } from "../ui/template"
 
 export const projectLoadingView = Page.screen((_, { el }) => el("section", {}, backLink(el),

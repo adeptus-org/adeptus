@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, DateTime, Match, Option, Predicate, String as Str } from "effect"
-import type { Child, TemplateElement, TemplateUI } from "adeptus/renderer/template"
+import type { Child, TemplateElement, TemplateUI } from "@adeptus/core/renderer/template"
 
 const parseJson = Option.liftThrowable((raw: string): unknown => JSON.parse(raw))
 

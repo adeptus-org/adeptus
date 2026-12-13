@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Option, Order } from "effect"
-import { Inspector } from "adeptus"
-import type { Journal } from "adeptus"
+import { Inspector } from "@adeptus/core"
+import type { Journal } from "@adeptus/core"
 import * as Rows from "./Rows"
 import { renderStats, repeatedUpdates } from "./RenderStats"
 

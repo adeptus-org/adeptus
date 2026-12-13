@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Match, Option } from "effect"
-import { Journal, NavigationId, RouteId } from "adeptus"
-import { Dom } from "adeptus/web"
+import { Journal, NavigationId, RouteId } from "@adeptus/core"
+import { Dom } from "@adeptus/core/web"
 import { describe, expect, it, vi } from "vitest"
 import * as Devtools from "../src/Devtools"
 import * as WebMcp from "../src/WebMcp"

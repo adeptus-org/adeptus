@@ -1,4 +1,4 @@
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import type { about, faq, terms } from "../routes"
 import { CatalogFloor } from "./catalog.view"
 import { closeOnEscapeRef, fold, type El } from "./shared"

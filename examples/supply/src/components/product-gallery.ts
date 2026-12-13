@@ -1,5 +1,5 @@
 import { Effect, Option } from "effect"
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 import type { Product } from "../domain/data"
 import { GalleryArtwork } from "../services"
 import type { GalleryImage } from "../services"

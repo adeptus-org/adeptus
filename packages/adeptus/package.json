@@ -1,6 +1,9 @@
 {
-  "name": "adeptus",
+  "name": "@adeptus/core",
   "version": "0.1.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
   "type": "module",
   "sideEffects": false,

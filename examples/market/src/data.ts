@@ -1,5 +1,5 @@
 import { Layer, Schema } from "effect"
-import { Query } from "adeptus"
+import { Query } from "@adeptus/core"
 import { failure, Market, MarketDetails, MarketError, MarketId, Trade } from "./market"
 
 export { Market, MarketDetails, MarketError, MarketId, MarketStats, Tick, Trade } from "./market"

@@ -1,6 +1,6 @@
 import { Option } from "effect"
-import { Page } from "adeptus/web"
-import type { ViewTools } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
+import type { ViewTools } from "@adeptus/core/web"
 import { errorScreen } from "./ui/template"
 
 export const notFoundView = Page.screen((_, ui) =>

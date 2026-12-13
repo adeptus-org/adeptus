@@ -1,6 +1,6 @@
 import { Effect, MutableRef, Option, SubscriptionRef } from "effect"
-import { Page } from "adeptus/web"
-import type { ViewTools } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
+import type { ViewTools } from "@adeptus/core/web"
 import { catalogFilters, ModeButtons, PRICE_MIN } from "../components/catalog-filters"
 import { productTile } from "../components/product-tile"
 import type { Catalog } from "../domain/data"

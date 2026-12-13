@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Effect, Layer, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
-import { Journal } from "adeptus"
+import { Journal } from "@adeptus/core"
 import { makeMetadata } from "./Metadata"
 import { batchSize, RunBatch } from "./RunProtocol"
 

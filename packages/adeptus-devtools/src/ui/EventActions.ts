@@ -1,6 +1,6 @@
 import { Boolean as Bool, Effect, Option, SubscriptionRef } from "effect"
-import type { Journal } from "adeptus"
-import { Page } from "adeptus/web"
+import type { Journal } from "@adeptus/core"
+import { Page } from "@adeptus/core/web"
 import { addRule, choices, linked, ruleLabel, sameRule, type Policy, type Rule } from "../RecordingPolicy"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
 import { htmlElement } from "./DomTargets"

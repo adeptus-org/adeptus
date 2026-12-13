@@ -1,4 +1,4 @@
-import { Motion, Page } from "adeptus/web"
+import { Motion, Page } from "@adeptus/core/web"
 import { activityLoadingView } from "./activity/loading.view"
 import { catalogView } from "./catalog/catalog.view"
 import { inboxLoadingView, inboxView } from "./inbox/inbox.view"

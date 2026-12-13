@@ -1,6 +1,6 @@
 import { Boolean as Bool } from "effect"
-import type { Inspector } from "adeptus"
-import type { Child, TemplateUI } from "adeptus/renderer/template"
+import type { Inspector } from "@adeptus/core"
+import type { Child, TemplateUI } from "@adeptus/core/renderer/template"
 import { spanPosition, timeLabel } from "../TimelineTiming"
 import type { timelineTiming } from "../TimelineTiming"
 

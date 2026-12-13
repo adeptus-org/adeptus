@@ -34,7 +34,7 @@ describe("the router's engine", () => {
   })
 
   it("exports no engine service from any entry point of the package", async () => {
-    expect(await exportedKeys("adeptus/router/")).toEqual([])
+    expect(await exportedKeys("@adeptus/core/router/")).toEqual([])
   })
 
   it("names every engine service once, under the engine's own prefix", async () => {
@@ -61,7 +61,7 @@ describe("a session's cache", () => {
   })
 
   it("exports no session service from any entry point of the package", async () => {
-    expect(await exportedKeys("adeptus/cache/")).toEqual([])
+    expect(await exportedKeys("@adeptus/core/cache/")).toEqual([])
   })
 
   it("names every session service once, under the cache's own prefix", async () => {

@@ -1,6 +1,6 @@
-import * as Cache from "adeptus/cache"
-import { Devtools } from "adeptus-devtools"
-import { start } from "adeptus/web"
+import * as Cache from "@adeptus/core/cache"
+import { Devtools } from "@adeptus/devtools"
+import { start } from "@adeptus/core/web"
 import { app } from "./app"
 import { weatherClient } from "./data"
 

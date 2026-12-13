@@ -7,8 +7,8 @@ import assert from "node:assert/strict"
 // its return to Store, so both tabs are guaranteed to have read zero.
 const testModule = `
 import { Effect, Schema } from "effect"
-import { Store } from "adeptus/advanced"
-import * as Cache from "adeptus/cache"
+import { Store } from "@adeptus/core/advanced"
+import * as Cache from "@adeptus/core/cache"
 import { Layer } from "effect"
 export const write = async (value) => {
   const original = Storage.prototype.getItem;

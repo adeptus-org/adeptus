@@ -1,5 +1,5 @@
 import { Boolean as Bool, Match, Option } from "effect"
-import { Inspector, type Journal } from "adeptus"
+import { Inspector, type Journal } from "@adeptus/core"
 
 const { drawDetails, phaseTitle, resourceDetails, resourceKind } = Inspector
 type RouterEvent = Journal.RouterEvent

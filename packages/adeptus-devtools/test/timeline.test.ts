@@ -1,5 +1,5 @@
-import { Inspector, NavigationId, ScreenId } from "adeptus"
-import type { Journal } from "adeptus"
+import { Inspector, NavigationId, ScreenId } from "@adeptus/core"
+import type { Journal } from "@adeptus/core"
 import * as Rows from "../src/Rows"
 import { describe, expect, it } from "vitest"
 import { traceBranches } from "../src/TraceBranches"

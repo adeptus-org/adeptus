@@ -17,7 +17,7 @@ export const popoutHtml = `<!doctype html>
   <div class="dt-boot" aria-hidden="true"><span class="dt-boot-dot"></span><span>Connecting Router devtools…</span></div>
   <script type="module">
     import { Effect, Fiber, Option } from "effect"
-    import { Popout, RunViewer } from "adeptus-devtools"
+    import { Popout, RunViewer } from "@adeptus/devtools"
     const params = new URLSearchParams(location.search)
     const mount = () => Option.match(Option.fromNullishOr(params.get("run")), {
       onSome: id => RunViewer.mount(document, id),

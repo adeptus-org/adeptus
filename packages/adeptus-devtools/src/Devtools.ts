@@ -1,9 +1,9 @@
 import { Boolean as Bool, Clock, Context, Effect, FiberHandle, FiberSet, Layer, Match, MutableRef, Option, Predicate, Semaphore, Stream, String as Str } from "effect"
 import { constVoid } from "effect/Function"
-import { Inspector, Journal, Replay } from "adeptus"
+import { Inspector, Journal, Replay } from "@adeptus/core"
 import * as ChannelProtocol from "./ChannelProtocol"
-import { Inspect, ScreenOverrides } from "adeptus/renderer/template"
-import { Dom } from "adeptus/web"
+import { Inspect, ScreenOverrides } from "@adeptus/core/renderer/template"
+import { Dom } from "@adeptus/core/web"
 import * as Bridge from "./Bridge"
 import * as Changes from "./Changes"
 import * as Channel from "./Channel"
@@ -25,8 +25,8 @@ export interface DevtoolsOptions extends Panel.PanelOptions {
 }
 
 /**
- * Effect-native DevTools layer built declaratively with `adeptus/renderer/template` and
- * `adeptus-ui`. Provides `RouterJournal`, `RouterInspector`, and `RouterChaos`.
+ * Effect-native DevTools layer built declaratively with `@adeptus/core/renderer/template` and
+ * `@adeptus/ui`. Provides `RouterJournal`, `RouterInspector`, and `RouterChaos`.
  */
 export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, Dom> =>
   Layer.effectContext(Effect.gen(function*() {

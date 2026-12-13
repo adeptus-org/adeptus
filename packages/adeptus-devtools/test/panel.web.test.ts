@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import type { Inspector } from "adeptus"
+import type { Inspector } from "@adeptus/core"
 import { Panel } from "../src"
 
 const sampleSnapshot: Inspector.RouterInspectionSnapshot = {
@@ -23,7 +23,7 @@ const sampleSnapshot: Inspector.RouterInspectionSnapshot = {
   rules: [],
 }
 
-describe("adeptus-devtools (adeptus-ui powered)", () => {
+describe("@adeptus/devtools (@adeptus/ui powered)", () => {
   it("mounts declarative Tabs, SegmentedControl, Trace v2, and Element X-Ray inside Shadow DOM", async () => {
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const panel = yield* Panel.mount(document, {

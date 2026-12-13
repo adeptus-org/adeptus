@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Route } from "adeptus"
+import { Route } from "@adeptus/core"
 import { ProjectApi } from "../api"
 
 export const activity = Route.define({

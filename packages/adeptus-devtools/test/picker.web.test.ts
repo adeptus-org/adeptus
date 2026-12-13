@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { Effect, Option, Schema } from "effect"
 import { describe, expect, it, vi } from "vitest"
-import { type Inspector, type Journal, NavigationId, RouteId } from "adeptus"
-import { Inspect } from "adeptus/renderer/template"
+import { type Inspector, type Journal, NavigationId, RouteId } from "@adeptus/core"
+import { Inspect } from "@adeptus/core/renderer/template"
 import { ChannelMessage } from "../src/ChannelProtocol"
 import * as Picker from "../src/Picker"
 import * as XrayOverlay from "../src/XrayOverlay"

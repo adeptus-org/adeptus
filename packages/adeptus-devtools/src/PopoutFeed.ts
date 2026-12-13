@@ -1,6 +1,6 @@
 import { Boolean as Bool, Effect, FiberSet, Option } from "effect"
 import { constVoid } from "effect/Function"
-import type { Inspector, Journal } from "adeptus"
+import type { Inspector, Journal } from "@adeptus/core"
 import type * as Channel from "./Channel"
 import type { Panel } from "./Panel"
 

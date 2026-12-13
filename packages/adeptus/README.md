@@ -2,7 +2,7 @@
 
 Adeptus is a full-stack TypeScript framework for Effect applications. Define routes and their data loaders once, render the first screen on the server, and hydrate its data in the browser. The application and the router share one installation of Effect.
 
-From the repository root, run `npm ci` and `npm run dev:docs` to serve the [documentation site](http://localhost:5178/). The [quick start](http://localhost:5178/docs/quick-start) includes a standalone app. Install from the local archive for this release because the [npm name](https://registry.npmjs.org/adeptus) belongs to a different project.
+From the repository root, run `npm ci` and `npm run dev:docs` to serve the [documentation site](http://localhost:5178/). The [quick start](http://localhost:5178/docs/quick-start) includes a standalone app. Install from the local archive until `@adeptus/core` is published.
 
 ## Define a route and its page
 
@@ -10,8 +10,8 @@ The route loads a string. The route tree assigns it a URL, and the page template
 
 ```ts
 import { Effect, Schema } from "effect"
-import { Route, Router } from "adeptus"
-import { Page, WebRouter } from "adeptus/web"
+import { Route, Router } from "@adeptus/core"
+import { Page, WebRouter } from "@adeptus/core/web"
 
 const home = Route.define({ id: "home", ssr: true, dataSchema: Schema.String, load: () => Effect.succeed("Home") })
 const tree = Route.tree([{ path: "/", route: home }])
@@ -34,7 +34,7 @@ export const app = WebRouter.define({
 Declare a component once at module scope. Each occurrence gets its own model, even when two siblings receive identical props.
 
 ```ts
-import { Page } from "adeptus/web"
+import { Page } from "@adeptus/core/web"
 
 const Counter = Page.component(
   { state: () => 0 },
@@ -67,18 +67,18 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 
 | Import path | What it provides |
 | --- | --- |
-| `adeptus` | Route definitions, typed router services, queries and sessions |
-| `adeptus/web` | Page definitions, browser mounting, hydration and transitions |
-| `adeptus/web/advanced` | The outlet, views and services for building a web adapter |
-| `adeptus/server` | Server rendering, actions, the document shell and hydration payload |
-| `adeptus/server/http` | `queryRoute` registers a query on Effect's HttpRouter. `mount` connects a Web handler to a path prefix |
-| `adeptus/http` | `fromHttpApi` adapts a generated client call to a query. `withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
-| `adeptus/advanced` | The `Cache` and `Loads` ports, the store over them, HTTP freshness policies, navigation and renderer services |
-| `adeptus/cache` | Caches that keep what the router reads: `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
-| `adeptus/navigation` | Browser and in-memory navigation implementations |
-| `adeptus/renderer` | The view renderer contract for implementing a renderer |
-| `adeptus/renderer/template` | Template primitives and the default template renderer |
-| `adeptus/vite` | Vite dev, preview and Node middleware hosts for HTTP routes and documents |
+| `@adeptus/core` | Route definitions, typed router services, queries and sessions |
+| `@adeptus/core/web` | Page definitions, browser mounting, hydration and transitions |
+| `@adeptus/core/web/advanced` | The outlet, views and services for building a web adapter |
+| `@adeptus/core/server` | Server rendering, actions, the document shell and hydration payload |
+| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter. `mount` connects a Web handler to a path prefix |
+| `@adeptus/core/http` | `fromHttpApi` adapts a generated client call to a query. `withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
+| `@adeptus/core/advanced` | The `Cache` and `Loads` ports, the store over them, HTTP freshness policies, navigation and renderer services |
+| `@adeptus/core/cache` | Caches that keep what the router reads: `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
+| `@adeptus/core/navigation` | Browser and in-memory navigation implementations |
+| `@adeptus/core/renderer` | The view renderer contract for implementing a renderer |
+| `@adeptus/core/renderer/template` | Template primitives and the default template renderer |
+| `@adeptus/core/vite` | Vite dev, preview and Node middleware hosts for HTTP routes and documents |
 
 ## Use Effect HTTP
 
@@ -86,7 +86,7 @@ Keep the data source in a `Query.Service`. A page and its server render both use
 
 ```ts
 import { HttpRouter } from "effect/http"
-import { mount, queryRoute } from "adeptus/server/http"
+import { mount, queryRoute } from "@adeptus/core/server/http"
 import { endpoint } from "./catalog"
 import { reads } from "./catalog.server"
 
@@ -102,9 +102,9 @@ When an API already exists, call `fromHttpApi(ctx, client.catalog.get({ params, 
 
 ## Inspect a mounted router
 
-Install `adeptus-devtools` and its peer `adeptus-ui` for the browser panel. Import `Devtools` from `adeptus-devtools`. Integrations that previously imported transport schemas through `Inspector` can use `BridgeProtocol` and `ChannelProtocol` from `adeptus-devtools`. Each mount can use its own layer, even when two routers share route IDs. Closing a panel scope releases its inspection handles.
+Install `@adeptus/devtools` and its peer `@adeptus/ui` for the browser panel. Import `Devtools` from `@adeptus/devtools`. Integrations that previously imported transport schemas through `Inspector` can use `BridgeProtocol` and `ChannelProtocol` from `@adeptus/devtools`. Each mount can use its own layer, even when two routers share route IDs. Closing a panel scope releases its inspection handles.
 
-Add `devtoolsBridge()` from `adeptus-devtools/vite` before `routerPlugin()` in Vite. The router plugin only installs SSR and data endpoints. Use `Devtools.layer({ root: "#view", bridge: import.meta.hot })` in development. The Agent tab shows the MCP endpoint. Call `list_tabs` first and pass the returned `tabId` to target a session. A single connected tab is selected automatically. A write returning `dispatched` has been sent. Check `get_snapshot` or the corresponding journal event for its outcome.
+Add `devtoolsBridge()` from `@adeptus/devtools/vite` before `routerPlugin()` in Vite. The router plugin only installs SSR and data endpoints. Use `Devtools.layer({ root: "#view", bridge: import.meta.hot })` in development. The Agent tab shows the MCP endpoint. Call `list_tabs` first and pass the returned `tabId` to target a session. A single connected tab is selected automatically. A write returning `dispatched` has been sent. Check `get_snapshot` or the corresponding journal event for its outcome.
 
 In a browser with WebMCP support, enable `Devtools.layer({ webMcp: true })` to offer `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report` directly in that document. These read-only tools query the retained journal on demand. They hide URLs, replace cache keys with session-local aliases and omit event payloads and error details. Route and query names remain visible. Closing the layer removes the tools. Registration is off by default.
 
@@ -116,14 +116,14 @@ Resource reads identify history, SSR, stream, cache, storage, shared work and th
 
 An outlet event records the draw plan and the state changes that triggered it. The wire field `patches` counts template elements visited. Mutation records, listener changes and ref changes have separate counters. Zero mutation records can still involve work. A kept view can receive a state notification without a template update. Give a `Page.component` an optional `name` to identify it in the picker and redraw overlay. Time travel displays an inert DOM snapshot of a published state. It does not rerun component effects or reproduce canvas pixels, media playback or custom element behavior.
 
-If you integrate a custom inspector, replace global `Inspect.enableInspection()` calls with `yield* Inspect.scopedInspection` from `adeptus/renderer/template`. Provide `ScreenOverrides.context(session)` from `adeptus/renderer/template` to the mounted application and read handles through the returned session. Outside an Effect scope, pair `Inspect.makeInspection()` with `session.dispose()`.
+If you integrate a custom inspector, replace global `Inspect.enableInspection()` calls with `yield* Inspect.scopedInspection` from `@adeptus/core/renderer/template`. Provide `ScreenOverrides.context(session)` from `@adeptus/core/renderer/template` to the mounted application and read handles through the returned session. Outside an Effect scope, pair `Inspect.makeInspection()` with `session.dispose()`.
 
 ## Choose a cache
 
-By default a router keeps nothing: every read loads, one load per key is shared, and an action's invalidations reload what the screen shows. To keep what is read, compose a Layer from `adeptus/cache`. The core entry points never import it.
+By default a router keeps nothing: every read loads, one load per key is shared, and an action's invalidations reload what the screen shows. To keep what is read, compose a Layer from `@adeptus/core/cache`. The core entry points never import it.
 
 ```ts
-import * as Cache from "adeptus/cache"
+import * as Cache from "@adeptus/core/cache"
 
 const AppLive = WebRouter.layer(app, { root: "#view" }).pipe(
   Layer.provideMerge(WebRouter.platform({ cache: Cache.sessionStorage })),
@@ -145,10 +145,10 @@ From `packages/adeptus`, run `npm run build` to generate the ES modules and Type
 In a separate application, install the tarball alongside Effect. Replace the path with the location of the file you just built.
 
 ```sh
-npm install 'effect@^4.2.0' /path/to/adeptus-0.1.0.tgz
+npm install 'effect@^4.2.0' /path/to/adeptus-core-0.1.0.tgz
 ```
 
-If you use the `adeptus/vite` entry point, install Vite 8 in that application as well.
+If you use the `@adeptus/core/vite` entry point, install Vite 8 in that application as well.
 
 ## Script nonces for server-rendered documents
 

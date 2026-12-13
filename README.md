@@ -2,7 +2,7 @@
 
 Adeptus is a full-stack TypeScript framework for Effect. Define typed routes, load their data with Effect, render the first page on the server, and continue navigating in the browser.
 
-The [quick start](http://localhost:5178/docs/quick-start) includes a standalone two-page app. **Use the local archives for this release.** The [unscoped npm name](https://registry.npmjs.org/adeptus) belongs to a different project.
+The [quick start](http://localhost:5178/docs/quick-start) includes a standalone two-page app. The framework packages use the `@adeptus` npm scope. Install the downloadable archives until the packages are published.
 
 ## Documentation
 
@@ -23,7 +23,7 @@ npm install
 npm run dev
 ```
 
-Explore [typed routes](http://localhost:5178/docs/routes), [components](http://localhost:5178/docs/components), [queries](http://localhost:5178/docs/data-loading), [forms](http://localhost:5178/docs/actions) and [server rendering](http://localhost:5178/docs/server-rendering). The [API reference](http://localhost:5178/docs/api-reference) includes downloads for `adeptus`, `adeptus-ui` and `adeptus-devtools`. The [private pilot guide](docs/piloto-adopcion.md) exercises a session-scoped read and a form submission in a separate application.
+Explore [typed routes](http://localhost:5178/docs/routes), [components](http://localhost:5178/docs/components), [queries](http://localhost:5178/docs/data-loading), [forms](http://localhost:5178/docs/actions) and [server rendering](http://localhost:5178/docs/server-rendering). The [API reference](http://localhost:5178/docs/api-reference) includes downloads for `@adeptus/core`, `@adeptus/ui` and `@adeptus/devtools`. The [private pilot guide](docs/piloto-adopcion.md) exercises a session-scoped read and a form submission in a separate application.
 
 To preview the static build in `examples/docs/dist`, run `npm run build:docs` followed by `npm run preview:docs` from the workspace root.
 
@@ -31,7 +31,7 @@ The [package README](packages/adeptus/README.md) lists the public imports for th
 
 ## Working in the repository
 
-Use the Node.js version in `.node-version`. The workspace uses npm and pins VoidZero’s Vite+ toolchain. To build and verify a fresh checkout, run the following commands from the root.
+Use the Node.js version in `.node-version`. This monorepo uses npm workspaces for the three framework packages and the example apps. It pins VoidZero’s Vite+ toolchain. To build and verify a fresh checkout, run the following commands from the root.
 
 ```sh
 npm ci
@@ -47,7 +47,7 @@ Installation builds the framework. `npm run build` rebuilds the package and its 
 Run Vite+ commands through `npm exec -- vp`. When editing the framework alongside an app, keep the package build running in a second terminal.
 
 ```sh
-npm run dev --workspace adeptus
+npm run dev --workspace @adeptus/core
 ```
 
 ## Example applications
@@ -60,13 +60,13 @@ npm run dev --workspace adeptus
 | [Switchyard Supply](examples/supply/README.md) | A catalog and carousel, hydration, and an external API on Cloudflare | `SUPPLY_LOCAL_API=1 npm run dev:supply` | [Product page](http://127.0.0.1:5183/products/survey-compass) |
 | [Documentation](examples/docs/) | Prerendered guides and client-side navigation | `npm run dev:docs` | [Quick start](http://localhost:5178/docs/quick-start) |
 
-Each example has its own package manifest, Vite configuration, and scripts. npm links its `adeptus` dependency to the local package. To try the framework outside the workspace before publication, run `npm pack --workspace adeptus` from the root and install the resulting tarball alongside Effect 4 in the consuming app.
+Each example has its own package manifest, Vite configuration, and scripts. npm links its `@adeptus/core` dependency to the local package. To try the framework outside the workspace before publication, run `npm pack --workspace @adeptus/core` from the root and install the resulting tarball alongside Effect 4 in the consuming app.
 
 To deploy one example to its Cloudflare Workers using a local release, run these commands from the repository root with an authenticated `cf` CLI.
 
 ```sh
-npm pack --workspace adeptus
-npm run deploy:demo -- supply ./adeptus-0.1.0.tgz
+npm pack --workspace @adeptus/core
+npm run deploy:demo -- supply ./adeptus-core-0.1.0.tgz
 ```
 
 Use `docs`, `market`, `playground` or `supply` as the first argument. Check the target Worker names in each Cloudflare configuration before deploying. Renaming a local project does not move an existing Worker or its data. The command installs the archive in an isolated copy of the app, verifies its integrity and runs that app's deployment. Supply deploys its catalog API before the storefront.

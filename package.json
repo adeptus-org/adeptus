@@ -23,7 +23,7 @@
     "build": "vp run build:framework && vp run typecheck && vp run --filter '@adeptus-example/*' build",
     "test": "vp test run",
     "test:memory": "ADEPTUS_TEST_CACHE=memory vp test run",
-    "typecheck": "tsc --noEmit && vp run --filter adeptus --filter adeptus-ui --filter adeptus-devtools --filter '@adeptus-example/*' typecheck",
+    "typecheck": "tsc --noEmit && vp run --filter @adeptus/core --filter @adeptus/ui --filter @adeptus/devtools --filter '@adeptus-example/*' typecheck",
     "check": "vp run lint --quiet && vp run typecheck && vp test run",
     "lint": "vp lint vite.config.ts packages examples/docs examples/orbit examples/playground examples/market examples/supply scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs",
     "fmt": "vp fmt",
@@ -63,7 +63,7 @@
   "devDependencies": {
     "@types/node": "^24.12.0",
     "effect": "4.2.0",
-    "adeptus": "0.1.0",
+    "@adeptus/core": "0.1.0",
     "happy-dom": "^21.0.4",
     "playwright": "^1.63.0",
     "typescript": "~7.0.2",

@@ -13,7 +13,7 @@ export const routing: ReadonlyArray<Article> = [
         body: "Use a copy of the [Quick start](/docs/quick-start) app. This guide and the next five turn it into a project editor. At `/projects/atlas?tab=notes`, the path selects Atlas and the search field selects a tab. The schema gives TypeScript the two possible tab names and checks them when someone follows a link. Omit `tab` to open the overview.",
         file: "src/project.ts",
         code: `import { Effect, Schema } from "effect"
-import { Route } from "adeptus"
+import { Route } from "@adeptus/core"
 
 export const params = Schema.Struct({ id: Schema.String })
 export const search = Schema.Struct({
@@ -32,7 +32,7 @@ export const project = Route.define({
         title: "Redirect before loading",
         body: "Give the home page a guard that sends visitors to Atlas. A guard runs before the branch starts loading. The typed redirect uses the path assigned to `project` in the next step. A server rendering this route returns HTTP 302. The layout and editor need only the project ID for now, so omit their loaders.",
         file: "src/routes.ts",
-        code: `import { Route } from "adeptus"
+        code: `import { Route } from "@adeptus/core"
 import { params, project } from "./project"
 
 export const home = Route.define({
@@ -95,7 +95,7 @@ console.log(editor, match._tag) // /projects/atlas/edit Matched`,
         title: "Give the layout real links",
         body: "Continue with the tree from [Route definitions](/docs/routes). Build ordinary anchors with `page.href` so visitors can copy a URL or open it in another tab. Mark one child element with `data-router-outlet`. Adeptus draws the overview or editor there and can keep the layout mounted when the project ID stays the same.",
         file: "src/layout.ts",
-        code: `import { Page } from "adeptus/web"
+        code: `import { Page } from "@adeptus/core/web"
 import { project } from "./project"
 import { edit, shell } from "./routes"
 
@@ -121,7 +121,7 @@ export const layout = Page.template(shell, (page, { el }) => {
         title: "Render the selected tab",
         body: "Read the decoded search field in the template. Changing the tab changes the URL, so the browser can restore it on Back or a reload. The editor starts with a heading. In [Actions and forms](/docs/actions) you’ll replace it with a working form.",
         file: "src/views.ts",
-        code: `import { Page } from "adeptus/web"
+        code: `import { Page } from "@adeptus/core/web"
 import { project } from "./project"
 import { edit } from "./routes"
 
@@ -141,8 +141,8 @@ export const editor = Page.template(edit, (page, { el }) =>
         title: "Register the views",
         body: "Replace the starter’s app module. Each key in `pages` corresponds to a route ID, including the layout and the redirect. Keep the starter’s browser entry. Open `/`, follow Notes, then Edit, then go Back. You should be at `/projects/atlas?tab=notes` again.",
         file: "src/app.ts",
-        code: `import { Router } from "adeptus"
-import { Page, WebRouter } from "adeptus/web"
+        code: `import { Router } from "@adeptus/core"
+import { Page, WebRouter } from "@adeptus/core/web"
 import { home, tree } from "./routes"
 import { layout } from "./layout"
 import { detail, editor } from "./views"
@@ -185,7 +185,7 @@ a[data-navigation="failed"] {
         title: "Navigate from code",
         body: 'Keep the handle returned by `start` when an application command needs to navigate. Use `history: "replace"` for changes that should leave no extra Back step. The promise resolves on commit or handoff to the browser and can reject if a newer navigation supersedes it or a load fails at the origin. Call `running.dispose()` when removing the host.',
         file: "src/entry.client.ts · optional replacement",
-        code: `import { start } from "adeptus/web"
+        code: `import { start } from "@adeptus/core/web"
 import { app } from "./app"
 import { project } from "./project"
 
@@ -211,7 +211,7 @@ export function openNotes(id: string) {
         body: "Give the project app from [Navigation](/docs/navigation) a small in-memory data source. The query name and encoded arguments identify one read. Reuse the definition anywhere you need that project. `MissingProject` models an expected failure, so a view can tell a missing record from an unexpected error. The map lives in the browser and resets on reload.",
         file: "src/queries.ts",
         code: `import { Effect, Schema } from "effect"
-import { Query } from "adeptus"
+import { Query } from "@adeptus/core"
 
 export const Project = Schema.Struct({ id: Schema.String, title: Schema.String })
 export class MissingProject extends Schema.TaggedError<MissingProject>()(
@@ -315,8 +315,8 @@ export const project = Route.define({
         title: "Keep answers in memory",
         body: "In the project app from [Data loading](/docs/data-loading), concurrent readers of the same key share an in-flight load. Later reads fetch again. Add a cache at the mount to keep results across visits. Open Notes, wait for the note, visit Edit and return within 20 seconds. The notes query can now answer immediately.",
         file: "src/entry.client.ts",
-        code: `import * as Cache from "adeptus/cache"
-import { start } from "adeptus/web"
+        code: `import * as Cache from "@adeptus/core/cache"
+import { start } from "@adeptus/core/web"
 import { app } from "./app"
 
 const running = await start(app, {
@@ -366,9 +366,9 @@ export const ProjectList = Query.define("projects/List", {
         body: "Set `persist: true` on a route to save eligible query data and resources in its history entry. Reload can show the snapshot while refreshing. A link opened in another tab has its own entry. For a signed-in app, use a public, opaque session identifier that matches the server. Updating the identity rotates the store and drops mismatched snapshots. Keep credentials out of the identifier and query arguments.",
         file: "src/entry.client.ts · session-aware variant",
         code: `import { Effect, SubscriptionRef } from "effect"
-import { Session } from "adeptus"
-import * as Cache from "adeptus/cache"
-import { start } from "adeptus/web"
+import { Session } from "@adeptus/core"
+import * as Cache from "@adeptus/core/cache"
+import { start } from "@adeptus/core/web"
 import { app } from "./app"
 
 const identity = await Effect.runPromise(SubscriptionRef.make(""))
@@ -396,7 +396,7 @@ export const changeAccount = (id: string) =>
         body: "Continue with the map and queries from [Data loading](/docs/data-loading). Declare the input, result and expected failure once. A blank or whitespace-only title fails validation before the writer runs. The form contract includes a browser transport for server actions. The first version below overrides it so you can try the interaction without a backend. Keep [memory caching](/docs/cache#enable-reuse) enabled to see how the action refreshes the stored project.",
         file: "src/rename.ts",
         code: `import { Schema } from "effect"
-import { FormAction } from "adeptus"
+import { FormAction } from "@adeptus/core"
 import { Project } from "./queries"
 
 export class Refused extends Schema.TaggedError<Refused>()(
@@ -445,7 +445,7 @@ export const edit = Route.define({
         body: "Add a browser ref above the editor view. `tools.submitState` tracks the button that submitted this form, even when another button sends the same intent. The router sets `aria-busy` while the request runs. A failed state includes a message and a `retry` callback. Here the user can correct the title and submit again.",
         file: "src/views.ts · before editor",
         code: `import { Effect } from "effect"
-import { SubmitStatus } from "adeptus/web"
+import { SubmitStatus } from "@adeptus/core/web"
 
 const track = Page.ref<HTMLFormElement>()((form, tools) =>
   Effect.sync(() => {
@@ -499,7 +499,7 @@ export const renameAtlas = (title: string) =>
         body: "For a [server-rendered app](/docs/server-rendering), replace the browser map with reads from your backend and remove the local `run` override so the contract posts to the editor URL. Bind the same contract on the server. Pass a writer that checks the request and updates the same source used for reads. Export `handleRequest = handleEdits(yourWriter)` beside `render` in your server entry. If you already handle HTTP routes, dispatch only editor POSTs here.",
         file: "src/actions.server.ts",
         code: `import { Effect } from "effect"
-import { ServerActions } from "adeptus/server"
+import { ServerActions } from "@adeptus/core/server"
 import { app } from "./app"
 import type { Project } from "./queries"
 import { type Refused, renameForm } from "./rename"
@@ -547,7 +547,7 @@ export function handleEdits(write: Write) {
         title: "Handle loading and unknown paths",
         body: "Add two app-wide screens to the project editor from [Actions and forms](/docs/actions). A loading screen appears when the destination needs data or code and has no usable page yet. An address outside the route tree reaches `notFound` when the app serves that document. An ordinary link outside the tree can trigger a full document request, so configure the host to handle unknown paths too.",
         file: "src/screens.ts",
-        code: `import { Page, type ErrorViewProps } from "adeptus/web"
+        code: `import { Page, type ErrorViewProps } from "@adeptus/core/web"
 import type { MissingProject } from "./queries"
 
 export const loading = Page.screen((_, { el }) =>

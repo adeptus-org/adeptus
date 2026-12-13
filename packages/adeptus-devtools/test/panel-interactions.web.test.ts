@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, SubscriptionRef } from "effect"
 import { describe, expect, it, vi } from "vitest"
-import type { Inspector, Journal } from "adeptus"
+import type { Inspector, Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
 import { makeStore, Panel } from "../src"
 import type { DevtoolsControls } from "../src"

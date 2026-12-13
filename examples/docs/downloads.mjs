@@ -24,16 +24,16 @@ function pack(cwd) {
 
 try {
   await mkdir(downloads, { recursive: true })
-  const archive = pack(installed("adeptus"))
-  pack(installed("adeptus-ui"))
-  pack(installed("adeptus-devtools"))
+  const archive = pack(installed("@adeptus/core"))
+  pack(installed("@adeptus/ui"))
+  pack(installed("@adeptus/devtools"))
   const starter = join(temporary, "starter")
   await cp(join(docs, "starter"), starter, {
     recursive: true,
     filter: (path) => !["node_modules", "dist"].includes(basename(path)),
   })
   const manifest = JSON.parse(await readFile(join(starter, "package.json"), "utf8"))
-  if (manifest.dependencies.adeptus !== "file:./" + archive) throw new Error("Update the starter to use " + archive)
+  if (manifest.dependencies["@adeptus/core"] !== "file:./" + archive) throw new Error("Update the starter to use " + archive)
   await cp(join(downloads, archive), join(starter, archive))
   console.log("Generated", archive, "and", pack(starter))
 } finally {

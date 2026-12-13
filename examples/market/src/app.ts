@@ -1,4 +1,4 @@
-import { WebRouter } from "adeptus/web"
+import { WebRouter } from "@adeptus/core/web"
 import { catalogView } from "./catalog.view"
 import { detailView } from "./detail.view"
 import { liveView } from "./live.view"

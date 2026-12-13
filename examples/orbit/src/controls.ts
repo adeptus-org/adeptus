@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Schema } from "effect"
-import { SegmentedControl, Switch } from "adeptus-ui"
+import { SegmentedControl, Switch } from "@adeptus/ui"
 
 export const Metric = Schema.Literals(["signal", "latency", "rate"])
 export type Metric = typeof Metric.Type
