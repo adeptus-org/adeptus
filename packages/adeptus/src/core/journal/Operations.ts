@@ -1,5 +1,6 @@
 import { Boolean as Bool, Effect, Option, Ref } from "effect"
-import { random } from "effect/encoding/Hex"
+import { WebCrypto } from "effect/crypto/WebCrypto"
+import { encode } from "effect/encoding/Hex"
 import { identity } from "effect/Function"
 import type { DataKey } from "../Ids"
 import { Active, Current, within, type Operation, type Within } from "./OperationContext"
@@ -30,15 +31,21 @@ const disabled: Operations = {
   refresh: () => untracked,
 }
 
-/** Journals can be shared by multiple routers. Give each writer its own
- * namespace and counter without consuming the application's Random service. */
+/** A recording may contain several routers. Allocate a namespace once per
+ * writer, independently of any random seed used by the application. */
 const make = Effect.fnUntraced(function*(): Effect.fn.Return<Operations> {
-  const prefix = `${random(16)}.`
+  const crypto = yield* WebCrypto
+  const prefix = encode(crypto.getRandomValues(new Uint8Array(12)))
   const sequence = yield* Ref.make(0)
+  // Only the original in-memory link can resume this writer's fiber context.
+  // The public event keeps the ID and parents when it spreads the link.
+  const owner = Symbol("adeptus/journal/writer")
+  const owns = (operation: Operation) => Object.hasOwn(operation, owner)
   const create = (parentIds: Operation["parentIds"]) =>
-    Effect.map(Ref.updateAndGet(sequence, n => n + 1), n =>
-      Object.freeze({ operationId: `${prefix}${n}`, parentIds: Object.freeze(parentIds) }))
-  const owns = (operation: Operation) => operation.operationId.startsWith(prefix)
+    Effect.map(Ref.updateAndGet(sequence, n => n + 1), n => {
+      const link = { operationId: `${prefix}.${n}`, parentIds: Object.freeze(parentIds) }
+      return Object.freeze(Object.defineProperty(link, owner, { value: true }))
+    })
   const local: Local = operation => Option.filter(Option.fromUndefinedOr(operation), owns)
   const active = Effect.map(Current, parent => Option.filter(parent, link => owns(link.operation)))
   const child = (parent: Option.Option<Operation>) => create(Option.toArray(Option.map(parent, link => link.operationId)))
