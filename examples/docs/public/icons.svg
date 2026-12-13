@@ -20,4 +20,12 @@
   <g id="close"><path d="m6 6 12 12m0-12L6 18"/></g>
   <g id="copy"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></g>
   <g id="terminal"><path d="m4 6 6 6-6 6m9 0h7"/></g>
+  <g id="components"><path d="m12 2 9 5-9 5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/></g>
+  <g id="launch"><path d="M9 15c-1.2.4-3.7 1.2-4.5 2.4C3.5 19 3 21 3 21s2.3-.5 3.8-1.5C8 18.7 8.6 16.2 9 15Zm1-1-4-4C10 4 15 2 22 2c0 7-2 12-8 16Zm-2-6H5L2 12l5-1m9 5v3l-4 3 1-5"/><circle cx="16" cy="8" r="2"/></g>
+  <g id="ui"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M8 9v11"/></g>
+  <g id="alert"><path d="m12 3 10 17H2zM12 9v4m0 3v.2"/></g>
+  <g id="globe"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></g>
+  <g id="cache"><path d="M3 10a9 9 0 1 1 0 4m0-9v5h5m4-3v5l3 2"/></g>
+  <g id="check"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 6-6"/></g>
+  <g id="user"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2c0-3 3-5 8-5s8 2 8 5v2"/></g>
 </svg>

@@ -1,6 +1,6 @@
 ---------------------------- MODULE ActionRuns ----------------------------
 (* What the router says of the runs of one action on one page
-   (packages/effect-router/src/core/Router.ts, `runAction`): the page's summary of the intent,
+   (packages/adeptus/src/core/Router.ts, `runAction`): the page's summary of the intent,
    `state.actions[runId]`, and the button's, `state.runs` by `source`.
 
    Every run here is of the same intent on the same page, sent by the same
@@ -28,7 +28,7 @@
 
    Run:  everystate specs/ActionRuns.tla                                    (the code as it is: passes)
          everystate -config specs/ActionRuns_before.cfg specs/ActionRuns.tla    (before the fix: fails)
-   Read against effect-router at f70e42d, and the fix in the commit after b5fa23f. *)
+   Read against adeptus at f70e42d, and the fix in the commit after b5fa23f. *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS Runs, NoRun, GivesWordBack

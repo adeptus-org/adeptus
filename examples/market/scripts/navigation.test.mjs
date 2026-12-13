@@ -16,7 +16,7 @@ inBrowsers((current) => {
       // Force early evaluation independently of each engine's async module scheduling.
       response.write(`<!DOCTYPE html><html><head><script>
         import("${base}/src/entry.client.ts").then(() => { document.documentElement.dataset.bundleEvaluated = "" })
-      </script></head><body><header>Effect Router</header><!--${" ".repeat(4096)}-->`)
+      </script></head><body><header>Adeptus</header><!--${" ".repeat(4096)}-->`)
       sending.resolve(response)
     })
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))

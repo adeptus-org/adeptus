@@ -1,4 +1,4 @@
-import { Motion, Page, WebRouter } from "effect-router/web"
+import { Motion, Page, WebRouter } from "adeptus/web"
 import { city, overview, shell, WeatherRouter } from "./routes"
 import { cityLayoutView, cityView } from "./views/city.view"
 import { overviewView } from "./views/overview.view"
@@ -20,7 +20,7 @@ export const app = WebRouter.define({
   pages: {
     "weather-shell": {
       views: { ready: shellView },
-      head: Page.head(shell, () => ({ title: "Atmósfera · Effect Router + UI SDK" })),
+      head: Page.head(shell, () => ({ title: "Atmósfera · Adeptus + UI SDK" })),
     },
     "weather-overview": {
       views: { ready: overviewView },

@@ -2,9 +2,9 @@
 // in a ServerPayload), alone: the real `ShippedReservations` over a store that only
 // counts versions, its `take` handing the arrived value over as delivered.
 import { Effect, Exit, Fiber, Option, Schema } from "effect"
-import { Query, Route } from "../../packages/effect-router/src"
-import * as Reservations from "../../packages/effect-router/src/core/router/firstscreen/ShippedReservations"
-import type { RouteId } from "../../packages/effect-router/src/core/Ids"
+import { Query, Route } from "../../packages/adeptus/src"
+import * as Reservations from "../../packages/adeptus/src/core/router/firstscreen/ShippedReservations"
+import type { RouteId } from "../../packages/adeptus/src/core/Ids"
 import { drain } from "./app"
 
 class Item extends Query.Service<Item>()("tear/Item", {

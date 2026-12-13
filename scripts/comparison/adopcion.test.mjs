@@ -66,7 +66,7 @@ for (const engine of engines) {
         // to the canonical action can also report hashChange in WebKit.
         await page.evaluate(() => { location.hash = "control" })
         await page.waitForFunction(() => location.hash === "#control")
-        assert.equal(await page.evaluate(() => window.__effectRouterLate.ended), false)
+        assert.equal(await page.evaluate(() => window.__adeptusLate.ended), false)
         provider.price("888.99")
         provider.tradeId(98)
         const refreshed = page.waitForRequest(req => new URL(req.url()).pathname === catalog + "_data/trades", { timeout: 8000 })

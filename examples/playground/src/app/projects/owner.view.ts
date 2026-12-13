@@ -1,4 +1,4 @@
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import { projectOwner } from "./routes"
 
 export const projectOwnerView = Page.template(projectOwner, ({ data }, { el }) =>

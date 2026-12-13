@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import { shell } from "../routes"
 import { Theme } from "../services"
 import { BagDialog, BagToggle } from "./bag-drawer"

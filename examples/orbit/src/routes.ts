@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Route, Router } from "effect-router"
+import { Route, Router } from "adeptus"
 import { Controls } from "./controls"
 import { Attitude, Mission, Passes, Scenario, Spectrum, Thermal } from "./data"
 import { OrbitLive, SatelliteId } from "./live"

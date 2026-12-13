@@ -1,4 +1,4 @@
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import type { Cart } from "../domain/data"
 import { checkout } from "../routes"
 import { formatPrice, giftFor, type UI } from "./shared"

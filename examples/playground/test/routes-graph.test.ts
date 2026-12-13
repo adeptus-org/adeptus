@@ -36,7 +36,7 @@ it("the demo's routes bring neither the web, nor a view, nor the fake API: a ser
   for (const entry of routeModules) {
     const modules = [...graph(entry)]
     expect(modules.filter((file) =>
-      file.startsWith("effect-router/web") || file.startsWith("playground/") || file.endsWith(".view.ts")
+      file.startsWith("adeptus/web") || file.startsWith("playground/") || file.endsWith(".view.ts")
     )).toEqual([])
   }
   expect([...graph("app/projects/routes.ts")]).toContain("app/api.ts")
@@ -45,7 +45,7 @@ it("the demo's routes bring neither the web, nor a view, nor the fake API: a ser
 it("the demo's app brings its views: what the client and the server mount", () => {
   const modules = [...graph("app/app.ts")]
   expect(modules).toContain("app/catalog/catalog.view.ts")
-  expect(modules).toContain("effect-router/web")
+  expect(modules).toContain("adeptus/web")
   // A lazy view is imported when its route is drawn, not with the app.
   expect(modules).not.toContain("app/projects/edit.view.ts")
 })

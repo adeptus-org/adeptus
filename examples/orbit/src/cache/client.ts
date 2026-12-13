@@ -1,5 +1,5 @@
 import { Effect, Match, Option, Schema } from "effect"
-import type { Page } from "effect-router/web"
+import type { Page } from "adeptus/web"
 import { Language, Mode, Operation, Policy, ProxyMode, Report, Sample, Target, prefix } from "./catalog"
 
 const Settings = Schema.Struct({ policy: Policy, mode: Mode, directive: ProxyMode, target: Target, language: Language })

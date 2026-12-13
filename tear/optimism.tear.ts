@@ -3,7 +3,7 @@
 // moves to a sibling page and back. While anything is under way the page and its
 // layout show the same total; at rest they show the server's.
 import { assert, choice, expect, host, test, type Choice } from "@anomaly/tear/mbt"
-import type { AnyRoute } from "../packages/effect-router/src"
+import type { AnyRoute } from "../packages/adeptus/src"
 import { drain, RouterApp, type View } from "./support/app"
 import { optimismTree, type Server } from "./support/optimism"
 

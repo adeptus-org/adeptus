@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 
 export function toolsAt(base) {
-  const endpoint = new URL("/__effect_router/mcp", base)
+  const endpoint = new URL("/__adeptus/mcp", base)
   let requestId = 0
   return async function call(name, args = {}) {
     const response = await fetch(endpoint, {

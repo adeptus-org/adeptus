@@ -1,0 +1,187 @@
+import { Effect, Predicate, Schema, Option } from "effect"
+import type { Codec } from "../cache/CacheContract"
+import type { Values } from "./Schemas"
+import type { Invalidated } from "../query/RouteQuery"
+
+/** A form's fields, by name, as an action receives them before its own schema. */
+export const FormFields = Schema.Record(Schema.String, Schema.String)
+export type FormFields = typeof FormFields.Type
+
+/** The input codec sees text fields. Files remain available in the original FormData. */
+export const formFields = (form: FormData): FormFields => Object.fromEntries(
+  Array.from(form).filter((entry): entry is [string, string] => entry[0] !== "intent" && Predicate.isString(entry[1])),
+)
+
+/** The intent a posted form names, if it names one. */
+export const intentOf = (formData: FormData): Option.Option<string> => Option.liftPredicate(formData.get("intent"), Predicate.isString)
+
+/** The form a code-run action posts: its fields and its intent. */
+export const formOf = (intent: string, fields: FormFields): FormData => {
+  const formData = new FormData()
+  for (const [name, value] of Object.entries(fields)) formData.set(name, value)
+  formData.set("intent", intent)
+  return formData
+}
+
+export const contractOf = Symbol("adeptus/FormAction")
+
+/** The shared codecs are also the identity of a native/enhanced form contract. */
+export interface FormContract {
+  readonly input: Schema.Codec<unknown, ActionFields>
+  readonly success: Codec
+  readonly error: Codec
+}
+export const formContractOf = (spec: {
+  readonly [contractOf]?: FormContract
+  readonly input?: unknown
+  readonly success?: unknown
+  readonly error?: unknown
+}): FormContract | undefined => {
+  const contract = spec[contractOf]
+  return contract && contract.input === spec.input && contract.success === spec.success && contract.error === spec.error
+    ? contract : undefined
+}
+
+/**
+ * How an action of a page is doing, for the view that shows it: never sent (`Idle`),
+ * running (`Pending`, with the fields sent), finished cleanly (`Succeeded`, with the
+ * fields sent), or failed (`Failed`, with what to tell). A view matches on it
+ * (`ActionStatus.match`), so each case has only what that case knows.
+ */
+export const ActionStatus = Schema.Union([
+  Schema.TaggedStruct("Idle", {}),
+  /** The fields sent, while it runs. */
+  Schema.TaggedStruct("Pending", { input: FormFields }),
+  /** The fields sent, once the run finished cleanly. */
+  Schema.TaggedStruct("Succeeded", { input: FormFields }),
+  Schema.TaggedStruct("Failed", { message: Schema.String }),
+]).pipe(Schema.toTaggedUnion("_tag"))
+export type ActionStatus = typeof ActionStatus.Type
+
+/**
+ * A change the route's page sends, from a native `<form method="post">` whose
+ * submitter (or a field) is named `intent` with the action's name as its value.
+ * The router hears it in the `navigate` event and runs the action instead of
+ * navigating: the URL and the history stay as they are.
+ *
+ * - `input` decodes the form's fields (all but `intent`) with a schema.
+ * - `optimistic` is what the route's data looks like once the change is made: shown
+ *   at once over what the screen shows of that key (its page and its layouts), never
+ *   written to the store. Taken back alone if the change fails, without undoing
+ *   another change made meanwhile; kept once it is made, until the screen loads again.
+ * - `run` makes the change: its error is typed, and reaches the view.
+ * - `invalidates` names what else the change made old: a query (every entry of it), a
+ *   query with its arguments (`Route.query(ProjectById, { id })`, that entry), or by
+ *   name a tag that routes and queries give their data (`projects`) or a key. What of it is on
+ *   screen is loaded again at once, and only that; the rest is loaded again before it
+ *   is drawn next. An action without it (or whose `invalidates` throws) loads the whole
+ *   screen again, as it cannot say what it changed.
+ */
+export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
+  readonly [contractOf]?: FormContract
+  /** Decodes the form's fields, which are text: its encoded side is strings by name. */
+  readonly input?: Schema.Codec<I, ActionFields> | undefined
+  readonly optimistic?: ((context: { readonly input: I; readonly data: Data }) => Data) | undefined
+  readonly run: (
+    context: { readonly input: I; readonly params: Params; readonly search: Search; readonly formData: FormData; readonly url: URL; readonly intent: string },
+  ) => Effect.Effect<A, E, R>
+  readonly invalidates?:
+    | ((context: { readonly input: I; readonly params: Params; readonly search: Search; readonly result: A }) => ReadonlyArray<Invalidated>)
+    | undefined
+}
+
+/** A form has been decoded with this action's schema. Its callbacks close over
+ * that input, and invalidation also closes over the result of the same run. */
+interface PreparedAction<Data, A, E, R> {
+  readonly optimistic?: ((data: Data) => Data) | undefined
+  /** `invalidates`: None for an action that names nothing (it has none). */
+  readonly run: Effect.Effect<{ readonly result: A; readonly invalidates: () => Option.Option<ReadonlyArray<Invalidated>> }, E, R>
+}
+
+const prepareAction = Symbol("adeptus/prepareAction")
+interface ActionAddress<Params, Search> {
+  readonly url: URL
+  readonly intent: string
+  readonly params: Params
+  readonly search: Search
+  readonly formData: FormData
+  readonly fields: FormFields
+}
+
+/** Only the action builder can create one. Its route context is checked again
+ * if a previously built action is reused on a different route. */
+export interface BuiltAction<Params, Data, Search, A, E, R> {
+  readonly [contractOf]?: FormContract | undefined
+  readonly [prepareAction]: (at: ActionAddress<Params, Search>) => Effect.Effect<PreparedAction<Data, A, E, R>, Schema.SchemaError>
+}
+interface AnyAction {
+  readonly [prepareAction]: (at: never) => Effect.Effect<unknown, Schema.SchemaError>
+}
+export type Actions = Readonly<Record<string, AnyAction>>
+export type ActionsFor<P, D, S> = Readonly<Record<string, BuiltAction<P, D, S, unknown, unknown, unknown>>>
+
+export const prepareFormAction = <A, E, R>(action: BuiltAction<Values, unknown, Values, A, E, R>, at: ActionAddress<Values, Values>) =>
+  action[prepareAction](at)
+
+/** What an action's `run` receives: what its schema decodes the form's fields to,
+ * or, with no schema, the fields as they came, strings by name. Worked out from the
+ * schema alone, so `run` cannot claim the fields are anything else. */
+export type ActionInput<S> = S extends Schema.Codec<infer I, infer _Encoded> ? I : FormFields
+
+/** What an action's schema decodes from: a form's text fields, by name. */
+export const ActionFields = Schema.Record(Schema.String, Schema.UndefinedOr(Schema.String))
+export type ActionFields = typeof ActionFields.Type
+
+export interface ActionBuilder<Params, Data, Search = {}> {
+  readonly action: <S extends Schema.Codec<unknown, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(
+    spec: ActionSpec<Params, Data, ActionInput<S>, A, E, R, Search> & { readonly input?: S },
+  ) => BuiltAction<Params, Data, Search, A, E, R>
+}
+
+/** The compiler keeps the input decoder and callbacks together here, before the
+ * route goes into the tree's heterogeneous table. */
+export function buildAction<P, D, Q, S extends Schema.Codec<unknown, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(
+  spec: ActionSpec<P, D, ActionInput<S>, A, E, R, Q> & { readonly input?: S },
+): BuiltAction<P, D, Q, A, E, R>
+export function buildAction<P, D, Q, I, A, E, R>(
+  options: (ActionSpec<P, D, I, A, E, R, Q> & { readonly input: Schema.Codec<I, ActionFields> })
+    | (ActionSpec<P, D, FormFields, A, E, R, Q> & { readonly input?: undefined }),
+): BuiltAction<P, D, Q, A, E, R> {
+  const spec = { ...options }
+  const bind = <Input>(action: ActionSpec<P, D, Input, A, E, R, Q>, input: Input, at: ActionAddress<P, Q>): PreparedAction<D, A, E, R> => {
+    const { params, search, formData } = at
+    const { optimistic } = action
+    return {
+      optimistic: optimistic && ((data) => optimistic({ input, data })),
+      run: Effect.suspend(() => action.run({ input, params, search, formData, url: at.url, intent: at.intent })).pipe(
+        Effect.map((result) => ({
+          result,
+          invalidates: () => Option.map(Option.fromUndefinedOr(action.invalidates), (named) => named({ input, params, search, result })),
+        })),
+      ),
+    }
+  }
+  const built: BuiltAction<P, D, Q, A, E, R> = {
+    [contractOf]: formContractOf(spec),
+    [prepareAction]: (at) => spec.input === undefined
+      ? Effect.succeed(bind(spec, at.fields, at))
+      : Effect.map(Schema.decodeUnknownEffect(spec.input, { errors: "all" })(at.fields), (input) => bind(spec, input, at)),
+  }
+  return Object.freeze(built)
+}
+
+type RunOf<Action> = Action extends AnyAction
+  ? Effect.Success<ReturnType<Action[typeof prepareAction]>> extends { readonly run: infer Run } ? Run : never
+  : never
+export type ActionServices<Acts> = Effect.Services<RunOf<Acts[keyof Acts]>>
+export type ActionErrorOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } }
+  ? Effect.Error<RunOf<Acts[keyof Acts]>> : unknown
+
+/** The actions a route declares, by name. */
+export type ActionsOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } } ? Acts : ActionsFor<Values, unknown, Values>
+/** The names of a route's actions: what a form sends as `intent`. */
+export type IntentOf<Rt> = keyof ActionsOf<Rt> & string
+/** What one action of a route gives when it is made. */
+export type ActionResultOf<Rt, K extends IntentOf<Rt>> = Effect.Success<RunOf<ActionsOf<Rt>[K]>> extends { readonly result: infer A } ? A : never
+/** What one action of a route fails with, as its `run` says. */
+export type ActionFailureOf<Rt, K extends IntentOf<Rt>> = Effect.Error<RunOf<ActionsOf<Rt>[K]>>

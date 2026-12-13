@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { chromium } from "playwright"
 import { supplyApiOrigin } from "./origin.ts"
 
-const shop = process.env.SUPPLY_STOREFRONT_ORIGIN || "https://effect-router-supply.yo-617.workers.dev"
+const shop = process.env.SUPPLY_STOREFRONT_ORIGIN || "https://adeptus-supply.yo-617.workers.dev"
 const api = process.env.SUPPLY_API_ORIGIN || supplyApiOrigin
 
 test("a direct product document and a cold carousel click cross the API boundary", async (t) => {

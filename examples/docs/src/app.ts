@@ -1,4 +1,4 @@
-import { Page, WebRouter, type ErrorViewProps } from "effect-router/web"
+import { Page, WebRouter, type ErrorViewProps } from "adeptus/web"
 import { type ArticleMissing, articleRoute, directoryRoute, DocsRouter, indexRoute } from "./paths"
 import { articlePage, notFound, overview } from "./view"
 

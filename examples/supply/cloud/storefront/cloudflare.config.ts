@@ -3,7 +3,7 @@ import { supplyApiOrigin } from "../origin.ts"
 
 export default defineConfig({
   worker: {
-    name: "effect-router-supply",
+    name: "adeptus-supply",
     entrypoint: "./worker.ts",
     compatibilityDate: "2026-12-03",
     compatibilityFlags: ["global_fetch_strictly_public"],

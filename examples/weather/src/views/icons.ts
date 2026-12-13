@@ -1,4 +1,4 @@
-import type { Page } from "effect-router/web"
+import type { Page } from "adeptus/web"
 import type { Atmosphere } from "../domain"
 
 /**

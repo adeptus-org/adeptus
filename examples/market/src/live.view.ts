@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import { runMarketFeed } from "./data"
 import type { Tick } from "./data"
 import { catalog, detail, live } from "./routes"

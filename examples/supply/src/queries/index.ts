@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect"
-import { Query, Route } from "effect-router"
+import { Query, Route } from "adeptus"
 import { request, SupplyError, type Transport } from "../api/client"
 import { Cart, Catalog, Product } from "../domain/data"
 import { filterCatalog } from "../domain/filter"

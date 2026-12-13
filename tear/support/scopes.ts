@@ -2,7 +2,7 @@
 // of its params, counted as it is built and released; its pages read it, and a
 // load that redirects into it.
 import { Context, Effect, Layer, Schema } from "effect"
-import { Route } from "../../packages/effect-router/src"
+import { Route } from "../../packages/adeptus/src"
 import type { AnyTree, holder } from "./app"
 
 export class Drawer extends Context.Service<Drawer, { readonly id: number; readonly shop: string }>()("tear/Drawer") {}

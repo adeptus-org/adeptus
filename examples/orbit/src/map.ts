@@ -1,6 +1,6 @@
 import { Boolean as Bool, Effect, Option, Schema } from "effect"
-import { Page } from "effect-router/web"
-import { Switch } from "effect-router-ui"
+import { Page } from "adeptus/web"
+import { Switch } from "adeptus-ui"
 import { Controls } from "./controls"
 import { vehicle } from "./data"
 import type { Globe } from "./globe"

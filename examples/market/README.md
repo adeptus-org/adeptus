@@ -1,8 +1,8 @@
 # Market
 
-Aplicación de mercados construida con el paquete `effect-router`. La lista y las fichas obtienen datos de Coinbase Exchange. La vista en vivo abre su WebSocket al montarse.
+Aplicación de mercados construida con el paquete `adeptus`. La lista y las fichas obtienen datos de Coinbase Exchange. La vista en vivo abre su WebSocket al montarse.
 
-El [catálogo público](https://effect-router-market.yo-617.workers.dev/public-demo/) y la [ficha BTC-USD](https://effect-router-market.yo-617.workers.dev/public-demo/item/BTC-USD) se sirven desde Cloudflare Workers. La ficha entrega el resumen por SSR y envía las operaciones en la misma respuesta al completarse la lectura.
+El [catálogo local](http://localhost:5176/public-demo/) y la [ficha BTC-USD](http://localhost:5176/public-demo/item/BTC-USD) se sirven con `npm run dev:ssr`. La ficha entrega el resumen por SSR y envía las operaciones en la misma respuesta al completarse la lectura.
 
 La lectura de precios y operaciones usa el servidor de Market. Un clic hace un GET al origen de la aplicación para el precio compuesto y otro para las operaciones tardías. El botón de reintento de operaciones repite solo esta última lectura.
 

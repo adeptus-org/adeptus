@@ -1,5 +1,5 @@
 import { Option } from "effect"
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import type { Catalog, Facet } from "../domain/data"
 import { CatalogLayout } from "../services"
 import { formatPrice, type UI } from "../views/shared"

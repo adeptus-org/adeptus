@@ -1,0 +1,123 @@
+/** The cache port: what a router asks of where it keeps answers, and what a load
+ * brings back to it. Its implementations (`CacheNone`, `adeptus/cache`) and the
+ * store read it; the facade `Cache` adds the default layer. */
+import { Context } from "effect"
+import type { Effect, Option, PubSub, Scope } from "effect"
+import type { CacheKey } from "./CacheKey"
+import type { Freshness } from "./Freshness"
+import type { Lookup } from "./CacheLookup"
+import type { Codec, ExpiryBatch, Lifetime, ReadOptions, SnapshotStamp } from "./CacheContract"
+
+/** What one load brought, as its cache took it: its answer, at the version it was
+ * written at, with the time it has left and what it was built from. */
+export interface Landed {
+  /** Observed inputs of this exact read, when known beyond its direct dependencies. */
+  readonly inputs?: ReadonlyArray<string>
+  readonly data: unknown
+  readonly keep: boolean
+  readonly storable: boolean
+  readonly version: string
+  readonly lifetime: Lifetime
+  /** When `lifetime` was told, by this machine's clock. */
+  readonly at: number
+  readonly builtFrom: ReadonlyArray<string>
+}
+
+
+
+/** What a load brought back to its cache: the answer, when its load began (the clock
+ * `begin` gave), how many times it began again, what it read and what its response
+ * said of its timing. */
+export interface Landing {
+  readonly data: unknown
+  readonly from: number
+  readonly retries: number
+  readonly reads: ReadonlyMap<string, string>
+  /** Exact local provenance captured by a composed query, including indirect
+   * inputs. A one-shot adapter can return it as the landed answer's `inputs`. */
+  readonly inputs?: ReadonlyArray<string> | undefined
+  readonly said: Option.Option<Freshness>
+}
+
+/** One session's entries, as a read goes through them: pinned when the read starts,
+ * so a read never writes into the session that comes after it. */
+export interface CacheSession {
+  /** What the cache answers without loading, after claiming the reader's contract.
+   * `loading`: whether a load of the key is in flight. */
+  readonly lookup: (key: string, options: ReadOptions, loading: boolean) => Effect.Effect<Lookup, unknown>
+  /** Marks the load about to begin. Its producer can still be running after its
+   * last reader leaves. The returned tick is carried through to commit. */
+  readonly begin: (key: string, producing?: () => boolean) => Effect.Effect<number>
+  /** Whether the load in flight began after the key was last written: a forced read joins it. */
+  readonly joinable: (key: string) => boolean
+  /** Takes what a load brought, under the key's lock: the answer to give, or None to
+   * load again (the key was made old meanwhile). */
+  readonly commit: (key: string, options: ReadOptions, landing: Landing) => Effect.Effect<Option.Option<Landed>>
+  /** One reader more, or one less, of a key: what it holds stays while it is read. */
+  readonly reading: (key: string, by: 1 | -1) => Effect.Effect<void>
+}
+
+/**
+ * The cache the router reads through, as a port: what it retains of each key, what a
+ * load commits to it, what makes its keys old and who hears of it, by session. Its
+ * implementations say what it keeps (`Store.layerMemory`: memory and a storage).
+ */
+/** Read-only snapshot of a single cache entry for devtools and diagnostics. */
+export interface CacheEntrySnapshot {
+  readonly key: string
+  readonly stale: boolean
+  readonly freshLeftMillis: number
+  readonly usableLeftMillis: number | null
+  readonly builtFrom: ReadonlyArray<string>
+  readonly dependents: ReadonlyArray<string>
+  readonly families: ReadonlyArray<string>
+  readonly retained: boolean
+  readonly version: string
+}
+
+/** What a read asks of the cache: the session it pins, what it holds now, and the
+ * contract a value is read back with. */
+export interface CacheReads {
+  readonly current: () => CacheSession
+  readonly claim: (name: string, owner: object, schema?: Codec) => Effect.Effect<void>
+  readonly peek: (key: string) => Option.Option<{ readonly data: unknown; readonly stale: boolean; readonly lifetime: Lifetime }>
+  readonly knows: (key: string) => boolean
+  readonly holds: (key: string, schema?: Codec) => Effect.Effect<boolean>
+  readonly version: (key: string) => Effect.Effect<string>
+  /** Optional read-only snapshot of all entries and their dependency graph (devtools). */
+  readonly inspect?: Effect.Effect<ReadonlyArray<CacheEntrySnapshot>>
+  /** Optional simulation of which keys would expire in cascade if `names` were invalidated. */
+  readonly dependentsOf?: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
+}
+
+/** What changes what it holds: the app's own writes, expiry, and a move to another session. */
+export interface CacheWrites {
+  readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<void>
+  readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => Effect.Effect<void>
+  readonly invalidate: (key: string) => Effect.Effect<void>
+  readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
+  readonly rotate: (identity: string) => Effect.Effect<boolean>
+}
+
+/** What a history entry and a server's render bring to it: stamps of a committed
+ * value, and answers the network gave elsewhere. */
+export interface CacheHydration {
+  readonly snapshot: (key: string, data: unknown) => Option.Option<SnapshotStamp>
+  readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly receivedAt?: number | undefined; readonly schema?: Codec | undefined; readonly tags?: ReadonlyArray<string>; readonly ifVersion?: string; readonly builtFrom?: ReadonlyArray<string> | undefined }) => Effect.Effect<boolean>
+  readonly revoke: (key: string, ifVersion: string, observed?: { readonly tags?: ReadonlyArray<string>; readonly keys?: ReadonlyArray<string>; readonly queries?: ReadonlyArray<string> }) => Effect.Effect<boolean>
+}
+
+/** What follows it: the keys made old or changed, and what a screen keeps visible. */
+export interface CacheEvents {
+  readonly expirations: Effect.Effect<PubSub.Subscription<ExpiryBatch>, never, Scope.Scope>
+  readonly changes: Effect.Effect<PubSub.Subscription<string>, never, Scope.Scope>
+  readonly retainWhile: (holds: (key: string) => boolean) => Effect.Effect<void, never, Scope.Scope>
+}
+
+/** The cache port: its four faces, one service. An adapter (`adeptus/cache`)
+ * implements all of them; code that needs one face is typed by that face alone. */
+export interface CachePort extends CacheReads, CacheWrites, CacheHydration, CacheEvents {}
+
+export class Cache extends Context.Service<Cache, CachePort>()("adeptus/Cache") {}
+
+export type CacheShape = Cache["Service"]

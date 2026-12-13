@@ -1,7 +1,7 @@
 import { Effect } from "effect"
-import { LinkStatus } from "effect-router"
-import type { ErrorViewProps, ViewTools } from "effect-router/web"
-import { Page } from "effect-router/web"
+import { LinkStatus } from "adeptus"
+import type { ErrorViewProps, ViewTools } from "adeptus/web"
+import { Page } from "adeptus/web"
 import type { MarketError } from "./market"
 import { catalog } from "./routes"
 

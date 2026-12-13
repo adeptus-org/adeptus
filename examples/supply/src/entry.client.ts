@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect"
-import { Session } from "effect-router"
-import { PublicConfig, start } from "effect-router/web"
+import { Session } from "adeptus"
+import { PublicConfig, start } from "adeptus/web"
 import { Transport } from "./api/client"
 import { app } from "./app"
 import { Preferences, SupplyConfig } from "./services"

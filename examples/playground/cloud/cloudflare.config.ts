@@ -1,6 +1,6 @@
 import { bindings, defineConfig, exports } from "cf/config"
 
-const name = "effect-router-playground"
+const name = "adeptus-playground"
 
 export default defineConfig({
   worker: {

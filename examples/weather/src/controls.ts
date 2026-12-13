@@ -1,5 +1,5 @@
 import { Context, Effect, FiberSet, Layer, Option, SubscriptionRef } from "effect"
-import { Accordion, Dialog, SegmentedControl, Slider, Switch, Tabs, Tooltip } from "effect-router-ui"
+import { Accordion, Dialog, SegmentedControl, Slider, Switch, Tabs, Tooltip } from "adeptus-ui"
 import type { ForecastTab, TempUnit } from "./domain"
 import { CityStudio, WeatherPrefs, type AtmosphereOverride } from "./services"
 

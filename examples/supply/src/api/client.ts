@@ -1,5 +1,5 @@
 import { Context, Effect, Schema } from "effect"
-import type { Query } from "effect-router"
+import type { Query } from "adeptus"
 import type { Profile } from "../domain/data"
 
 /** Public inventory reads can go straight to the API. The browser uses its own origin for the bag. */

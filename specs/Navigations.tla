@@ -1,7 +1,7 @@
 ---------------------------- MODULE Navigations ----------------------------
-(* Who owns the screen: the router's navigations (packages/effect-router/src/core/Router.ts,
+(* Who owns the screen: the router's navigations (packages/adeptus/src/core/Router.ts,
    `decide`, `decideAs`, the `commit` decision's `render`) over the browser's
-   Navigation API with the native precommit (packages/effect-router/src/navigation/
+   Navigation API with the native precommit (packages/adeptus/src/navigation/
    Navigation.ts, `makeBrowser`, `makeRunner`).
 
    Navigations, each started once:
@@ -68,7 +68,7 @@
          everystate -config specs/Navigations_before_precommit.cfg specs/Navigations.tla (before, PrecommitGap: fails RestTokensSettled)
          everystate -config specs/Navigations_before_claim.cfg specs/Navigations.tla     (before, ClaimGap: fails RestScreenIsUrl)
          everystate -config specs/Navigations_history_redirects.cfg specs/Navigations.tla (the redirect carried out by the history: passes)
-   Read against effect-router at f70e42d, and the fixes in the commit after b5fa23f;
+   Read against adeptus at f70e42d, and the fixes in the commit after b5fa23f;
    its redirects against the commit that made them the history's to carry out. *)
 EXTENDS Integers, FiniteSets
 

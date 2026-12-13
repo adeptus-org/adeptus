@@ -1,4 +1,4 @@
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import type { Cart } from "../domain/data"
 import { bag } from "../routes"
 import { formatPrice, giftFor, mountMutationRef, mutationFields, type UI } from "./shared"

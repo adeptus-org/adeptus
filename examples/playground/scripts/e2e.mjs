@@ -53,7 +53,7 @@ const settled = (page, h1) => until(page, (h1) => document.querySelector("h1")?.
 async function scenario(type, mode) {
   const browser = await type.launch()
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } })
-  await page.addInitScript((mode) => localStorage.setItem("effect-router:commit", mode), mode)
+  await page.addInitScript((mode) => localStorage.setItem("adeptus:commit", mode), mode)
   await page.request.post(BASE + "/api/reset")
   await page.goto(BASE + "/")
   await settled(page, "Proyectos")
@@ -112,7 +112,7 @@ async function scenario(type, mode) {
   await until(page, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
   const members = await page.evaluate(() => document.querySelector("[data-section=members] .notes-content").textContent)
   check("los resources llegan después del commit", members.includes("Ana Ibarra"), members)
-  const motion = await page.evaluate(() => document.querySelector("style[data-effect-router-motion]")?.textContent ?? "")
+  const motion = await page.evaluate(() => document.querySelector("style[data-adeptus-motion]")?.textContent ?? "")
   check("Motion escribe su CSS por tipo de view transition", motion.includes("active-view-transition-type(slide-in-end"), motion.slice(0, 80))
   await goBack(page)
   await settled(page, "Proyectos")
@@ -315,8 +315,8 @@ async function scenario(type, mode) {
   // 9. Entered by its address with nothing kept: the route's skeleton, then the data.
   // (The tab's sessionStorage, where the store keeps what it holds, is emptied first.)
   await page.evaluate(() => {
-    // The store's, any session's (effect-router:…, effect-router.alice:…).
-    for (const key of Object.keys(sessionStorage)) if (key.startsWith("effect-router")) sessionStorage.removeItem(key)
+    // The store's, any session's (adeptus:…, adeptus.alice:…).
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith("adeptus")) sessionStorage.removeItem(key)
   })
   await page.request.post(BASE + "/api/reset")
   await page.goto(BASE + ATLAS, { waitUntil: "commit" })
@@ -358,7 +358,7 @@ async function scenario(type, mode) {
 async function anotherTab(type) {
   const browser = await type.launch()
   const context = await browser.newContext()
-  await context.addInitScript(() => localStorage.setItem("effect-router:storage", "local"))
+  await context.addInitScript(() => localStorage.setItem("adeptus:storage", "local"))
   const first = await context.newPage()
   await first.goto(BASE + PRISMA)
   await settled(first, "Prisma")
@@ -550,7 +550,7 @@ async function serverRendered(type) {
   const early = await browser.newPage()
   await early.goto(SSR + ATLAS, { waitUntil: "commit" })
   await until(early, () => document.querySelector("#view")?.dataset.route === "project")
-  const openBefore = await early.evaluate(() => self.__effectRouterLate?.ended === false)
+  const openBefore = await early.evaluate(() => self.__adeptusLate?.ended === false)
   await press(early, ".back-link")
   await until(early, () => document.querySelector("#view h1")?.textContent === "Proyectos")
   check("SSR en streaming: la página navega antes del último trozo", openBefore, null)

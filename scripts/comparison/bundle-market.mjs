@@ -20,7 +20,7 @@ function owner(source) {
   if (source === unmapped) return "unmapped"
   if (/\/rolldown-runtime-[^/]+\.js$/.test(source) || source.includes("vite/modulepreload")) return "bundler"
   if (source.startsWith("node_modules/effect/")) return "effect"
-  if (/^(packages|node_modules)\/effect-router\//.test(source)) return "router"
+  if (/^(packages|node_modules)\/adeptus\//.test(source)) return "router"
   if (source.startsWith("examples/market/")) return "market"
   return "other"
 }

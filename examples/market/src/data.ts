@@ -1,5 +1,5 @@
 import { Layer, Schema } from "effect"
-import { Query } from "effect-router"
+import { Query } from "adeptus"
 import { failure, Market, MarketDetails, MarketError, MarketId, Trade } from "./market"
 
 export { Market, MarketDetails, MarketError, MarketId, MarketStats, Tick, Trade } from "./market"

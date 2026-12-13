@@ -1,4 +1,4 @@
-import { Route, Router } from "effect-router"
+import { Route, Router } from "adeptus"
 import { activity } from "./activity/routes"
 import { catalog } from "./catalog/routes"
 import { inbox } from "./inbox/routes"

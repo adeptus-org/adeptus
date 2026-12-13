@@ -7,15 +7,15 @@ import assert from "node:assert/strict"
 // its return to Store, so both tabs are guaranteed to have read zero.
 const testModule = `
 import { Effect, Schema } from "effect"
-import { Store } from "effect-router/advanced"
-import * as Cache from "effect-router/cache"
+import { Store } from "adeptus/advanced"
+import * as Cache from "adeptus/cache"
 import { Layer } from "effect"
 export const write = async (value) => {
   const original = Storage.prototype.getItem;
   let armed = true;
   Storage.prototype.getItem = function(key) {
     const captured = original.call(this, key);
-    if (armed && key === "effect-router:version:shared") {
+    if (armed && key === "adeptus:version:shared") {
       armed = false;
       const wait = new XMLHttpRequest();
       wait.open("GET", "/review-barrier", false);

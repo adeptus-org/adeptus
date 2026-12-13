@@ -1,4 +1,4 @@
-import { Motion, Page, WebRouter, type ViewTools } from "effect-router/web"
+import { Motion, Page, WebRouter, type ViewTools } from "adeptus/web"
 import { monitorView } from "./monitor"
 import { operationsView } from "./operations"
 import { OrbitRouter, cacheLab, monitor, operations, shell, streaming } from "./routes"

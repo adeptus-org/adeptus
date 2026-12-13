@@ -1,5 +1,5 @@
 {
-  "name": "@effect-router-example/weather",
+  "name": "@adeptus-example/weather",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,9 +13,9 @@
   },
   "dependencies": {
     "effect": "4.2.0",
-    "effect-router": "0.1.0",
-    "effect-router-devtools": "0.1.0",
-    "effect-router-ui": "0.1.0"
+    "adeptus": "0.1.0",
+    "adeptus-devtools": "0.1.0",
+    "adeptus-ui": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -1,12 +1,12 @@
 import { Effect, Layer } from "effect"
-import * as Cache from "effect-router/cache"
-import { DocumentShell, ServerActions, ServerRouter } from "effect-router/server"
+import * as Cache from "adeptus/cache"
+import { DocumentShell, ServerActions, ServerRouter } from "adeptus/server"
 import type { ApiTransport } from "./playground/api.fake"
 import { app } from "./app/app"
 import { ProjectApi } from "./app/api"
 import { projectEdit, renameForm } from "./app/projects/routes"
 import { servicesForRequest, statusForScreen } from "./app/services.server"
-import * as Templates from "effect-router/renderer/template"
+import * as Templates from "adeptus/renderer/template"
 
 // The demo's server entry: what the Vite development server loads
 // for each page request. The client uses the same templates.

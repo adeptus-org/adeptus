@@ -1,5 +1,5 @@
 {
-  "name": "effect-router-supply-api",
+  "name": "adeptus-supply-api",
   "private": true,
   "type": "module",
   "devDependencies": {

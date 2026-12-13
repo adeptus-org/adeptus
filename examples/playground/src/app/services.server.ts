@@ -1,6 +1,6 @@
 import { Layer, Option } from "effect"
-import { Session } from "effect-router"
-import type { WebRouter } from "effect-router/web"
+import { Session } from "adeptus"
+import type { WebRouter } from "adeptus/web"
 import { ApiOrigin, ApiTransport, HoldAlice, NextScenario, ProjectApiFake } from "../playground/api.fake"
 import type { app } from "./app"
 import { SignedIn, userFromCookie } from "./session"

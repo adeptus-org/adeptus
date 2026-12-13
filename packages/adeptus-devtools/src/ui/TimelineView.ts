@@ -1,0 +1,345 @@
+import { linked, visibleByPolicy } from "../RecordingPolicy"
+import { filterStrip } from "./EventActions"
+import { Array as Arr, Boolean as Bool, Effect, Option, SubscriptionRef } from "effect"
+import { Inspector } from "adeptus"
+import type { Journal } from "adeptus"
+import * as Rows from "../Rows"
+import { Page } from "adeptus/web"
+import { ScrollArea, SegmentedControl } from "adeptus-ui"
+import { AdvisorDrawer, ConnectionBanner } from "./TimelineNotices"
+import { renderStats } from "../RenderStats"
+import { timelineModel } from "../TimelineModel"
+import { timeLabel } from "../TimelineTiming"
+import { gapSummary, milestones } from "./TimelineSummary"
+import { eventRow, spanBranch } from "./SpanTree"
+import { ScrubberBar } from "./ScrubberBar"
+import { KIND_META, PHASE_COLOR } from "./TraceColors"
+import { buildGroups, journalEvents, visibleGroups } from "../TimelineGroups"
+import { DevtoolsStore } from "../Store"
+import { compareView } from "./CompareView"
+import { isInput } from "./DomTargets"
+import { DockedElementCard } from "./ElementInspector"
+import { svgIcon } from "./Icons"
+
+const renderTailBreakdown = (ui: Page.TemplateUI, rawEvents: ReadonlyArray<Journal.RouterEvent>) => {
+  const stats = renderStats(rawEvents)
+  const { totals, totalMs, draws } = stats
+  const entries = Array.from(totals)
+  const counts = [
+    Bool.match(draws === 1, { onTrue: () => "1 draw", onFalse: () => `${draws} draws` }),
+    ...Rows.drawDetails(stats),
+  ]
+
+  return ui.when(draws > 0 || entries.length > 0, () =>
+    ui.el(
+      "div",
+      { class: "tail-box" },
+      ui.el(
+        "div",
+        { class: "tail-head" },
+        `RENDER PHASES · ${timeLabel(totalMs)} EXCLUDING OVERLAP`,
+        ui.el("span", { class: "tail-count" }, counts.join(" · ")),
+      ),
+      ui.el(
+        "div",
+        { class: "tail-bar" },
+        ...entries.map(([phase, ms]) =>
+          ui.el("div", {
+            class: "tail-seg",
+            title: `${phase}: ${Inspector.formatMs(ms)}`,
+            style: `width:${(ms / totalMs) * 100}%;background:${PHASE_COLOR[phase] ?? "var(--k-dom)"}`,
+          }),
+        ),
+      ),
+      ui.el(
+        "div",
+        { class: "tail-legend" },
+        ...entries.map(([phase, ms]) =>
+          ui.el(
+            "span",
+            { class: "tail-leg-item" },
+            ui.el("span", { class: "tail-swatch", style: `background:${PHASE_COLOR[phase] ?? "var(--k-dom)"}` }),
+            ui.el("span", { class: "tail-leg-name" }, phase),
+            ui.el("span", { class: "tail-leg-ms" }, Inspector.formatMs(ms)),
+          ),
+        ),
+      ),
+    ),
+  )
+}
+
+const toggle =
+  <A>(value: A) =>
+  (previous: ReadonlySet<A>): ReadonlySet<A> => {
+    const next = new Set(previous)
+    Bool.match(next.has(value), { onTrue: () => next.delete(value), onFalse: () => next.add(value) })
+    return next
+  }
+
+/** Main Trace v2 + Raw Events Timeline powered by `adeptus-ui` `SegmentedControl`. */
+const Waterfall = Page.component(
+  {
+    uses: { store: DevtoolsStore },
+    follows: ({ store }) => ({
+      policy: store.policy,
+      entries: store.entries,
+      selectedEntry: store.selectedEntry,
+      travelling: store.travelling,
+      searchQuery: store.searchQuery,
+      shownKinds: store.shownKinds,
+      collapsedGroups: store.collapsedGroups,
+      comparePair: store.comparePair,
+      traceTick: store.traceView.tick,
+      scaleTick: store.scaleMode.tick,
+    }),
+  },
+  (
+    _props: {},
+    { store },
+    ui,
+    { policy, entries, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair },
+  ) => {
+    const viewMode = store.traceView.instance.api.getValue() ?? "spans"
+    const scaleMode = store.scaleMode.instance.api.getValue() ?? "fit"
+    const allGroups = buildGroups(entries)
+    const groups = visibleGroups(allGroups, shownKinds, searchQuery, visibleByPolicy(policy, entries))
+    const { traces, fold, canFold, toggleAll } = timelineModel(groups, {
+      spans: viewMode === "spans",
+      sharedScale: scaleMode === "shared",
+      searching: searchQuery.trim().length > 0 || !!policy.only || !!policy.chain,
+      collapsedGroups,
+    })
+    const selection = { store, entries, selectedEntry, travelling, chain: linked(entries, selectedEntry?.raw) }
+    const toggleGroup = (key: string) => SubscriptionRef.update(store.collapsedGroups, toggle(key))
+    const foldLabel = Bool.match(fold, { onTrue: () => "Collapse all", onFalse: () => "Expand all" })
+    const foldTitle = `${foldLabel} branches`
+    const comparison = Option.fromUndefinedOr(comparePair).pipe(
+      Option.filter(([a, b]) => a !== b),
+      Option.flatMap((pair) =>
+        Option.all([
+          Arr.findFirst(allGroups, (g) => g.id === pair[0]),
+          Arr.findFirst(allGroups, (g) => g.id === pair[1]),
+        ]),
+      ),
+    )
+    return ui.el(
+      "div",
+      { style: "display:contents" },
+      ui.option(comparison, ([a, b]) =>
+        compareView(
+          ui,
+          { ...a, rawEvents: journalEvents(a.items) },
+          { ...b, rawEvents: journalEvents(b.items) },
+          () => {
+            Effect.runSync(SubscriptionRef.set(store.comparePair, undefined))
+          },
+        ),
+      ),
+      // Time-travel banner
+      ui.when(travelling !== undefined, () =>
+        ui.el(
+          "div",
+          { class: "tt-banner" },
+          ui.el(
+            "div",
+            { class: "tt-text" },
+            ui.el("div", { class: "tt-title" }, `Showing the screen as it was at #${travelling}`),
+            ui.el("div", { class: "tt-sub" }, "The page is frozen. New events keep arriving."),
+          ),
+          ui.el(
+            "button",
+            { class: "btn-warn", type: "button", on: { click: () => store.travelTo(undefined) } },
+            "Back to live",
+          ),
+        ),
+      ),
+      // Trace v2 SegmentedControls (Spans | Events + Fit navigation | Shared scale)
+      ui.el(
+        "div",
+        { class: "trace-bar" },
+        SegmentedControl.Root(
+          ui,
+          store.traceView,
+          { attrs: { class: "ui-seg", "aria-label": "Timeline view mode" } },
+          SegmentedControl.Indicator(ui, store.traceView),
+          SegmentedControl.Item(ui, store.traceView, { slotProps: { value: "spans" } }, "Spans"),
+          SegmentedControl.Item(ui, store.traceView, { slotProps: { value: "events" } }, "Events"),
+        ),
+        ui.el(
+          "label",
+          { class: "search-box" },
+          svgIcon(ui, "search", 15),
+          ui.el("input", {
+            "aria-label": "Filter timeline",
+            placeholder: "Filter by route, key or event",
+            value: searchQuery,
+            on: {
+              input: (e) =>
+                Option.match(Option.liftPredicate(e.currentTarget, isInput), {
+                  onSome: (input) => SubscriptionRef.set(store.searchQuery, input.value),
+                  onNone: () => Effect.void,
+                }),
+            },
+          }),
+        ),
+        SegmentedControl.Root(
+          ui,
+          store.scaleMode,
+          { attrs: { class: "ui-seg", "aria-label": "Timeline scale mode" } },
+          SegmentedControl.Indicator(ui, store.scaleMode),
+          SegmentedControl.Item(ui, store.scaleMode, { slotProps: { value: "fit" } }, "Fit navigation"),
+          SegmentedControl.Item(ui, store.scaleMode, { slotProps: { value: "shared" } }, "Shared scale"),
+        ),
+      ),
+      ui.el(
+        "div",
+        { class: "filter-bar" },
+        ui.el(
+          "div",
+          { class: "dots", role: "group", "aria-label": "Event types" },
+          ...KIND_META.map(({ kind, label, color }) => {
+            const count = entries.filter((e) => e.row.kind === kind).length
+            const on = shownKinds.has(kind)
+            return ui.el(
+              "button",
+              {
+                class: Bool.match(on, { onTrue: () => "dot-btn on", onFalse: () => "dot-btn" }),
+                type: "button",
+                title: `Toggle ${label}`,
+                "aria-pressed": String(on),
+                style: `--k-dot:${color}`,
+                on: { click: () => SubscriptionRef.update(store.shownKinds, toggle(kind)) },
+              },
+              ui.el("span", { class: "swatch" }),
+              ui.el("span", { class: "dot-lbl" }, label),
+              ui.el("span", { class: "dot-cnt" }, String(count)),
+            )
+          }),
+        ),
+        ui.when(canFold, () =>
+          ui.el(
+            "button",
+            {
+              class: "fold-all",
+              type: "button",
+              "aria-label": foldTitle,
+              title: foldTitle,
+              on: { click: () => SubscriptionRef.update(store.collapsedGroups, toggleAll) },
+            },
+            svgIcon(ui, Bool.match(fold, { onTrue: () => "fold", onFalse: () => "unfold" }), 15),
+            ui.el("span", {}, foldLabel),
+          ),
+        ),
+      ),
+      filterStrip(ui, store, policy),
+      // Scrollable timeline groups powered by `adeptus-ui` `ScrollArea`
+      ScrollArea.Root(
+        ui,
+        store.timelineScroll,
+        { attrs: { class: "ui-scroll-root" } },
+        ScrollArea.Viewport(
+          ui,
+          store.timelineScroll,
+          { attrs: { class: "ui-scroll-viewport" } },
+          ScrollArea.Content(
+            ui,
+            store.timelineScroll,
+            {},
+            ui.when(groups.length === 0, () =>
+              ui.el("div", { class: "empty" }, "No events to display. Check the filters or navigate in the app."),
+            ),
+            ...traces.map(({ grp, key, isCollapsed, timing, trace, hasSsr }) =>
+              ui.el(
+                "div",
+                { class: "nav-group" },
+                ui.el(
+                  "button",
+                  {
+                    type: "button",
+                    class: "grp-head",
+                    "aria-expanded": String(!isCollapsed),
+                    title: grp.href,
+                    on: { click: () => toggleGroup(key) },
+                  },
+                  svgIcon(ui, "forward", 14),
+                  ui.el("span", { class: "grp-verb" }, grp.verb),
+                  ui.when(hasSsr, () => ui.el("span", { class: "ev-ssr" }, "SSR")),
+                  ui.el(
+                    "span",
+                    { class: "grp-href" },
+                    ...Inspector.formatHrefSegments(grp.href).map((seg) =>
+                      Bool.match(seg.isId, {
+                        onTrue: () => ui.el("span", { class: "href-id" }, seg.text),
+                        onFalse: () => ui.text(seg.text),
+                      }),
+                    ),
+                  ),
+                  ui.when(grp.by !== undefined && grp.by !== "initial", () =>
+                    ui.el("span", { class: "grp-by" }, `by ${grp.by}`),
+                  ),
+                  ui.el("span", { class: `grp-pill ${grp.outcome}` }, grp.outcomeLabel),
+                  ui.el(
+                    "span",
+                    { class: "grp-ms", title: "From operation start to completion, excluding later activity" },
+                    Option.match(Option.fromUndefinedOr(timing.elapsed), { onNone: () => "—", onSome: timeLabel }),
+                  ),
+                ),
+                ui.when(!isCollapsed, () => milestones(ui, timing)),
+                ui.option(trace, ({ scale, gaps, ticks, branches }) => {
+                  const state = { ...selection, scale, ticks, points: timing.milestones }
+                  return ui.fragment(
+                    ui.el(
+                      "div",
+                      { class: "ruler-row" },
+                      ui.el("span", {}, "OPERATION"),
+                      ui.el(
+                        "div",
+                        { class: "ruler-track" },
+                        ...ticks.map((t) =>
+                          ui.el(
+                            "span",
+                            {
+                              class: Bool.match(t.pct >= 88, {
+                                onTrue: () => "ruler-tick end",
+                                onFalse: () => "ruler-tick",
+                              }),
+                              style: `left:${t.pct}%`,
+                            },
+                            t.label,
+                          ),
+                        ),
+                      ),
+                      ui.el("span", { class: "ruler-time" }, "TIME"),
+                    ),
+                    gapSummary(ui, gaps, scale),
+                    ...branches.map((branch) =>
+                      spanBranch(ui, state, branch, branch.closed, () => toggleGroup(branch.key)),
+                    ),
+                    renderTailBreakdown(ui, journalEvents(grp.visible)),
+                  )
+                }),
+                ui.when(!isCollapsed && viewMode === "events", () =>
+                  ui.fragment(...grp.visible.map((entry) => eventRow(ui, selection, entry))),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    )
+  },
+)
+
+// Keep independent subscriptions on siblings. Only the prepared timeline
+// entries drive the waterfall, never the same batch of raw journal events.
+export const TimelineView = Page.component({ uses: { store: DevtoolsStore } }, (_props: {}, { store }, ui) =>
+  ui.el(
+    "div",
+    { class: "main-col" },
+    ui.when(store.mode !== "popout", () => DockedElementCard(ui, {})),
+    AdvisorDrawer(ui, {}),
+    ui.when(store.mode === "popout", () => ConnectionBanner(ui, {})),
+    Waterfall(ui, {}),
+    ui.when(store.mode !== "popout", () => ScrubberBar(ui, {})),
+  ),
+)

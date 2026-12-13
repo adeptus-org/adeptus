@@ -34,5 +34,5 @@ done
 ```
 
 Exit 0 is a pass, 12 an invariant broken, 13 a property broken. Each counterexample
-of the code before its fix is replayed on the code by `packages/effect-router/test/formal-findings.test.ts`,
+of the code before its fix is replayed on the code by `packages/adeptus/test/formal-findings.test.ts`,
 in the suite.

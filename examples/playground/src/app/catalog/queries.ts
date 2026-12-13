@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Query } from "effect-router"
+import { Query } from "adeptus"
 import { ProjectApi } from "../api"
 import { CatalogUnavailable, ProjectCard } from "../projects/domain"
 

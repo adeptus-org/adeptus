@@ -25,8 +25,8 @@ async function clientBytes(name, source) {
 
 // Separate builds keep shared dependencies in the cost of *each* standalone consumer.
 const schema = await clientBytes("schema-string", 'import { Schema } from "effect"; globalThis.result = Schema.String')
-const routeId = await clientBytes("route-id", 'import { RouteId } from "effect-router"; globalThis.result = RouteId')
-const dom = await clientBytes("dom-view", 'import { dom } from "effect-router/web"; globalThis.result = dom(globalThis.draw)')
+const routeId = await clientBytes("route-id", 'import { RouteId } from "adeptus"; globalThis.result = RouteId')
+const dom = await clientBytes("dom-view", 'import { dom } from "adeptus/web"; globalThis.result = dom(globalThis.draw)')
 console.log(`Minified client bytes: Schema.String ${schema}, RouteId ${routeId}, dom ${dom}`)
 // Leave room for bundler scaffolding while catching unrelated schema or router initialization.
 assert.ok(dom <= 1024, `dom shipped ${dom} bytes (budget 1024)`)

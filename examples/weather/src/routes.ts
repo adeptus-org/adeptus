@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Route, Router } from "effect-router"
+import { Route, Router } from "adeptus"
 import { AirQualityQuery, CitiesOverview, CityWeatherQuery, ExtendedForecastQuery } from "./data"
 import { CitySlug, ForecastTab } from "./domain"
 import { CityControls, ShellControls } from "./controls"

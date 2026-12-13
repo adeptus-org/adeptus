@@ -1,4 +1,4 @@
-import { Motion, Page, WebRouter } from "effect-router/web"
+import { Motion, Page, WebRouter } from "adeptus/web"
 import { shellHead, shellView } from "./components/shell"
 import {
   about,

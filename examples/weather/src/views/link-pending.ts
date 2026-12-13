@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 
 /**
  * Attaches local pending-navigation feedback (`data-link-state` + `aria-busy`) to any

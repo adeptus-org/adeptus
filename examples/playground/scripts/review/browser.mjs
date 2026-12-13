@@ -18,7 +18,7 @@ after(async () => { await browser?.close(); await server?.close() })
 async function atHome(t, init) {
   const page = await browser.newPage({viewport:{width:900,height:700},reducedMotion:"reduce"})
   t.after(() => page.close())
-  await page.addInitScript(mode => localStorage.setItem("effect-router:commit", mode), mode)
+  await page.addInitScript(mode => localStorage.setItem("adeptus:commit", mode), mode)
   if (init) await page.addInitScript(init)
   await page.goto(base)
   await page.locator("[data-project=atlas]").waitFor()

@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page } from "effect-router/web"
+import { Page } from "adeptus/web"
 import type { Cart } from "../domain/data"
 import { BagDrawer } from "../services"
 import { cartView } from "../views/cart.view"

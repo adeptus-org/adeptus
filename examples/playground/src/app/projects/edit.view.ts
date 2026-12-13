@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Page, SubmitStatus } from "effect-router/web"
+import { Page, SubmitStatus } from "adeptus/web"
 import { projectEdit } from "./routes"
 
 const bindSave = Page.ref<HTMLElement>()((root, tools) =>

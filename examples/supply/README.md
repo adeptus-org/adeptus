@@ -1,29 +1,28 @@
 # Switchyard Supply
 
-Demo de navegación comercial con Effect Router. El catálogo contiene 14 productos ficticios y 23 imágenes WebP locales. Las rutas usan `Route.define`, las lecturas usan `Query.define` y las páginas usan `Page.template`. El servidor y el navegador montan la misma definición de `WebRouter`.
+Demo de navegación comercial con Adeptus. El catálogo contiene 14 productos ficticios y 23 imágenes WebP locales. Las rutas usan `Route.define`, las lecturas usan `Query.define` y las páginas usan `Page.template`. El servidor y el navegador montan la misma definición de `WebRouter`.
 
-## Demo en Cloudflare
+## Workers de Cloudflare
 
-- [Tienda y ficha de prueba](https://effect-router-supply.yo-617.workers.dev/products/survey-compass)
-- [API pública del catálogo](https://effect-router-supply-api.yo-617.workers.dev/api/catalog)
+La configuración define `adeptus-supply` para la tienda y `adeptus-supply-api` para el catálogo. Para probar ambos sin desplegar, usa el modo local de la siguiente sección.
 
-Al abrir una ficha directamente, el Worker de la tienda ejecuta las queries de Effect Router contra el Worker de la API por HTTPS y entrega el detalle en el HTML inicial. Al hidratar, el cliente adopta una vez el detalle enviado en el documento y conserva el DOM de la ficha. El catálogo y la bolsa se hidratan desde sus entradas de caché. Al elegir otro producto, el navegador pide su detalle directamente al dominio de la API. El catálogo contiene resúmenes y las variantes, la descripción y el inventario de cada producto llegan en su respuesta de detalle.
+Al abrir una ficha directamente, el Worker de la tienda ejecuta las queries de Adeptus contra el Worker de la API por HTTPS y entrega el detalle en el HTML inicial. Al hidratar, el cliente adopta una vez el detalle enviado en el documento y conserva el DOM de la ficha. El catálogo y la bolsa se hidratan desde sus entradas de caché. Al elegir otro producto, el navegador pide su detalle directamente al dominio de la API. El catálogo contiene resúmenes y las variantes, la descripción y el inventario de cada producto llegan en su respuesta de detalle.
 
 La bolsa usa una cookie propia de la tienda. El navegador envía sus cambios al Worker de la tienda, que los reenvía por HTTPS a la API. Un Durable Object con SQLite conserva cada bolsa y serializa sus cambios. Las imágenes, el CSS y el JavaScript se sirven desde el Worker de la tienda.
 
 ## Ejecutar
 
-Supply es un proyecto del workspace que declara `effect-router` como dependencia. Instala las dependencias y compila el framework siguiendo el README de la raíz. Desde este directorio, inicia la tienda con Vite+.
+Supply es un proyecto del workspace que declara `adeptus` como dependencia. Instala las dependencias y compila el framework siguiendo el README de la raíz. Desde este directorio, inicia la tienda con Vite+.
 
 ```sh
-npm run dev
+SUPPLY_LOCAL_API=1 npm run dev
 ```
 
-La tienda se abre en [127.0.0.1:5183](http://127.0.0.1:5183) y consume por defecto la API pública. `SUPPLY_API_ORIGIN` permite seleccionar otra API compatible y `PORT` cambia el puerto de la tienda. Para las pruebas sin Internet, `SUPPLY_LOCAL_API=1` inicia la API de desarrollo en el mismo proceso y conserva las bolsas en memoria. Para medir con el build de producción, ejecuta
+La tienda se abre en [127.0.0.1:5183](http://127.0.0.1:5183) con la API de desarrollo en el mismo proceso y las bolsas en memoria. Para usar la API desplegada, omite `SUPPLY_LOCAL_API` y configura `SUPPLY_API_ORIGIN` con la URL del Worker. `PORT` cambia el puerto de la tienda. Para medir con el build de producción, ejecuta
 
 ```sh
 npm run build
-npm run start
+SUPPLY_LOCAL_API=1 npm run start
 ```
 
 ### Publicar ambos Workers
@@ -84,7 +83,7 @@ En Cloudflare cada bolsa persiste en SQLite. Las compras, la entrega de tarjetas
 
 ## Referencia y alcance
 
-En Shopify Supply observamos que Surface y Rows conservan la misma URL, la bolsa de la cabecera se abre sobre la página y las variantes reemplazan la entrada del historial. Una colección cambió de URL y empezó a reorganizar sus productos antes de recibir el fragmento HTML de Remix. En esta implementación la confirmación llega como JSON, y el renderer de Effect Router actualiza la vista. La marca, el catálogo y la composición visual de Switchyard son propios. [Tienda de referencia](https://shopify.supply/) · [Colección de referencia](https://shopify.supply/collections/dev-mode) · [Bolsa directa](https://shopify.supply/cart)
+En Shopify Supply observamos que Surface y Rows conservan la misma URL, la bolsa de la cabecera se abre sobre la página y las variantes reemplazan la entrada del historial. Una colección cambió de URL y empezó a reorganizar sus productos antes de recibir el fragmento HTML de Remix. En esta implementación la confirmación llega como JSON, y el renderer de Adeptus actualiza la vista. La marca, el catálogo y la composición visual de Switchyard son propios. [Tienda de referencia](https://shopify.supply/) · [Colección de referencia](https://shopify.supply/collections/dev-mode) · [Bolsa directa](https://shopify.supply/cart)
 
 ## Verificar
 

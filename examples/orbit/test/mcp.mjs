@@ -62,7 +62,7 @@ try {
   const response = await page.goto(new URL(initial, base).href, { timeout: 35000 })
   assert.equal(response?.status(), 200)
   await page.locator("html[data-app-ready]").waitFor()
-  const tabId = await page.evaluate(() => sessionStorage.getItem("effect-router:devtools:tabId"))
+  const tabId = await page.evaluate(() => sessionStorage.getItem("adeptus:devtools:tabId"))
   assert.ok(tabId, "DevTools must be active in the test tab")
   await until(
     "isolated Vite session",

@@ -2,11 +2,11 @@
 // them go: the order in which loads settle is the test's choice, not a timer's.
 import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
-import { Route, Router } from "../../packages/effect-router/src"
-import type { AnyRoute, RouteTree, RouterService } from "../../packages/effect-router/src"
-import { Navigation, Store } from "../../packages/effect-router/src/advanced"
-import * as Caches from "../../packages/effect-router/src/cache"
-import { headless } from "../../packages/effect-router/test/support/headless"
+import { Route, Router } from "../../packages/adeptus/src"
+import type { AnyRoute, RouteTree, RouterService } from "../../packages/adeptus/src"
+import { Navigation, Store } from "../../packages/adeptus/src/advanced"
+import * as Caches from "../../packages/adeptus/src/cache"
+import { headless } from "../../packages/adeptus/test/support/headless"
 
 export class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
 

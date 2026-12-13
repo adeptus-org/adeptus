@@ -1,5 +1,5 @@
 import { Context, Effect, Schema } from "effect"
-import { Route, Router } from "effect-router"
+import { Route, Router } from "adeptus"
 import { cartForm } from "./actions/cart"
 import { bagQuery, catalogAt, productQuery } from "./queries"
 import { BagDrawer, CatalogLayout, GalleryArtwork, Theme } from "./services"
