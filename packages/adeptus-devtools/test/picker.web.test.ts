@@ -2,6 +2,7 @@
 import { Effect, Option, Schema } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import { type Inspector, type Journal, NavigationId, RouteId } from "@adeptus/core"
+import { Store } from "@adeptus/core/advanced"
 import { Inspect } from "@adeptus/core/renderer/template"
 import { ChannelMessage } from "../src/ChannelProtocol"
 import * as Picker from "../src/Picker"
@@ -18,8 +19,9 @@ const snapshot: Inspector.RouterInspectionSnapshot = {
     builtFrom: ["cities"], dependents: [], families: [], retained: true, version: "1",
   }],
 }
+const quito = Store.DataKey.make("city:quito")
 const events: ReadonlyArray<Journal.RouterEvent> = [
-  { _tag: "LoaderEnded", seq: 1, at: 11, route: RouteId.make("city"), key: "city:quito", millis: 10, outcome: "success", origin: "server" },
+  { _tag: "LoaderEnded", seq: 1, at: 11, route: RouteId.make("city"), key: quito, millis: 10, outcome: "success", origin: "server" },
   { _tag: "NavigationEnded", seq: 2, at: 12, navigation: NavigationId.make(1), outcome: "committed" },
 ]
 
@@ -62,8 +64,8 @@ describe("DevTools browser adapters", () => {
       })
       const info = Picker.resolveElement(root, heading, snapshot, [
         ...events,
-        { _tag: "LoaderEnded", seq: 3, at: 13, route: RouteId.make("city"), key: "city:lima", millis: 21, outcome: "success" },
-        { _tag: "LoaderEnded", seq: 4, at: 14, route: RouteId.make("other"), key: "city:quito", millis: 32, outcome: "success" },
+        { _tag: "LoaderEnded", seq: 3, at: 13, route: RouteId.make("city"), key: Store.DataKey.make("city:lima"), millis: 21, outcome: "success" },
+        { _tag: "LoaderEnded", seq: 4, at: 14, route: RouteId.make("other"), key: quito, millis: 32, outcome: "success" },
       ], inspection)
       const source = { routeId: "city", levelKind: "page", stale: false, lastLoadMillis: 10, lastLoadOrigin: "server", blockedCommit: true }
       expect(info).toMatchObject({ ...source, selector: "h1.city.current", ancestors: [{ kind: "page", source }] })

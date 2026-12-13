@@ -224,7 +224,7 @@ export const ScrubberBar = Page.component(
       toolbar(ui, store, stepLabel(steps, travelling), travelling),
       Bool.match(popout && entries.length > 0, {
         onTrue: () => {
-          const groups = buildGroups(entries).filter((group) => !group.live).slice(-12)
+          const groups = buildGroups(entries).filter((group) => !group.independent).slice(-12)
           return ui.el(
             "div",
             { class: "nav-minimap", role: "group", "aria-label": "Navigation minimap" },

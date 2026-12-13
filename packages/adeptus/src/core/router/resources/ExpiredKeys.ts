@@ -42,13 +42,13 @@ export const make = Effect.fnUntraced(function*() {
   /** The keys made old from now on, for as long as the scope lasts. */
   const listenBeforeCommit = PubSub.subscribe(madeOld)
   const next = PubSub.takeAll(yield* store.expirations)
-  const released = Effect.flatMap(next, (batch) => Effect.forEach(batch, (event) => {
-    const operation = journal.operations.expiration(event)
-    return Effect.map(expired(event.keys), (pending) => ({ ...event, operation, keys: [...event.keys, ...pending] })).pipe(
+  const released = Effect.flatMap(next, (batch) => Effect.forEach(batch, (event) => Effect.gen(function*() {
+    const operation = yield* journal.operations.expiration(event)
+    return yield* Effect.map(expired(event.keys), (pending) => ({ ...event, operation, keys: [...event.keys, ...pending] })).pipe(
       Effect.tap(({ cause, keys }) => journal.write({ _tag: "KeysExpired", cause, keys })),
       journal.operations.resume(operation),
     )
-  }))
+  })))
   const tellCommitting = (batch: Batch) =>
     Effect.suspend(() => {
       // What the screen showed as the batch was heard, with it.

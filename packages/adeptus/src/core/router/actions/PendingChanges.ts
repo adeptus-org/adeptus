@@ -1,5 +1,5 @@
 import { Context, Effect, HashMap, Layer, Option, Ref } from "effect"
-import type { RunId } from "../../Ids"
+import type { DataKey, RunId } from "../../Ids"
 
 
 // The optimistic changes of the actions in flight, shown over the data on screen, as
@@ -29,20 +29,20 @@ export interface Overlay {
 /** The overlays of a router, by key, and how many loads have reached each key: what
  * the screen's own reads consult, apart from what changes them. */
 export interface Overlays {
-  readonly overlays: Ref.Ref<HashMap.HashMap<string, Overlay>>
-  readonly epochs: Ref.Ref<HashMap.HashMap<string, number>>
+  readonly overlays: Ref.Ref<HashMap.HashMap<DataKey, Overlay>>
+  readonly epochs: Ref.Ref<HashMap.HashMap<DataKey, number>>
 }
 
 export const overlays: Effect.Effect<Overlays> = Effect.all({
-  overlays: Ref.make(HashMap.empty<string, Overlay>()),
-  epochs: Ref.make(HashMap.empty<string, number>()),
+  overlays: Ref.make(HashMap.empty<DataKey, Overlay>()),
+  epochs: Ref.make(HashMap.empty<DataKey, number>()),
 })
 
-export const epochIn = (epochs: HashMap.HashMap<string, number>, key: string) => Option.getOrElse(HashMap.get(epochs, key), () => 0)
+export const epochIn = (epochs: HashMap.HashMap<DataKey, number>, key: DataKey) => Option.getOrElse(HashMap.get(epochs, key), () => 0)
 export const pendingOf = (overlay: Overlay) => overlay.changes.some((change) => !change.kept)
 
 /** A load reached the key: what it brought is newer than every change shown over it. */
-export const arrived = (state: Overlays) => (key: string): Effect.Effect<void> =>
+export const arrived = (state: Overlays) => (key: DataKey): Effect.Effect<void> =>
   Ref.update(state.epochs, HashMap.modify(key, (epoch) => epoch + 1))
 
 /** Another session: the changes of the one before are nobody's now. */
@@ -51,7 +51,7 @@ export const reset = (state: Overlays): Effect.Effect<void> =>
 
 /** What a screen about to be drawn shows of a key's data: with the changes still
  * pending over it, when it is the very data they were made over. */
-export const shownOver = (state: Overlays) => (key: string, data: unknown): Effect.Effect<unknown> =>
+export const shownOver = (state: Overlays) => (key: DataKey, data: unknown): Effect.Effect<unknown> =>
   Effect.map(Effect.all([Ref.get(state.overlays), Ref.get(state.epochs)]), ([all, epochs]) =>
     Option.getOrElse(
       Option.map(
@@ -64,8 +64,8 @@ export const shownOver = (state: Overlays) => (key: string, data: unknown): Effe
 /** The optimistic changes shown over the screen's data, as the screen's reads consult them. */
 export class PendingChanges extends Context.Service<PendingChanges, {
   readonly state: Overlays
-  readonly shownOver: (key: string, data: unknown) => Effect.Effect<unknown>
-  readonly arrived: (key: string) => Effect.Effect<void>
+  readonly shownOver: (key: DataKey, data: unknown) => Effect.Effect<unknown>
+  readonly arrived: (key: DataKey) => Effect.Effect<void>
   readonly reset: Effect.Effect<void>
 }>()("adeptus/router/PendingChanges") {}
 

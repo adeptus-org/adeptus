@@ -1,6 +1,6 @@
 import { Context, Layer } from "effect"
 import type { Fiber, Option } from "effect"
-import type { ScreenId } from "../Ids"
+import type { DataKey, ScreenId } from "../Ids"
 import type { MountedRoute } from "../route/Route"
 import type { CacheRead } from "../store/Store"
 import type { LevelRead } from "./reads/Shapes"
@@ -22,7 +22,7 @@ export class EngineConfig extends Context.Service<EngineConfig, {
    * used as it is, the guards not run again. None in a browser. */
   readonly initialGuards: Option.Option<ReadonlyMap<MountedRoute, Context.Context<never>>>
   /** Who hears each resource load a screen starts: a server's render, which ships them. */
-  readonly onResourceStarted: Option.Option<(key: string, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void>
+  readonly onResourceStarted: Option.Option<(key: DataKey, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void>
   /** Who hears what each screen read: a server's render, which tells the client. */
   readonly onScreenReads: Option.Option<(screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void>
 }>()("adeptus/router/EngineConfig") {}

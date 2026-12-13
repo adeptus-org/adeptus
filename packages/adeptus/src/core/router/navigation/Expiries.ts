@@ -18,7 +18,7 @@ export const make = Effect.fnUntraced(function*() {
   return (branch: ReadonlyArray<Found>) => {
   const received = new Map<string, number>()
   const expired = new Set<string>()
-  let causes: Array<Expiration> | undefined
+  const causes: Array<Expiration> = []
   const takeIn = (events: ReadonlyArray<ExpiredBefore>) => Effect.sync(() => {
     for (const { keys, turn, shown, operation } of events) {
       for (const key of keys) {
@@ -27,7 +27,7 @@ export const make = Effect.fnUntraced(function*() {
           onFalse: () => {},
           onTrue: () => {
             expired.add(key)
-            operation && (causes ??= []).push({ keys: [key], operation })
+            operation && causes.push({ keys: [key], operation })
           },
         })
       }
@@ -60,9 +60,8 @@ export const make = Effect.fnUntraced(function*() {
       onFalse: () => Effect.void,
       onTrue: () => {
         const keys = new Set(expired)
-        const batch = causes
+        const batch = causes.splice(0)
         expired.clear()
-        causes = undefined
         return Effect.asVoid(Effect.forkIn(refreshBehind({ keys, force: true, batch }), generation().scope))
       },
     })),

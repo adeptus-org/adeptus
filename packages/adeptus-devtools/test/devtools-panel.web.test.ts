@@ -2,6 +2,7 @@
 import { Effect, Option } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import { NavigationId, RouteId, type Inspector } from "@adeptus/core"
+import { Store } from "@adeptus/core/advanced"
 import { Panel } from "../src"
 
 const panelRoot = () => Option.getOrThrow(Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot))
@@ -51,7 +52,7 @@ describe("devtools redesigned panel UI", () => {
 
       panel.event({ _tag: "NavigationStarted", seq: 1, at: 100, navigation: NavigationId.make(1), href: "/projects/42/edit", kind: "push", by: "initial", origin: "server" })
       panel.event({ _tag: "HydrationDecided", seq: 2, at: 105, render: "r1", href: "/projects/42/edit", adopted: true, reason: "adopted", entries: 2, pending: 0, origin: "client" })
-      panel.event({ _tag: "LoaderEnded", seq: 3, at: 145, route: RouteId.make("project.edit"), key: "project:42", outcome: "success", millis: 40 })
+      panel.event({ _tag: "LoaderEnded", seq: 3, at: 145, route: RouteId.make("project.edit"), key: Store.DataKey.make("project:42"), outcome: "success", millis: 40 })
       panel.snapshot(sampleSnapshot)
 
       const shadow = panelRoot()

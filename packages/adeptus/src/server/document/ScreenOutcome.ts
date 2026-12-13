@@ -38,5 +38,5 @@ export const Beyond = Data.taggedEnum<Beyond>()
 
 export const nothingMore: Effect.Effect<Beyond> = Effect.succeed(Beyond.Nothing())
 
-export const sameKey = (a: { readonly key: string }, b: { readonly key: string }) => a.key === b.key
+export const sameKey = (a: Pick<ShippedEntry, "key">, b: Pick<ShippedEntry, "key">) => a.key === b.key
 

@@ -82,11 +82,9 @@ export type Persist = boolean
 export type SourceKind = "RouteQuery" | boolean | undefined
 type EffectSource<Params extends Values, Search extends Values, Data, E, R> = {
   readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
-  /** What the data is, as a key of the store: the thing it is, not the
-   * address it was loaded at (`project:42`). Routes that give one key share one
-   * value, so a change seen on one is what Back finds on the other. Defaults to
-   * the route's id with the path and the query. Each resource is kept under this
-   * key and its own name. */
+  /** Override the derived identity only when several addresses share the
+   * same data. A page defaults to its id, pathname and search. A layout uses
+   * its id and matched path prefix. Each resource uses its own query key. */
   readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
   /** Typed tags this data answers to, besides its key, for an action's `invalidates`
    * (e.g. `Query.tag("projects")`). */

@@ -5,7 +5,7 @@ import { key as cacheKey } from "../src/core/store/Store"
 // the document only makes the nodes the views answer with.
 import { Context, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { ScreenId } from "../src/core/Ids"
+import { DataKey, ScreenId } from "../src/core/Ids"
 import { InvalidRouteParams, LoadFailedSchema, RouteNotFound } from "../src/core/errors"
 import type { LayoutScreen, Screen } from "../src/core/router/screen/State"
 import type { ViewRendererShape } from "../src/dom/DomView"
@@ -56,11 +56,11 @@ const never = Views.lazy<never>(() => new Promise<never>(() => undefined))
 // Screens ----------------------------------------------------------------------
 
 const layout = (routeId: string, key = routeId, data: unknown = routeId, scoped = false, search: Record<string, unknown> = {}): LayoutScreen =>
-  ({ routeId, key, params: {}, search, data, resources: {}, scoped })
+  ({ routeId, key: DataKey.make(key), params: {}, search, data, resources: {}, scoped })
 const search = {}
 const resources = {}
 const ready = (screenId: number, routeId: string, layouts: ReadonlyArray<LayoutScreen> = [], data: unknown = "data"): ScreenData =>
-  ({ _tag: "Ready", screenId: ScreenId.make(screenId), href: `/${routeId}`, key: routeId, routeId, params: {}, search, data, layouts, resources })
+  ({ _tag: "Ready", screenId: ScreenId.make(screenId), href: `/${routeId}`, key: DataKey.make(routeId), routeId, params: {}, search, data, layouts, resources })
 const loading = (screenId: number, routeId: string): ScreenData =>
   ({ _tag: "Loading", screenId: ScreenId.make(screenId), href: `/${routeId}`, routeId, params: {}, search })
 const notFound: ScreenData = { _tag: "NotFound", screenId: ScreenId.make(9), href: "/nowhere", routeId: null, error: new RouteNotFound({ href: "/nowhere" }) }
@@ -71,7 +71,7 @@ const invalid: ScreenData = {
 
 const nothing: Mounted = { levels: [], page: Option.none(), frame: Option.none() }
 const level = (routeId: string, standIn = false, scoped = false, search: Record<string, unknown> = {}) =>
-  ({ routeId, key: routeId, standIn, scoped, params: {}, search })
+  ({ routeId, key: DataKey.make(routeId), standIn, scoped, params: {}, search })
 const content = (screen: ScreenData) =>
   screen._tag === "Ready" ? Option.some({ data: screen.data, resources: screen.resources, search: screen.search }) : Option.none()
 const showing = (screen: ScreenData, levels: Mounted["levels"] = []): Mounted =>

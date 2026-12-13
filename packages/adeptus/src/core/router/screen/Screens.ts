@@ -5,7 +5,7 @@ import type { NavigationId } from "../../Ids"
 import type { ScreenReason } from "../../journal/Event"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { RouterJournal } from "../../journal/Journal"
-import { carryOperation } from "../../journal/Operations"
+import { carryOperation } from "../../journal/OperationEnvelope"
 import { freezeState } from "./Freeze"
 import { ScreenNames } from "./ScreenNames"
 import type { FailedNavigationState, ScreenData, State } from "./State"
@@ -25,7 +25,7 @@ export const make = Effect.fnUntraced(function*(routes: ReadonlyArray<MountedRou
   // A different fiber can win the race to draw this publication. Keep the
   // operation on the exact frozen state it produced, independent of the drawer.
   const publishState = Bool.match((yield* RouterJournal).enabled, {
-    onTrue: () => (next: State, previous: State) => carryOperation(freezeState(next, previous)),
+    onTrue: () => (next: State, previous: State) => freezeState(carryOperation(next), previous),
     onFalse: () => freezeState,
   })
   const drawers = new Map<(state: State) => void, boolean>()

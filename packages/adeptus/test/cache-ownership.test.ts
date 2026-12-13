@@ -101,7 +101,7 @@ it("preserves the owner of a no-store snapshot while the initial guard is waitin
 it.each(["cache", "history", "once", "success", "failure"] as const)(
   "rejects invalid page query arguments before considering a %s entry under the address",
   (source) => Effect.runPromise(Effect.gen(function*() {
-    const key = "page:/"
+    const key = Store.DataKey.make("page:/")
     let fetches = 0, patches = 0, mutations = 0
     const value = Query.define("ownership/invalid-page", {
       args: { rank: Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 10 })) },

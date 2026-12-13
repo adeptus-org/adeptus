@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { CacheSource } from "../../store/Store"
-import { NavigationId, RouteId, RunId, ScreenId } from "../../Ids"
+import { DataKey, NavigationId, RouteId, RunId, ScreenId } from "../../Ids"
 import { ActionError, InvalidRouteParams, InvalidSearch, LoadError, RouteNotFound, ViewUnavailable } from "../../errors"
 import { FormFields, ResourceState, Values } from "../../route/Route"
 import type {
@@ -35,7 +35,7 @@ export type Typed<S, T> = Omit<S, keyof T> & T
 export const LayoutScreen = Schema.Struct({
   routeId: RouteId,
   /** The store key for its data: a change to it reaches the layout. */
-  key: Schema.String,
+  key: DataKey,
   params: Values,
   /** Its query, decoded with its own `search` schema. */
   search: Values,
@@ -88,7 +88,7 @@ export const LoadingScreen = Schema.TaggedStruct("Loading", {
 export const ReadyScreen = Schema.TaggedStruct("Ready", {
   ...screen,
   /** The store key for this screen's data: a change to it reaches the screen. */
-  key: Schema.String,
+  key: DataKey,
   routeId: RouteId,
   params: Values,
   /** The query, decoded with the route's `search` schema. */

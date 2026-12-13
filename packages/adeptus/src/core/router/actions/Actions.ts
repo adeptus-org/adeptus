@@ -63,7 +63,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   /** After a save: what a server's render was still sending of the keys it made old is
    * older, and the screen loads again behind what it shows. */
   const refreshBehind = (expired: ReadonlySet<string>) => Effect.suspend(() =>
-    Effect.andThen(shipped.releaseExpired(visibleKeys()), refreshing.refreshBehind({ force: true, except: expired })))
+    Effect.andThen(shipped.releaseExpired(visibleKeys()), refreshing.refreshBehind({ force: true, except: expired, batch: [] })))
   const routes = rootsOf(deps.tree)
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()

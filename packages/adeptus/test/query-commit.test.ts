@@ -145,22 +145,23 @@ it("restores the dependency revisions with a stored value and rejects a stale di
 it("keeps an accepted SSR value and its dependencies together across rotation", () => run(Effect.gen(function*() {
   const store = yield* Store.Store
   const held = { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.die("held") }
-  yield* store.adopt("page", 1, { schema: Schema.Number, lifetime: { freshFor: 60_000, usableFor: null }, builtFrom: ["a", "b"] })
-  expect(yield* store.read("page", held)).toMatchObject({ data: 1, builtFrom: ["a", "b"] })
-  const stale = yield* store.version("page")
-  yield* store.set(Store.key("page", Schema.Number), 2)
-  expect(yield* store.adopt("page", 1, { lifetime: { freshFor: 60_000, usableFor: null }, ifVersion: stale, builtFrom: ["obsolete"] })).toBe(false)
-  expect(yield* dependenciesOf(store, "page")).toEqual([])
-  expect(yield* store.read("page", held)).toMatchObject({ data: 2, builtFrom: [] })
+  const page = Store.key("page", Schema.Number)
+  yield* store.adopt(page.name, 1, { schema: Schema.Number, lifetime: { freshFor: 60_000, usableFor: null }, builtFrom: ["a", "b"] })
+  expect(yield* store.read(page.name, held)).toMatchObject({ data: 1, builtFrom: ["a", "b"] })
+  const stale = yield* store.version(page.name)
+  yield* store.set(page, 2)
+  expect(yield* store.adopt(page.name, 1, { lifetime: { freshFor: 60_000, usableFor: null }, ifVersion: stale, builtFrom: ["obsolete"] })).toBe(false)
+  expect(yield* dependenciesOf(store, page.name)).toEqual([])
+  expect(yield* store.read(page.name, held)).toMatchObject({ data: 2, builtFrom: [] })
   const started = yield* Deferred.make<void>()
-  const load = yield* Effect.forkChild(store.read("page", { force: true, staleMillis: 60_000, schema: Schema.Number,
+  const load = yield* Effect.forkChild(store.read(page.name, { force: true, staleMillis: 60_000, schema: Schema.Number,
     load: Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
   }))
   yield* Deferred.await(started)
   yield* store.rotate("another")
   expect(Exit.isFailure(yield* Fiber.await(load))).toBe(true)
-  expect(store.peek("page")).toEqual(Option.none())
-  expect(yield* dependenciesOf(store, "page")).toEqual([])
+  expect(store.peek(page.name)).toEqual(Option.none())
+  expect(yield* dependenciesOf(store, page.name)).toEqual([])
 })))
 
 it("removes every transitive dependent before acknowledging a write or tag expiry", () => run(Effect.gen(function*() {

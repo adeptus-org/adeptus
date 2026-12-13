@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, MutableRef, PubSub, Ref } from "effect"
 import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
-import { carryOperation } from "../../core/journal/Operations"
+import { carryOperation } from "../../core/journal/OperationEnvelope"
 import type { ExpiryBatch } from "../../core/cache/CacheContract"
 import { SessionEntries } from "./Entries"
 import { SessionInputs } from "./Inputs"

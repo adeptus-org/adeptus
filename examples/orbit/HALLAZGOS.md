@@ -1,6 +1,6 @@
 # Lo que reveló Órbita
 
-Las pruebas ejercitan las APIs públicas. Los puntos 1, 2, 3 y 6 incluyen cambios verificados en el framework, DevTools y Órbita. Quedan abiertos el alcance de los controles y la observación de la caché HTTP.
+Las pruebas de Órbita ejercitan las APIs públicas. Cada hallazgo incluye el cambio, las pruebas para reproducirlo y los límites de lo que podemos observar.
 
 ## 1. Entrega inicial de recursos diferidos
 
@@ -72,17 +72,32 @@ En el [caso con clave variable](../../packages/adeptus/test/screen-identity.test
 
 **Carrera corregida.** [Dos navegaciones solapadas](../../packages/adeptus/test/screen-identity-race.test.ts) podían publicar los IDs `2 → 3 → 2` aunque el trabajo de la pantalla 2 ya se hubiera interrumpido. [El commit](../../packages/adeptus/src/core/router/navigation/Commits.ts) asigna la identidad y vincula los recursos al ganar el turno de render. El historial decide el scroll con el resultado de esa publicación. Una navegación desplazada antes de publicar queda fuera de las muestras de identidad.
 
-## 4. El alcance de controles imperativos requiere trabajo manual
+## 4. Los controles y el globo pertenecen a cada instancia del Monitor
 
-**Impacto medio.** [Los controles](src/controls.ts) se crean en un servicio de layout, aunque solo se usan en el Monitor. [TreeTypes.ts, líneas 128–132](../../packages/adeptus/src/core/route/TreeTypes.ts#L128) restringe `provides` a los layouts. En cambio, mantener los transportes vivos al navegar sí justifica el alcance de `OrbitLive`. [El mapa](src/map.ts#L13) usa un WeakMap para asociar una instancia imperativa al canvas entre montaje, actualización y liberación.
+**Resuelto en el adaptador DOM, el conector de UI y Órbita.** Antes, los controles se creaban en el layout y el mapa usaba un `WeakMap` para asociar cada canvas con su escena. Ahora el layout conserva [OrbitLive](src/routes.ts), que mantiene las conexiones al cambiar de página. La métrica y las trayectorias se inicializan en el estado de [Telemetría](src/telemetry.ts) y [Mapa](src/map.ts). Cada control tiene un ID de DOM estable para SSR e hidratación. El conector activa sus observadores al montar `Root` y los libera al separarlo.
 
-**Propuesta.** Probar en la capa de vista un recurso por instancia que entregue el valor adquirido al commit y libere su scope al desmontar. Medirlo primero con varios mapas y controles independientes. Evitar un contrato específico de un SDK en el router.
+[Page.elementResource](../../packages/adeptus/src/dom/ElementResource.ts) usa el scope de `Page.ref`. El mapa carga la escena al montar el canvas. Si llega otro render durante la carga, `bind` aplica los últimos valores confirmados. `use` permite hacer zoom desde un botón hermano. Una orden enviada antes de que exista la escena o después de retirarla se descarta. El servidor puede producir el HTML sin el servicio de navegador.
+
+[Dos paneles sobre el mismo OrbitLive](test/monitor.web.test.ts) conservan selecciones y escenas independientes. [Las pruebas del adaptador](../../packages/adeptus/test/element-resource.web.test.ts) cubren reordenación con claves, desmontaje durante la adquisición, liberación y SSR. [En Chromium y WebKit](test/browser.mjs), cambiar de satélite conserva el canvas, la métrica y las trayectorias. Salir a Operaciones y volver restaura los controles iniciales y conserva el indicador de conexión del layout.
 
 ## 5. Un 200 en la aplicación puede ocultar un 304 en el origen
 
-**Impacto medio para diagnóstico.** En [Caché HTTP](src/cache/README.md) la prueba con No-cache vio en ambos motores una validación con 304 y un cuerpo utilizable con 200. El ejemplo consulta por separado el último estado observado en el origen. También distingue las políticas del proxy y la vigencia de las consultas, que [QueryResponse.ts](../../packages/adeptus/src/server/http/QueryResponse.ts#L25) transporta por separado de la política HTTP exterior.
+**Resuelto para respuestas observables.** DevTools muestra por separado cómo respondió la consulta, qué estado recibió Fetch y qué pudo confirmar el origen. `source=network` en el journal indica que se ejecutó el productor de la consulta. El panel lo llama `query producer` porque ese trabajo puede ser local. [El adaptador HTTP](../../packages/adeptus/src/core/inspector/FetchStatus.ts) aporta `fetchStatus` al loader o recurso que hizo una única petición instrumentada. Omite el campo si no hubo respuesta, si el mismo intento hizo varias peticiones o si la petición pertenecía a otra consulta.
 
-**Propuesta.** Separar en DevTools el origen de los datos de la consulta, el estado visible a Fetch y el estado observado por el servidor. Mostrar el último solo cuando haya evidencia explícita. Conservar la distinción entre una respuesta reutilizada y una solicitud que no pudimos observar.
+El Store asigna un [LoadAttempt](../../packages/adeptus/src/core/store/LoadAttempt.ts) distinto a cada ejecución del productor. Esto permite distinguir consultas anidadas y reintentos de una misma clave, incluso si comparten una señal de cancelación.
+
+En [Caché HTTP](src/cache/README.md), [cada lectura](src/cache/client.ts) pide al servidor el registro de su propio intento. Antes se podía confundir una revalidación tardía con la siguiente lectura. [La evidencia](src/cache/evidence.ts) separa el cuerpo entregado del estado del origen. Si falta el registro, el estado queda en `null`. Solo se afirma que hubo reutilización con un marcador del cuerpo anterior, un 304 correlacionado o la decisión explícita del proxy.
+
+La [prueba en Chromium y WebKit con MCP](test/cache.browser.mjs) confirmó estos resultados con la caché habilitada.
+
+| Caso | Fetch | Origen observado | Cuerpo |
+| --- | --- | --- | --- |
+| Navegador, no-cache | 200 | 304 | Reutilizado |
+| Navegador, public vigente | 200 | Sin observación | Reutilizado |
+| Navegador, no-store | 200 | 200 | Nuevo |
+| Proxy, stale-if-error con fallo | 200 | 503 | Reutilizado |
+
+En [Streaming con fallo](http://localhost:5180/streaming?mode=fault), la navegación desde el Monitor permite ver el 503 de Temperatura y los 200 de los otros sensores. [La prueba MCP](test/mcp.mjs) verifica también la recuperación y que el cliente no atribuya un estado de Fetch a datos recibidos por el stream SSR. La [vigencia de la consulta](../../packages/adeptus/src/server/http/QueryResponse.ts) sigue siendo independiente del encabezado HTTP exterior.
 
 ## 6. Desactivar explícitamente la hidratación en CSR produce una alerta falsa
 

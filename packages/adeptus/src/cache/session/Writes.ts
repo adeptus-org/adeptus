@@ -1,4 +1,4 @@
-import { carryOperation } from "../../core/journal/Operations"
+import { carryOperation } from "../../core/journal/OperationEnvelope"
 import { Boolean as Bool, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
 import { SessionEntries } from "./Entries"
 import { expiryNames, SessionStorage } from "../Persistence"

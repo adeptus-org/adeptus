@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createSwitchController } from "@ui-sdk/core/switch"
 import { Context, Effect, Option, SubscriptionRef } from "effect"
 import { Route, Router } from "@adeptus/core"
 import { Navigation } from "@adeptus/core/advanced"
@@ -143,3 +144,45 @@ it("drops a removed option while retaining its mounted siblings and their contro
     expect(item("F")).not.toBe(removed)
     expect(item("C")).toBe(first)
   }))))
+
+it("keeps local controllers only on committed roots, including rebinds of an author's ref", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const controller = createSwitchController()
+    const initial = vi.fn()
+    const toggle = Switch.local({ id: "paths", checked: true, controller, onCheckedChange: initial })
+    const skipped = toggle.render({ checked: false }, () => Switch.Root(Page.ui(Context.empty()), toggle))
+    expect(skipped.attrs["aria-checked"]).toBe("false")
+    expect(toggle.instance.api.getChecked()).toBe(true)
+    expect(controller.getChecked()).toBeUndefined()
+
+    const visible = yield* SubscriptionRef.make(true)
+    const checked = yield* SubscriptionRef.make(true)
+    const onCheckedChange = (next: boolean) => Effect.runSync(SubscriptionRef.set(checked, next))
+    const mounted = vi.fn()
+    const bind = Page.ref<HTMLButtonElement, { checked: boolean }>()((_, props) =>
+      Effect.sync(() => { mounted(props.checked) }))
+    const Control = Page.component(
+      { uses: {}, follows: () => ({ checked, visible }) },
+      (_props: {}, _services, ui, now) => ui.el("div", {}, ui.when(now.visible, () =>
+        toggle.render({ checked: now.checked, onCheckedChange }, () =>
+          Switch.Root(ui, toggle, { attrs: { ref: bind({ checked: now.checked }) } }, Switch.Thumb(ui, toggle))))),
+    )
+    yield* Effect.scoped(Effect.gen(function*() {
+      const root = yield* mount(ui => Control(ui, {}))
+      yield* Effect.promise(() => expect.poll(() => controller.getChecked()).toBe(true))
+      controller.toggle()
+      yield* Effect.promise(() => expect.poll(() => controller.getChecked()).toBe(false))
+      expect(mounted.mock.calls).toEqual([[true], [false]])
+      expect(root.querySelector("button")?.getAttribute("aria-checked")).toBe("false")
+      expect(initial).not.toHaveBeenCalled()
+
+      yield* SubscriptionRef.set(visible, false)
+      yield* Effect.promise(() => expect.poll(() => controller.getChecked()).toBeUndefined())
+      expect(resolvePart(toggle, "root").part.el).toBeUndefined()
+      yield* SubscriptionRef.set(visible, true)
+      yield* Effect.promise(() => expect.poll(() => controller.getChecked()).toBe(false))
+      controller.toggle()
+      yield* Effect.promise(() => expect.poll(() => controller.getChecked()).toBe(true))
+    }))
+    expect(controller.getChecked()).toBeUndefined()
+  })))

@@ -5,7 +5,7 @@
  */
 import type { Context, Effect, Fiber, Option, Stream } from "effect"
 import type { CacheRead, StoreShape } from "../store/Store"
-import type { ScreenId } from "../Ids"
+import type { DataKey, ScreenId } from "../Ids"
 import type { ActionError, NavigationAborted, RouteNotFound } from "../errors"
 import type { LevelRead } from "./reads/Shapes"
 import type { Hydrate } from "./firstscreen/Shipped"
@@ -21,7 +21,7 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
   readonly resources?: boolean
   /** Told of each resource's load started before its screen commits, with the fiber
    * of its answer: a server ships that answer instead of loading it again. */
-  readonly onResourceStarted?: (key: string, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void
+  readonly onResourceStarted?: (key: DataKey, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void
   /** Told, as a Ready or Failed screen is decided, of the read each of its levels that
    * loaded was drawn with (outermost first): a server ships those answers, with the
    * time each had left, and the `no-store` ones the screen it drew read. */

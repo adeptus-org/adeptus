@@ -1,4 +1,5 @@
 import { Match, Option } from "effect"
+import { DataKey } from "../../core/Ids"
 import type { RouterEvent } from "../../core/journal/Event"
 import type { ServerPayload } from "../../core/ServerPayload"
 
@@ -7,17 +8,18 @@ import type { ServerPayload } from "../../core/ServerPayload"
  * and errors. Unknown and client-only events are excluded by default. */
 export const withPublicJournal = (payload: ServerPayload): ServerPayload => {
   if (!payload.journal?.length) return payload
-  const visible = new Set([...payload.entries, ...payload.pending, ...(payload.initialData ?? [])].map(item => item.key))
+  const visible = new Map<string, DataKey>(
+    [...payload.entries, ...payload.pending, ...(payload.initialData ?? [])].map(({ key }) => [key, key]),
+  )
   // Keep starts, ends and cache hits correlated without disclosing arguments
   // of keys that were not sent with this document.
-  const aliases = new Map<string, string>()
+  const aliases = new Map<string, DataKey>()
   let nextId = 1
   const publicKey = (key: string) => {
-    if (visible.has(key)) return key
-    const existing = aliases.get(key)
+    const existing = visible.get(key) ?? aliases.get(key)
     if (existing !== undefined) return existing
     while (visible.has(`[private ${nextId}]`)) nextId++
-    const alias = `[private ${nextId++}]`
+    const alias = DataKey.make(`[private ${nextId++}]`)
     aliases.set(key, alias)
     return alias
   }

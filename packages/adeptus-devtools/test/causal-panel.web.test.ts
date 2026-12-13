@@ -2,12 +2,13 @@
 import { Array as Arr, Effect, Option } from "effect"
 import { constVoid } from "effect/Function"
 import type { Journal } from "@adeptus/core"
+import { Store } from "@adeptus/core/advanced"
 import { describe, expect, it, vi } from "vitest"
 import * as Panel from "../src/Panel"
 
 const check = (test: () => void) => Effect.promise(() => vi.waitFor(test, { interval: 10 }))
 const loading = (seq: number, key: string): Journal.RouterEvent => ({
-  _tag: "LoaderStarted", seq, at: seq, route: "city", key, operationId: `load-${seq}`,
+  _tag: "LoaderStarted", seq, at: seq, route: "city", key: Store.DataKey.make(key), operationId: `load-${seq}`,
 })
 const patch = (at: number, label: string): Journal.RouterEvent => ({
   _tag: "RenderPhaseRecorded", seq: 0, at, label, millis: 2, phase: "dom-patch", plan: "update",
@@ -55,7 +56,10 @@ describe("Causal navigation and recording controls in the pop-out", () => {
       yield* check(() => {
         expect(rows(".ev-row.linked")).toEqual(["1", "2", "·"])
         expect(shadow.querySelectorAll(".causal-steps button")).toHaveLength(3)
-        expect(shadow.querySelector(".causal-steps [aria-pressed=true]")?.textContent).toContain("dom-patch")
+        const step = shadow.querySelector(".causal-steps [aria-pressed=true]")
+        expect(step?.textContent).toContain("dom-patch")
+        expect(step?.querySelector("small")?.textContent).toContain("op 2 → op 3")
+        expect(step?.getAttribute("title")).toContain("load-2 → patch-4")
       })
       click(".causal-steps button", "LoaderStarted")
       yield* check(() => expect(rows(".ev-row.selected")).toEqual(["2"]))

@@ -1,7 +1,7 @@
 import type { Effect, Option } from "effect"
 import type * as Query from "../../query/Query"
 import type * as Freshness from "../../cache/Freshness"
-import type { RouteId } from "../../Ids"
+import type { DataKey, RouteId } from "../../Ids"
 import type { LoadDefect } from "../../errors"
 import type { Codec, Lifetime } from "../../store/Store"
 import type { Found } from "../screen/State"
@@ -11,7 +11,7 @@ import type { Found } from "../screen/State"
 /** What a key is read with: its load, its timing, its schema and its tags. */
 export interface KeyRead {
   readonly owner: Found
-  readonly key: string
+  readonly key: DataKey
   readonly keyError: Option.Option<LoadDefect>
   readonly staleMillis: number
   /** The load, with an abort signal for it, and whether the read forces it past what
@@ -28,7 +28,7 @@ export interface KeyRead {
  * anybody may keep it (false for a `no-store` answer). */
 export interface LevelRead {
   readonly routeId: RouteId
-  readonly key: string
+  readonly key: DataKey
   readonly data: unknown
   readonly keep: boolean
   /** Whether its response lets anybody keep it. */

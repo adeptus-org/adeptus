@@ -140,12 +140,13 @@ it("the store's writes of many keys keep counting, one at a time per key", () =>
 it("a value held goes stale when the TestClock says so", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const store = yield* Store.Store
-    yield* store.read("k", { staleMillis: 1_000, force: false, load: Effect.succeed(1) })
-    expect(Option.getOrNull(store.peek("k"))?.stale).toBe(false)
+    const key = Store.DataKey.make("k")
+    yield* store.read(key, { staleMillis: 1_000, force: false, load: Effect.succeed(1) })
+    expect(Option.getOrNull(store.peek(key))?.stale).toBe(false)
     yield* TestClock.adjust("999 millis")
-    expect((yield* store.read("k", { staleMillis: 1_000, force: false, load: Effect.succeed(2) })).source).toBe("cache")
+    expect((yield* store.read(key, { staleMillis: 1_000, force: false, load: Effect.succeed(2) })).source).toBe("cache")
     yield* TestClock.adjust("1 millis")
-    expect(Option.getOrNull(store.peek("k"))?.stale).toBe(true)
+    expect(Option.getOrNull(store.peek(key))?.stale).toBe(true)
   }).pipe(Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer())))))
 
 it("two changes of one layout's resources at once both stay", () =>

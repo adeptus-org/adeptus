@@ -1,4 +1,5 @@
 import { Boolean as Bool, Clock, Deferred, Effect, Match, Option } from "effect"
+import type { DataKey } from "../../Ids"
 import type { LateEntryOutcome, LateEntrySettled } from "../../journal/Event"
 import { allowsNoStore, sameQueryContract, sameQueryData, type AnyRouteQuery } from "../../query/RouteQuery"
 import type { StoreShape } from "../../store/Store"
@@ -13,14 +14,14 @@ interface Request {
   readonly received: Received
 }
 export type Take = (request: Request & {
-  readonly key: string
+  readonly key: DataKey
   readonly version: string
   readonly current: () => boolean
   readonly active: Effect.Effect<boolean>
 }) => Effect.Effect<LateDecision>
 
 interface Options {
-  readonly key: string
+  readonly key: DataKey
   readonly query: string
   readonly store: Pick<StoreShape, "version" | "expire">
   readonly mine: Effect.Effect<boolean>

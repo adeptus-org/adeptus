@@ -1,5 +1,5 @@
 import { Boolean as Bool, Cause, Context, Effect, Fiber, FiberSet, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
-import type { NavigationId, ScreenId } from "../../Ids"
+import type { DataKey, NavigationId, ScreenId } from "../../Ids"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
 import type { RedirectLoop, ViewUnavailable } from "../../errors"
@@ -41,7 +41,7 @@ export interface Destination {
   readonly found: Found
   readonly layouts: ReadonlyArray<Found>
   /** The page's data key. */
-  readonly pageKey: string
+  readonly pageKey: DataKey
   /** The first screen of the document. */
   readonly first: boolean
   readonly reloads: boolean

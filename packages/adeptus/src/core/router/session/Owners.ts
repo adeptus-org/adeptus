@@ -20,7 +20,7 @@ export const make = (generation: () => Generation) => {
   const liveOwner = (part: { readonly params: object }): Option.Option<Owner> =>
     Option.filter(Option.fromUndefinedOr(mounted.get(part.params)), (owner) => owner.generation === generation())
   /** The keys a part of the screen reads besides its own: its resources'. */
-  const boundKeys = (part: { readonly params: object }): ReadonlyArray<string> =>
+  const boundKeys = (part: { readonly params: object }): ReadonlyArray<ResourceRead["key"]> =>
     Array.from(mounted.get(part.params)?.resources.values() ?? []).flatMap((read) => Option.match(read.keyError, { onNone: () => [read.key], onSome: () => [] }))
   return { mounted, liveOwner, boundKeys }
 }

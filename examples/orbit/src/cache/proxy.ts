@@ -1,7 +1,8 @@
-import { Match, Option, Predicate, Record } from "effect"
+import { Boolean as Bool, Match, Option, Predicate, Record } from "effect"
+import { constVoid } from "effect/Function"
 import CachePolicy from "http-cache-semantics"
-import type { Language, Policy, ProxyMode } from "./catalog"
-import type { Origin, Reply } from "./origin"
+import type { Policy, ProxyMode } from "./catalog"
+import type { Origin, Probe, Reply } from "./origin"
 
 type Entry = { readonly policy: CachePolicy; readonly sample: Reply }
 export type ProxyReply = Reply<Reply["status"] | 504>
@@ -13,7 +14,8 @@ const requiresValidation = new Set<Policy>(["no-cache", "modified", "s-maxage", 
  * probe itself is never cached. Only the inner origin representation can be. */
 export const createProxy = (origin: Origin) => {
   const entries = new Map<string, Entry>()
-  return (policy: Policy, language: typeof Language.Type, now: number, mode: typeof ProxyMode.Type): ProxyReply => {
+  return (probe: Probe, now: number, mode: typeof ProxyMode.Type): ProxyReply => {
+    const { policy, language } = probe
     const key = policy === "vary" ? policy + language : policy
     const ignore = mode === "default" || (mode === "max-stale=60" && requiresValidation.has(policy))
     const request = {
@@ -27,11 +29,10 @@ export const createProxy = (origin: Origin) => {
       ...entry.sample,
       headers: Record.filter(entry.policy.responseHeaders(), Predicate.isString),
     })
-    const refresh = (): Reply => {
+    const refresh = () => {
       const headers = Record.filter(decision?.revalidation?.headers ?? {}, Predicate.isString)
       const sample = origin.read(
-        policy,
-        language,
+        probe,
         {
           tag: headers["if-none-match"],
           modified: headers["if-modified-since"],
@@ -40,13 +41,21 @@ export const createProxy = (origin: Origin) => {
       )
       // A forced validation of a fresh representation must still surface a
       // failed request unless that profile explicitly allows stale-if-error.
-      if (sample.status === 503 && policy !== "stale-if-error") return sample
-      const update = cached?.policy.revalidatedPolicy({ ...request, headers }, sample)
-      const next = update?.policy ?? new CachePolicy(request, sample, { shared: true })
-      const keep = cached && update?.matches && !update.modified
-      const entry = { policy: next, sample: keep ? cached.sample : sample }
-      if (next.storable()) entries.set(key, entry)
-      return keep ? serve(entry) : sample
+      const reply = Bool.match(sample.status === 503 && policy !== "stale-if-error", {
+        onTrue: () => sample,
+        onFalse: () => {
+          const update = cached?.policy.revalidatedPolicy({ ...request, headers }, sample)
+          const next = update?.policy ?? new CachePolicy(request, sample, { shared: true })
+          const keep = Option.filter(Option.fromUndefinedOr(cached), () => update?.matches === true && !update.modified)
+          const entry = {
+            policy: next,
+            sample: Option.match(keep, { onSome: (previous) => previous.sample, onNone: () => sample }),
+          }
+          Bool.match(next.storable(), { onTrue: () => entries.set(key, entry), onFalse: constVoid })
+          return Option.match(keep, { onSome: () => serve(entry), onNone: () => sample })
+        },
+      })
+      return { reply, status: sample.status }
     }
     const mark = (reply: ProxyReply, outcome: string): ProxyReply => ({
       ...reply,
@@ -58,23 +67,35 @@ export const createProxy = (origin: Origin) => {
         "cache-control": "no-store",
       },
     })
-    if (mode === "no-store") return mark(origin.read(policy, language, {}, now), "BYPASS")
     const hit = Option.filter(Option.fromUndefinedOr(cached), () => decision?.response !== undefined)
-    return Option.match(hit, {
-      onSome: (entry) => {
-        if (decision?.revalidation && mode !== "only-if-cached") queueMicrotask(refresh)
-        return mark(serve(entry), entry.policy.stale() ? "STALE" : "HIT")
-      },
-      onNone: () => {
-        if (mode === "only-if-cached") return mark({ status: 504, headers: { "cache-control": "no-store" } }, "MISS")
-        const reply = refresh()
-        const outcome = Match.value(origin.report().last?.status).pipe(
-          Match.when(304, () => "REVALIDATED"),
-          Match.when(503, () => (reply.status === 200 ? "STALE-IF-ERROR" : "ERROR")),
-          Match.orElse(() => (entries.has(key) ? "MISS" : "BYPASS")),
-        )
-        return mark(reply, outcome)
-      },
-    })
+    return Match.value(mode).pipe(
+      Match.when("no-store", () => mark(origin.read(probe, {}, now), "BYPASS")),
+      Match.when(
+        (value) => value === "only-if-cached" && Option.isNone(hit),
+        () => mark({ status: 504, headers: { "cache-control": "no-store" } }, "MISS"),
+      ),
+      Match.orElse(() =>
+        Option.match(hit, {
+          onSome: (entry) => {
+            Bool.match(Boolean(decision?.revalidation) && mode !== "only-if-cached", {
+              onTrue: () => queueMicrotask(refresh),
+              onFalse: constVoid,
+            })
+            return mark(serve(entry), Bool.match(entry.policy.stale(), { onTrue: () => "STALE", onFalse: () => "HIT" }))
+          },
+          onNone: () => {
+            const { reply, status } = refresh()
+            const outcome = Match.value(status).pipe(
+              Match.when(304, () => "REVALIDATED"),
+              Match.when(503, () =>
+                Bool.match(reply.status === 200, { onTrue: () => "STALE-IF-ERROR", onFalse: () => "ERROR" }),
+              ),
+              Match.orElse(() => Bool.match(entries.has(key), { onTrue: () => "MISS", onFalse: () => "BYPASS" })),
+            )
+            return mark(reply, outcome)
+          },
+        }),
+      ),
+    )
   }
 }

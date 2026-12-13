@@ -3,7 +3,7 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Journal, Query, Route, Router } from "../src"
-import { Navigation, Renderer } from "../src/advanced"
+import { Navigation, Renderer, type Store } from "../src/advanced"
 import * as ViewRegistry from "../src/screen/view/ViewRegistry"
 import { Page } from "../src/web"
 import type { ReceivedLate } from "../src/core/ServerPayload"
@@ -19,7 +19,7 @@ const streamQuery = Query.define("diag/StreamItem", {
 })
 
 const makeLateRouter = (
-  pendingKey: string,
+  pendingKey: Store.DataKey,
   late: Stream.Stream<ReceivedLate>,
 ) =>
   Effect.gen(function*() {

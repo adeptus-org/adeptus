@@ -33,11 +33,33 @@ Restart a running Vite process after changing its plugin graph. Keep it on a tru
 ## Inspect a recording
 
 - **Screen** marks an actual publication. Select the row to compare screen IDs, routes and page query keys. Search for `reason=key-changed` to find state resets or `reason=reused` to see search changes that kept the screen. A dash means the route or page key was absent. WebMCP and headless runs use the same key aliases as the cache events.
-- Select a span or event to highlight its causal chain. Select a step for its payload. The small operation labels show parents on the left and their child on the right. Multiple parents can contribute to one refresh.
+- Select a span or event to highlight its causal chain. Select a step for its payload. Operation numbers are local to the displayed chain. Parents appear on the left and their child on the right. Hover over a step to see the full IDs. Multiple parents can contribute to one refresh.
 - **Isolate chain** follows recorded links in both directions within a single origin and recording. It also works for samples with `seq: 0`. A submission starts with the pending `ActionRun`. Legacy recordings and adapters that discard links can leave steps unconnected.
 - Choose a tag, phase, key or scalar event field in the inspector. **Hide** removes matching rows from view. **Mute** excludes future matches from this panel's recording and trace download. **Isolate** shows just the matches. Remove a rule above the timeline to stop applying it. Search also accepts `field=value`.
 - Muting leaves the router journal, MCP reads, time travel and Vitest replay intact. A fresh history request reads the upstream journal again. A filtered recording can omit one end of a span.
 - **Instances** captures mounted routes, guard scopes, templates, components and streams when opened, when changing tabs and on **Refresh**. Branch counts aggregate the latest recorded load for each active route and key, and current stream states. Search reveals matching descendants and their ancestors.
+
+## Distinguish query reuse from HTTP validation
+
+A resource labeled **query producer** ran its query (`source=network` in the journal). A producer can compute locally. Even if it calls Fetch, the browser can satisfy the request from cache. For a single instrumented request, `LoaderEnded` and `ResourceReadRecorded` expose the status Fetch delivered. Fetch can present a 200 after the origin returned a 304.
+
+If your adapter can correlate an origin response to this exact attempt, record both observations together. For example, [Órbita's HTTP lab](../../examples/orbit/src/cache/README.md) checks a per-attempt receipt separately from the response body.
+
+```ts
+import { Http } from "@adeptus/devtools"
+
+const revalidated = Http.record({
+  route: "cache",
+  cacheLayer: "browser",
+  fetchStatus: 200,
+  originStatus: 304,
+  representation: "reused",
+})
+```
+
+Run the effect in the recording journal's context. `cacheLayer` is `browser` or `proxy`. Use `originStatus: null` without a matching observation. Report the body as `new`, `reused` or `unobserved` based on independent evidence. A missing origin response alone cannot establish reuse. The adapter supplies the correlation. DevTools neither intercepts global Fetch nor makes a second request.
+
+Each `HttpReadRecorded` sample is a point in a separate HTTP group. It leaves the navigation clock and replay sequence untouched. Filter Timeline by `originStatus=304`, `fetchStatus=503` or `representation=reused`. The payload includes the route ID and these four fields alongside journal metadata. Keep URLs, request identifiers, validators and bodies out of the route ID.
 
 ## Observe an SSE or WebSocket channel
 

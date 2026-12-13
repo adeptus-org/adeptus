@@ -96,6 +96,22 @@ async function exercise(engine, address) {
     assert.equal((await passes).status(), 200)
     await page.goBack()
     await selected("aura")
+    await waitFor(page, '[data-reading="latency"]')
+    await waitFor(page, '.tracks[aria-checked="false"]')
+    assert.equal(await canvas.evaluate((el) => el.isConnected && el.dataset.paths === "off"), true)
+
+    // A new monitor gets fresh controls while the shell keeps both links.
+    const connection = await page.locator(".connection").elementHandle()
+    await nav(page, "/operaciones")
+    await waitFor(page, '[data-channel="ws"][data-state="online"]')
+    await page.locator(".planet canvas").waitFor({ state: "detached" })
+    assert.equal(await canvas.evaluate((el) => el.isConnected), false)
+    await nav(page, "/")
+    await selected("aura")
+    await waitFor(page, '.tracks[aria-checked="true"]')
+    await waitFor(page, 'canvas[data-paths="on"]')
+    await waitFor(page, '[data-reading="signal"]')
+    assert.equal(await connection.evaluate((el) => el.isConnected), true)
     if (!production) {
       const inspector = page.locator("[data-adeptus-devtools]")
       await inspector.locator(".launcher").first().click()

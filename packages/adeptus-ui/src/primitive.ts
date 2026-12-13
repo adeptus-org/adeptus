@@ -12,23 +12,26 @@ import {
 import { Effect, Option } from "effect"
 import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
-import { handoff, type PrimitiveHandle } from "./handle"
+import { activation, handoff, type PrimitiveParts } from "./handle"
 export { makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 
 type Attr = string | number | boolean
 type ElementEvents = NonNullable<Attributes["on"]>
 
 /** Module-level `Page.ref` binding a primitive `Part` to its mounted DOM element. */
-const bindPartRef = Page.ref<HTMLElement, { readonly part: Part }>()(
-  (element, { part }) =>
-    Effect.acquireRelease(
+type Activation = PrimitiveParts<Primitive>[typeof activation]
+const bindPartRef = Page.ref<HTMLElement, { readonly part: Part; readonly active: Activation }>()(
+  Effect.fnUntraced(function*(element, { part, active }) {
+    for (const start of Option.toArray(active)) yield* start
+    return yield* Effect.acquireRelease(
       Effect.sync(() => {
         const attach = coreRef(part, { by: "framework", attaches: "all" })
         attach(element)
         return attach
       }),
       (attach) => Effect.sync(() => attach(null)),
-    ),
+    )
+  }),
 )
 
 // The renderer compares definition by identity and captures field-by-field.
@@ -38,10 +41,11 @@ const bindings = new WeakMap<Part, WeakMap<object, object>>()
 
 const partRef = <E extends HTMLElement, CN>(
   part: Part,
+  active: Activation,
   author: RefBinding<E, CN> | undefined,
   commit: (() => void) | undefined,
 ): RefBinding<E, CN> => {
-  const sdk = bindPartRef({ part })
+  const sdk = bindPartRef({ part, active })
   return Option.match(Option.fromUndefinedOr(author), {
     onNone: () => Option.match(Option.fromUndefinedOr(commit), {
       onNone: () => sdk,
@@ -113,7 +117,7 @@ const mergeHandlers = (
 }
 
 const mergeAttributes = <E extends HTMLElement, CN>(
-  { part, props, commit }: ReturnType<typeof resolve>,
+  { part, props, commit, active }: ReturnType<typeof resolve>,
   userAttrs: Attributes<E, CN> = {},
 ): Attributes<E, CN> => {
   takeOwnId(part, typeof userAttrs.id === "string" ? userAttrs.id : undefined)
@@ -129,7 +133,7 @@ const mergeAttributes = <E extends HTMLElement, CN>(
     style: combineStyle(rawCore.style, userAttrs.style),
     class: combineClass(rawCore.class, userAttrs.class),
     on: mergeHandlers(part, userAttrs.on),
-    ref: partRef(part, userAttrs.ref, commit),
+    ref: partRef(part, active, userAttrs.ref, commit),
   }
 }
 
@@ -141,7 +145,7 @@ type SlotPart<P extends Primitive, S extends SlotName<P>> = Part<
   TypesOf<P>["state"], TypesOf<P>["api"], PropsOf<P, S>
 >
 
-const resolve = (handle: PrimitiveHandle<Primitive>, slot: string, slotProps: unknown) => {
+const resolve = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: unknown) => {
   const publish = handle[handoff]
   const props = slotProps ?? {}
   const part = handle.instance.part(slot, props, publish !== undefined)
@@ -149,21 +153,22 @@ const resolve = (handle: PrimitiveHandle<Primitive>, slot: string, slotProps: un
     commitPart(part, props)
     publish()
   })
-  return { part, props, present: isPresent(part, props), commit }
+  const active = Option.filter(handle[activation], () => slot === "root")
+  return { part, props, present: isPresent(part, props), commit, active }
 }
 
 /** Resolves a slot `Part` and checks presence.
  * For an optional SDK feature, call `handle.instance.use(feature)` before
  * resolving its slots, as the built-in Tabs wrapper does for the indicator. */
 export const resolvePart = <P extends Primitive, S extends SlotName<P>>(
-  handle: PrimitiveHandle<P>,
+  handle: PrimitiveParts<P>,
   slot: S,
   ...args: SlotArgs<P, NoInfer<S>>
 ): { readonly part: SlotPart<P, S>; readonly present: boolean } => resolve(handle, slot, args[0])
 
 /** Reads the state that the primitive declares for this slot. */
 export const readPartState = <P extends Primitive, S extends SlotName<P>>(
-  handle: PrimitiveHandle<P>,
+  handle: PrimitiveParts<P>,
   slot: S,
   ...args: SlotArgs<P, NoInfer<S>>
 ): StateOf<P, S> => {
@@ -184,7 +189,7 @@ export const partEl = <
   const C extends Children = Children,
 >(
   ui: Page.TemplateUI,
-  handle: PrimitiveHandle<P>,
+  handle: PrimitiveParts<P>,
   slot: S,
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
@@ -202,7 +207,7 @@ export const whenPart = <
   const C extends Children = Children,
 >(
   ui: Page.TemplateUI,
-  handle: PrimitiveHandle<P>,
+  handle: PrimitiveParts<P>,
   slot: S,
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
@@ -243,7 +248,7 @@ export type RequiredPartFn<P extends Primitive, T extends HtmlTag, S extends Slo
   const C extends Children = Children,
 >(
   ui: Page.TemplateUI,
-  handle: PrimitiveHandle<P>,
+  handle: PrimitiveParts<P>,
   ...args: PartArguments<T, PropsOf<P, S>, CN, C>
 ) => TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
 
@@ -252,7 +257,7 @@ export type OptionalPartFn<P extends Primitive, T extends HtmlTag, S extends Slo
   const C extends Children = Children,
 >(
   ui: Page.TemplateUI,
-  handle: PrimitiveHandle<P>,
+  handle: PrimitiveParts<P>,
   ...args: PartArguments<T, PropsOf<P, S>, CN, C>
 ) => TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
 
@@ -288,7 +293,7 @@ export function createParts<
 
     const fn = (
       ui: Page.TemplateUI,
-      handle: PrimitiveHandle<Primitive>,
+      handle: PrimitiveParts<Primitive>,
       options?: PartCallOptions<HtmlTag, object, unknown>,
       ...children: ReadonlyArray<Child<unknown, unknown>>
     ) => {

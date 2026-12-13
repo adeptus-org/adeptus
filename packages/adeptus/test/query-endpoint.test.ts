@@ -1,8 +1,9 @@
 import { Deferred, Effect, Layer, Match, Option, Schema } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { afterEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from "vitest"
-import { Query } from "../src"
-import { Store } from "../src/advanced"
+import { Journal, Query, Route, Router } from "../src"
+import { headless } from "./support/headless"
+import { Navigation, Store } from "../src/advanced"
 import { CurrentRequest } from "../src/server"
 import { queryRoute } from "../src/server/http"
 import { lifetimeOf } from "./support/lifetime"
@@ -30,6 +31,35 @@ const request = (id: string, init?: RequestInit) =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe("query endpoints", () => {
+  it("reports only the producing loader's Fetch response, including an HTTP failure", async () => {
+    const serve = serveDetail(Detail.toLayer(({ id }) => Match.value(id).pipe(
+      Match.when(1, () => Effect.succeed("ok")), Match.orElse(() => Effect.fail("refused")),
+    )))
+    const send = vi.fn((input: string, init: RequestInit) => serve(new Request(new URL(input, "https://app.test"), init)))
+    vi.stubGlobal("fetch", send)
+    const detail = Route.define({
+      id: "detail", params: Schema.Struct({ id: Schema.NumberFromString }),
+      load: ({ params }) => Route.query(Detail, { id: params.id }),
+    })
+    const local = Route.define({ id: "local", load: () => Effect.succeed("local") })
+    const routes = Route.tree([{ path: "/detail/:id", route: detail }, { path: "/local", route: local }])
+    await Effect.runPromise(Effect.gen(function*() {
+      const journal = yield* Journal.make()
+      const router = yield* Router.make({ routes }).pipe(Effect.provideService(Journal.RouterJournal, journal))
+      yield* router.firstScreen
+      yield* router.navigate("/local")
+      yield* router.navigate("/detail/1")
+      expect((yield* Effect.flip(router.navigate("/detail/2")))._tag).toBe("LoadFailed")
+      const events = yield* journal.events
+      const loads = events.filter(e => e._tag === "LoaderEnded")
+      expect(loads.map(e => [e.route, e.fetchStatus])).toEqual([["detail", 200], ["local", undefined], ["detail", 403]])
+      expect(events.some(e => e._tag === "CacheHit" && e.route === "detail")).toBe(true)
+      expect(send).toHaveBeenCalledTimes(2)
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
+      headless, layerMemory, Navigation.layerMemory("https://app.test/detail/1"), Detail.toLayer(remote.fetch),
+    ))))
+  })
+
   it("keeps only the application's services in the HTTP request requirements", () => {
     const route = queryRoute(remote)
     expectTypeOf<Layer.Services<typeof route>>().toEqualTypeOf<HttpRouter.HttpRouter | HttpRouter.Request<"Requires", Detail>>()

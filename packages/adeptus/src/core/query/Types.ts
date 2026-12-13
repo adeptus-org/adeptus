@@ -4,6 +4,7 @@
  * keys and timing, the endpoints and the routes read it without reading each other.
  */
 import type { Context, Effect, Layer, Option, Schema, Scope } from "effect"
+import type { DataKey } from "../Ids"
 import type { Cache } from "../cache/CachePort"
 import type { InvalidQueryArgs } from "../errors"
 import type * as Freshness from "../cache/Freshness"
@@ -93,8 +94,8 @@ export interface Source<in out Args, in out A, in out E, out Acquire, out Run = 
   invalidate(args?: Args): Effect.Effect<void, InvalidQueryArgs, Cache | Loads>
   /** The store key if encoding succeeds synchronously. Use keyOfEffect to
    * wait for an asynchronous encoder or inspect InvalidQueryArgs. */
-  keyOf(args: Args): string | null
-  keyOfEffect(args: Args): Effect.Effect<string, InvalidQueryArgs>
+  keyOf(args: Args): DataKey | null
+  keyOfEffect(args: Args): Effect.Effect<DataKey, InvalidQueryArgs>
 }
 
 /** A query made with `define`: its fetch its own, `R` what that fetch reads. */

@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Journal, NavigationId, RunId, ScreenId } from "@adeptus/core"
+import { Store } from "@adeptus/core/advanced"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Headless from "../src/Headless"
 import { batchSize, RunBatch, RunPage } from "../src/RunProtocol"
@@ -9,8 +10,9 @@ const options = { url: "http://localhost:5173", runId: "ssr-weather", token: "te
 const decodeBatch = Schema.decodeUnknownSync(Schema.toCodecJson(RunBatch))
 const decodePage = Schema.decodeUnknownSync(Schema.toCodecJson(RunPage))
 
+const cityKey = Store.DataKey.make("private-city")
 const loading = (at: number): Journal.RouterEvent => ({
-  _tag: "LoaderStarted", seq: 0, at, route: "weather", key: "private-city",
+  _tag: "LoaderStarted", seq: 0, at, route: "weather", key: cityKey,
 })
 const sensitive: ReadonlyArray<Journal.RouterEvent> = [
   {
@@ -23,7 +25,7 @@ const sensitive: ReadonlyArray<Journal.RouterEvent> = [
     target: "/private-sign-in",
   },
   {
-    _tag: "LoaderEnded", seq: 3, at: 3, route: "weather", key: "private-city", outcome: "failure", millis: 1,
+    _tag: "LoaderEnded", seq: 3, at: 3, route: "weather", key: cityKey, outcome: "failure", millis: 1,
     data: { name: "private-user" }, error: "private-error", cause: [{ kind: "die", message: "private-message", stack: "private-stack" }],
     operationId: "load-3", parentIds: ["private-run-1"],
   },
@@ -35,7 +37,7 @@ const sensitive: ReadonlyArray<Journal.RouterEvent> = [
   {
     _tag: "ScreenIdentityRecorded", seq: 0, at: 6, navigation: NavigationId.make(2),
     previousRoute: "weather", nextRoute: "weather", previousScreenId: ScreenId.make(2), screenId: ScreenId.make(3),
-    previousKey: "private-city", nextKey: "private-other", reason: "key-changed",
+    previousKey: cityKey, nextKey: Store.DataKey.make("private-other"), reason: "key-changed",
   },
 ]
 const record = (events: ReadonlyArray<Journal.RouterEvent>) => Effect.gen(function*() {

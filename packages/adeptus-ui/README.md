@@ -10,4 +10,8 @@ npm install effect@4.2.0 ./adeptus-core-0.1.0.tgz ./adeptus-ui-0.1.0.tgz
 
 Import a control from its subpath, for example `import { Switch } from "@adeptus/ui/switch"`. Create the handle with `Switch.make` in a scoped service, then render `Switch.Root` and `Switch.Thumb` inside the handle’s `render` callback. Use a stable control ID for server rendering and hydration.
 
+For a controlled switch or segmented control owned by a single component, allocate `Switch.local({ id, checked })` or `SegmentedControl.local({ id, value })` in `Page.component`'s `state` initializer. Give each live control a distinct DOM ID that is stable across SSR and hydration. Draw the parts inside `render`, passing the current value and change callback. Update your state from the callback. The root ref activates the control on mount and releases its observers on detach. A new component key creates a fresh instance. Use `.make` for a service-owned control with an explicit Effect scope and a `tick` subscription.
+
+See the [trajectory switch](../../examples/orbit/src/map.ts) and [metric selector](../../examples/orbit/src/telemetry.ts) in Órbita.
+
 The [API reference](http://localhost:5178/docs/api-reference) links the installable packages. The [DevTools guide](http://localhost:5178/docs/devtools) explains how to inspect a running component.

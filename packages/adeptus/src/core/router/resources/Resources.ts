@@ -2,7 +2,7 @@ import { Boolean as Bool, Clock, Context, Effect, Layer, Fiber, FiberSet, Match,
 import { constFalse, constTrue } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import * as RouterTiming from "../../inspector/RouterTiming"
-import type { ScreenId } from "../../Ids"
+import type { DataKey, ScreenId } from "../../Ids"
 import type { Resource } from "../../route/Route"
 import { allowsNoStore, boundResource, isRouteQuery, readsOnServer } from "../../query/RouteQuery"
 import { holdsRedacted } from "../../redacted"
@@ -37,8 +37,8 @@ import { PendingChanges } from "../actions/PendingChanges"
 export interface Started {
   /** The document's initial readers share even a fallback that the cache cannot keep. */
   readonly initialReads: Option.Option<RefreshReads.RefreshRead>
-  readonly loads: Map<string, Fiber.Fiber<CacheRead, LoadErrorData>>
-  readonly revalidations: ReadonlyMap<string, RefreshReads.RefreshRead>
+  readonly loads: Map<DataKey, Fiber.Fiber<CacheRead, LoadErrorData>>
+  readonly revalidations: ReadonlyMap<DataKey, RefreshReads.RefreshRead>
   readonly keys: Set<string>
   readonly received: (key: string) => void
   /** What the history entry kept of its resources, by key: drawn, stale, until they load. */
@@ -378,7 +378,7 @@ export const make = Effect.fnUntraced(function*() {
 
   /** Retry just the mounted bindings for this resource key. The jobs belong to
    * their screen and use the store's shared fetch even across layouts. */
-  const loadBindings = Effect.fnUntraced(function*(includes: (key: string) => boolean, force: boolean, refresh: RefreshReads.RefreshRead) {
+  const loadBindings = Effect.fnUntraced(function*(includes: (key: DataKey) => boolean, force: boolean, refresh: RefreshReads.RefreshRead) {
     const screen = now().screen
     const url = new URL(screen.href, backend.currentUrl())
     // On a server (no `resources`) nothing is mounted to load again.
@@ -395,7 +395,8 @@ export const make = Effect.fnUntraced(function*() {
   })
 
   const retryResource = Effect.fn("Router.retryResource")(function*(key: string) {
-    yield* loadBindings((name) => name === key, true, newRefresh())
+    const refresh = yield* newRefresh([])
+    yield* loadBindings((name) => name === key, true, refresh)
   })
 
   // Apply the answer before refreshing this level's resource bindings. A cache

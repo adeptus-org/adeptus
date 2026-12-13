@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from "effect"
+import { DataKey } from "../../Ids"
 import type { Codec, StoreShape } from "../../store/Store"
 import { InvalidCacheWrite } from "../../cache/CacheKey"
 
@@ -22,8 +23,8 @@ export const OwnState = Schema.Struct({
   /** The session it was written for: another session's is not read as its own. */
   identity: Schema.optional(Schema.String),
   /** The loader's data, as the screen showed it under its key. */
-  data: Schema.optional(Schema.Struct({ href: Schema.String, key: Schema.String, ...Snapshot.fields })),
-  resources: Schema.optional(Schema.Record(Schema.String, Schema.Struct({ ...Snapshot.fields, key: Schema.optional(Schema.String) }))),
+  data: Schema.optional(Schema.Struct({ href: Schema.String, key: DataKey, ...Snapshot.fields })),
+  resources: Schema.optional(Schema.Record(Schema.String, Schema.Struct({ ...Snapshot.fields, key: Schema.optional(DataKey) }))),
 })
 
 export type OwnState = typeof OwnState.Type

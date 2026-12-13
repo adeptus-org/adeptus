@@ -1,7 +1,7 @@
 import { Array as Arr, Effect, Match, Option } from "effect"
 import { constTrue } from "effect/Function"
 import { LoadFailed } from "../../errors"
-import type { RouteId } from "../../Ids"
+import type { DataKey, RouteId } from "../../Ids"
 import { allowsNoStore, readsOnServer, type AnyRouteQuery } from "../../query/RouteQuery"
 import type { StoreShape } from "../../store/Store"
 import { missing, type Arrival, type LateDecision, type Received } from "./Arrival"
@@ -16,17 +16,17 @@ export const make = (
   take: Late.Take,
   onSettled: (info: Late.LateSettledInfo) => Effect.Effect<void> = () => Effect.void,
 ) => {
-  const reserved = new Map<string, Late.Reservation>()
-  const reserve = Effect.fnUntraced(function*(key: string, query: string, mine: Effect.Effect<boolean> = Effect.succeed(true)) {
+  const reserved = new Map<DataKey, Late.Reservation>()
+  const reserve = Effect.fnUntraced(function*(key: DataKey, query: string, mine: Effect.Effect<boolean> = Effect.succeed(true)) {
     const current = (): boolean => reserved.get(key) === reservation
     const release = () => current() && reserved.delete(key)
     const reservation = yield* Late.make({ key, query, store, mine, current, release, take, onSettled })
     reserved.set(key, reservation)
   })
-  const reservationOf = (key: string, query: string) =>
+  const reservationOf = (key: DataKey, query: string) =>
     Option.filter(Option.fromUndefinedOr(reserved.get(key)), reservation => reservation.query === query)
-  const isReserved = (key: string, query: string) => Option.isSome(reservationOf(key, query))
-  const arrive = (key: string, received: Received) => Effect.suspend(() =>
+  const isReserved = (key: DataKey, query: string) => Option.isSome(reservationOf(key, query))
+  const arrive = (key: DataKey, received: Received) => Effect.suspend(() =>
     Option.match(reservationOf(key, received.entry.query), {
       onNone: () => Effect.void,
       onSome: reservation => reservation.arrive(received),
@@ -42,7 +42,7 @@ export const make = (
   const hasReservations = () => reserved.size > 0
   const endReservations = Effect.suspend(() =>
     Effect.forEach(reserved.values(), reservation => reservation.cancel, { discard: true }))
-  const supersede = (key: string, asked: AnyRouteQuery) => Effect.suspend(() =>
+  const supersede = (key: DataKey, asked: AnyRouteQuery) => Effect.suspend(() =>
     Option.match(reservationOf(key, asked.source.definition.name), {
       onNone: () => Effect.void,
       onSome: reservation => Effect.asVoid(reservation.expire([key])),
@@ -50,11 +50,11 @@ export const make = (
 
   /** A pending private answer hides only the value it may revoke.
    * A newer local write remains visible even if the server is still reading. */
-  const blocksPrevious = (key: string, asked: AnyRouteQuery, raw: unknown) =>
+  const blocksPrevious = (key: DataKey, asked: AnyRouteQuery, raw: unknown) =>
     allowsNoStore(asked) && Option.exists(reservationOf(key, asked.source.definition.name), reservation =>
       Option.exists(store.snapshot(key, raw), stamp => stamp.version === reservation.version))
 
-  const bindShipped = (key: string, asked: AnyRouteQuery, routeId: RouteId, bound: () => boolean = constTrue): Effect.Effect<Arrival> =>
+  const bindShipped = (key: DataKey, asked: AnyRouteQuery, routeId: RouteId, bound: () => boolean = constTrue): Effect.Effect<Arrival> =>
     Option.match(Option.filter(reservationOf(key, asked.source.definition.name), () => readsOnServer(asked)), {
       onNone: () => Effect.succeed(missing),
       onSome: reservation => Effect.map(reservation.bind(asked, bound), (result: LateDecision) => Match.value(result).pipe(

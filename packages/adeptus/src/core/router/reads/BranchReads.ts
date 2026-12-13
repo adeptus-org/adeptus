@@ -8,7 +8,7 @@ import { ScreenResources } from "../resources/Resources"
 import * as RefreshReads from "../resources/RefreshReads"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { inputsOfRead } from "../../cache/CacheContract"
-import type { CacheRead } from "../../store/Store"
+import type { CacheRead, DataKey } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
 import { keepShown } from "../Background"
 import { asLoadError } from "../screen/Failures"
@@ -20,7 +20,7 @@ import type { Restored } from "../history/EntryRetention"
 import type { Found, LayoutScreen } from "../screen/State"
 
 /** Report the inputs that belong to the very answer used to draw this level. */
-export const levelRead = (routeId: LevelRead["routeId"], key: string, answer: CacheRead): LevelRead => ({
+export const levelRead = (routeId: LevelRead["routeId"], key: LevelRead["key"], answer: CacheRead): LevelRead => ({
   routeId, key, data: answer.data, keep: answer.keep, storable: answer.storable, version: answer.version, lifetime: answer.lifetime, at: answer.at, builtFrom: answer.builtFrom,
   ...(answer.keep ? {} : { inputs: inputsOfRead(answer) }),
 })
@@ -53,7 +53,7 @@ export const make = Effect.fnUntraced(function*() {
   const { startResources, bindResources, acceptRead, shownOver } = yield* ScreenResources
   const { first: shippedFirst, hasReservations } = yield* ShippedAnswers
   const clock = yield* Clock.Clock
-  const newRefresh = yield* RefreshReads.make
+  const beginRefresh = (yield* RefreshReads.make)([])
 
   const peekInStore: Query.PlaceholderPeek = (otherQuery, otherArgs) => {
     const otherKey = Query.keyOf(otherQuery.definition, otherArgs)
@@ -88,7 +88,7 @@ export const make = Effect.fnUntraced(function*() {
     const pageKey = dataKeyOf(found, url)
     // A level and any resource using the same aged SSR answer share its
     // revalidation, including when no client cache retains the result.
-    const revalidations = new Map<string, RefreshReads.RefreshRead>()
+    const revalidations = new Map<DataKey, RefreshReads.RefreshRead>()
     /** One level's read, with its resources started as soon as its data is here.
      * On the first screen, what a server's render shipped stands for it: its data as
      * fresh, and its failure for every level that reads it (a layout and its page
@@ -139,11 +139,17 @@ export const make = Effect.fnUntraced(function*() {
           onFailure: () => Effect.void,
           onSuccess: (answer) => {
             branch.received(key)
-            if (answer.source === "stale-cache" && !revalidations.has(key) &&
-              (Option.isSome(shipped) || Option.exists(asked, (query) => shippedFirst.wasShipped(key, query)))) {
-              revalidations.set(key, newRefresh())
-            }
-            return startResources(at, url, answer.data, early)
+            const start = () => startResources(at, url, answer.data, early)
+            const stale = answer.source === "stale-cache" && !revalidations.has(key) &&
+              (Option.isSome(shipped) || Option.exists(asked, (query) => shippedFirst.wasShipped(key, query)))
+            return Bool.match(stale, {
+              onFalse: start,
+              onTrue: () => Effect.flatMap(beginRefresh, (refresh) => {
+                // A sibling may have installed this same key while the refresh was created.
+                revalidations.set(key, revalidations.get(key) ?? refresh)
+                return start()
+              }),
+            })
           },
         })),
       )
@@ -174,7 +180,10 @@ export const make = Effect.fnUntraced(function*() {
     })
 
     const early: Started = {
-      initialReads: Bool.match(first && hasReservations(), { onTrue: () => Option.some(newRefresh()), onFalse: () => Option.none() }),
+      initialReads: yield* Bool.match(first && hasReservations(), {
+        onTrue: () => Effect.asSome(beginRefresh),
+        onFalse: () => Effect.succeedNone,
+      }),
       loads: new Map(),
       revalidations,
       keys, received: branch.received,

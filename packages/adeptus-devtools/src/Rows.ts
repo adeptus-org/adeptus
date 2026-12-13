@@ -1,8 +1,8 @@
 import { Boolean as Bool, Match, Option } from "effect"
 import type { Journal } from "@adeptus/core"
 import {
-  actionTone, drawDetails, guardTone, loadTone, navigationTone, optimisticTone,
-  phaseTitle, resourceDetails, resourceKind, resourceTone, screenTitle, streamDetails, transportDetails, Kind, Tone,
+  actionTone, drawDetails, guardTone, httpDetails, loadTone, navigationTone, optimisticTone,
+  phaseTitle, querySource, resourceDetails, resourceKind, resourceTone, screenTitle, streamDetails, transportDetails, Kind, Tone,
 } from "./TraceDetails"
 
 type RouterEvent = Journal.RouterEvent
@@ -65,7 +65,11 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       tag: "load",
       title: e.route,
       badge: Bool.match(e.outcome === "success", { onTrue: () => "ok", onFalse: () => e.outcome }),
-      detail: `${e.key} · ${Math.round(e.millis)}ms${Bool.match(Boolean(e.simulatedMillis), { onTrue: () => ` · ${e.simulatedMillis}ms simulated`, onFalse: () => "" })}`,
+      detail: [
+        e.key, `${Math.round(e.millis)}ms`,
+        ...Option.toArray(Option.fromUndefinedOr(e.fetchStatus)).map(code => `Fetch ${code}`),
+        ...Option.toArray(Option.fromUndefinedOr(e.simulatedMillis)).map(ms => `${ms}ms simulated`),
+      ].join(" · "),
       tone: loadTone[e.outcome],
       millis: Math.max(0, Math.round(e.millis)),
       origin: e.origin,
@@ -169,6 +173,13 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       detail: [e.phase, Option.match(Option.fromUndefinedOr(e.fiberId), { onNone: () => "", onSome: (id) => `fiber #${id}` })].filter(Boolean).join(" · "),
       tone: "neutral", millis: e.millis, origin: e.origin,
     }),
+    HttpReadRecorded: (e): Row => {
+      const { title, origin, body, tone } = httpDetails(e)
+      return {
+        kind: "cache", tag: "http", title, badge: origin, tone, origin: e.origin,
+        detail: [e.route, e.cacheLayer, body].join(" · "),
+      }
+    },
     TransportRecorded: (e): Row => {
       const { title, tone, details, millis } = transportDetails(e)
       return {
@@ -177,7 +188,7 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       }
     },
     ResourceReadRecorded: (e): Row => ({
-      kind: resourceKind(e), tag: "resource", title: e.resource, badge: e.source,
+      kind: resourceKind(e), tag: "resource", title: e.resource, badge: querySource(e.source),
       detail: [e.route, e.query, ...resourceDetails(e)].join(" · "),
       tone: resourceTone[e.outcome],
       millis: e.millis, origin: e.origin,

@@ -1,150 +1,135 @@
-import { Boolean as Bool, Effect, Option, Schema } from "effect"
+import { Boolean as Bool, Effect, Schema } from "effect"
 import { Page } from "@adeptus/core/web"
 import { Switch } from "@adeptus/ui"
-import { Controls } from "./controls"
 import { vehicle } from "./data"
-import type { Globe } from "./globe"
 import { icon, type Icon } from "./graphics"
 import { SatelliteId } from "./live/protocol"
 import { monitor } from "./routes"
 
-// The canvas is an imperative resource. Keep its camera across selections.
-// Only commit affects a mounted scene, abandoned draws leave it alone.
-const scenes = new WeakMap<HTMLCanvasElement, Globe>()
-const scene = Page.ref<HTMLCanvasElement>()((canvas, tools) =>
-  Effect.gen(function* () {
-    const { mountGlobe } = yield* Effect.promise(() => import("./globe"))
-    yield* Effect.acquireRelease(
-      Effect.sync(() => {
-        const globe = mountGlobe(canvas, {
-          vehicles: vehicle,
-          selected: Schema.decodeUnknownSync(SatelliteId)(canvas.dataset.sat),
-          paths: canvas.dataset.paths === "on",
-          paused: canvas.dataset.motion === "off",
-          onSelect: (sat) => tools.navigate(tools.href(monitor, { search: { sat } })),
-        })
-        scenes.set(canvas, globe)
-        return globe
-      }),
-      (globe) =>
-        Effect.sync(() => {
-          scenes.delete(canvas)
-          globe.destroy()
-        }),
-    )
-  }),
-)
-const canvasOf = (event: Event) =>
-  Option.fromNullishOr(
-    event.currentTarget instanceof Element
-      ? event.currentTarget.closest(".planet")?.querySelector("canvas")
-      : undefined,
-  )
-const operate = (run: (globe: Globe) => void) => (event: Event) =>
-  Option.map(
-    Option.flatMapNullishOr(canvasOf(event), (canvas) => scenes.get(canvas)),
-    run,
+// Selection changes the scene, not its lifetime. A slow import gets the latest
+// committed selection and controls before the first animation frame.
+const makeScene = () =>
+  Page.elementResource<HTMLCanvasElement>()((canvas, tools) =>
+    Effect.gen(function* () {
+      const { mountGlobe } = yield* Effect.promise(() => import("./globe"))
+      return yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          mountGlobe(canvas, {
+            vehicles: vehicle,
+            selected: Schema.decodeUnknownSync(SatelliteId)(canvas.dataset.sat),
+            onSelect: (sat) => tools.navigate(tools.href(monitor, { search: { sat } })),
+          }),
+        ),
+        (globe) => Effect.sync(() => globe.destroy()),
+      )
+    }),
   )
 
-export const MapPanel = Page.component(
-  {
-    name: "OrbitalMap",
-    uses: { controls: Controls },
-    state: () => ({ paths: true, paused: false, expanded: false }),
-  },
-  (props: { id: SatelliteId; orbit: number }, { controls: { tracks } }, ui) => {
-    const { paused, paths, expanded } = ui.state.value
-    const platform = vehicle[props.id]
-    const toggle = () => ui.state.update((model) => ({ ...model, expanded: !model.expanded }))
-    const button = (label: string, name: Icon, click: (event: MouseEvent) => void | Effect.Effect<void>) =>
-      ui.el(
-        "button",
-        { type: "button", class: "map-button", "aria-label": label, title: label, on: { click } },
-        icon(ui, name, 18),
-      )
-    const field = (label: string, value: string) => ui.el("div", {}, ui.el("dt", {}, label), ui.el("dd", {}, value))
-    return ui.el(
-      "section",
-      {
-        class: expanded ? "card planet expanded" : "card planet",
-        "aria-label": "Globo interactivo",
-        on: {
-          keydown: (e) =>
-            Effect.when(
-              ui.state.update((v) => ({ ...v, expanded: false })),
-              Effect.succeed(e.key === "Escape"),
-            ).pipe(Effect.asVoid),
-        },
+const flag = (enabled: boolean) => Bool.match(enabled, { onTrue: () => "on", onFalse: () => "off" })
+
+export const mapPanel = (controlId: string) =>
+  Page.component(
+    {
+      name: "OrbitalMap",
+      state: () => {
+        const paths = true
+        return {
+          scene: makeScene(),
+          tracks: Switch.local({ id: controlId, checked: paths }),
+          paths,
+          paused: false,
+          expanded: false,
+        }
       },
-      ui.el("canvas", {
-        "aria-label":
-          "Trayectorias simuladas de seis satélites. Arrastra para rotar o selecciona un satélite en la lista.",
-        "data-sat": props.id,
-        "data-motion": paused ? "off" : "on",
-        "data-paths": paths ? "on" : "off",
-        ref: {
-          ...scene(),
-          commit: (canvas) => {
-            const globe = scenes.get(canvas)
-            globe?.select(props.id)
-            globe?.paths(paths)
-            globe?.pause(paused)
+    },
+    (props: { id: SatelliteId; orbit: number }, _, ui) => {
+      const { scene, tracks, paused, paths, expanded } = ui.state.value
+      const platform = vehicle[props.id]
+      const toggle = () => ui.state.update((model) => ({ ...model, expanded: !model.expanded }))
+      const button = (label: string, name: Icon, click: () => Effect.Effect<void>) =>
+        ui.el(
+          "button",
+          { type: "button", class: "map-button", "aria-label": label, title: label, on: { click } },
+          icon(ui, name, 18),
+        )
+      const playback = () => ui.state.update((v) => ({ ...v, paused: !v.paused }))
+      const field = (label: string, value: string) => ui.el("div", {}, ui.el("dt", {}, label), ui.el("dd", {}, value))
+      return ui.el(
+        "section",
+        {
+          class: Bool.match(expanded, { onTrue: () => "card planet expanded", onFalse: () => "card planet" }),
+          "aria-label": "Globo interactivo",
+          on: {
+            keydown: (e) =>
+              Effect.when(
+                ui.state.update((v) => ({ ...v, expanded: false })),
+                Effect.succeed(e.key === "Escape"),
+              ).pipe(Effect.asVoid),
           },
         },
-      }),
-      ui.el(
-        "div",
-        { class: "map-label" },
-        ui.el("span", { class: "map-code" }, "ÓRBITA #", props.orbit),
-        ui.el("h2", { class: "map-name" }, platform.name),
-        ui.el("p", {}, platform.agency, " · LEO"),
-      ),
-      ui.el(
-        "div",
-        { class: "map-upper" },
-        button(expanded ? "Cerrar mapa" : "Ampliar mapa", expanded ? "close" : "expand", toggle),
-      ),
-      ui.el(
-        "div",
-        { class: "map-toolbox" },
-        button("Acercar", "plus", (e) => {
-          operate((g) => g.zoom(1.18))(e)
+        ui.el("canvas", {
+          "aria-label":
+            "Trayectorias simuladas de seis satélites. Arrastra para rotar o selecciona un satélite en la lista.",
+          "data-sat": props.id,
+          "data-motion": flag(!paused),
+          "data-paths": flag(paths),
+          ref: scene.bind((globe) => {
+            globe.select(props.id)
+            globe.paths(paths)
+            globe.pause(paused)
+          }),
         }),
-        button("Alejar", "minus", (e) => {
-          operate((g) => g.zoom(1 / 1.18))(e)
-        }),
-        button("Centrar Tierra", "center", (e) => {
-          operate((g) => g.reset())(e)
-        }),
-      ),
-      ui.el(
-        "dl",
-        { class: "orbit-facts" },
-        field("Altitud", platform.altitude + " km"),
-        field("Velocidad", platform.speed.toFixed(2) + " km/s"),
-        field("Inclinación", platform.inclination + "°"),
-      ),
-      ui.el(
-        "div",
-        { class: "map-actions" },
-        tracks.render(
-          {
-            checked: paths,
-            onCheckedChange: (show) => Effect.runSync(ui.state.update((v) => ({ ...v, paths: show }))),
-          },
-          () =>
-            Switch.Root(
-              ui,
-              tracks,
-              { attrs: { class: "tracks", "aria-label": "Trayectorias" } },
-              Switch.Thumb(ui, tracks, { attrs: { class: "tracks-knob" } }),
-            ),
+        ui.el(
+          "div",
+          { class: "map-label" },
+          ui.el("span", { class: "map-code" }, "ÓRBITA #", props.orbit),
+          ui.el("h2", { class: "map-name" }, platform.name),
+          ui.el("p", {}, platform.agency, " · LEO"),
         ),
-        ui.el("span", {}, "Trayectorias"),
-        button(paused ? "Animar órbitas" : "Detener órbitas", paused ? "play" : "pause", () =>
-          ui.state.update((v) => ({ ...v, paused: Bool.not(v.paused) })),
+        ui.el(
+          "div",
+          { class: "map-upper" },
+          Bool.match(expanded, {
+            onTrue: () => button("Cerrar mapa", "close", toggle),
+            onFalse: () => button("Ampliar mapa", "expand", toggle),
+          }),
         ),
-      ),
-    )
-  },
-)
+        ui.el(
+          "div",
+          { class: "map-toolbox" },
+          button("Acercar", "plus", () => scene.use((globe) => globe.zoom(1.18))),
+          button("Alejar", "minus", () => scene.use((globe) => globe.zoom(1 / 1.18))),
+          button("Centrar Tierra", "center", () => scene.use((globe) => globe.reset())),
+        ),
+        ui.el(
+          "dl",
+          { class: "orbit-facts" },
+          field("Altitud", platform.altitude + " km"),
+          field("Velocidad", platform.speed.toFixed(2) + " km/s"),
+          field("Inclinación", platform.inclination + "°"),
+        ),
+        ui.el(
+          "div",
+          { class: "map-actions" },
+          tracks.render(
+            {
+              checked: paths,
+              onCheckedChange: (show) => Effect.runSync(ui.state.update((v) => ({ ...v, paths: show }))),
+            },
+            () =>
+              Switch.Root(
+                ui,
+                tracks,
+                { attrs: { class: "tracks", "aria-label": "Trayectorias" } },
+                Switch.Thumb(ui, tracks, { attrs: { class: "tracks-knob" } }),
+              ),
+          ),
+          ui.el("span", {}, "Trayectorias"),
+          Bool.match(paused, {
+            onTrue: () => button("Animar órbitas", "play", playback),
+            onFalse: () => button("Detener órbitas", "pause", playback),
+          }),
+        ),
+      )
+    },
+  )

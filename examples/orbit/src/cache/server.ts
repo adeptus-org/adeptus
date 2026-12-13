@@ -1,13 +1,14 @@
 import { Clock, Effect, Layer, Match, Option, Schema } from "effect"
 import { HttpRouter, HttpServerResponse as Response } from "effect/http"
-import { Id, Operation, Policy, ProxyMode, Target, prefix, type Report } from "./catalog"
-import { createOrigin } from "./origin"
+import { Id, Operation, Policy, ProxyMode, Target, attemptHeader, prefix, type Report } from "./catalog"
+import { createOrigin, type Probe } from "./origin"
 import { createProxy, type ProxyReply } from "./proxy"
 
 const session = (now: number) => {
   const origin = createOrigin(crypto.randomUUID(), now)
   return { origin, proxy: createProxy(origin) }
 }
+const attempt = Schema.decodeUnknownOption(Id)
 const uncached = { "cache-control": "no-store" }
 const summary = (report: Report) => Response.jsonUnsafe(report, { headers: uncached })
 const missing = () => Response.empty({ status: 404, headers: uncached })
@@ -36,13 +37,12 @@ export const cacheRoutes = () => {
         return summary(report)
       }),
     ),
-    HttpRouter.add(
-      "GET",
-      `${prefix}/:id`,
+    HttpRouter.add("GET", `${prefix}/:id`, (req) =>
       HttpRouter.schemaPathParams(Schema.Struct({ id: Id })).pipe(
         Effect.match({
           onFailure: missing,
-          onSuccess: ({ id }) => withSession(id, ({ origin }) => summary(origin.report())),
+          onSuccess: ({ id }) =>
+            withSession(id, ({ origin }) => summary(origin.observe(attempt(req.headers[attemptHeader])))),
         }),
       ),
     ),
@@ -61,7 +61,19 @@ export const cacheRoutes = () => {
           Schema.Struct({ id: Id, target: Target, policy: Policy }),
         )
         const now = yield* Clock.currentTimeMillis
-        const language = req.headers["accept-language"]?.startsWith("en") ? "en" : "es"
+        const probe: Probe = {
+          target,
+          policy,
+          attempt: attempt(req.headers[attemptHeader]),
+          language: Match.value(req.headers["accept-language"]).pipe(
+            Match.withReturnType<Probe["language"]>(),
+            Match.when(
+              (value) => value?.startsWith("en") === true,
+              () => "en",
+            ),
+            Match.orElse(() => "es"),
+          ),
+        }
         const directive = Option.getOrElse(
           Schema.decodeUnknownOption(ProxyMode)(req.headers["cache-control"]),
           () => "default" as const,
@@ -69,11 +81,10 @@ export const cacheRoutes = () => {
         return withSession(id, ({ origin, proxy }) =>
           response(
             Match.value(target).pipe(
-              Match.when("proxy", () => proxy(policy, language, now, directive)),
+              Match.when("proxy", () => proxy(probe, now, directive)),
               Match.when("browser", () =>
                 origin.read(
-                  policy,
-                  language,
+                  probe,
                   {
                     tag: req.headers["if-none-match"],
                     modified: req.headers["if-modified-since"],

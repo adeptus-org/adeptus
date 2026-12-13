@@ -4,9 +4,16 @@ import type { RouteId } from "../Ids"
 import type { Codec } from "../cache/CacheContract"
 import * as Json from "./Json"
 import { summarizeCause } from "./CauseSummary"
-import type { EventBody, Outcome, RenderPhase, RouterEvent, SimulatedWait } from "./Event"
+import type { EventBody, LoaderStarted, Outcome, ReadDetails, RenderPhase, RouterEvent, SimulatedWait } from "./Event"
 import { RouterJournal } from "./Journal"
 import { operations, type Operations } from "./Operations"
+
+type LoaderIdentity = Pick<typeof LoaderStarted.Type, "route" | "key">
+
+interface LoaderObservations {
+  readonly wait: (wait: SimulatedWait) => void
+  readonly report: (details: ReadDetails) => Effect.Effect<void>
+}
 
 /**
  * How the pieces of one router tell what they do: one counter for all of them, so the
@@ -21,8 +28,8 @@ export class JournalWriter extends Context.Service<JournalWriter, {
   readonly last: () => number
   /** A loader's call, heard as it starts and as it ends; with a journal, with what it
    * answered as JSON (by `codec`, the route's schema, if it has one). */
-  readonly loader: (route: RouteId, key: string, codec: Option.Option<Codec>) =>
-    <A, E, R>(run: (onWait: (wait: SimulatedWait) => void) => Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly loader: (identity: LoaderIdentity, codec: Option.Option<Codec>) =>
+    <A, E, R>(run: (observations: LoaderObservations) => Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }>()("adeptus/journal/JournalWriter") {}
 
 /** Ambient hook provided by `ScreenDrawing.prepare` so lazy view slots can record `ModuleLoaded` without requiring `JournalWriter` in their type. */
@@ -50,8 +57,9 @@ const attributesOf = (event: RouterEvent): Record<string, unknown> =>
   Object.fromEntries(Object.entries(event).filter(([name]) => !told.has(name)).map(([name, value]) => [`router.${name}`, value]))
 
 const make = (journal: RouterJournal) =>
-  Effect.map(Ref.make(0), (seq) => {
-    const links = operations(journal.enabled)
+  Effect.gen(function*() {
+    const seq = yield* Ref.make(0)
+    const links = yield* operations(journal.enabled)
     const write = (body: EventBody) =>
       Effect.gen(function*() {
         const at = yield* Clock.currentTimeMillis
@@ -62,7 +70,7 @@ const make = (journal: RouterJournal) =>
           onNone: () => ({}),
           onSome: (span: Tracer.Span) => ({ traceId: span.traceId, spanId: span.spanId }),
         })
-        const event: RouterEvent = { ...body, seq: number, at, ...ids, ...links.current() }
+        const event: RouterEvent = { ...body, seq: number, at, ...ids, ...(yield* links.current) }
         Option.match(span, { onNone: () => {}, onSome: (span) => span.event(`router.${event._tag}`, nanos, attributesOf(event)) })
         journal.record(event)
       })
@@ -90,10 +98,15 @@ const make = (journal: RouterJournal) =>
       operations: links,
       write,
       last: () => Ref.getUnsafe(seq),
-      loader: (route, key, codec) => (run) =>
+      loader: ({ route, key }, codec) => (run) =>
         Effect.flatMap(Effect.andThen(write({ _tag: "LoaderStarted", route, key }), Clock.currentTimeMillis), (started) => {
           let simulatedWaits: Array<SimulatedWait> | undefined
-          return run((wait) => { (simulatedWaits ??= []).push(wait) }).pipe(Effect.onExit((exit) =>
+          let details: ReadDetails = {}
+          const work = run({
+            wait: (wait) => { (simulatedWaits ??= []).push(wait) },
+            report: (sample) => Effect.sync(() => { details = sample }),
+          })
+          return work.pipe(Effect.onExit((exit) =>
             Effect.flatMap(Clock.currentTimeMillis, (now) =>
               write({
                 _tag: "LoaderEnded", route, key, outcome: outcomeOf(exit), millis: now - started,
@@ -101,6 +114,7 @@ const make = (journal: RouterJournal) =>
                   simulatedWaits,
                   simulatedMillis: simulatedWaits.reduce((total, wait) => total + wait.millis, 0),
                 }),
+                ...details,
                 ...answered(codec)(exit),
               }))))
         }),

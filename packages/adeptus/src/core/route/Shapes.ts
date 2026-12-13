@@ -1,5 +1,5 @@
 import type { Effect, Layer, Option, Result, Scope } from "effect"
-import type { RouteId } from "../Ids"
+import type { DataKey, RouteId } from "../Ids"
 import type { CacheKey, Codec } from "../store/Store"
 import type { dataKeyOfMatch } from "../cache/CacheKey"
 import type { Cache } from "../cache/CachePort"
@@ -43,7 +43,7 @@ export interface MountedRoute {
   readonly dataSchema?: Codec
   /** The public wire contract of an opted-in Effect loader. */
   readonly transport?: { readonly success: Codec; readonly error: Codec }
-  readonly [dataKeyOfMatch]: (name: string, params: Values, url: URL, search: Values) => CacheKey<unknown>
+  readonly [dataKeyOfMatch]: (name: DataKey, params: Values, url: URL, search: Values) => CacheKey<unknown>
   readonly descriptor: AnyRoute
   /** Its whole path, the layouts' above it included. */
   readonly path: string
@@ -55,7 +55,7 @@ export interface MountedRoute {
   /** Whether its data and resources are kept in the history entry (`persist: true`). */
   readonly persists: boolean
   readonly placementOf: (error: unknown) => ErrorPlacement
-  readonly keyOf: (params: Values, url: URL, search: Values) => string
+  readonly keyOf: (params: Values, url: URL, search: Values) => DataKey
   readonly tagsOf: (params: Values, data: unknown, search: Values) => ReadonlyArray<string>
   readonly actionsOf: ActionsFor<Values, unknown, Values>
   readonly resourcesOf: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources

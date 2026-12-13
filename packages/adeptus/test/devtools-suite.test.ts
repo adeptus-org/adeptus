@@ -5,8 +5,8 @@ import { Context, Effect, Fiber, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Inspector, Journal, Query, Replay, Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import { Inspector, Journal, NavigationId, Query, Replay, Route, Router } from "../src"
+import { Navigation, Store } from "../src/advanced"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
@@ -267,13 +267,15 @@ describe("devtools architecture suite", () => {
   })
 
   it("generates deterministic Vitest regression test code and computes Replay outline diffs", () => {
+    const navigation = NavigationId.make(1)
+    const key = Store.DataKey.make("counter")
     const recording: Replay.Recording = {
       start: "/counter",
       events: [
-        { _tag: "NavigationStarted", seq: 1, at: 100, navigation: 1 as never, href: "/counter", kind: "push", by: "user" },
-        { _tag: "LoaderStarted", seq: 2, at: 101, route: "counter" as never, key: "counter" },
-        { _tag: "LoaderEnded", seq: 3, at: 121, route: "counter" as never, key: "counter", outcome: "success", millis: 20, data: { count: 1 } },
-        { _tag: "NavigationEnded", seq: 4, at: 122, navigation: 1 as never, outcome: "committed", screen: "Ready" },
+        { _tag: "NavigationStarted", seq: 1, at: 100, navigation, href: "/counter", kind: "push", by: "user" },
+        { _tag: "LoaderStarted", seq: 2, at: 101, route: "counter", key },
+        { _tag: "LoaderEnded", seq: 3, at: 121, route: "counter", key, outcome: "success", millis: 20, data: { count: 1 } },
+        { _tag: "NavigationEnded", seq: 4, at: 122, navigation, outcome: "committed", screen: "Ready" },
       ],
     }
 

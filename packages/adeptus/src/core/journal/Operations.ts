@@ -1,125 +1,68 @@
-import { Boolean as Bool, Context, Effect, Fiber, Option } from "effect"
+import { Boolean as Bool, Effect, Option, Ref } from "effect"
+import { random } from "effect/encoding/Hex"
 import { identity } from "effect/Function"
-import type { RouterEvent } from "./Event"
+import type { DataKey } from "../Ids"
+import { Active, Current, within, type Operation, type Within } from "./OperationContext"
+import { operationOf } from "./OperationEnvelope"
+import { makeRefresh, type During } from "./RefreshOperations"
+import type { Batch, Local } from "./RefreshParents"
 
-type Operation = Required<Pick<RouterEvent, "operationId" | "parentIds">>
-type Within = <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
-export interface Expiration {
-  readonly keys: ReadonlyArray<string>
-  readonly operation: Operation | undefined
-}
-export type Batch = ReadonlyArray<Expiration>
-
-interface Active {
-  readonly operation: Operation
-  readonly refreshKey?: string | undefined
-}
-
-const Current = Context.Reference<Active | undefined>("adeptus/journal/Operation", {
-  defaultValue: () => undefined,
-})
-
-/** Read only at synchronous observation points, while the producing fiber is running. */
-const active = (fiber = Fiber.getCurrent()) => fiber && Context.get(fiber.context, Current)
-export const currentOperation = (fiber = Fiber.getCurrent()) => active(fiber)?.operation
-
-// The store and the screen cross async boundaries without carrying a fiber.
-// Associate the immutable envelope, never a key, timestamp or application value.
-// Nothing is added to the cache or state contract, or retained beyond its lifetime.
-let carried: WeakMap<object, Operation> | undefined
-export const operationOf = (envelope: object) => carried?.get(envelope)
-export const stampOperation = <A extends object>(envelope: A, operation: Operation | undefined): A => {
-  operation && carried?.set(envelope, operation)
-  return envelope
-}
-export const carryOperation = <A extends object>(envelope: A): A =>
-  stampOperation(envelope, carried && currentOperation())
-export const transferOperation = <A extends object>(source: object, envelope: A): A =>
-  stampOperation(envelope, operationOf(source))
-
-/** The web adapter completes the startup operation on the same router,
- * even if the history has already started deciding a newer screen. */
-export const resumeStartup = (router: object): Within => Option.match(Option.fromUndefinedOr(operationOf(router)), {
-  onNone: () => identity,
-  onSome: (operation) => (work) => Effect.provideService(work, Current, { operation }),
-})
+export type { Batch, Expiration } from "./RefreshParents"
 
 export interface Operations {
   readonly startup: Operation | undefined
-  readonly current: () => Operation | undefined
+  readonly current: Effect.Effect<Operation | undefined>
   readonly start: Within
-  readonly load: (key: string) => Within
+  readonly load: (key: DataKey) => Within
   readonly resume: (operation: Operation | undefined) => Within
-  readonly expiration: (message: object) => Operation | undefined
-  readonly refresh: (batch?: Batch) => (key: string) => Within
+  readonly expiration: (message: object) => Effect.Effect<Operation | undefined>
+  readonly refresh: (batch: Batch) => Effect.Effect<During>
 }
 
+const untracked = Effect.succeed<During>(() => identity)
 const disabled: Operations = {
   startup: undefined,
-  current: () => undefined,
+  current: Effect.succeed(undefined),
   start: identity,
   load: () => identity,
   resume: () => identity,
-  expiration: () => undefined,
-  refresh: () => () => identity,
+  expiration: () => Effect.succeed(undefined),
+  refresh: () => untracked,
 }
 
-let writer = 0
+/** Journals can be shared by multiple routers. Give each writer its own
+ * namespace and counter without consuming the application's Random service. */
+const make = Effect.fnUntraced(function*(): Effect.fn.Return<Operations> {
+  const prefix = `${random(16)}.`
+  const sequence = yield* Ref.make(0)
+  const create = (parentIds: Operation["parentIds"]) =>
+    Effect.map(Ref.updateAndGet(sequence, n => n + 1), n =>
+      Object.freeze({ operationId: `${prefix}${n}`, parentIds: Object.freeze(parentIds) }))
+  const owns = (operation: Operation) => operation.operationId.startsWith(prefix)
+  const local: Local = operation => Option.filter(Option.fromUndefinedOr(operation), owns)
+  const active = Effect.map(Current, parent => Option.filter(parent, link => owns(link.operation)))
+  const child = (parent: Option.Option<Operation>) => create(Option.toArray(Option.map(parent, link => link.operationId)))
+  const ordinary = (operation: Operation) => within(Active.Operation({ operation }))
+  const startChild = (parent: Option.Option<Active>): Within => work =>
+    Effect.flatMap(child(Option.map(parent, link => link.operation)), operation => ordinary(operation)(work))
 
-/** One namespace per router. A disabled writer neither allocates operation IDs
- * nor installs fiber contexts. Forked work inherits the operation naturally. */
-export const operations = (enabled: boolean): Operations => Bool.match(enabled, {
-  onFalse: () => disabled,
-  onTrue: () => {
-    carried ??= new WeakMap()
-    const prefix = `${++writer}.`
-    let next = 0
-    const create = (parentIds: ReadonlyArray<string>): Operation => ({ operationId: `${prefix}${++next}`, parentIds })
-    const local = (operation: Operation | undefined) =>
-      Option.filter(Option.fromUndefinedOr(operation), (link) => link.operationId.startsWith(prefix))
-    const current = () => Option.getOrUndefined(local(currentOperation()))
-    const child = (parent: Operation | undefined) => create(Option.toArray(Option.map(local(parent), (link) => link.operationId)))
-    const resume = (operation: Operation | undefined, refreshKey?: string): Within => Option.match(local(operation), {
-      onNone: () => identity,
-      onSome: (link) => (work) => Effect.provideService(work, Current, { operation: link, refreshKey }),
-    })
-    const refresh = (batch: Batch = []) => {
-      // Coalesced invalidations have multiple parents only for the exact keys
-      // they share. Two disjoint saves in one PubSub drain stay independent.
-      const parents = new Map<string, Set<string>>()
-      for (const { keys, operation } of batch) {
-        for (const link of Option.toArray(local(operation))) {
-          for (const key of keys) {
-            const ids = parents.get(key) ?? new Set()
-            parents.set(key, ids.add(link.operationId))
-          }
-        }
-      }
-      const reads = new Map<string, Operation>()
-      const owner = current()
-      return (key: string) => {
-        const read = reads.get(key) ?? Option.match(Option.fromUndefinedOr(parents.get(key)), {
-          onNone: () => child(owner),
-          onSome: (ids) => create([...ids]),
-        })
-        reads.set(key, read)
-        return resume(read, key)
-      }
-    }
-    const start: Within = (work) => Effect.flatMap(Current, (parent) => resume(child(parent?.operation))(work))
-    return {
-      startup: create([]),
-      current,
-      start,
-      // A refresh has already allocated the read's ID. Its actual load and
-      // the delivery of that answer belong to that same operation.
-      load: (key) => (work) => Effect.flatMap(Current, (parent) => Bool.match(
-        parent?.refreshKey === key && Option.isSome(local(parent.operation)),
-        { onTrue: () => work, onFalse: () => resume(child(parent?.operation))(work) },
-      )),
-      resume,
-      expiration: (message) => child(operationOf(message)),
-      refresh,
-    }
-  },
+  return {
+    startup: yield* create([]),
+    current: Effect.map(active, parent => Option.getOrUndefined(parent)?.operation),
+    start: work => Effect.flatMap(active, parent => startChild(parent)(work)),
+    // The matching loader and the delivery of its answer share one operation.
+    // A nested loader for another key still gets a child of its own.
+    load: key => work => Effect.flatMap(active, parent =>
+      Bool.match(Option.exists(Option.filter(parent, Active.$is("RefreshRead")), read => read.key === key), {
+        onTrue: () => work,
+        onFalse: () => startChild(parent)(work),
+      })),
+    resume: operation => Option.match(local(operation), { onNone: () => identity, onSome: ordinary }),
+    expiration: message => Effect.suspend(() => child(local(operationOf(message)))),
+    refresh: makeRefresh(local, create),
+  }
 })
+
+/** Disabled writers neither allocate IDs nor install fiber contexts. */
+export const operations = (enabled: boolean): Effect.Effect<Operations> =>
+  Bool.match(enabled, { onFalse: () => Effect.succeed(disabled), onTrue: make })

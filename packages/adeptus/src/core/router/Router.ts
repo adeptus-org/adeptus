@@ -39,7 +39,7 @@ import * as FirstScreen from "./firstscreen/FirstScreen"
 import * as Sessions from "./session/Sessions"
 import * as Config from "./Config"
 import * as JournalWriter from "../journal/Writer"
-import { stampOperation } from "../journal/Operations"
+import { stampOperation } from "../journal/OperationEnvelope"
 import * as Inspection from "../inspector/Inspection"
 import * as RouterTiming from "../inspector/RouterTiming"
 import type { LevelRead } from "./reads/Shapes"
@@ -237,7 +237,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
 
   const parseUrl = Option.liftThrowable((raw: string) => new URL(raw, backend.currentUrl()))
 
-  const router: RouterOf<Rt, Services, Reads, Layouts> = {
+  const router = stampOperation<RouterOf<Rt, Services, Reads, Layouts>>({
     tree: options.routes,
     // The state, read typed by the routes (see `typed`).
     state: Effect.map(SubscriptionRef.get(ref), typed),
@@ -296,14 +296,14 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     redirected: () => Option.getOrNull(MutableRef.get(firstRedirect)),
     forScreen: screens.forScreen,
     stateAt: (seq) => Option.map(inspection.stateAt(seq), typed),
-  }
+  }, links.startup)
   yield* timing.measure(inspection.attach(router), "inspector-attach", firstId)
   const readResource: Engine<typeof router>["readResource"] = (part, url, name, query) =>
     Option.match(Option.filter(liveOwner(part), (owner) => owner.found.route.id === part.routeId), {
       onNone: () => Effect.die(new ResourceWithoutOwner({ routeId: part.routeId, name })),
       onSome: ({ found }) => Effect.flatMap(resourceRead(found, url, name, query), (read) => loads.readKey(read, Option.exists(store.peek(read.key), (held) => held.stale))),
     })
-  return { router: stampOperation(router, links.startup), readResource }
+  return { router, readResource }
 })
 
 /**

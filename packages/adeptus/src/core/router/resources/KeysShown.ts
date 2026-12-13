@@ -26,7 +26,7 @@ export const make = Effect.fnUntraced(function*() {
   /** Every key the screen shows now. */
   const visibleKeys = () => parts().flatMap(keysOf)
   /** Whether the screen shows a key now. */
-  const visibleKey = (key: string) => parts().some((part) => keysOf(part).includes(key))
+  const visibleKey = (key: string) => parts().some((part) => keysOf(part).some(visible => visible === key))
   return { shownNow, visibleKeys, visibleKey }
 })
 

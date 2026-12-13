@@ -49,8 +49,30 @@ export const resourceKind = Match.fn((event: typeof Journal.ResourceReadRecorded
   Match.orElse((): Kind => "cache"),
 )
 
+export const httpDetails = (event: Journal.HttpObservation) => {
+  const tone: Tone = Match.value(event).pipe(
+    Match.withReturnType<Tone>(),
+    Match.when(e => e.fetchStatus >= 400, () => "bad"),
+    Match.when(e => e.originStatus !== null && e.originStatus >= 400, () => "muted"),
+    Match.orElse(() => "neutral"),
+  )
+  return {
+    title: `Fetch ${event.fetchStatus}`,
+    origin: `Origin ${event.originStatus ?? "unobserved"}`,
+    body: `Body ${event.representation}`,
+    tone,
+  }
+}
+
+// The store's "network" source means the producer ran. That producer can
+// compute locally, or Fetch can return a response from an HTTP cache.
+export const querySource = Match.type<typeof Journal.ResourceReadRecorded.Type.source>().pipe(
+  Match.when("network", () => "query producer"),
+  Match.orElse(source => source),
+)
+
 export const resourceDetails = (event: typeof Journal.ResourceReadRecorded.Type): ReadonlyArray<string> => [
-  event.source,
+  event.fetchStatus !== undefined && `Fetch ${event.fetchStatus}`,
   event.forced && "forced",
   event.storable === false && "no-store",
   event.stale && event.source !== "stale-cache" && event.storable !== false && "stale",

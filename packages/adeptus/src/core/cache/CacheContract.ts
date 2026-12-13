@@ -5,6 +5,7 @@
  */
 import { Effect, Option, Schema, SchemaGetter } from "effect"
 import type { Fiber } from "effect"
+import { DataKey } from "../Ids"
 import type { Freshness } from "./Freshness"
 
 /** Who may read a key back: the key's own schema, or what its reader declared. */
@@ -105,7 +106,7 @@ export const ReadTiming = Schema.Struct({
 export type ReadTiming = typeof ReadTiming.Type
 
 /** A shared load failed and the reader has no schema proving that failure is its own. */
-export class IncompatibleLoadFailure extends Schema.TaggedError<IncompatibleLoadFailure>()("IncompatibleLoadFailure", { key: Schema.String }) {}
+export class IncompatibleLoadFailure extends Schema.TaggedError<IncompatibleLoadFailure>()("IncompatibleLoadFailure", { key: DataKey }) {}
 
 /** A read: its timing, and what it runs (the load, and what is asked of it once it
  * ends), which are Effects and functions, not data. */
@@ -128,8 +129,10 @@ export interface ReadOptions extends ReadTiming {
 
 /** The keys made old together. The router reloads the visible keys in either
  * kind of batch. An explicit expiry also forces HTTP revalidation. */
-export interface ExpiryBatch {
-  readonly cause: "explicit" | "dependency"
-  readonly keys: ReadonlyArray<string>
-}
+export const ExpiryBatch = Schema.Struct({
+  cause: Schema.Literals(["explicit", "dependency"]),
+  // Explicit invalidation also carries tags and query families with no entry.
+  keys: Schema.Array(Schema.String),
+})
+export type ExpiryBatch = typeof ExpiryBatch.Type
 

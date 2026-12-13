@@ -135,7 +135,7 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
     }
     const feed = Route.define({ id: "feed", load: () => Route.query(Feed, {}) })
     const shell = Route.define({ id: "shell", load: () => Route.query(Shell, {}), resources: () => ({ feed: Route.query(Feed, {}) }) })
-    const shipped = (key: string, query: string, value: string) => ({
+    const shipped = (key: Store.DataKey, query: string, value: string) => ({
       key, query, lifetime: { freshFor: 2000, usableFor: 2000 }, result: { _tag: "Success" as const, value },
     })
     return {
