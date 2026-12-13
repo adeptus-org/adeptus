@@ -1,0 +1,174 @@
+import { Context, Effect, HashMap, Layer, Option, PubSub, Ref } from "effect"
+import type { Scope } from "effect"
+import type { Clock, Random } from "effect"
+import type { KeyValueStore, Persistence } from "effect/persistence"
+import type { CacheEntrySnapshot, CacheSession, CacheShape } from "../../core/cache/CachePort"
+import type { LoadSession } from "../../core/loads/Loads"
+import type { Codec, ExpiryBatch } from "../../core/cache/CacheContract"
+import * as Collection from "./Collection"
+import * as Contracts from "./Contracts"
+import { dependentsOf, retainedInputs } from "./Dependencies"
+import * as Entries from "./Entries"
+import * as Expiry from "./Expiry"
+import { ending, fits, fitting, remaining } from "./Held"
+import * as Landings from "./Landings"
+import * as Lookups from "./Lookups"
+import * as Mutations from "./Mutations"
+import * as Durable from "../Persistence"
+import { entryOf, touchedAt, withReads } from "./State"
+import * as Writes from "./Writes"
+import { transferOperation } from "../../core/journal/OperationEnvelope"
+import { SessionInputs } from "./Inputs"
+
+// One session's cache, put together: its entries in memory (`Entries`) and what forgets
+// them (`Collection`), their contracts (`Contracts`), reads (`Lookups`), load answers
+// (`Landings`), writes (`Writes`, `Mutations`) and expiries (`Expiry`). Each is a
+// service of the session, read from its requirements and built by its layer here and
+// only here: one can be taken out or replaced without touching the ones that use it.
+
+interface Services {
+  readonly clock: Clock.Clock
+  readonly kvs: KeyValueStore.KeyValueStore
+  readonly persistence: Persistence.Persistence["Service"]
+  readonly random: Random.Random
+  readonly consumers: ReadonlySet<(key: string) => boolean>
+  readonly changed: PubSub.PubSub<string>
+  readonly batches: PubSub.PubSub<ExpiryBatch>
+  /** The loads in flight of this session: what keeps an entry from being collected. */
+  readonly loads: () => Pick<LoadSession, "loading" | "size">
+}
+
+/** One session's cache: what a read goes through, what the app does to it, and what
+ * a test may inspect of it (`dependencies`). */
+export type Generation =
+  & CacheSession
+  & Omit<CacheShape, "current" | "rotate" | "changes" | "expirations" | "retainWhile">
+  & {
+    readonly dependencies: (key: string) => Effect.Effect<ReadonlyArray<string>>
+    readonly dependOn: (key: string, reads: ReadonlyMap<string, string>) => Effect.Effect<void>
+  }
+
+/** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
+export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, batches, loads }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
+  const session = yield* Layer.build(Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer).pipe(
+    Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer)),
+    Layer.provideMerge(Entries.layer),
+    Layer.provideMerge(Layer.mergeAll(
+      Layer.succeed(SessionInputs, { clock, consumers, changed, batches, loads }),
+      Durable.layer(identity, kvs, persistence, random),
+    )),
+  ))
+  const durable = Context.get(session, Durable.SessionStorage)
+  const entries = Context.get(session, Entries.SessionEntries)
+  const { state, now, used, peekEntry, entryNow, readsOf, readsCurrent, reading, exclusively } = entries
+  const contracts = Context.get(session, Contracts.SessionContracts)
+  const expiry = Context.get(session, Expiry.SessionExpiry)
+  const { commit: commitLoad } = Context.get(session, Landings.SessionLandings)
+  const { lookup } = Context.get(session, Lookups.SessionLookups)
+  const mutations = Context.get(session, Mutations.SessionMutations)
+
+  return {
+    claim: contracts.bind,
+    lookup,
+    begin: entries.markLoad,
+    joinable: (name) => {
+      const current = Ref.getUnsafe(state)
+      return entryOf(current, name).loadedFrom >= touchedAt(current, name)
+    },
+    commit: (name, options, landing) =>
+      Effect.andThen(
+        fitting(name, Option.fromNullishOr(options.schema), landing.data),
+        expiry.mutating(name, landing.reads.size > 0)(commitLoad(name, options, landing)),
+      ),
+    reading,
+    peek: (name) => {
+      const held = peekEntry(name).held
+      for (const _ of Option.toArray(held)) used(name)
+      const at = now()
+      return Option.map(
+        Option.filter(held, (held) => at < held.usableUntil),
+        (held) => transferOperation(held, { data: held.data, stale: at >= held.freshUntil, lifetime: remaining(held, at) }),
+      )
+    },
+    knows: (name) => peekEntry(name).known,
+    holds: Effect.fn("Store.holds")(function*(name: string, schema?: Codec) {
+      const asked = Option.fromNullishOr(schema)
+      const held = (yield* entryNow(name)).held
+      return yield* Option.match(held, {
+        onSome: (held) => Effect.map(fits(asked, held.data), (mine) => mine && now() < held.usableUntil),
+        onNone: () => Option.match(asked, {
+          onNone: () => Effect.succeed(false),
+          onSome: (schema) => Effect.map(durable.fromStore(name, schema), (stored) => Option.exists(stored, (saved) => now() < saved.usableUntil)),
+        }),
+      })
+    }),
+    snapshot: (name, data) => {
+      const entry = peekEntry(name)
+      return Option.map(
+        Option.filter(entry.held, (held) => Object.is(data, held.data) && now() < held.usableUntil),
+        (held) => ({ version: held.version, usableUntil: Option.getOrNull(ending(held.usableUntil)), epochs: held.epochs }),
+      )
+    },
+    adopt: mutations.adopt,
+    revoke: mutations.revoke,
+    set: mutations.set,
+    update: mutations.update,
+    invalidate: mutations.invalidate,
+    version: durable.version,
+    expire: expiry.expire,
+    dependencies: (name) => Effect.map(Ref.get(state), (s) => [...readsOf(s, name).keys()]),
+    inspect: Effect.map(Ref.get(state), (s): ReadonlyArray<CacheEntrySnapshot> => {
+      const at = now()
+      const retains = (key: string) => {
+        for (const consumer of consumers) if (consumer(key)) return true
+        return false
+      }
+      const retained = retainedInputs(s, retains)
+      const active = new Set<string>()
+      for (const [key] of s.entries) if (retains(key) || retained.has(key)) active.add(key)
+      const reverse = new Map<string, Array<string>>()
+      for (const [parent, reads] of s.builtFrom) {
+        for (const child of reads.keys()) {
+          const list = reverse.get(child)
+          if (list) list.push(parent)
+          else reverse.set(child, [parent])
+        }
+      }
+      const result: Array<CacheEntrySnapshot> = []
+      for (const [key, entry] of s.entries) {
+        if (Option.isNone(entry.held)) continue
+        const held = entry.held.value
+        if (at >= held.usableUntil) continue
+        const left = remaining(held, at)
+        const builtFrom = [...readsOf(s, key).keys()]
+        const families = Option.getOrElse(HashMap.get(s.queryFamilies, key), () => [])
+        result.push({
+          key,
+          stale: at >= held.freshUntil,
+          freshLeftMillis: Number.isFinite(left.freshFor) ? Math.max(0, Math.round(left.freshFor)) : 86_400_000,
+          usableLeftMillis: left.usableFor === null || !Number.isFinite(left.usableFor) ? null : Math.max(0, Math.round(left.usableFor)),
+          builtFrom,
+          dependents: reverse.get(key) ?? [],
+          families: [...families],
+          retained: retains(key) || retained.has(key),
+          version: held.version,
+        })
+      }
+      return result.sort((a, b) => a.key.localeCompare(b.key))
+    }),
+    dependentsOf: (names) =>
+      Effect.map(Ref.get(state), (s): ReadonlyArray<string> => {
+        const retains = (key: string) => {
+          for (const consumer of consumers) if (consumer(key)) return true
+          return false
+        }
+        const active = new Set<string>()
+        for (const [key] of s.entries) if (retains(key)) active.add(key)
+        return [...dependentsOf(s, names, active)].sort()
+      }),
+    dependOn: (name, reads) => exclusively(Effect.gen(function*() {
+      yield* Ref.update(state, (s) => withReads(s, name, reads))
+      if (!(yield* readsCurrent(reads))) yield* expiry.expireLocked([name], "dependency")
+    })),
+  } satisfies Generation
+})

@@ -1,0 +1,328 @@
+import { Schema } from "effect"
+import { CacheSource } from "../../store/Store"
+import { DataKey, NavigationId, RouteId, RunId, ScreenId } from "../../Ids"
+import { ActionError, InvalidRouteParams, InvalidSearch, LoadError, RouteNotFound, ViewUnavailable } from "../../errors"
+import { FormFields, ResourceState, Values } from "../../route/Route"
+import type {
+  ActionErrorOf,
+  ActionFailureOf,
+  AnyRoute, IdOf,
+  DataOf,
+  DecodedMatch,
+  ErrorOf,
+  IntentOf,
+  ParamsOf,
+  ResourcesOf,
+  SearchOf,
+} from "../../route/Route"
+
+/** A resource's state as the router keeps it: its value and error `unknown`. */
+export const ResourceData = ResourceState(Schema.Unknown)
+
+// What is on screen ---------------------------------------------------------
+//
+// Each piece of the router's state is a schema first, its type derived from it.
+// A schema of the router's cannot know the app's types (a route's params, query,
+// data, errors): there it holds the data and errors as `unknown` and the params and
+// query as `Values` (decoded fields by name), which is what decoding it from outside
+// gives, and the type the app reads is the schema's type with those fields typed by
+// the routes (`Typed`).
+
+/** A schema's type with some of its fields typed more closely. */
+export type Typed<S, T> = Omit<S, keyof T> & T
+
+/** A layout around the page: its data, kept in place while the page under it changes. */
+export const LayoutScreen = Schema.Struct({
+  routeId: RouteId,
+  /** The store key for its data: a change to it reaches the layout. */
+  key: DataKey,
+  params: Values,
+  /** Its query, decoded with its own `search` schema. */
+  search: Values,
+  data: Schema.Unknown,
+  /** Its resources, each with its own state, as a page's. */
+  resources: Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
+  /** A layout with a Layer must also match its decoded params to keep its services. */
+  scoped: Schema.Boolean,
+})
+export type LayoutScreen = typeof LayoutScreen.Type
+
+/** A layout around the page, typed by its route: narrowing on `routeId` gives its
+ * own params, query, data and resources. */
+export type LayoutScreenOf<R> = R extends AnyRoute ? Typed<LayoutScreen, {
+    readonly routeId: IdOf<R>
+    readonly params: ParamsOf<R>
+    readonly search: SearchOf<R>
+    readonly data: DataOf<R>
+    readonly resources: ResourcesOf<R>
+  }>
+  : never
+
+/** The routes of the tree that are layouts, as its tree marks them (`AsLayout`): any
+ * of them for a router typed by its routes alone. */
+export type LayoutsOf<Rt> = [Extract<Rt, { readonly "~layout": true }>] extends [never] ? Rt
+  : Extract<Rt, { readonly "~layout": true }>
+
+/** A layout of the tree on screen: typed by its route, or erased for a router of
+ * any routes (`AnyRoute`, which says nothing of its types). */
+type LayoutEntry<All> = [All] extends [{ readonly "~types": unknown }] ? LayoutScreenOf<LayoutsOf<All>> : LayoutScreen
+
+const screen = {
+  /** Changes when another screen is drawn, and stays when the same one is updated in place. */
+  screenId: ScreenId,
+  href: Schema.String,
+}
+
+/** A route's screen while its data loads (an `immediate` commit, a first screen). */
+export const LoadingScreen = Schema.TaggedStruct("Loading", {
+  ...screen,
+  routeId: RouteId,
+  params: Values,
+  search: Values,
+})
+
+/** A route's screen with its data. */
+export const ReadyScreen = Schema.TaggedStruct("Ready", {
+  ...screen,
+  /** The store key for this screen's data: a change to it reaches the screen. */
+  key: DataKey,
+  routeId: RouteId,
+  params: Values,
+  /** The query, decoded with the route's `search` schema. */
+  search: Values,
+  data: Schema.Unknown,
+  /** The layouts around the page, outermost first. */
+  layouts: Schema.Array(LayoutScreen),
+  /** Each resource's own state: they arrive after the screen is drawn. */
+  resources: Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
+})
+
+/** A route's screen whose load failed at the destination, or whose views could not
+ * be had by a navigation that could not wait at its origin (Back, a reload, an
+ * `immediate` commit): a Ready screen always has its data and its views. */
+export const FailedScreen = Schema.TaggedStruct("Failed", {
+  ...screen,
+  routeId: RouteId,
+  params: Values,
+  search: Values,
+  error: Schema.Union([LoadError, ViewUnavailable]),
+  /** The layouts that loaded: the error is drawn inside the innermost of them. */
+  layouts: Schema.Array(LayoutScreen),
+})
+
+/** A route's screen whose address does not decode. */
+export const InvalidScreen = Schema.TaggedStruct("Invalid", {
+  ...screen,
+  routeId: RouteId,
+  error: Schema.Union([InvalidRouteParams, InvalidSearch]),
+})
+
+/** An address no route matches. */
+export const NotFoundScreen = Schema.TaggedStruct("NotFound", {
+  ...screen,
+  routeId: Schema.Null,
+  error: RouteNotFound,
+})
+
+/** Any screen, as a schema: what decodes one from outside, its route's types `unknown`.
+ * A tagged union: `Screen.match` asks for every kind of screen, and `Screen.isAnyOf`
+ * tells some of them apart, so no reader of a screen compares its `_tag` by hand. */
+export const Screen = Schema.Union([LoadingScreen, ReadyScreen, FailedScreen, InvalidScreen, NotFoundScreen]).pipe(
+  Schema.toTaggedUnion("_tag"),
+)
+
+/** The layouts around a screen's page, outermost first: only a screen whose layouts
+ * loaded has any. The one place that says which screens those are. */
+export const layoutsOf: (screen: typeof Screen.Type) => ReadonlyArray<LayoutScreen> = Screen.match({
+  Ready: (screen) => screen.layouts,
+  Failed: (screen) => screen.layouts,
+  Loading: () => [],
+  Invalid: () => [],
+  NotFound: () => [],
+})
+
+type ScreenOf<Rt, All> = Rt extends AnyRoute ?
+    | Typed<typeof LoadingScreen.Type, {
+      readonly routeId: IdOf<Rt>
+      readonly params: ParamsOf<Rt>
+      readonly search: SearchOf<Rt>
+    }>
+    | Typed<typeof ReadyScreen.Type, {
+      readonly routeId: IdOf<Rt>
+      readonly params: ParamsOf<Rt>
+      readonly search: SearchOf<Rt>
+      readonly data: DataOf<Rt>
+      readonly layouts: ReadonlyArray<LayoutEntry<All>>
+      readonly resources: ResourcesOf<Rt>
+    }>
+    | Typed<typeof FailedScreen.Type, {
+      readonly routeId: IdOf<Rt>
+      readonly params: ParamsOf<Rt>
+      readonly search: SearchOf<Rt>
+      readonly error: (LoadError<ErrorOf<Rt>> & LoadError<ErrorOf<All>>) | ViewUnavailable
+      readonly layouts: ReadonlyArray<LayoutEntry<All>>
+    }>
+    | Typed<typeof InvalidScreen.Type, { readonly routeId: IdOf<Rt> }>
+  : never
+
+/** A screen per route: the schema's type, narrowing on `_tag` and `routeId` to the
+ * route's own params, data, resources and errors, with no cast. */
+export type Screen<Rt extends AnyRoute> = ScreenOf<Rt, Rt> | typeof NotFoundScreen.Type
+
+const linkFields = { href: Schema.String, key: Schema.NullOr(Schema.String) }
+
+export const Pending = Schema.Struct({
+  ...linkFields,
+  /** The navigation it belongs to: only that one clears it. */
+  id: NavigationId,
+})
+export type Pending = typeof Pending.Type
+
+/** Why a navigation that waited for its data did not happen: its load failed, or
+ * the renderer could not get ready to draw it. */
+export const OriginError = Schema.Union([LoadError, ViewUnavailable])
+/** The schema's type, with the routes' own load errors. */
+export type OriginError<E> = LoadError<E> | ViewUnavailable
+
+/** The last navigation that failed at its origin. */
+export const LinkFailure = Schema.Struct({ ...linkFields, error: OriginError })
+export type LinkFailure<E> = Typed<typeof LinkFailure.Type, { readonly error: OriginError<E> }>
+
+/** Where a navigation is, seen from where it started. */
+export const OriginPhase = Schema.Literals(["pending", "committing", "failed"])
+export type OriginPhase = typeof OriginPhase.Type
+
+/**
+ * The navigation under way, as seen from where it started: what a renderer animates
+ * on the element that was pressed.
+ *
+ * - `pending`: its data is loading and the URL has not moved (the precommit).
+ * - `committing`: the data is here and the screen is being drawn (the handler).
+ * - `failed`: the load failed and the error stays at the origin: the screen never
+ *   changed, so the failure is the element's to show.
+ *
+ * Gone (`null`) once the screen is drawn: it settled. A newer navigation takes its
+ * place: it was superseded. `source` is what the navigation layer says started it,
+ * opaque here (the element, on the web); null when nothing did (Back, a reload,
+ * `router.navigate`).
+ */
+export const Origin = Schema.Struct({
+  id: NavigationId,
+  phase: OriginPhase,
+  href: Schema.String,
+  key: Schema.NullOr(Schema.String),
+  source: Schema.Unknown,
+  error: Schema.NullOr(OriginError),
+})
+export type Origin<E> = Typed<typeof Origin.Type, { readonly error: OriginError<E> | null }>
+
+/** Where the data on screen came from: a cache read's source, or the entry's snapshot. */
+export const Source = Schema.Literals([...CacheSource.literals, "persisted", "placeholder"])
+export type Source = typeof Source.Type
+
+export const ActionRunStatus = Schema.Literals(["pending", "done", "error"])
+export type ActionRunStatus = typeof ActionRunStatus.Type
+
+/** An action of a page: running, or what became of it the last time it ran. */
+export const ActionRun = Schema.Struct({
+  /** This run: each submission has its own, the later the greater. */
+  id: RunId,
+  /** The route whose action it is. */
+  routeId: RouteId,
+  /** What sent it, as the navigation layer has it (on the web, the button that
+   * submitted the form, or the form itself when nothing did): opaque here. Null when
+   * code sent it without saying (`submit`, `act`). */
+  source: Schema.Unknown,
+  intent: Schema.String,
+  /** The page it was sent from. */
+  href: Schema.String,
+  status: ActionRunStatus,
+  /** The form's fields, as sent. */
+  input: FormFields,
+  error: Schema.NullOr(ActionError),
+})
+/** The schema's type, with the action's own error. */
+export type ActionRun<E> = Typed<typeof ActionRun.Type, { readonly error: ActionError<E> | null }>
+
+/** A run of one action of one route, typed by it: narrowing on `routeId` and
+ * `intent` gives the error that action fails with. */
+export type ActionRunOf<Rt> = Rt extends AnyRoute & { readonly "~types": unknown } ? {
+    readonly [K in IntentOf<Rt>]: Typed<typeof ActionRun.Type, {
+      readonly routeId: IdOf<Rt>
+      readonly intent: K
+      readonly error: ActionError<ActionFailureOf<Rt, K>> | null
+    }>
+  }[IntentOf<Rt>]
+  : Rt extends AnyRoute ? typeof ActionRun.Type : never
+
+/** The router's state, as a schema: what decodes it from outside (a devtool, a
+ * test), the routes' own types `unknown` (their params and query, `Values`). */
+export const RouterState = Schema.Struct({
+  actions: Schema.Record(Schema.String, ActionRun),
+  runs: Schema.Array(ActionRun),
+  screen: Screen,
+  /** The navigation that owns the displayed screen, retained through late resource updates. */
+  navigation: Schema.optionalKey(NavigationId),
+  pending: Schema.NullOr(Pending),
+  linkFailure: Schema.NullOr(LinkFailure),
+  origin: Schema.NullOr(Origin),
+  source: Source,
+})
+
+/** The schema's type, typed by the routes. */
+export interface RouterState<Rt extends AnyRoute> extends
+  Typed<typeof RouterState.Type, {
+    /** The actions sent from each page, by `${pathname}#${intent}`: the latest run of
+     * that intent there, whatever sent it. Several run at once. */
+    readonly actions: Readonly<Record<string, ActionRun<ActionErrorOf<Rt>>>>
+    /** The latest run sent from each source (each button, or form): two buttons of
+     * one intent have a state each. A source's second submission takes the place of
+     * its first, whose end then says nothing. A settled run goes when another screen is
+     * drawn; one sent with no source is not here. */
+    readonly runs: ReadonlyArray<ActionRunOf<Rt>>
+    readonly screen: Screen<Rt>
+    /** The last navigation that failed at its origin, kept until the next one. */
+    readonly linkFailure: LinkFailure<ErrorOf<Rt>> | null
+    /** The navigation under way from where it started, by its phase. */
+    readonly origin: Origin<ErrorOf<Rt>> | null
+  }>
+{}
+
+/** How a link to an address is doing: nothing under way, loading, or failed at its
+ * origin, with what it failed with. */
+export const LinkState = Schema.Union([
+  Schema.TaggedStruct("Idle", { href: Schema.String }),
+  Schema.TaggedStruct("Loading", { href: Schema.String }),
+  Schema.TaggedStruct("Failed", { href: Schema.String, error: OriginError }),
+]).pipe(Schema.toTaggedUnion("_tag"))
+type LinkStateData = typeof LinkState.Type
+/** The schema's type, with the routes' own load errors. */
+export type LinkState<E> =
+  | Exclude<LinkStateData, { readonly _tag: "Failed" }>
+  | Typed<Extract<LinkStateData, { readonly _tag: "Failed" }>, { readonly error: OriginError<E> }>
+
+export const Committed = Schema.TaggedStruct("Committed", { href: Schema.String })
+export type Committed = typeof Committed.Type
+
+/** The address is not the router's: the browser loads it as a document. */
+export const DocumentLoad = Schema.TaggedStruct("DocumentLoad", { href: Schema.String })
+export type DocumentLoad = typeof DocumentLoad.Type
+
+// The router keeps its state as its schemas have it, the routes' own types erased:
+// the state handed out (snapshot, subscribe, state) is the same value, read typed by
+// the routes, which is the one place it is told it is.
+export type State = typeof RouterState.Type
+/** The exact publication that failed a pending navigation at its origin. */
+export type FailedNavigationState = State & { readonly linkFailure: NonNullable<State["linkFailure"]> }
+export type ScreenData = typeof Screen.Type
+export type ReadyData = typeof ReadyScreen.Type
+export type LoadingData = typeof LoadingScreen.Type
+export type ActionRunData = typeof ActionRun.Type
+export type LoadErrorData = typeof LoadError.Type
+export type OriginErrorData = typeof OriginError.Type
+export type ActionErrorData = typeof ActionError.Type
+export type ResourceShown = typeof ResourceData.Type
+/** A match the router loads: one whose address decoded. */
+export type Found = DecodedMatch
+/** A part of a screen that holds data of its own: a layout, or the page. */
+export type Part = LayoutScreen | ReadyData

@@ -1,0 +1,36 @@
+{
+  "name": "@adeptus-example/market",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["cloud"],
+  "scripts": {
+    "dev": "vp dev --open /public-demo/",
+    "dev:ssr": "node server.mjs",
+    "build": "vp build",
+    "preview": "vp preview",
+    "start": "node dist/server/start.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run",
+    "qa": "node --test --test-concurrency=1 scripts/scenarios.test.mjs scripts/navigation.test.mjs",
+    "qa:adoption": "node --test --test-concurrency=1 scripts/adoption.test.mjs scripts/csp.test.mjs",
+    "qa:live": "node --test scripts/live.test.mjs",
+    "qa:stream": "node streaming/check.mjs",
+    "demo:stream": "node streaming/server.mjs",
+    "deploy": "vp run build && cd cloud && cf deploy"
+  },
+  "dependencies": {
+    "effect": "4.2.0",
+    "@adeptus/core": "0.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.0-rc.10",
+    "@types/node": "^24.0.0",
+    "cf": "1.0.0-rc.9",
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.63.0",
+    "typescript": "^7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0"
+  }
+}

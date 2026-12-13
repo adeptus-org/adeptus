@@ -1,0 +1,181 @@
+.cache-lab {
+  --probe-border: #292d3a;
+  --probe-dim: #a1a8bd;
+  --probe-accent: #baaaff;
+  --probe-mono: "IBM Plex Mono", ui-monospace, monospace;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(246px, 23%) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  min-width: 0;
+  font-size: 14px;
+  color: #f2f3fc;
+}
+.cache-lab .probe-panel {
+  min-width: 0;
+  background: #131620;
+  border: 1px solid var(--probe-border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.cache-lab h2, .cache-lab h3, .cache-lab p, .cache-lab dl, .cache-lab dd { margin: 0 }
+.cache-lab h2, .cache-lab h3, .probe-heading, .probe-switch, .probe-request, .probe-request label, .probe-origin, .probe-health {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cache-lab h2 { font-size: 15px; letter-spacing: -.018em; font-weight: 590 }
+.cache-lab h2 svg, .cache-lab .probe-health svg { color: var(--probe-accent) }
+.cache-lab p { font-size: 13px; color: var(--probe-dim); line-height: 1.6 }
+.cache-lab button, .cache-lab select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.3;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 525;
+  gap: 7px;
+  color: #e7e9f4;
+  background: #1c202e;
+  border: 1px solid #33394a;
+  border-radius: 8px;
+  padding: 0 13px;
+  min-height: 36px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cache-lab :is(button, select):focus-visible { outline: 2px solid var(--probe-accent); outline-offset: -2px }
+.cache-lab button:hover:not(:disabled) { background: #292e3e }
+.cache-lab button:disabled, .cache-lab select:disabled { cursor: default; opacity: .68 }
+.probe-main { display: grid; min-width: 0; gap: 20px }
+.probe-catalog h2, .probe-heading { padding: 16px 22px; min-height: 68px; border-bottom: 1px solid var(--probe-border) }
+.probe-catalog > label { display: none }
+.probe-heading { justify-content: space-between; flex-wrap: wrap }
+.probe-options { display: grid; gap: 3px; padding: 10px }
+.probe-options button {
+  justify-content: flex-start;
+  border: 0;
+  background: transparent;
+  color: #c8cfdf;
+  min-height: 39px;
+  gap: 12px;
+}
+.probe-options small { font: 11px var(--probe-mono); color: #8b91a6 }
+.probe-options svg { margin-left: auto }
+.probe-options button[aria-pressed="true"] { color: var(--probe-accent); background: #292341 }
+.probe-options button[aria-pressed="true"] small { color: var(--probe-accent) }
+.probe-switch {
+  gap: 2px;
+  border: 1px solid var(--probe-border);
+  border-radius: 9px;
+  background: #0d0f17;
+  padding: 3px;
+}
+.probe-switch button {
+  color: var(--probe-dim);
+  background: none;
+  border: none;
+  font-size: 12px;
+  border-radius: 6px;
+  min-height: 28px;
+  padding: 0 11px;
+}
+.probe-switch button[aria-pressed="true"] { color: #f5f3ff; background: #2b2c43 }
+.probe-switch button[aria-pressed="true"] svg { color: var(--probe-accent) }
+.probe-details { padding: 23px }
+.probe-details code {
+  display: block;
+  color: #79e0c8;
+  font: 500 15px/1.6 var(--probe-mono);
+  overflow-wrap: anywhere;
+  margin-bottom: 9px;
+}
+.probe-details code span { color: var(--probe-accent) }
+.probe-details code b { font-weight: 500 }
+.probe-request { margin-top: 20px; flex-wrap: wrap }
+.probe-request label, .cache-trace .probe-heading > span { color: var(--probe-dim); font-size: 12px }
+.probe-request select { color-scheme: dark; background: #0d1018; font: 12px var(--probe-mono) }
+.probe-request button.probe-run { background: #b39aff; color: #161228; font-weight: 630; border-color: transparent; margin-left: auto }
+.probe-request button.probe-run:hover:not(:disabled) { background: #c5b2ff }
+.probe-origin { flex-wrap: wrap; background: #10131c; padding: 15px 22px; border-top: 1px solid var(--probe-border) }
+.probe-health { color: #dddfec; font-size: 13px; margin-right: auto }
+.probe-health span { font: 12px var(--probe-mono); color: #6ce1be }
+.probe-health[data-failed="true"] span, .probe-outcome[data-error="true"] { color: #ff9b9b }
+.probe-origin button, .cache-trace .probe-heading button { background: transparent; font-size: 12px; min-height: 32px }
+.probe-controls [role="alert"] { color: #ffbd91; padding: 14px 22px }
+.cache-trace .probe-heading h2 { margin-right: auto }
+.probe-empty { display: grid; text-align: center; justify-items: center; gap: 14px; align-content: center; min-height: 188px; padding: 20px }
+.probe-empty svg { color: var(--probe-accent) }
+.probe-table-scroll { overflow: auto; max-height: 285px }
+.cache-trace table { width: 100%; border-spacing: 0; white-space: nowrap; font: 12px var(--probe-mono) }
+.cache-trace :is(th,td) { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--probe-border) }
+.cache-trace :is(th,td):first-child { padding-left: 22px }
+.cache-trace :is(th,td):last-child { text-align: right; padding-right: 22px }
+.cache-trace th { position: sticky; top: 0; font: 520 11px var(--probe-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--probe-dim); background: #10121b }
+.cache-trace td small { display: block; font-size: 11px; color: var(--probe-dim); margin-top: 3px }
+.cache-trace td button { background: none; padding: 0; border: none; color: var(--probe-accent); font: 500 12px var(--probe-mono); min-height: 28px }
+.cache-trace tbody tr { cursor: pointer }
+.cache-trace tbody tr:hover { background: #1b1f2e }
+.cache-trace tbody tr[data-selected="true"] { background: #211e34 }
+.probe-outcome { color: #76e2c1 }
+.probe-inspector { padding: 20px 22px }
+.probe-inspector h3 { gap: 8px 16px; flex-wrap: wrap; font-size: 14px; font-weight: 580 }
+.probe-inspector h3 span { font: 12px var(--probe-mono); color: #76e2c1 }
+.probe-inspector dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 7px 24px;
+  font: 12px/1.45 var(--probe-mono);
+  padding: 16px;
+  margin: 14px 0;
+  border-radius: 8px;
+  background: #0d1018;
+  color: #c8cbdb;
+}
+.probe-inspector dt { color: var(--probe-accent) }
+.probe-inspector dd { overflow-wrap: anywhere }
+.probe-inspector p { font-size: 12px }
+@media (max-width: 1010px) {
+  .cache-lab { grid-template-columns: minmax(0, 1fr); gap: 14px }
+  .probe-options, .probe-catalog h2 { display: none }
+  .probe-catalog > label { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; gap: 14px }
+  .probe-catalog > label select { flex: 1; min-width: 0; max-width: 340px; color: var(--probe-accent) }
+  .probe-main { gap: 14px }
+}
+@media (max-width: 720px) {
+  .probe-heading, .probe-origin, .probe-details, .probe-inspector { padding: 16px }
+  .probe-heading, .probe-origin, .probe-request { gap: 12px 8px }
+  .probe-request label { flex: 1 1 100% }
+  .probe-request select { flex: 1 }
+  .probe-request button.probe-run { margin-left: 0 }
+  .probe-switch button { font-size: 12px; padding: 0 9px }
+  .probe-heading .probe-switch, .probe-heading .probe-switch button { flex: 1 1 auto }
+  .probe-details code { font-size: 13px }
+  .probe-health { width: 100% }
+  .probe-origin button { padding: 0 10px }
+  .probe-inspector dl { grid-template-columns: 1fr; gap: 3px; padding: 12px }
+  .probe-inspector dt:not(:first-child) { margin-top: 6px }
+  .cache-trace .probe-heading h2 { width: 100% }
+  .cache-trace .probe-heading > span { order: 3; margin-left: auto }
+  .cache-trace thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  .cache-trace :is(table, tbody) { display: block }
+  .cache-trace tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    border-bottom: 1px solid var(--probe-border);
+    padding: 12px 16px;
+    gap: 9px 4px;
+  }
+  .cache-trace tbody tr td { padding: 0; border: none }
+  .cache-trace td:nth-child(2) { grid-column: span 2; text-align: right }
+  .cache-trace [data-cache-value] { display: grid; gap: 2px }
+  .cache-trace [data-cache-value]::before { font: 11px var(--probe-mono); color: var(--probe-dim) }
+  .cache-trace [data-cache-value="origin"]::before { content: "Origin" }
+  .cache-trace [data-cache-value="response"]::before { content: "Client" }
+  .cache-trace [data-cache-value="version"]::before { content: "Version" }
+  .cache-trace .probe-outcome { grid-column: span 2 }
+}

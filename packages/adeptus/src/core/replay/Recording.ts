@@ -1,0 +1,78 @@
+import { Array as Arr, Match, Option, Schema } from "effect"
+import type { DataKey } from "../Ids"
+import { RouterEvent } from "../journal/Event"
+import type { RecordedAnswer } from "./Answers"
+
+/**
+ * What a session of the router was, enough to play it again: the address it started
+ * at and its journal. Its inputs are what the reader did (`user` navigations, actions
+ * sent); its answers, what each loader answered. A Schema: it is saved as JSON (the
+ * devtools' export) and read back in a test.
+ */
+export const Recording = Schema.Struct({
+  start: Schema.String,
+  events: Schema.Array(RouterEvent),
+})
+export type Recording = typeof Recording.Type
+
+/** What the reader did, in order, at the time it did it. */
+export type Input =
+  | { readonly _tag: "Navigate"; readonly at: number; readonly href: string; readonly history: "push" | "replace" }
+  | { readonly _tag: "Traverse"; readonly at: number; readonly href: string }
+  | { readonly _tag: "Submit"; readonly at: number; readonly href: string; readonly intent: string; readonly fields: Readonly<Record<string, string>> }
+
+export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
+  Arr.flatMap(recording.events, (event): ReadonlyArray<Input> =>
+    Match.value(event).pipe(
+      Match.when({ _tag: "NavigationStarted", by: "user" }, (started): ReadonlyArray<Input> =>
+        Match.value(started.kind).pipe(
+          Match.when("traverse", (): ReadonlyArray<Input> => [{ _tag: "Traverse", at: started.at, href: started.href }]),
+          Match.when("reload", (): ReadonlyArray<Input> => [{ _tag: "Navigate", at: started.at, href: started.href, history: "replace" }]),
+          Match.orElse((history): ReadonlyArray<Input> => [{ _tag: "Navigate", at: started.at, href: started.href, history }]),
+        )),
+      Match.when({ _tag: "ActionRun", status: "pending" }, (run): ReadonlyArray<Input> => [{
+        _tag: "Submit", at: run.at, href: run.href, intent: run.intent, fields: run.fields ?? {},
+      }]),
+      Match.orElse((): ReadonlyArray<Input> => []),
+    ))
+
+/** What each loader answered, by key, in the order it answered. */
+export const answersOf = (recording: Recording): ReadonlyMap<string, ReadonlyArray<RecordedAnswer>> => {
+  const byKey = new Map<DataKey, Array<RecordedAnswer>>()
+  for (const event of recording.events) {
+    if (event._tag !== "LoaderEnded") continue
+    const answers = byKey.get(event.key) ?? []
+    answers.push({ outcome: event.outcome, millis: event.millis, data: event.data, error: event.error })
+    byKey.set(event.key, answers)
+  }
+  return byKey
+}
+
+/**
+ * A journal read for what it says happened, not when: each event in a line, without
+ * its number, its time or its data. Two runs that did the same read the same: what a
+ * replay's test compares.
+ */
+export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<string> =>
+  events.map((event) =>
+    Match.valueTags(event, {
+      NavigationStarted: (e) => `navigation ${e.href} ${e.kind} by ${e.by}`,
+      NavigationEnded: (e) => `navigation ended ${e.outcome}${Option.match(Option.fromUndefinedOr(e.screen), { onNone: () => "", onSome: (screen) => ` ${screen}` })}`,
+      LoaderStarted: (e) => `loader ${e.route} ${e.key}`,
+      LoaderEnded: (e) => `loader ${e.route} ${e.key} ${e.outcome}`,
+      ActionRun: (e) => `action ${e.intent} ${e.href} ${e.status}`,
+      KeysExpired: (e) => `expired ${e.cause} ${[...e.keys].sort().join(" ")}`,
+      CacheHit: (e) => `cache hit ${e.route} ${e.key}${e.stale ? " stale" : ""}`,
+      GuardEvaluated: (e) => `guard ${e.route} ${e.outcome}${e.target === undefined ? "" : ` ${e.target}`}`,
+      OptimisticUpdated: (e) => `optimistic ${e.key} ${e.phase} depth=${e.depth}`,
+      HydrationDecided: (e) => `hydration ${e.href} ${e.adopted ? "adopted" : "rejected"} ${e.reason}`,
+      ScopeChanged: (e) => `scope ${e.route} ${e.action}`,
+      LateEntrySettled: (e) => `late ${e.key} ${e.outcome}`,
+      ModuleLoaded: (e) => `module ${e.route}`,
+      RouterPhaseRecorded: (e) => `router ${e.phase}${e.label ? " " + e.label : ""}`,
+      ResourceReadRecorded: (e) => `resource ${e.route} ${e.resource} ${e.source} ${e.outcome}`,
+      ScreenIdentityRecorded: (e) => `screen ${e.reason} ${e.previousScreenId} -> ${e.screenId}`,
+      HttpReadRecorded: (e) => `http ${e.route} ${e.cacheLayer} ${e.fetchStatus} ${e.representation}`,
+      TransportRecorded: (e) => `transport ${e.route} ${e.transport} ${e.phase}`,
+      RenderPhaseRecorded: (e) => `phase ${e.phase} ${e.label}`,
+    }))

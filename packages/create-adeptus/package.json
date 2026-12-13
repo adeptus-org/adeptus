@@ -1,0 +1,36 @@
+{
+  "name": "create-adeptus",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adeptus-org/adeptus.git",
+    "directory": "packages/create-adeptus"
+  },
+  "homepage": "https://github.com/adeptus-org/adeptus#readme",
+  "bugs": {
+    "url": "https://github.com/adeptus-org/adeptus/issues"
+  },
+  "keywords": [
+    "adeptus",
+    "effect",
+    "typescript",
+    "scaffolding",
+    "vite"
+  ],
+  "description": "Create an Adeptus app, static site, SPA or Cloudflare Worker.",
+  "type": "module",
+  "bin": {
+    "create-adeptus": "./index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "templates"
+  ],
+  "engines": {
+    "node": "^24.22.0 || ^26.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

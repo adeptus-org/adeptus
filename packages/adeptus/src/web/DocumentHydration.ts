@@ -1,0 +1,179 @@
+import { Array as Arr, Clock, Effect, Match, Number as Num, Option, Predicate, Queue, Result, Schema, Stream } from "effect"
+import { DocumentPayload } from "../screen/DocumentPayload"
+import { LateEntry, type ServerPayload } from "../core/ServerPayload"
+import type { ReceivedLate } from "../core/ServerPayload"
+import { LATE_QUEUE, PAYLOAD_ID } from "../screen/Transport"
+
+/** A late entry's text, and when it arrived (`performance.now()`). */
+const Arrived = Schema.Struct({ text: Schema.String, at: Schema.Number })
+type Arrived = typeof Arrived.Type
+
+/** The queue a streamed page's first script made (`lateQueueScript`): the late
+ * entries as they arrived, whether the response has ended, and who listens. The
+ * script's own object on `window`, which it goes on writing: checked as it is, with
+ * `Schema.is`, never decoded into a copy. */
+const LateQueue = Schema.Struct({
+  items: Schema.mutable(Schema.Array(Arrived)),
+  ended: Schema.Boolean,
+  listeners: Schema.mutable(Schema.Array(
+    Schema.declare((u): u is (arrived: Arrived | null) => void => Predicate.isFunction(u)),
+  )),
+})
+const isLateQueue = Schema.is(LateQueue)
+
+/** The queue of the document's own window, if a streamed page left one there. */
+const lateQueueIn = (document: Document): Option.Option<typeof LateQueue.Type> =>
+  Option.fromNullishOr(document.defaultView).pipe(
+    Option.map((window): unknown => Reflect.get(window, LATE_QUEUE)),
+    Option.filter(isLateQueue),
+  )
+
+/**
+ * The late entries of a streamed page: what its queue holds already, then each as it
+ * arrives, until the response has ended (or was cut: the document's end says so). One
+ * that does not decode is left out. Without a queue, none.
+ */
+const lateEntriesIn = (document: Document): Stream.Stream<ReceivedLate> => Stream.callback<Arrived>((queue) =>
+  Option.match(lateQueueIn(document), {
+    onNone: () => Effect.sync(() => Queue.endUnsafe(queue)),
+    onSome: (late) =>
+      Effect.gen(function*() {
+        // The queue's script calls it with each entry as it arrives, and with null at the end.
+        const listener = (arrived: Arrived | null) =>
+          void Option.match(Option.fromNullishOr(arrived), {
+            onNone: () => Queue.endUnsafe(queue),
+            onSome: (arrived) => Queue.offerUnsafe(queue, arrived),
+          })
+        yield* Effect.acquireRelease(
+          Effect.sync(() => late.listeners.push(listener)),
+          () => Effect.sync(() => late.listeners.splice(late.listeners.indexOf(listener), 1)),
+        )
+        for (const text of late.items) Queue.offerUnsafe(queue, text)
+        // Ended before anyone listened: said now.
+        for (const _ of Option.toArray(Option.liftPredicate(late, (queued) => queued.ended))) Queue.endUnsafe(queue)
+      }),
+  })
+).pipe(
+  Stream.flatMap(({ text, at }) =>
+    Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(LateEntry))(text), {
+      onNone: () => Stream.empty,
+      onSome: (entry) => Stream.fromEffect(Effect.map(arrivedAt(document, Option.some(at)), (receivedAt) => ({ ...entry, receivedAt: Option.getOrUndefined(receivedAt) }))),
+    })
+  ),
+)
+
+/**
+ * When something arrived, by the router's clock, from when it arrived on the page's
+ * own monotonic clock (`performance.now()`): the time passed since is the page's
+ * alone to measure, so no clock of the server's comes into it. None without one.
+ */
+const arrivedAt = (document: Document, at: Option.Option<number>): Effect.Effect<Option.Option<number>> =>
+  Effect.map(Clock.currentTimeMillis, (now) =>
+    Option.flatMap(Option.fromNullishOr(document.defaultView?.performance), (performance) =>
+      Option.map(at, (at) => now - Math.max(0, performance.now() - at))))
+
+/** Arrival on the page's monotonic clock, including time before hydration. */
+const responseStarted = (document: Document): Option.Option<number> =>
+  Option.fromNullishOr(document.defaultView?.performance).pipe(
+    Option.flatMap((performance) => Arr.head(performance.getEntriesByType?.("navigation") ?? [])),
+    Option.filter(Predicate.hasProperty("responseStart")),
+    Option.map((entry) => entry.responseStart),
+    Option.filter(Predicate.isNumber),
+  )
+
+/** A cache hit may precede responseStart by the document's entire residence
+ * time. Both timestamps include the wait to hydrate, so never add them. */
+const earliest = Option.makeReducer(Num.ReducerMin)
+const lifetimeStart = (document: Document, payload: DocumentPayload) =>
+  Effect.map(arrivedAt(document, responseStarted(document)), arrival =>
+    earliest.combine(arrival, Option.fromUndefinedOr(payload.sentAt)))
+
+/** The script a server's render left its payload in, if the app says there was one:
+ * `true` is the default id. */
+export const payloadId: (hydrate: boolean | string | undefined) => Option.Option<string> = Match.type<boolean | string | undefined>().pipe(
+  Match.when(true, () => Option.some(PAYLOAD_ID)),
+  Match.when(Match.string, (id) => Option.some(id)),
+  Match.orElse(() => Option.none()),
+)
+
+/** The payload a server's render left in the document, if it decodes and is of this address. */
+const payloadIn = (document: Document, address: URL, id: string, warnOnInvalid = false): Option.Option<DocumentPayload> =>
+  Option.fromNullishOr(document.getElementById(id)?.textContent).pipe(
+    Option.flatMap((raw) =>
+      Result.match(Schema.decodeUnknownResult(Schema.fromJsonString(DocumentPayload))(raw), {
+        onSuccess: Option.some,
+        onFailure: (issue) => {
+          if (warnOnInvalid) console.warn(`[router] Ignored invalid SSR payload in #${id}:`, issue.message)
+          return Option.none()
+        },
+      })),
+    Option.filter((payload) => payload.href.split("#")[0] === address.pathname + address.search),
+  )
+
+/** An async client bundle can run before the parser has finished the payload's text node. */
+export const initialPayload = (document: Document, address: () => URL, id: string, root: string | HTMLElement) =>
+  Effect.callback<Option.Option<DocumentPayload>>((resume) => {
+    const available = (warnOnInvalid = false) => payloadIn(document, address(), id, warnOnInvalid)
+    const first = available(document.readyState !== "loading")
+    const hasRoot = () => typeof root !== "string" || document.querySelector(root) !== null
+    if (document.readyState !== "loading" || (Option.isSome(first) && hasRoot())) {
+      resume(Effect.succeed(first))
+      return
+    }
+    const Observer = document.defaultView?.MutationObserver
+    const observer = Observer && new Observer(() => {
+      const next = available(false)
+      if (Option.isSome(next) && hasRoot()) finish(next)
+    })
+    const done = () => finish(available(true))
+    const cleanup = () => {
+      observer?.disconnect()
+      document.removeEventListener("DOMContentLoaded", done)
+    }
+    const finish = (payload: Option.Option<DocumentPayload>) => {
+      cleanup()
+      resume(Effect.succeed(payload))
+    }
+    observer?.observe(document, { subtree: true, childList: true, characterData: true })
+    document.addEventListener("DOMContentLoaded", done, { once: true })
+    return Effect.sync(cleanup)
+  })
+
+/** The renders of each document whose one-shot answers a router has taken. */
+const takenRenders = new WeakMap<Document, Set<string>>()
+
+/** Only the first router of this session and render can consume a one-shot
+ * answer. Claim before subscribing, even if all resources are still pending. */
+const claimRender = (document: Document, payload: ServerPayload, identity: string) => {
+  if (payload.identity !== identity || (!payload.initialData?.some(datum => !datum.storable) && !payload.pending.length)) return false
+  const taken = takenRenders.get(document) ?? new Set<string>()
+  if (taken.has(payload.render)) return false
+  takenRenders.set(document, taken)
+  taken.add(payload.render)
+  return true
+}
+
+/** What the router is handed of a server's render: the entries it shipped go in the
+ * store before the first screen is decided, and its one-shot answers, if this router
+ * took them, answer that screen. Nothing, with no payload. */
+export const hydration = (document: Document, payload: Option.Option<DocumentPayload>, identity: string) =>
+  Option.match(payload, {
+    onNone: () => Effect.succeed({}),
+    onSome: (shipped) =>
+      Effect.map(lifetimeStart(document, shipped), (receivedAt) => {
+        const { entries, identity: rendered, pending, render } = shipped
+        const claimed = claimRender(document, shipped, identity)
+        const initialData = (shipped.initialData ?? []).filter(datum => claimed || datum.storable)
+        // A second mount must not wait until EOF for an answer already consumed.
+        const late = lateEntriesIn(document).pipe(Stream.map((item): ReceivedLate =>
+          !claimed && item.entry.result._tag === "Once"
+            ? { ...item, entry: { ...item.entry, result: { _tag: "Omitted", reason: "no-store" } } }
+            : item))
+        return {
+          hydrate: {
+            identity: rendered, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late,
+            ...Arr.match(initialData, { onEmpty: () => ({}), onNonEmpty: (initialData) => ({ initialData }) }),
+          },
+        }
+      }),
+  })

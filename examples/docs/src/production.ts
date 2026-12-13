@@ -1,0 +1,535 @@
+import type { Article } from "./article-model"
+
+const clientEntry = (http: boolean) => `import { NavigationUnsupported, start } from "@adeptus/core/web"
+import { app } from "./app"${http ? '\nimport { Title, titleEndpoint } from "./title"' : ""}
+
+const mounted = start(app, {
+  root: "#view",
+  hydrate: true,${http ? "\n  provide: Title.toLayer(titleEndpoint.fetch)," : ""}
+})
+
+mounted.catch((error: unknown) => {
+  if (!(error instanceof NavigationUnsupported)) console.error(error)
+})
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() =>
+    mounted.then(running => running.dispose(), () => undefined)
+  )
+}`
+
+const serverEntry = (http: boolean) => `import { Effect, Layer } from "effect"
+import { Session } from "@adeptus/core"
+import * as Templates from "@adeptus/core/renderer/template"
+import { DocumentShell, ServerRouter } from "@adeptus/core/server"
+import { app } from "./app"${
+  http
+    ? `
+import { HttpRouter } from "effect/http"
+import { mount, queryRoute } from "@adeptus/core/server/http"
+import { Title, titleEndpoint } from "./title"
+
+const reads = Title.toLayer(() => Effect.succeed("Trail notes"))
+const routes = queryRoute(titleEndpoint).pipe(HttpRouter.provideRequest(reads))
+export const { handleRequest, dispose } = mount(
+  "/_data",
+  HttpRouter.toWebHandler(routes),
+)
+`
+    : "\n"
+}
+const handle = ServerRouter.handler(app, {
+  scriptNonce: import.meta.env.PROD,${http ? "\n  requestLayer: () => reads," : ""}
+})
+
+export function render(request: Request, template: string) {
+  const services = Layer.mergeAll(
+    Session.anonymous,
+    DocumentShell.layer(template),
+    Templates.layer,
+  )
+  return Effect.runPromise(handle(request).pipe(Effect.provide(services)))
+}`
+
+export const production: ReadonlyArray<Article> = [
+  {
+    slug: "server-rendering",
+    title: "Server rendering",
+    summary:
+      "Send complete HTML on the first request, stream a slower trail report as it finishes, and hand off seamlessly to browser navigation.",
+    group: "Server and HTTP",
+    sections: [
+      {
+        id: "make-data-serializable",
+        title: "Choose what goes in the first response",
+        body: "The [Quick start](/docs/quick-start) already renders on the server. Use a fresh copy to try streaming a slower query. We’ll replace its pages with `/` and `/map`. The home page needs a title before it can paint, so we declare a `Title` query and attach it to the route.\n\nKeep one security rule in mind: anything encoded by a query's success or error schema gets serialized into the HTML for hydration—even fields your template never renders.",
+        file: "src/title.ts",
+        code: `import { Effect, Schema } from "effect"
+import { Query } from "@adeptus/core"
+
+export const Title = Query.define("trails/Title", {
+  success: Schema.String,
+  fetch: () => Effect.succeed("Trail notes"),
+})`,
+      },
+      {
+        id: "stream-a-resource",
+        subsection: true,
+        title: "Stream the trail report",
+        body: "Now add a slower `Report` query under `resources`. Because it's a resource rather than the primary `query`, the server flushes the heading and map link right away and streams the report a second later once it resolves.",
+        table: {
+          headers: ["Delivery mode", "How the server and browser handle it"],
+          rows: [
+            ["`\"auto\"` (default)", "Streams on the server and hydrates in the browser; if the response says `no-store`, the browser fetches its own copy."],
+            ["`\"client\"`", "Skips the server read entirely and loads the resource in the browser."],
+            ["`\"hydrate-no-store\"`", "Embeds a `no-store` answer in the initial private HTML for the first render without saving it in cache or history."],
+          ],
+        },
+        callout: {
+          kind: "warning",
+          body: 'Only use `delivery: "hydrate-no-store"` when every field in the encoded schema is safe to embed in the private HTML response.',
+        },
+        file: "src/app.ts",
+        code: `import { Effect, Schema } from "effect"
+import { Query, Route, Router } from "@adeptus/core"
+import { Page, WebRouter } from "@adeptus/core/web"
+import { Title } from "./title"
+
+const Report = Query.define("trails/Report", {
+  success: Schema.String,
+  fetch: () => Effect.succeed("Bridge open").pipe(Effect.delay("1 second")),
+})
+
+const home = Route.define({
+  query: () => Route.query(Title, {}),
+  resources: () => ({ report: Route.query(Report, {}) }),
+})
+const map = Route.define({})
+const tree = Route.tree([
+  { path: "/", route: home },
+  { path: "/map", route: map },
+])
+class Trails extends Router.Service<Trails>()("trails/Router", tree) {}
+
+const notes = Page.template(home, (page, ui) =>
+  ui.el("article", {},
+    ui.el("h1", {}, page.data),
+    ui.el("a", { href: tree.href(map) }, "Open map"),
+    ui.stream(page.resources.report, {
+      loading: () => ui.el("p", { role: "status" }, "Checking trail…"),
+      ready: report => ui.el("p", {}, report),
+      error: () => ui.el("p", { role: "alert" }, "Report unavailable"),
+    }),
+  )
+)
+
+const trailMap = Page.template(map, (_, { el }) =>
+  el("article", {},
+    el("h1", {}, "Trail map"),
+    el("a", { href: tree.href(home) }, "Back to notes"),
+  )
+)
+
+export const app = WebRouter.define({
+  router: Trails,
+  pages: {
+    "/": { views: { ready: notes } },
+    "/map": { views: { ready: trailMap } },
+  },
+})`,
+      },
+      {
+        id: "public-effect-loader",
+        subsection: true,
+        title: "Check every matched layout",
+        body: "For a branch to render on the server, every matched layout and page needs either a `query`, no loader at all, or a plain `load` function opted into SSR with both `ssr: true` and `dataSchema` (plus `errorSchema` if you want typed failures hydrated too). If any level is missing a public schema—or uses a redacted codec—Adeptus hands that branch off to the browser instead. Guards still run on the server either way, and redirects return HTTP 302.",
+      },
+      {
+        id: "mark-the-document",
+        title: "Connect the document and the app",
+        body: "The generated document and entries already support streaming. To try them, [inspect the response](/docs/server-rendering#watch-the-stream) now. The next three sections show how to customize them for the Effect HTTP tutorial.\n\nCreate `index.html` with one `<!--router-view-->` inside the outlet and one `<!--router-tail-->` after it. The first slot receives HTML and the second receives hydration data and streaming patches. Point the async script at `/src/entry.client.ts` for the custom browser entry below. To keep the generated entry, use `/__adeptus/client.js` instead.",
+        file: "index.html",
+        code: `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Trail notes</title>
+  </head>
+  <body>
+    <main id="view" tabindex="-1"><!--router-view--></main>
+    <script type="module" async src="/src/entry.client.ts"></script>
+    <!--router-tail-->
+  </body>
+</html>`,
+      },
+      {
+        id: "handle-a-request",
+        subsection: true,
+        title: "Render a request",
+        body: "Create `src/entry.server.ts`. Each incoming request gets its own isolated router and store. For a public site, `Session.anonymous` is all you need alongside `DocumentShell.layer` and `Templates.layer`. In an authenticated app, supply the user's session and request-scoped services via `requestLayer`—Adeptus keeps that layer alive until the streamed body finishes.",
+        file: "src/entry.server.ts",
+        code: serverEntry(false),
+      },
+      {
+        id: "hydrate-the-client",
+        subsection: true,
+        title: "Hydrate the existing document",
+        body: "Pass `hydrate: true` in `src/entry.client.ts` so the browser adopts the server's HTML and query answers instead of starting from scratch. If a visitor's browser doesn't support the Navigation API, we ignore `NavigationUnsupported` quietly—ordinary links still load full server-rendered pages.",
+        file: "src/entry.client.ts",
+        code: clientEntry(false),
+      },
+      {
+        id: "serve-locally",
+        title: "Pick up custom entries",
+        body: "Keep `adeptus()` in the starter’s `vite.config.ts` and restart Vite. The plugin detects your custom files and still builds both entries together. On production builds it adds the `__ROUTER_NONCE__` placeholder that pairs with `scriptNonce` on the server.\n\nIf you already own a separate client and server build pipeline, the lower-level config below uses `routerPlugin()` just for dev and preview. With this alternative, build each side explicitly using `vp build` and `vp build --ssr src/entry.server.ts`.",
+        file: "vite.config.ts · separate builds only",
+        code: `import { defineConfig } from "vite-plus"
+import { routerPlugin } from "@adeptus/core/vite"
+
+export default defineConfig(({ command, isSsrBuild }) => ({
+  html: { cspNonce: command === "build" ? "__ROUTER_NONCE__" : undefined },
+  build: { outDir: isSsrBuild ? "dist/server" : "dist/client" },
+  plugins: [routerPlugin()],
+}))`,
+      },
+      {
+        id: "watch-the-stream",
+        subsection: true,
+        title: "Inspect the first and last bytes",
+        body: "Start the dev server and stream the raw HTML with `curl -NsS` in a second terminal. You'll see “Trail notes” and “Checking trail…” arrive immediately, followed a second later by the streamed patch containing “Bridge open”. Essential content works even with JavaScript disabled, while late patches need scripting to swap into the DOM. If a resource takes longer than `streamTimeout` (60 seconds by default), the stream closes and the browser fetches it on its own.",
+        file: "Terminal",
+        code: `npm exec -- vp dev --port 5174 --strictPort
+
+curl -NsS http://localhost:5174/`,
+      },
+    ],
+  },
+  {
+    slug: "http",
+    title: "Effect HTTP",
+    summary:
+      "Share one typed query contract between SSR and browser navigation while keeping your database code strictly on the server.",
+    group: "Server and HTTP",
+    sections: [
+      {
+        id: "share-a-contract",
+        title: "Share the query contract",
+        body: "Start from the two-page app in [Server rendering](/docs/server-rendering)—you won't even need to touch `src/app.ts`. Switching `Title` from `Query.define` to `Query.Service` splits the *contract* (what arguments it takes and what it returns) from the *implementation* (how the server reads it). `Query.endpoint` then gives the browser a same-origin URL and typed fetcher.",
+        file: "src/title.ts",
+        code: `import { Schema } from "effect"
+import { Query } from "@adeptus/core"
+
+export class Title extends Query.Service<Title>()("trails/Title", {
+  success: Schema.String,
+  error: Schema.String,
+}) {}
+
+export const titleEndpoint = Query.endpoint(Title, {
+  path: "/_data/title",
+  onTransportError: () => "Could not read the trail title",
+})`,
+      },
+      {
+        id: "mount-the-query",
+        subsection: true,
+        title: "Mount a read on the server",
+        body: "In `src/entry.server.ts`, provide the real implementation in `reads` (swap the hardcoded string for a database call when you're ready). During SSR, the router invokes `reads` directly in-process. When a visitor navigates later in the browser, `queryRoute` answers the same query over HTTP. Mounting on `/_data` leaves unrelated paths untouched so document requests keep flowing to `render`.",
+        file: "src/entry.server.ts",
+        code: serverEntry(true),
+      },
+      {
+        id: "connect-the-browser",
+        subsection: true,
+        title: "Supply the browser implementation",
+        body: "On the client, wire `Title` to `titleEndpoint.fetch`. It serializes query arguments into the `args` search parameter, sends same-origin credentials, and decodes the response against your schema.",
+        callout: {
+          kind: "warning",
+          body: "Always authorize private reads inside your server handler—a route guard only protects page navigation and cannot stop someone from calling `/_data/...` directly. Never pass secrets in query arguments.",
+        },
+        file: "src/entry.client.ts",
+        code: clientEntry(true),
+      },
+      {
+        id: "verify-the-endpoint",
+        title: "Check the request boundary",
+        body: "Restart the dev server on port 5174 and probe the endpoint with `curl`. A valid call returns the JSON string `\"Trail notes\"`, missing `args` returns HTTP 400, and an unknown path under `/_data` returns 404. Then open `/map` in your browser, open the Network panel, and click **Back to notes** to watch the client fetch `/_data/title` on demand.",
+        file: "Terminal",
+        code: `curl -i 'http://localhost:5174/_data/title?args=%7B%7D'
+curl -i http://localhost:5174/_data/title
+curl -i http://localhost:5174/_data/missing`,
+      },
+      {
+        id: "endpoint-errors",
+        subsection: true,
+        title: "Map failures and paths explicitly",
+        body: "Endpoint paths must be static and same-origin. By default `routerPlugin()` reserves `/api` and `/_data` before checking static files (passing `apiPrefixes` replaces those defaults). A declared query error returns HTTP 422 unless you customize it with `queryRoute`'s `status` option, while network or decode errors go through `onTransportError`. Query endpoints accept `GET` and `HEAD` only—handle writes through [server actions](/docs/actions#bind-native-post).",
+      },
+      {
+        id: "existing-api",
+        title: "Connect an existing HttpApi",
+        body: 'Already have a generated Effect `HttpApi` client? Use `fromHttpApi` from `@adeptus/core/http` inside your query fetcher with `responseMode: "decoded-and-response"`—it automatically forwards request cancellation and lets Adeptus inspect HTTP cache headers under `freshness: "http"`. For raw `FetchHttpClient` calls, wrap them with `withFetchOptions(ctx, call)` and pass headers to `ctx.respond(new Headers(response.headers))`.',
+      },
+    ],
+  },
+  {
+    slug: "sessions",
+    title: "Sessions and config",
+    summary:
+      "Pass a public session identity from the server to the browser so switching accounts never leaks the previous user's cached data.",
+    group: "Server and HTTP",
+    sections: [
+      {
+        id: "public-settings",
+        title: "Configure a signed-in app",
+        body: "Start from a fresh copy of the [server-rendered trail app](/docs/server-rendering) and add a `PublicConfig.Service` for any non-sensitive settings the browser needs on boot—here, a display unit (`km` or `mi`) and an opaque account identifier.\n\nEverything in `PublicConfig` is readable by client JavaScript, so keep session cookies, tokens, and private account details strictly on the server.",
+        file: "src/config.ts",
+        code: `import { Schema } from "effect"
+import { PublicConfig } from "@adeptus/core/web"
+
+export class TrailConfig extends PublicConfig.Service<TrailConfig>()(
+  "trails/Config",
+  Schema.Struct({
+    identity: Schema.String,
+    units: Schema.Literals(["km", "mi"]),
+  }),
+) {}`,
+      },
+      {
+        id: "request-session",
+        subsection: true,
+        title: "Set identity for one request",
+        body: "In `src/entry.server.ts`, encode the config into the document and pass `Session.fixed(identity)` in `requestLayer` so the server tags its rendered data with the right account. In production, derive `identity` from your authenticated request (and include the tenant ID in multi-tenant apps), while still enforcing real authorization inside your backend queries and writes.",
+        file: "src/entry.server.ts",
+        code: `import { Effect, Layer } from "effect"
+import { Session } from "@adeptus/core"
+import { DocumentShell, ServerRouter } from "@adeptus/core/server"
+import * as Templates from "@adeptus/core/renderer/template"
+import { app } from "./app"
+import { TrailConfig } from "./config"
+
+export function render(request: Request, template: string) {
+  const identity = "demo/traveler"
+  const handle = ServerRouter.handler(app, {
+    scriptNonce: import.meta.env.PROD,
+    config: TrailConfig.encode({ identity, units: "km" }),
+    requestLayer: () => Layer.merge(Session.fixed(identity), Templates.layer),
+  })
+  return Effect.runPromise(
+    handle(request).pipe(Effect.provide(DocumentShell.layer(template))),
+    { signal: request.signal },
+  )
+}`,
+      },
+      {
+        id: "browser-session",
+        subsection: true,
+        title: "Follow account changes",
+        body: "Read `TrailConfig` before calling `start` so the browser boots with the exact same identity the server rendered (use an empty string for an anonymous visitor). Call `changeAccount` after your backend confirms a sign-in, sign-out, or workspace switch.\n\nUpdating the ref interrupts in-flight requests and partitions cached queries and history entries by identity—it's a client-side cache boundary, not an auth mechanism. A full page reload always starts fresh from whatever identity the server sends.",
+        file: "src/entry.client.ts",
+        code: `import { Effect, SubscriptionRef } from "effect"
+import { Session } from "@adeptus/core"
+import { PublicConfig, start } from "@adeptus/core/web"
+import { app } from "./app"
+import { TrailConfig } from "./config"
+
+const config = Effect.runSync(PublicConfig.read(TrailConfig))
+document.documentElement.dataset.units = config.units
+const current = Effect.runSync(SubscriptionRef.make(config.identity))
+
+const running = await start(app, {
+  root: "#view",
+  hydrate: true,
+  session: Session.fromRef(current),
+})
+
+export const changeAccount = (identity: string) =>
+  Effect.runPromise(SubscriptionRef.set(current, identity))
+
+if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
+      },
+      {
+        id: "verify-the-boundary",
+        title: "Check the boundary",
+        body: 'Run `npm run dev` and inspect the `<html>` element: you should see `data-units="km"`. Change `units` to `"mi"` in `entry.server.ts`, reload, and confirm it updates. If the embedded payload is missing or corrupted, `PublicConfig.read` fails cleanly with `InvalidPublicConfig` (in unit tests, supply values directly with `TrailConfig.layer`).\n\nFor a complete two-account test covering denied reads, form validation, and late responses arriving after an account switch, see `scripts/adoption-pilot/pilot.test.ts` (run via `npm run qa:package`).',
+      },
+    ],
+  },
+  {
+    slug: "deployment",
+    title: "Build and deploy",
+    summary:
+      "Compile both halves of an SSR app, serve them on Node, or prerender static HTML when your pages don't need a runtime server.",
+    group: "Development",
+    sections: [
+      {
+        id: "build-both-entries",
+        title: "Build the browser and server entries",
+        body: "The [starter](/docs/quick-start) builds browser assets in `dist/client` and the server entry and Node launcher in `dist/server` with one command. Run the built app and open `http://127.0.0.1:3000/trails/Calima` directly. If you followed [Server rendering](/docs/server-rendering), try `/map` instead. Follow a link and use Back to check browser navigation.",
+        file: "Terminal",
+        code: `npm run typecheck
+npm run build
+npm start`,
+      },
+      {
+        id: "host-node",
+        subsection: true,
+        title: "Serve the built app on Node",
+        body: "`npm start` runs `node dist/server/start.mjs`. Ship both build directories with `package.json` and installed runtime dependencies. Set `HOST` and `PORT` for the listener and `ORIGIN` to your public origin behind a proxy. The default listener is `127.0.0.1:3000`. Keep the raw HTML shell and server code private.\n\nIf you already maintain a custom Node host, this optional example shows how to dispatch requests manually and limit assets to built JS and CSS files. This version imports `@adeptus/core/vite` and needs Vite installed.",
+        file: "server.mjs · optional custom host",
+        code: `import { readdir, readFile } from "node:fs/promises"
+import { createServer } from "node:http"
+import { dispatch, requestOf, send } from "@adeptus/core/vite"
+import * as entry from "./dist/server/entry.server.js"
+
+const shell = await readFile("dist/client/index.html", "utf8")
+const assets = new Map()
+for (const file of await readdir("dist/client/assets")) {
+  if (!file.endsWith(".js") && !file.endsWith(".css")) continue
+  const type = file.endsWith(".js") ? "text/javascript" : "text/css"
+  const bytes = await readFile("dist/client/assets/" + file)
+  assets.set("/assets/" + file, () =>
+    new Response(bytes, { headers: { "content-type": type } }))
+}
+
+const port = Number(process.env.PORT ?? 3000)
+const origin = new URL(process.env.ORIGIN ?? "http://localhost:" + port).origin
+const server = createServer(async (incoming, outgoing) => {
+  try {
+    const url = new URL(incoming.url ?? "/", origin)
+    if (url.origin !== origin) return outgoing.writeHead(400).end()
+    const request = requestOf(incoming, outgoing, url)
+    const asset = assets.get(url.pathname)
+    const response = asset && ["GET", "HEAD"].includes(request.method)
+      ? asset()
+      : await dispatch(request, entry, async () => shell)
+    await send(response, outgoing, request.signal)
+  } catch (error) {
+    if (outgoing.destroyed) return
+    console.error(error)
+    if (outgoing.headersSent) return outgoing.destroy()
+    outgoing.writeHead(500).end("Internal Server Error")
+  }
+})
+
+server.listen(port)
+process.once("SIGTERM", () => server.close(() => entry.dispose?.()))`,
+      },
+      {
+        id: "release",
+        subsection: true,
+        title: "Check a release locally",
+        body: "With `npm start` running, check the starter’s root, detail page, and missing route. Expect status codes 200, 200, and 404. For the streaming example use `/map` in place of `/trails/Calima`. Check that any reverse proxy preserves status codes and streams the response without buffering.",
+        file: "Terminal",
+        code: `curl -iN http://127.0.0.1:3000/
+curl -i http://127.0.0.1:3000/trails/Calima
+curl -i http://127.0.0.1:3000/missing`,
+      },
+      {
+        id: "static-hosts",
+        title: "Publish static documents",
+        body: "For a known set of public pages, set `output: \"static\"` in the [starter config](/docs/quick-start#add-an-outlet), run `npm run build`, and publish `dist/`. List the actual URLs for dynamic paths. Static HTML ships without client JavaScript by default. Set `hydrate: true` for browser interactions. Dynamic sessions, actions, per-request nonces, and HTTP endpoints need a live runtime.\n\nFor a custom pipeline, see `examples/docs/prerender.mjs`. This site calls `render` for each path, checks HTTP status, and writes the HTML files alongside a `404.html`. From the repo root you can run `npm run build:docs` followed by `npm run preview:docs`.",
+        file: "vite.config.ts · plugins",
+        code: `plugins: [adeptus({
+  output: "static",
+  prerender: ["/", "/trails/Calima"],
+})],`,
+      },
+      {
+        id: "spa",
+        title: "Choose a browser-only build",
+        body: "In the starter use `adeptus({ output: \"spa\" })` and publish `dist/` with a fallback to `index.html` for document paths. Route API paths and static assets before your SPA fallback. If you maintain your own browser entry, call `start` without `hydrate`. With a custom build pipeline, `routerPlugin({ ssr: false })` can still serve local API routes during development.",
+      },
+    ],
+  },
+  {
+    slug: "testing",
+    title: "Testing and debugging",
+    summary:
+      "Test route matching in milliseconds, assert against real streamed HTML in memory, and track down startup or streaming bugs quickly.",
+    group: "Development",
+    sections: [
+      {
+        id: "test-urls",
+        title: "Test URLs without loading data",
+        body: "Using the app from [Server rendering](/docs/server-rendering), create a `test/` folder and start by testing your route tree directly. `app.tree.match` decodes paths and search schemas without touching guards or loaders, and running it with `Effect.runPromise` works for async codecs too. When a route has typed params or search fields, add a test for bad input and assert `Invalid`.",
+        file: "test/routes.test.ts",
+        code: `import { Effect } from "effect"
+import { expect, test } from "vite-plus/test"
+import { app } from "../src/app"
+
+const match = (path: string) =>
+  Effect.runPromise(app.tree.match(new URL(path, "https://trails.test")))
+
+test("the map has a direct URL", async () => {
+  expect(await match("/map")).toMatchObject({
+    _tag: "Matched",
+    routeId: "map",
+  })
+  expect(await match("/unknown")).toMatchObject({ _tag: "NotFound" })
+})`,
+      },
+      {
+        id: "test-ssr",
+        title: "Check the actual HTML response",
+        body: "Because `render` takes a standard Web `Request` and returns a `Response`, you can test full SSR and streaming in memory without binding a port. Reading `response.text()` waits for the whole stream so you can assert that the initial heading arrived before the delayed report. If a test only checks the status code, always cancel `response.body` so per-request services clean up immediately.",
+        file: "test/render.test.ts",
+        code: `import { readFile } from "node:fs/promises"
+import { expect, test } from "vite-plus/test"
+import { render } from "../src/entry.server"
+
+const shell = await readFile("index.html", "utf8")
+const request = (path: string) => new Request("https://trails.test" + path)
+
+test("the heading precedes the streamed report", async () => {
+  const response = await render(request("/"), shell)
+  expect(response.status).toBe(200)
+  const html = await response.text()
+  expect(html).toContain("<h1>Trail notes</h1>")
+  expect(html).toContain("Checking trail…")
+  expect(html.indexOf("Bridge open")).toBeGreaterThan(
+    html.indexOf("Checking trail…")
+  )
+})
+
+test("unknown paths send a real 404", async () => {
+  const response = await render(request("/unknown"), shell)
+  await response.body?.cancel()
+  expect(response.status).toBe(404)
+})`,
+      },
+      {
+        id: "run-tests",
+        subsection: true,
+        title: "Run the checks",
+        body: "Add `test` and `vite.config.ts` to `include` in `tsconfig.json`, then run the type check and test suite from your app root. Remember that `response.text()` checks ordering in the finished HTML—use `curl -NsS` from [Server rendering](/docs/server-rendering#watch-the-stream) to verify your host actually flushes the first chunk early.",
+        file: "Terminal",
+        code: `npm exec -- tsc --noEmit
+npm exec -- vp test run`,
+      },
+      {
+        id: "check-hydration",
+        title: "Check the app in a browser",
+        body: "A quick smoke test catches most integration issues: disable JavaScript, load `/map`, and verify the heading and link work on their own. Re-enable JavaScript, reload, click **Back to notes**, and press your browser's Back button—client navigation should keep the same document without a reload. If you wired up [Effect HTTP](/docs/http), check the Network panel to confirm client clicks fetch `/_data/title` while direct visits embed it in the HTML.",
+      },
+      {
+        id: "diagnose-startup",
+        subsection: true,
+        title: "Diagnose an empty outlet",
+        body: "If the page mounts blank, the error tag usually points straight to the cause:",
+        list: [
+          "`RootNotFound`: the selector passed to `start` doesn't match any element in `index.html`.",
+          "`InvalidShell`: `index.html` is missing `<!--router-view-->` or `<!--router-tail-->`, or they're out of order.",
+          "`InvalidPages`: a route ID in `Route.tree` doesn't match the keys in `WebRouter.define({ pages })`.",
+          "**404 on refresh in production**: your static host or proxy isn't forwarding direct document URLs to the renderer.",
+        ],
+      },
+      {
+        id: "diagnose-streaming",
+        subsection: true,
+        title: "Diagnose a stalled report",
+        body: "Start by inspecting the raw HTTP response with `curl -NsS`. If nothing arrives until the slow resource finishes, a proxy or host is buffering the whole body before flushing. If the patch *does* arrive in the HTML but the page stays in its loading state, open the browser console for blocked inline scripts (check that the CSP nonce header matches the `<script nonce=...>` tags) and verify that your client and server bundles came from the same build.",
+      },
+    ],
+  },
+]

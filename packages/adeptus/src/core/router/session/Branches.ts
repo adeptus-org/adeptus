@@ -1,0 +1,204 @@
+import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, MutableRef, Option, Ref, Scope } from "effect"
+import type { NavigationId } from "../../Ids"
+import { authorize, buildLevel, runAtLevel } from "../../route/Branch"
+import type { BranchMatch, BranchOutcome, Stopped } from "../../route/Branch"
+import * as BranchRecording from "./BranchRecording"
+import { address } from "../reads/Addresses"
+import { EngineConfig } from "../Config"
+import { Lifetimes } from "./Generations"
+import { Owners } from "./Owners"
+import { ScreenState } from "../screen/Screens"
+import { layoutsOf } from "../screen/State"
+import { pageOf } from "../screen/Parts"
+import type { MountedProvider } from "../../route/BranchSpec"
+import type { Found } from "../screen/State"
+import { ProviderKey, Providers, type Lease } from "./Providers"
+
+/** Where a level's services live: one scope per level, under its parents',
+ * held by every attempt, display, action and load that uses it. */
+export const make = Effect.fnUntraced(function*<Services>(
+  /** The app's services: what a branch's first guards start from. The one input that
+   * is not a service: it is typed by the app's tree. */
+  services: Context.Context<Services>,
+) {
+  const { acquire, borrow, retain } = yield* Providers
+  const { server } = yield* EngineConfig
+  const initialLevels = Option.map(server, render => render.given)
+  const { now, shown } = yield* ScreenState
+  const { generation } = yield* Lifetimes
+  const { liveOwner } = yield* Owners
+  const recording = yield* BranchRecording.make
+  // Only levels that passed are visible to loads and commits. RcMap owns the
+  // leases. This index only relates each match to what its Layer supplied.
+  interface Level {
+    readonly context: Context.Context<Services>
+    readonly leases: ReadonlyArray<Lease>
+  }
+  const levels = new WeakMap<BranchMatch, Level>()
+  const servicesFor = (at: Found) => levels.get(at)?.context ?? services
+  const branchesOf = (at: BranchMatch) => levels.get(at)?.leases ?? []
+  const isOpen = (at: BranchMatch) => levels.has(at)
+  /** A shared load owns its own abort signal and scope, and borrows its branch. */
+  const runLoad = (at: Found, load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>) =>
+    Effect.scoped(runAtLevel(servicesFor(at), Effect.flatMap(Effect.abortSignal, load)))
+
+  /** Actions can borrow only a displayed instance. Off-screen submissions
+   * have a private scope even if another action has the same address. */
+  const displayed = (at: Found, parents: ReadonlyArray<Lease>) => {
+    const screen = now().screen
+    const parts = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
+    return Arr.findFirst(parts, part => liveOwner(part).pipe(
+      Option.filter(owner => owner.found.route === at.route && Equal.equals(part.params, at.params)),
+      Option.flatMap(owner => Option.fromUndefinedOr(levels.get(owner.found))),
+      Option.filter(({ leases }) =>
+        leases.length === parents.length + 1 && parents.every((parent, index) => parent === leases[index])),
+      Option.flatMap(level => Option.map(Arr.last(level.leases), lease => ({ lease, level }))),
+    ))
+  }
+
+  const provide = (parent: Level, at: Found, provider: MountedProvider, owner: Scope.Scope) =>
+    Effect.gen(function*(): Effect.fn.Return<Level, Stopped, Scope.Scope> {
+      const key = new ProviderKey(owner, at, scope => Effect.gen(function*() {
+        yield* Scope.addFinalizer(scope, recording.closed(at.route.id))
+        return yield* recording.opening(at.route.id, parent.context,
+          buildLevel(at, parent.context, provider, scope))
+      }))
+      const lease = yield* acquire(key)
+      const context = Context.merge(parent.context, lease.local)
+      yield* Bool.match(lease.key === key, {
+        onTrue: () => Effect.void,
+        onFalse: () => recording.reused(at.route.id, parent.context, context),
+      })
+      return { context, leases: [...parent.leases, lease] }
+    })
+
+  const forNavigation = (parent: Level, at: Found, provider: MountedProvider) =>
+    provide(parent, at, provider, Option.match(Arr.last(parent.leases), {
+      onNone: () => generation().scope,
+      onSome: lease => lease.scope,
+    }))
+
+  const forAction = (parent: Level, at: Found, provider: MountedProvider) =>
+    Option.match(displayed(at, parent.leases), {
+      onSome: ({ lease, level }) => Effect.gen(function*() {
+        yield* retain(lease)
+        yield* recording.reused(at.route.id, parent.context, level.context)
+        return level
+      }),
+      onNone: () => Effect.flatMap(Effect.scope, scope => provide(parent, at, provider, scope)),
+    })
+
+  /** The guard runs before even looking up an existing provider. A request
+   * rendered on the server already authorized and acquired each level once. */
+  const open = Effect.fn("Route.openBranch")(function*(
+    install: typeof forNavigation,
+    branch: ReadonlyArray<Found>,
+    url: URL,
+    attempt: Scope.Scope,
+    initial: boolean,
+  ) {
+    const href = address(url)
+    const first = Option.filter(initialLevels, () => initial)
+    const step = (parent: Level, at: Found) => {
+      const provided = Option.flatMap(first, given => Option.fromUndefinedOr(given.get(at.route)))
+      const next = Option.match(provided, {
+        onSome: context => Effect.gen(function*() {
+          const merged = Context.merge(services, context)
+          yield* Option.match(at.route.guard, {
+            onNone: () => Effect.void,
+            onSome: () => recording.authorizedOnServer(at.route.id, href),
+          })
+          yield* Option.match(at.route.provides, {
+            onNone: () => Effect.void,
+            onSome: () => recording.reused(at.route.id, parent.context, merged),
+          })
+          return { context: merged, leases: parent.leases }
+        }),
+        onNone: () => Effect.gen(function*() {
+          yield* Option.match(at.route.guard, {
+            onNone: () => Effect.void,
+            onSome: guard => recording.checking(at.route.id, href, authorize(at, url, parent.context, guard)),
+          })
+          return yield* Option.match(at.route.provides, {
+            onNone: () => Effect.succeed(parent),
+            onSome: provider => install(parent, at, provider),
+          })
+        }),
+      })
+      return Effect.tap(next, level => Effect.sync(() => levels.set(at, level)))
+    }
+    return yield* Effect.reduce(branch, (): Level => ({ context: services, leases: [] }), step).pipe(
+      Effect.match({
+        onSuccess: ({ context }): BranchOutcome<Services> => ({ _tag: "Open", context }),
+        onFailure: stopped => stopped,
+      }),
+      Scope.provide(attempt),
+    )
+  })
+
+  const openBranch = (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) =>
+    open(forNavigation, branch, url, attempt, initial)
+  const openAction = (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope) =>
+    open(forAction, branch, url, attempt, false)
+
+  const closing = (scope: Option.Option<Scope.Closeable>, exit: Exit.Exit<unknown, unknown>) =>
+    Option.match(scope, { onNone: () => Effect.void, onSome: (scope) => Scope.close(scope, exit) })
+
+  // Acquire the next display's services before releasing the previous display.
+  // RcMap removes each resource when its last attempt, display, action or load ends.
+  const mountBranches = (leases: ReadonlyArray<Lease>, id: NavigationId) => Effect.uninterruptible(Effect.gen(function*() {
+    const owner = generation()
+    const next = yield* Arr.match(leases, {
+      onEmpty: () => Effect.succeedNone,
+      onNonEmpty: (leases) =>
+        Effect.gen(function*() {
+          const next = yield* Scope.fork(owner.scope, "sequential")
+          yield* borrow(leases).pipe(Scope.provide(next), Effect.onError((cause) => Scope.close(next, Exit.failCause(cause))))
+          return Option.some(next)
+        }),
+    })
+    const mine = generation() === owner && id === (yield* Ref.get(shown))
+    yield* Bool.match(mine, {
+      onFalse: () => closing(next, Exit.interrupt()),
+      onTrue: () => closing(MutableRef.getAndSet(owner.display, next), Exit.void),
+    })
+  }))
+
+  return { isOpen, servicesFor, runLoad, branchesOf, borrow, openBranch, openAction, mountBranches }
+})
+
+export type Branches<Services> = Effect.Success<ReturnType<typeof make<Services>>>
+
+/** Branch access as the navigations see it, apart from the app's services: whether
+ * it opens, where it leads instead or why it is refused, and the levels it mounts. Each
+ * consumer borrows the services of its own level. */
+export class BranchAccess extends Context.Service<BranchAccess, {
+  readonly openBranch: (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) => Effect.Effect<BranchOutcome>
+  readonly isOpen: (at: BranchMatch) => boolean
+  readonly branchesOf: (at: BranchMatch) => ReadonlyArray<Lease>
+  readonly mountBranches: (leases: ReadonlyArray<Lease>, id: NavigationId) => Effect.Effect<void>
+}>()("adeptus/router/BranchAccess") {}
+
+/** A branch's services as the loads see them, apart from the app's: a level's load run
+ * with what its Layers provide, and the scopes a load borrows until it ends. */
+export class BranchServices extends Context.Service<BranchServices, {
+  readonly runLoad: (at: Found, load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>) => Effect.Effect<unknown, unknown>
+  readonly branchesOf: (at: BranchMatch) => ReadonlyArray<Lease>
+  readonly borrow: (leases: ReadonlyArray<Lease>) => Effect.Effect<void, never, Scope.Scope>
+}>()("adeptus/router/BranchServices") {}
+
+/** This router's branches, as the navigations and the loads use them. */
+export const layer = <Services>(branches: Branches<Services>) =>
+  Layer.mergeAll(
+    Layer.succeed(BranchAccess, {
+      openBranch: branches.openBranch,
+      isOpen: branches.isOpen,
+      branchesOf: branches.branchesOf,
+      mountBranches: branches.mountBranches,
+    }),
+    Layer.succeed(BranchServices, {
+      runLoad: branches.runLoad,
+      branchesOf: branches.branchesOf,
+      borrow: branches.borrow,
+    }),
+  )

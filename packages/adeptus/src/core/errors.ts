@@ -1,0 +1,395 @@
+import { Boolean as Bool, Cause, Match, Option, Predicate, Schema, SchemaIssue } from "effect"
+import { RouteId } from "./Ids"
+
+/**
+ * The router's errors, as schemas: each is a `Schema.TaggedError`, so it can be
+ * yielded, matched by `_tag`, encoded and decoded.
+ *
+ * The ones that carry what a loader or an action failed with keep that value's own
+ * type through a type parameter, and only where it is known: the router builds them
+ * with the loader's own error, and the constructor takes nothing but a value of the
+ * type it names. Decoded from outside (`Schema.decodeUnknown(LoadFailed)`), the
+ * payload is `unknown`, since no schema of the router's can know the app's.
+ */
+
+/** No route matches the address. Only seen on the first load: a link to an
+ * unknown address is left to the browser, which loads it as a document. */
+export class RouteNotFound extends Schema.TaggedError<RouteNotFound>()("RouteNotFound", {
+  href: Schema.String,
+}) {
+  override get message() {
+    return "Page not found."
+  }
+}
+
+/** The routes cannot make a router: an intent declared by a route and by one under
+ * it. An action is found by its intent among the routes of an address (a form names
+ * no route), and its state is told by address and intent: two of one name on one
+ * branch would be one to both. */
+export class InvalidRoutes extends Schema.TaggedError<InvalidRoutes>()("InvalidRoutes", {
+  /** Each intent declared twice on one branch, with the ids of the routes that declare it. */
+  intents: Schema.Array(Schema.Struct({ intent: Schema.String, routeIds: Schema.Array(RouteId) })),
+  /** Route ids that would make the published screen ambiguous. */
+  shared: Schema.optional(Schema.Array(RouteId)),
+}) {
+  override get message() {
+    const said = this.intents.map(({ intent, routeIds }) => `"${intent}" (${routeIds.join(", ")})`)
+    return [
+      ...(said.length ? [`An intent can be declared by only one route of each branch. Repeated: ${said.join("; ")}.`] : []),
+      ...(this.shared?.length ? [`Several routes share an id: ${this.shared.join(", ")}.`] : []),
+    ].join(" ")
+  }
+}
+
+/** A query's fetcher was used after the Layer that made it had closed: what it
+ * acquired is released, so it is not run. The Layer must live as long as whatever
+ * reads the query (the router, or the request's `requestLayer` on a server). */
+export class QueryLayerClosed extends Schema.TaggedError<QueryLayerClosed>()("QueryLayerClosed", {
+  query: Schema.String,
+}) {
+  override get message() {
+    return `The Layer of query ${this.query} is already closed: it must live as long as whatever reads it.`
+  }
+}
+
+/** A route's resource was read when no part of the screen showing that route owns
+ * it any more: a defect of the router, never of the app. */
+export class ResourceWithoutOwner extends Schema.TaggedError<ResourceWithoutOwner>()("ResourceWithoutOwner", {
+  routeId: Schema.String,
+  name: Schema.String,
+}) {
+  override get message() {
+    return `No active owner for resource ${this.routeId}.${this.name}`
+  }
+}
+
+/** A query was asked with arguments its `args` schema does not encode (a check
+ * its type cannot say, as a number out of range): they name no entry, so nothing
+ * of the store is read, written or made old. */
+export class InvalidQueryArgs extends Schema.TaggedError<InvalidQueryArgs>()("InvalidQueryArgs", {
+  query: Schema.String,
+  issue: Schema.String,
+}) {
+  override get message() {
+    return `The arguments of ${this.query} are not valid: ${this.issue}`
+  }
+}
+
+/** A synchronous cache-key lookup encountered an asynchronous query encoder. */
+export class AsyncQueryKey extends Schema.TaggedError<AsyncQueryKey>()("AsyncQueryKey", {
+  routeId: RouteId,
+}) {
+  override get message() {
+    return `The cache key for ${this.routeId} needs an asynchronous encoder. Use route.cacheKeyEffect().`
+  }
+}
+
+/** A route's guards led round: one redirect after another, more than the router
+ * follows, or one to the address it guards. A bug of the app's guards, so it is the
+ * defect of a `LoadDefect`, where it can be told apart by its tag. */
+export class RedirectLoop extends Schema.TaggedError<RedirectLoop>()("RedirectLoop", {
+  href: Schema.String,
+  /** How many redirects in a row had been followed when it was given up. */
+  redirects: Schema.Number,
+}) {
+  override get message() {
+    return `Redirect loop at ${this.href}`
+  }
+}
+
+/** A query's key could not be worked out because its codec died: a bug of the app's
+ * schema, not arguments it refuses. The cause is kept whole. */
+export class QueryKeyDefect extends Schema.TaggedError<QueryKeyDefect>()("QueryKeyDefect", {
+  routeId: RouteId,
+  cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
+}) {
+  override get message() {
+    return `The cache key for ${this.routeId} could not be worked out: its encoder died.`
+  }
+}
+
+/** A route's resource is not a `Route.query`: what its types rule out, so a bug of
+ * the app's. The router dies with it. */
+export class ResourceNotAQuery extends Schema.TaggedError<ResourceNotAQuery>()("ResourceNotAQuery", {
+  routeId: RouteId,
+  resource: Schema.String,
+}) {
+  override get message() {
+    return `Resource ${this.resource} of ${this.routeId} is not a Route.query`
+  }
+}
+
+const ValidationIssues = Schema.Array(Schema.Struct({
+  path: Schema.Array(Schema.Union([Schema.String, Schema.Number])),
+  message: Schema.String,
+}))
+
+const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
+
+/** A step of an issue's path as it is said: a number as it is, anything else as text.
+ * A step may come as its key alone or in a segment that holds it. */
+const stepOf: (part: PropertyKey | { readonly key: PropertyKey }) => string | number = (part) =>
+  Match.value(Match.value(part).pipe(Match.when(Predicate.isObject, (segment) => segment.key), Match.orElse((key) => key))).pipe(
+    Match.when(Match.number, (index): string | number => index),
+    Match.orElse((key): string | number => String(key)),
+  )
+
+/** One word for one, another for many. */
+const counted = (count: number, one: string, many: string): string => Bool.match(count === 1, { onTrue: () => one, onFalse: () => many })
+export const validationIssues = (issue: SchemaIssue.Issue): typeof ValidationIssues.Type =>
+  formatIssues(issue).issues.map((item) => ({
+    path: (item.path ?? []).map(stepOf),
+    message: item.message,
+  }))
+
+/** A synchronous address builder could not run the encoder to completion. */
+export class HrefEncoderError extends Schema.TaggedError<HrefEncoderError>()("HrefEncoderError", {
+  path: Schema.String,
+  asynchronous: Schema.Boolean,
+}) {
+  override get message() {
+    return Bool.match(this.asynchronous, {
+      onTrue: () => "This address needs an asynchronous encoder. Use route.link().",
+      onFalse: () => "The address encoder failed.",
+    })
+  }
+}
+
+/** A link asked for a route the app's tree does not mount: one of another app, or none. */
+export class RouteNotMounted extends Schema.TaggedError<RouteNotMounted>()("RouteNotMounted", {
+  routeId: Schema.UndefinedOr(RouteId),
+}) {
+  override get message() {
+    return `Route ${this.routeId ?? "(unnamed)"} is not in this app's tree: it has no address.`
+  }
+}
+
+/** The app's tree cannot be made: two pages claim the same URLs, a path's params are
+ * not its route's, or a route is mounted twice. Each is said with the routes and the
+ * paths it is about. */
+export class InvalidTree extends Schema.TaggedError<InvalidTree>()("InvalidTree", {
+  /** Pages whose paths claim the same URLs, whatever their params are named. */
+  collisions: Schema.Array(Schema.Struct({ routeIds: Schema.Array(Schema.String), paths: Schema.Array(Schema.String) })),
+  /** Routes whose path names other params than their schema. */
+  params: Schema.Array(Schema.Struct({
+    routeId: Schema.String,
+    path: Schema.String,
+    pathParams: Schema.Array(Schema.String),
+    routeParams: Schema.Array(Schema.String),
+  })),
+  /** Routes mounted more than once: a link to one could not say where. */
+  repeated: Schema.Array(Schema.String),
+  /** A single query field cannot be encoded by two different codecs on a branch. */
+  search: Schema.optionalKey(Schema.Struct({ field: Schema.String, layout: RouteId, route: RouteId })),
+}) {
+  override get message() {
+    const said = [
+      ...this.collisions.map(({ paths, routeIds }) => `${routeIds.join(" and ")} claim the same URLs (${paths.join(", ")})`),
+      ...this.params.map(({ path, pathParams, routeId, routeParams }) =>
+        `${routeId} is at ${path}, which names [${pathParams.join(", ")}], and its schema names [${routeParams.join(", ")}]`
+      ),
+      ...this.repeated.map((routeId) => `${routeId} is mounted more than once`),
+      ...(this.search ? [`${this.search.layout} and ${this.search.route} must share the same search codec for ${this.search.field}`] : []),
+    ]
+    return `The route tree is not valid: ${said.join("; ")}.`
+  }
+}
+
+/** A route matched, but its params schema refused the segments. */
+export class InvalidRouteParams extends Schema.TaggedError<InvalidRouteParams>()("InvalidRouteParams", {
+  path: Schema.String,
+  fields: Schema.Array(Schema.String),
+  issues: Schema.optional(ValidationIssues),
+}) {
+  override get message() {
+    const noun = counted(this.fields.length, "parameter", "parameters")
+    return `The URL is not valid. Check the ${noun} ${this.fields.join(", ")}.`
+  }
+}
+
+/** A route matched, but its `search` schema refused the query. Drawn like
+ * `InvalidRouteParams`, in the route's error view: the address is not one the route has. */
+export class InvalidSearch extends Schema.TaggedError<InvalidSearch>()("InvalidSearch", {
+  path: Schema.String,
+  fields: Schema.Array(Schema.String),
+  issues: Schema.optional(ValidationIssues),
+}) {
+  override get message() {
+    const noun = counted(this.fields.length, "field", "fields")
+    return `The URL's query is not valid. Check the ${noun} ${this.fields.join(", ")}.`
+  }
+}
+
+const messageOf = (error: unknown): string =>
+  Option.match(Option.liftPredicate(error, Predicate.hasProperty("message")), {
+    onSome: (said) => String(said.message),
+    onNone: () => String(error),
+  })
+
+/** The constructor preserves the supplied error. Decoding at the schema boundary yields unknown. */
+export class LoadFailed<E = unknown> extends Schema.TaggedError<LoadFailed<unknown>>()("LoadFailed", {
+  routeId: RouteId,
+  error: Schema.Unknown,
+}) {
+  declare readonly error: E
+
+  constructor(props: { readonly _tag?: "LoadFailed"; readonly routeId: RouteId; readonly error: E }, options?: Schema.MakeOptions) {
+    super(props, options)
+  }
+
+  override get message() {
+    return messageOf(this.error)
+  }
+}
+
+export { LoadFailed as LoadFailedSchema }
+
+/** The loader died: a bug, not an expected failure. The cause is kept whole, and only
+ * a real `Cause` decodes as one. */
+export class LoadDefect extends Schema.TaggedError<LoadDefect>()("LoadDefect", {
+  routeId: RouteId,
+  cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
+}) {
+  /** The public defect represented by a server payload's bare Defect marker. */
+  static fromServer(routeId: RouteId): LoadDefect {
+    return new LoadDefect({ routeId, cause: Cause.die("The server could not load this screen.") })
+  }
+
+  override get message() {
+    return "Something went wrong loading this page."
+  }
+}
+
+/** Why a load failed, as a schema: what decodes it, its expected error `unknown`. */
+export const LoadError = Schema.Union([LoadFailed, LoadDefect])
+/** Why a load failed, with the loader's own error type: the schema's type, typed by
+ * the route (a schema cannot carry the app's type parameter). */
+export type LoadError<E> = LoadFailed<E> | LoadDefect
+
+/** What a renderer needed to draw a route could not be had (a view's module that
+ * did not load). Kept at the origin like a load error when the navigation can wait:
+ * the URL does not move, and a retry finds whatever data is still fresh. One that
+ * cannot (Back, a reload, an `immediate` commit) takes the screen as a failure. */
+export class ViewUnavailable extends Schema.TaggedError<ViewUnavailable>()("ViewUnavailable", {
+  routeId: RouteId,
+  /** Why, as the renderer said it. */
+  reason: Schema.String,
+  /** What the import failed with, as it came: kept to tell what went wrong. */
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message() {
+    return "This page could not be prepared."
+  }
+}
+
+/** A navigation started with `router.navigate` that never took the screen:
+ * another navigation replaced it, or the browser stopped it. */
+export class NavigationAborted extends Schema.TaggedError<NavigationAborted>()("NavigationAborted", {
+  href: Schema.String,
+}) {}
+
+
+/** The constructor preserves the supplied error. Decoding at the schema boundary yields unknown. */
+export class ActionFailed<E = unknown> extends Schema.TaggedError<ActionFailed<unknown>>()("ActionFailed", {
+  intent: Schema.String,
+  error: Schema.Unknown,
+}) {
+  declare readonly error: E
+
+  constructor(props: { readonly _tag?: "ActionFailed"; readonly intent: string; readonly error: E }, options?: Schema.MakeOptions) {
+    super(props, options)
+  }
+
+  override get message() {
+    return messageOf(this.error)
+  }
+}
+
+export { ActionFailed as ActionFailedSchema }
+
+const branchFailure = {
+  intent: Schema.String,
+  routeId: RouteId,
+  error: Schema.Unknown,
+}
+
+/** A guard of the action or an enclosing layout refused the submitted operation. */
+export class ActionGuardFailed extends Schema.TaggedError<ActionGuardFailed>()("ActionGuardFailed", branchFailure) {
+  override get message() { return messageOf(this.error) }
+}
+
+/** Access was granted but a required route Layer could not be acquired. */
+export class ActionProviderFailed extends Schema.TaggedError<ActionProviderFailed>()("ActionProviderFailed", branchFailure) {
+  override get message() { return messageOf(this.error) }
+}
+
+export class ActionRedirected extends Schema.TaggedError<ActionRedirected>()("ActionRedirected", {
+  intent: Schema.String,
+  href: Schema.String,
+}) {
+  override get message() { return this.href }
+}
+
+/** The form's fields did not fit the action's input schema. */
+export class InvalidActionInput extends Schema.TaggedError<InvalidActionInput>()("InvalidActionInput", {
+  issues: Schema.optional(ValidationIssues),
+  intent: Schema.String,
+  issue: Schema.String,
+}) {
+  override get message() {
+    return `The form is not valid: ${this.issue}`
+  }
+}
+
+/** The action died: a bug, not an expected failure. */
+export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefect", {
+  intent: Schema.String,
+  cause: Schema.Cause(Schema.Unknown, Schema.Unknown),
+}) {
+  override get message() {
+    return "Something went wrong saving the change."
+  }
+}
+
+/** Why an action failed, as a schema: what decodes it, its expected error `unknown`. */
+export const ActionError = Schema.Union([ActionFailed, InvalidActionInput, ActionDefect, ActionGuardFailed, ActionProviderFailed, ActionRedirected])
+/** Why an action failed, with its own error type: the schema's, typed by the action. */
+export type ActionError<E> = ActionFailed<E> | Exclude<typeof ActionError.Type, ActionFailed<unknown>>
+
+/**
+ * A declaration the types allowed but the framework cannot take: said where the app
+ * declares it (`Route.tree`, `Query.endpoint`, `FormAction.define`,
+ * `ServerActions.handler`), which run once as a module loads and are synchronous, so
+ * it is thrown there, as a tagged value that can be matched, never as a bare `Error`.
+ */
+export class InvalidDeclaration extends Schema.TaggedError<InvalidDeclaration>()("InvalidDeclaration", {
+  /** What was declared: the API that refused it. */
+  api: Schema.Literals(["Route.tree", "Query.endpoint", "FormAction.define", "ServerActions.handler"]),
+  /** What is wrong with it. */
+  reason: Schema.Literals([
+    "not-a-route",
+    "not-a-tree",
+    "path-not-same-origin",
+    "path-not-static",
+    "redacted-schema",
+    "not-a-binding",
+    "contract-mismatch",
+    "duplicate-binding",
+  ]),
+  /** What it is about: a path, an intent, a route's id. */
+  subject: Schema.String,
+}) {
+  override get message() {
+    const said = {
+      "not-a-route": "is not the descriptor Route.define returns",
+      "not-a-tree": "is not a tree made with Route.tree",
+      "path-not-same-origin": "needs an absolute same-origin path",
+      "path-not-static": "needs a static path without route parameters or wildcards",
+      "redacted-schema": "cannot send a Redacted schema",
+      "not-a-binding": "is not a binding made with ServerActions.bind",
+      "contract-mismatch": "does not match the contract its route declares",
+      "duplicate-binding": "has more than one binding",
+    }[this.reason]
+    return `${this.api}: ${this.subject} ${said}.`
+  }
+}

@@ -1,0 +1,186 @@
+import { existsSync } from "node:fs"
+import { readFile, writeFile } from "node:fs/promises"
+import { resolve } from "node:path"
+import { normalizePath, type Plugin, type PluginOption } from "vite"
+import { marked } from "../server/document/Shell"
+import { Result } from "effect"
+import type { DispatchOptions } from "./Dispatch"
+import type { RouterPluginOptions } from "./index"
+import { clientModule, clientPath, fetchMain, nodeMain, serverModule, serverPath, shell, staticLocation } from "./Entries"
+import { prerender, staticPreview } from "./Prerender"
+
+export interface AdeptusOptions extends DispatchOptions {
+  /** Defaults to a server-rendered app. Static HTML has no client script unless hydrate is set. */
+  readonly output?: "server" | "static" | "spa"
+  /** The Cloudflare or Alchemy plugin builds and serves its own Worker environment. */
+  readonly adapter?: "node" | "fetch" | "cloudflare"
+  /** Public URLs for a static site. Defaults to pagePaths or all literal paths of the app. */
+  readonly prerender?: readonly string[]
+  readonly hydrate?: boolean
+  readonly devtools?: boolean
+  /** Only serve endpoints in development, allowing Vite to handle documents. */
+  readonly spaDev?: boolean
+  /** Use the application's own HTTP host, keeping the two Vite build environments. */
+  readonly customHost?: boolean
+  readonly scriptNonce?: boolean
+}
+
+export function applicationPlugins(options: AdeptusOptions, routerPlugin: (options: RouterPluginOptions) => Plugin[]): PluginOption[] {
+  const output = options.output ?? "server"
+  const staticSite = output === "static"
+  const spa = output === "spa"
+  const worker = options.adapter === "cloudflare" || process.env.ALCHEMY_CLOUDFLARE_VITE_INJECTED === "1"
+  const hydrate = options.hydrate ?? !staticSite
+  const nonce = output === "server" && (options.scriptNonce ?? true)
+  if (worker && output !== "server") throw new Error("The Cloudflare adapter requires server output. Publish static or SPA assets directly.")
+  if (options.prerender && !staticSite) throw new Error("prerender requires output: 'static'")
+  if (!hydrate && !staticSite) throw new Error("hydrate: false requires output: 'static'")
+  const clientDir = output === "server" ? "dist/client" : "dist"
+  const serverDir = staticSite ? ".vp/adeptus-ssr" : "dist/server"
+  let index: string
+  let root: string
+  let generatedHtml: string | undefined
+  let serverEntry = serverPath
+  let development = false
+  let unitTest = false
+  const loadTemplate = async () => generatedHtml ?? readFile(index, "utf8")
+  const server: RouterPluginOptions = {
+    apiPrefixes: options.apiPrefixes,
+    loadTemplate,
+    get serverEntry() { return serverEntry },
+    get ssr() { return !(options.spaDev && development) },
+    previewTemplate: clientDir + "/index.html",
+    previewServerEntry: serverDir + "/entry.server.js",
+  }
+  const plugin: Plugin = {
+    name: "adeptus",
+    enforce: "pre",
+    config(config, env) {
+      root = normalizePath(resolve(config.root ?? "."))
+      index = root + "/index.html"
+      const client = existsSync(root + "/src/entry.client.ts") ? "/src/entry.client.ts" : clientPath
+      const customServer = existsSync(root + "/src/entry.server.ts")
+      serverEntry = customServer ? "/src/entry.server.ts" : serverPath
+      development = env.command === "serve" && !env.isPreview
+      // Vitest's simulated DOM suite can share fixtures with the server.
+      // Production builds always enforce the browser boundary.
+      unitTest = development && env.mode === "test" && !!process.env.VITEST
+      generatedHtml = existsSync(index) ? undefined : shell(hydrate ? client : undefined, existsSync(root + "/src/style.css"), !spa)
+      const html = env.command === "build" && nonce ? { cspNonce: "__ROUTER_NONCE__" } : {}
+      // The dependency scanner only reads physical files. Start at the app
+      // instead of trying to open the generated client on disk.
+      const optimizeDeps = development && client === clientPath && !config.optimizeDeps?.entries
+        ? {
+            entries: ["src/app.ts"],
+            include: ["@adeptus/core", "@adeptus/core/web", ...(options.devtools ? ["@adeptus/devtools"] : [])],
+          }
+        : undefined
+      if (worker) return { html, optimizeDeps }
+      if (spa) return { appType: "spa", optimizeDeps }
+      const input = root + serverEntry
+      return {
+        html,
+        optimizeDeps,
+        appType: options.spaDev && development && !config.server?.middlewareMode ? "spa" : "custom",
+        build: { outDir: clientDir },
+        environments: {
+          client: { build: { outDir: clientDir } },
+          ssr: {
+            build: {
+              ssr: true,
+              copyPublicDir: false,
+              outDir: serverDir,
+              rolldownOptions: { input: { "entry.server": input }, output: { entryFileNames: "[name].js" } },
+            },
+          },
+        },
+        builder: {
+          async buildApp(builder) {
+            const { client, ssr } = builder.environments
+            await builder.build(client)
+            await builder.build(ssr)
+            const serverRoot = resolve(root, ssr.config.build.outDir)
+            if (staticSite) {
+              await prerender(resolve(root, client.config.build.outDir), resolve(serverRoot, "entry.server.js"), options.prerender, hydrate)
+            } else if (options.adapter === "fetch") {
+              const template = await readFile(resolve(root, client.config.build.outDir, "index.html"), "utf8")
+              await writeFile(resolve(serverRoot, "fetch.mjs"), fetchMain(template, options.apiPrefixes))
+            } else if (!options.customHost) {
+              await writeFile(resolve(serverRoot, "start.mjs"), nodeMain(options.apiPrefixes))
+            }
+          },
+        },
+      }
+    },
+    configResolved(config) {
+      if (worker && !config.plugins.some(plugin => /^(?:vite-plugin-cloudflare|distilled-cloudflare)(?:$|:)/.test(plugin.name))) {
+        throw new Error("The Cloudflare adapter needs a Worker environment. Run through Alchemy or add cloudflare() to the Vite plugins.")
+      }
+    },
+    resolveId(id) {
+      if (!unitTest && this.environment.name === "client" && /^@adeptus\/core\/(?:server|node|worker|vite)(?:\/|$)/.test(id)) {
+        this.error("Adeptus cannot import " + id + " into the browser. Move this import to src/entry.server.ts.")
+      }
+      if (id === clientPath || id === serverPath) return root + id
+      if (id === root + serverPath || id === root + clientPath || (id === index && generatedHtml)) return id
+    },
+    load(id) {
+      if (id === index) return generatedHtml
+      if (id === root + clientPath) return clientModule(!spa, development && !!options.devtools)
+      if (id === root + serverPath) return serverModule(nonce && !development, staticSite && !development, staticSite && !options.prerender)
+    },
+    transform(source, id) {
+      if (this.environment.name !== "client" || unitTest) return
+      const path = id.split("?")[0]
+      if (/(?:\.server\.[cm]?[jt]sx?$|\/src\/server\/)/.test(path) ||
+          /\/@adeptus\/core\/dist\/(?:server|node|worker|vite)(?:\.js|\/)/.test(path)) {
+        this.error("Adeptus cannot import a server module into the browser: " + path +
+          ". Move the implementation to src/entry.server.ts and share the query contract.")
+      }
+      if (staticSite && hydrate && !development && (path === root + clientPath || path === root + "/src/entry.client.ts")) {
+        return staticLocation + source
+      }
+    },
+    transformIndexHtml: {
+      order: "pre",
+      handler(html, ctx) {
+        if (spa || !ctx.filename.endsWith("/index.html")) return
+        if (!hydrate && /<script\b/i.test(html)) {
+          throw new Error("Remove scripts from index.html for a static site or enable hydrate: true.")
+        }
+        const result = marked(html)
+        if (Result.isFailure(result)) throw new Error("Invalid Adeptus shell (" + result.failure.reason +
+          "). Add <!--router-view--> inside #view and <!--router-tail--> after it.")
+      },
+    },
+    async configureServer(vite) {
+      if (options.devtools) {
+        const bridge = await vite.ssrLoadModule("@adeptus/devtools/vite")
+        bridge.attachDevtoolsBridge(vite)
+      }
+      if (generatedHtml && (spa || options.spaDev || worker)) {
+        const install = () => vite.middlewares.use(async (req, res, next) => {
+          if (!req.url || (req.method !== "GET" && req.method !== "HEAD")) return next()
+          const path = new URL(req.url, "http://localhost").pathname
+          if (worker ? path !== "/index.html" : path !== "/index.html" &&
+            (/(?:^\/(?:@|__adeptus\/|src\/|node_modules\/)|\.\w+$)/.test(path) ||
+             !/text\/html|\*\/\*/.test(req.headers.accept ?? "*/*"))) return next()
+          try {
+            const html = await vite.transformIndexHtml(req.url, await loadTemplate())
+            res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html)
+          } catch (error) {
+            next(error)
+          }
+        })
+        // API and form handlers must see requests before the SPA fallback,
+        // including fetch() calls with the default */* Accept header.
+        if (!worker) return () => { install() }
+        install()
+      }
+    },
+    configurePreviewServer: staticSite ? staticPreview : undefined,
+  }
+  if (spa || worker || options.customHost) return [plugin]
+  const hosts = routerPlugin(server)
+  return [plugin, ...hosts.map(host => staticSite ? { ...host, configurePreviewServer: undefined } : host)]
+}

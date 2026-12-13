@@ -1,0 +1,130 @@
+/** Generated modules resolve all framework and application imports from the project root. */
+export const clientPath = "/__adeptus/client.js"
+export const serverPath = "/__adeptus/entry.server.js"
+
+// Only the static, hydrated build needs to accommodate directory indexes.
+export const staticLocation = `
+{
+  const key = document.documentElement.getAttribute("data-adeptus-static")
+  if (key) {
+    const route = decodeURIComponent(key)
+    const url = new URL(location.href)
+    const folder = route.endsWith("/") ? route : route + "/"
+    if (url.pathname !== route && (url.pathname === folder ||
+        url.pathname === folder + "index.html" || url.pathname + "/" === route)) {
+      url.pathname = route
+      history.replaceState(history.state, "", url)
+    }
+  }
+}
+`
+
+const application = `
+import * as source from "/src/app.ts"
+const { default: main, app = main, queries, client, pagePaths } = { ...source }
+if (!app?.tree) throw new Error("Export app or a default App.define(...) from src/app.ts")
+`
+
+export const clientModule = (hydrate: boolean, tools: boolean) => `
+${application}
+import { start, NavigationUnsupported } from "@adeptus/core/web"
+import { Query } from "@adeptus/core"
+${tools ? 'import { Devtools } from "@adeptus/devtools"' : ""}
+const mounted = start(app, {
+  root: "#view",
+  hydrate: ${hydrate},
+  ${tools ? 'devtools: Devtools.layer({root: "#view", bridge: import.meta.hot}),' : ""}
+  provide: queries?.length ? Query.client(queries) : undefined,
+  ...client,
+})
+mounted.then(() => document.documentElement.setAttribute("data-app-ready", ""), () => undefined)
+mounted.catch(error => {
+  if (error instanceof NavigationUnsupported && ${hydrate}) return
+  console.error("Adeptus could not mount the application", error)
+  const view = document.querySelector("#view")
+  if (view && !view.children.length) {
+    view.setAttribute("role", "alert")
+    view.textContent = import.meta.env.DEV ? String(error) : "Unable to load this page."
+  }
+})
+if (import.meta.hot) {
+  const dispose = () => mounted.then(app => app.dispose(), () => undefined)
+  import.meta.hot.dispose(dispose)
+  // Release the Navigation API listener before Vite calls location.reload().
+  // Otherwise the app may satisfy the reload from its previous route cache.
+  import.meta.hot.on("vite:beforeFullReload", ({ path }) => {
+    if (!path?.endsWith(".html") || path === "/index.html" || path === location.pathname) return dispose()
+  })
+}
+`
+
+export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean) => `
+${application}
+import { createServerEntry } from "@adeptus/core/server"
+const entry = createServerEntry(app, {
+  queries,
+  scriptNonce: ${nonce},
+  ${staticSite ? 'headers: () => ({ "cache-control": "public, max-age=0" }),' : ""}
+  onClientOnly: import.meta.env.DEV ? routes => console.warn(
+    "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
+  ) : undefined,
+})
+export const { render, handleRequest, apiPrefixes, dispose } = entry
+${inferPaths ? `
+function paths(routes) {
+  return routes.flatMap(route => {
+    if (route.role === "Layout") return paths(route.children)
+    if (route.path.split("/").some(segment => segment.startsWith(":"))) {
+      throw new Error("List public URLs for " + route.path + " in pagePaths or adeptus({ prerender: [...] }).")
+    }
+    return [route.path]
+  })
+}
+const pages = pagePaths ?? paths(app.tree.mounted)
+export { pages as pagePaths }
+` : ""}
+`
+
+export function shell(client: string | undefined, style: boolean, streaming: boolean) {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    ${style ? '<link rel="stylesheet" href="/src/style.css">' : ""}
+  </head>
+  <body>
+    <main id="view" tabindex="-1"><!--router-view--></main>
+    ${client ? '<script type="module"' + (streaming ? " async" : "") + ' src="' + client + '"></script>' : ""}
+    <!--router-tail-->
+  </body>
+</html>`
+}
+
+export const fetchMain = (template: string, apiPrefixes?: readonly string[]) => `
+import { createFetchHandler } from "@adeptus/core/server"
+import * as entry from "./entry.server.js"
+
+export const fetch = createFetchHandler(entry, {
+  template: ${JSON.stringify(template)},
+  apiPrefixes: ${JSON.stringify(apiPrefixes)},
+})
+export default { fetch }
+`
+
+export const nodeMain = (apiPrefixes?: readonly string[]) => `
+import { serve } from "@adeptus/core/node"
+import * as entry from "./entry.server.js"
+
+const server = await serve(entry, {
+  clientDir: new URL("../client/", import.meta.url),
+  apiPrefixes: ${JSON.stringify(apiPrefixes)},
+})
+console.log("Adeptus listening on port " + server.port)
+const close = () => server.close().catch(error => {
+  console.error(error)
+  process.exitCode = 1
+})
+process.once("SIGTERM", close)
+process.once("SIGINT", close)
+`

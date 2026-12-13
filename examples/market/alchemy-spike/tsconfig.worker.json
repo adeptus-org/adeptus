@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node", "@cloudflare/workers-types"]
+  },
+  "include": ["worker.ts", "alchemy.run.ts", "native.alchemy.run.ts"]
+}

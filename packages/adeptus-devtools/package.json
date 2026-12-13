@@ -1,0 +1,74 @@
+{
+  "name": "@adeptus/devtools",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adeptus-org/adeptus.git",
+    "directory": "packages/adeptus-devtools"
+  },
+  "homepage": "https://github.com/adeptus-org/adeptus#readme",
+  "bugs": {
+    "url": "https://github.com/adeptus-org/adeptus/issues"
+  },
+  "keywords": [
+    "adeptus",
+    "effect",
+    "typescript",
+    "devtools"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Declarative DevTools for Adeptus built with @adeptus/core/renderer/template and @adeptus/ui.",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "AGENTS.md",
+    "dist"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    },
+    "./headless": {
+      "types": "./dist/headless.d.ts",
+      "import": "./dist/headless.js"
+    }
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "prepack": "vp pack",
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0",
+    "@adeptus/core": "0.1.0",
+    "@adeptus/ui": "0.1.0",
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.2.0",
+    "effect": "4.2.0",
+    "@adeptus/core": "0.1.0",
+    "@adeptus/ui": "0.1.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "~7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0",
+    "vitest": "5.1.2"
+  }
+}

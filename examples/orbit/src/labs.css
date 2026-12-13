@@ -1,0 +1,31 @@
+.ops-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.ops-grid>.card {padding:clamp(18px,2vw,28px)}
+.ops-grid .card-header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}
+.ops-grid .orb-icon,.packet .orb-icon {color:var(--violet)}
+.ops-grid .orb-btn .orb-icon {color:inherit}
+.transport-state,.new-tab,.arrived,.packet [role=alert] {display:flex;align-items:center;gap:9px}
+.transport-state {font-size:13px}
+.orbit .stats {display:flex;justify-content:space-between;gap:14px;margin:26px 0;flex-wrap:wrap}
+.stats dt,.note label,.note .feedback {font-size:13px;color:var(--muted)}
+.stats dd {font:clamp(15px,1.4vw,21px) var(--mono);margin-top:5px}
+.ops-grid .channel>p {margin-top:18px;font-size:13px}
+.ops-grid .inline-actions {gap:10px 15px}
+.ops-grid .card-header code,.log code,.log time {font:12px var(--mono);color:var(--violet)}
+.orbit .current-note {font-size:18px;letter-spacing:-.025em;margin:22px 0 28px;white-space:pre-wrap;overflow-wrap:anywhere}
+.note form {border-top:1px solid var(--edge);padding-top:18px}
+.note textarea {display:block;width:100%;padding:14px;background:#0d0f17;border:1px solid #343949;border-radius:9px;margin:8px 0 15px;resize:vertical}
+.note .revision {margin:10px 0;color:#ffc797;font-size:13px}
+.note .feedback:not(:empty) {margin-top:15px;color:var(--violet)}
+.log ol {max-height:300px;overflow:auto;margin-top:12px}
+.log li {border-bottom:1px solid var(--edge);padding:12px 0}
+.log li:last-child {border:none}
+.log time {margin-left:10px;color:var(--muted)}
+.log li p {font-size:14px;margin-top:6px;overflow-wrap:anywhere;white-space:pre-wrap}
+.orbit .new-tab {width:fit-content;font-size:14px;color:var(--violet);margin-top:22px}
+@media(max-width:920px) {
+  .ops-grid .stats {display:grid;grid-template-columns:1fr auto;margin:16px 0}
+  .ops-grid .stats div {display:contents}
+}
+@media(max-width:760px) {
+  .ops-grid {grid-template-columns:minmax(0,1fr);gap:14px}
+}

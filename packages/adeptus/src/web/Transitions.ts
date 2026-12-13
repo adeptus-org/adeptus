@@ -1,0 +1,170 @@
+import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Option, Predicate, Schema } from "effect"
+import * as Renderer from "../core/Renderer"
+import { RenderPhaseHook } from "../core/journal/Writer"
+import { detached } from "../core/effect/services"
+import type { AnyRoute } from "../core/route/Route"
+import { layoutsOf } from "../core/router/screen/State"
+import type { Screen } from "../core/router/screen/State"
+import { DrawingNavigation } from "../navigation/DrawingNavigation"
+import type { Drawing } from "../navigation/DrawingNavigation"
+import { Dom } from "../dom/Dom"
+import { isElement } from "../renderer/Nodes"
+import { install } from "./MotionSheet"
+import type { Motion } from "../screen/page/Motion"
+import { motionsAt } from "../screen/view/ViewRegistry"
+import type { Views } from "../dom/DomView"
+
+export interface TransitionOptions {
+  /** What takes the focus once a screen is drawn. Defaults to the first element
+   * marked `data-router-focus`. Not run for the first screen. */
+  readonly focus?: (() => HTMLElement | null) | undefined
+}
+
+/** The piece of what was pressed that travels into the new screen. */
+interface Flight {
+  readonly element: HTMLElement
+  readonly name: string
+}
+
+/** The piece of what was pressed that travels into the new screen: the element
+ * marked `data-router-flight` with the name it travels as, on the link or in it. */
+const flightOf = (source: unknown): Option.Option<Flight> =>
+  Option.liftPredicate(source, isElement).pipe(
+    Option.flatMapNullishOr((pressed) =>
+      pressed.closest<HTMLElement>("[data-router-flight]") ?? pressed.querySelector<HTMLElement>("[data-router-flight]")
+    ),
+    Option.flatMap((element) =>
+      Option.map(Option.liftPredicate(element.dataset.routerFlight ?? "", (name) => name !== ""), (name) => ({ element, name }))
+    ),
+  )
+
+/** Whether both screens are under the same outermost layout: it then stands still,
+ * and only its outlet moves. */
+const sharesLayout = (from: typeof Screen.Type, to: typeof Screen.Type): boolean =>
+  Option.exists(
+    Option.all([Arr.head(layoutsOf(from)), Arr.head(layoutsOf(to))]),
+    ([a, b]) => a.routeId === b.routeId && a.key === b.key,
+  )
+
+/** Whether the document can move a screen now. Read each time a screen is shown: a
+ * tab is hidden and a preference for less motion changes while the app runs. */
+const canMove = (document: Document): boolean =>
+  Predicate.isFunction(document.startViewTransition) && !document.hidden &&
+  document.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches !== true
+
+/** What moves: the outlet alone under a layout that stays, or the whole root. */
+export const MovementScope = Schema.Literals(["outlet", "root"])
+export type MovementScope = typeof MovementScope.Type
+
+/** A screen that moves in: the motions it comes and goes with, and what travels (an
+ * element of the document, which no schema describes). */
+interface Movement {
+  readonly motions: ReadonlyArray<Motion>
+  readonly flight: Option.Option<Flight>
+  readonly scope: MovementScope
+}
+
+/**
+ * The web's renderer: each screen the router shows is drawn in a View Transition,
+ * with the exit motion of the route it leaves and the enter motion of the one it
+ * reaches, and the focus then goes to the page. A piece of the link that was pressed,
+ * marked `data-router-flight="name"`, travels to the element of the new screen whose
+ * `view-transition-name` is that name. The drawing itself is the outlet's,
+ * which follows the router's state as it is published.
+ *
+ * It runs in the document of `Dom`, the one the outlet draws in.
+ */
+export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
+  Effect.gen(function*() {
+    const { document } = yield* Dom
+    // A view transition's update is a callback of the document's: it runs the
+    // publishing in this scope, and ends with it.
+    const promise = yield* detached(FiberSet.makeRuntimePromise<never>())
+    const focusTarget = options.focus ?? (() => document.querySelector<HTMLElement>("[data-router-focus]"))
+    const focus = () => focusTarget()?.focus({ preventScroll: true })
+    /** The loading view went, and the focus it held with it: it moves to the page.
+     * A focus the reader put elsewhere meanwhile stays. */
+    const focusIfLost = () => {
+      if (document.activeElement === null || document.activeElement === document.body) focus()
+    }
+    /** Where the focus goes once a screen is shown, by why it was shown: nobody moved
+     * the focus to the document's first screen. */
+    const focusAfter: { readonly [C in Renderer.Cause]: () => void } = {
+      first: () => undefined,
+      navigation: focus,
+      arrived: focusIfLost,
+    }
+
+    /** How a screen moves in, if it does: only a navigation the browser did not draw
+     * itself, to another address, with a motion or something that travels, in a
+     * document that can move it now. */
+    const movementOf = (change: Renderer.Change, drawing: Option.Option<Drawing>): Option.Option<Movement> => {
+      // A screen of no route (an address none matches) has no views, so no motion.
+      const drawnAs = (screen: Renderer.Change["from"]) => Option.flatMap(Option.fromNullishOr(screen.routeId), (id) => motionsAt(views, id))
+      const motions = Arr.getSomes([
+        Option.flatMap(drawnAs(change.from), (drawn) => drawn.exit),
+        Option.flatMap(drawnAs(change.to), (drawn) => drawn.enter),
+      ])
+      const flight = Option.flatMap(drawing, ({ source }) => flightOf(source))
+      const scope = Bool.match(sharesLayout(change.from, change.to), {
+        onTrue: (): MovementScope => "outlet",
+        onFalse: (): MovementScope => "root",
+      })
+      return Option.liftPredicate({ motions, flight, scope }, () =>
+        change.cause === "navigation" && !Option.exists(drawing, ({ drawnByBrowser }) => drawnByBrowser) && (motions.length > 0 || Option.isSome(flight)) &&
+        canMove(document) && change.to.href !== change.from.href
+      )
+    }
+
+    const move = ({ flight, motions, scope }: Movement, apply: Effect.Effect<void>) =>
+      Effect.gen(function*() {
+        const started = yield* Clock.currentTimeMillis
+        for (const motion of motions) install(document, motion)
+        // A layout that stays: only the page inside it moves (its outlet carries the
+        // name router-outlet, which the motions animate); the layout stands still.
+        const root = document.documentElement
+        root.dataset.routerScope = scope
+        // What was pressed travels into the new screen: it carries its name in the
+        // old picture, and the new screen gives the same name to where it lands.
+        for (const { element, name } of Option.toArray(flight)) element.style.viewTransitionName = name
+        const transition = document.startViewTransition({
+          types: motions.map((motion) => motion.name),
+          update: () => {
+            // Left in the new screen (inside a layout that stays), it would carry
+            // the name twice, and the browser would skip the transition.
+            for (const { element } of Option.toArray(flight)) element.style.viewTransitionName = ""
+            return promise(apply)
+          },
+        })
+        transition.ready.catch(() => undefined)
+        transition.finished.catch(() => undefined).finally(() => {
+          delete root.dataset.routerScope
+        })
+        yield* Effect.promise(() => transition.updateCallbackDone)
+        const now = yield* Clock.currentTimeMillis
+        const recordPhase = yield* RenderPhaseHook
+        yield* recordPhase("view-transition", scope, Math.max(0, now - started))
+      })
+
+    const show = Effect.fn("Transitions.show")(function*(change: Renderer.Change, apply: Effect.Effect<void>) {
+      // What the browser's history says of the navigation behind it, if one is.
+      const drawing = yield* DrawingNavigation
+      // The same screen updated in place (only its query changed): nothing comes or
+      // goes, and the focus stays where the reader has it.
+      yield* Bool.match(change.from.screenId === change.to.screenId, {
+        onTrue: () => apply,
+        onFalse: () =>
+          Effect.andThen(
+            Option.match(movementOf(change, drawing), { onNone: () => apply, onSome: (movement) => move(movement, apply) }),
+            Effect.sync(() => focusAfter[change.cause]()),
+          ),
+      })
+    })
+
+    // A screen's lazy views load before it is committed.
+    return { show, prepare: views.prepare } satisfies Renderer.RendererShape
+  })
+
+/** `make` as the Layer of the Renderer port. */
+export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
+  Layer.effect(Renderer.Renderer, make(views, options))

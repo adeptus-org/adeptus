@@ -1,0 +1,99 @@
+/**
+ * What a router is, as types: its options, its three faces (`Navigator` for app code,
+ * `Drawing` for a renderer, `FirstScreenHost` for a server), and `RouterOf`, the face
+ * a `Router.Service` gives. `Router.make` builds one.
+ */
+import type { Context, Effect, Fiber, Option, Stream } from "effect"
+import type { StoreShape } from "../store/Store"
+import type { dataKeyOfMatch } from "../cache/CacheKey"
+import type { ViewKey } from "./reads/Addresses"
+import type { ActionError, NavigationAborted, RouteNotFound } from "../errors"
+import type { Hydrate } from "./firstscreen/Shipped"
+import type { Committed, DocumentLoad, LinkFailure, LinkState, OriginError, Pending, RouterState } from "./screen/State"
+import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../route/Route"
+
+export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> {
+  /** The app's routes, each at its path (`Route.tree`). */
+  readonly routes: RouteTree<Rt, Services, Reads, Layouts>
+  /** Entries a server's render shipped (`ServerPayload.entries`): those the first
+   * screen reads are put in the store as answers of the network, before it is
+   * decided, so it is drawn from them at once. */
+  readonly hydrate?: Hydrate
+}
+
+
+/** What app code does with a router: read its state, move it, run its actions, and
+ * reach the store it reads through. What a `Router.Service` gives whoever asks for it. */
+export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
+  /** The tree it was made from: what matches and links its addresses. */
+  readonly tree: Tree
+  /** Reads the current state. All writes are owned by the router. */
+  readonly state: Effect.Effect<RouterState<Rt>>
+  readonly changes: Stream.Stream<RouterState<Rt>>
+  readonly navigate: (
+    href: string,
+    options?: { readonly key?: string; readonly history?: "push" | "replace" },
+  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | OriginError<ErrorOf<Rt>>>
+  readonly back: Effect.Effect<void>
+  readonly forward: Effect.Effect<void>
+  /** The address of the history's entry `delta` steps from this one (`-1`: where Back
+   * goes), when it has one there that is this document's: what a link that closes a
+   * page reads to go back to where the reader came from, and not to a fixed address. */
+  readonly urlAt: (delta: number) => Option.Option<URL>
+  /** Loads the screen again from the network. */
+  readonly reload: Effect.Effect<void>
+  readonly submit: (
+    href: string,
+    formData: FormData,
+    /** What sent it, for its state among `runs`: a button, say. */
+    source?: unknown,
+  ) => Effect.Effect<unknown, ActionError<ActionErrorOf<Rt>> | RouteNotFound>
+  readonly act: <R extends Rt, K extends IntentOf<R>>(
+    route: R,
+    intent: K,
+    href: string,
+    fields?: Readonly<Record<string, string>>,
+  ) => Effect.Effect<ActionResultOf<R, K>, ActionError<ActionFailureOf<R, K>> | RouteNotFound>
+  readonly store: StoreShape
+}
+
+/** What a renderer asks of a router besides: the state inside a commit, what a link
+ * and a resource show, and fibers that live as long as the screen. */
+export interface Drawing<Rt extends AnyRoute> {
+  /** The write capability of a mounted page or layout, for its renderer. */
+  readonly [dataKeyOfMatch]: ViewKey
+  /** The state now, for a renderer that has to draw inside the commit. */
+  readonly snapshot: () => RouterState<Rt>
+  /** Observers cannot cause a successful commit to fail. */
+  readonly subscribe: (listener: (state: RouterState<Rt>) => void) => () => void
+  /** A renderer's synchronous drawing is part of the commit. */
+  readonly subscribeRenderer: (render: (state: RouterState<Rt>) => void) => () => void
+  readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
+  /** Re-read only the mounted resources bound to this query key. */
+  readonly retryResource: (key: string) => Effect.Effect<void>
+  /** A mounted layout or page sees application services and the Layers from
+   * its ancestors through its own level. A past screen has no live context. */
+  readonly servicesOf: (part: { readonly params: object }) => Option.Option<Context.Context<never>>
+  /** The app's own services: what a view of a state with no level is drawn with (a
+   * route still loading, one that failed, an address no route has). */
+  readonly services: Context.Context<never>
+  readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
+  /** The state as it was once the journal's event `seq` was written: kept only while an
+   * inspector (devtools) is attached, the last 500 of them. */
+  readonly stateAt: (seq: number) => Option.Option<RouterState<Rt>>
+}
+
+/** What a host that renders the document's first screen (a server) waits for. */
+export interface FirstScreenHost {
+  readonly firstScreen: Effect.Effect<void>
+  readonly redirected: () => string | null
+}
+
+/** A router: its three faces. Code that needs one face asks for that face alone. */
+export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>>
+  extends Navigator<Rt, Tree>, Drawing<Rt>, FirstScreenHost {}
+
+
+/** The tree describes route addresses. Router state also marks the routes mounted as layouts. */
+export type RouterOf<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute> =
+  Router<Rt | AsLayout<Layouts>, RouteTree<Rt, Services, Reads, Layouts>>

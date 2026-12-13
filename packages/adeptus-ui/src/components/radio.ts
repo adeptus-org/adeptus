@@ -1,0 +1,19 @@
+import { radioGroup, type RadioGroupOptions } from "@ui-sdk/core/radio"
+import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+
+export type RadioGroupHandle = PrimitiveHandle<typeof radioGroup>
+
+const radioGroupParts = createParts(radioGroup, {
+  group: "div",
+  root: { tag: "button", defaultAttrs: { type: "button" } },
+  input: "input",
+  indicator: "span",
+})
+
+export const RadioGroup = {
+  primitive: radioGroup,
+  make: (options?: RadioGroupOptions) => makePrimitive(radioGroup, options),
+  ...radioGroupParts,
+} as const
+
+export type { RadioGroupOptions }

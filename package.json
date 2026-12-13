@@ -1,0 +1,87 @@
+{
+  "name": "adeptus-workspace",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adeptus-org/adeptus.git"
+  },
+  "homepage": "https://github.com/adeptus-org/adeptus#readme",
+  "bugs": {
+    "url": "https://github.com/adeptus-org/adeptus/issues"
+  },
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.12.1",
+  "engines": {
+    "node": "^24.22.0 || ^26.12.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "examples/docs",
+    "examples/playground",
+    "examples/market",
+    "examples/market/cloud",
+    "examples/supply",
+    "examples/supply/cloud/*",
+    "examples/weather",
+    "examples/orbit"
+  ],
+  "scripts": {
+    "prepare": "vp run build:framework",
+    "build:framework": "vp -C packages/adeptus pack && vp -C packages/adeptus-ui pack && vp -C packages/adeptus-devtools pack",
+    "build": "vp run build:framework && vp run typecheck && vp run --filter '@adeptus-example/*' build",
+    "test": "vp test run",
+    "test:memory": "ADEPTUS_TEST_CACHE=memory vp test run",
+    "typecheck": "tsc --noEmit && vp run --filter @adeptus/core --filter @adeptus/ui --filter @adeptus/devtools --filter '@adeptus-example/*' typecheck",
+    "check:agents": "node scripts/check-agent-recipes.mjs",
+    "check": "vp run lint --quiet && vp run typecheck && vp run check:agents && vp test run",
+    "lint": "vp lint vite.config.ts packages examples/docs examples/orbit examples/playground examples/market examples/supply scripts/review scripts/package-smoke.mjs scripts/packaged-example.mjs scripts/pack-release.mjs scripts/check-application.mjs scripts/check-starters.mjs scripts/release.mjs",
+    "fmt": "vp fmt",
+    "dev": "vp -C examples/playground dev",
+    "dev:docs": "vp -C examples/docs run dev",
+    "build:docs": "vp -C examples/docs run build",
+    "preview:docs": "vp -C examples/docs preview",
+    "dev:ssr": "vp -C examples/playground run dev:ssr",
+    "e2e": "vp -C examples/playground run e2e",
+    "dev:public": "vp -C examples/market run dev",
+    "qa:adoption": "vp -C examples/market run qa:adoption",
+    "qa:public": "vp -C examples/market run qa",
+    "qa:public:live": "vp -C examples/market run qa:live",
+    "qa:stream": "vp -C examples/market run qa:stream",
+    "demo:stream": "vp -C examples/market run demo:stream",
+    "dev:supply": "vp -C examples/supply run dev",
+    "dev:weather": "vp -C examples/weather run dev",
+    "qa:devtools": "node scripts/review/devtools.mjs",
+    "build:supply": "vp -C examples/supply run typecheck && vp -C examples/supply run build",
+    "start:supply": "vp -C examples/supply run start",
+    "qa:supply": "vp -C examples/supply run test",
+    "deploy:supply:api": "vp -C examples/supply run deploy:api",
+    "deploy:supply:storefront": "vp -C examples/supply run deploy:storefront",
+    "qa:docs": "node scripts/review/docs.mjs",
+    "qa:package": "node scripts/package-smoke.mjs",
+    "pack:release": "vp run build:framework && node scripts/pack-release.mjs",
+    "qa:starters": "node scripts/check-starters.mjs",
+    "qa:application": "node scripts/check-application.mjs",
+    "preview": "vp -C examples/playground preview",
+    "dev:orbit": "vp -C examples/orbit run dev",
+    "dev:orbit:csr": "vp -C examples/orbit run dev:csr",
+    "qa:orbit": "vp -C examples/orbit run test:browser",
+    "qa:release": "node scripts/release.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.12.0",
+    "effect": "4.2.0",
+    "@adeptus/core": "0.1.0",
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.63.0",
+    "typescript": "~7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "vite": "$vite",
+    "vitest": "$vitest"
+  }
+}

@@ -1,0 +1,134 @@
+# Adeptus DevTools
+
+This package owns the docked inspector, pop-out, picker, redraw overlay, browser channel, Vite bridge, MCP tools and headless sender. The router exposes the journal, inspection hooks, replay and trace analysis. Applications can omit the DevTools layer and plugin independently.
+
+## Add the panel
+
+Install `@adeptus/devtools@0.1.0` and `@adeptus/ui@0.1.0` alongside `@adeptus/core@0.1.0` and `effect@4.2.0`. With the generated client, enable `adeptus({ devtools: true })` in Vite. For a custom client, use the layer below.
+
+Transport schemas are available through `BridgeProtocol` and `ChannelProtocol` from this package. The framework keeps `Inspector.RegionOverrideMode` for the renderer.
+
+```ts
+import { Devtools } from "@adeptus/devtools"
+import { start } from "@adeptus/core/web"
+
+const mounted = start(app, {
+  root: "#view",
+  devtools: import.meta.env.DEV
+    ? Devtools.layer({ root: "#view", bridge: import.meta.hot })
+    : undefined,
+})
+```
+
+For a custom SSR server, import `devtoolsBridge`, `attachDevtoolsBridge` and `createBridgeStore` from `@adeptus/devtools/vite`. Install the bridge before the SSR handler for the pop-out, command endpoints and MCP.
+
+```ts
+import { defineConfig } from "vite-plus"
+import { routerPlugin } from "@adeptus/core/vite"
+import { devtoolsBridge } from "@adeptus/devtools/vite"
+
+export default defineConfig({ plugins: [devtoolsBridge(), routerPlugin()] })
+```
+
+Restart a running Vite process after changing its plugin graph. Keep it on a trusted development host. The Vite API exposes the live journal and can navigate a tab, run simulations and invalidate data.
+
+## Inspect a recording
+
+- **Screen** marks an actual publication. Select the row to compare screen IDs, routes and page query keys. Search for `reason=key-changed` to find state resets or `reason=reused` to see search changes that kept the screen. A dash means the route or page key was absent. WebMCP and headless runs use the same key aliases as the cache events.
+- Select a span or event to highlight its causal chain. Select a step for its payload. Operation numbers are local to the displayed chain. Parents appear on the left and their child on the right. Hover over a step to see the full IDs. Multiple parents can contribute to one refresh.
+- **Isolate chain** follows recorded links in both directions within a single origin and recording. It also works for samples with `seq: 0`. A submission starts with the pending `ActionRun`. Legacy recordings and adapters that discard links can leave steps unconnected.
+- Choose a tag, phase, key or scalar event field in the inspector. **Hide** removes matching rows from view. **Mute** excludes future matches from this panel's recording and trace download. **Isolate** shows just the matches. Remove a rule above the timeline to stop applying it. Search also accepts `field=value`.
+- Muting leaves the router journal, MCP reads, time travel and Vitest replay intact. A fresh history request reads the upstream journal again. A filtered recording can omit one end of a span.
+- **Instances** captures mounted routes, Layer scopes, templates, components and streams when opened, when changing tabs and on **Refresh**. Branch counts aggregate the latest recorded load for each active route and key, and current stream states. Search reveals matching descendants and their ancestors.
+
+## Distinguish query reuse from HTTP validation
+
+A resource labeled **query producer** ran its query (`source=network` in the journal). A producer can compute locally. Even if it calls Fetch, the browser can satisfy the request from cache. For a single instrumented request, `LoaderEnded` and `ResourceReadRecorded` expose the status Fetch delivered. Fetch can present a 200 after the origin returned a 304.
+
+If your adapter can correlate an origin response to this exact attempt, record both observations together. For example, [Orbit's HTTP lab](../../examples/orbit/src/cache/README.md) checks a per-attempt receipt separately from the response body.
+
+```ts
+import { Http } from "@adeptus/devtools"
+
+const revalidated = Http.record({
+  route: "cache",
+  cacheLayer: "browser",
+  fetchStatus: 200,
+  originStatus: 304,
+  representation: "reused",
+})
+```
+
+Run the effect in the recording journal's context. `cacheLayer` is `browser` or `proxy`. Use `originStatus: null` without a matching observation. Report the body as `new`, `reused` or `unobserved` based on independent evidence. A missing origin response alone cannot establish reuse. The adapter supplies the correlation. DevTools neither intercepts global Fetch nor makes a second request.
+
+Each `HttpReadRecorded` sample is a point in a separate HTTP group. It leaves the navigation clock and replay sequence untouched. Filter Timeline by `originStatus=304`, `fetchStatus=503` or `representation=reused`. The payload includes the route ID and these four fields alongside journal metadata. Keep URLs, request identifiers, validators and bodies out of the route ID.
+
+## Observe an SSE or WebSocket channel
+
+Call `Transport.observe` once per mount inside the Effect scope that owns the connections. Declare its channels together and keep the returned observers across retries. The adapter owns the socket and decides when a message has been accepted.
+
+```ts
+import { Transport } from "@adeptus/devtools"
+import { Effect } from "effect"
+
+const watch = Effect.gen(function* () {
+  const { feed } = yield* Transport.observe("dashboard", { feed: "sse" })
+  // The adapter calls these hooks at the corresponding lifecycle boundaries.
+  feed.connecting()
+  feed.open()
+  feed.sequenced({ sequence: 41, replayed: false })
+  feed.sequenced({ sequence: 44, replayed: true, missing: 2 })
+  feed.closed()
+})
+```
+
+For two channels, use `Transport.observe("dashboard", { feed: "sse", edits: "websocket" })`. Both share a mount ID. Call `edits.message()` for a WebSocket without sequence numbers. Supply `missing` only for a known gap immediately before the accepted sequence. DevTools records the inclusive missing range. A delay alone never implies loss. Each `connecting()` after a close starts a new attempt. Scope disposal flushes pending counts and ignores later callbacks.
+
+Open **Connections** in the drawer or pop-out to inspect channels by route and mounted scope. Expand a channel and an attempt to inspect its opening time, activity windows, sequence gaps and close. The Live menu counts transport records, including lifecycle transitions. Select a channel and search `attempt=2` to compare the filtered message count with the channel total. Replayed messages are included in received messages. A dash means the measurement was unavailable. Partial history reports retained counts only.
+
+In **Channel history**, select a navigation marker to see which channels were open and which windows had been reported by that commit. This snapshot leaves the running application alone. **Return to live** restores the latest records. **Open Navigation** shows the corresponding router trace. A selected transport event in Timeline also links directly to its channel. Use Up and Down to move between rows, Left and Right to collapse or expand branches, and Enter to inspect a row.
+
+The **live** filter in Timeline shows `TransportRecorded` events. Search for `channelId=2`, `attempt=2` or `phase=gap`. Each channel has an independent clock and a count of accepted messages in retained windows. Only the opening latency draws a duration bar. Time spent waiting for messages stays outside navigation timing. Activity windows start with the first message, flush after one second or on close, and carry counts and optional sequence metadata. They contain no payload or link to a specific render.
+
+The DevTools and headless layers include `Transport.layer`. With a standalone enabled journal, provide `Transport.layer` once around the entire recording. It owns the counters for `scopeId` (one per call) and `channelId` (one per returned observer). An absent layer or a disabled journal returns inert observers. [Orbit](../../examples/orbit/src/shell.ts) selects the named export `noopTransport` at mount time in production. This keeps the [adapter](../../examples/orbit/src/live/transport.ts) independent of the build mode and lets Vite drop the recorder and its timers.
+
+## Inspect an element
+
+Use **Pick** in the drawer or pop-out and select an element in your app. The ancestor tree keeps the original DOM selector at the top. Hover a row or use ↑ and ↓ to preview its bounds in the app. Click a row or press Enter or Space to select it and inspect its data. Escape hides the outline while keeping the selection. Turn **Highlight in app** back on or select a row to show it again. **Scroll into view** locates an offscreen selection without scrolling the app during previews.
+
+A `state` badge marks a component with private local state. **Mount identity** shows its explicit key or logical position among siblings. The renderer consumes the key separately from props. The inspector shows the presence of local state and the values of subscriptions declared in `follows`. The private value of `ui.state.value` stays in the app.
+
+## MCP and WebMCP
+
+Call `list_tabs` on `/__adeptus/mcp` and supply a `tabId` if several tabs are attached. From `get_trace`, take an event's `operationId` and `origin` (default `client`) to call `get_chain`. An operation may have several observations. Use the returned cursor to page a trace, including unnumbered events.
+
+Enable `Devtools.layer({ webMcp: true })` to register four document-scoped read-only tools in supporting browsers. These are `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report`. Closing the layer releases registrations. Unsupported browsers keep the ordinary journal. The weather example accepts `VITE_ROUTER_WEBMCP=true` at development server startup.
+
+## Capture SSR and Vitest
+
+Set a private server-side token and opt into `devtoolsBridge({ headless: { token } })`. The weather example reads `ROUTER_DEVTOOLS_TOKEN`. Use the same token in the Node producer. Keep it out of client environment variables and URLs.
+
+```ts
+import { Effect } from "effect"
+import * as Headless from "@adeptus/devtools/headless"
+
+const options = {
+  url: "http://localhost:5173",
+  token,
+  runId: "weather-ssr",
+  origin: "server" as const,
+  onError: (error: Headless.DeliveryError) => console.warn(error.message, error.dropped),
+}
+console.log(Headless.popoutUrl(options))
+await Effect.runPromise(program.pipe(Effect.provide(Headless.layer(options))))
+```
+
+Supply the layer around the Effect that creates the router. The SSR handler observes the ambient journal even when the HTML carries no journal. Use a distinct run ID per concurrent producer. Names accept up to 96 letters, digits, underscores and hyphens. A new writer replaces a previous run of the same name. Use `GET /__adeptus/devtools/runs` to list runs or open `/__adeptus/devtools/popout?run=weather-ssr`.
+
+Event production only queues events. Delivery is best effort, every 250 ms by default, with a final drain at scope close. Scope closure can wait for delivery, with a two-second timeout per request. The sender retains up to 512 pending events. The bridge retains up to 16 runs with 2,000 events each by default. The viewer reports dropped events and eviction.
+
+WebMCP and headless runs omit form data, loader values, errors, private URLs and stacks. They replace cache keys and operation IDs with local aliases. Route, resource, query and intent names remain visible. Anyone with access to the dev server can read the reduced runs. The bearer token authorizes ingestion only.
+
+## Verify from the workspace
+
+Run `vp run qa:devtools` for Chromium or `ENGINE=webkit vp run qa:devtools` for WebKit. With Chrome installed, `WEBMCP=1 vp run qa:devtools` also exercises native tool discovery and execution in a temporary browser with experimental web platform features enabled. These checks use the weather demo's fallback data and real per-city endpoints.

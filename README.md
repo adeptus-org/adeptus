@@ -1,0 +1,112 @@
+# Adeptus
+
+[![CI](https://github.com/adeptus-org/adeptus/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/adeptus-org/adeptus/actions/workflows/check.yml)
+[![npm](https://img.shields.io/npm/v/%40adeptus%2Fcore.svg)](https://www.npmjs.com/package/@adeptus/core)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Adeptus is a full-stack TypeScript framework for building websites and web apps with [Effect](https://effect.website/) and [Vite](https://vite.dev/).
+
+Define each page once—its URL, typed data loader, and HTML view. On a direct visit, the server renders HTML immediately. On subsequent clicks, Adeptus keeps the current page interactive until the next one is ready, then updates the URL and view together.
+
+[Quick start](#quick-start) · [Core guide](packages/adeptus/README.md) · [Packages](#packages) · [Examples](#examples) · [Contributing](CONTRIBUTING.md)
+
+## Why Adeptus
+
+- **Typed end to end.** Route params, links (`page.href`), loaders, queries, and actions are type-checked from the same page definition.
+- **Explicit server-to-browser boundary.** Only data declared in `dataSchema` is serialized for hydration; server services and secrets stay on the server by default.
+- **Static, SSR, streaming, or SPA.** Built on Web Standards, so the same app targets zero-JS static sites, Node.js, Cloudflare Workers, or any Fetch runtime (such as Bun or Deno) with one Vite plugin.
+- **No heavy UI runtime required.** Ships a lightweight template renderer and optional headless controls (`@adeptus/ui`) without requiring React.
+- **Built-in observability.** Trace requests, caching, and navigation transitions across server and browser with `@adeptus/devtools`.
+
+## Quick start
+
+Scaffold a new project:
+
+```sh
+npm create adeptus@latest my-app -- --template app
+cd my-app
+npm install
+npm run dev
+```
+
+> Tested on Node.js 24+ with npm. For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
+
+Open the URL printed by Vite and click **Calima**. Reload the page with JavaScript disabled—you still get **Notes for Calima** and a working **All trails** link.
+
+Open `src/app.ts` in your new project to start editing. The starter already wires up the Vite plugin, browser entry, and server entry.
+
+## Your first page
+
+Replace `src/app.ts` with this minimal two-page app:
+
+```ts
+import { Effect, Schema } from "effect"
+import { App, Page } from "@adeptus/core/web"
+
+const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  load: ({ params }) => Effect.succeed("Notes for " + params.name),
+  ssr: true,
+  dataSchema: Schema.String,
+  head: page => ({ title: page.data }),
+  view: (page, { el }) =>
+    el("article", {},
+      el("h1", {}, page.data),
+      el("a", { href: "/" }, "All trails"),
+    ),
+})
+
+const home = Page.define({
+  path: "/",
+  view: (page, { el }) =>
+    el("a", { href: page.href(trail, { name: "Calima" }) }, "Calima"),
+})
+
+export const app = App.define({ pages: [home, trail] })
+```
+
+What this gives you out of the box:
+
+- **Type-safe links:** Change `"Calima"` to `"Dapa"`—TypeScript validates the params passed to `page.href`, and the loader result feeds both the heading and `<title>`.
+- **Safe hydration:** `dataSchema` defines the exact payload the server is allowed to send to the browser.
+- **Per-request server services:** Keep databases, tokens, and write operations in server layers—see the [server guide](packages/adeptus/README.md#add-server-services-when-a-page-needs-them).
+
+## Choose a template
+
+Pass a template name to `--template`, or run `npm create adeptus@latest` to pick interactively:
+
+| Template | What you get | After `npm run build` |
+| --- | --- | --- |
+| `app` | Server-rendered pages with client-side navigation | Run `npm start` on Node.js |
+| `static` | Pre-rendered HTML and CSS, zero JavaScript by default | Serve `dist/` on any static host |
+| `spa` | Browser-only application | Serve `dist/` with an `index.html` fallback |
+| `cloudflare` | Cloudflare Worker with static assets | Check the Worker name and run `npm run deploy` |
+
+Every template includes `npm run typecheck` and `npm run preview`. Already using Vite? [Add Adeptus to an existing project](packages/adeptus/README.md#one-vite-plugin).
+
+## Packages
+
+| Package | Description |
+| --- | --- |
+| [`@adeptus/core`](packages/adeptus) | Core router, typed pages, SSR, streaming, caching, template renderer, and Vite plugin. |
+| [`@adeptus/ui`](packages/adeptus-ui) | Headless, accessible UI controls built for Adeptus templates. |
+| [`@adeptus/devtools`](packages/adeptus-devtools) | Development panel for inspecting navigation, data loading, and server-to-browser traces. |
+| [`create-adeptus`](packages/create-adeptus) | CLI scaffolder for new Adeptus projects. |
+
+## Examples
+
+| Example | What it demonstrates |
+| --- | --- |
+| [Playground](examples/playground) | Edit a project and preserve draft state while navigating between pages. |
+| [Market](examples/market) | Stream live trades into a page after the initial HTML arrives. |
+| [Supply](examples/supply) | End-to-end storefront request from the browser to a Cloudflare API. |
+| [Orbit](examples/orbit) | Caching policies, streaming, and interactive controls. |
+| [Weather](examples/weather) | Full-stack request tracing across server and browser with DevTools. |
+| [Documentation site](examples/docs) | Searchable static site with pre-rendered guides. |
+
+## Contributing
+
+Found a bug or a confusing step in the docs? [Open an issue](https://github.com/adeptus-org/adeptus/issues/new) with what you tried and what you expected. See [CONTRIBUTING.md](CONTRIBUTING.md) to run the examples and test suite locally.
+
+[MIT](LICENSE) © 2026 Felipe Janer
