@@ -221,19 +221,6 @@ export interface DevtoolsStoreShape {
 
 export const DevtoolsStore = Context.Service<DevtoolsStoreShape>("adeptus-devtools/Store")
 
-const ALL_KINDS: ReadonlyArray<Rows.Kind> = [
-  "navigation",
-  "load",
-  "action",
-  "cache",
-  "guard",
-  "optimistic",
-  "hydration",
-  "dom",
-  "scope",
-  "router",
-]
-
 const summaryOfElements = (elements: ReadonlyArray<Element>): string => {
   const counts = new Map<string, number>()
   for (const el of elements) {
@@ -299,7 +286,7 @@ export const makeStore = (options: {
     const policy = yield* SubscriptionRef.make(initialPolicy)
     const paused = yield* SubscriptionRef.make(false)
     const searchQuery = yield* SubscriptionRef.make("")
-    const shownKinds = yield* SubscriptionRef.make<ReadonlySet<Rows.Kind>>(new Set(ALL_KINDS))
+    const shownKinds = yield* SubscriptionRef.make<ReadonlySet<Rows.Kind>>(new Set(Rows.Kind.literals))
     const collapsedGroups = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
     const popoutTabs = yield* SubscriptionRef.make<PopoutTabsState>({
       tabs: [],

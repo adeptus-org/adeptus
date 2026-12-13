@@ -245,6 +245,25 @@ export const ResourceReadRecorded = Schema.TaggedStruct("ResourceReadRecorded", 
   stale: Schema.optionalKey(Schema.Boolean),
 })
 
+/** Opt-in observations of a live channel, owned by a mounted scope.
+ * The clock for a connection or a message window runs independently of
+ * navigation work. No URL, frame body, or application value travels here. */
+export const TransportRecorded = Schema.TaggedStruct("TransportRecorded", {
+  ...told,
+  route: RouteId,
+  scopeId: Schema.Natural,
+  channelId: Schema.Natural,
+  transport: Schema.Literals(["sse", "websocket"]),
+  attempt: Schema.Natural,
+  phase: Schema.Literals(["connecting", "open", "reconnecting", "closed", "activity", "gap"]),
+  elapsedMs: Schema.optionalKey(Schema.Number),
+  messages: Schema.optionalKey(Schema.Natural),
+  replayed: Schema.optionalKey(Schema.Natural),
+  firstSequence: Schema.optionalKey(Schema.Natural),
+  lastSequence: Schema.optionalKey(Schema.Natural),
+  missing: Schema.optionalKey(Schema.Natural),
+})
+
 export const RenderPhaseRecorded = Schema.TaggedStruct("RenderPhaseRecorded", {
   ...told,
   phase: RenderPhase,
@@ -278,6 +297,7 @@ export const RouterEvent = Schema.Union([
   ModuleLoaded,
   RouterPhaseRecorded,
   ResourceReadRecorded,
+  TransportRecorded,
   RenderPhaseRecorded,
 ])
 export type RouterEvent = typeof RouterEvent.Type

@@ -1,11 +1,11 @@
-import { Array as Arr, Boolean as Bool, Match, Option, Predicate } from "effect"
+import { Array as Arr, Boolean as Bool, Match, Option, Predicate, Schema } from "effect"
 import type { Journal } from "@adeptus/core"
 import { constVoid } from "effect/Function"
 import { uncovered, type TraceGap } from "./TraceGaps"
 import { formatMs, parseReadableKey } from "./TraceLabels"
 import {
   actionTone, drawDetails, loadTone, navigationTone, optimisticTone, phaseTitle, resourceDetails,
-  resourceKind, resourceTone, streamDetails, type Kind, type Tone,
+  resourceKind, resourceTone, streamDetails, transportDetails, type Kind, type Tone,
 } from "./TraceDetails"
 
 export { formatMs, formatHrefSegments, parseReadableKey, shortenId, type HrefSegment, type ReadableKey } from "./TraceLabels"
@@ -14,19 +14,25 @@ export type { TraceGap } from "./TraceGaps"
 
 type RouterEvent = Journal.RouterEvent
 
+const Shape = Schema.Literals(["bar", "diamond"])
+const Chip = Schema.Struct({
+  text: Schema.String,
+  tone: Schema.optionalKey(Schema.Literals(["neutral", "good", "warn", "bad", "opt"])),
+})
+
 export interface TraceSpan {
   readonly id: string
   readonly kind: Kind
-  readonly shape: "bar" | "diamond"
+  readonly shape: typeof Shape.Type
   readonly label: string
-  readonly chips: ReadonlyArray<{ readonly text: string; readonly tone?: "neutral" | "good" | "warn" | "bad" | "opt" }>
+  readonly chips: ReadonlyArray<typeof Chip.Type>
   readonly indented: boolean
   readonly startMs: number
   readonly durationMs: number
   /** Text rendered next to or inside the bar (e.g. `729ms`, `apply → keep`, `invalidated +731ms`). */
   readonly barLabel: string
   readonly tone: Tone
-  readonly origin?: "server" | "client" | undefined
+  readonly origin?: RouterEvent["origin"]
   readonly key?: string | undefined
   readonly route?: string | undefined
   readonly seq: number
@@ -50,8 +56,9 @@ export interface CollapsedTrace {
 }
 
 type SpanFields = Pick<TraceSpan, "kind" | "label" | "chips"> & Partial<TraceSpan>
-const shape = (ms: number) => Bool.match(ms > 0, { onTrue: () => "bar" as const, onFalse: () => "diamond" as const })
+const shape = (ms: number): TraceSpan["shape"] => Bool.match(ms > 0, { onTrue: () => "bar", onFalse: () => "diamond" })
 const chip = (text: string) => ({ text })
+const chipTone = Match.type<Tone>().pipe(Match.when("muted", (): "warn" => "warn"), Match.orElse(t => t))
 const sameOrigin = (a: RouterEvent, b: RouterEvent) => (a.origin ?? "client") === (b.origin ?? "client")
 const runKey = (event: typeof Journal.ActionRun.Type | typeof Journal.OptimisticUpdated.Type) =>
   `${event.origin ?? "client"}:${event.run}`
@@ -203,10 +210,9 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
       LateEntrySettled: e => {
         const parsed = parseReadableKey(e.key)
         const { tone, details } = streamDetails(e)
-        const chipTone = Match.value(tone).pipe(Match.when("muted", (): "warn" => "warn"), Match.orElse(t => t))
         add(`late-${e.seq}`, {
           kind: "hydration", shape: "bar", label: parsed.name || e.query, key: e.key, tone,
-          chips: [chip("stream"), ...parsed.chips.map(chip), { text: e.outcome, tone: chipTone }, ...details.map(chip)],
+          chips: [chip("stream"), ...parsed.chips.map(chip), { text: e.outcome, tone: chipTone(tone) }, ...details.map(chip)],
           durationMs: e.millis, barLabel: durationOrOffset(e.millis),
         })
       },
@@ -220,6 +226,14 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
           .filter(Predicate.isString).filter(Boolean).map(chip),
         durationMs: e.millis, barLabel: formatMs(e.millis),
       }),
+      TransportRecorded: e => {
+        const { title, tone, details, millis = 0 } = transportDetails(e)
+        add(`transport-${e.scopeId}-${e.channelId}-${spans.length}`, {
+          kind: "transport", label: title, route: e.route, tone,
+          chips: [{ text: e.phase, tone: chipTone(tone) }, ...details.map(chip)],
+          durationMs: millis, barLabel: durationOrOffset(millis),
+        })
+      },
       ResourceReadRecorded: e => add(`resource-${e.resource}-${spans.length}`, {
         kind: resourceKind(e), label: e.resource, route: e.route, tone: resourceTone[e.outcome],
         chips: ["resource", ...resourceDetails(e), e.route].map(chip),

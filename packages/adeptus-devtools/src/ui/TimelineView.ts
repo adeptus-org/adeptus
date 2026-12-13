@@ -13,6 +13,7 @@ import { timeLabel } from "../TimelineTiming"
 import { gapSummary, milestones } from "./TimelineSummary"
 import { eventRow, spanBranch } from "./SpanTree"
 import { ScrubberBar } from "./ScrubberBar"
+import { messageCount } from "../TraceDetails"
 import { KIND_META, PHASE_COLOR } from "./TraceColors"
 import { buildGroups, journalEvents, visibleGroups } from "../TimelineGroups"
 import { DevtoolsStore } from "../Store"
@@ -197,7 +198,8 @@ const Waterfall = Page.component(
         ui.el(
           "div",
           { class: "dots", role: "group", "aria-label": "Event types" },
-          ...KIND_META.map(({ kind, label, color }) => {
+          ...Rows.Kind.literals.map((kind) => {
+            const { label, color } = KIND_META[kind]
             const count = entries.filter((e) => e.row.kind === kind).length
             const on = shownKinds.has(kind)
             return ui.el(
@@ -248,7 +250,7 @@ const Waterfall = Page.component(
             ui.when(groups.length === 0, () =>
               ui.el("div", { class: "empty" }, "No events to display. Check the filters or navigate in the app."),
             ),
-            ...traces.map(({ grp, key, isCollapsed, timing, trace, hasSsr }) =>
+            ...traces.map(({ grp, key, isCollapsed, timing, trace, messages, hasSsr }) =>
               ui.el(
                 "div",
                 { class: "nav-group" },
@@ -278,11 +280,17 @@ const Waterfall = Page.component(
                     ui.el("span", { class: "grp-by" }, `by ${grp.by}`),
                   ),
                   ui.el("span", { class: `grp-pill ${grp.outcome}` }, grp.outcomeLabel),
-                  ui.el(
+                  ui.option(messages, (n) => ui.el(
+                    "span",
+                    { class: "grp-ms", title: "Retained messages for the entire channel across all attempts. This channel uses its own time scale." },
+                    messageCount(n),
+                    ui.when(grp.visible.length < grp.items.length, () => ui.text(" · channel total")),
+                  )),
+                  ui.when(!grp.live, () => ui.el(
                     "span",
                     { class: "grp-ms", title: "From operation start to completion, excluding later activity" },
                     Option.match(Option.fromUndefinedOr(timing.elapsed), { onNone: () => "—", onSome: timeLabel }),
-                  ),
+                  )),
                 ),
                 ui.when(!isCollapsed, () => milestones(ui, timing)),
                 ui.option(trace, ({ scale, gaps, ticks, branches }) => {

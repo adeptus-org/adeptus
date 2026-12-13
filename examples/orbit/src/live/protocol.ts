@@ -41,16 +41,16 @@ export const Update = Schema.Struct({
 export type Update = typeof Update.Type
 
 const State = Schema.Literals(["connecting", "online", "offline", "paused"])
+const channels = { sse: State, ws: State }
+export type Channel = keyof typeof channels
 export const Link = Schema.Struct({
-  sse: State,
-  ws: State,
+  ...channels,
   sequence: Schema.Natural,
   replayed: Schema.Natural,
   gaps: Schema.Natural,
   peers: Schema.Natural,
 })
 export type Link = typeof Link.Type
-export type Channel = "sse" | "ws"
 
 export const eventsPath = "/orbit/telemetry"
 export const socketPath = "/orbit/ops"

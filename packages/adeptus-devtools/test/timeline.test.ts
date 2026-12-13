@@ -1,5 +1,7 @@
 import { NavigationId, ScreenId } from "@adeptus/core"
 import type { Journal } from "@adeptus/core"
+import { Option } from "effect"
+import { timelineModel } from "../src/TimelineModel"
 import { collapseSpans } from "../src/Trace"
 import * as Rows from "../src/Rows"
 import { describe, expect, it } from "vitest"
@@ -22,6 +24,53 @@ const draw = {
 } as const
 
 describe("Timeline", () => {
+  it("keeps live channels on their own clock across attempts, navigations and remounts", () => {
+    const sse: typeof Journal.TransportRecorded.Type = {
+      _tag: "TransportRecorded", seq: 0, route: "control", scopeId: 7, channelId: 2, transport: "sse", attempt: 1,
+      phase: "connecting", at: 0,
+    }
+    const events: Journal.RouterEvent[] = [
+      sse,
+      { _tag: "NavigationStarted", seq: 1, at: 100, navigation: first, kind: "push", href: "/", by: "initial" },
+      { ...sse, at: 105, phase: "open", elapsedMs: 105 },
+      { ...sse, at: 108, transport: "websocket", phase: "connecting", channelId: 3 },
+      { ...sse, at: 109, phase: "connecting", channelId: 4 },
+      { _tag: "NavigationEnded", seq: 2, at: 110, navigation: first, outcome: "committed" },
+      { ...sse, at: 111, phase: "open", channelId: 4, elapsedMs: 2 },
+      { ...sse, at: 2000, phase: "activity", messages: 10, replayed: 0, elapsedMs: 1000 },
+      { ...sse, at: 2109, phase: "activity", channelId: 4, messages: 3, elapsedMs: 1000 },
+      { ...sse, at: 3000, phase: "activity", messages: 4, replayed: 1, elapsedMs: 1000 },
+      { ...sse, at: 3100, phase: "closed", elapsedMs: 2995 },
+      { _tag: "NavigationStarted", seq: 3, at: 3100, navigation: second, kind: "push", href: "/other", by: "user" },
+      { ...sse, at: 3101, phase: "reconnecting", attempt: 2 },
+      { ...sse, at: 3104, phase: "open", attempt: 2, elapsedMs: 3 },
+      { _tag: "NavigationEnded", seq: 4, at: 3105, navigation: second, outcome: "committed" },
+      { ...sse, at: 8000, phase: "closed", attempt: 2, elapsedMs: 4896 },
+      { ...sse, at: 9000, phase: "connecting", scopeId: 8 },
+    ]
+    const groups = buildGroups(events.map(entry))
+    expect(groups.map((g) => [g.verb, g.outcomeLabel])).toEqual([
+      ["SSE #2", "closed"], ["PUSH", "committed"], ["WebSocket #3", "connecting"],
+      ["SSE #4", "open"], ["PUSH", "committed"], ["SSE #2", "connecting"],
+    ])
+    expect(visibleGroups(groups, new Set(["transport"]), "attempt=2")[0].visible).toHaveLength(3)
+    expect(visibleGroups(groups, new Set(["transport"]), "channelid=4").map((group) => group.verb)).toEqual(["SSE #4"])
+    const { traces } = timelineModel(visibleGroups(groups, new Set(["navigation", "transport"]), ""), {
+      spans: true, sharedScale: true, searching: false, collapsedGroups: new Set(),
+    })
+    expect(traces.map(({ trace }) => Option.getOrThrow(trace).scale)).toEqual([8000, 10, 0, 2000, 10, 0])
+    expect(traces[0].messages).toEqual(Option.some(14))
+    expect(traces[1].messages).toEqual(Option.none())
+    expect(traces[2].messages).toEqual(Option.none())
+    expect(traces[3].messages).toEqual(Option.some(3))
+    expect(Option.getOrThrow(traces[0].trace).branches.find((b) => b.label === "Message windows")?.closed).toBe(true)
+    const trace = collapseSpans(events)
+    expect(trace.spans.filter((s) => s.durationMs > 0).map((s) => s.durationMs)).toEqual([105, 2, 3])
+    expect(trace.criticalPath).toEqual([])
+    expect(trace.bottleneck).toBeUndefined()
+    expect(trace.gaps).toEqual([{ startMs: 100, durationMs: 10 }, { startMs: 3100, durationMs: 5 }])
+  })
+
   it("keeps preparation before the initial client header off the server timeline", () => {
     const start = entry({ _tag: "NavigationStarted", navigation: first, seq: 1, at: 100, by: "initial", kind: "reload", href: "/" })
     const groups = buildGroups([

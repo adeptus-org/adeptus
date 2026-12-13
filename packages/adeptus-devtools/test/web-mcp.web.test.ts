@@ -57,6 +57,26 @@ describe("WebMCP", () => {
     }
   })
 
+  it("keeps live transport metrics while redacting operation ids and extra payloads", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const host = harness()
+      const owner = document.implementation.createHTMLDocument()
+      Object.defineProperty(owner, "modelContext", { value: host })
+      const journal = yield* WebMcp.makeJournal(owner)
+      const sample = {
+        _tag: "TransportRecorded", seq: 0, at: 100, route: "control", scopeId: 7, channelId: 2, attempt: 2,
+        transport: "sse", phase: "activity", messages: 5, replayed: 1, firstSequence: 2, lastSequence: 6, elapsedMs: 1000,
+      } as const
+      const packet = { ...sample, operationId: "secret", parentIds: ["private"], payload: "Alice" }
+      journal.record(packet)
+      const result = yield* Effect.promise(() => host.get("get_trace").execute())
+      expect(result).toMatchObject({
+        events: [{ ...sample, operationId: "op-1", parentIds: ["op-2"] }],
+        trace: { spans: [{ kind: "transport", label: "SSE #2", raw: [sample], durationMs: 0 }] },
+      })
+      expect(JSON.stringify(result)).not.toMatch(/secret|private|Alice/)
+    }))))
+
   it("uses isolated cursors and aliases across documents, including after ring eviction", async () => {
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const fresh = () => {

@@ -38,6 +38,31 @@ Restart a running Vite process after changing its plugin graph. Keep it on a tru
 - Muting leaves the router journal, MCP reads, time travel and Vitest replay intact. A fresh history request reads the upstream journal again. A filtered recording can omit one end of a span.
 - **Instances** captures mounted routes, guard scopes, templates, components and streams when opened, when changing tabs and on **Refresh**. Branch counts aggregate the latest recorded load for each active route and key, and current stream states. Search reveals matching descendants and their ancestors.
 
+## Observe an SSE or WebSocket channel
+
+Call `Transport.observe` once per mount inside the Effect scope that owns the connections. Declare its channels together and keep the returned observers across retries. The adapter owns the socket and decides when a message has been accepted.
+
+```ts
+import { Transport } from "@adeptus/devtools"
+import { Effect } from "effect"
+
+const watch = Effect.gen(function* () {
+  const { feed } = yield* Transport.observe("dashboard", { feed: "sse" })
+  // The adapter calls these hooks at the corresponding lifecycle boundaries.
+  feed.connecting()
+  feed.open()
+  feed.sequenced({ sequence: 41, replayed: false })
+  feed.sequenced({ sequence: 44, replayed: true, missing: 2 })
+  feed.closed()
+})
+```
+
+For two channels, use `Transport.observe("dashboard", { feed: "sse", edits: "websocket" })`. Both share a mount ID. Call `edits.message()` for a WebSocket without sequence numbers. Supply `missing` only for a known gap immediately before the accepted sequence. DevTools records the inclusive missing range. A delay alone never implies loss. Each `connecting()` after a close starts a new attempt. Scope disposal flushes pending counts and ignores later callbacks.
+
+The **live** filter shows `TransportRecorded` events. Search for `channelId=2`, `attempt=2` or `phase=gap`. Each channel has an independent clock and a count of accepted messages in retained windows. Only the opening latency draws a duration bar. Time spent waiting for messages stays outside navigation timing. Activity windows start with the first message, flush after one second or on close, and carry counts and optional sequence metadata. They contain no payload or link to a specific render.
+
+The DevTools and headless layers include `Transport.layer`. With a standalone enabled journal, provide `Transport.layer` once around the entire recording. It owns the counters for `scopeId` (one per call) and `channelId` (one per returned observer). An absent layer or a disabled journal returns inert observers. [Órbita](../../examples/orbit/src/shell.ts) selects the named export `noopTransport` at mount time in production. This keeps the [adapter](../../examples/orbit/src/live/transport.ts) independent of the build mode and lets Vite drop the recorder and its timers.
+
 ## Inspect an element
 
 Use **Pick** in the drawer or pop-out and select an element in your app. The ancestor tree keeps the original DOM selector at the top. Hover a row or use ↑ and ↓ to preview its bounds in the app. Click a row or press Enter or Space to select it and inspect its data. Escape hides the outline while keeping the selection. Turn **Highlight in app** back on or select a row to show it again. **Scroll into view** locates an offscreen selection without scrolling the app during previews.

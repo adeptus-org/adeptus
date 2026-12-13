@@ -1,13 +1,14 @@
-import { Boolean as Bool, Match, Option } from "effect"
+import { Boolean as Bool, Match, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
 import { formatMs } from "./TraceLabels"
 import type { Journal } from "@adeptus/core"
 
-type Milestone = {
-  readonly kind: "start" | "commit" | "end" | "hydration" | "adoption"
-  readonly label: string
-  readonly atMs: number
-}
+const Milestone = Schema.Struct({
+  kind: Schema.Literals(["start", "commit", "end", "hydration", "adoption"]),
+  label: Schema.String,
+  atMs: Schema.Number,
+})
+type Milestone = typeof Milestone.Type
 
 const labels: Record<Milestone["kind"], string> = {
   start: "Navigation start",

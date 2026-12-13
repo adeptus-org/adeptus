@@ -1,10 +1,16 @@
+import { noopTransport, Transport } from "@adeptus/devtools"
 import { Boolean as Bool, Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 import { OrbitLive } from "./live"
 import { icon, utc, type Icon } from "./graphics"
 import { cacheLab, monitor, operations, regions, shell, streaming } from "./routes"
 
-const connect = Page.ref<HTMLDivElement>()(() => Effect.flatMap(OrbitLive, (live) => live.connect))
+const connect = Page.ref<HTMLDivElement>()(() => Effect.gen(function* () {
+  const live = yield* OrbitLive
+  // Choose once per mount. The production build keeps only the inert hooks.
+  const observers = import.meta.env.DEV && (yield* Transport.observe(shell.id, { sse: "sse", ws: "websocket" }))
+  yield* live.connect(observers || { sse: noopTransport, ws: noopTransport })
+}))
 const LiveIndicator = Page.component(
   {
     name: "LiveIndicator",

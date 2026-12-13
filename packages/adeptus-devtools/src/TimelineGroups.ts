@@ -3,15 +3,17 @@ import type { Journal } from "@adeptus/core"
 import type * as Rows from "./Rows"
 import type { TimelineEntry } from "./Store"
 import { matchesEntry } from "./Measurements"
+import { transportName } from "./TraceDetails"
 
 interface NavGroup {
   readonly id: string
+  readonly live: boolean
   readonly verb: string
   readonly href: string
   readonly by?: string | undefined
   readonly startAt: number
   endAt: number
-  outcome: "good" | "bad" | "muted"
+  outcome: Exclude<Rows.Tone, "neutral">
   outcomeLabel: string
   readonly items: Array<TimelineEntry>
 }
@@ -35,13 +37,31 @@ const actionOutcome: Record<Journal.RunStatus, Result | undefined> = {
   forgotten: { outcome: "muted", outcomeLabel: "forgotten" },
 }
 
+const connectionOutcome = Match.type<typeof Journal.TransportRecorded.Type.phase>().pipe(
+  Match.withReturnType<Result | undefined>(),
+  Match.when("open", () => ({ outcome: "good", outcomeLabel: "open" })),
+  Match.whenOr("activity", "gap", () => undefined),
+  Match.orElse((phase) => ({ outcome: "muted", outcomeLabel: phase })),
+)
+
 interface Address {
+  readonly live?: TimelineEntry["groupHeader"]
   readonly origin: string
   readonly key: string
   readonly result?: Result | undefined
 }
 
 const address: (raw: TimelineEntry["raw"]) => Address = Match.type<TimelineEntry["raw"]>().pipe(
+  // A connection can outlive several navigations. Partition both the owner
+  // and the fallback lane so an unrelated draw still goes to its navigation.
+  Match.when({ _tag: "TransportRecorded" }, (event) => {
+    const { origin = "client", transport, scopeId, channelId, route, phase } = event
+    const key = `${origin}:live:${transport}:${scopeId}:${channelId}:${route}`
+    return {
+      origin: key, key, live: { verb: transportName(event), href: `${route} · scope #${scopeId}` },
+      result: connectionOutcome(phase),
+    }
+  }),
   Match.when({ _tag: "NavigationEnded" }, ({ origin = "client", navigation, outcome }) => ({
     origin, key: `${origin}:nav:${navigation}`,
     result: { outcome: navigationOutcome(outcome), outcomeLabel: outcome },
@@ -62,8 +82,8 @@ export const buildGroups = (entries: ReadonlyArray<TimelineEntry>) => {
   const owners = new Map<string, NavGroup>()
   const latest = new Map<string, NavGroup>()
 
-  const open = (entry: TimelineEntry, { origin, key }: Address) => {
-    const header = entry.groupHeader
+  const open = (entry: TimelineEntry, { origin, key, live }: Address) => {
+    const header = entry.groupHeader ?? live
     // A client's preparation samples can precede INITIAL. Carry those samples
     // into the navigation without consuming any preceding server trace.
     const previous = Option.filter(Option.fromUndefinedOr(latest.get(origin)), (group) =>
@@ -71,13 +91,14 @@ export const buildGroups = (entries: ReadonlyArray<TimelineEntry>) => {
     const initial = Option.getOrUndefined(previous)
     const group: NavGroup = {
       id: `grp-${key}-${entry.seq}-${entry.at}`,
+      live: live !== undefined,
       verb: header?.verb ?? "SESSION",
       href: header?.href ?? "/",
       by: header?.by,
       startAt: initial?.startAt ?? entry.at,
       endAt: initial?.endAt ?? entry.at,
       items: initial?.items ?? [],
-      ...Option.match(Option.fromUndefinedOr(header), {
+      ...Option.match(Option.fromUndefinedOr(entry.groupHeader), {
         onSome: (): Result => ({ outcome: "muted", outcomeLabel: "in flight" }),
         onNone: (): Result => ({ outcome: "good", outcomeLabel: "ready" }),
       }),
@@ -104,7 +125,7 @@ export const buildGroups = (entries: ReadonlyArray<TimelineEntry>) => {
     group.items.push(entry)
     group.endAt = Math.max(group.endAt, entry.at)
     // An orphan result can be shown in a session but must not close it.
-    const result = owner && target.result
+    const result = (owner ?? target.live) && target.result
     group.outcome = result?.outcome ?? group.outcome
     group.outcomeLabel = result?.outcomeLabel ?? group.outcomeLabel
   }

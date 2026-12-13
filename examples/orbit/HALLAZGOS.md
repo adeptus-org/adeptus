@@ -1,6 +1,6 @@
 # Lo que reveló Órbita
 
-Las pruebas ejercitan las APIs públicas. El punto 1 incluye cambios verificados en el framework y DevTools. Los demás puntos conservan su estado de investigación.
+Las pruebas ejercitan las APIs públicas. Los puntos 1 y 2 incluyen cambios verificados en el framework, DevTools y Órbita. Los demás conservan su estado de investigación.
 
 ## 1. Entrega inicial de recursos diferidos
 
@@ -40,11 +40,21 @@ En DevTools, `get_trace` permite contrastar la reserva con la lectura posterior.
 - **Estado local.** [Crear la región en un componente con estado](src/regions/owned.ts) devuelve `RegionInComponent` desde el primer dibujo. [Crear la región en la página y pasarla como slot](src/regions/projected.ts) conserva el contador durante la llegada de datos en Chromium y WebKit. Documentar esta composición antes de ampliar la API. El caso pendiente es que un componente decida por sí mismo cuándo crear o quitar una región.
 - **Revelado conjunto.** [El grupo](src/regions/grouped.ts) usa [CSS](src/regions/grouped.css) para ocultar dos hermanas mientras haya alguna pendiente. El navegador ya tiene el primer resultado en el DOM. Al fallar Temperatura se muestran el error y el otro resultado. Queda abierta la comparación con montar y desmontar un fragmento. Conviene medir el trabajo y las suscripciones de los hijos ocultos, la conservación de estado y el coste de volver a montarlos. La entrega atómica o la coherencia entre versiones exigirían otro contrato.
 
-## 2. La traza no identifica los eventos de tiempo real
+## 2. Actividad SSE y WebSocket en la traza
 
-**Impacto alto para diagnóstico.** [La prueba MCP](test/mcp.mjs#L50) cuenta por separado los mensajes de `/orbit/telemetry` y `/orbit/ops` en Chromium. En dos ejecuciones se observaron respectivamente cinco y cuatro mensajes SSE y un mensaje WebSocket en cada una. El journal de esa misma pestaña sí distinguió las lecturas desde streaming, caché y red, el fallo de Temperatura, la política de Frecuencia y los planes del DOM. Ninguna etiqueta de evento identificó explícitamente estos transportes. El número de mensajes depende del tiempo de la prueba.
+**Resuelto para adaptadores instrumentados.** Antes del cambio, Chromium observó cuatro mensajes SSE y uno WebSocket en una visita sin que el journal identificara ninguno de los transportes. Ahora el [observador de DevTools](../../packages/adeptus-devtools/src/Transport.ts) emite `TransportRecorded`. El core define el [contrato del evento](../../packages/adeptus/src/core/journal/Event.ts). El navegador conserva sus implementaciones nativas de `EventSource` y `WebSocket`.
 
-**Propuesta.** Ofrecer en DevTools un observador opcional para que [el adaptador de transporte](src/live/transport.ts) registre apertura, reconexión, cierre y huecos de secuencia. Agrupar el volumen por intervalo y correlacionarlo con el scope activo. Un span puede medir la conexión o una reconexión. Por sí solo, un fiber que espera datos no explica qué mensaje externo produjo una escritura. Conviene que el adaptador señale esa causa sin guardar el contenido de la nota ni instrumentar globalmente el navegador.
+### Cómo leer la traza
+
+1. Abre [Operaciones](http://localhost:5180/operaciones) en desarrollo. En Timeline activa `live` y busca `transport=sse` o `transport=websocket`. Cada canal tiene su propia escala. La cabecera suma los mensajes de los intervalos retenidos. El contador de `live` incluye registros de apertura, actividad, saltos y cierre.
+2. Navega a Streaming y vuelve. [El montaje de orbit-shell](src/shell.ts) declara ambos canales en una llamada a `Transport.observe`. Comparten el `scopeId` asignado por esa llamada y cada uno tiene un `channelId` propio. La capa de DevTools asigna los identificadores y el scope de Effect cierra los canales al desmontar. El intento cambia al reconectar. Un montaje nuevo recibe identificadores nuevos. La espera entre mensajes queda fuera de la duración de las navegaciones.
+3. Pausa SSE unos 14 segundos. Durante la pausa simula un corte WebSocket y luego reanuda SSE. Busca `phase=gap` para ver el rango que falta y `attempt=2` para ver la recuperación. Un salto de secuencia indica muestras ausentes al recibir el siguiente mensaje. El estado de la navegación es independiente.
+
+[El adaptador](src/live/transport.ts) reporta el inicio, la apertura y el cierre de cada intento. [El consumidor](src/live/index.ts) cuenta mensajes aceptados después de aplicar sus cambios, descarta duplicados SSE y declara los saltos que conoce. El observador agrupa la actividad durante un segundo desde el primer mensaje y publica el resto al cerrar. La nota, la URL y las muestras quedan fuera del evento. Los intervalos permiten correlacionar actividad con un montaje, pero no atribuir un parche del DOM a un mensaje específico.
+
+### Evidencia
+
+En una ejecución de [la prueba MCP](test/mcp.mjs), Chromium contó 17 mensajes SSE y 2 WebSocket. `get_trace` registró 17 y 2 mensajes aceptados en 4 y 2 intervalos, respectivamente. De los SSE, 12 se recuperaron por replay y quedaron 2 secuencias ausentes. Los totales varían con el instante de la pausa. La prueba contrasta el rango con los contadores de la UI, admite tramas en vuelo al cerrar y prueba por separado la reconexión automática de EventSource. [Las pruebas de ciclo de vida](../../packages/adeptus-devtools/test/transport-observer.test.ts) cubren ráfagas, temporizadores, desmontaje y dos canales del mismo protocolo.
 
 ## 3. Una clave de consulta puede reiniciar los componentes locales
 

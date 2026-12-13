@@ -1,8 +1,67 @@
 // @vitest-environment happy-dom
 import { Effect } from "effect"
-import { NavigationId, ScreenId } from "@adeptus/core"
+import { type Journal, NavigationId, ScreenId } from "@adeptus/core"
 import { expect, it, vi } from "vitest"
 import { Panel } from "../src"
+import { Kind } from "../src/Rows"
+import { KIND_META } from "../src/ui/TraceColors"
+
+it("shows sequence gaps as warnings and filters live channels independently", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const panel = yield* Panel.mount(document, {
+      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+    }, { open: true, mode: "popout" })
+    const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+    const live: typeof Journal.TransportRecorded.Type = {
+      _tag: "TransportRecorded", seq: 0, transport: "websocket", route: "control", scopeId: 7, channelId: 2, attempt: 2,
+      at: 1, phase: "reconnecting",
+    }
+    panel.event(live)
+    panel.event({ ...live, at: 5, phase: "open", elapsedMs: 4 })
+    yield* Effect.promise(() => vi.waitFor(() => {
+      const filters = Array.from(shadow.querySelectorAll(".dot-btn[aria-pressed=true] .dot-lbl"), (button) => button.textContent)
+      expect(filters).toEqual(Kind.literals.map((kind) => KIND_META[kind].label))
+      expect(shadow.querySelectorAll(".span-row")).toHaveLength(2)
+      expect(shadow.querySelector(".grp-ms")).toBeNull()
+      expect(shadow.querySelector(".nav-group")?.textContent).not.toContain("0 messages")
+    }))
+    shadow.querySelector<HTMLButtonElement>('.span-row[data-tone="good"]')!.click()
+    yield* Effect.promise(() => vi.waitFor(() => {
+      const keys = Array.from(shadow.querySelectorAll(".kv-grid .kv-k"), (label) => label.textContent)
+      expect(keys.filter((name) => name === "route")).toHaveLength(1)
+      expect(keys.filter((name) => name === "took")).toHaveLength(1)
+      expect(keys).not.toContain("elapsed (ms)")
+    }))
+    panel.event({ ...live, at: 90, phase: "activity", messages: 0, replayed: 0, elapsedMs: 85 })
+    yield* Effect.promise(() => vi.waitFor(() => {
+      expect(shadow.querySelector(".grp-ms")?.textContent).toBe("0 messages")
+      expect(shadow.querySelector(".nav-group")?.textContent).toContain("0 messages · 0 replayed")
+    }))
+    panel.event({ ...live, at: 100, phase: "gap", firstSequence: 2, lastSequence: 4, missing: 3 })
+    panel.event({ ...live, at: 1000, phase: "activity", messages: 5, replayed: 1, elapsedMs: 900 })
+    yield* Effect.promise(() => vi.waitFor(() => {
+      expect(shadow.querySelector(".grp-verb")?.textContent).toBe("WebSocket #2")
+      expect(shadow.querySelector(".grp-href")?.textContent).toBe("control · scope #7")
+      expect(shadow.querySelector(".grp-ms")?.textContent).toBe("5 messages")
+      expect(shadow.querySelector('.span-row[data-tone="muted"]')?.textContent).toContain("gap · 3 missing · #2–#4 · attempt 2")
+      expect(shadow.querySelector('.span-row[data-tone="bad"]')).toBeNull()
+      expect(shadow.querySelector(".nav-group")?.textContent).toContain("5 messages · 1 replayed")
+    }))
+    panel.event({ ...live, at: 1001, phase: "closed", elapsedMs: 996 })
+    panel.event({ ...live, at: 1002, attempt: 3, phase: "reconnecting" })
+    panel.event({ ...live, at: 1007, attempt: 3, phase: "open", elapsedMs: 5 })
+    panel.event({ ...live, at: 2007, attempt: 3, phase: "activity", messages: 1, elapsedMs: 1000 })
+    const search = shadow.querySelector<HTMLInputElement>(".search-box input")!
+    search.value = "attempt=2"
+    search.dispatchEvent(new Event("input", { bubbles: true }))
+    yield* Effect.promise(() => vi.waitFor(() => {
+      expect(shadow.querySelector(".grp-ms")?.textContent).toBe("6 messages · channel total")
+      expect(shadow.querySelector(".nav-group")?.textContent).not.toContain("attempt 3")
+      expect(shadow.querySelector(".nav-group")?.textContent).toContain("5 messages · 1 replayed")
+    }))
+    shadow.querySelector<HTMLButtonElement>('[title="Toggle live"]')!.click()
+    yield* Effect.promise(() => vi.waitFor(() => expect(shadow.querySelector(".nav-group")).toBeNull()))
+  }))))
 
 it("refreshes Advisor and disconnected status without visiting the waterfall again", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {

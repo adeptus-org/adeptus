@@ -41,6 +41,16 @@ const fields = new Set([
   "query",
   "storable",
   "forced",
+  "transport",
+  "scopeId",
+  "channelId",
+  "attempt",
+  "messages",
+  "replayed",
+  "firstSequence",
+  "lastSequence",
+  "missing",
+  "elapsedMs",
 ])
 
 /** Session-local aliases. Bound the index even for long-running SSR processes. */

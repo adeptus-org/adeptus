@@ -40,6 +40,13 @@ const streamScope = Match.type<Extract<Journal.RouterEvent, { readonly _tag: "La
 export const measurementScope = Match.type<Journal.RouterEvent>().pipe(
   Match.tags({
     RouterPhaseRecorded: (event) => phaseScope[event.phase],
+    TransportRecorded: ({ phase }) => Match.value(phase).pipe(
+      Match.when("open", () => "Time to open this connection attempt, outside navigation timing."),
+      Match.when("closed", () => "Time since opening, or since the attempt started if it never opened. Includes idle time."),
+      Match.when("activity", () => "Message counts in this window. Elapsed time includes idle time."),
+      Match.when("gap", () => "Missing sequence numbers at receipt. A later replay can fill this range."),
+      Match.orElse(() => "Connection attempt, outside navigation timing."),
+    ),
     ResourceReadRecorded: () => "Time for this resource read. Concurrent reads may share work or overlap other phases.",
     RenderPhaseRecorded: (event) => renderScope[event.phase],
     LateEntrySettled: (event) => [
@@ -60,6 +67,14 @@ const sampleFields = Match.type<Journal.RouterEvent>().pipe(
     OptimisticUpdated: ({ phase }) => ({ phase }),
     RouterPhaseRecorded: ({ navigation, fiberId, phase, label }) => ({
       navigation, fiber: fiberId, phase, target: label,
+    }),
+    TransportRecorded: (event) => ({
+      transport: event.transport, scope: event.scopeId, channel: event.channelId,
+      attempt: event.attempt, phase: event.phase,
+      messages: event.messages, replayed: event.replayed, missing: event.missing,
+      "first sequence": event.firstSequence, "last sequence": event.lastSequence,
+      // The common inspector already shows route and the timed opening span.
+      "elapsed (ms)": Match.value(event.phase).pipe(Match.when("open", constUndefined), Match.orElse(() => event.elapsedMs)),
     }),
     ResourceReadRecorded: ({ navigation, fiberId, outcome, resource, query, source, forced, storable, stale }) => ({
       navigation, fiber: fiberId, outcome, resource, query, source, forced, storable, stale,

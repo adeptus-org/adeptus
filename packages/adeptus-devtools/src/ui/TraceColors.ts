@@ -3,20 +3,21 @@ import type { Journal } from "@adeptus/core"
 import type { TraceSpan } from "../Trace"
 import type * as Rows from "../Rows"
 
-export const KIND_META: ReadonlyArray<{ readonly kind: Rows.Kind; readonly label: string; readonly color: string }> = [
-  { kind: "navigation", label: "nav", color: "var(--k-nav)" },
-  { kind: "load", label: "loads", color: "var(--k-load)" },
-  { kind: "action", label: "actions", color: "var(--k-action)" },
-  { kind: "cache", label: "cache", color: "var(--k-cache)" },
-  { kind: "guard", label: "guards", color: "var(--k-guard)" },
-  { kind: "optimistic", label: "optimistic", color: "var(--k-opt)" },
-  { kind: "hydration", label: "ssr", color: "var(--k-ssr)" },
-  { kind: "dom", label: "dom", color: "var(--k-dom)" },
-  { kind: "scope", label: "scopes", color: "var(--text-3)" },
-  { kind: "router", label: "router", color: "var(--k-router)" },
-]
+export const KIND_META: Record<Rows.Kind, { readonly label: string; readonly color: string }> = {
+  navigation: { label: "nav", color: "var(--k-nav)" },
+  load: { label: "loads", color: "var(--k-load)" },
+  action: { label: "actions", color: "var(--k-action)" },
+  cache: { label: "cache", color: "var(--k-cache)" },
+  guard: { label: "guards", color: "var(--k-guard)" },
+  optimistic: { label: "optimistic", color: "var(--k-opt)" },
+  hydration: { label: "ssr", color: "var(--k-ssr)" },
+  dom: { label: "dom", color: "var(--k-dom)" },
+  scope: { label: "scopes", color: "var(--text-3)" },
+  router: { label: "router", color: "var(--k-router)" },
+  transport: { label: "live", color: "var(--k-live)" },
+}
 
-export const colorOf = (kind: Rows.Kind): string => KIND_META.find((m) => m.kind === kind)?.color ?? "var(--text-3)"
+export const colorOf = (kind: Rows.Kind): string => KIND_META[kind].color
 
 export const PHASE_COLOR: Record<string, string> = {
   decode: "var(--k-decode)",
